@@ -104,8 +104,8 @@ Check with `java -version` or in JMeter's `jmeter.log`.
 ### Manual Installation
 
 ```text
-1. Download jmeter-agent-<version>.jar and zzz-jmeter-agent-<version>-deps.jar from Releases
-2. Put jmeter-agent-<version>.jar in JMeter's lib/ext and zzz-jmeter-agent-<version>-deps.jar in lib
+1. Download jmeter-agent-<version>.jar and zzz-jmeter-agent-deps-<version>.jar from Releases
+2. Put jmeter-agent-<version>.jar in JMeter's lib/ext and zzz-jmeter-agent-deps-<version>.jar in lib
 3. Start or restart JMeter, then connect a provider as described below
 ```
 
