@@ -104,8 +104,8 @@ Check with `java -version` or in JMeter's `jmeter.log`.
 ### Manual Installation
 
 ```text
-1. Download the latest JAR from Releases
-2. Drop it into JMeter's lib/ext directory
+1. Download jmeter-agent-<version>.jar and zzz-jmeter-agent-<version>-deps.jar from Releases
+2. Put jmeter-agent-<version>.jar in JMeter's lib/ext and zzz-jmeter-agent-<version>-deps.jar in lib
 3. Start or restart JMeter, then connect a provider as described below
 ```
 
@@ -118,6 +118,13 @@ Feather Wand works in the JMeter GUI. To run the plans it builds in CI or on a l
 ```bash
 docker run --rm -v "$PWD:/jmeter" qainsights/jmeter:5.6.3 -n -t test-plan.jmx -l results.jtl -e -o report
 ```
+
+Remove older Feather Wand jars from both directories when upgrading. Keep the `zzz-`
+prefix: it preserves JMeter's own library precedence. Alternatively, install only
+`jmeter-agent-<version>-all.jar` in `lib/ext` for the self-contained distribution
+(also available for Plugins Manager registries that have not adopted dependency metadata).
+Do not install the `all` jar together with the split jars. The split layout avoids
+scanning third-party classes during JMeter plugin discovery and starts faster.
 
 ## ⚙️ Configuration
 
