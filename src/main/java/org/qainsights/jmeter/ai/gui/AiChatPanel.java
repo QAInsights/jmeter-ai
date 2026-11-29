@@ -149,6 +149,7 @@ public class AiChatPanel
     private JComponent recordingControl;
     private boolean recordingEnabled;
     private DonateButton donateButton;
+    private TestimonialButton testimonialButton;
     private GeminiBorderPanel geminiBorderPanel;
     private final ReasoningSettings reasoningSettings = new ReasoningSettings();
     private ReasoningControls reasoningControls;
@@ -828,10 +829,18 @@ public class AiChatPanel
     }
 
     private void openDonateLink() {
+        openLink(Constants.DONATE_LINK, "donate");
+    }
+
+    private void openTestimonialLink() {
+        openLink(Constants.TESTIMONIAL_LINK, "testimonial");
+    }
+
+    private void openLink(String url, String description) {
         try {
-            Desktop.getDesktop().browse(new URI(Constants.DONATE_LINK));
+            Desktop.getDesktop().browse(new URI(url));
         } catch (Exception e) {
-            log.error("Failed to open donate link", e);
+            log.error("Failed to open {} link", description, e);
         }
     }
 
@@ -840,6 +849,10 @@ public class AiChatPanel
                 FlowLayout.RIGHT, UiTokens.HEADER_ACTION_GAP, 0));
         panel.setOpaque(false);
         panel.add(recordingControl);
+
+        testimonialButton = new TestimonialButton();
+        testimonialButton.addActionListener(e -> openTestimonialLink());
+        panel.add(testimonialButton);
 
         donateButton = new DonateButton();
         donateButton.addActionListener(e -> openDonateLink());
@@ -1984,6 +1997,12 @@ public class AiChatPanel
         }
         if (headerSeparator != null) {
             headerSeparator.setForeground(ThemeColors.separator());
+        }
+        if (testimonialButton != null) {
+            testimonialButton.applyTheme();
+        }
+        if (donateButton != null) {
+            donateButton.applyTheme();
         }
         JScrollPane scrollPane = ChatScroller.scrollPaneOf(transcript);
         if (scrollPane != null) {

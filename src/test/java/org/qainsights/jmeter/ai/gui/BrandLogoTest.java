@@ -48,6 +48,17 @@ class BrandLogoTest {
     }
 
     @Test
+    void actionIconsRenderAtHeaderSize() {
+        for (String name : List.of("coffee", "feedback")) {
+            Icon icon = BrandLogo.actionIcon(name, 16);
+            assertNotNull(icon, name);
+            assertEquals(16, icon.getIconWidth());
+            assertEquals(16, icon.getIconHeight());
+            assertNonBlank(icon, 16, name);
+        }
+    }
+
+    @Test
     void unknownLogoReturnsNull() {
         assertNull(BrandLogo.icon("missing", 24));
     }
