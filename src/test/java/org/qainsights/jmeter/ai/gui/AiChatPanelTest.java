@@ -496,6 +496,8 @@ class AiChatPanelTest {
 
     @Test
     void narrowHeaderKeepsIconActionsVisible() throws Exception {
+        aiConfigMockedStatic.when(() -> AiConfig.getProperty("jmeter.ai.record.enabled", "false"))
+                .thenReturn("true");
         AiChatPanel panel = new AiChatPanel();
         panel.setSize(350, 700);
         layoutRecursively(panel);
@@ -505,11 +507,17 @@ class AiChatPanelTest {
         javax.swing.JButton testimonial = findButton(panel, "Share a testimonial");
         javax.swing.JButton newConversation = findButton(
                 panel, "Start a new conversation");
+        javax.swing.AbstractButton record = findButtonByText(panel, "Record");
+        javax.swing.JLabel recordingStatus = findLabelContaining(panel, "OFF");
 
         assertNotNull(whatsNew);
         assertNotNull(testimonial);
         assertNotNull(newConversation);
-        for (javax.swing.JButton button : java.util.List.of(whatsNew, testimonial, newConversation)) {
+        assertNotNull(record);
+        assertNotNull(recordingStatus);
+        assertFalse(recordingStatus.isVisible());
+        for (javax.swing.AbstractButton button : java.util.List.of(
+                record, whatsNew, testimonial, newConversation)) {
             java.awt.Point location = javax.swing.SwingUtilities.convertPoint(
                     button, 0, 0, panel);
             assertTrue(location.x >= 0);
@@ -557,6 +565,23 @@ class AiChatPanelTest {
                 layoutRecursively(container);
             }
         }
+    }
+
+    private static javax.swing.JLabel findLabelContaining(
+            java.awt.Container root, String text) {
+        for (java.awt.Component component : root.getComponents()) {
+            if (component instanceof javax.swing.JLabel label
+                    && label.getText() != null && label.getText().contains(text)) {
+                return label;
+            }
+            if (component instanceof java.awt.Container container) {
+                javax.swing.JLabel found = findLabelContaining(container, text);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
     }
 
     private static javax.swing.AbstractButton findButtonByText(

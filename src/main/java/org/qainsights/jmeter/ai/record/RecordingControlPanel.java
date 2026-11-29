@@ -49,6 +49,10 @@ public final class RecordingControlPanel extends JPanel {
         });
     }
 
+    public void setCompact(boolean compact) {
+        statusLabel.setVisible(!compact);
+    }
+
     /**
      * Retention sweep: deletes session directories older than
      * {@code jmeter.ai.record.retention.days} before a new session's artifacts

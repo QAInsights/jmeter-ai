@@ -887,6 +887,9 @@ public class AiChatPanel
         }
         boolean narrow = width < UiTokens.HEADER_COMPACT_WIDTH;
         if (recordingControl != null) {
+            if (recordingControl instanceof org.qainsights.jmeter.ai.record.RecordingControlPanel recordingPanel) {
+                recordingPanel.setCompact(narrow);
+            }
             recordingControl.setVisible(!narrow || recordingEnabled);
         }
         if (titleStack != null) {
