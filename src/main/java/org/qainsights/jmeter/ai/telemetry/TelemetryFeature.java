@@ -94,6 +94,7 @@ public enum TelemetryFeature {
     CLI_OTHER("cli_other"),
     MCP_SETUP_COPY("mcp_setup_copy"),
     DONATE_CLICK("donate_click"),
+    TESTIMONIAL_CLICK("testimonial_click"),
     CMD_FIX("cmd_fix"),
     FIX_ALREADY_PASSING("fix_already_passing"),
     FIX_FIXED("fix_fixed"),

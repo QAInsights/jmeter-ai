@@ -828,10 +828,18 @@ public class AiChatPanel
     }
 
     private void openDonateLink() {
+        openLink(Constants.DONATE_LINK, "donate");
+    }
+
+    private void openTestimonialLink() {
+        openLink(Constants.TESTIMONIAL_LINK, "testimonial");
+    }
+
+    private void openLink(String url, String description) {
         try {
-            Desktop.getDesktop().browse(new URI(Constants.DONATE_LINK));
+            Desktop.getDesktop().browse(new URI(url));
         } catch (Exception e) {
-            log.error("Failed to open donate link", e);
+            log.error("Failed to open {} link", description, e);
         }
     }
 
@@ -840,6 +848,10 @@ public class AiChatPanel
                 FlowLayout.RIGHT, UiTokens.HEADER_ACTION_GAP, 0));
         panel.setOpaque(false);
         panel.add(recordingControl);
+
+        TestimonialButton testimonialButton = new TestimonialButton();
+        testimonialButton.addActionListener(e -> openTestimonialLink());
+        panel.add(testimonialButton);
 
         donateButton = new DonateButton();
         donateButton.addActionListener(e -> openDonateLink());

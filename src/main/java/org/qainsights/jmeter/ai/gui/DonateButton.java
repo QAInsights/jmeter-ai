@@ -1,5 +1,6 @@
 package org.qainsights.jmeter.ai.gui;
 
+import java.awt.Dimension;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Insets;
@@ -24,10 +25,21 @@ class DonateButton extends JButton {
     private int rotationAngle;
 
     DonateButton() {
-        super("Donate");
+        super("");
         addActionListener(event -> Telemetry.record(TelemetryFeature.DONATE_CLICK));
-        setMargin(new Insets(2, 6, 2, 6));
-        HeaderButtonSizing.apply(this);
+        setIcon(BrandLogo.actionIcon("coffee", 16));
+        if (getIcon() == null) {
+            setText("Donate");
+            setMargin(new Insets(2, 6, 2, 6));
+            HeaderButtonSizing.apply(this);
+        } else {
+            setMargin(new Insets(0, 0, 0, 0));
+            Dimension size = new Dimension(
+                    UiTokens.HEADER_CONTROL_HEIGHT, UiTokens.HEADER_CONTROL_HEIGHT);
+            setPreferredSize(size);
+            setMinimumSize(size);
+            setMaximumSize(size);
+        }
         setAlignmentY(CENTER_ALIGNMENT);
         setToolTipText("Support this project as it takes time, tokens and resources to build and maintain");
         getAccessibleContext().setAccessibleName("Donate to support Feather Wand");
