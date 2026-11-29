@@ -443,39 +443,49 @@ class AiChatPanelTest {
         layoutRecursively(panel);
 
         javax.swing.AbstractButton record = findButtonByText(panel, "Record");
+        javax.swing.JButton whatsNew = findButton(panel, "What's new in Feather Wand");
         javax.swing.JButton testimonial = findButton(panel, "Share a testimonial");
         javax.swing.JButton donate = findButton(
                 panel, "Support this project as it takes time, tokens and resources to build and maintain");
         javax.swing.JButton overflow = findButton(panel, "More actions");
         javax.swing.JButton newConversation = findButton(panel, "Start a new conversation");
         assertNotNull(record);
+        assertNotNull(whatsNew);
         assertNotNull(testimonial);
         assertNotNull(donate);
         assertNotNull(overflow);
         assertNotNull(newConversation);
 
         for (javax.swing.AbstractButton button : java.util.List.of(
-                record, testimonial, donate, overflow, newConversation)) {
+                record, whatsNew, testimonial, donate, overflow, newConversation)) {
             assertEquals(org.qainsights.jmeter.ai.gui.theme.UiTokens.HEADER_CONTROL_HEIGHT,
                     button.getHeight());
         }
         assertTrue(record.getWidth()
                 >= org.qainsights.jmeter.ai.gui.theme.UiTokens.HEADER_TEXT_BUTTON_WIDTH);
         assertEquals(org.qainsights.jmeter.ai.gui.theme.UiTokens.HEADER_CONTROL_HEIGHT,
+                whatsNew.getWidth());
+        assertEquals(org.qainsights.jmeter.ai.gui.theme.UiTokens.HEADER_CONTROL_HEIGHT,
                 testimonial.getWidth());
         assertEquals(org.qainsights.jmeter.ai.gui.theme.UiTokens.HEADER_CONTROL_HEIGHT,
                 donate.getWidth());
 
         java.awt.Point recordPoint = javax.swing.SwingUtilities.convertPoint(record, 0, 0, panel);
+        java.awt.Point whatsNewPoint = javax.swing.SwingUtilities.convertPoint(whatsNew, 0, 0, panel);
         java.awt.Point testimonialPoint = javax.swing.SwingUtilities.convertPoint(testimonial, 0, 0, panel);
         java.awt.Point donatePoint = javax.swing.SwingUtilities.convertPoint(donate, 0, 0, panel);
         java.awt.Point overflowPoint = javax.swing.SwingUtilities.convertPoint(overflow, 0, 0, panel);
         java.awt.Point newPoint = javax.swing.SwingUtilities.convertPoint(newConversation, 0, 0, panel);
         int recordCenter = recordPoint.y + record.getHeight() / 2;
+        assertEquals(recordCenter, whatsNewPoint.y + whatsNew.getHeight() / 2);
         assertEquals(recordCenter, testimonialPoint.y + testimonial.getHeight() / 2);
         assertEquals(recordCenter, donatePoint.y + donate.getHeight() / 2);
         assertEquals(recordCenter, overflowPoint.y + overflow.getHeight() / 2);
         assertEquals(recordCenter, newPoint.y + newConversation.getHeight() / 2);
+        assertEquals(org.qainsights.jmeter.ai.gui.theme.UiTokens.HEADER_ACTION_GAP,
+                whatsNewPoint.x - recordPoint.x - record.getWidth());
+        assertEquals(org.qainsights.jmeter.ai.gui.theme.UiTokens.HEADER_ACTION_GAP,
+                testimonialPoint.x - whatsNewPoint.x - whatsNew.getWidth());
         assertEquals(org.qainsights.jmeter.ai.gui.theme.UiTokens.HEADER_ACTION_GAP,
                 donatePoint.x - testimonialPoint.x - testimonial.getWidth());
         assertEquals(org.qainsights.jmeter.ai.gui.theme.UiTokens.HEADER_ACTION_GAP,
@@ -491,13 +501,15 @@ class AiChatPanelTest {
         layoutRecursively(panel);
         flushEdt();
         layoutRecursively(panel);
+        javax.swing.JButton whatsNew = findButton(panel, "What's new in Feather Wand");
         javax.swing.JButton testimonial = findButton(panel, "Share a testimonial");
         javax.swing.JButton newConversation = findButton(
                 panel, "Start a new conversation");
 
+        assertNotNull(whatsNew);
         assertNotNull(testimonial);
         assertNotNull(newConversation);
-        for (javax.swing.JButton button : java.util.List.of(testimonial, newConversation)) {
+        for (javax.swing.JButton button : java.util.List.of(whatsNew, testimonial, newConversation)) {
             java.awt.Point location = javax.swing.SwingUtilities.convertPoint(
                     button, 0, 0, panel);
             assertTrue(location.x >= 0);
