@@ -149,6 +149,7 @@ public class AiChatPanel
     private JComponent recordingControl;
     private boolean recordingEnabled;
     private DonateButton donateButton;
+    private TestimonialButton testimonialButton;
     private GeminiBorderPanel geminiBorderPanel;
     private final ReasoningSettings reasoningSettings = new ReasoningSettings();
     private ReasoningControls reasoningControls;
@@ -849,7 +850,7 @@ public class AiChatPanel
         panel.setOpaque(false);
         panel.add(recordingControl);
 
-        TestimonialButton testimonialButton = new TestimonialButton();
+        testimonialButton = new TestimonialButton();
         testimonialButton.addActionListener(e -> openTestimonialLink());
         panel.add(testimonialButton);
 
@@ -1996,6 +1997,12 @@ public class AiChatPanel
         }
         if (headerSeparator != null) {
             headerSeparator.setForeground(ThemeColors.separator());
+        }
+        if (testimonialButton != null) {
+            testimonialButton.applyTheme();
+        }
+        if (donateButton != null) {
+            donateButton.applyTheme();
         }
         JScrollPane scrollPane = ChatScroller.scrollPaneOf(transcript);
         if (scrollPane != null) {

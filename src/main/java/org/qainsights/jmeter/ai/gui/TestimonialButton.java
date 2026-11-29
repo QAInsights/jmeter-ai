@@ -24,4 +24,10 @@ class TestimonialButton extends QuietButton {
         setToolTipText("Share a testimonial");
         getAccessibleContext().setAccessibleName("Share a testimonial");
     }
+
+    void applyTheme() {
+        if (getText() == null || getText().isEmpty()) {
+            setIcon(BrandLogo.actionIcon("feedback", 16));
+        }
+    }
 }

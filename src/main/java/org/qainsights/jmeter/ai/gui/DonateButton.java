@@ -46,6 +46,12 @@ class DonateButton extends JButton {
         animationTimer = new Timer(45, event -> advanceAnimation());
     }
 
+    void applyTheme() {
+        if (getText() == null || getText().isEmpty()) {
+            setIcon(BrandLogo.actionIcon("coffee", 16));
+        }
+    }
+
     @Override
     public void addNotify() {
         super.addNotify();
