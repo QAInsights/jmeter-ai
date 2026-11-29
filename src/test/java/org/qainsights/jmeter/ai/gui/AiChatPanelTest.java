@@ -508,14 +508,15 @@ class AiChatPanelTest {
         javax.swing.JButton newConversation = findButton(
                 panel, "Start a new conversation");
         javax.swing.AbstractButton record = findButtonByText(panel, "Record");
-        javax.swing.JLabel recordingStatus = findLabelContaining(panel, "OFF");
+        javax.swing.JLabel recordingStatus = findLabelContaining(panel, "○");
 
         assertNotNull(whatsNew);
         assertNotNull(testimonial);
         assertNotNull(newConversation);
         assertNotNull(record);
         assertNotNull(recordingStatus);
-        assertFalse(recordingStatus.isVisible());
+        assertTrue(recordingStatus.isVisible());
+        assertEquals("Recording OFF", recordingStatus.getToolTipText());
         for (javax.swing.AbstractButton button : java.util.List.of(
                 record, whatsNew, testimonial, newConversation)) {
             java.awt.Point location = javax.swing.SwingUtilities.convertPoint(
