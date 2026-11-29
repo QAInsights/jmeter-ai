@@ -517,12 +517,18 @@ class AiChatPanelTest {
         assertNotNull(recordingStatus);
         assertTrue(recordingStatus.isVisible());
         assertEquals("Recording OFF", recordingStatus.getToolTipText());
+        int actionCenter = -1;
         for (javax.swing.AbstractButton button : java.util.List.of(
                 record, whatsNew, testimonial, newConversation)) {
             java.awt.Point location = javax.swing.SwingUtilities.convertPoint(
                     button, 0, 0, panel);
             assertTrue(location.x >= 0);
             assertTrue(location.x + button.getWidth() <= panel.getWidth());
+            int center = location.y + button.getHeight() / 2;
+            if (actionCenter < 0) {
+                actionCenter = center;
+            }
+            assertEquals(actionCenter, center);
         }
     }
 
