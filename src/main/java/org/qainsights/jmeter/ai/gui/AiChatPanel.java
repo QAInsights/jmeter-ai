@@ -150,6 +150,7 @@ public class AiChatPanel
     private boolean recordingEnabled;
     private DonateButton donateButton;
     private TestimonialButton testimonialButton;
+    private WhatsNewButton whatsNewButton;
     private GeminiBorderPanel geminiBorderPanel;
     private final ReasoningSettings reasoningSettings = new ReasoningSettings();
     private ReasoningControls reasoningControls;
@@ -832,6 +833,10 @@ public class AiChatPanel
         openLink(Constants.DONATE_LINK, "donate");
     }
 
+    private void openWhatsNewLink() {
+        openLink(Constants.WHATS_NEW_LINK, "what's new");
+    }
+
     private void openTestimonialLink() {
         openLink(Constants.TESTIMONIAL_LINK, "testimonial");
     }
@@ -849,6 +854,10 @@ public class AiChatPanel
                 FlowLayout.RIGHT, UiTokens.HEADER_ACTION_GAP, 0));
         panel.setOpaque(false);
         panel.add(recordingControl);
+
+        whatsNewButton = new WhatsNewButton();
+        whatsNewButton.addActionListener(e -> openWhatsNewLink());
+        panel.add(whatsNewButton);
 
         testimonialButton = new TestimonialButton();
         testimonialButton.addActionListener(e -> openTestimonialLink());
@@ -878,6 +887,9 @@ public class AiChatPanel
         }
         boolean narrow = width < UiTokens.HEADER_COMPACT_WIDTH;
         if (recordingControl != null) {
+            if (recordingControl instanceof org.qainsights.jmeter.ai.record.RecordingControlPanel recordingPanel) {
+                recordingPanel.setCompact(narrow);
+            }
             recordingControl.setVisible(!narrow || recordingEnabled);
         }
         if (titleStack != null) {
@@ -1997,6 +2009,9 @@ public class AiChatPanel
         }
         if (headerSeparator != null) {
             headerSeparator.setForeground(ThemeColors.separator());
+        }
+        if (whatsNewButton != null) {
+            whatsNewButton.applyTheme();
         }
         if (testimonialButton != null) {
             testimonialButton.applyTheme();
