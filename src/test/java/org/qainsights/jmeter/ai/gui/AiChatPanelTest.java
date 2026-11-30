@@ -160,7 +160,7 @@ class AiChatPanelTest {
             AiChatPanel panel = new AiChatPanel();
             java.lang.reflect.Field field = AiChatPanel.class.getDeclaredField("messageField");
             field.setAccessible(true);
-            javax.swing.JTextArea input = (javax.swing.JTextArea) field.get(panel);
+            javax.swing.text.JTextComponent input = (javax.swing.text.JTextComponent) field.get(panel);
             java.lang.reflect.Method use = AiChatPanel.class.getDeclaredMethod(
                     "useStarterSuggestion", ChatStarterSuggestion.class);
             use.setAccessible(true);
@@ -195,6 +195,40 @@ class AiChatPanelTest {
                     org.qainsights.jmeter.ai.telemetry.TelemetryFeature.CHAT_STARTER_PICK),
                     org.mockito.Mockito.never());
         }
+    }
+
+    @Test
+    void longComposerDraftKeepsScrollPaneCappedWhileContentCanScroll() throws Exception {
+        onEdtWithPanelConfig(() -> {
+            AiChatPanel panel = new AiChatPanel();
+            java.lang.reflect.Field field = AiChatPanel.class.getDeclaredField("messageField");
+            field.setAccessible(true);
+            javax.swing.text.JTextComponent input = (javax.swing.text.JTextComponent) field.get(panel);
+            javax.swing.JScrollPane scrollPane = (javax.swing.JScrollPane)
+                    javax.swing.SwingUtilities.getAncestorOfClass(javax.swing.JScrollPane.class, input);
+
+            int maximumViewportHeight = ((org.qainsights.jmeter.ai.gui.composer.RichComposerPane) input)
+                    .preferredViewportHeight();
+            input.setText("one\ntwo\nthree\nfour\nfive\nsix\nseven\neight");
+
+            assertTrue(input.getPreferredSize().height > maximumViewportHeight);
+            assertEquals(maximumViewportHeight, scrollPane.getPreferredSize().height);
+
+            scrollPane.setSize(320, maximumViewportHeight);
+            scrollPane.doLayout();
+            input.validate();
+            javax.swing.JViewport viewport = scrollPane.getViewport();
+            int maxScrollY = viewport.getViewSize().height - viewport.getExtentSize().height;
+            assertTrue(maxScrollY > 0);
+
+            viewport.setViewPosition(new java.awt.Point(0, maxScrollY));
+            input.setSize(viewport.getViewSize());
+            input.getUI().getRootView(input).setSize(input.getWidth(), input.getHeight());
+            java.awt.geom.Rectangle2D endBounds = input.modelToView2D(input.getDocument().getLength() - 1);
+            assertEquals(maxScrollY, viewport.getViewPosition().y);
+            assertTrue(endBounds.getY() >= maxScrollY);
+            assertTrue(endBounds.getY() < maxScrollY + viewport.getExtentSize().height);
+        });
     }
 
     @Test

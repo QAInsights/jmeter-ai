@@ -12,7 +12,7 @@ import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 public class IntellisensePopup {
     private final JPopupMenu popupMenu;
     protected final JList<String> suggestionList; // Changed to protected for testing
-    private final JScrollPane scrollPane;
+    protected final JScrollPane scrollPane;
 
     /**
      * Supplies the one-line description shown under a suggestion. Defaults to
@@ -22,6 +22,7 @@ public class IntellisensePopup {
      */
     private java.util.function.Function<String, String> descriptionLookup =
             CommandIntellisenseProvider::getDescription;
+    private java.util.function.BiFunction<String, Integer, String> indexedDescriptionLookup;
 
     public IntellisensePopup() {
         popupMenu = new JPopupMenu();
@@ -33,7 +34,9 @@ public class IntellisensePopup {
         suggestionList.setSelectionForeground(
                 org.qainsights.jmeter.ai.gui.theme.ThemeColors.foreground());
         suggestionList.setFixedCellHeight(UiTokens.SUGGESTION_ROW_HEIGHT);
-        suggestionList.setCellRenderer(new SuggestionCellRenderer(() -> descriptionLookup));
+        SuggestionCellRenderer renderer = new SuggestionCellRenderer(() -> descriptionLookup);
+        renderer.setIndexedDescriptionLookupSupplier(() -> indexedDescriptionLookup);
+        suggestionList.setCellRenderer(renderer);
         scrollPane = new JScrollPane(suggestionList);
         scrollPane.setBorder(null);
         popupMenu.setBackground(org.qainsights.jmeter.ai.gui.theme.ThemeColors.elevatedSurface());
@@ -49,6 +52,13 @@ public class IntellisensePopup {
         this.descriptionLookup = lookup != null ? lookup : CommandIntellisenseProvider::getDescription;
     }
 
+    /** Overrides descriptions with access to each row's index in the current suggestion list. */
+    public void setIndexedDescriptionLookup(
+            java.util.function.BiFunction<String, Integer, String> lookup) {
+        this.indexedDescriptionLookup = lookup;
+        suggestionList.repaint();
+    }
+
     /**
      * Shows the popup docked above the anchor, stretched to the anchor's
      * width - same placement rule as the model picker. The input box sits at
@@ -57,13 +67,35 @@ public class IntellisensePopup {
      */
     public void showAbove(Component parent, int x, int y, List<String> suggestions) {
         prepare(suggestions);
-        if (parent.getWidth() > 0) {
-            Dimension preferred = scrollPane.getPreferredSize();
-            scrollPane.setPreferredSize(new Dimension(parent.getWidth(), preferred.height));
-        }
+        sizeScrollPane(parent.getWidth());
         popupMenu.pack();
         popupMenu.show(parent, x, aboveY(y, popupMenu.getPreferredSize().height));
         parent.requestFocusInWindow();
+    }
+
+    /**
+     * Applies the dock width while measuring height from the current visible
+     * row count. Clearing the explicit size first prevents a previous five-row
+     * popup from freezing later one-row popups at the old height.
+     */
+    Dimension sizeScrollPane(int width) {
+        scrollPane.setPreferredSize(null);
+        Dimension natural = scrollPane.getPreferredSize();
+        if (width <= 0) {
+            return natural;
+        }
+        int height = natural.height;
+        Insets insets = scrollPane.getInsets();
+        int viewportWidth = width - insets.left - insets.right;
+        if (suggestionList.getModel().getSize() > suggestionList.getVisibleRowCount()) {
+            viewportWidth -= scrollPane.getVerticalScrollBar().getPreferredSize().width;
+        }
+        if (suggestionList.getPreferredSize().width > Math.max(0, viewportWidth)) {
+            height += scrollPane.getHorizontalScrollBar().getPreferredSize().height;
+        }
+        Dimension sized = new Dimension(width, height);
+        scrollPane.setPreferredSize(sized);
+        return sized;
     }
 
     private void prepare(List<String> suggestions) {
@@ -129,6 +161,8 @@ public class IntellisensePopup {
      */
     static class SuggestionCellRenderer extends DefaultListCellRenderer {
         private final java.util.function.Supplier<java.util.function.Function<String, String>> descriptionLookup;
+        private java.util.function.Supplier<java.util.function.BiFunction<String, Integer, String>>
+                indexedDescriptionLookupSupplier = () -> null;
 
         SuggestionCellRenderer() {
             this(() -> CommandIntellisenseProvider::getDescription);
@@ -139,33 +173,48 @@ public class IntellisensePopup {
             this.descriptionLookup = descriptionLookup;
         }
 
+        void setIndexedDescriptionLookupSupplier(
+                java.util.function.Supplier<java.util.function.BiFunction<String, Integer, String>> supplier) {
+            this.indexedDescriptionLookupSupplier = supplier != null ? supplier : () -> null;
+        }
+
         @Override
         public Component getListCellRendererComponent(
                 JList<?> list, Object value, int index,
                 boolean isSelected, boolean cellHasFocus) {
             String command = value == null ? "" : value.toString();
-            String description = descriptionLookup.get().apply(command);
+            java.util.function.BiFunction<String, Integer, String> indexedLookup =
+                    indexedDescriptionLookupSupplier.get();
+            String description = indexedLookup != null
+                    ? indexedLookup.apply(command, index)
+                    : descriptionLookup.get().apply(command);
             if (description == null) {
                 description = "";
             }
 
             JLabel label = (JLabel) super.getListCellRendererComponent(
-                    list, command, index, isSelected, cellHasFocus);
+                    list, "", index, isSelected, cellHasFocus);
 
+            Color primary = org.qainsights.jmeter.ai.gui.theme.ThemeColors.foreground();
+            String primaryCss = "rgb(" + primary.getRed() + "," + primary.getGreen() + "," + primary.getBlue() + ")";
             if (description.isEmpty()) {
                 // Swing renders any label text starting with "<html" as HTML,
                 // so a user-saved prompt name must not reach setText raw.
-                label.setText(isHtml(command) ? "<html>" + escapeHtml(command) + "</html>" : command);
+                label.setText(isHtml(command)
+                        ? "<html><span style='color:" + primaryCss + "'>" + escapeHtml(command) + "</span></html>"
+                        : command);
                 label.setBorder(BorderFactory.createEmptyBorder(6, 12, 6, 12));
             } else {
                 Color secondary = org.qainsights.jmeter.ai.gui.theme.ThemeColors.secondaryText();
-                label.setText("<html><b>" + escapeHtml(command) + "</b><br>"
+                label.setText("<html><b><span style='color:" + primaryCss + "'>" + escapeHtml(command)
+                        + "</span></b><br>"
                         + "<span style='color:rgb(" + secondary.getRed() + ","
                         + secondary.getGreen() + "," + secondary.getBlue()
                         + ");font-size:9px;'>" + escapeHtml(description) + "</span></html>");
                 label.setBorder(BorderFactory.createEmptyBorder(5, 12, 5, 12));
             }
             label.setOpaque(true);
+            label.setForeground(org.qainsights.jmeter.ai.gui.theme.ThemeColors.foreground());
             label.setBackground(isSelected
                     ? org.qainsights.jmeter.ai.gui.theme.ThemeColors.selectedBackground()
                     : org.qainsights.jmeter.ai.gui.theme.ThemeColors.elevatedSurface());

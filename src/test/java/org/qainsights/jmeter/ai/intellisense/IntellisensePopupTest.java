@@ -104,6 +104,57 @@ public class IntellisensePopupTest {
         assertEquals("item 0", popup.getSelectedValue());
     }
 
+
+    @Test
+    public void popupHeightShrinksAfterFewerSuggestions() {
+        String[] five = {"one", "two", "three", "four", "five"};
+        popup.suggestionList.setListData(five);
+        popup.suggestionList.setVisibleRowCount(5);
+        java.awt.Dimension fiveRows = popup.sizeScrollPane(320);
+
+        popup.suggestionList.setListData(new String[]{"one"});
+        popup.suggestionList.setVisibleRowCount(1);
+        java.awt.Dimension oneRow = popup.sizeScrollPane(320);
+
+        assertEquals(320, oneRow.width);
+        assertTrue(oneRow.height < fiveRows.height,
+                "a one-row picker must not retain the previous five-row height");
+    }
+
+
+    @Test
+    public void narrowPopupReservesHeightForHorizontalScrollbar() {
+        popup.suggestionList.setListData(new String[]{"a very long suggestion row that cannot fit"});
+        popup.suggestionList.setVisibleRowCount(1);
+
+        java.awt.Dimension narrow = popup.sizeScrollPane(80);
+        java.awt.Dimension wide = popup.sizeScrollPane(1000);
+
+        assertTrue(narrow.height > wide.height,
+                "horizontal scrolling must not consume the only visible row's height");
+    }
+
+    @Test
+    public void verticalScrollbarCanForceHorizontalScrollbarAfterLayout() {
+        String longest = "a very long suggestion row that exactly fills the dock width";
+        popup.suggestionList.setListData(new String[]{longest, "two", "three", "four", "five"});
+        popup.suggestionList.setVisibleRowCount(5);
+        int contentWidth = popup.suggestionList.getPreferredSize().width;
+        int width = contentWidth + popup.scrollPane.getInsets().left + popup.scrollPane.getInsets().right;
+        java.awt.Dimension noVerticalBar = popup.sizeScrollPane(width);
+
+        popup.suggestionList.setListData(new String[]{longest, "two", "three", "four", "five", "six"});
+        popup.suggestionList.setVisibleRowCount(5);
+        java.awt.Dimension withVerticalBar = popup.sizeScrollPane(width);
+
+        assertTrue(withVerticalBar.height > noVerticalBar.height,
+                "the vertical scrollbar leaves less width for content and can require horizontal scrolling");
+        popup.scrollPane.setSize(withVerticalBar);
+        popup.scrollPane.doLayout();
+        assertTrue(popup.scrollPane.getHorizontalScrollBar().isVisible(),
+                "the laid-out viewport should really need horizontal scrolling in this state");
+    }
+
     @Test
     public void testAddSuggestionClickListener() {
         // Create a flag to track if listener was called

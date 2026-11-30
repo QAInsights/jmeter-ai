@@ -10,10 +10,14 @@ import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.text.AttributedCharacterIterator;
+import java.util.ArrayList;
 import java.util.List;
-import javax.swing.JTextArea;
+import javax.swing.text.JTextComponent;
 import javax.swing.JViewport;
 import javax.swing.SwingUtilities;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
+import org.qainsights.jmeter.ai.gui.composer.RichComposerPane;
 import org.qainsights.jmeter.ai.telemetry.Telemetry;
 import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
 
@@ -30,7 +34,7 @@ public class InputBoxIntellisense {
     record Insertion(String text, int caret) {
     }
 
-    private final JTextArea textArea;
+    private final JTextComponent textArea;
     private final CommandIntellisenseProvider intellisenseProvider;
     private final IntellisensePopup intellisensePopup;
 
@@ -44,12 +48,25 @@ public class InputBoxIntellisense {
     private List<org.qainsights.jmeter.ai.service.prompts.PromptLibrary.Prompt> promptMatches =
             List.of();
 
+    private enum SuggestionKind {
+        COMMAND,
+        ELEMENT
+    }
+
+    private record SuggestionEntry(String display, SuggestionKind kind, ElementMention element) {
+    }
+
+    /** Display rows for the current mixed command/element popup, parallel to the popup list. */
+    private List<SuggestionEntry> suggestionEntries = List.of();
+    private JMeterElementIntellisenseProvider elementProvider;
+
     /**
      * True while the system IME is composing a character (e.g. Pinyin on Windows).
      * When composing, key events related to candidate selection must NOT be
      * intercepted by the intellisense popup.
      */
     private volatile boolean imeComposing = false;
+    private boolean updateScheduled;
     private Runnable submitAction;
 
     /**
@@ -57,13 +74,14 @@ public class InputBoxIntellisense {
      *
      * @param textArea The text area to add intellisense to
      */
-    public InputBoxIntellisense(JTextArea textArea) {
+    public InputBoxIntellisense(JTextComponent textArea) {
         this.textArea = textArea;
         this.intellisenseProvider = new CommandIntellisenseProvider();
         this.intellisensePopup = new IntellisensePopup();
 
         setupKeyListeners();
         setupMouseListeners();
+        setupDocumentListener();
     }
 
     /** Sets the prompt library backing the {@code @prompts} picker mode. */
@@ -81,6 +99,51 @@ public class InputBoxIntellisense {
 
     public void setSubmitAction(Runnable submitAction) {
         this.submitAction = submitAction;
+    }
+
+    /** Enables live JMeter element suggestions in the @ picker. */
+    public void setElementProvider(JMeterElementIntellisenseProvider elementProvider) {
+        this.elementProvider = elementProvider;
+    }
+
+    /** Programmatic paste/token transformation must refresh the picker just like typing. */
+    private void setupDocumentListener() {
+        textArea.getDocument().addDocumentListener(new DocumentListener() {
+            @Override
+            public void insertUpdate(DocumentEvent e) {
+                scheduleUpdate();
+            }
+
+            @Override
+            public void removeUpdate(DocumentEvent e) {
+                scheduleUpdate();
+            }
+
+            @Override
+            public void changedUpdate(DocumentEvent e) {
+                // Attribute-only changes do not alter the active token.
+            }
+
+            private void scheduleUpdate() {
+                scheduleIntellisenseUpdate();
+            }
+        });
+    }
+
+
+    private void scheduleIntellisenseUpdate() {
+        if (imeComposing || updateScheduled) {
+            return;
+        }
+        updateScheduled = true;
+        SwingUtilities.invokeLater(() -> {
+            updateScheduled = false;
+            java.awt.Window window = SwingUtilities.getWindowAncestor(textArea);
+            if (window != null) {
+                window.validate();
+            }
+            updateIntellisense();
+        });
     }
 
     /**
@@ -147,7 +210,7 @@ public class InputBoxIntellisense {
                         return true;
                     }
                     if (insertSelectedCommand()) {
-                        updateIntellisense();
+                        scheduleIntellisenseUpdate();
                     } else {
                         intellisensePopup.hide();
                     }
@@ -155,7 +218,7 @@ public class InputBoxIntellisense {
                 }
                 case KeyEvent.VK_TAB -> {
                     if (insertSelectedCommand()) {
-                        updateIntellisense();
+                        scheduleIntellisenseUpdate();
                     } else {
                         intellisensePopup.hide();
                     }
@@ -211,7 +274,7 @@ public class InputBoxIntellisense {
                         return;
                     }
 
-                    updateIntellisense();
+                    scheduleIntellisenseUpdate();
                 }
             }
         );
@@ -234,19 +297,19 @@ public class InputBoxIntellisense {
         String before = text.substring(0, atIdx);
         int replacementEnd = position;
         while (replacementEnd < text.length()
-                && !Character.isWhitespace(text.charAt(replacementEnd))) {
+                && !isTokenWhitespace(text.charAt(replacementEnd))) {
             replacementEnd++;
         }
         String after = text.substring(replacementEnd);
         String inserted = insertion;
         if (commandPick) {
             inserted = inserted.stripTrailing();
-            if (after.isEmpty() || !Character.isWhitespace(after.charAt(0))) {
+            if (after.isEmpty() || !isTokenWhitespace(after.charAt(0))) {
                 inserted += " ";
             }
         }
         int insertedCaret = before.length() + inserted.length();
-        if (commandPick && !after.isEmpty() && Character.isWhitespace(after.charAt(0))) {
+        if (commandPick && !after.isEmpty() && isTokenWhitespace(after.charAt(0))) {
             insertedCaret++;
         }
         return new Insertion(before + inserted + after, insertedCaret);
@@ -256,7 +319,7 @@ public class InputBoxIntellisense {
         if (text == null || selected == null || caret <= 0 || caret > text.length()) {
             return false;
         }
-        if (caret < text.length() && !Character.isWhitespace(text.charAt(caret))) {
+        if (caret < text.length() && !isTokenWhitespace(text.charAt(caret))) {
             return false;
         }
         int atIdx = text.lastIndexOf("@", caret - 1);
@@ -265,7 +328,7 @@ public class InputBoxIntellisense {
         }
         String token = text.substring(atIdx, caret);
         return !PROMPTS_COMMAND.equals(selected)
-                && !token.startsWith(PROMPTS_COMMAND + " ") && token.equals(selected);
+                && !hasPromptModeBoundary(token) && token.equals(selected);
     }
 
     static boolean shouldRefreshAfterPick(String selected) {
@@ -282,7 +345,7 @@ public class InputBoxIntellisense {
                 public void mouseClicked(MouseEvent e) {
                     if (e.getClickCount() == 1) {
                         if (insertSelectedCommand()) {
-                            updateIntellisense();
+                            scheduleIntellisenseUpdate();
                         } else {
                             intellisensePopup.hide();
                         }
@@ -305,8 +368,23 @@ public class InputBoxIntellisense {
             return null;
         }
         String token = text.substring(atIdx, caret);
-        String trigger = PROMPTS_COMMAND + " ";
-        return token.startsWith(trigger) ? token.substring(trigger.length()) : null;
+        return hasPromptModeBoundary(token)
+                ? token.substring(PROMPTS_COMMAND.length() + 1)
+                : null;
+    }
+
+    private static boolean hasPromptModeBoundary(String token) {
+        return token.length() > PROMPTS_COMMAND.length()
+                && token.startsWith(PROMPTS_COMMAND)
+                && isHorizontalTokenWhitespace(token.charAt(PROMPTS_COMMAND.length()));
+    }
+
+    private static boolean isHorizontalTokenWhitespace(char c) {
+        return c == '\t' || Character.isSpaceChar(c);
+    }
+
+    private static boolean isTokenWhitespace(char c) {
+        return Character.isWhitespace(c) || Character.isSpaceChar(c);
     }
 
     /**
@@ -361,18 +439,55 @@ public class InputBoxIntellisense {
             } else {
                 exitPromptMode();
                 String prefix = text.substring(atIdx, caret);
-                suggestions = intellisenseProvider.getSuggestions(prefix);
+                suggestions = mixedSuggestions(prefix);
             }
 
             if (!suggestions.isEmpty()) {
                 showAt(suggestions);
             } else {
+                suggestionEntries = List.of();
                 intellisensePopup.hide();
             }
         } else {
+            suggestionEntries = List.of();
             exitPromptMode();
             intellisensePopup.hide();
         }
+    }
+
+    /**
+     * Builds the normal @ picker: Feather Wand commands first, then live
+     * JMeter elements matching the same query. Popup rows remain strings for
+     * keyboard compatibility while this entry list preserves which object each
+     * row represents, including duplicate element names.
+     */
+    private List<String> mixedSuggestions(String prefix) {
+        List<String> commands = intellisenseProvider.getSuggestions(prefix);
+        String elementQuery = prefix.startsWith("@") ? prefix.substring(1) : prefix;
+        List<ElementMention> elements = elementProvider == null
+                ? List.of()
+                : elementProvider.suggestions(elementQuery);
+
+        List<SuggestionEntry> entries = new ArrayList<>();
+        for (String command : commands) {
+            entries.add(new SuggestionEntry(command, SuggestionKind.COMMAND, null));
+        }
+        for (ElementMention element : elements) {
+            entries.add(new SuggestionEntry(element.name(), SuggestionKind.ELEMENT, element));
+        }
+        suggestionEntries = entries;
+
+        int commandCount = commands.size();
+        intellisensePopup.setIndexedDescriptionLookup((value, index) -> {
+            if (index >= 0 && index < entries.size()) {
+                SuggestionEntry entry = entries.get(index);
+                if (entry.kind() == SuggestionKind.ELEMENT) {
+                    return entry.element().description();
+                }
+            }
+            return index < commandCount ? CommandIntellisenseProvider.getDescription(value) : "";
+        });
+        return entries.stream().map(SuggestionEntry::display).toList();
     }
 
     /**
@@ -393,7 +508,7 @@ public class InputBoxIntellisense {
      * area is scrolled (its top edge is always visible), else the text area
      * itself. Package-private for tests.
      */
-    static Component anchorFor(JTextArea textArea) {
+    static Component anchorFor(JTextComponent textArea) {
         Container viewport = SwingUtilities.getAncestorOfClass(JViewport.class, textArea);
         return viewport != null ? viewport : textArea;
     }
@@ -480,6 +595,8 @@ public class InputBoxIntellisense {
      * previews. Returns the names to show. Package-private for tests.
      */
     List<String> promptSuggestions(String query) {
+        suggestionEntries = List.of();
+        intellisensePopup.setIndexedDescriptionLookup(null);
         promptMatches = promptLibrary.filter(query);
         intellisensePopup.setDescriptionLookup(name ->
             promptLibrary.find(name)
@@ -494,6 +611,7 @@ public class InputBoxIntellisense {
     private void exitPromptMode() {
         promptMatches = List.of();
         intellisensePopup.setDescriptionLookup(null);
+        intellisensePopup.setIndexedDescriptionLookup(null);
     }
 
     /**
@@ -501,23 +619,48 @@ public class InputBoxIntellisense {
      */
     private boolean insertSelectedCommand() {
         String selectedValue = intellisensePopup.getSelectedValue();
+        int selectedIndex = intellisensePopup.getSelectedIndex();
+        SuggestionEntry selectedEntry = selectedIndex >= 0 && selectedIndex < suggestionEntries.size()
+                ? suggestionEntries.get(selectedIndex)
+                : null;
+        if (selectedEntry != null && selectedEntry.kind() == SuggestionKind.ELEMENT) {
+            Telemetry.record(TelemetryFeature.INTELLISENSE_PICK);
+            ElementMention mention = selectedEntry.element();
+            if (textArea instanceof RichComposerPane composer) {
+                composer.insertElementMention(mention, textArea.getCaretPosition());
+            } else {
+                insertPlainText("@" + mention.name());
+            }
+            suggestionEntries = List.of();
+            exitPromptMode();
+            return false;
+        }
+
         boolean refresh = promptMatches.isEmpty() && shouldRefreshAfterPick(selectedValue);
         String selected = insertionFor(selectedValue);
         if (selected != null) {
             Telemetry.record(TelemetryFeature.INTELLISENSE_PICK);
             try {
-                String text = textArea.getText();
-                Insertion inserted = insert(text, textArea.getCaretPosition(),
-                        selected, promptMatches.isEmpty());
-                if (!inserted.text().equals(text)) {
-                    textArea.setText(inserted.text());
+                if (textArea instanceof RichComposerPane composer) {
+                    composer.replaceActiveToken(textArea.getCaretPosition(), selected, promptMatches.isEmpty());
+                } else {
+                    insertPlainText(selected);
                 }
-                textArea.setCaretPosition(inserted.caret());
                 exitPromptMode();
             } catch (Exception ex) {
                 // fallback: do nothing
             }
         }
         return refresh;
+    }
+
+    /** Plain-text fallback used by tests and by non-rich text components. */
+    private void insertPlainText(String selected) {
+        String text = textArea.getText();
+        Insertion inserted = insert(text, textArea.getCaretPosition(), selected, promptMatches.isEmpty());
+        if (!inserted.text().equals(text)) {
+            textArea.setText(inserted.text());
+        }
+        textArea.setCaretPosition(inserted.caret());
     }
 }
