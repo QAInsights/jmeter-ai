@@ -253,19 +253,19 @@ public class InputBoxIntellisense {
         String before = text.substring(0, atIdx);
         int replacementEnd = position;
         while (replacementEnd < text.length()
-                && !Character.isWhitespace(text.charAt(replacementEnd))) {
+                && !isTokenWhitespace(text.charAt(replacementEnd))) {
             replacementEnd++;
         }
         String after = text.substring(replacementEnd);
         String inserted = insertion;
         if (commandPick) {
             inserted = inserted.stripTrailing();
-            if (after.isEmpty() || !Character.isWhitespace(after.charAt(0))) {
+            if (after.isEmpty() || !isTokenWhitespace(after.charAt(0))) {
                 inserted += " ";
             }
         }
         int insertedCaret = before.length() + inserted.length();
-        if (commandPick && !after.isEmpty() && Character.isWhitespace(after.charAt(0))) {
+        if (commandPick && !after.isEmpty() && isTokenWhitespace(after.charAt(0))) {
             insertedCaret++;
         }
         return new Insertion(before + inserted + after, insertedCaret);
@@ -275,7 +275,7 @@ public class InputBoxIntellisense {
         if (text == null || selected == null || caret <= 0 || caret > text.length()) {
             return false;
         }
-        if (caret < text.length() && !Character.isWhitespace(text.charAt(caret))) {
+        if (caret < text.length() && !isTokenWhitespace(text.charAt(caret))) {
             return false;
         }
         int atIdx = text.lastIndexOf("@", caret - 1);
@@ -284,7 +284,7 @@ public class InputBoxIntellisense {
         }
         String token = text.substring(atIdx, caret);
         return !PROMPTS_COMMAND.equals(selected)
-                && !token.startsWith(PROMPTS_COMMAND + " ") && token.equals(selected);
+                && !hasPromptModeBoundary(token) && token.equals(selected);
     }
 
     static boolean shouldRefreshAfterPick(String selected) {
@@ -324,8 +324,19 @@ public class InputBoxIntellisense {
             return null;
         }
         String token = text.substring(atIdx, caret);
-        String trigger = PROMPTS_COMMAND + " ";
-        return token.startsWith(trigger) ? token.substring(trigger.length()) : null;
+        return hasPromptModeBoundary(token)
+                ? token.substring(PROMPTS_COMMAND.length() + 1)
+                : null;
+    }
+
+    private static boolean hasPromptModeBoundary(String token) {
+        return token.length() > PROMPTS_COMMAND.length()
+                && token.startsWith(PROMPTS_COMMAND)
+                && isTokenWhitespace(token.charAt(PROMPTS_COMMAND.length()));
+    }
+
+    private static boolean isTokenWhitespace(char c) {
+        return Character.isWhitespace(c) || Character.isSpaceChar(c);
     }
 
     /**

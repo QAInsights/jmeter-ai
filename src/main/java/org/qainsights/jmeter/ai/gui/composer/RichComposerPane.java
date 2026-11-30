@@ -417,7 +417,7 @@ public class RichComposerPane extends JTextPane {
     }
 
     private static boolean isSeparator(char c) {
-        return Character.isWhitespace(c) || c == '\u00A0';
+        return Character.isWhitespace(c) || Character.isSpaceChar(c);
     }
 
     private TokenPill tokenAt(int offset) {

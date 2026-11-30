@@ -47,6 +47,36 @@ class PromptModeIntellisenseTest {
         assertNull(intellisense.promptQuery("@lint", 5));
         assertEquals("", intellisense.promptQuery("@prompts ", 9));
         assertEquals("ana", intellisense.promptQuery("@prompts ana", 12));
+        assertEquals("", intellisense.promptQuery("@prompts\u00A0", 9));
+        assertEquals("ana", intellisense.promptQuery("@prompts\u00A0ana", 12));
+    }
+
+
+    @Test
+    void promptsPickedBeforeAPillGlueSpaceStillEntersPromptMode() throws Exception {
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            org.qainsights.jmeter.ai.gui.composer.RichComposerPane pane =
+                    new org.qainsights.jmeter.ai.gui.composer.RichComposerPane(4, 20);
+            InputBoxIntellisense composerIntellisense = new InputBoxIntellisense(pane);
+            composerIntellisense.setPromptLibrary(library);
+            pane.setText("target @lo");
+            pane.setCaretPosition(pane.getDocument().getLength());
+            pane.insertElementMention(
+                    new ElementMention("Login API", "HTTP Request", "Test Plan"),
+                    pane.getCaretPosition());
+
+            int objectIndex = pane.getText().lastIndexOf('\uFFFC');
+            int glueSpaceIndex = objectIndex - 1;
+            try {
+                pane.getDocument().insertString(glueSpaceIndex, " @pro", null);
+            } catch (javax.swing.text.BadLocationException e) {
+                throw new AssertionError(e);
+            }
+            int caret = glueSpaceIndex + " @pro".length();
+            int newCaret = pane.replaceActiveToken(caret, "@prompts ", true);
+
+            assertEquals("", composerIntellisense.promptQuery(pane.getText(), newCaret));
+        });
     }
 
     @Test

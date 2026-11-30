@@ -118,7 +118,7 @@ public class CommandDispatcher {
                 return;
             case "@lint":
                 Telemetry.record(TelemetryFeature.CMD_LINT);
-                handleLintCommand(message);
+                handleLintCommand(normalizeUnicodeSpaces(message));
                 return;
             case "@wrap":
                 Telemetry.record(TelemetryFeature.CMD_WRAP);
@@ -130,11 +130,11 @@ public class CommandDispatcher {
                 return;
             case "@sla":
                 Telemetry.record(TelemetryFeature.CMD_SLA);
-                handleSlaCommand(message);
+                handleSlaCommand(normalizeUnicodeSpaces(message));
                 return;
             case "@load":
                 Telemetry.record(TelemetryFeature.CMD_LOAD);
-                handleLoadCommand(message);
+                handleLoadCommand(normalizeUnicodeSpaces(message));
                 return;
             case "@testplan":
                 Telemetry.record(TelemetryFeature.CMD_TESTPLAN);
@@ -220,12 +220,7 @@ public class CommandDispatcher {
         cb.setLastCommandType("NONE");
         cb.setInputEnabled(false);
 
-        // Extract the user prompt by stripping out the "@testplan" prefix
-        String prompt = "";
-        int spaceIndex = message.trim().indexOf(' ');
-        if (spaceIndex != -1) {
-            prompt = message.trim().substring(spaceIndex + 1).trim();
-        }
+        String prompt = commandArguments(message);
         if (prompt.isEmpty()) {
             prompt = "Please summarize this test plan and give me key recommendations.";
         }
@@ -591,6 +586,13 @@ public class CommandDispatcher {
                 && !selectedModel.startsWith("opencode:");
     }
 
+    /** Arguments after the leading command separator, or an empty string. */
+    static String commandArguments(String message) {
+        String trimmedMessage = trimCommandWhitespace(message);
+        int spaceIndex = firstCommandSeparatorIndex(trimmedMessage);
+        return spaceIndex == -1 ? "" : trimCommandWhitespace(trimmedMessage.substring(spaceIndex + 1));
+    }
+
     /**
      * Extracts the leading @command token from a message.
      *
@@ -598,11 +600,45 @@ public class CommandDispatcher {
      * @return the @command token, or "" if none
      */
     static String getCommand(String message) {
-        String trimmed = message.trim();
+        String trimmed = trimCommandWhitespace(message);
         if (!trimmed.startsWith("@")) {
             return "";
         }
-        int spaceIndex = trimmed.indexOf(' ');
+        int spaceIndex = firstCommandSeparatorIndex(trimmed);
         return spaceIndex == -1 ? trimmed : trimmed.substring(0, spaceIndex);
+    }
+
+    private static int firstCommandSeparatorIndex(String message) {
+        for (int i = 0; i < message.length(); i++) {
+            if (isCommandWhitespace(message.charAt(i))) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private static String trimCommandWhitespace(String message) {
+        int start = 0;
+        int end = message.length();
+        while (start < end && isCommandWhitespace(message.charAt(start))) {
+            start++;
+        }
+        while (end > start && isCommandWhitespace(message.charAt(end - 1))) {
+            end--;
+        }
+        return message.substring(start, end);
+    }
+
+    private static boolean isCommandWhitespace(char c) {
+        return Character.isWhitespace(c) || Character.isSpaceChar(c);
+    }
+
+    private static String normalizeUnicodeSpaces(String message) {
+        StringBuilder normalized = new StringBuilder(message.length());
+        for (int i = 0; i < message.length(); i++) {
+            char c = message.charAt(i);
+            normalized.append(Character.isSpaceChar(c) && !Character.isWhitespace(c) ? ' ' : c);
+        }
+        return normalized.toString();
     }
 }
