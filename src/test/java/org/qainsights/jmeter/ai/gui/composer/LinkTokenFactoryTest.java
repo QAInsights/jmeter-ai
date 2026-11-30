@@ -118,7 +118,7 @@ class LinkTokenFactoryTest {
     void legacyGitLabNonNumericActionsAreNotItemLabels() {
         ComposerToken token = LinkTokenFactory.tokenFor("https://gitlab.com/group/project/issues/new");
 
-        assertEquals("group/new", token.label());
+        assertEquals("group/project", token.label());
     }
 
     @Test

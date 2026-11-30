@@ -238,9 +238,12 @@ public final class LinkTokenFactory {
         }
         if (!"GitHub".equals(link.provider()) && java.util.Arrays.asList(parts).indexOf("-") < 0) {
             for (int i = 1; i + 1 < parts.length; i++) {
-                if (("issues".equals(parts[i]) || "merge_requests".equals(parts[i])) && isNumeric(parts[i + 1])) {
+                if ("issues".equals(parts[i]) || "merge_requests".equals(parts[i])) {
                     String project = stripGitSuffix(parts[i - 1]);
-                    return project + ("issues".equals(parts[i]) ? " #" : " !") + parts[i + 1];
+                    if (isNumeric(parts[i + 1])) {
+                        return project + ("issues".equals(parts[i]) ? " #" : " !") + parts[i + 1];
+                    }
+                    return owner + "/" + project;
                 }
             }
             if (parts.length > 2) {
