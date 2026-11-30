@@ -84,7 +84,11 @@ public class IntellisensePopup {
         if (width <= 0) {
             return natural;
         }
-        Dimension sized = new Dimension(width, natural.height);
+        int height = natural.height;
+        if (suggestionList.getPreferredSize().width > width) {
+            height += scrollPane.getHorizontalScrollBar().getPreferredSize().height;
+        }
+        Dimension sized = new Dimension(width, height);
         scrollPane.setPreferredSize(sized);
         return sized;
     }

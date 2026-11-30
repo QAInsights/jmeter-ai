@@ -121,6 +121,19 @@ public class IntellisensePopupTest {
                 "a one-row picker must not retain the previous five-row height");
     }
 
+
+    @Test
+    public void narrowPopupReservesHeightForHorizontalScrollbar() {
+        popup.suggestionList.setListData(new String[]{"a very long suggestion row that cannot fit"});
+        popup.suggestionList.setVisibleRowCount(1);
+
+        java.awt.Dimension narrow = popup.sizeScrollPane(80);
+        java.awt.Dimension wide = popup.sizeScrollPane(1000);
+
+        assertTrue(narrow.height > wide.height,
+                "horizontal scrolling must not consume the only visible row's height");
+    }
+
     @Test
     public void testAddSuggestionClickListener() {
         // Create a flag to track if listener was called

@@ -14,8 +14,10 @@ import java.awt.event.MouseEvent;
 import java.awt.geom.RoundRectangle2D;
 import java.util.Locale;
 import java.util.function.Consumer;
+import javax.swing.BorderFactory;
 import javax.swing.Icon;
 import javax.swing.JComponent;
+import javax.swing.JToolTip;
 import javax.swing.SwingUtilities;
 import javax.swing.ToolTipManager;
 import org.qainsights.jmeter.ai.gui.BrandLogo;
@@ -63,7 +65,6 @@ public class TokenPill extends JComponent {
             public void mouseExited(MouseEvent e) {
                 hovering = false;
                 repaintWithComposerSurface();
-                repaintComposerAfterTooltipDismissal();
             }
 
             @Override
@@ -97,18 +98,46 @@ public class TokenPill extends JComponent {
         Container parent = getParent();
         if (parent != null) {
             parent.repaint();
+            Container opaqueAncestor = firstOpaqueAncestor(parent);
+            if (opaqueAncestor != null && opaqueAncestor != parent) {
+                opaqueAncestor.repaint();
+            }
         }
     }
 
+    private static Container firstOpaqueAncestor(Container component) {
+        Container current = component;
+        while (current != null) {
+            if (current instanceof JComponent jc && jc.isOpaque()) {
+                return current;
+            }
+            current = current.getParent();
+        }
+        return null;
+    }
+
     /**
-     * Tooltip hiding is ordered by ToolTipManager, not this component. Repaint
-     * once after the dismissal event has been processed so its bottom edge
-     * cannot remain as a one-pixel artifact over the composed text.
+     * The composer surface is intentionally non-opaque for rounded corners, so
+     * repaint after every tooltip teardown, including timeout dismissal while
+     * the pointer remains over the pill. The opaque styling also keeps tooltip
+     * details readable instead of compositing over draft text.
      */
-    private void repaintComposerAfterTooltipDismissal() {
-        javax.swing.Timer timer = new javax.swing.Timer(60, event -> repaintWithComposerSurface());
-        timer.setRepeats(false);
-        timer.start();
+    @Override
+    public JToolTip createToolTip() {
+        JToolTip tip = new JToolTip() {
+            @Override
+            public void removeNotify() {
+                super.removeNotify();
+                SwingUtilities.invokeLater(TokenPill.this::repaintWithComposerSurface);
+            }
+        };
+        tip.setOpaque(true);
+        tip.setBackground(ThemeColors.elevatedSurface());
+        tip.setForeground(ThemeColors.foreground());
+        tip.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(ThemeColors.separator()),
+                BorderFactory.createEmptyBorder(7, 9, 7, 9)));
+        return tip;
     }
 
     @Override
