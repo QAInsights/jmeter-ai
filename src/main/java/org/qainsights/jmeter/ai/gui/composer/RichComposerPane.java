@@ -223,7 +223,7 @@ public class RichComposerPane extends JTextPane {
                 if (pill != null) {
                     serialized.append(pill.token().serialized());
                 } else {
-                    serialized.append(text.charAt(i));
+                    serialized.append(externalChar(text.charAt(i)));
                 }
             }
         } catch (BadLocationException e) {
@@ -242,7 +242,7 @@ public class RichComposerPane extends JTextPane {
             String text = document.getText(0, document.getLength());
             for (int i = 0; i < text.length(); i++) {
                 TokenPill pill = tokenAt(i);
-                display.append(pill != null ? pill.token().copyText() : text.charAt(i));
+                display.append(pill != null ? pill.token().copyText() : externalChar(text.charAt(i)));
             }
         } catch (BadLocationException e) {
             return getText();
@@ -288,7 +288,7 @@ public class RichComposerPane extends JTextPane {
             String text = document.getText(0, document.getLength());
             for (int i = Math.max(0, start); i < boundedEnd; i++) {
                 TokenPill pill = tokenAt(i);
-                serialized.append(pill != null ? pill.token().copyText() : text.charAt(i));
+                serialized.append(pill != null ? pill.token().copyText() : externalChar(text.charAt(i)));
             }
         } catch (BadLocationException e) {
             return getSelectedText() == null ? "" : getSelectedText();
@@ -307,6 +307,7 @@ public class RichComposerPane extends JTextPane {
             SimpleAttributeSet attributes = new SimpleAttributeSet();
             StyleConstants.setComponent(attributes, pill);
             document.insertString(start, "\uFFFC", attributes);
+            glueTokenToPreviousWord(document, start);
             int caret = start + 1;
             if (trailingWhitespace != null) {
                 document.insertString(caret, trailingWhitespace, null);
@@ -354,6 +355,7 @@ public class RichComposerPane extends JTextPane {
                 SimpleAttributeSet attributes = new SimpleAttributeSet();
                 StyleConstants.setComponent(attributes, pill);
                 document.insertString(match.start(), "\uFFFC", attributes);
+                glueTokenToPreviousWord(document, match.start());
                 if (!match.trailing().isEmpty()) {
                     document.insertString(match.start() + 1, match.trailing(), null);
                 }
@@ -373,6 +375,23 @@ public class RichComposerPane extends JTextPane {
             }
         }
         return false;
+    }
+
+    /**
+     * Uses a visual non-breaking space before a pill so Swing wraps the pill
+     * together with its preceding word instead of orphaning that word at the
+     * end of a line. External text methods normalize it back to a plain space.
+     */
+    private static void glueTokenToPreviousWord(Document document, int tokenStart)
+            throws BadLocationException {
+        if (tokenStart > 0 && " ".equals(document.getText(tokenStart - 1, 1))) {
+            document.remove(tokenStart - 1, 1);
+            document.insertString(tokenStart - 1, "\u00A0", null);
+        }
+    }
+
+    private static char externalChar(char c) {
+        return c == '\u00A0' ? ' ' : c;
     }
 
     private TokenPill tokenAt(int offset) {

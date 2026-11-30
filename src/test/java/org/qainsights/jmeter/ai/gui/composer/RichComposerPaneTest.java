@@ -75,6 +75,26 @@ class RichComposerPaneTest {
     }
 
     @Test
+    void mentionPillWrapsWithPreviousWordButSerializesPlainSpaces() throws Exception {
+        onEdt(() -> {
+            RichComposerPane pane = new RichComposerPane(4, 20);
+            pane.setText("compare for @lo");
+            pane.setCaretPosition(pane.getDocument().getLength());
+
+            pane.insertElementMention(
+                    new ElementMention("Login API", "HTTP Request", "Test Plan"),
+                    pane.getCaretPosition());
+
+            int objectIndex = pane.getText().lastIndexOf('\uFFFC');
+            assertEquals('\u00A0', pane.getText().charAt(objectIndex - 1));
+            assertEquals(
+                    "compare for @[Login API | HTTP Request | Test Plan] ",
+                    pane.serializedText());
+            assertEquals("compare for @Login API ", pane.displayText());
+        });
+    }
+
+    @Test
     void exactTypedElementAutoTokenizesAfterWhitespace() throws Exception {
         RichComposerPane pane = new RichComposerPane(4, 20);
         ElementMention mention = new ElementMention("Login API", "HTTP Request", "Test Plan");
