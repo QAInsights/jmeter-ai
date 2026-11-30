@@ -97,7 +97,6 @@ class RichComposerPaneTest {
     }
 
 
-
     @Test
     void narrowLayoutKeepsMentionOnSameLineAsPreviousWord() throws Exception {
         onEdt(() -> {
@@ -157,7 +156,6 @@ class RichComposerPaneTest {
         });
     }
 
-
     @Test
     void longContentPreferredHeightExceedsViewportHeightSoScrollPaneCanScroll() throws Exception {
         onEdt(() -> {
@@ -169,7 +167,6 @@ class RichComposerPaneTest {
             assertTrue(pane.getPreferredSize().height > emptyHeight);
         });
     }
-
 
     @Test
     void compactComposerStartsSmallAndCanGrowBeforeScrolling() throws Exception {
@@ -183,6 +180,19 @@ class RichComposerPaneTest {
 
             compact.setText("one\ntwo\nthree\nfour\nfive");
             assertTrue(compact.getPreferredSize().height > emptyHeight);
+        });
+    }
+
+    @Test
+    void contentGrowthNotifiesComposerResizeListener() throws Exception {
+        onEdt(() -> {
+            RichComposerPane pane = new RichComposerPane(1, 6, 20);
+            java.util.concurrent.atomic.AtomicInteger notifications = new java.util.concurrent.atomic.AtomicInteger();
+            pane.setContentResizeListener(notifications::incrementAndGet);
+
+            pane.replaceSelection("one\ntwo");
+
+            assertTrue(notifications.get() > 0);
         });
     }
 

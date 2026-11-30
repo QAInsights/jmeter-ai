@@ -192,6 +192,11 @@ class InputOptionsRow extends JPanel {
         return sendButton;
     }
 
+    /** Recomputes hint visibility after dynamic stats text changes. */
+    void refreshHintVisibility() {
+        updateHintVisibility(getWidth());
+    }
+
     /** The stats component, or null when none was installed (for tests). */
     JComponent statsComponent() {
         return statsPanel.getComponentCount() == 0

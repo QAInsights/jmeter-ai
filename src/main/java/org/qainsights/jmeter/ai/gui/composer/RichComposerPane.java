@@ -40,6 +40,7 @@ public class RichComposerPane extends JTextPane {
     private boolean transforming;
     private boolean tokenizeScheduled;
     private int lastInsertEnd = -1;
+    private Runnable contentResizeListener = () -> { };
     private Function<String, Optional<ElementMention>> exactMentionResolver;
 
     public RichComposerPane(int rows, int columns) {
@@ -62,12 +63,14 @@ public class RichComposerPane extends JTextPane {
                     lastInsertEnd = e.getOffset() + e.getLength();
                 }
                 revalidate();
+                contentResizeListener.run();
                 scheduleTokenize();
             }
 
             @Override
             public void removeUpdate(DocumentEvent e) {
                 revalidate();
+                contentResizeListener.run();
                 scheduleTokenize();
             }
 
@@ -89,6 +92,11 @@ public class RichComposerPane extends JTextPane {
 
     public void setExactMentionResolver(Function<String, Optional<ElementMention>> resolver) {
         this.exactMentionResolver = resolver;
+    }
+
+    /** Called when document content may change the editor's preferred height. */
+    public void setContentResizeListener(Runnable listener) {
+        contentResizeListener = listener == null ? () -> { } : listener;
     }
 
     @Override

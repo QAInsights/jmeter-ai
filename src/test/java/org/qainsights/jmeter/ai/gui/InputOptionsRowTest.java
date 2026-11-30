@@ -129,6 +129,22 @@ class InputOptionsRowTest {
         assertTrue(row.isHintVisible());
     }
 
+
+    @Test
+    void growingStatsTextCanHideKeyboardHintAfterRefresh() {
+        InputOptionsRow row = new InputOptionsRow(null, attachmentBar, new JButton());
+        JLabel stats = new JLabel("ctx 1k");
+        row.setStatsComponent(stats);
+        row.setSize(650, 40);
+
+        row.updateHintVisibility(row.getWidth());
+        assertTrue(row.isHintVisible());
+
+        stats.setText("ctx 128k/1m · $12.3456 · extended session statistics consume substantial horizontal space");
+        row.refreshHintVisibility();
+        assertFalse(row.isHintVisible());
+    }
+
     @Test
     void modelRowIsInstalledInsideComposerOptions() {
         InputOptionsRow row = new InputOptionsRow(null, attachmentBar, new JButton());

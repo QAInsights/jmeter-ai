@@ -415,6 +415,9 @@ public class AiChatPanel
                     .map(ModelCapabilityCatalog.CapabilityInfo::getContextWindow)
                     .orElse(0L);
             contextStatsLabel.showStats(contextTokens, estimated, contextWindow, snapshot);
+            if (inputOptionsRow != null) {
+                inputOptionsRow.refreshHintVisibility();
+            }
         });
     }
 
@@ -749,6 +752,12 @@ public class AiChatPanel
         messageScrollPane.setVerticalScrollBarPolicy(ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED);
         messageScrollPane.setOpaque(false);
         messageScrollPane.getViewport().setOpaque(false);
+        input.setContentResizeListener(() -> {
+            messageScrollPane.revalidate();
+            geminiBorderPanel.revalidate();
+            bottomPanel.revalidate();
+            revalidate();
+        });
         geminiBorderPanel.add(messageScrollPane, BorderLayout.CENTER);
 
         messageField.setTransferHandler(new AttachmentTransferHandler(

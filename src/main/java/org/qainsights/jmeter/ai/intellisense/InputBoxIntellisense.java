@@ -66,6 +66,7 @@ public class InputBoxIntellisense {
      * intercepted by the intellisense popup.
      */
     private volatile boolean imeComposing = false;
+    private boolean updateScheduled;
     private Runnable submitAction;
 
     /**
@@ -105,7 +106,6 @@ public class InputBoxIntellisense {
         this.elementProvider = elementProvider;
     }
 
-
     /** Programmatic paste/token transformation must refresh the picker just like typing. */
     private void setupDocumentListener() {
         textArea.getDocument().addDocumentListener(new DocumentListener() {
@@ -125,10 +125,20 @@ public class InputBoxIntellisense {
             }
 
             private void scheduleUpdate() {
-                if (!imeComposing) {
-                    SwingUtilities.invokeLater(() -> updateIntellisense());
-                }
+                scheduleIntellisenseUpdate();
             }
+        });
+    }
+
+
+    private void scheduleIntellisenseUpdate() {
+        if (imeComposing || updateScheduled) {
+            return;
+        }
+        updateScheduled = true;
+        SwingUtilities.invokeLater(() -> {
+            updateScheduled = false;
+            updateIntellisense();
         });
     }
 
@@ -196,7 +206,7 @@ public class InputBoxIntellisense {
                         return true;
                     }
                     if (insertSelectedCommand()) {
-                        updateIntellisense();
+                        scheduleIntellisenseUpdate();
                     } else {
                         intellisensePopup.hide();
                     }
@@ -204,7 +214,7 @@ public class InputBoxIntellisense {
                 }
                 case KeyEvent.VK_TAB -> {
                     if (insertSelectedCommand()) {
-                        updateIntellisense();
+                        scheduleIntellisenseUpdate();
                     } else {
                         intellisensePopup.hide();
                     }
@@ -260,7 +270,7 @@ public class InputBoxIntellisense {
                         return;
                     }
 
-                    updateIntellisense();
+                    scheduleIntellisenseUpdate();
                 }
             }
         );
@@ -331,7 +341,7 @@ public class InputBoxIntellisense {
                 public void mouseClicked(MouseEvent e) {
                     if (e.getClickCount() == 1) {
                         if (insertSelectedCommand()) {
-                            updateIntellisense();
+                            scheduleIntellisenseUpdate();
                         } else {
                             intellisensePopup.hide();
                         }
