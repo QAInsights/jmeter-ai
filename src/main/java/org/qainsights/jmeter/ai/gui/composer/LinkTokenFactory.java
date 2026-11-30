@@ -187,7 +187,7 @@ public final class LinkTokenFactory {
             return "GitLab Group · " + parts[0];
         }
         if (dash < 0) {
-            for (int i = 1; i + 1 < parts.length; i++) {
+            for (int i = 2; i + 1 < parts.length; i++) {
                 if (("issues".equals(parts[i]) || "merge_requests".equals(parts[i])) && isNumeric(parts[i + 1])) {
                     String projectPath = joinPath(parts, i);
                     return "issues".equals(parts[i])
@@ -237,7 +237,7 @@ public final class LinkTokenFactory {
             }
         }
         if (!"GitHub".equals(link.provider()) && java.util.Arrays.asList(parts).indexOf("-") < 0) {
-            for (int i = 1; i + 1 < parts.length; i++) {
+            for (int i = 2; i + 1 < parts.length; i++) {
                 if ("issues".equals(parts[i]) || "merge_requests".equals(parts[i])) {
                     String project = stripGitSuffix(parts[i - 1]);
                     if (isNumeric(parts[i + 1])) {

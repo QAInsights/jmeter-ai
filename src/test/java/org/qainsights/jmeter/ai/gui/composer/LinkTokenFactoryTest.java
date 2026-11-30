@@ -128,6 +128,14 @@ class LinkTokenFactoryTest {
         assertTrue(token.tooltip().startsWith("GitLab Issue · group/sub/project #42\n"));
     }
 
+
+    @Test
+    void gitlabSubgroupNamedIssuesIsNotMistakenForAnAction() {
+        ComposerToken token = LinkTokenFactory.tokenFor("https://gitlab.com/group/issues/project");
+
+        assertEquals("group/project", token.label());
+    }
+
     @Test
     void buildsStructuredTooltipDetailsForGitHubAndGitLabLinks() {
         ComposerToken ghPr = LinkTokenFactory.tokenFor("github.com/QAInsights/jmeter-ai/pull/285");
