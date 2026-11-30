@@ -198,6 +198,24 @@ class AiChatPanelTest {
     }
 
     @Test
+    void longComposerDraftKeepsScrollPaneCappedWhileContentCanScroll() throws Exception {
+        onEdtWithPanelConfig(() -> {
+            AiChatPanel panel = new AiChatPanel();
+            java.lang.reflect.Field field = AiChatPanel.class.getDeclaredField("messageField");
+            field.setAccessible(true);
+            javax.swing.text.JTextComponent input = (javax.swing.text.JTextComponent) field.get(panel);
+            javax.swing.JScrollPane scrollPane = (javax.swing.JScrollPane)
+                    javax.swing.SwingUtilities.getAncestorOfClass(javax.swing.JScrollPane.class, input);
+
+            int emptyHeight = scrollPane.getPreferredSize().height;
+            input.setText("one\ntwo\nthree\nfour\nfive\nsix\nseven\neight");
+
+            assertTrue(input.getPreferredSize().height > emptyHeight);
+            assertEquals(emptyHeight, scrollPane.getPreferredSize().height);
+        });
+    }
+
+    @Test
     void testConstructorAndBasicMethods() throws Exception {
         javax.swing.SwingUtilities.invokeAndWait(() -> {
             AiChatPanel panel = new AiChatPanel();

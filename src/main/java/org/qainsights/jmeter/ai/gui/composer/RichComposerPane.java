@@ -31,6 +31,8 @@ import org.qainsights.jmeter.ai.intellisense.ElementMention;
  */
 public class RichComposerPane extends JTextPane {
 
+    private static final String GLUE_SPACE_ATTRIBUTE = "featherwand-glue-space";
+
     private final int rows;
     private final int columns;
     private String placeholder = "";
@@ -102,10 +104,22 @@ public class RichComposerPane extends JTextPane {
         }
         FontMetrics metrics = getFontMetrics(font);
         Insets insets = getInsets();
-        int rowHeight = Math.max(metrics.getHeight(), 22);
         int width = columns * Math.max(1, metrics.charWidth('m')) + insets.left + insets.right;
-        int height = rows * rowHeight + insets.top + insets.bottom;
-        return new Dimension(width, height);
+        return new Dimension(
+                Math.max(preferred.width, width),
+                Math.max(preferred.height, preferredViewportHeight()));
+    }
+
+
+    /** Height reserved for the visible composer viewport, independent of draft length. */
+    public int preferredViewportHeight() {
+        Font font = getFont();
+        if (font == null) {
+            return rows * 22;
+        }
+        FontMetrics metrics = getFontMetrics(font);
+        Insets insets = getInsets();
+        return rows * Math.max(metrics.getHeight(), 22) + insets.top + insets.bottom;
     }
 
     @Override
@@ -148,7 +162,7 @@ public class RichComposerPane extends JTextPane {
             String inserted = insertion;
             if (commandPick) {
                 inserted = inserted.stripTrailing();
-                if (after.isEmpty() || !Character.isWhitespace(after.charAt(0))) {
+                if (after.isEmpty() || !isSeparator(after.charAt(0))) {
                     inserted += " ";
                 }
             }
@@ -156,7 +170,7 @@ public class RichComposerPane extends JTextPane {
             document.remove(span.start(), span.end() - span.start());
             document.insertString(span.start(), inserted, null);
             int newCaret = span.start() + inserted.length();
-            if (commandPick && !after.isEmpty() && Character.isWhitespace(after.charAt(0))) {
+            if (commandPick && !after.isEmpty() && isSeparator(after.charAt(0))) {
                 newCaret++;
             }
             setCaretPosition(Math.min(newCaret, document.getLength()));
@@ -178,7 +192,7 @@ public class RichComposerPane extends JTextPane {
                 return;
             }
             boolean whitespaceAlreadyAfter = span.end() < text.length()
-                    && Character.isWhitespace(text.charAt(span.end()));
+                    && isSeparator(text.charAt(span.end()));
             insertElementMentionRange(span.start(), span.end(), mention, whitespaceAlreadyAfter ? null : " ");
         } catch (BadLocationException e) {
             // The document changed under the caret; leaving the typed text intact is safest.
@@ -223,7 +237,7 @@ public class RichComposerPane extends JTextPane {
                 if (pill != null) {
                     serialized.append(pill.token().serialized());
                 } else {
-                    serialized.append(externalChar(text.charAt(i)));
+                    serialized.append(externalChar(i, text.charAt(i)));
                 }
             }
         } catch (BadLocationException e) {
@@ -242,7 +256,7 @@ public class RichComposerPane extends JTextPane {
             String text = document.getText(0, document.getLength());
             for (int i = 0; i < text.length(); i++) {
                 TokenPill pill = tokenAt(i);
-                display.append(pill != null ? pill.token().copyText() : externalChar(text.charAt(i)));
+                display.append(pill != null ? pill.token().copyText() : externalChar(i, text.charAt(i)));
             }
         } catch (BadLocationException e) {
             return getText();
@@ -288,7 +302,7 @@ public class RichComposerPane extends JTextPane {
             String text = document.getText(0, document.getLength());
             for (int i = Math.max(0, start); i < boundedEnd; i++) {
                 TokenPill pill = tokenAt(i);
-                serialized.append(pill != null ? pill.token().copyText() : externalChar(text.charAt(i)));
+                serialized.append(pill != null ? pill.token().copyText() : externalChar(i, text.charAt(i)));
             }
         } catch (BadLocationException e) {
             return getSelectedText() == null ? "" : getSelectedText();
@@ -382,16 +396,28 @@ public class RichComposerPane extends JTextPane {
      * together with its preceding word instead of orphaning that word at the
      * end of a line. External text methods normalize it back to a plain space.
      */
-    private static void glueTokenToPreviousWord(Document document, int tokenStart)
+    private static void glueTokenToPreviousWord(StyledDocument document, int tokenStart)
             throws BadLocationException {
         if (tokenStart > 0 && " ".equals(document.getText(tokenStart - 1, 1))) {
+            AttributeSet originalAttributes = document.getCharacterElement(tokenStart - 1).getAttributes();
             document.remove(tokenStart - 1, 1);
-            document.insertString(tokenStart - 1, "\u00A0", null);
+            SimpleAttributeSet glueAttributes = new SimpleAttributeSet(originalAttributes);
+            glueAttributes.addAttribute(GLUE_SPACE_ATTRIBUTE, Boolean.TRUE);
+            document.insertString(tokenStart - 1, "\u00A0", glueAttributes);
         }
     }
 
-    private static char externalChar(char c) {
-        return c == '\u00A0' ? ' ' : c;
+    private char externalChar(int offset, char c) {
+        if (c != '\u00A0') {
+            return c;
+        }
+        Object glue = getStyledDocument().getCharacterElement(offset).getAttributes()
+                .getAttribute(GLUE_SPACE_ATTRIBUTE);
+        return glue == Boolean.TRUE ? ' ' : c;
+    }
+
+    private static boolean isSeparator(char c) {
+        return Character.isWhitespace(c) || c == '\u00A0';
     }
 
     private TokenPill tokenAt(int offset) {
@@ -432,7 +458,7 @@ public class RichComposerPane extends JTextPane {
             }
             final int editEnd = insertionEnd;
             String text = document.getText(0, document.getLength());
-            if (!Character.isWhitespace(text.charAt(editEnd - 1))) {
+            if (!isSeparator(text.charAt(editEnd - 1))) {
                 return;
             }
             int atIndex = text.lastIndexOf('@', editEnd - 2);
@@ -474,7 +500,7 @@ public class RichComposerPane extends JTextPane {
             return null;
         }
         int end = position;
-        while (end < text.length() && !Character.isWhitespace(text.charAt(end))) {
+        while (end < text.length() && !isSeparator(text.charAt(end))) {
             end++;
         }
         return new TokenSpan(atIndex, end);

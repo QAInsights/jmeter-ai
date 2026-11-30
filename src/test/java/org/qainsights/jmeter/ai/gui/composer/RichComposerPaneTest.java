@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.awt.Font;
+import java.awt.geom.Rectangle2D;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.SwingUtilities;
 import org.junit.jupiter.api.Test;
@@ -91,6 +93,80 @@ class RichComposerPaneTest {
                     "compare for @[Login API | HTTP Request | Test Plan] ",
                     pane.serializedText());
             assertEquals("compare for @Login API ", pane.displayText());
+        });
+    }
+
+
+
+    @Test
+    void narrowLayoutKeepsMentionOnSameLineAsPreviousWord() throws Exception {
+        onEdt(() -> {
+            RichComposerPane pane = new RichComposerPane(4, 20);
+            pane.setFont(new Font(Font.DIALOG, Font.PLAIN, 14));
+            pane.setText("Compare https://github.com/QAInsights/jmeter-ai/issues/286 and "
+                    + "https://gitlab.com/performance/platform-tests/-/merge_requests/42 for @lo");
+            pane.setCaretPosition(pane.getDocument().getLength());
+            pane.insertElementMention(
+                    new ElementMention("Login API", "HTTP Request", "Test Plan"),
+                    pane.getCaretPosition());
+
+            pane.setSize(400, 200);
+            pane.validate();
+            pane.getUI().getRootView(pane).setSize(400, 200);
+            int forIndex = pane.getText().indexOf("for");
+            int objectIndex = pane.getText().lastIndexOf('\uFFFC');
+            Rectangle2D forBounds = pane.modelToView2D(forIndex);
+            Rectangle2D pillBounds = pane.modelToView2D(objectIndex);
+
+            assertEquals(forBounds.getY(), pillBounds.getY(), 0.1);
+        });
+    }
+
+    @Test
+    void acceptingSuggestionBeforeAPillDoesNotConsumeThatPill() throws Exception {
+        onEdt(() -> {
+            RichComposerPane pane = new RichComposerPane(4, 20);
+            pane.setText("target @lo");
+            pane.setCaretPosition(pane.getDocument().getLength());
+            pane.insertElementMention(
+                    new ElementMention("Login API", "HTTP Request", "Test Plan"),
+                    pane.getCaretPosition());
+
+            int objectIndex = pane.getText().lastIndexOf('\uFFFC');
+            int glueSpaceIndex = objectIndex - 1;
+            pane.getDocument().insertString(glueSpaceIndex, " @an", null);
+            int caret = glueSpaceIndex + " @an".length();
+            pane.replaceActiveToken(caret, "@analyze", true);
+
+            assertEquals(1, pane.tokenCount());
+            assertEquals("Login API", pane.tokens().get(0).label());
+            assertTrue(pane.serializedText().contains("@[Login API | HTTP Request | Test Plan]"));
+        });
+    }
+
+    @Test
+    void pastedNonBreakingSpacesWithoutPillsArePreserved() throws Exception {
+        onEdt(() -> {
+            RichComposerPane pane = new RichComposerPane(4, 20);
+            String pasted = "alpha\u00A0beta";
+
+            pane.setText(pasted);
+
+            assertEquals(pasted, pane.serializedText());
+            assertEquals(pasted, pane.displayText());
+        });
+    }
+
+
+    @Test
+    void longContentPreferredHeightExceedsViewportHeightSoScrollPaneCanScroll() throws Exception {
+        onEdt(() -> {
+            RichComposerPane pane = new RichComposerPane(4, 20);
+            int emptyHeight = pane.getPreferredSize().height;
+
+            pane.setText("one\ntwo\nthree\nfour\nfive\nsix\nseven\neight");
+
+            assertTrue(pane.getPreferredSize().height > emptyHeight);
         });
     }
 

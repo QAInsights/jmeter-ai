@@ -736,7 +736,14 @@ public class AiChatPanel
             }
         );
 
-        JScrollPane messageScrollPane = new JScrollPane(messageField);
+        JScrollPane messageScrollPane = new JScrollPane(messageField) {
+            @Override
+            public java.awt.Dimension getPreferredSize() {
+                java.awt.Dimension size = super.getPreferredSize();
+                size.height = Math.min(size.height, input.preferredViewportHeight());
+                return size;
+            }
+        };
         messageScrollPane.setBorder(BorderFactory.createEmptyBorder());
         messageScrollPane.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
         messageScrollPane.setVerticalScrollBarPolicy(ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED);
