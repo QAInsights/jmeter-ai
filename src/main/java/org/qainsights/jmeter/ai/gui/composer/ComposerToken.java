@@ -12,7 +12,8 @@ public record ComposerToken(
         String label,
         String serialized,
         String tooltip,
-        String iconText) {
+        String iconText,
+        ElementMention element) {
 
     public enum Kind {
         LINK,
@@ -25,24 +26,32 @@ public record ComposerToken(
     }
 
     public static ComposerToken link(String url, String label, String provider) {
+        return link(url, label, provider, url);
+    }
+
+    public static ComposerToken link(String url, String label, String provider, String tooltip) {
         return new ComposerToken(
                 Kind.LINK,
                 label,
                 url,
-                url,
-                "GitLab".equalsIgnoreCase(provider) ? "GL" : "GH");
+                tooltip == null || tooltip.isBlank() ? url : tooltip,
+                "GitLab".equalsIgnoreCase(provider) ? "GL" : "GH",
+                null);
     }
 
     public static ComposerToken element(ElementMention mention) {
         String path = mention.path() == null || mention.path().isBlank()
                 ? "Test plan root"
                 : mention.path();
+        String tooltip = mention.name() + "\n" + mention.type() + " · " + path
+                + "\nClick to select in Test Plan";
         return new ComposerToken(
                 Kind.ELEMENT,
                 mention.name(),
                 "@[" + clean(mention.name()) + " | " + clean(mention.type()) + " | " + clean(path) + "]",
-                mention.type() + " · " + path,
-                iconForType(mention.type()));
+                tooltip,
+                iconForType(mention.type()),
+                mention);
     }
 
     static String iconForType(String type) {

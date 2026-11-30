@@ -69,4 +69,22 @@ class LinkTokenFactoryTest {
         assertEquals("https://github.com/QAInsights/jmeter-ai", matches.get(0).url());
         assertEquals(".", matches.get(0).trailing());
     }
+
+    @Test
+    void buildsStructuredTooltipDetailsForGitHubAndGitLabLinks() {
+        ComposerToken ghPr = LinkTokenFactory.tokenFor("github.com/QAInsights/jmeter-ai/pull/285");
+        assertEquals(
+                "GitHub Pull Request · QAInsights/jmeter-ai #285\n"
+                        + "https://github.com/QAInsights/jmeter-ai/pull/285\n"
+                        + "Click to open in browser",
+                ghPr.tooltip());
+
+        ComposerToken glMr = LinkTokenFactory.tokenFor(
+                "https://gitlab.com/performance/platform-tests/-/merge_requests/42");
+        assertEquals(
+                "GitLab Merge Request · performance/platform-tests !42\n"
+                        + "https://gitlab.com/performance/platform-tests/-/merge_requests/42\n"
+                        + "Click to open in browser",
+                glMr.tooltip());
+    }
 }

@@ -9,6 +9,7 @@ import java.awt.Insets;
 import java.awt.RenderingHints;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import javax.swing.JTextPane;
 import javax.swing.text.AttributeSet;
@@ -42,6 +43,7 @@ public class RichComposerPane extends JTextPane {
     private int lastInsertEnd = -1;
     private Runnable contentResizeListener = () -> { };
     private Function<String, Optional<ElementMention>> exactMentionResolver;
+    private Consumer<ComposerToken> tokenClickHandler;
 
     public RichComposerPane(int rows, int columns) {
         this(rows, rows, columns);
@@ -97,6 +99,10 @@ public class RichComposerPane extends JTextPane {
     /** Called when document content may change the editor's preferred height. */
     public void setContentResizeListener(Runnable listener) {
         contentResizeListener = listener == null ? () -> { } : listener;
+    }
+
+    public void setTokenClickHandler(Consumer<ComposerToken> handler) {
+        this.tokenClickHandler = handler;
     }
 
     @Override
@@ -342,7 +348,8 @@ public class RichComposerPane extends JTextPane {
         transforming = true;
         try {
             document.remove(start, end - start);
-            TokenPill pill = new TokenPill(ComposerToken.element(mention), TokenPill.pillFont(getFont()));
+            TokenPill pill = new TokenPill(
+                    ComposerToken.element(mention), TokenPill.pillFont(getFont()), this::handleTokenClick);
             SimpleAttributeSet attributes = new SimpleAttributeSet();
             StyleConstants.setComponent(attributes, pill);
             document.insertString(start, "\uFFFC", attributes);
@@ -390,7 +397,8 @@ public class RichComposerPane extends JTextPane {
                     continue;
                 }
                 document.remove(match.start(), match.rawEnd() - match.start());
-                TokenPill pill = new TokenPill(match.token(), TokenPill.pillFont(getFont()));
+                TokenPill pill = new TokenPill(
+                        match.token(), TokenPill.pillFont(getFont()), this::handleTokenClick);
                 SimpleAttributeSet attributes = new SimpleAttributeSet();
                 StyleConstants.setComponent(attributes, pill);
                 document.insertString(match.start(), "\uFFFC", attributes);
@@ -500,6 +508,12 @@ public class RichComposerPane extends JTextPane {
             });
         } catch (BadLocationException e) {
             // Ignore concurrent document mutation.
+        }
+    }
+
+    private void handleTokenClick(ComposerToken token) {
+        if (tokenClickHandler != null && token != null) {
+            tokenClickHandler.accept(token);
         }
     }
 

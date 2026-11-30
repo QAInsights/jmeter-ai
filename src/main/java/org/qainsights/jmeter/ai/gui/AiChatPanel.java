@@ -29,6 +29,8 @@ import org.qainsights.jmeter.ai.agent.TriageNotice;
 import org.qainsights.jmeter.ai.apple.AppleFoundationHelper;
 import org.qainsights.jmeter.ai.claudecode.ClaudeCodeCliProvider;
 import org.qainsights.jmeter.ai.codex.CodexCliProvider;
+import org.qainsights.jmeter.ai.gui.composer.ComposerToken;
+import org.qainsights.jmeter.ai.gui.composer.LinkTokenFactory;
 import org.qainsights.jmeter.ai.gui.composer.RichComposerPane;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
@@ -36,6 +38,7 @@ import org.qainsights.jmeter.ai.utils.AiConfig;
 import org.qainsights.jmeter.ai.intellisense.CommandIntellisenseProvider;
 import org.qainsights.jmeter.ai.intellisense.InputBoxIntellisense;
 import org.qainsights.jmeter.ai.intellisense.JMeterElementIntellisenseProvider;
+import org.qainsights.jmeter.ai.intellisense.JMeterElementNavigator;
 import org.qainsights.jmeter.ai.service.AiService;
 import org.qainsights.jmeter.ai.service.ProviderSetupOption;
 import org.qainsights.jmeter.ai.service.ProviderStatus;
@@ -684,6 +687,7 @@ public class AiChatPanel
                     ? java.util.Optional.empty()
                     : elementProvider.exactMatch(typed);
         });
+        input.setTokenClickHandler(this::handleComposerTokenClick);
 
         // -----------------------------------------------------------------------
         // IME (Input Method Editor) awareness – fixes Chinese / Japanese / Korean
@@ -740,6 +744,11 @@ public class AiChatPanel
         );
 
         JScrollPane messageScrollPane = new JScrollPane(messageField) {
+            @Override
+            public boolean isValidateRoot() {
+                return false;
+            }
+
             @Override
             public java.awt.Dimension getPreferredSize() {
                 java.awt.Dimension size = super.getPreferredSize();
@@ -866,6 +875,17 @@ public class AiChatPanel
 
     private void openTestimonialLink() {
         openLink(Constants.TESTIMONIAL_LINK, "testimonial");
+    }
+
+    private void handleComposerTokenClick(ComposerToken token) {
+        if (token.kind() == ComposerToken.Kind.ELEMENT) {
+            JMeterElementNavigator.selectLive(token.element());
+        } else if (token.kind() == ComposerToken.Kind.LINK) {
+            String url = LinkTokenFactory.normalizeUrl(token.serialized());
+            if (url.startsWith("http://") || url.startsWith("https://")) {
+                openLink(url, "composer");
+            }
+        }
     }
 
     private void openLink(String url, String description) {

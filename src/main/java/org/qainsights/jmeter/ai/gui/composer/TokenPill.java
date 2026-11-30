@@ -2,6 +2,7 @@ package org.qainsights.jmeter.ai.gui.composer;
 
 import java.awt.Color;
 import java.awt.Container;
+import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.FontMetrics;
@@ -11,8 +12,11 @@ import java.awt.RenderingHints;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.geom.RoundRectangle2D;
+import java.util.Locale;
+import java.util.function.Consumer;
 import javax.swing.Icon;
 import javax.swing.JComponent;
+import javax.swing.SwingUtilities;
 import org.qainsights.jmeter.ai.gui.BrandLogo;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 
@@ -31,12 +35,19 @@ public class TokenPill extends JComponent {
     private static final Color GITLAB_ORANGE = new Color(0xE2, 0x43, 0x29);
 
     private final ComposerToken token;
+    private final Consumer<ComposerToken> onClick;
     private boolean hovering;
 
     public TokenPill(ComposerToken token, Font composerFont) {
+        this(token, composerFont, null);
+    }
+
+    public TokenPill(ComposerToken token, Font composerFont, Consumer<ComposerToken> onClick) {
         this.token = token;
+        this.onClick = onClick;
         setFocusable(false);
         setOpaque(false);
+        setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         setToolTipText(token.tooltip());
         setFont(pillFont(composerFont));
         addMouseListener(new MouseAdapter() {
@@ -50,6 +61,14 @@ public class TokenPill extends JComponent {
             public void mouseExited(MouseEvent e) {
                 hovering = false;
                 repaintWithComposerSurface();
+            }
+
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                if (SwingUtilities.isLeftMouseButton(e) && e.getClickCount() == 1
+                        && TokenPill.this.onClick != null) {
+                    TokenPill.this.onClick.accept(TokenPill.this.token);
+                }
             }
         });
     }
@@ -93,6 +112,15 @@ public class TokenPill extends JComponent {
     }
 
     @Override
+    public float getAlignmentY() {
+        Dimension size = getPreferredSize();
+        if (size.height <= 0) {
+            return 0.5f;
+        }
+        return (float) getBaseline(size.width, size.height) / (float) size.height;
+    }
+
+    @Override
     public int getBaseline(int width, int height) {
         FontMetrics metrics = getFontMetrics(getFont());
         return Math.max(0, (height - metrics.getHeight()) / 2) + metrics.getAscent();
@@ -101,6 +129,44 @@ public class TokenPill extends JComponent {
     @Override
     public BaselineResizeBehavior getBaselineResizeBehavior() {
         return BaselineResizeBehavior.CONSTANT_ASCENT;
+    }
+
+    @Override
+    public String getToolTipText() {
+        return formatRichTooltip(token.tooltip());
+    }
+
+    static String formatRichTooltip(String rawTooltip) {
+        if (rawTooltip == null || rawTooltip.isBlank()) {
+            return null;
+        }
+        String[] lines = rawTooltip.split("\\R");
+        if (lines.length == 1) {
+            return rawTooltip;
+        }
+        Color muted = ThemeColors.secondaryText();
+        String mutedHex = String.format(Locale.ROOT, "#%02x%02x%02x",
+                muted.getRed(), muted.getGreen(), muted.getBlue());
+        StringBuilder html = new StringBuilder("<html><b>")
+                .append(escapeHtml(lines[0]))
+                .append("</b>");
+        for (int i = 1; i < lines.length; i++) {
+            html.append("<br>");
+            if (i == lines.length - 1) {
+                html.append("<span style='color:").append(mutedHex).append("'>")
+                        .append(escapeHtml(lines[i]))
+                        .append("</span>");
+            } else {
+                html.append(escapeHtml(lines[i]));
+            }
+        }
+        return html.append("</html>").toString();
+    }
+
+    private static String escapeHtml(String text) {
+        return text.replace("&", "&amp;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;");
     }
 
     private void paintIconGlyph(Graphics2D g2, int x, int y, Color foreground) {
@@ -164,9 +230,8 @@ public class TokenPill extends JComponent {
             Font labelFont = getFont();
             g2.setFont(labelFont);
             g2.setColor(foreground);
-            FontMetrics labelMetrics = g2.getFontMetrics();
             int labelX = iconX + ICON_SIZE + ICON_GAP;
-            int labelY = centerY - labelMetrics.getHeight() / 2 + labelMetrics.getAscent();
+            int labelY = getBaseline(width, height);
             g2.drawString(token.label(), labelX, labelY);
         } finally {
             g2.dispose();

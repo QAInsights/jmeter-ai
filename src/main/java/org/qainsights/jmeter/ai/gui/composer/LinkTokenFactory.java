@@ -70,14 +70,20 @@ public final class LinkTokenFactory {
         if (parsed == null) {
             return null;
         }
-        return ComposerToken.link(url, labelFor(parsed), parsed.provider());
+        return ComposerToken.link(url, labelFor(parsed), parsed.provider(), tooltipFor(parsed, url));
+    }
+
+    /** Ensures bare links like {@code github.com/...} have an https scheme for display and browsing. */
+    public static String normalizeUrl(String url) {
+        if (url == null || url.isBlank()) {
+            return "";
+        }
+        return url.regionMatches(true, 0, "http", 0, 4) ? url : "https://" + url;
     }
 
     private static ParsedLink parse(String url) {
         try {
-            String normalized = url.regionMatches(true, 0, "http", 0, 4)
-                    ? url
-                    : "https://" + url;
+            String normalized = normalizeUrl(url);
             URI uri = new URI(normalized);
             String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.ROOT);
             String provider;
@@ -94,6 +100,72 @@ public final class LinkTokenFactory {
         } catch (Exception e) {
             return null;
         }
+    }
+
+    private static String tooltipFor(ParsedLink link, String url) {
+        return summaryFor(link) + "\n" + normalizeUrl(url) + "\nClick to open in browser";
+    }
+
+    private static String summaryFor(ParsedLink link) {
+        String[] parts = link.parts();
+        if (parts.length == 0 || parts[0].isBlank()) {
+            return link.provider();
+        }
+        if ("GitHub".equals(link.provider())) {
+            return gitHubSummary(parts);
+        }
+        return gitLabSummary(parts);
+    }
+
+    private static String gitHubSummary(String[] parts) {
+        String owner = parts[0];
+        if (parts.length == 1) {
+            return "GitHub Profile · " + owner;
+        }
+        String repoPath = owner + "/" + stripGitSuffix(parts[1]);
+        if (parts.length >= 4 && "issues".equals(parts[2])) {
+            return "GitHub Issue · " + repoPath + " #" + parts[3];
+        }
+        if (parts.length >= 4 && "pull".equals(parts[2])) {
+            return "GitHub Pull Request · " + repoPath + " #" + parts[3];
+        }
+        if (parts.length >= 4 && "commit".equals(parts[2])) {
+            return "GitHub Commit · " + repoPath;
+        }
+        if (parts.length >= 3 && ("blob".equals(parts[2]) || "tree".equals(parts[2]))) {
+            return "GitHub Code · " + repoPath;
+        }
+        return "GitHub Repository · " + repoPath;
+    }
+
+    private static String gitLabSummary(String[] parts) {
+        int dash = java.util.Arrays.asList(parts).indexOf("-");
+        if (dash > 1 && parts.length > dash + 2) {
+            String projectPath = joinPath(parts, dash);
+            if ("merge_requests".equals(parts[dash + 1])) {
+                return "GitLab Merge Request · " + projectPath + " !" + parts[dash + 2];
+            }
+            if ("issues".equals(parts[dash + 1])) {
+                return "GitLab Issue · " + projectPath + " #" + parts[dash + 2];
+            }
+        }
+        if (parts.length == 1) {
+            return "GitLab Group · " + parts[0];
+        }
+        int end = dash > 0 ? dash : Math.min(parts.length, 2);
+        return "GitLab Project · " + joinPath(parts, end);
+    }
+
+    private static String joinPath(String[] parts, int endExclusive) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < endExclusive; i++) {
+            if (i > 0) {
+                sb.append('/');
+            }
+            String segment = i == endExclusive - 1 ? stripGitSuffix(parts[i]) : parts[i];
+            sb.append(segment);
+        }
+        return sb.toString();
     }
 
     private static String labelFor(ParsedLink link) {
