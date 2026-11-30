@@ -44,11 +44,6 @@ public class LintCommandHandler {
             // Log the exact message for debugging
             log.info("Received lint message: '{}'", message);
             
-            // Make sure the message starts with @lint
-            if (!message.trim().startsWith("@lint")) {
-                message = "@lint " + message.trim();
-            }
-            
             String command = lintAction(message);
             if (command == null) {
                 log.error("Failed to match pattern for message: '{}'", message);
