@@ -115,6 +115,20 @@ class InputOptionsRowTest {
         assertTrue(row.isHintVisible());
     }
 
+
+    @Test
+    void wideStatsHideKeyboardHintBeforeItCanOverlap() {
+        InputOptionsRow row = new InputOptionsRow(null, attachmentBar, new JButton());
+        JLabel wideStats = new JLabel("128k tokens · session estimate uses substantial horizontal space");
+        row.setStatsComponent(wideStats);
+
+        row.updateHintVisibility(500);
+        assertFalse(row.isHintVisible());
+
+        row.updateHintVisibility(1200);
+        assertTrue(row.isHintVisible());
+    }
+
     @Test
     void modelRowIsInstalledInsideComposerOptions() {
         InputOptionsRow row = new InputOptionsRow(null, attachmentBar, new JButton());

@@ -1,6 +1,7 @@
 package org.qainsights.jmeter.ai.gui.composer;
 
 import java.awt.Color;
+import java.awt.Container;
 import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.FontMetrics;
@@ -42,13 +43,13 @@ public class TokenPill extends JComponent {
             @Override
             public void mouseEntered(MouseEvent e) {
                 hovering = true;
-                repaint();
+                repaintWithComposerSurface();
             }
 
             @Override
             public void mouseExited(MouseEvent e) {
                 hovering = false;
-                repaint();
+                repaintWithComposerSurface();
             }
         });
     }
@@ -67,6 +68,14 @@ public class TokenPill extends JComponent {
         super.setFont(font);
         revalidate();
         repaint();
+    }
+
+    private void repaintWithComposerSurface() {
+        repaint();
+        Container parent = getParent();
+        if (parent != null) {
+            parent.repaint();
+        }
     }
 
     @Override

@@ -187,6 +187,7 @@ public class IntellisensePopup {
                 label.setBorder(BorderFactory.createEmptyBorder(5, 12, 5, 12));
             }
             label.setOpaque(true);
+            label.setForeground(org.qainsights.jmeter.ai.gui.theme.ThemeColors.foreground());
             label.setBackground(isSelected
                     ? org.qainsights.jmeter.ai.gui.theme.ThemeColors.selectedBackground()
                     : org.qainsights.jmeter.ai.gui.theme.ThemeColors.elevatedSurface());

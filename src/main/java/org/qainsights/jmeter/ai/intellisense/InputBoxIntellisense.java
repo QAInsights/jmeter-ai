@@ -15,6 +15,8 @@ import java.util.List;
 import javax.swing.text.JTextComponent;
 import javax.swing.JViewport;
 import javax.swing.SwingUtilities;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
 import org.qainsights.jmeter.ai.gui.composer.RichComposerPane;
 import org.qainsights.jmeter.ai.telemetry.Telemetry;
 import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
@@ -78,6 +80,7 @@ public class InputBoxIntellisense {
 
         setupKeyListeners();
         setupMouseListeners();
+        setupDocumentListener();
     }
 
     /** Sets the prompt library backing the {@code @prompts} picker mode. */
@@ -100,6 +103,33 @@ public class InputBoxIntellisense {
     /** Enables live JMeter element suggestions in the @ picker. */
     public void setElementProvider(JMeterElementIntellisenseProvider elementProvider) {
         this.elementProvider = elementProvider;
+    }
+
+
+    /** Programmatic paste/token transformation must refresh the picker just like typing. */
+    private void setupDocumentListener() {
+        textArea.getDocument().addDocumentListener(new DocumentListener() {
+            @Override
+            public void insertUpdate(DocumentEvent e) {
+                scheduleUpdate();
+            }
+
+            @Override
+            public void removeUpdate(DocumentEvent e) {
+                scheduleUpdate();
+            }
+
+            @Override
+            public void changedUpdate(DocumentEvent e) {
+                // Attribute-only changes do not alter the active token.
+            }
+
+            private void scheduleUpdate() {
+                if (!imeComposing) {
+                    SwingUtilities.invokeLater(() -> updateIntellisense());
+                }
+            }
+        });
     }
 
     /**

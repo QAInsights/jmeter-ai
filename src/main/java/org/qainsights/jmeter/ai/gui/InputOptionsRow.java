@@ -110,7 +110,13 @@ class InputOptionsRow extends JPanel {
     }
 
     void updateHintVisibility(int width) {
-        hintPanel.setVisible(width >= UiTokens.HINT_VISIBILITY_WIDTH);
+        int requiredWidth = getInsets().left + getInsets().right
+                + optionsStrip.getPreferredSize().width
+                + statsPanel.getPreferredSize().width
+                + hintPanel.getPreferredSize().width
+                + actionPanel.getPreferredSize().width
+                + UiTokens.SPACE_6;
+        hintPanel.setVisible(width >= Math.max(UiTokens.HINT_VISIBILITY_WIDTH, requiredWidth));
     }
 
     boolean isHintVisible() {
@@ -158,6 +164,7 @@ class InputOptionsRow extends JPanel {
     /** Adds another input-adjacent option button next to the paperclip. */
     void addOption(JComponent component) {
         optionsStrip.add(component);
+        updateHintVisibility(getWidth());
         revalidate();
     }
 
@@ -165,6 +172,7 @@ class InputOptionsRow extends JPanel {
     void setStatsComponent(JComponent component) {
         statsPanel.removeAll();
         statsPanel.add(component);
+        updateHintVisibility(getWidth());
         revalidate();
     }
 

@@ -31,6 +31,17 @@ class SuggestionCellRendererTest {
         assertEquals("plain suggestion", label.getText());
     }
 
+
+    @Test
+    void rendererUsesCurrentThemeForegroundForSelectedRows() {
+        IntellisensePopup.SuggestionCellRenderer renderer =
+                new IntellisensePopup.SuggestionCellRenderer();
+        JLabel label = (JLabel) renderer.getListCellRendererComponent(
+                new JList<>(), "@lint", 0, true, false);
+
+        assertEquals(org.qainsights.jmeter.ai.gui.theme.ThemeColors.foreground(), label.getForeground());
+    }
+
     @Test
     void userControlledNameAndDescriptionAreHtmlEscaped() {
         IntellisensePopup.SuggestionCellRenderer renderer =
