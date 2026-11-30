@@ -48,6 +48,18 @@ class TokenPillTest {
     }
 
     @Test
+    void customTooltipIsAssociatedWithSourcePill() {
+        ComposerToken token = LinkTokenFactory.tokenFor(
+                "https://github.com/QAInsights/jmeter-ai/issues/286");
+        TokenPill pill = new TokenPill(token, new Font(Font.DIALOG, Font.PLAIN, 13));
+
+        javax.swing.JToolTip tooltip = pill.createToolTip();
+
+        assertEquals(pill, tooltip.getComponent());
+        assertTrue(tooltip.isOpaque(), "tooltip details must not composite over draft text");
+    }
+
+    @Test
     void leftClickInvokesCallbackAndRightClickDoesNot() {
         ElementMention mention = new ElementMention("Login API", "HTTP Request", "Test Plan");
         ComposerToken token = ComposerToken.element(mention);

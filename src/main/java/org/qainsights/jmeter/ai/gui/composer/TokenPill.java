@@ -131,6 +131,7 @@ public class TokenPill extends JComponent {
                 SwingUtilities.invokeLater(TokenPill.this::repaintWithComposerSurface);
             }
         };
+        tip.setComponent(this);
         tip.setOpaque(true);
         tip.setBackground(ThemeColors.elevatedSurface());
         tip.setForeground(ThemeColors.foreground());
