@@ -138,6 +138,10 @@ public class InputBoxIntellisense {
         updateScheduled = true;
         SwingUtilities.invokeLater(() -> {
             updateScheduled = false;
+            java.awt.Window window = SwingUtilities.getWindowAncestor(textArea);
+            if (window != null) {
+                window.validate();
+            }
             updateIntellisense();
         });
     }
