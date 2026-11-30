@@ -128,7 +128,8 @@ public final class JMeterElementNavigator {
     }
 
     private static TreeNode visibleMatch(TreeNode match, JTree tree) {
-        if (tree == null || tree.isRootVisible() || match == null || match.getChildCount() == 0) {
+        if (tree == null || tree.isRootVisible() || match == null || match.getChildCount() == 0
+                || tree.getModel() == null || tree.getModel().getRoot() != match) {
             return match;
         }
         TreeNode child = match.getChildAt(0);

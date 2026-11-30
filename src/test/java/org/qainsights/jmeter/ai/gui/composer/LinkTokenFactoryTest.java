@@ -96,6 +96,14 @@ class LinkTokenFactoryTest {
                 + "Click to open in browser", token.tooltip());
     }
 
+
+    @Test
+    void directNestedGitLabPillLabelsUseTheProjectName() {
+        ComposerToken token = LinkTokenFactory.tokenFor("https://gitlab.com/group/sub/project");
+
+        assertEquals("group/project", token.label());
+    }
+
     @Test
     void buildsStructuredTooltipDetailsForGitHubAndGitLabLinks() {
         ComposerToken ghPr = LinkTokenFactory.tokenFor("github.com/QAInsights/jmeter-ai/pull/285");

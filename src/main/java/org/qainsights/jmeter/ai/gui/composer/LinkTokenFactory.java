@@ -226,6 +226,10 @@ public final class LinkTokenFactory {
                 }
             }
         }
+        if (!"GitHub".equals(link.provider()) && java.util.Arrays.asList(parts).indexOf("-") < 0
+                && parts.length > 2) {
+            return owner + "/" + stripGitSuffix(parts[parts.length - 1]);
+        }
         return parts.length > 1 ? owner + "/" + repo : owner;
     }
 
