@@ -226,9 +226,16 @@ public final class LinkTokenFactory {
                 }
             }
         }
-        if (!"GitHub".equals(link.provider()) && java.util.Arrays.asList(parts).indexOf("-") < 0
-                && parts.length > 2) {
-            return owner + "/" + stripGitSuffix(parts[parts.length - 1]);
+        if (!"GitHub".equals(link.provider()) && java.util.Arrays.asList(parts).indexOf("-") < 0) {
+            for (int i = 1; i + 1 < parts.length; i++) {
+                if ("issues".equals(parts[i]) || "merge_requests".equals(parts[i])) {
+                    String project = stripGitSuffix(parts[i - 1]);
+                    return project + ("issues".equals(parts[i]) ? " #" : " !") + parts[i + 1];
+                }
+            }
+            if (parts.length > 2) {
+                return owner + "/" + stripGitSuffix(parts[parts.length - 1]);
+            }
         }
         return parts.length > 1 ? owner + "/" + repo : owner;
     }

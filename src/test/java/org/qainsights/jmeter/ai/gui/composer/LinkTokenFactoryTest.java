@@ -104,6 +104,14 @@ class LinkTokenFactoryTest {
         assertEquals("group/project", token.label());
     }
 
+
+    @Test
+    void legacyNestedGitLabIssuePillUsesProjectAndNumber() {
+        ComposerToken token = LinkTokenFactory.tokenFor("https://gitlab.com/group/sub/project/issues/42");
+
+        assertEquals("project #42", token.label());
+    }
+
     @Test
     void buildsStructuredTooltipDetailsForGitHubAndGitLabLinks() {
         ComposerToken ghPr = LinkTokenFactory.tokenFor("github.com/QAInsights/jmeter-ai/pull/285");
