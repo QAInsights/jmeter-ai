@@ -18,6 +18,11 @@ class LintCommandHandlerTest {
     }
 
     @Test
+    void lintActionPreservesIdeographicSpacesInsideInstructions() {
+        assertEquals("rename Login\u3000API", LintCommandHandler.lintAction("@lint rename Login\u3000API"));
+    }
+
+    @Test
     void lintActionDefaultsToRename() {
         assertEquals("rename", LintCommandHandler.lintAction("@lint"));
     }

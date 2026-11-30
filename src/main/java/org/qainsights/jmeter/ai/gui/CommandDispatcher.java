@@ -118,7 +118,7 @@ public class CommandDispatcher {
                 return;
             case "@lint":
                 Telemetry.record(TelemetryFeature.CMD_LINT);
-                handleLintCommand(normalizeUnicodeSpaces(message));
+                handleLintCommand(message);
                 return;
             case "@wrap":
                 Telemetry.record(TelemetryFeature.CMD_WRAP);
