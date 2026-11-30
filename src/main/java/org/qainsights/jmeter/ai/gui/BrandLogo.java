@@ -25,7 +25,7 @@ import org.qainsights.jmeter.ai.service.ProviderSetupOption;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-final class BrandLogo {
+public final class BrandLogo {
 
     private static final Logger log = LoggerFactory.getLogger(BrandLogo.class);
     private static final String LOGO_RESOURCE_PREFIX = "/org/qainsights/jmeter/ai/logos/";
@@ -42,15 +42,26 @@ final class BrandLogo {
         return themedIcon(name, size, LOGO_RESOURCE_PREFIX);
     }
 
+    /** Loads a vector logo in an explicit foreground color. */
+    public static Icon icon(String name, int size, Color foreground) {
+        if (foreground == null) {
+            return null;
+        }
+        return vectorIcon(name, size, LOGO_RESOURCE_PREFIX, foreground);
+    }
+
     static Icon actionIcon(String name, int size) {
         return themedIcon(name, size, ACTION_RESOURCE_PREFIX);
     }
 
     private static Icon themedIcon(String name, int size, String resourcePrefix) {
+        return vectorIcon(name, size, resourcePrefix, ThemeColors.foreground());
+    }
+
+    private static Icon vectorIcon(String name, int size, String resourcePrefix, Color foreground) {
         if (name == null || !name.matches("[a-z]+") || size <= 0) {
             return null;
         }
-        Color foreground = ThemeColors.foreground();
         LogoKey key = new LogoKey(resourcePrefix, name, foreground.getRGB());
         Object diagram = DIAGRAMS.computeIfAbsent(key, BrandLogo::loadDiagram);
         return diagram == null ? null : new SvgIcon(diagram, size);

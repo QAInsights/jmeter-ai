@@ -26,6 +26,10 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+## Simple Icons
+
+The GitHub and GitLab SVGs are derived from Simple Icons and recolored with `currentColor` for theme-aware rendering. Simple Icons are licensed under CC0 1.0 Universal: https://github.com/simple-icons/simple-icons/blob/develop/LICENSE.md
+
 ## TypeSafe
 
 The TypeSafe mark is vector-traced from the favicon published by typesafe.ai.

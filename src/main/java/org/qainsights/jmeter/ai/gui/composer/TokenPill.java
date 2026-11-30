@@ -7,7 +7,9 @@ import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
+import javax.swing.Icon;
 import javax.swing.JComponent;
+import org.qainsights.jmeter.ai.gui.BrandLogo;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 
 /**
@@ -75,35 +77,22 @@ public class TokenPill extends JComponent {
 
     private void paintIconGlyph(Graphics2D g2, int x, int y, Color foreground) {
         String icon = token.iconText();
-        g2.setColor(foreground);
-        if ("GH".equals(icon)) {
-            // Simplified octocat head silhouette: two ears over a rounded face.
-            g2.fillPolygon(
-                    new int[]{x + 2, x + 4, x + 5},
-                    new int[]{y + 5, y + 1, y + 5}, 3);
-            g2.fillPolygon(
-                    new int[]{x + 7, x + 8, x + 10},
-                    new int[]{y + 5, y + 1, y + 5}, 3);
-            g2.fillOval(x + 2, y + 3, 8, 8);
-        } else if ("GL".equals(icon)) {
-            // Geometric GitLab-inspired fox mark built from three facets.
-            g2.fillPolygon(
-                    new int[]{x + 2, x + 6, x + 6},
-                    new int[]{y + 3, y + 3, y + 10}, 3);
-            g2.fillPolygon(
-                    new int[]{x + 10, x + 6, x + 6},
-                    new int[]{y + 3, y + 3, y + 10}, 3);
-            g2.fillPolygon(
-                    new int[]{x + 4, x + 8, x + 6},
-                    new int[]{y + 3, y + 3, y + 10}, 3);
-        } else {
-            Font iconFont = getFont().deriveFont(Font.BOLD, 8.5f);
-            g2.setFont(iconFont);
-            FontMetrics metrics = g2.getFontMetrics();
-            int textX = x + (ICON_SIZE - metrics.stringWidth(icon)) / 2;
-            int textY = y + (ICON_SIZE - metrics.getHeight()) / 2 + metrics.getAscent();
-            g2.drawString(icon, textX, textY);
+        Icon vectorIcon = switch (icon) {
+            case "GH" -> BrandLogo.icon("github", ICON_SIZE, foreground);
+            case "GL" -> BrandLogo.icon("gitlab", ICON_SIZE, foreground);
+            default -> null;
+        };
+        if (vectorIcon != null) {
+            vectorIcon.paintIcon(this, g2, x, y);
+            return;
         }
+        g2.setColor(foreground);
+        Font iconFont = getFont().deriveFont(Font.BOLD, 8.5f);
+        g2.setFont(iconFont);
+        FontMetrics metrics = g2.getFontMetrics();
+        int textX = x + (ICON_SIZE - metrics.stringWidth(icon)) / 2;
+        int textY = y + (ICON_SIZE - metrics.getHeight()) / 2 + metrics.getAscent();
+        g2.drawString(icon, textX, textY);
     }
 
     @Override
