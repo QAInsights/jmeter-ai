@@ -1,6 +1,7 @@
 package org.qainsights.jmeter.ai.gui.composer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -110,6 +111,21 @@ class LinkTokenFactoryTest {
         ComposerToken token = LinkTokenFactory.tokenFor("https://gitlab.com/group/sub/project/issues/42");
 
         assertEquals("project #42", token.label());
+    }
+
+
+    @Test
+    void legacyGitLabNonNumericActionsAreNotItemLabels() {
+        ComposerToken token = LinkTokenFactory.tokenFor("https://gitlab.com/group/project/issues/new");
+
+        assertEquals("group/new", token.label());
+    }
+
+    @Test
+    void legacyGitLabIssueTooltipMatchesItemType() {
+        ComposerToken token = LinkTokenFactory.tokenFor("https://gitlab.com/group/sub/project/issues/42");
+
+        assertTrue(token.tooltip().startsWith("GitLab Issue · group/sub/project #42\n"));
     }
 
     @Test

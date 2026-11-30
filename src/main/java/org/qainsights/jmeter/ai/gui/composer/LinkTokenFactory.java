@@ -186,6 +186,16 @@ public final class LinkTokenFactory {
         if (parts.length == 1) {
             return "GitLab Group · " + parts[0];
         }
+        if (dash < 0) {
+            for (int i = 1; i + 1 < parts.length; i++) {
+                if (("issues".equals(parts[i]) || "merge_requests".equals(parts[i])) && isNumeric(parts[i + 1])) {
+                    String projectPath = joinPath(parts, i);
+                    return "issues".equals(parts[i])
+                            ? "GitLab Issue · " + projectPath + " #" + parts[i + 1]
+                            : "GitLab Merge Request · " + projectPath + " !" + parts[i + 1];
+                }
+            }
+        }
         int end = dash > 0 ? dash : parts.length;
         return "GitLab Project · " + joinPath(parts, end);
     }
@@ -228,7 +238,7 @@ public final class LinkTokenFactory {
         }
         if (!"GitHub".equals(link.provider()) && java.util.Arrays.asList(parts).indexOf("-") < 0) {
             for (int i = 1; i + 1 < parts.length; i++) {
-                if ("issues".equals(parts[i]) || "merge_requests".equals(parts[i])) {
+                if (("issues".equals(parts[i]) || "merge_requests".equals(parts[i])) && isNumeric(parts[i + 1])) {
                     String project = stripGitSuffix(parts[i - 1]);
                     return project + ("issues".equals(parts[i]) ? " #" : " !") + parts[i + 1];
                 }
@@ -238,6 +248,10 @@ public final class LinkTokenFactory {
             }
         }
         return parts.length > 1 ? owner + "/" + repo : owner;
+    }
+
+    private static boolean isNumeric(String value) {
+        return value != null && value.chars().allMatch(Character::isDigit);
     }
 
     private static String stripGitSuffix(String repo) {
