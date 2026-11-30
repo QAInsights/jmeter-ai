@@ -212,6 +212,21 @@ class AiChatPanelTest {
 
             assertTrue(input.getPreferredSize().height > emptyHeight);
             assertEquals(emptyHeight, scrollPane.getPreferredSize().height);
+
+            scrollPane.setSize(320, emptyHeight);
+            scrollPane.doLayout();
+            input.validate();
+            javax.swing.JViewport viewport = scrollPane.getViewport();
+            int maxScrollY = viewport.getViewSize().height - viewport.getExtentSize().height;
+            assertTrue(maxScrollY > 0);
+
+            viewport.setViewPosition(new java.awt.Point(0, maxScrollY));
+            input.setSize(viewport.getViewSize());
+            input.getUI().getRootView(input).setSize(input.getWidth(), input.getHeight());
+            java.awt.geom.Rectangle2D endBounds = input.modelToView2D(input.getDocument().getLength() - 1);
+            assertEquals(maxScrollY, viewport.getViewPosition().y);
+            assertTrue(endBounds.getY() >= maxScrollY);
+            assertTrue(endBounds.getY() < maxScrollY + viewport.getExtentSize().height);
         });
     }
 
