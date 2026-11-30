@@ -71,7 +71,7 @@ public class LintCommandHandler {
         if (message == null) {
             return "rename";
         }
-        String text = message.trim();
+        String text = stripUnicodeWhitespace(message);
         if (!text.startsWith("@lint")) {
             text = "@lint " + text;
         }
@@ -80,7 +80,27 @@ public class LintCommandHandler {
             return null;
         }
         String command = matcher.group(1);
-        return command == null || command.trim().isEmpty() ? "rename" : command;
+        if (command == null) {
+            return "rename";
+        }
+        command = stripUnicodeWhitespace(command);
+        return command.isEmpty() ? "rename" : command;
+    }
+
+    private static String stripUnicodeWhitespace(String value) {
+        int start = 0;
+        int end = value.length();
+        while (start < end && isUnicodeWhitespace(value.charAt(start))) {
+            start++;
+        }
+        while (end > start && isUnicodeWhitespace(value.charAt(end - 1))) {
+            end--;
+        }
+        return value.substring(start, end);
+    }
+
+    private static boolean isUnicodeWhitespace(char c) {
+        return Character.isWhitespace(c) || Character.isSpaceChar(c);
     }
 
     /**
