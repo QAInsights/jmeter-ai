@@ -22,6 +22,7 @@ public class IntellisensePopup {
      */
     private java.util.function.Function<String, String> descriptionLookup =
             CommandIntellisenseProvider::getDescription;
+    private java.util.function.BiFunction<String, Integer, String> indexedDescriptionLookup;
 
     public IntellisensePopup() {
         popupMenu = new JPopupMenu();
@@ -33,7 +34,9 @@ public class IntellisensePopup {
         suggestionList.setSelectionForeground(
                 org.qainsights.jmeter.ai.gui.theme.ThemeColors.foreground());
         suggestionList.setFixedCellHeight(UiTokens.SUGGESTION_ROW_HEIGHT);
-        suggestionList.setCellRenderer(new SuggestionCellRenderer(() -> descriptionLookup));
+        SuggestionCellRenderer renderer = new SuggestionCellRenderer(() -> descriptionLookup);
+        renderer.setIndexedDescriptionLookupSupplier(() -> indexedDescriptionLookup);
+        suggestionList.setCellRenderer(renderer);
         scrollPane = new JScrollPane(suggestionList);
         scrollPane.setBorder(null);
         popupMenu.setBackground(org.qainsights.jmeter.ai.gui.theme.ThemeColors.elevatedSurface());
@@ -47,6 +50,13 @@ public class IntellisensePopup {
     /** Overrides how descriptions under suggestions are resolved (e.g. prompt previews). */
     public void setDescriptionLookup(java.util.function.Function<String, String> lookup) {
         this.descriptionLookup = lookup != null ? lookup : CommandIntellisenseProvider::getDescription;
+    }
+
+    /** Overrides descriptions with access to each row's index in the current suggestion list. */
+    public void setIndexedDescriptionLookup(
+            java.util.function.BiFunction<String, Integer, String> lookup) {
+        this.indexedDescriptionLookup = lookup;
+        suggestionList.repaint();
     }
 
     /**
@@ -129,6 +139,8 @@ public class IntellisensePopup {
      */
     static class SuggestionCellRenderer extends DefaultListCellRenderer {
         private final java.util.function.Supplier<java.util.function.Function<String, String>> descriptionLookup;
+        private java.util.function.Supplier<java.util.function.BiFunction<String, Integer, String>>
+                indexedDescriptionLookupSupplier = () -> null;
 
         SuggestionCellRenderer() {
             this(() -> CommandIntellisenseProvider::getDescription);
@@ -139,12 +151,21 @@ public class IntellisensePopup {
             this.descriptionLookup = descriptionLookup;
         }
 
+        void setIndexedDescriptionLookupSupplier(
+                java.util.function.Supplier<java.util.function.BiFunction<String, Integer, String>> supplier) {
+            this.indexedDescriptionLookupSupplier = supplier != null ? supplier : () -> null;
+        }
+
         @Override
         public Component getListCellRendererComponent(
                 JList<?> list, Object value, int index,
                 boolean isSelected, boolean cellHasFocus) {
             String command = value == null ? "" : value.toString();
-            String description = descriptionLookup.get().apply(command);
+            java.util.function.BiFunction<String, Integer, String> indexedLookup =
+                    indexedDescriptionLookupSupplier.get();
+            String description = indexedLookup != null
+                    ? indexedLookup.apply(command, index)
+                    : descriptionLookup.get().apply(command);
             if (description == null) {
                 description = "";
             }

@@ -74,12 +74,22 @@ public class CommandDispatcher {
      * @param message the trimmed user message
      */
     public void dispatch(String message) {
+        dispatch(message, message);
+    }
+
+    /**
+     * Dispatches separate transcript and model representations of the same user
+     * intent. Rich composer tokens can stay readable in the transcript while
+     * the model receives their expanded deterministic context.
+     */
+    public void dispatch(String displayMessage, String modelMessage) {
+        String message = modelMessage;
         if (message.isEmpty()) {
             return;
         }
 
         log.info("Sending user message: {}", message);
-        cb.appendUserMessage("You: " + message);
+        cb.appendUserMessage("You: " + displayMessage);
         cb.addToConversationHistory(message);
         cb.clearMessageField();
         cb.appendLoadingIndicator();

@@ -18,6 +18,7 @@ import java.util.function.BooleanSupplier;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicBoolean;
 import javax.swing.*;
+import javax.swing.text.JTextComponent;
 import org.apache.jmeter.control.TransactionController;
 import org.apache.jmeter.gui.GuiPackage;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
@@ -28,10 +29,13 @@ import org.qainsights.jmeter.ai.agent.TriageNotice;
 import org.qainsights.jmeter.ai.apple.AppleFoundationHelper;
 import org.qainsights.jmeter.ai.claudecode.ClaudeCodeCliProvider;
 import org.qainsights.jmeter.ai.codex.CodexCliProvider;
+import org.qainsights.jmeter.ai.gui.composer.RichComposerPane;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 import org.qainsights.jmeter.ai.utils.AiConfig;
+import org.qainsights.jmeter.ai.intellisense.CommandIntellisenseProvider;
 import org.qainsights.jmeter.ai.intellisense.InputBoxIntellisense;
+import org.qainsights.jmeter.ai.intellisense.JMeterElementIntellisenseProvider;
 import org.qainsights.jmeter.ai.service.AiService;
 import org.qainsights.jmeter.ai.service.ProviderSetupOption;
 import org.qainsights.jmeter.ai.service.ProviderStatus;
@@ -103,7 +107,7 @@ public class AiChatPanel
      * "Save prompt" action so both see the same prompts.
      */
     private org.qainsights.jmeter.ai.service.prompts.PromptLibrary promptLibrary;
-    private JTextArea messageField;
+    private JTextComponent messageField;
     private JTree starterTree;
     private javax.swing.tree.TreeModel starterModel;
     private final PropertyChangeListener starterTreeModelListener = event -> bindStarterModel();
@@ -644,11 +648,9 @@ public class AiChatPanel
     private JPanel createInputPanel(Font font) {
         geminiBorderPanel = new GeminiBorderPanel();
 
-        PlaceholderTextArea input = new PlaceholderTextArea(4, 20);
+        RichComposerPane input = new RichComposerPane(4, 20);
         input.setPlaceholder("Ask Feather Wand about your test plan");
         messageField = input;
-        messageField.setLineWrap(true);
-        messageField.setWrapStyleWord(true);
         messageField.setFont(font);
         baseMessageFontSize = font.getSize2D();
         
@@ -671,6 +673,14 @@ public class AiChatPanel
         InputBoxIntellisense intellisense = new InputBoxIntellisense(messageField);
         intellisense.setPromptLibrary(promptLibrary());
         intellisense.setSubmitAction(this::sendMessage);
+        JMeterElementIntellisenseProvider elementProvider = JMeterElementIntellisenseProvider.live();
+        intellisense.setElementProvider(elementProvider);
+        input.setExactMentionResolver(typed -> {
+            String token = "@" + (typed == null ? "" : typed.trim());
+            return CommandIntellisenseProvider.isCommand(token)
+                    ? java.util.Optional.empty()
+                    : elementProvider.exactMatch(typed);
+        });
 
         // -----------------------------------------------------------------------
         // IME (Input Method Editor) awareness – fixes Chinese / Japanese / Korean
@@ -735,7 +745,8 @@ public class AiChatPanel
         geminiBorderPanel.add(messageScrollPane, BorderLayout.CENTER);
 
         messageField.setTransferHandler(new AttachmentTransferHandler(
-                messageField.getTransferHandler(), attachmentBar::addFileAsync));
+                messageField.getTransferHandler(), attachmentBar::addFileAsync,
+                pastedText -> input.tokenizePastedLinks()));
 
         // Options area below the text box keeps model selection and reasoning
         // beside the composer, with input actions and status on the final row.
@@ -1286,11 +1297,28 @@ public class AiChatPanel
      * Sends the message from the input field to the chat.
      */
     private void sendMessage() {
-        String text = messageField.getText().trim();
+        String text = composerText().trim();
+        String displayText = composerDisplayText().trim();
         if (attachmentBar.hasAttachments()) {
-            text += attachmentBar.consumeMarkers();
+            String markers = attachmentBar.consumeMarkers();
+            text += markers;
+            displayText += markers;
         }
-        commandDispatcher.dispatch(text);
+        commandDispatcher.dispatch(displayText, text);
+    }
+
+    /** Visual text with rich link/mention pills expanded to deterministic model context. */
+    private String composerText() {
+        return messageField instanceof RichComposerPane composer
+                ? composer.serializedText()
+                : messageField.getText();
+    }
+
+    /** Transcript text with mention pills shown in their familiar @name form. */
+    private String composerDisplayText() {
+        return messageField instanceof RichComposerPane composer
+                ? composer.displayText()
+                : messageField.getText();
     }
 
     /**

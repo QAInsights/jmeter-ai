@@ -1,0 +1,58 @@
+package org.qainsights.jmeter.ai.gui.composer;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+class LinkTokenFactoryTest {
+
+    @Test
+    void detectsGitHubIssueAtPasteEnd() {
+        String url = "https://github.com/QAInsights/jmeter-ai/issues/286";
+        List<LinkTokenFactory.LinkMatch> matches = LinkTokenFactory.find(url, true);
+
+        assertEquals(1, matches.size());
+        assertEquals("jmeter-ai #286", matches.get(0).token().label());
+        assertEquals(url, matches.get(0).token().serialized());
+    }
+
+    @Test
+    void detectsGitHubPullRequestAndBareDomain() {
+        String url = "github.com/QAInsights/jmeter-ai/pull/285";
+        List<LinkTokenFactory.LinkMatch> matches = LinkTokenFactory.find("see " + url, true);
+
+        assertEquals(1, matches.size());
+        assertEquals("jmeter-ai #285", matches.get(0).token().label());
+        assertEquals(url, matches.get(0).token().serialized());
+    }
+
+    @Test
+    void detectsGitLabMergeRequest() {
+        String url = "https://gitlab.com/performance/platform-tests/-/merge_requests/42";
+        List<LinkTokenFactory.LinkMatch> matches = LinkTokenFactory.find(url, true);
+
+        assertEquals(1, matches.size());
+        assertEquals("platform-tests !42", matches.get(0).token().label());
+    }
+
+    @Test
+    void detectsBareProviderHostsWithoutTreatingSuffixesAsUrls() {
+        List<LinkTokenFactory.LinkMatch> matches = LinkTokenFactory.find(
+                "Open github.com, not github.company", true);
+
+        assertEquals(1, matches.size());
+        assertEquals("github.com", matches.get(0).url());
+        assertEquals("github.com", matches.get(0).token().label());
+    }
+
+    @Test
+    void keepsSentencePunctuationOutsideTheUrl() {
+        List<LinkTokenFactory.LinkMatch> matches = LinkTokenFactory.find(
+                "Use https://github.com/QAInsights/jmeter-ai.", false);
+
+        assertEquals(1, matches.size());
+        assertEquals("https://github.com/QAInsights/jmeter-ai", matches.get(0).url());
+        assertEquals(".", matches.get(0).trailing());
+    }
+}

@@ -160,7 +160,7 @@ class AiChatPanelTest {
             AiChatPanel panel = new AiChatPanel();
             java.lang.reflect.Field field = AiChatPanel.class.getDeclaredField("messageField");
             field.setAccessible(true);
-            javax.swing.JTextArea input = (javax.swing.JTextArea) field.get(panel);
+            javax.swing.text.JTextComponent input = (javax.swing.text.JTextComponent) field.get(panel);
             java.lang.reflect.Method use = AiChatPanel.class.getDeclaredMethod(
                     "useStarterSuggestion", ChatStarterSuggestion.class);
             use.setAccessible(true);

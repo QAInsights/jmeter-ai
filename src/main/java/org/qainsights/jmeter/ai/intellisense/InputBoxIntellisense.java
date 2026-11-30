@@ -10,10 +10,12 @@ import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.text.AttributedCharacterIterator;
+import java.util.ArrayList;
 import java.util.List;
-import javax.swing.JTextArea;
+import javax.swing.text.JTextComponent;
 import javax.swing.JViewport;
 import javax.swing.SwingUtilities;
+import org.qainsights.jmeter.ai.gui.composer.RichComposerPane;
 import org.qainsights.jmeter.ai.telemetry.Telemetry;
 import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
 
@@ -30,7 +32,7 @@ public class InputBoxIntellisense {
     record Insertion(String text, int caret) {
     }
 
-    private final JTextArea textArea;
+    private final JTextComponent textArea;
     private final CommandIntellisenseProvider intellisenseProvider;
     private final IntellisensePopup intellisensePopup;
 
@@ -43,6 +45,18 @@ public class InputBoxIntellisense {
      */
     private List<org.qainsights.jmeter.ai.service.prompts.PromptLibrary.Prompt> promptMatches =
             List.of();
+
+    private enum SuggestionKind {
+        COMMAND,
+        ELEMENT
+    }
+
+    private record SuggestionEntry(String display, SuggestionKind kind, ElementMention element) {
+    }
+
+    /** Display rows for the current mixed command/element popup, parallel to the popup list. */
+    private List<SuggestionEntry> suggestionEntries = List.of();
+    private JMeterElementIntellisenseProvider elementProvider;
 
     /**
      * True while the system IME is composing a character (e.g. Pinyin on Windows).
@@ -57,7 +71,7 @@ public class InputBoxIntellisense {
      *
      * @param textArea The text area to add intellisense to
      */
-    public InputBoxIntellisense(JTextArea textArea) {
+    public InputBoxIntellisense(JTextComponent textArea) {
         this.textArea = textArea;
         this.intellisenseProvider = new CommandIntellisenseProvider();
         this.intellisensePopup = new IntellisensePopup();
@@ -81,6 +95,11 @@ public class InputBoxIntellisense {
 
     public void setSubmitAction(Runnable submitAction) {
         this.submitAction = submitAction;
+    }
+
+    /** Enables live JMeter element suggestions in the @ picker. */
+    public void setElementProvider(JMeterElementIntellisenseProvider elementProvider) {
+        this.elementProvider = elementProvider;
     }
 
     /**
@@ -361,18 +380,55 @@ public class InputBoxIntellisense {
             } else {
                 exitPromptMode();
                 String prefix = text.substring(atIdx, caret);
-                suggestions = intellisenseProvider.getSuggestions(prefix);
+                suggestions = mixedSuggestions(prefix);
             }
 
             if (!suggestions.isEmpty()) {
                 showAt(suggestions);
             } else {
+                suggestionEntries = List.of();
                 intellisensePopup.hide();
             }
         } else {
+            suggestionEntries = List.of();
             exitPromptMode();
             intellisensePopup.hide();
         }
+    }
+
+    /**
+     * Builds the normal @ picker: Feather Wand commands first, then live
+     * JMeter elements matching the same query. Popup rows remain strings for
+     * keyboard compatibility while this entry list preserves which object each
+     * row represents, including duplicate element names.
+     */
+    private List<String> mixedSuggestions(String prefix) {
+        List<String> commands = intellisenseProvider.getSuggestions(prefix);
+        String elementQuery = prefix.startsWith("@") ? prefix.substring(1) : prefix;
+        List<ElementMention> elements = elementProvider == null
+                ? List.of()
+                : elementProvider.suggestions(elementQuery);
+
+        List<SuggestionEntry> entries = new ArrayList<>();
+        for (String command : commands) {
+            entries.add(new SuggestionEntry(command, SuggestionKind.COMMAND, null));
+        }
+        for (ElementMention element : elements) {
+            entries.add(new SuggestionEntry(element.name(), SuggestionKind.ELEMENT, element));
+        }
+        suggestionEntries = entries;
+
+        int commandCount = commands.size();
+        intellisensePopup.setIndexedDescriptionLookup((value, index) -> {
+            if (index >= 0 && index < entries.size()) {
+                SuggestionEntry entry = entries.get(index);
+                if (entry.kind() == SuggestionKind.ELEMENT) {
+                    return entry.element().description();
+                }
+            }
+            return index < commandCount ? CommandIntellisenseProvider.getDescription(value) : "";
+        });
+        return entries.stream().map(SuggestionEntry::display).toList();
     }
 
     /**
@@ -393,7 +449,7 @@ public class InputBoxIntellisense {
      * area is scrolled (its top edge is always visible), else the text area
      * itself. Package-private for tests.
      */
-    static Component anchorFor(JTextArea textArea) {
+    static Component anchorFor(JTextComponent textArea) {
         Container viewport = SwingUtilities.getAncestorOfClass(JViewport.class, textArea);
         return viewport != null ? viewport : textArea;
     }
@@ -480,6 +536,8 @@ public class InputBoxIntellisense {
      * previews. Returns the names to show. Package-private for tests.
      */
     List<String> promptSuggestions(String query) {
+        suggestionEntries = List.of();
+        intellisensePopup.setIndexedDescriptionLookup(null);
         promptMatches = promptLibrary.filter(query);
         intellisensePopup.setDescriptionLookup(name ->
             promptLibrary.find(name)
@@ -494,6 +552,7 @@ public class InputBoxIntellisense {
     private void exitPromptMode() {
         promptMatches = List.of();
         intellisensePopup.setDescriptionLookup(null);
+        intellisensePopup.setIndexedDescriptionLookup(null);
     }
 
     /**
@@ -501,23 +560,48 @@ public class InputBoxIntellisense {
      */
     private boolean insertSelectedCommand() {
         String selectedValue = intellisensePopup.getSelectedValue();
+        int selectedIndex = intellisensePopup.getSelectedIndex();
+        SuggestionEntry selectedEntry = selectedIndex >= 0 && selectedIndex < suggestionEntries.size()
+                ? suggestionEntries.get(selectedIndex)
+                : null;
+        if (selectedEntry != null && selectedEntry.kind() == SuggestionKind.ELEMENT) {
+            Telemetry.record(TelemetryFeature.INTELLISENSE_PICK);
+            ElementMention mention = selectedEntry.element();
+            if (textArea instanceof RichComposerPane composer) {
+                composer.insertElementMention(mention, textArea.getCaretPosition());
+            } else {
+                insertPlainText("@" + mention.name());
+            }
+            suggestionEntries = List.of();
+            exitPromptMode();
+            return false;
+        }
+
         boolean refresh = promptMatches.isEmpty() && shouldRefreshAfterPick(selectedValue);
         String selected = insertionFor(selectedValue);
         if (selected != null) {
             Telemetry.record(TelemetryFeature.INTELLISENSE_PICK);
             try {
-                String text = textArea.getText();
-                Insertion inserted = insert(text, textArea.getCaretPosition(),
-                        selected, promptMatches.isEmpty());
-                if (!inserted.text().equals(text)) {
-                    textArea.setText(inserted.text());
+                if (textArea instanceof RichComposerPane composer) {
+                    composer.replaceActiveToken(textArea.getCaretPosition(), selected, promptMatches.isEmpty());
+                } else {
+                    insertPlainText(selected);
                 }
-                textArea.setCaretPosition(inserted.caret());
                 exitPromptMode();
             } catch (Exception ex) {
                 // fallback: do nothing
             }
         }
         return refresh;
+    }
+
+    /** Plain-text fallback used by tests and by non-rich text components. */
+    private void insertPlainText(String selected) {
+        String text = textArea.getText();
+        Insertion inserted = insert(text, textArea.getCaretPosition(), selected, promptMatches.isEmpty());
+        if (!inserted.text().equals(text)) {
+            textArea.setText(inserted.text());
+        }
+        textArea.setCaretPosition(inserted.caret());
     }
 }
