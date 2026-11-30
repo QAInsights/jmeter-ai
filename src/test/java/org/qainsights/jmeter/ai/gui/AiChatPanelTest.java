@@ -207,13 +207,14 @@ class AiChatPanelTest {
             javax.swing.JScrollPane scrollPane = (javax.swing.JScrollPane)
                     javax.swing.SwingUtilities.getAncestorOfClass(javax.swing.JScrollPane.class, input);
 
-            int emptyHeight = scrollPane.getPreferredSize().height;
+            int maximumViewportHeight = ((org.qainsights.jmeter.ai.gui.composer.RichComposerPane) input)
+                    .preferredViewportHeight();
             input.setText("one\ntwo\nthree\nfour\nfive\nsix\nseven\neight");
 
-            assertTrue(input.getPreferredSize().height > emptyHeight);
-            assertEquals(emptyHeight, scrollPane.getPreferredSize().height);
+            assertTrue(input.getPreferredSize().height > maximumViewportHeight);
+            assertEquals(maximumViewportHeight, scrollPane.getPreferredSize().height);
 
-            scrollPane.setSize(320, emptyHeight);
+            scrollPane.setSize(320, maximumViewportHeight);
             scrollPane.doLayout();
             input.validate();
             javax.swing.JViewport viewport = scrollPane.getViewport();

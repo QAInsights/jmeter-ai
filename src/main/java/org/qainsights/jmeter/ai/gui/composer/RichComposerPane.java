@@ -33,7 +33,8 @@ public class RichComposerPane extends JTextPane {
 
     private static final String GLUE_SPACE_ATTRIBUTE = "featherwand-glue-space";
 
-    private final int rows;
+    private final int minimumRows;
+    private final int maximumRows;
     private final int columns;
     private String placeholder = "";
     private boolean transforming;
@@ -42,7 +43,12 @@ public class RichComposerPane extends JTextPane {
     private Function<String, Optional<ElementMention>> exactMentionResolver;
 
     public RichComposerPane(int rows, int columns) {
-        this.rows = rows;
+        this(rows, rows, columns);
+    }
+
+    public RichComposerPane(int minimumRows, int maximumRows, int columns) {
+        this.minimumRows = Math.max(1, minimumRows);
+        this.maximumRows = Math.max(this.minimumRows, maximumRows);
         this.columns = columns;
         getInputMap().put(
                 javax.swing.KeyStroke.getKeyStroke(
@@ -55,11 +61,13 @@ public class RichComposerPane extends JTextPane {
                 if (!transforming) {
                     lastInsertEnd = e.getOffset() + e.getLength();
                 }
+                revalidate();
                 scheduleTokenize();
             }
 
             @Override
             public void removeUpdate(DocumentEvent e) {
+                revalidate();
                 scheduleTokenize();
             }
 
@@ -107,19 +115,28 @@ public class RichComposerPane extends JTextPane {
         int width = columns * Math.max(1, metrics.charWidth('m')) + insets.left + insets.right;
         return new Dimension(
                 Math.max(preferred.width, width),
-                Math.max(preferred.height, preferredViewportHeight()));
+                Math.max(preferred.height, preferredMinimumHeight()));
     }
 
 
-    /** Height reserved for the visible composer viewport, independent of draft length. */
+    /** Minimum empty-editor height, before the draft starts growing. */
+    public int preferredMinimumHeight() {
+        return preferredHeightForRows(minimumRows);
+    }
+
+    /** Maximum height reserved for the visible composer viewport before scrolling. */
     public int preferredViewportHeight() {
+        return preferredHeightForRows(maximumRows);
+    }
+
+    private int preferredHeightForRows(int rowCount) {
         Font font = getFont();
         if (font == null) {
-            return rows * 22;
+            return rowCount * 22;
         }
         FontMetrics metrics = getFontMetrics(font);
         Insets insets = getInsets();
-        return rows * Math.max(metrics.getHeight(), 22) + insets.top + insets.bottom;
+        return rowCount * Math.max(metrics.getHeight(), 22) + insets.top + insets.bottom;
     }
 
     @Override

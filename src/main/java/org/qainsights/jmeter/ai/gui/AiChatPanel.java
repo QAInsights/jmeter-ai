@@ -648,7 +648,7 @@ public class AiChatPanel
     private JPanel createInputPanel(Font font) {
         geminiBorderPanel = new GeminiBorderPanel();
 
-        RichComposerPane input = new RichComposerPane(4, 20);
+        RichComposerPane input = new RichComposerPane(1, 6, 20);
         input.setPlaceholder("Ask Feather Wand about your test plan");
         messageField = input;
         messageField.setFont(font);

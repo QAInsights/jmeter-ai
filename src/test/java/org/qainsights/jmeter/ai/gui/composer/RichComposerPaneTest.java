@@ -170,6 +170,22 @@ class RichComposerPaneTest {
         });
     }
 
+
+    @Test
+    void compactComposerStartsSmallAndCanGrowBeforeScrolling() throws Exception {
+        onEdt(() -> {
+            RichComposerPane compact = new RichComposerPane(1, 6, 20);
+            RichComposerPane fixed = new RichComposerPane(4, 20);
+            int emptyHeight = compact.getPreferredSize().height;
+
+            assertTrue(emptyHeight < fixed.getPreferredSize().height);
+            assertTrue(compact.preferredViewportHeight() > emptyHeight);
+
+            compact.setText("one\ntwo\nthree\nfour\nfive");
+            assertTrue(compact.getPreferredSize().height > emptyHeight);
+        });
+    }
+
     @Test
     void exactTypedElementAutoTokenizesAfterWhitespace() throws Exception {
         RichComposerPane pane = new RichComposerPane(4, 20);
