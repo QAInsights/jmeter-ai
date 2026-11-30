@@ -46,7 +46,7 @@ public final class LinkTokenFactory {
             if (end <= start) {
                 continue;
             }
-            boolean terminated = rawEnd < text.length() || end < rawEnd;
+            boolean terminated = rawEnd < text.length();
             if (!terminated && !includeEndToken) {
                 continue;
             }
@@ -108,12 +108,16 @@ public final class LinkTokenFactory {
             if (parts.length >= 4 && ("issues".equals(parts[2]) || "pull".equals(parts[2]))) {
                 return repo + " #" + parts[3];
             }
-        } else if (parts.length >= 5 && "-".equals(parts[2])) {
-            if ("merge_requests".equals(parts[3])) {
-                return repo + " !" + parts[4];
-            }
-            if ("issues".equals(parts[3])) {
-                return repo + " #" + parts[4];
+        } else {
+            int dash = java.util.Arrays.asList(parts).indexOf("-");
+            if (dash > 1 && parts.length > dash + 2) {
+                String project = stripGitSuffix(parts[dash - 1]);
+                if ("merge_requests".equals(parts[dash + 1])) {
+                    return project + " !" + parts[dash + 2];
+                }
+                if ("issues".equals(parts[dash + 1])) {
+                    return project + " #" + parts[dash + 2];
+                }
             }
         }
         return parts.length > 1 ? owner + "/" + repo : owner;

@@ -47,9 +47,23 @@ class LinkTokenFactoryTest {
     }
 
     @Test
+    void doesNotTokenizeAFileExtensionWhileTyping() {
+        assertEquals(0, LinkTokenFactory.find(
+                "https://github.com/QAInsights/jmeter-ai/blob/main/README.", false).size());
+    }
+
+    @Test
+    void labelsNestedGitLabProjects() {
+        List<LinkTokenFactory.LinkMatch> matches = LinkTokenFactory.find(
+                "https://gitlab.com/group/sub/project/-/issues/7", true);
+
+        assertEquals("project #7", matches.get(0).token().label());
+    }
+
+    @Test
     void keepsSentencePunctuationOutsideTheUrl() {
         List<LinkTokenFactory.LinkMatch> matches = LinkTokenFactory.find(
-                "Use https://github.com/QAInsights/jmeter-ai.", false);
+                "Use https://github.com/QAInsights/jmeter-ai.", true);
 
         assertEquals(1, matches.size());
         assertEquals("https://github.com/QAInsights/jmeter-ai", matches.get(0).url());

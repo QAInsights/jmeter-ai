@@ -107,7 +107,7 @@ public class JMeterElementIntellisenseProvider {
     private void collect(TreeNode node, String parentPath, List<ElementMention> elements) {
         String name = nodeName(node);
         String childPath = appendPath(parentPath, name);
-        boolean syntheticDuplicate = !name.isBlank() && !parentPath.isBlank()
+        boolean syntheticDuplicate = "Test Plan".equals(name) && !parentPath.isBlank()
                 && parentPath.substring(parentPath.lastIndexOf('/') + 1).trim().equals(name);
         if (!name.isBlank() && !syntheticDuplicate) {
             TestElement element = testElement(node);
