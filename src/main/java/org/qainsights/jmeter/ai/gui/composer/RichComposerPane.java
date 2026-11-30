@@ -105,9 +105,7 @@ public class RichComposerPane extends JTextPane {
         int rowHeight = Math.max(metrics.getHeight(), 22);
         int width = columns * Math.max(1, metrics.charWidth('m')) + insets.left + insets.right;
         int height = rows * rowHeight + insets.top + insets.bottom;
-        return new Dimension(
-                Math.max(preferred.width, width),
-                Math.max(preferred.height, height));
+        return new Dimension(width, height);
     }
 
     @Override
@@ -181,7 +179,7 @@ public class RichComposerPane extends JTextPane {
             }
             boolean whitespaceAlreadyAfter = span.end() < text.length()
                     && Character.isWhitespace(text.charAt(span.end()));
-            insertElementMentionRange(span.start(), span.end(), mention, whitespaceAlreadyAfter);
+            insertElementMentionRange(span.start(), span.end(), mention, whitespaceAlreadyAfter ? null : " ");
         } catch (BadLocationException e) {
             // The document changed under the caret; leaving the typed text intact is safest.
         }
@@ -299,7 +297,7 @@ public class RichComposerPane extends JTextPane {
     }
 
     private void insertElementMentionRange(
-            int start, int end, ElementMention mention, boolean whitespaceAlreadyAfter)
+            int start, int end, ElementMention mention, String trailingWhitespace)
             throws BadLocationException {
         StyledDocument document = getStyledDocument();
         transforming = true;
@@ -310,8 +308,8 @@ public class RichComposerPane extends JTextPane {
             StyleConstants.setComponent(attributes, pill);
             document.insertString(start, "\uFFFC", attributes);
             int caret = start + 1;
-            if (!whitespaceAlreadyAfter) {
-                document.insertString(caret, " ", null);
+            if (trailingWhitespace != null) {
+                document.insertString(caret, trailingWhitespace, null);
             }
             caret++;
             setCaretPosition(Math.min(caret, document.getLength()));
@@ -425,7 +423,7 @@ public class RichComposerPane extends JTextPane {
             String typed = text.substring(atIndex + 1, editEnd - 1);
             exactMentionResolver.apply(typed).ifPresent(mention -> {
                 try {
-                    insertElementMentionRange(atIndex, editEnd, mention, false);
+                    insertElementMentionRange(atIndex, editEnd, mention, text.substring(editEnd - 1, editEnd));
                 } catch (BadLocationException e) {
                     // Keep the typed mention unchanged if the document moved underneath us.
                 }
