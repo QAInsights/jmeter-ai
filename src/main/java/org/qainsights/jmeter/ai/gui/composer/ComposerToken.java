@@ -42,7 +42,43 @@ public record ComposerToken(
                 mention.name(),
                 "@[" + clean(mention.name()) + " | " + clean(mention.type()) + " | " + clean(path) + "]",
                 mention.type() + " · " + path,
-                "@");
+                iconForType(mention.type()));
+    }
+
+    static String iconForType(String type) {
+        String normalized = type == null ? "" : type.toLowerCase(java.util.Locale.ROOT);
+        if (normalized.contains("jsr223") || normalized.contains("processor")) {
+            return "code";
+        }
+        if (normalized.contains("http") || normalized.contains("graphql")) {
+            return "globe";
+        }
+        if (normalized.contains("thread group")) {
+            return "users";
+        }
+        if (normalized.contains("controller")) {
+            return "workflow";
+        }
+        if (normalized.contains("assertion")) {
+            return "circlecheck";
+        }
+        if (normalized.contains("csv") || normalized.contains("data set")) {
+            return "sheet";
+        }
+        if (normalized.contains("config")) {
+            return "database";
+        }
+        if (normalized.contains("timer")) {
+            return "timer";
+        }
+        if (normalized.contains("listener") || normalized.contains("report")
+                || normalized.contains("results") || normalized.contains("graph")) {
+            return "chartcolumn";
+        }
+        if (normalized.contains("test plan")) {
+            return "clipboardlist";
+        }
+        return "atsign";
     }
 
     private static String clean(String value) {

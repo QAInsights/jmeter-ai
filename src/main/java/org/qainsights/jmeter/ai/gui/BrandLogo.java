@@ -54,6 +54,14 @@ public final class BrandLogo {
         return themedIcon(name, size, ACTION_RESOURCE_PREFIX);
     }
 
+    /** Loads a vector action icon in an explicit foreground color. */
+    public static Icon actionIcon(String name, int size, Color foreground) {
+        if (foreground == null) {
+            return null;
+        }
+        return vectorIcon(name, size, ACTION_RESOURCE_PREFIX, foreground);
+    }
+
     private static Icon themedIcon(String name, int size, String resourcePrefix) {
         return vectorIcon(name, size, resourcePrefix, ThemeColors.foreground());
     }

@@ -7,6 +7,9 @@ import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.awt.geom.RoundRectangle2D;
 import javax.swing.Icon;
 import javax.swing.JComponent;
 import org.qainsights.jmeter.ai.gui.BrandLogo;
@@ -19,12 +22,15 @@ import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
  */
 public class TokenPill extends JComponent {
 
-    private static final int ICON_SIZE = 12;
-    private static final int ICON_GAP = 4;
-    private static final int HORIZONTAL_PADDING = 6;
+    private static final int ICON_SIZE = 13;
+    private static final int ICON_GAP = 5;
+    private static final int LEADING_PADDING = 7;
+    private static final int TRAILING_PADDING = 8;
     private static final int MIN_HEIGHT = 22;
+    private static final Color GITLAB_ORANGE = new Color(0xE2, 0x43, 0x29);
 
     private final ComposerToken token;
+    private boolean hovering;
 
     public TokenPill(ComposerToken token, Font composerFont) {
         this.token = token;
@@ -32,6 +38,19 @@ public class TokenPill extends JComponent {
         setOpaque(false);
         setToolTipText(token.tooltip());
         setFont(pillFont(composerFont));
+        addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseEntered(MouseEvent e) {
+                hovering = true;
+                repaint();
+            }
+
+            @Override
+            public void mouseExited(MouseEvent e) {
+                hovering = false;
+                repaint();
+            }
+        });
     }
 
     public ComposerToken token() {
@@ -53,8 +72,8 @@ public class TokenPill extends JComponent {
     @Override
     public Dimension getPreferredSize() {
         FontMetrics metrics = getFontMetrics(getFont());
-        int width = HORIZONTAL_PADDING + ICON_SIZE + ICON_GAP
-                + metrics.stringWidth(token.label()) + HORIZONTAL_PADDING;
+        int width = LEADING_PADDING + ICON_SIZE + ICON_GAP
+                + metrics.stringWidth(token.label()) + TRAILING_PADDING;
         int height = Math.max(MIN_HEIGHT, metrics.getHeight() + 4);
         return new Dimension(width, height);
     }
@@ -80,19 +99,20 @@ public class TokenPill extends JComponent {
         Icon vectorIcon = switch (icon) {
             case "GH" -> BrandLogo.icon("github", ICON_SIZE, foreground);
             case "GL" -> BrandLogo.icon("gitlab", ICON_SIZE, foreground);
-            default -> null;
+            default -> BrandLogo.actionIcon(icon, ICON_SIZE, foreground);
         };
         if (vectorIcon != null) {
             vectorIcon.paintIcon(this, g2, x, y);
             return;
         }
+        String fallback = token.kind() == ComposerToken.Kind.ELEMENT ? "@" : icon;
         g2.setColor(foreground);
         Font iconFont = getFont().deriveFont(Font.BOLD, 8.5f);
         g2.setFont(iconFont);
         FontMetrics metrics = g2.getFontMetrics();
-        int textX = x + (ICON_SIZE - metrics.stringWidth(icon)) / 2;
+        int textX = x + (ICON_SIZE - metrics.stringWidth(fallback)) / 2;
         int textY = y + (ICON_SIZE - metrics.getHeight()) / 2 + metrics.getAscent();
-        g2.drawString(icon, textX, textY);
+        g2.drawString(fallback, textX, textY);
     }
 
     @Override
@@ -101,28 +121,33 @@ public class TokenPill extends JComponent {
         try {
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            g2.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
+            g2.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON);
+            g2.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
 
             int width = getWidth();
             int height = getHeight();
-            Color fill = ThemeColors.accentSoft();
+            boolean element = token.kind() == ComposerToken.Kind.ELEMENT;
+            Color fill = element ? ThemeColors.accentSoft() : ThemeColors.subtleSurface();
+            if (hovering) {
+                fill = element ? ThemeColors.accentHover() : ThemeColors.hoverBackground();
+            }
             Color border = ThemeColors.separator();
-            Color foreground = ThemeColors.accent();
+            Color foreground = element ? ThemeColors.accent() : ThemeColors.foreground();
 
+            RoundRectangle2D.Float pill = new RoundRectangle2D.Float(
+                    0.5f, 0.5f, width - 1f, height - 1f, height - 1f, height - 1f);
             g2.setColor(fill);
-            g2.fillRoundRect(0, 0, width - 1, height - 1, height, height);
+            g2.fill(pill);
             g2.setColor(border);
-            g2.drawRoundRect(0, 0, width - 1, height - 1, height, height);
+            g2.draw(pill);
 
             int centerY = height / 2;
-            int iconX = HORIZONTAL_PADDING;
+            int iconX = LEADING_PADDING;
             int iconY = centerY - ICON_SIZE / 2;
-            g2.setColor(ThemeColors.elevatedSurface());
-            g2.fillRoundRect(iconX, iconY, ICON_SIZE, ICON_SIZE, 6, 6);
-            g2.setColor(border);
-            g2.drawRoundRect(iconX, iconY, ICON_SIZE, ICON_SIZE, 6, 6);
             Color glyphColor = switch (token.iconText()) {
-                case "GH" -> ThemeColors.foreground();
-                case "GL" -> new Color(0xE2, 0x43, 0x29);
+                case "GH" -> foreground;
+                case "GL" -> GITLAB_ORANGE;
                 default -> foreground;
             };
             paintIconGlyph(g2, iconX, iconY, glyphColor);

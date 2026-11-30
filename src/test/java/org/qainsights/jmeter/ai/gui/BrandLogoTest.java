@@ -58,6 +58,19 @@ class BrandLogoTest {
         }
     }
 
+
+    @Test
+    void elementTypeIconsRenderAtComposerPillSize() {
+        for (String name : List.of("atsign", "chartcolumn", "circlecheck", "clipboardlist",
+                "code", "database", "globe", "sheet", "timer", "users", "workflow")) {
+            Icon icon = BrandLogo.actionIcon(name, 13);
+            assertNotNull(icon, name);
+            assertEquals(13, icon.getIconWidth());
+            assertEquals(13, icon.getIconHeight());
+            assertNonBlank(icon, 13, name);
+        }
+    }
+
     @Test
     void unknownLogoReturnsNull() {
         assertNull(BrandLogo.icon("missing", 24));

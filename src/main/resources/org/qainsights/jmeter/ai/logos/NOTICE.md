@@ -30,6 +30,17 @@ SOFTWARE.
 
 The GitHub and GitLab SVGs are derived from Simple Icons and recolored with `currentColor` for theme-aware rendering. Simple Icons are licensed under CC0 1.0 Universal: https://github.com/simple-icons/simple-icons/blob/develop/LICENSE.md
 
+
+## Lucide Icons
+
+The element-type icons in `../icons` (`at-sign`, `chart-column`, `circle-check`, `clipboard-list`, `code`, `database`, `globe`, `sheet`, `timer`, `users`, and `workflow`, stored without hyphens) are derived from Lucide and retain their vector geometry with `currentColor` theming.
+
+ISC License
+
+Copyright (c) 2026 Lucide Icons and Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby granted, provided that the above copyright notice and this permission notice appear in all copies.
+
 ## TypeSafe
 
 The TypeSafe mark is vector-traced from the favicon published by typesafe.ai.
