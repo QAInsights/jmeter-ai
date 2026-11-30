@@ -633,11 +633,11 @@ public class CommandDispatcher {
         return Character.isWhitespace(c) || Character.isSpaceChar(c);
     }
 
-    private static String normalizeUnicodeSpaces(String message) {
+    static String normalizeUnicodeSpaces(String message) {
         StringBuilder normalized = new StringBuilder(message.length());
         for (int i = 0; i < message.length(); i++) {
             char c = message.charAt(i);
-            normalized.append(Character.isSpaceChar(c) && !Character.isWhitespace(c) ? ' ' : c);
+            normalized.append(Character.isSpaceChar(c) ? ' ' : c);
         }
         return normalized.toString();
     }

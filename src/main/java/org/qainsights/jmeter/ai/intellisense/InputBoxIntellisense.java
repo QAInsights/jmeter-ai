@@ -332,7 +332,11 @@ public class InputBoxIntellisense {
     private static boolean hasPromptModeBoundary(String token) {
         return token.length() > PROMPTS_COMMAND.length()
                 && token.startsWith(PROMPTS_COMMAND)
-                && isTokenWhitespace(token.charAt(PROMPTS_COMMAND.length()));
+                && isHorizontalTokenWhitespace(token.charAt(PROMPTS_COMMAND.length()));
+    }
+
+    private static boolean isHorizontalTokenWhitespace(char c) {
+        return c == '\t' || Character.isSpaceChar(c);
     }
 
     private static boolean isTokenWhitespace(char c) {

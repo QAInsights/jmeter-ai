@@ -49,6 +49,8 @@ class PromptModeIntellisenseTest {
         assertEquals("ana", intellisense.promptQuery("@prompts ana", 12));
         assertEquals("", intellisense.promptQuery("@prompts\u00A0", 9));
         assertEquals("ana", intellisense.promptQuery("@prompts\u00A0ana", 12));
+        assertEquals("ana", intellisense.promptQuery("@prompts\u3000ana", 12));
+        assertNull(intellisense.promptQuery("@prompts\nana", 12));
     }
 
 

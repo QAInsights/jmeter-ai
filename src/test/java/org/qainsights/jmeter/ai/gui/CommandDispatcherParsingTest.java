@@ -18,4 +18,11 @@ class CommandDispatcherParsingTest {
         assertEquals("@lint", CommandDispatcher.getCommand("@lint\tstrict"));
         assertEquals("strict", CommandDispatcher.commandArguments("@lint\nstrict"));
     }
+
+    @Test
+    void fullWidthSpacesNormalizeForStructuredCommandHandlers() {
+        assertEquals("@lint", CommandDispatcher.getCommand("@lint\u3000strict"));
+        assertEquals("@lint strict", CommandDispatcher.normalizeUnicodeSpaces("@lint\u3000strict"));
+        assertEquals("@sla status 200", CommandDispatcher.normalizeUnicodeSpaces("@sla\u3000status 200"));
+    }
 }
