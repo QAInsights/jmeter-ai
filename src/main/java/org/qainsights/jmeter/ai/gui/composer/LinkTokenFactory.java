@@ -40,7 +40,7 @@ public final class LinkTokenFactory {
             int start = matcher.start();
             int rawEnd = matcher.end();
             int end = rawEnd;
-            while (end > start && isTrailingPunctuation(text.charAt(end - 1))) {
+            while (end > start && shouldStripTrailingPunctuation(text, start, end)) {
                 end--;
             }
             if (end <= start) {
@@ -65,6 +65,32 @@ public final class LinkTokenFactory {
                 || c == ')' || c == ']' || c == '}' || c == '\'' || c == '"';
     }
 
+    private static boolean shouldStripTrailingPunctuation(String text, int start, int end) {
+        char trailing = text.charAt(end - 1);
+        if (!isTrailingPunctuation(trailing)) {
+            return false;
+        }
+        char opening = switch (trailing) {
+            case ')' -> '(';
+            case ']' -> '[';
+            case '}' -> '{';
+            default -> '\0';
+        };
+        if (opening == '\0') {
+            return true;
+        }
+        int opens = 0;
+        int closes = 0;
+        for (int i = start; i < end; i++) {
+            if (text.charAt(i) == opening) {
+                opens++;
+            } else if (text.charAt(i) == trailing) {
+                closes++;
+            }
+        }
+        return closes > opens;
+    }
+
     static ComposerToken tokenFor(String url) {
         ParsedLink parsed = parse(url);
         if (parsed == null) {
@@ -78,7 +104,15 @@ public final class LinkTokenFactory {
         if (url == null || url.isBlank()) {
             return "";
         }
-        return url.regionMatches(true, 0, "http", 0, 4) ? url : "https://" + url;
+        if (!url.regionMatches(true, 0, "http", 0, 4)) {
+            return "https://" + url;
+        }
+        int schemeEnd = url.indexOf("://");
+        if (schemeEnd > 0) {
+            String scheme = url.substring(0, schemeEnd).toLowerCase(Locale.ROOT);
+            return scheme + url.substring(schemeEnd);
+        }
+        return url;
     }
 
     private static ParsedLink parse(String url) {
@@ -152,7 +186,7 @@ public final class LinkTokenFactory {
         if (parts.length == 1) {
             return "GitLab Group · " + parts[0];
         }
-        int end = dash > 0 ? dash : Math.min(parts.length, 2);
+        int end = dash > 0 ? dash : parts.length;
         return "GitLab Project · " + joinPath(parts, end);
     }
 

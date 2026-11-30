@@ -52,6 +52,20 @@ class JMeterElementNavigatorTest {
         assertEquals(checkout, tree.getLastSelectedPathComponent());
     }
 
+
+    @Test
+    void hiddenDuplicateWrapperSelectsVisibleTestPlanChild() {
+        DefaultMutableTreeNode hiddenRoot = new DefaultMutableTreeNode("Test Plan");
+        DefaultMutableTreeNode visiblePlan = new DefaultMutableTreeNode("Test Plan");
+        hiddenRoot.add(visiblePlan);
+        JTree tree = new JTree(new DefaultTreeModel(hiddenRoot));
+        tree.setRootVisible(false);
+
+        assertTrue(JMeterElementNavigator.selectNode(
+                hiddenRoot, tree, new ElementMention("Test Plan", "Test Plan", "")));
+        assertSame(visiblePlan, tree.getLastSelectedPathComponent());
+    }
+
     @Test
     void returnsFalseWhenNodeDoesNotExistOrTargetIsNull() {
         DefaultMutableTreeNode root = new DefaultMutableTreeNode("Test Plan");

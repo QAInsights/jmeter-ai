@@ -17,6 +17,7 @@ import java.util.function.Consumer;
 import javax.swing.Icon;
 import javax.swing.JComponent;
 import javax.swing.SwingUtilities;
+import javax.swing.ToolTipManager;
 import org.qainsights.jmeter.ai.gui.BrandLogo;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 
@@ -49,6 +50,7 @@ public class TokenPill extends JComponent {
         setOpaque(false);
         setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         setToolTipText(token.tooltip());
+        ToolTipManager.sharedInstance().registerComponent(this);
         setFont(pillFont(composerFont));
         addMouseListener(new MouseAdapter() {
             @Override

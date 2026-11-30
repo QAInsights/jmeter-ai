@@ -51,7 +51,8 @@ public final class JMeterElementNavigator {
         if (match.isEmpty()) {
             return false;
         }
-        TreePath treePath = toTreePath(match.get());
+        TreeNode selected = visibleMatch(match.get(), tree);
+        TreePath treePath = toTreePath(selected);
         TreePath parentPath = treePath.getParentPath();
         if (parentPath != null) {
             tree.expandPath(parentPath);
@@ -124,6 +125,14 @@ public final class JMeterElementNavigator {
                 collect(child, childPath, results);
             }
         }
+    }
+
+    private static TreeNode visibleMatch(TreeNode match, JTree tree) {
+        if (tree == null || tree.isRootVisible() || match == null || match.getChildCount() == 0) {
+            return match;
+        }
+        TreeNode child = match.getChildAt(0);
+        return child != null && nodeName(child).equals(nodeName(match)) ? child : match;
     }
 
     private static TreePath toTreePath(TreeNode node) {

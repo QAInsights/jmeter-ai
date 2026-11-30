@@ -70,6 +70,32 @@ class LinkTokenFactoryTest {
         assertEquals(".", matches.get(0).trailing());
     }
 
+
+    @Test
+    void keepsBalancedParenthesesInsideTheUrl() {
+        String url = "https://github.com/QAInsights/jmeter-ai/blob/main/file_(final)";
+        List<LinkTokenFactory.LinkMatch> matches = LinkTokenFactory.find(url, true);
+
+        assertEquals(1, matches.size());
+        assertEquals(url, matches.get(0).url());
+        assertEquals("", matches.get(0).trailing());
+    }
+
+    @Test
+    void canonicalizesCapitalizedSchemesForOpening() {
+        assertEquals("https://github.com/QAInsights/jmeter-ai",
+                LinkTokenFactory.normalizeUrl("HTTPS://github.com/QAInsights/jmeter-ai"));
+    }
+
+    @Test
+    void directNestedGitLabProjectSummaryKeepsTheFullProjectPath() {
+        ComposerToken token = LinkTokenFactory.tokenFor("https://gitlab.com/group/sub/project");
+
+        assertEquals("GitLab Project · group/sub/project\n"
+                + "https://gitlab.com/group/sub/project\n"
+                + "Click to open in browser", token.tooltip());
+    }
+
     @Test
     void buildsStructuredTooltipDetailsForGitHubAndGitLabLinks() {
         ComposerToken ghPr = LinkTokenFactory.tokenFor("github.com/QAInsights/jmeter-ai/pull/285");
