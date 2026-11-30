@@ -135,6 +135,27 @@ public class IntellisensePopupTest {
     }
 
     @Test
+    public void verticalScrollbarCanForceHorizontalScrollbarAfterLayout() {
+        String longest = "a very long suggestion row that exactly fills the dock width";
+        popup.suggestionList.setListData(new String[]{longest, "two", "three", "four", "five"});
+        popup.suggestionList.setVisibleRowCount(5);
+        int contentWidth = popup.suggestionList.getPreferredSize().width;
+        int width = contentWidth + popup.scrollPane.getInsets().left + popup.scrollPane.getInsets().right;
+        java.awt.Dimension noVerticalBar = popup.sizeScrollPane(width);
+
+        popup.suggestionList.setListData(new String[]{longest, "two", "three", "four", "five", "six"});
+        popup.suggestionList.setVisibleRowCount(5);
+        java.awt.Dimension withVerticalBar = popup.sizeScrollPane(width);
+
+        assertTrue(withVerticalBar.height > noVerticalBar.height,
+                "the vertical scrollbar leaves less width for content and can require horizontal scrolling");
+        popup.scrollPane.setSize(withVerticalBar);
+        popup.scrollPane.doLayout();
+        assertTrue(popup.scrollPane.getHorizontalScrollBar().isVisible(),
+                "the laid-out viewport should really need horizontal scrolling in this state");
+    }
+
+    @Test
     public void testAddSuggestionClickListener() {
         // Create a flag to track if listener was called
         final boolean[] listenerCalled = {false};

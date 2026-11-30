@@ -12,7 +12,7 @@ import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 public class IntellisensePopup {
     private final JPopupMenu popupMenu;
     protected final JList<String> suggestionList; // Changed to protected for testing
-    private final JScrollPane scrollPane;
+    protected final JScrollPane scrollPane;
 
     /**
      * Supplies the one-line description shown under a suggestion. Defaults to
@@ -85,7 +85,12 @@ public class IntellisensePopup {
             return natural;
         }
         int height = natural.height;
-        if (suggestionList.getPreferredSize().width > width) {
+        Insets insets = scrollPane.getInsets();
+        int viewportWidth = width - insets.left - insets.right;
+        if (suggestionList.getModel().getSize() > suggestionList.getVisibleRowCount()) {
+            viewportWidth -= scrollPane.getVerticalScrollBar().getPreferredSize().width;
+        }
+        if (suggestionList.getPreferredSize().width > Math.max(0, viewportWidth)) {
             height += scrollPane.getHorizontalScrollBar().getPreferredSize().height;
         }
         Dimension sized = new Dimension(width, height);
