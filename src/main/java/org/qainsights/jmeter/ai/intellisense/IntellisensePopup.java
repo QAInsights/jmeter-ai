@@ -171,7 +171,7 @@ public class IntellisensePopup {
             }
 
             JLabel label = (JLabel) super.getListCellRendererComponent(
-                    list, command, index, isSelected, cellHasFocus);
+                    list, "", index, isSelected, cellHasFocus);
 
             if (description.isEmpty()) {
                 // Swing renders any label text starting with "<html" as HTML,
