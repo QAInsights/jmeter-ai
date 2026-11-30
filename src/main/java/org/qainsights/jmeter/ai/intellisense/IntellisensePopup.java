@@ -67,13 +67,26 @@ public class IntellisensePopup {
      */
     public void showAbove(Component parent, int x, int y, List<String> suggestions) {
         prepare(suggestions);
-        if (parent.getWidth() > 0) {
-            Dimension preferred = scrollPane.getPreferredSize();
-            scrollPane.setPreferredSize(new Dimension(parent.getWidth(), preferred.height));
-        }
+        sizeScrollPane(parent.getWidth());
         popupMenu.pack();
         popupMenu.show(parent, x, aboveY(y, popupMenu.getPreferredSize().height));
         parent.requestFocusInWindow();
+    }
+
+    /**
+     * Applies the dock width while measuring height from the current visible
+     * row count. Clearing the explicit size first prevents a previous five-row
+     * popup from freezing later one-row popups at the old height.
+     */
+    Dimension sizeScrollPane(int width) {
+        scrollPane.setPreferredSize(null);
+        Dimension natural = scrollPane.getPreferredSize();
+        if (width <= 0) {
+            return natural;
+        }
+        Dimension sized = new Dimension(width, natural.height);
+        scrollPane.setPreferredSize(sized);
+        return sized;
     }
 
     private void prepare(List<String> suggestions) {
@@ -173,14 +186,19 @@ public class IntellisensePopup {
             JLabel label = (JLabel) super.getListCellRendererComponent(
                     list, "", index, isSelected, cellHasFocus);
 
+            Color primary = org.qainsights.jmeter.ai.gui.theme.ThemeColors.foreground();
+            String primaryCss = "rgb(" + primary.getRed() + "," + primary.getGreen() + "," + primary.getBlue() + ")";
             if (description.isEmpty()) {
                 // Swing renders any label text starting with "<html" as HTML,
                 // so a user-saved prompt name must not reach setText raw.
-                label.setText(isHtml(command) ? "<html>" + escapeHtml(command) + "</html>" : command);
+                label.setText(isHtml(command)
+                        ? "<html><span style='color:" + primaryCss + "'>" + escapeHtml(command) + "</span></html>"
+                        : command);
                 label.setBorder(BorderFactory.createEmptyBorder(6, 12, 6, 12));
             } else {
                 Color secondary = org.qainsights.jmeter.ai.gui.theme.ThemeColors.secondaryText();
-                label.setText("<html><b>" + escapeHtml(command) + "</b><br>"
+                label.setText("<html><b><span style='color:" + primaryCss + "'>" + escapeHtml(command)
+                        + "</span></b><br>"
                         + "<span style='color:rgb(" + secondary.getRed() + ","
                         + secondary.getGreen() + "," + secondary.getBlue()
                         + ");font-size:9px;'>" + escapeHtml(description) + "</span></html>");

@@ -104,6 +104,23 @@ public class IntellisensePopupTest {
         assertEquals("item 0", popup.getSelectedValue());
     }
 
+
+    @Test
+    public void popupHeightShrinksAfterFewerSuggestions() {
+        String[] five = {"one", "two", "three", "four", "five"};
+        popup.suggestionList.setListData(five);
+        popup.suggestionList.setVisibleRowCount(5);
+        java.awt.Dimension fiveRows = popup.sizeScrollPane(320);
+
+        popup.suggestionList.setListData(new String[]{"one"});
+        popup.suggestionList.setVisibleRowCount(1);
+        java.awt.Dimension oneRow = popup.sizeScrollPane(320);
+
+        assertEquals(320, oneRow.width);
+        assertTrue(oneRow.height < fiveRows.height,
+                "a one-row picker must not retain the previous five-row height");
+    }
+
     @Test
     public void testAddSuggestionClickListener() {
         // Create a flag to track if listener was called

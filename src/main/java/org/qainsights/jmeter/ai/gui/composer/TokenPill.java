@@ -63,6 +63,7 @@ public class TokenPill extends JComponent {
             public void mouseExited(MouseEvent e) {
                 hovering = false;
                 repaintWithComposerSurface();
+                repaintComposerAfterTooltipDismissal();
             }
 
             @Override
@@ -97,6 +98,17 @@ public class TokenPill extends JComponent {
         if (parent != null) {
             parent.repaint();
         }
+    }
+
+    /**
+     * Tooltip hiding is ordered by ToolTipManager, not this component. Repaint
+     * once after the dismissal event has been processed so its bottom edge
+     * cannot remain as a one-pixel artifact over the composed text.
+     */
+    private void repaintComposerAfterTooltipDismissal() {
+        javax.swing.Timer timer = new javax.swing.Timer(60, event -> repaintWithComposerSurface());
+        timer.setRepeats(false);
+        timer.start();
     }
 
     @Override
