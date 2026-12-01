@@ -66,6 +66,24 @@ final class ActionIcons {
         });
     }
 
+    static Icon benchmark(int size) {
+        return icon(size, (g2, x, y, s) -> {
+            g2.drawLine(x + 2, y + 2, x + 2, y + s - 2);
+            g2.drawLine(x + 2, y + s - 2, x + s - 2, y + s - 2);
+            g2.drawLine(x + 6, y + s - 5, x + 6, y + s / 2 + 2);
+            g2.drawLine(x + s / 2 + 1, y + s - 5, x + s / 2 + 1, y + s / 2 - 1);
+            g2.drawLine(x + s - 3, y + s - 5, x + s - 3, y + 3);
+        });
+    }
+
+    static Icon externalLink(int size) {
+        return icon(size, (g2, x, y, s) -> {
+            g2.drawLine(x + 2, y + s - 2, x + s - 2, y + 2);
+            g2.drawLine(x + s / 2, y + 2, x + s - 2, y + 2);
+            g2.drawLine(x + s - 2, y + 2, x + s - 2, y + s / 2);
+        });
+    }
+
     private static Icon chevron(int size, boolean up) {
         return icon(size, (g2, x, y, s) -> {
             int left = x + Math.round(s * 0.2f);

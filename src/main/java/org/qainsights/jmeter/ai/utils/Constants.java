@@ -8,6 +8,7 @@ public class Constants {
 
     public static final String DONATE_LINK = "https://www.buymeacoffee.com/qainsights";
     public static final String TESTIMONIAL_LINK = "https://forms.gle/gEMZ2w3MRYvMSNmD9";
+    public static final String P95_BENCH_LINK = "https://p95.qainsights.com/";
     public static final String WHATS_NEW_LINK = "https://jmeter.ai/products/feather-wand/changelog/";
     public static final String APP_NAME = "Feather Wand - JMeter Agent";
     private static final int MODIFIER =

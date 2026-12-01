@@ -1,12 +1,18 @@
 package org.qainsights.jmeter.ai.gui;
 
 import java.awt.Color;
+import java.awt.Component;
+import java.awt.Container;
 import java.awt.Font;
 import java.util.concurrent.atomic.AtomicInteger;
+import javax.swing.JButton;
+import javax.swing.JPanel;
+import javax.swing.SwingUtilities;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class WelcomePanelTest {
 
@@ -53,6 +59,30 @@ class WelcomePanelTest {
     }
 
     @Test
+    void benchmarkCardWrapsAndOpensTheSameLinkWhenAProviderIsUnconfigured() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            AtomicInteger opened = new AtomicInteger();
+            WelcomePanel welcome = new WelcomePanel("# Welcome\n\nSetup instructions.",
+                    new Font(Font.DIALOG, Font.PLAIN, 13),
+                    () -> { }, opened::incrementAndGet);
+            JPanel transcript = new JPanel();
+            transcript.add(welcome);
+            transcript.setSize(520, 500);
+            int wideHeight = welcome.getPreferredSize().height;
+            transcript.setSize(320, 500);
+            assertTrue(welcome.getPreferredSize().height > wideHeight);
+            assertNotNull(welcome.connectButton());
+            JPanel body = (JPanel) welcome.getComponent(0);
+            assertTrue(body.getComponent(2) instanceof WelcomeBenchmarkCard);
+            assertTrue(findTextPane(welcome).getText().contains("Setup instructions."));
+            JButton link = findButton(welcome, "Explore P95 Bench");
+            assertNotNull(link);
+            link.doClick(0);
+            assertEquals(1, opened.get());
+        });
+    }
+
+    @Test
     void connectButtonUsesCompactSpacingAndCaretIsInvisible() {
         WelcomePanel panel = new WelcomePanel(
                 "# Welcome\n\nClick **Connect a provider** below to continue.",
@@ -76,6 +106,21 @@ class WelcomePanelTest {
             }
         }
         return count;
+    }
+
+    private static JButton findButton(Container root, String text) {
+        for (Component component : root.getComponents()) {
+            if (component instanceof JButton button && text.equals(button.getText())) {
+                return button;
+            }
+            if (component instanceof Container container) {
+                JButton nested = findButton(container, text);
+                if (nested != null) {
+                    return nested;
+                }
+            }
+        }
+        return null;
     }
 
     private static javax.swing.JTextPane findTextPane(java.awt.Container root) {

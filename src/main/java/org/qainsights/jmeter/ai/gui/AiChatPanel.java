@@ -10,6 +10,7 @@ import java.awt.event.KeyAdapter;
 import java.awt.event.KeyEvent;
 import java.beans.PropertyChangeEvent;
 import java.beans.PropertyChangeListener;
+import java.io.IOException;
 import java.net.URI;
 import java.text.AttributedCharacterIterator;
 import java.util.ArrayList;
@@ -754,31 +755,21 @@ public class AiChatPanel
             }
         );
 
-        JScrollPane messageScrollPane = new JScrollPane(messageField) {
+        ComposerViewport composerViewport = new ComposerViewport(input, this::availableComposerHeight);
+        addComponentListener(new ComponentAdapter() {
             @Override
-            public boolean isValidateRoot() {
-                return false;
+            public void componentResized(ComponentEvent event) {
+                // The composer budget uses the chat panel's height, even when the editor hasn't changed.
+                composerViewport.revalidate();
             }
-
-            @Override
-            public java.awt.Dimension getPreferredSize() {
-                java.awt.Dimension size = super.getPreferredSize();
-                size.height = Math.min(size.height, input.preferredViewportHeight());
-                return size;
-            }
-        };
-        messageScrollPane.setBorder(BorderFactory.createEmptyBorder());
-        messageScrollPane.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
-        messageScrollPane.setVerticalScrollBarPolicy(ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED);
-        messageScrollPane.setOpaque(false);
-        messageScrollPane.getViewport().setOpaque(false);
+        });
         input.setContentResizeListener(() -> {
-            messageScrollPane.revalidate();
+            composerViewport.revalidate();
             geminiBorderPanel.revalidate();
             bottomPanel.revalidate();
             revalidate();
         });
-        geminiBorderPanel.add(messageScrollPane, BorderLayout.CENTER);
+        geminiBorderPanel.add(composerViewport, BorderLayout.CENTER);
 
         messageField.setTransferHandler(new AttachmentTransferHandler(
                 messageField.getTransferHandler(), attachmentBar::addFileAsync,
@@ -803,6 +794,31 @@ public class AiChatPanel
         geminiBorderPanel.add(inputOptionsRow, BorderLayout.SOUTH);
 
         return geminiBorderPanel;
+    }
+
+    private int availableComposerHeight() {
+        int panelHeight = getHeight();
+        if (panelHeight == 0) {
+            return 0;
+        }
+        // Reserve space for the transcript as well as the controls above and below the editor.
+        int reserved = UiTokens.SPACE_8
+                + headerPanel.getPreferredSize().height
+                + inputOptionsRow.getPreferredSize().height
+                + ((BorderLayout) bottomPanel.getLayout()).getVgap()
+                + verticalInsets(bottomPanel) + verticalInsets(geminiBorderPanel);
+        if (starterSuggestions.isVisible()) {
+            reserved += starterSuggestions.getPreferredSize().height;
+        }
+        if (attachmentBar.isVisible()) {
+            reserved += attachmentBar.getPreferredSize().height;
+        }
+        return Math.max(1, Math.min(panelHeight / 2, panelHeight - reserved));
+    }
+
+    private static int verticalInsets(JComponent component) {
+        Insets insets = component.getInsets();
+        return insets.top + insets.bottom;
     }
 
     /**
@@ -888,6 +904,10 @@ public class AiChatPanel
         openLink(Constants.TESTIMONIAL_LINK, "testimonial");
     }
 
+    private void openBenchmarkLink() {
+        openLink(Constants.P95_BENCH_LINK, "P95 Bench");
+    }
+
     private void handleComposerTokenClick(ComposerToken token) {
         if (token.kind() == ComposerToken.Kind.ELEMENT) {
             JMeterElementNavigator.selectLive(token.element());
@@ -901,7 +921,26 @@ public class AiChatPanel
 
     private void openLink(String url, String description) {
         try {
-            Desktop.getDesktop().browse(new URI(url));
+            URI uri = new URI(url);
+            boolean linux = "Linux".equals(System.getProperty("os.name"));
+            if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
+                try {
+                    Desktop.getDesktop().browse(uri);
+                    return;
+                } catch (IOException | UnsupportedOperationException e) {
+                    if (!linux) {
+                        throw e;
+                    }
+                    log.debug("Desktop browsing failed for {}, trying xdg-open", description, e);
+                }
+            }
+            if (!linux) {
+                throw new UnsupportedOperationException("Desktop browsing is unavailable");
+            }
+            new ProcessBuilder("xdg-open", uri.toASCIIString())
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                    .redirectError(ProcessBuilder.Redirect.DISCARD)
+                    .start();
         } catch (Exception e) {
             log.error("Failed to open {} link", description, e);
         }
@@ -1173,7 +1212,7 @@ public class AiChatPanel
             if (showConnect) {
                 Telemetry.record(TelemetryFeature.WELCOME_NO_PROVIDER);
             }
-            transcript.showWelcome(welcome, showConnect ? this::openProviderSetup : null);
+            transcript.showWelcome(welcome, showConnect ? this::openProviderSetup : null, this::openBenchmarkLink);
             refreshStarterSuggestion();
             WelcomeMessages.onShown(welcome);
             lastShownWelcome = welcome;
@@ -1188,7 +1227,7 @@ public class AiChatPanel
         if (showConnect) {
             Telemetry.record(TelemetryFeature.WELCOME_NO_PROVIDER);
         }
-        transcript.showWelcome(welcome, showConnect ? this::openProviderSetup : null);
+        transcript.showWelcome(welcome, showConnect ? this::openProviderSetup : null, this::openBenchmarkLink);
         refreshStarterSuggestion();
         WelcomeMessages.onShown(welcome);
         lastShownWelcome = welcome;
