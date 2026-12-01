@@ -11,6 +11,7 @@ import org.qainsights.jmeter.ai.agent.tool.handlers.GetTestResultsHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.ImportPlanContentHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.MoveElementHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.OpenPlanHandler;
+import org.qainsights.jmeter.ai.agent.tool.handlers.ParameterizeValuesHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.ReadToolHandlers;
 import org.qainsights.jmeter.ai.agent.tool.handlers.RenameElementHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.ReorderElementHandler;
@@ -52,7 +53,8 @@ class AgentToolRegistryTest {
         assertTrue(registry.isRegistered(ImportPlanContentHandler.IMPORT_PLAN_CONTENT));
         assertTrue(registry.isRegistered(FindCorrelationCandidatesHandler.FIND_CORRELATION_CANDIDATES));
         assertTrue(registry.isRegistered(ApplyCorrelationHandler.APPLY_CORRELATION));
+        assertTrue(registry.isRegistered(ParameterizeValuesHandler.PARAMETERIZE_VALUES));
         assertTrue(JMeterAgent.destructiveTools().contains(ImportPlanContentHandler.IMPORT_PLAN_CONTENT));
-        assertTrue(registry.size() >= 22);
+        assertEquals(23, registry.size());
     }
 }
