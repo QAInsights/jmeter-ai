@@ -49,17 +49,37 @@ public final class ParameterCsv {
             List<String> existingNames,
             boolean existingHeader)
             throws IOException {
-        write(file, delimiter, names, values, existingNames, existingHeader, true);
+        write(file, delimiter, names, values, existingNames, existingHeader, true, List.of());
+    }
+
+    static void write(Path file, char delimiter, List<String> names, List<String> values,
+            List<String> existingNames, boolean existingHeader, List<List<String>> samples)
+            throws IOException {
+        write(file, delimiter, names, values, existingNames, existingHeader, true, samples);
     }
 
     public static void write(Path file, char delimiter, List<String> names, List<String> values,
             List<String> existingNames, boolean existingHeader, boolean quotedData) throws IOException {
+        write(file, delimiter, names, values, existingNames, existingHeader, quotedData, List.of());
+    }
+
+    static void write(Path file, char delimiter, List<String> names, List<String> values,
+            List<String> existingNames, boolean existingHeader, boolean quotedData,
+            List<List<String>> samples) throws IOException {
         if (names.isEmpty() || names.size() != values.size()) {
             throw new IllegalArgumentException(
                     "CSV requires equally sized, non-empty names and values.");
         }
         if (delimiter == '"' || delimiter == '\n' || delimiter == '\r') {
             throw new IllegalArgumentException("Invalid CSV delimiter.");
+        }
+        for (List<String> sample : samples) {
+            if (sample.size() != names.size() || sample.stream().anyMatch(java.util.Objects::isNull)) {
+                throw new IllegalArgumentException("Sample rows must match the selected columns.");
+            }
+            if (!quotedData) {
+                validateUnquoted(sample, delimiter);
+            }
         }
         if (!quotedData) {
             validateUnquoted(names, delimiter);
@@ -73,6 +93,9 @@ public final class ParameterCsv {
                 if (existingNames.isEmpty()) {
                     row(writer, delimiter, names, List.of(), quotedData);
                     row(writer, delimiter, values, List.of(), quotedData);
+                    for (List<String> sample : samples) {
+                        row(writer, delimiter, sample, List.of(), quotedData);
+                    }
                 } else {
                     try (PushbackReader reader = new PushbackReader(
                             Files.newBufferedReader(absolute, StandardCharsets.UTF_8), 1)) {
@@ -88,15 +111,28 @@ public final class ParameterCsv {
                             row(writer, delimiter, existingNames, names, quotedData, ending);
                         }
                         boolean hasData = false;
+                        List<String> defaults = List.of();
+                        String lastEnding = ending;
                         for (Record current = first; current != null; current = record(reader, quotedData)) {
-                            if (fields(current, delimiter, quotedData).size() != existingNames.size()) {
+                            List<String> currentFields = fields(current, delimiter, quotedData);
+                            if (currentFields.size() != existingNames.size()) {
                                 throw new IOException("Existing CSV has an inconsistent column count.");
                             }
+                            if (!hasData) {
+                                defaults = currentFields;
+                            }
                             append(writer, current, delimiter, values, quotedData);
+                            lastEnding = current.ending;
                             hasData = true;
                         }
                         if (!hasData) {
                             throw new IOException("Existing CSV needs at least one data row before appending columns.");
+                        }
+                        if (!samples.isEmpty() && lastEnding.isEmpty()) {
+                            writer.write(ending);
+                        }
+                        for (List<String> sample : samples) {
+                            row(writer, delimiter, defaults, sample, quotedData, ending);
                         }
                     }
                 }

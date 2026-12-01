@@ -121,6 +121,12 @@ class TelemetryTest {
     }
 
     @Test
+    void sampleGenerationRecordsOnlyAFixedCounter() {
+        Telemetry.record(TelemetryFeature.PARAM_AI_USED);
+        assertEquals(Map.of("param_ai_used", 1), counters.snapshot());
+    }
+
+    @Test
     void tokenUsageAccumulatesWithoutFeatureCounters() {
         Telemetry.recordTokenUsage(1000, 200);
         Telemetry.recordTokenUsage(500, 100);

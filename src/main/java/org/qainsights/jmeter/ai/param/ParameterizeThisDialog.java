@@ -37,6 +37,12 @@ import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
 import javax.swing.JTextField;
+import javax.swing.JSpinner;
+import javax.swing.SpinnerNumberModel;
+import javax.swing.SwingWorker;
+import javax.swing.SwingUtilities;
+import java.util.function.Function;
+import org.qainsights.jmeter.ai.agent.jmeter.EdtExecutor;
 import javax.swing.table.DefaultTableModel;
 
 final class ParameterizeThisDialog extends JDialog {
@@ -52,11 +58,26 @@ final class ParameterizeThisDialog extends JDialog {
     private final JLabel error = new JLabel(" ");
     private final GuiPackage gui;
     private final JMeterTreeNode scope;
+    private final Function<String, String> aiCall;
+    private final JCheckBox askAi = new JCheckBox("Ask AI for sample rows");
+    private final JSpinner sampleCount = new JSpinner(new SpinnerNumberModel(10, 1, 500, 1));
+    private final JButton applyButton = ParameterDialogControls.button("Apply variables", true);
+    private final JButton cancelButton = ParameterDialogControls.button("Cancel", false);
+    private ParameterSampleRequest sampleRequest;
+    private SwingWorker<Preflight, Void> preflightRequest;
+    private volatile boolean closed;
+    private boolean committing;
 
     ParameterizeThisDialog(GuiPackage gui, JMeterTreeNode scope) {
+        this(gui, scope, ParameterDialogControls.sampleRowsAiCall());
+    }
+
+    ParameterizeThisDialog(GuiPackage gui, JMeterTreeNode scope, Function<String, String> aiCall) {
         super(gui.getMainFrame(), "Parameterize this", true);
         this.gui = gui;
         this.scope = scope;
+        this.aiCall = aiCall;
+        setDefaultCloseOperation(DISPOSE_ON_CLOSE);
         Telemetry.record(TelemetryFeature.PARAM_OPENED);
         candidates = ParameterScanner.scan(scope);
         rows =
@@ -92,13 +113,13 @@ final class ParameterizeThisDialog extends JDialog {
             filename.setText(Path.of(FileServer.getFileServer().getBaseDir())
                     .resolve(filename.getText()).toAbsolutePath().toString());
         }
-        JButton apply = ParameterDialogControls.button("Apply variables", true);
+        JButton apply = applyButton;
         apply.setEnabled(!candidates.isEmpty());
         apply.addActionListener(e -> apply());
-        JButton cancel = ParameterDialogControls.button("Cancel", false);
+        JButton cancel = cancelButton;
         cancel.addActionListener(e -> dispose());
         JPanel content = content(table, candidates.isEmpty(), filename, delimiter, sharing,
-                recycle, stop, error, apply, cancel);
+                recycle, stop, error, apply, cancel, sampleOptions());
         setContentPane(content);
         getRootPane().setDefaultButton(apply);
         pack();
@@ -113,6 +134,13 @@ final class ParameterizeThisDialog extends JDialog {
     static JPanel content(JTable table, boolean empty, JTextField filename, JTextField delimiter,
             JComboBox<String> sharing, JCheckBox recycle, JCheckBox stop, JLabel error,
             JButton apply, JButton cancel) {
+        return content(table, empty, filename, delimiter, sharing, recycle, stop, error,
+                apply, cancel, null);
+    }
+
+    static JPanel content(JTable table, boolean empty, JTextField filename, JTextField delimiter,
+            JComboBox<String> sharing, JCheckBox recycle, JCheckBox stop, JLabel error,
+            JButton apply, JButton cancel, JPanel sampleOptions) {
         JPanel content = new JPanel(new BorderLayout(0, UiTokens.SPACE_4)) {
             @Override
             public void doLayout() {
@@ -127,7 +155,7 @@ final class ParameterizeThisDialog extends JDialog {
         JPanel header =
                 column(
                         title,
-                        helper("Turn hard-coded values into CSV variables. No AI call."));
+                        helper("Turn hard-coded values into CSV variables."));
         content.add(header, BorderLayout.NORTH);
         JScrollPane preview = new JScrollPane(table);
         preview.setBorder(BorderFactory.createLineBorder(ThemeColors.separator()));
@@ -154,6 +182,9 @@ final class ParameterizeThisDialog extends JDialog {
         eof.add(recycle);
         eof.add(stop);
         form.add(eof);
+        if (sampleOptions != null) {
+            form.add(sampleOptions);
+        }
         JLabel note = helper("Ctrl+Z in Feather Wand chat restores the plan, not the CSV file.");
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         buttons.setOpaque(false);
@@ -169,6 +200,50 @@ final class ParameterizeThisDialog extends JDialog {
         content.putClientProperty("parameterStatus", status);
         content.add(bottom, BorderLayout.SOUTH);
         return content;
+    }
+
+    static String sampleTooltip(boolean configured) {
+        return configured ? "Only column names and locally inferred types are sent."
+                : "Configure a supported AI provider in Feather Wand to generate sample rows.";
+    }
+
+    private JPanel sampleOptions() {
+        askAi.setOpaque(false);
+        askAi.setEnabled(aiCall != null && !candidates.isEmpty());
+        askAi.setToolTipText(sampleTooltip(aiCall != null));
+        sampleCount.setEnabled(false);
+        askAi.addActionListener(event -> sampleCount.setEnabled(askAi.isSelected()));
+        JPanel options = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        options.setOpaque(false);
+        options.add(askAi);
+        options.add(new JLabel("Rows"));
+        options.add(ParameterDialogControls.field(sampleCount));
+        return column(options, helper("<html>Optional AI: column names and types only. No current values or plan details.<br>"
+                + "Reused CSV columns keep the first existing row's values in new sample rows.</html>"));
+    }
+
+    private void setBusy(boolean busy) {
+        for (JComponent control : List.of(table, filename, delimiter, sharing, recycle, stop)) {
+            control.setEnabled(!busy);
+        }
+        applyButton.setEnabled(!busy && !candidates.isEmpty());
+        askAi.setEnabled(!busy && aiCall != null && !candidates.isEmpty());
+        sampleCount.setEnabled(!busy && askAi.isSelected());
+    }
+
+    @Override
+    public void dispose() {
+        if (committing) {
+            return;
+        }
+        closed = true;
+        if (preflightRequest != null) {
+            preflightRequest.cancel(true);
+        }
+        if (sampleRequest != null) {
+            sampleRequest.cancel();
+        }
+        super.dispose();
     }
 
     private static void fitFooter(JPanel root) {
@@ -297,17 +372,9 @@ final class ParameterizeThisDialog extends JDialog {
                             ? Path.of(FileServer.getFileServer().getBaseDir())
                             : Path.of(plan).toAbsolutePath().getParent();
             path = base.resolve(path).toAbsolutePath().normalize();
-            ParameterPlacement.validateTarget(path, plan);
             CSVDataSet reuse =
                     ParameterPlacement.reusable(
                             ParameterPlacement.threadGroupOf(scope), base, file);
-            List<String> oldNames =
-                    reuse == null
-                            ? List.of()
-                            : reuse.getPropertyAsString("variableNames").isBlank()
-                                    ? ParameterCsv.header(path, delimiter.getText().charAt(0),
-                                            reuse.getPropertyAsBoolean("quotedData"))
-                                    : Arrays.asList(reuse.getPropertyAsString("variableNames").split(",", -1));
             if (reuse != null
                     && (!delimiter.getText().equals(reuse.getPropertyAsString("delimiter", ","))
                             || !ParameterPlacement.utf8Compatible(reuse))) {
@@ -318,8 +385,7 @@ final class ParameterizeThisDialog extends JDialog {
             List<ParameterScanner.Candidate> chosen = new ArrayList<>();
             List<String> names = new ArrayList<>();
             List<String> values = new ArrayList<>();
-            Set<String> used = ParameterNames.used(scope);
-            used.addAll(oldNames);
+            Set<String> used = new java.util.HashSet<>();
             for (int i = 0; i < candidates.size(); i++) {
                 if (!Boolean.TRUE.equals(rows.getValueAt(i, 0))) {
                     continue;
@@ -339,70 +405,203 @@ final class ParameterizeThisDialog extends JDialog {
             if (chosen.isEmpty()) {
                 throw new IllegalArgumentException("Select at least one value.");
             }
-            if (Files.exists(path)
-                    && JOptionPane.showConfirmDialog(
-                                    this,
-                                    (reuse == null
-                                                    ? "Replace existing CSV file?\n"
-                                                    : "Append columns to existing CSV file?\n")
-                                            + path,
-                                    "Confirm CSV change",
-                                    JOptionPane.YES_NO_OPTION)
-                            != JOptionPane.YES_OPTION) {
-                return;
+            preflight(path, plan, reuse, file, chosen, names, values);
+        } catch (Exception exception) {
+            error.setText(exception.getMessage());
+        }
+    }
+
+
+    record Preflight(List<String> oldNames, Set<String> used, boolean exists) {
+    }
+
+    static JMeterTreeNode snapshotScope(JMeterTreeNode scope) {
+        JMeterTreeNode[] selected = new JMeterTreeNode[1];
+        copyTree((JMeterTreeNode) scope.getRoot(), scope, selected);
+        return selected[0];
+    }
+
+    private static JMeterTreeNode copyTree(JMeterTreeNode source, JMeterTreeNode scope,
+            JMeterTreeNode[] selected) {
+        JMeterTreeNode copy = new JMeterTreeNode(
+                (org.apache.jmeter.testelement.TestElement) source.getTestElement().clone(), null);
+        if (source == scope) {
+            selected[0] = copy;
+        }
+        for (int i = 0; i < source.getChildCount(); i++) {
+            copy.add(copyTree((JMeterTreeNode) source.getChildAt(i), scope, selected));
+        }
+        return copy;
+    }
+
+    static Preflight readPreflight(Path target, String plan, CSVDataSet reuse,
+            JMeterTreeNode snapshot, char separator) throws Exception {
+        if (SwingUtilities.isEventDispatchThread()) {
+            throw new IllegalStateException("CSV preflight must run off the EDT.");
+        }
+        ParameterPlacement.validateTarget(target, plan);
+        List<String> oldNames = reuse == null ? List.of()
+                : reuse.getPropertyAsString("variableNames").isBlank()
+                        ? ParameterCsv.header(target, separator, reuse.getPropertyAsBoolean("quotedData"))
+                        : Arrays.asList(reuse.getPropertyAsString("variableNames").split(",", -1));
+        Set<String> used = ParameterNames.used(snapshot);
+        used.addAll(oldNames);
+        return new Preflight(oldNames, used, Files.exists(target));
+    }
+
+    private void preflight(Path target, String plan, CSVDataSet reuse, String file,
+            List<ParameterScanner.Candidate> chosen, List<String> names, List<String> values) {
+        JMeterTreeNode snapshot = snapshotScope(scope);
+        CSVDataSet csv = reuse == null ? null : (CSVDataSet) reuse.clone();
+        char separator = delimiter.getText().charAt(0);
+        setBusy(true);
+        error.setText("Checking the CSV file...");
+        preflightRequest = new SwingWorker<Preflight, Void>() {
+            @Override
+            protected Preflight doInBackground() throws Exception {
+                return readPreflight(target, plan, csv, snapshot, separator);
             }
-            gui.updateCurrentNode();
-            Path target = path;
-            int changed =
-                    ParameterTransaction.apply(
+
+            @Override
+            protected void done() {
+                if (closed) {
+                    return;
+                }
+                try {
+                    Preflight result = get();
+                    for (String name : names) {
+                        if (!ParameterNames.valid(name, result.used())) {
+                            throw new IllegalArgumentException("Variable names must not collide with existing variables or CSV columns.");
+                        }
+                    }
+                    if (result.exists() && JOptionPane.showConfirmDialog(ParameterizeThisDialog.this,
+                            (reuse == null ? "Replace existing CSV file?\\n" : "Append columns to existing CSV file?\\n")
+                                    + target, "Confirm CSV change", JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) {
+                        setBusy(false);
+                        error.setText(" ");
+                        return;
+                    }
+                    continueApply(target, reuse, file, chosen, names, values, result.oldNames());
+                } catch (Exception exception) {
+                    setBusy(false);
+                    Throwable cause = exception.getCause() == null ? exception : exception.getCause();
+                    error.setText(cause.getMessage());
+                }
+            }
+        };
+        preflightRequest.execute();
+    }
+
+    private void continueApply(Path target, CSVDataSet reuse, String file,
+            List<ParameterScanner.Candidate> chosen, List<String> names, List<String> values,
+            List<String> oldNames) {
+        gui.updateCurrentNode();
+        if (askAi.isSelected() && aiCall != null) {
+            List<ParameterSampleRows.Column> columns = new ArrayList<>();
+            for (int i = 0; i < names.size(); i++) {
+                columns.add(ParameterSampleRows.column(names.get(i), values.get(i)));
+            }
+            int count = (Integer) sampleCount.getValue();
+            String prompt = ParameterSampleRows.prompt(columns, count);
+            setBusy(true);
+            error.setText("Generating sample rows. Cancel leaves the plan and CSV unchanged.");
+            Telemetry.record(TelemetryFeature.PARAM_AI_USED);
+            sampleRequest = new ParameterSampleRequest(aiCall, prompt, count, List.copyOf(columns), 60_000,
+                    samples -> commit(target, reuse, file, chosen, names, values, oldNames, samples),
+                    message -> {
+                        setBusy(false);
+                        error.setText(message);
+                    });
+            sampleRequest.start();
+        } else {
+            commit(target, reuse, file, chosen, names, values, oldNames, List.of());
+        }
+    }
+
+    private void commit(Path target, CSVDataSet reuse, String file,
+            List<ParameterScanner.Candidate> chosen, List<String> names, List<String> values,
+            List<String> oldNames, List<List<String>> samples) {
+        setBusy(true);
+        committing = true;
+        cancelButton.setEnabled(false);
+        error.setText("Applying variables...");
+        String separator = delimiter.getText();
+        boolean recycleValue = recycle.isSelected();
+        boolean stopValue = stop.isSelected();
+        String shareMode = new String[] {"shareMode.all", "shareMode.group", "shareMode.thread"}
+                [sharing.getSelectedIndex()];
+        boolean header = reuse == null || reuse.getPropertyAsString("variableNames").isBlank()
+                || reuse.getPropertyAsBoolean("ignoreFirstLine");
+        boolean quotedData = reuse == null || reuse.getPropertyAsBoolean("quotedData");
+        new SwingWorker<Integer, Void>() {
+            @Override
+            protected Integer doInBackground() throws Exception {
+                return ParameterTransaction.apply(
                             target,
                             () -> {
                                 ParameterCsv.write(
                                         target,
-                                        delimiter.getText().charAt(0),
+                                        separator.charAt(0),
                                         names,
                                         values,
                                         oldNames,
-                                        reuse == null
-                                                || reuse.getPropertyAsString("variableNames").isBlank()
-                                                || reuse.getPropertyAsBoolean("ignoreFirstLine"),
-                                        reuse == null || reuse.getPropertyAsBoolean("quotedData"));
+                                        header, quotedData, samples);
                                 return 0;
                             },
-                            () ->
-                                    ParameterPlacement.apply(
-                                            gui.getTreeModel(),
-                                            scope,
-                                            reuse,
-                                            file,
-                                            delimiter.getText(),
-                                            recycle.isSelected(),
-                                            stop.isSelected(),
-                                            new String[] {
-                                                        "shareMode.all",
-                                                        "shareMode.group",
-                                                        "shareMode.thread"
-                                                    }
-                                                    [sharing.getSelectedIndex()],
-                                            chosen,
-                                            oldNames));
-            Telemetry.record(TelemetryFeature.PARAM_APPLIED);
-            ParameterDialogControls.parameterizationApplied();
-            dispose();
-            JOptionPane.showMessageDialog(
-                    gui.getMainFrame(),
-                    "Variables: "
-                            + String.join(", ", names)
-                            + "\nReplaced occurrences: "
-                            + changed
-                            + "\nCSV file: "
-                            + path
-                            + "\nCtrl+Z in Feather Wand chat restores the plan, not the CSV file."
-                            + (reuse == null ? "" : "\nExisting quoting, encoding, delimiter, EOF and sharing settings were preserved. The CSV header is skipped."),
-                    "Parameterize this",
-                    JOptionPane.INFORMATION_MESSAGE);
-        } catch (Exception exception) {
-            error.setText(exception.getMessage());
-        }
+                            () -> {
+                                java.util.concurrent.atomic.AtomicInteger changed =
+                                        new java.util.concurrent.atomic.AtomicInteger();
+                                java.util.concurrent.atomic.AtomicReference<Exception> failure =
+                                        new java.util.concurrent.atomic.AtomicReference<>();
+                                EdtExecutor.swing().run(() -> {
+                                    try {
+                                        changed.set(ParameterPlacement.apply(
+                                                gui.getTreeModel(),
+                                                scope,
+                                                reuse,
+                                                file,
+                                                separator,
+                                                recycleValue,
+                                                stopValue,
+                                                shareMode,
+                                                chosen,
+                                                oldNames));
+                                    } catch (Exception e) {
+                                        failure.set(e);
+                                    }
+                                });
+                                if (failure.get() != null) {
+                                    throw failure.get();
+                                }
+                                return changed.get();
+                            });
+            }
+
+            @Override
+            protected void done() {
+                committing = false;
+                cancelButton.setEnabled(true);
+                try {
+                    int changed = get();
+                    Telemetry.record(TelemetryFeature.PARAM_APPLIED);
+                    ParameterDialogControls.parameterizationApplied();
+                    dispose();
+                    JOptionPane.showMessageDialog(
+                            gui.getMainFrame(),
+                            "Variables: " + String.join(", ", names)
+                                    + "\nReplaced occurrences: " + changed
+                                    + "\nCSV file: " + target
+                                    + "\nAI sample rows: " + samples.size()
+                                    + "\nCtrl+Z in Feather Wand chat restores the plan, not the CSV file."
+                                    + (reuse == null ? "" : "\nExisting quoting, encoding, delimiter, EOF and sharing settings were preserved. The CSV header is skipped."),
+                            "Parameterize this",
+                            JOptionPane.INFORMATION_MESSAGE);
+                } catch (Exception exception) {
+                    setBusy(false);
+                    error.setText("Could not apply variables. " + (exception.getCause() == null
+                            ? exception.getMessage() : exception.getCause().getMessage()));
+                }
+            }
+        }.execute();
     }
 }
