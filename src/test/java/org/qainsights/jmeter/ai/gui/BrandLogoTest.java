@@ -24,7 +24,7 @@ class BrandLogoTest {
 
     private static final List<String> LOGOS = List.of(
             "anthropic", "openai", "gemini", "deepseek", "grok", "meta",
-            "ollama", "openrouter", "opencode", "apple", "gemma", "typesafe");
+            "ollama", "openrouter", "opencode", "apple", "gemma", "typesafe", "github", "gitlab");
 
     @Test
     void everyLogoRendersAtCommonSizesWithLightAndDarkForegrounds() {
@@ -33,7 +33,7 @@ class BrandLogoTest {
             for (Color foreground : List.of(new Color(0x252525), new Color(0xF5F5F5))) {
                 UIManager.put("Label.foreground", foreground);
                 for (String name : LOGOS) {
-                    for (int size : List.of(16, 24, 48)) {
+                    for (int size : List.of(12, 16, 24, 48)) {
                         Icon icon = BrandLogo.icon(name, size);
                         assertNotNull(icon, name);
                         assertEquals(size, icon.getIconWidth());
@@ -44,6 +44,30 @@ class BrandLogoTest {
             }
         } finally {
             restoreUiManagerValue("Label.foreground", originalForeground);
+        }
+    }
+
+    @Test
+    void actionIconsRenderAtHeaderSize() {
+        for (String name : List.of("coffee", "feedback", "changelog")) {
+            Icon icon = BrandLogo.actionIcon(name, 16);
+            assertNotNull(icon, name);
+            assertEquals(16, icon.getIconWidth());
+            assertEquals(16, icon.getIconHeight());
+            assertNonBlank(icon, 16, name);
+        }
+    }
+
+
+    @Test
+    void elementTypeIconsRenderAtComposerPillSize() {
+        for (String name : List.of("atsign", "chartcolumn", "circlecheck", "clipboardlist",
+                "code", "database", "globe", "sheet", "timer", "users", "workflow")) {
+            Icon icon = BrandLogo.actionIcon(name, 13);
+            assertNotNull(icon, name);
+            assertEquals(13, icon.getIconWidth());
+            assertEquals(13, icon.getIconHeight());
+            assertNonBlank(icon, 13, name);
         }
     }
 

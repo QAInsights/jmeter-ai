@@ -3,42 +3,40 @@ package org.qainsights.jmeter.ai.gui;
 import java.awt.Insets;
 import java.awt.image.BufferedImage;
 import org.junit.jupiter.api.Test;
+import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class DonateButtonTest {
 
     @Test
-    void usesRecordStyleNativeChromeWithoutAnIcon() {
+    void usesIconOnlyNativeChromeWithCoffeeSvg() {
         DonateButton button = new DonateButton();
-        assertEquals("Donate", button.getText());
-        assertNull(button.getIcon());
-        assertEquals(new Insets(2, 6, 2, 6), button.getMargin());
-        assertTrue(button.getPreferredSize().width
-                >= org.qainsights.jmeter.ai.gui.theme.UiTokens.HEADER_TEXT_BUTTON_WIDTH);
-        assertEquals(org.qainsights.jmeter.ai.gui.theme.UiTokens.HEADER_CONTROL_HEIGHT,
-                button.getPreferredSize().height);
+        assertEquals("", button.getText());
+        assertNotNull(button.getIcon());
+        assertEquals(16, button.getIcon().getIconWidth());
+        assertEquals(16, button.getIcon().getIconHeight());
+        assertEquals(new Insets(0, 0, 0, 0), button.getMargin());
+        assertEquals(UiTokens.HEADER_CONTROL_HEIGHT, button.getPreferredSize().width);
+        assertEquals(UiTokens.HEADER_CONTROL_HEIGHT, button.getPreferredSize().height);
         assertTrue(button.isContentAreaFilled());
         assertTrue(button.isBorderPainted());
         assertTrue(button.getToolTipText().contains("Support this project"));
+        assertEquals("Donate to support Feather Wand",
+                button.getAccessibleContext().getAccessibleName());
     }
 
     @Test
-    void preferredWidthExpandsToFitLargeFont() {
+    void preferredSizeStaysSquareWithLargeFont() {
         DonateButton button = new DonateButton();
         button.setFont(button.getFont().deriveFont(30f));
 
-        int textWidthWithInsets = button.getFontMetrics(button.getFont()).stringWidth(button.getText())
-                + button.getInsets().left + button.getInsets().right;
-        assertTrue(button.getPreferredSize().width
-                > org.qainsights.jmeter.ai.gui.theme.UiTokens.HEADER_TEXT_BUTTON_WIDTH);
-        assertTrue(button.getPreferredSize().width >= textWidthWithInsets);
-        assertEquals(org.qainsights.jmeter.ai.gui.theme.UiTokens.HEADER_CONTROL_HEIGHT,
-                button.getPreferredSize().height);
+        assertEquals(UiTokens.HEADER_CONTROL_HEIGHT, button.getPreferredSize().width);
+        assertEquals(UiTokens.HEADER_CONTROL_HEIGHT, button.getPreferredSize().height);
     }
 
     @Test

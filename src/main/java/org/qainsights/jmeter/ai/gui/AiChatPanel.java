@@ -16,7 +16,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BooleanSupplier;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicBoolean;
 import javax.swing.*;
+import javax.swing.text.JTextComponent;
 import org.apache.jmeter.control.TransactionController;
 import org.apache.jmeter.gui.GuiPackage;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
@@ -27,10 +29,16 @@ import org.qainsights.jmeter.ai.agent.TriageNotice;
 import org.qainsights.jmeter.ai.apple.AppleFoundationHelper;
 import org.qainsights.jmeter.ai.claudecode.ClaudeCodeCliProvider;
 import org.qainsights.jmeter.ai.codex.CodexCliProvider;
+import org.qainsights.jmeter.ai.gui.composer.ComposerToken;
+import org.qainsights.jmeter.ai.gui.composer.LinkTokenFactory;
+import org.qainsights.jmeter.ai.gui.composer.RichComposerPane;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 import org.qainsights.jmeter.ai.utils.AiConfig;
+import org.qainsights.jmeter.ai.intellisense.CommandIntellisenseProvider;
 import org.qainsights.jmeter.ai.intellisense.InputBoxIntellisense;
+import org.qainsights.jmeter.ai.intellisense.JMeterElementIntellisenseProvider;
+import org.qainsights.jmeter.ai.intellisense.JMeterElementNavigator;
 import org.qainsights.jmeter.ai.service.AiService;
 import org.qainsights.jmeter.ai.service.ProviderSetupOption;
 import org.qainsights.jmeter.ai.service.ProviderStatus;
@@ -53,6 +61,7 @@ import org.qainsights.jmeter.ai.service.CodexAiService;
 import org.qainsights.jmeter.ai.service.OpenCodeAiService;
 import org.qainsights.jmeter.ai.opencode.OpenCodeCliProvider;
 import org.qainsights.jmeter.ai.service.AppleFoundationAiService;
+import org.qainsights.jmeter.ai.service.StarterAiService;
 import org.qainsights.jmeter.ai.service.attach.AttachmentRegistry;
 import org.qainsights.jmeter.ai.service.attach.FileContentPreparer;
 import org.qainsights.jmeter.ai.service.prefs.ModelSelectorPreferences;
@@ -101,7 +110,7 @@ public class AiChatPanel
      * "Save prompt" action so both see the same prompts.
      */
     private org.qainsights.jmeter.ai.service.prompts.PromptLibrary promptLibrary;
-    private JTextArea messageField;
+    private JTextComponent messageField;
     private JTree starterTree;
     private javax.swing.tree.TreeModel starterModel;
     private final PropertyChangeListener starterTreeModelListener = event -> bindStarterModel();
@@ -136,6 +145,7 @@ public class AiChatPanel
     private ClaudeCodeAiService claudeCodeService;
     private OpenCodeAiService openCodeService;
     private AppleFoundationAiService appleFoundationAiService;
+    private StarterAiService starterService;
     private TreeNavigationButtons treeNavigationButtons;
     private JPanel navigationPanel; // Added field for navigation panel
     private JPanel headerPanel;
@@ -146,6 +156,8 @@ public class AiChatPanel
     private JComponent recordingControl;
     private boolean recordingEnabled;
     private DonateButton donateButton;
+    private TestimonialButton testimonialButton;
+    private WhatsNewButton whatsNewButton;
     private GeminiBorderPanel geminiBorderPanel;
     private final ReasoningSettings reasoningSettings = new ReasoningSettings();
     private ReasoningControls reasoningControls;
@@ -162,6 +174,7 @@ public class AiChatPanel
     private boolean lastWelcomeHasConnectButton;
     private boolean ollamaDetected;
     private volatile boolean cliProviderReady;
+    private volatile boolean modelsDiscovered;
     private boolean ollamaProbeStarted;
     private ProviderSetupOption pendingProviderSelection;
     private final AtomicInteger modelLoadGeneration = new AtomicInteger();
@@ -252,6 +265,31 @@ public class AiChatPanel
         if (!restoreLastSessionIfEnabled()) {
             displayWelcomeMessage();
         }
+        addHierarchyListener(event -> {
+            if ((event.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0 && isShowing()) {
+                maybeAutoOpenProviderSetup();
+            }
+        });
+    }
+
+    private static final AtomicBoolean SETUP_AUTO_OPENED = new AtomicBoolean();
+
+    static boolean shouldAutoOpenProviderSetup(boolean providerReady, boolean welcomeShowing,
+                                              boolean interactive, boolean modelsDiscovered,
+                                              AtomicBoolean alreadyOpened) {
+        return interactive && modelsDiscovered && welcomeShowing && !providerReady
+                && alreadyOpened.compareAndSet(false, true);
+    }
+
+    private void maybeAutoOpenProviderSetup() {
+        SwingUtilities.invokeLater(() -> {
+            if (shouldAutoOpenProviderSetup(providerStatus().isReady(), transcript.isWelcomeShowing(),
+                    isShowing() && !GraphicsEnvironment.isHeadless() && GuiPackage.getInstance() != null,
+                    modelsDiscovered, SETUP_AUTO_OPENED)) {
+                Telemetry.record(TelemetryFeature.SETUP_AUTO_OPEN);
+                openProviderSetup();
+            }
+        });
     }
 
     private void initProviderServices() {
@@ -267,6 +305,7 @@ public class AiChatPanel
         claudeCodeService = new ClaudeCodeAiService();
         openCodeService = new OpenCodeAiService();
         appleFoundationAiService = new AppleFoundationAiService();
+        starterService = StarterAiService.isEnabled() ? new StarterAiService() : null;
 
         String googleApiKey = AiConfig.getProperty("google.api.key", "");
         googleService = null;
@@ -341,6 +380,7 @@ public class AiChatPanel
 
     /** Shares the session usage accumulator with every service (context-stats label). */
     private void injectUsageStats() {
+        if (starterService != null) starterService.setUsageStats(usageStats);
         claudeService.setUsageStats(usageStats);
         openAiService.setUsageStats(usageStats);
         ollamaService.setUsageStats(usageStats);
@@ -349,6 +389,9 @@ public class AiChatPanel
         openRouterService.setUsageStats(usageStats);
         metaMuseService.setUsageStats(usageStats);
         bedrockService.setUsageStats(usageStats);
+        codexService.setUsageStats(usageStats);
+        claudeCodeService.setUsageStats(usageStats);
+        openCodeService.setUsageStats(usageStats);
         if (googleService != null) {
             googleService.setUsageStats(usageStats);
         }
@@ -378,6 +421,9 @@ public class AiChatPanel
                     .map(ModelCapabilityCatalog.CapabilityInfo::getContextWindow)
                     .orElse(0L);
             contextStatsLabel.showStats(contextTokens, estimated, contextWindow, snapshot);
+            if (inputOptionsRow != null) {
+                inputOptionsRow.refreshHintVisibility();
+            }
         });
     }
 
@@ -391,7 +437,7 @@ public class AiChatPanel
         log.info("Model selected: {}", selectedModel);
         if (interactionModeSelector != null && selectedModel != null) {
             interactionModeSelector.setModelSupportsAgent(
-                    !selectedModel.startsWith(AppleFoundationAiService.MODEL_PREFIX));
+                    supportsAgent(selectedModel));
         }
         resolveAiService(selectedModel);
         reasoningControls.updateForModel(selectedModel);
@@ -617,11 +663,9 @@ public class AiChatPanel
     private JPanel createInputPanel(Font font) {
         geminiBorderPanel = new GeminiBorderPanel();
 
-        PlaceholderTextArea input = new PlaceholderTextArea(4, 20);
+        RichComposerPane input = new RichComposerPane(1, 6, 20);
         input.setPlaceholder("Ask Feather Wand about your test plan");
         messageField = input;
-        messageField.setLineWrap(true);
-        messageField.setWrapStyleWord(true);
         messageField.setFont(font);
         baseMessageFontSize = font.getSize2D();
         
@@ -644,6 +688,15 @@ public class AiChatPanel
         InputBoxIntellisense intellisense = new InputBoxIntellisense(messageField);
         intellisense.setPromptLibrary(promptLibrary());
         intellisense.setSubmitAction(this::sendMessage);
+        JMeterElementIntellisenseProvider elementProvider = JMeterElementIntellisenseProvider.live();
+        intellisense.setElementProvider(elementProvider);
+        input.setExactMentionResolver(typed -> {
+            String token = "@" + (typed == null ? "" : typed.trim());
+            return CommandIntellisenseProvider.isCommand(token)
+                    ? java.util.Optional.empty()
+                    : elementProvider.exactMatch(typed);
+        });
+        input.setTokenClickHandler(this::handleComposerTokenClick);
 
         // -----------------------------------------------------------------------
         // IME (Input Method Editor) awareness – fixes Chinese / Japanese / Korean
@@ -699,16 +752,35 @@ public class AiChatPanel
             }
         );
 
-        JScrollPane messageScrollPane = new JScrollPane(messageField);
+        JScrollPane messageScrollPane = new JScrollPane(messageField) {
+            @Override
+            public boolean isValidateRoot() {
+                return false;
+            }
+
+            @Override
+            public java.awt.Dimension getPreferredSize() {
+                java.awt.Dimension size = super.getPreferredSize();
+                size.height = Math.min(size.height, input.preferredViewportHeight());
+                return size;
+            }
+        };
         messageScrollPane.setBorder(BorderFactory.createEmptyBorder());
         messageScrollPane.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
         messageScrollPane.setVerticalScrollBarPolicy(ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED);
         messageScrollPane.setOpaque(false);
         messageScrollPane.getViewport().setOpaque(false);
+        input.setContentResizeListener(() -> {
+            messageScrollPane.revalidate();
+            geminiBorderPanel.revalidate();
+            bottomPanel.revalidate();
+            revalidate();
+        });
         geminiBorderPanel.add(messageScrollPane, BorderLayout.CENTER);
 
         messageField.setTransferHandler(new AttachmentTransferHandler(
-                messageField.getTransferHandler(), attachmentBar::addFileAsync));
+                messageField.getTransferHandler(), attachmentBar::addFileAsync,
+                pastedText -> input.tokenizePastedLinks()));
 
         // Options area below the text box keeps model selection and reasoning
         // beside the composer, with input actions and status on the final row.
@@ -718,7 +790,7 @@ public class AiChatPanel
         String selectedModel = modelSelectorPanel.getSelectedModel();
         if (selectedModel != null) {
             interactionModeSelector.setModelSupportsAgent(
-                    !selectedModel.startsWith(AppleFoundationAiService.MODEL_PREFIX));
+                    supportsAgent(selectedModel));
         }
         inputOptionsRow = new InputOptionsRow(
                 this, attachmentBar, attachButton, interactionModeSelector, this::sendMessage);
@@ -803,10 +875,33 @@ public class AiChatPanel
     }
 
     private void openDonateLink() {
+        openLink(Constants.DONATE_LINK, "donate");
+    }
+
+    private void openWhatsNewLink() {
+        openLink(Constants.WHATS_NEW_LINK, "what's new");
+    }
+
+    private void openTestimonialLink() {
+        openLink(Constants.TESTIMONIAL_LINK, "testimonial");
+    }
+
+    private void handleComposerTokenClick(ComposerToken token) {
+        if (token.kind() == ComposerToken.Kind.ELEMENT) {
+            JMeterElementNavigator.selectLive(token.element());
+        } else if (token.kind() == ComposerToken.Kind.LINK) {
+            String url = LinkTokenFactory.normalizeUrl(token.serialized());
+            if (url.startsWith("http://") || url.startsWith("https://")) {
+                openLink(url, "composer");
+            }
+        }
+    }
+
+    private void openLink(String url, String description) {
         try {
-            Desktop.getDesktop().browse(new URI(Constants.DONATE_LINK));
+            Desktop.getDesktop().browse(new URI(url));
         } catch (Exception e) {
-            log.error("Failed to open donate link", e);
+            log.error("Failed to open {} link", description, e);
         }
     }
 
@@ -815,6 +910,14 @@ public class AiChatPanel
                 FlowLayout.RIGHT, UiTokens.HEADER_ACTION_GAP, 0));
         panel.setOpaque(false);
         panel.add(recordingControl);
+
+        whatsNewButton = new WhatsNewButton();
+        whatsNewButton.addActionListener(e -> openWhatsNewLink());
+        panel.add(whatsNewButton);
+
+        testimonialButton = new TestimonialButton();
+        testimonialButton.addActionListener(e -> openTestimonialLink());
+        panel.add(testimonialButton);
 
         donateButton = new DonateButton();
         donateButton.addActionListener(e -> openDonateLink());
@@ -840,6 +943,9 @@ public class AiChatPanel
         }
         boolean narrow = width < UiTokens.HEADER_COMPACT_WIDTH;
         if (recordingControl != null) {
+            if (recordingControl instanceof org.qainsights.jmeter.ai.record.RecordingControlPanel recordingPanel) {
+                recordingPanel.setCompact(narrow);
+            }
             recordingControl.setVisible(!narrow || recordingEnabled);
         }
         if (titleStack != null) {
@@ -881,6 +987,7 @@ public class AiChatPanel
         holder.setClaudeCodeService(claudeCodeService);
         holder.setOpenCodeService(openCodeService);
         holder.setAppleFoundationAiService(appleFoundationAiService);
+        holder.setStarterService(starterService);
         return holder;
     }
 
@@ -893,6 +1000,7 @@ public class AiChatPanel
 
     private void loadModelsInBackground(String modelToPreserve) {
         int generation = modelLoadGeneration.incrementAndGet();
+        modelsDiscovered = false;
         new SwingWorker<List<String>, Void>() {
             @Override
             protected List<String> doInBackground() {
@@ -911,7 +1019,7 @@ public class AiChatPanel
                                     || model.startsWith(ClaudeCodeCliProvider.MODEL_PREFIX)
                                     || model.startsWith(OpenCodeCliProvider.MODEL_PREFIX));
                     // Get the default model ID
-                    String defaultModelId = claudeService.getCurrentModel();
+                    String defaultModelId = Models.defaultChatModel(models, claudeService.getCurrentModel());
                     log.info("Default model ID: {}", defaultModelId);
                     List<String> featuredModels = new ArrayList<>(openRouterService == null
                             ? List.of() : openRouterService.featuredModelIds());
@@ -932,6 +1040,11 @@ public class AiChatPanel
                     refreshWelcomeIfReady();
                 } catch (Exception e) {
                     log.error("Failed to load models", e);
+                } finally {
+                    if (generation == modelLoadGeneration.get()) {
+                        modelsDiscovered = true;
+                        maybeAutoOpenProviderSetup();
+                    }
                 }
             }
         }
@@ -1005,6 +1118,7 @@ public class AiChatPanel
 
     private static boolean modelBelongsToProvider(String model, ProviderSetupOption option) {
         return switch (option) {
+            case FREE -> model.startsWith(StarterAiService.MODEL_PREFIX);
             case ANTHROPIC -> !model.contains(":");
             case OPENAI -> model.startsWith("openai:");
             case GEMINI -> model.startsWith("google:");
@@ -1051,7 +1165,8 @@ public class AiChatPanel
             return;
         }
         boolean showConnect = !providerStatus().isReady();
-        String welcome = WelcomeMessages.forCurrentConfig(ollamaDetected, cliProviderReady);
+        String welcome = showConnect && StarterAiService.isEnabled() ? WelcomeMessages.freeWelcome()
+                : WelcomeMessages.forCurrentConfig(ollamaDetected, cliProviderReady);
         if (!welcome.equals(lastShownWelcome) || showConnect != lastWelcomeHasConnectButton) {
             if (showConnect) {
                 Telemetry.record(TelemetryFeature.WELCOME_NO_PROVIDER);
@@ -1066,7 +1181,8 @@ public class AiChatPanel
 
     private void showWelcomeForCurrentConfig() {
         boolean showConnect = !providerStatus().isReady();
-        String welcome = WelcomeMessages.forCurrentConfig(ollamaDetected, cliProviderReady);
+        String welcome = showConnect && StarterAiService.isEnabled() ? WelcomeMessages.freeWelcome()
+                : WelcomeMessages.forCurrentConfig(ollamaDetected, cliProviderReady);
         if (showConnect) {
             Telemetry.record(TelemetryFeature.WELCOME_NO_PROVIDER);
         }
@@ -1226,11 +1342,28 @@ public class AiChatPanel
      * Sends the message from the input field to the chat.
      */
     private void sendMessage() {
-        String text = messageField.getText().trim();
+        String text = composerText().trim();
+        String displayText = composerDisplayText().trim();
         if (attachmentBar.hasAttachments()) {
-            text += attachmentBar.consumeMarkers();
+            String markers = attachmentBar.consumeMarkers();
+            text += markers;
+            displayText += markers;
         }
-        commandDispatcher.dispatch(text);
+        commandDispatcher.dispatch(displayText, text);
+    }
+
+    /** Visual text with rich link/mention pills expanded to deterministic model context. */
+    private String composerText() {
+        return messageField instanceof RichComposerPane composer
+                ? composer.serializedText()
+                : messageField.getText();
+    }
+
+    /** Transcript text with mention pills shown in their familiar @name form. */
+    private String composerDisplayText() {
+        return messageField instanceof RichComposerPane composer
+                ? composer.displayText()
+                : messageField.getText();
     }
 
     /**
@@ -1481,13 +1614,21 @@ public class AiChatPanel
         java.util.function.Consumer<Exception> onError
     ) {
         int generation = beginStream();
+        AiResponseRouter router = aiResponseRouter;
+        String selectedModel = modelSelectorPanel.getSelectedModel();
+        AiService service = router.resolveAiService(selectedModel);
+        StarterAiService freeService = service instanceof StarterAiService ? (StarterAiService) service : null;
+        showFreePrivacyNotice(freeService);
         java.util.function.Consumer<String> reasoning = this::appendReasoningToken;
-        Runnable cancelHandle = aiResponseRouter.generateStreamResponse(
-            modelSelectorPanel.getSelectedModel(),
+        Runnable cancelHandle = router.generateStreamResponse(
+            selectedModel,
             conversationTracker.historyCopy(),
             ifStreamCurrent(generation, tokenConsumer),
             ifStreamCurrent(generation, reasoning),
-            runIfStreamCurrent(generation, onComplete),
+            runIfStreamCurrent(generation, () -> {
+                onComplete.run();
+                runOnEdt(runIfStreamCurrent(generation, () -> showFreeConnectAction(freeService)));
+            }),
             ifStreamCurrent(generation, onError)
         );
         currentCancelHandle = cancelHandle;
@@ -1611,11 +1752,19 @@ public class AiChatPanel
      */
     @Override
     public String getAiResponse(String message) {
+        nonStreamFreeResponse.set(null);
+        AiResponseRouter router = aiResponseRouter;
+        String model = modelSelectorPanel.getSelectedModel();
+        AiService service = router.resolveAiService(model);
+        StarterAiService freeService = service instanceof StarterAiService ? (StarterAiService) service : null;
+        showFreePrivacyNotice(freeService);
         log.info("Getting AI response for message: {}", message);
-        return aiResponseRouter.getAiResponse(
-            modelSelectorPanel.getSelectedModel(),
+        String response = router.getAiResponse(
+            model,
             conversationTracker.historyCopy()
         );
+        nonStreamFreeResponse.set(freeService);
+        return response;
     }
 
     private void undoLastRename() {
@@ -1753,6 +1902,22 @@ public class AiChatPanel
         return aiResponseRouter.resolveAiService(selectedModel);
     }
 
+    @Override
+    public AiService resolveCommandAiService(String selectedModel) {
+        AiService service = aiResponseRouter.resolveAiService(selectedModel);
+        if (!(service instanceof StarterAiService)) return service;
+        StarterAiService starter = (StarterAiService) service;
+        return new AiService() {
+            public String getName() { return starter.getName(); }
+            public String generateResponse(List<String> history) { return generateResponse(history, null); }
+            public String generateResponse(List<String> history, String model) {
+                showFreePrivacyNotice(starter);
+                nonStreamFreeResponse.set(starter);
+                return starter.generateResponse(history, model);
+            }
+        };
+    }
+
     /**
      * Displays a message indicating that redo is not supported for wrap operations.
      */
@@ -1777,6 +1942,8 @@ public class AiChatPanel
         runOnEdt(() -> transcript.finishReasoning());
         showNonStreamReasoning();
         processAiResponse(response);
+        StarterAiService freeService = nonStreamFreeResponse.getAndSet(null);
+        runOnEdt(() -> showFreeConnectAction(freeService));
         playResponseChime();
         setInputEnabled(true);
     }
@@ -1797,6 +1964,29 @@ public class AiChatPanel
         }
     }
 
+    static boolean supportsAgent(String model) {
+        return model != null && !model.startsWith(AppleFoundationAiService.MODEL_PREFIX)
+                && !model.startsWith(StarterAiService.MODEL_PREFIX);
+    }
+
+    private final java.util.concurrent.atomic.AtomicReference<StarterAiService> nonStreamFreeResponse =
+            new java.util.concurrent.atomic.AtomicReference<>();
+
+    private void showFreePrivacyNotice(StarterAiService service) {
+        if (service != null && service.showPrivacyNotice()) {
+            runOnEdt(() -> transcript.addSystemMessage(StarterAiService.PRIVACY_NOTICE, null));
+        }
+    }
+
+    private void showFreeConnectAction(StarterAiService service) {
+        if (service != null) {
+            if (!service.getRemainingMessage().isEmpty()) {
+                transcript.addSystemMessage(service.getRemainingMessage(), null);
+            }
+            transcript.addConnectProviderAction(this::openProviderSetup);
+        }
+    }
+
     /**
      * Common error handler for all SwingWorker done() callbacks.
      * Logs the error, removes the loading indicator, shows a red error message, and re-enables input.
@@ -1811,6 +2001,7 @@ public class AiChatPanel
         Exception e,
         String userMessage
     ) {
+        nonStreamFreeResponse.set(null);
         CliProviderException cliProviderException = findCliProviderException(e);
         if (cliProviderException == null) {
             log.error(logMessage, e);
@@ -1823,6 +2014,12 @@ public class AiChatPanel
             }
             removeLoadingIndicator();
             transcript.addSystemMessage(userMessage, ThemeColors.error());
+            for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+                if (cause instanceof StarterAiService.Failure) {
+                    transcript.addConnectProviderAction(this::openProviderSetup);
+                    break;
+                }
+            }
             setInputEnabled(true);
         });
     }
@@ -1888,6 +2085,15 @@ public class AiChatPanel
         }
         if (headerSeparator != null) {
             headerSeparator.setForeground(ThemeColors.separator());
+        }
+        if (whatsNewButton != null) {
+            whatsNewButton.applyTheme();
+        }
+        if (testimonialButton != null) {
+            testimonialButton.applyTheme();
+        }
+        if (donateButton != null) {
+            donateButton.applyTheme();
         }
         JScrollPane scrollPane = ChatScroller.scrollPaneOf(transcript);
         if (scrollPane != null) {

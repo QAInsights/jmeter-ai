@@ -3,8 +3,15 @@ package org.qainsights.jmeter.ai.utils;
 import org.apache.jmeter.gui.GuiPackage;
 import org.apache.jmeter.gui.JMeterGUIComponent;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
+import org.apache.jmeter.control.Controller;
+import org.apache.jmeter.control.IncludeController;
+import org.apache.jmeter.control.TestFragmentController;
 import org.apache.jmeter.protocol.http.sampler.HTTPSamplerBase;
+import org.apache.jmeter.samplers.Sampler;
+import org.apache.jmeter.testelement.NonTestElement;
 import org.apache.jmeter.testelement.TestElement;
+import org.apache.jmeter.testelement.TestPlan;
+import org.apache.jmeter.threads.AbstractThreadGroup;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -335,34 +342,35 @@ public class JMeterElementManager {
                 new ElementClassInfo("org.apache.jmeter.control.TransactionController",
                         "org.apache.jmeter.control.gui.TransactionControllerGui"));
         ELEMENT_CLASS_MAP.put("simplecontroller", new ElementClassInfo("org.apache.jmeter.control.GenericController",
-                "org.apache.jmeter.control.gui.LogicControllerPanel"));
+                "org.apache.jmeter.control.gui.LogicControllerGui"));
         ELEMENT_CLASS_MAP.put("onceonlycontroller", new ElementClassInfo("org.apache.jmeter.control.OnceOnlyController",
-                "org.apache.jmeter.control.gui.OnceOnlyControllerPanel"));
+                "org.apache.jmeter.control.gui.OnceOnlyControllerGui"));
         ELEMENT_CLASS_MAP.put("interleavecontroller", new ElementClassInfo(
-                "org.apache.jmeter.control.InterleaveControl", "org.apache.jmeter.control.gui.InterleaveControlPanel"));
+                "org.apache.jmeter.control.InterleaveControl", "org.apache.jmeter.control.gui.InterleaveControlGui"));
         ELEMENT_CLASS_MAP.put("randomcontroller", new ElementClassInfo("org.apache.jmeter.control.RandomController",
-                "org.apache.jmeter.control.gui.RandomControlPanel"));
+                "org.apache.jmeter.control.gui.RandomControlGui"));
         ELEMENT_CLASS_MAP.put("randomordercontroller",
                 new ElementClassInfo("org.apache.jmeter.control.RandomOrderController",
-                        "org.apache.jmeter.control.gui.RandomOrderControllerPanel"));
+                        "org.apache.jmeter.control.gui.RandomOrderControllerGui"));
         ELEMENT_CLASS_MAP.put("throughputcontroller",
                 new ElementClassInfo("org.apache.jmeter.control.ThroughputController",
-                        "org.apache.jmeter.control.gui.ThroughputControllerPanel"));
+                        "org.apache.jmeter.control.gui.ThroughputControllerGui"));
         ELEMENT_CLASS_MAP.put("runtimecontroller",
                 new ElementClassInfo("org.apache.jmeter.control.RunTime", "org.apache.jmeter.control.gui.RunTimeGui"));
         ELEMENT_CLASS_MAP.put("switchcontroller", new ElementClassInfo("org.apache.jmeter.control.SwitchController",
-                "org.apache.jmeter.control.gui.SwitchControllerPanel"));
+                "org.apache.jmeter.control.gui.SwitchControllerGui"));
         ELEMENT_CLASS_MAP.put("foreachcontroller", new ElementClassInfo("org.apache.jmeter.control.ForeachController",
                 "org.apache.jmeter.control.gui.ForeachControlPanel"));
         ELEMENT_CLASS_MAP.put("modulecontroller", new ElementClassInfo("org.apache.jmeter.control.ModuleController",
                 "org.apache.jmeter.control.gui.ModuleControllerGui"));
         ELEMENT_CLASS_MAP.put("includecontroller", new ElementClassInfo("org.apache.jmeter.control.IncludeController",
-                "org.apache.jmeter.control.gui.IncludeControllerPanel"));
+                "org.apache.jmeter.control.gui.IncludeControllerGui"));
         ELEMENT_CLASS_MAP.put("recordingcontroller", new ElementClassInfo(
-                "org.apache.jmeter.control.RecordingController", "org.apache.jmeter.control.gui.RecordController"));
+                "org.apache.jmeter.protocol.http.control.RecordingController",
+                "org.apache.jmeter.protocol.http.control.gui.RecordController"));
         ELEMENT_CLASS_MAP.put("criticalsectioncontroller",
                 new ElementClassInfo("org.apache.jmeter.control.CriticalSectionController",
-                        "org.apache.jmeter.control.gui.CriticalSectionControllerPanel"));
+                        "org.apache.jmeter.control.gui.CriticalSectionControllerGui"));
 
         // Additional Listeners
         ELEMENT_CLASS_MAP.put("sampleresultsaveconfiguration",
@@ -382,43 +390,6 @@ public class JMeterElementManager {
                 "org.apache.jmeter.reporters.ResultCollector", "org.apache.jmeter.visualizers.ComparisonVisualizer"));
         ELEMENT_CLASS_MAP.put("aggregategraph", new ElementClassInfo("org.apache.jmeter.reporters.ResultCollector",
                 "org.apache.jmeter.visualizers.StatGraphVisualizer"));
-    }
-
-    /**
-     * A generic method to create a test element using its class and GUI class
-     *
-     * @param elementClass The class of the test element
-     * @param guiClass     The GUI class of the test element
-     * @return The created test element
-     */
-    private static <T extends TestElement> T createTestElement(Class<T> elementClass,
-                                                               Class<? extends JMeterGUIComponent> guiClass) {
-        try {
-            log.info("Creating test element of class: {} with GUI class: {}", elementClass.getName(),
-                    guiClass.getName());
-
-            // Create the element instance
-            T element = elementClass.getDeclaredConstructor().newInstance();
-            if (element == null) {
-                log.error("Failed to instantiate element of class: {}", elementClass.getName());
-                throw new RuntimeException("Failed to instantiate element");
-            }
-            // Set the required properties
-            element.setProperty(TestElement.TEST_CLASS, elementClass.getName());
-            element.setProperty(TestElement.GUI_CLASS, guiClass.getName());
-
-            // For thread groups, ensure they have a proper name to avoid NPE
-            if (element.getClass().getSimpleName().contains("ThreadGroup")) {
-                element.setName("Thread Group");
-            }
-
-            log.info("Successfully created element: {}", element.getClass().getSimpleName());
-            return element;
-        } catch (Exception e) {
-            log.error("Failed to create test element of class: {} with GUI class: {}",
-                    elementClass.getName(), guiClass.getName(), e);
-            throw new RuntimeException("Failed to create test element: " + e.getMessage(), e);
-        }
     }
 
     /**
@@ -488,6 +459,10 @@ public class JMeterElementManager {
                 log.error("Unknown element type: {}", elementType);
                 return false;
             }
+            if (!isNodeCompatible(currentNode, elementType)) {
+                log.error("Current node is not compatible with element type: {}", elementType);
+                return false;
+            }
             log.info("Attempting to create element of type: {} with model class: {} and GUI class: {}", normalizedType,
                     classInfo.modelClassName, classInfo.guiClassName);
 
@@ -495,7 +470,10 @@ public class JMeterElementManager {
                 Class<?> elementClass = Class.forName(classInfo.modelClassName);
                 Class<? extends JMeterGUIComponent> guiClass = Class.forName(classInfo.guiClassName)
                         .asSubclass(JMeterGUIComponent.class);
-                TestElement newElement = createTestElement(elementClass.asSubclass(TestElement.class), guiClass);
+                guiPackage.updateCurrentNode();
+                TestElement newElement = guiPackage.createTestElement(guiClass, elementClass);
+                newElement.setProperty(TestElement.TEST_CLASS, elementClass.getName());
+                newElement.setProperty(TestElement.GUI_CLASS, guiClass.getName());
 
                 // Special handling for Thread Group to ensure it has a controller
                 // This is necessary because JMeter requires a loop controller for Thread Groups
@@ -517,12 +495,6 @@ public class JMeterElementManager {
                 }
 
                 log.info("Adding element to node: {}", currentNode.getName());
-
-                // Check if the current node is compatible with the element type
-                if (!isNodeCompatible(currentNode, elementType)) {
-                    log.error("Current node is not compatible with element type: {}", elementType);
-                    return false;
-                }
 
                 log.info("Adding element to node: {}", currentNode.getName());
 
@@ -868,34 +840,12 @@ public class JMeterElementManager {
                 isTestPlan, isThreadGroup, isController, isSampler, isTimer, isPreProcessor, isPostProcessor,
                 isConfigElement, isListener, isAssertion);
 
-        // Determine the category of the element being added
         boolean isAddingTestPlan = normalizedType.equals("testplan");
         boolean isAddingThreadGroup = normalizedType.equals("threadgroup");
-        boolean isAddingController = normalizedType.contains("controller");
-        boolean isAddingSampler = normalizedType.contains("sampler") || normalizedType.contains("request");
-        boolean isAddingTimer = normalizedType.contains("timer");
-        boolean isAddingPreProcessor = normalizedType.contains("preprocessor");
-        boolean isAddingPostProcessor = normalizedType.contains("postprocessor")
-                || normalizedType.contains("extractor");
-        boolean isAddingConfigElement = normalizedType.contains("config") || normalizedType.contains("manager")
-                || normalizedType.contains("dataset");
-        boolean isAddingListener = normalizedType.contains("listener") || normalizedType.contains("visualizer")
-                || normalizedType.contains("report") || normalizedType.contains("tree")
-                || normalizedType.contains("table")
-                || normalizedType.contains("graph") || normalizedType.contains("assertion")
-                || normalizedType.contains("assertion");
-        boolean isAddingAssertion = normalizedType.contains("assertion") || normalizedType.equals("responseassert");
-
-        log.info(
-                "Element categories: TestPlan={}, ThreadGroup={}, Controller={}, Sampler={}, Timer={}, PreProcessor={}, PostProcessor={}, ConfigElement={}, Listener={}, Assertion={}",
-                isAddingTestPlan, isAddingThreadGroup, isAddingController, isAddingSampler, isAddingTimer,
-                isAddingPreProcessor, isAddingPostProcessor, isAddingConfigElement, isAddingListener,
-                isAddingAssertion);
 
         // Apply JMeter hierarchy rules
         if (isTestPlan) {
-            // Test plan can have all types of elements
-            return true;
+            return canAddToTestPlan(normalizedType);
         } else if (isThreadGroup) {
             // Thread group can have all types of elements, except test plan and another
             // thread group
@@ -905,10 +855,9 @@ public class JMeterElementManager {
             }
             return !isAddingTestPlan;
         } else if (isSampler) {
-            // Samplers can have only assertions, timer, Pre and post processors, config
-            // element, listener
-            return isAddingAssertion || isAddingTimer || isAddingPreProcessor || isAddingPostProcessor
-                    || isAddingConfigElement || isAddingListener;
+            return canAddToSampler(normalizedType);
+        } else if (currentNode.getTestElement() instanceof IncludeController) {
+            return false;
         } else if (isController) {
             // Controllers can have all types of elements except test plan and thread group
             return !isAddingTestPlan && !isAddingThreadGroup;
@@ -923,6 +872,43 @@ public class JMeterElementManager {
         // conservative and return false
         log.info("Could not determine compatibility for node type: {} and element type: {}", nodeType, normalizedType);
         return false;
+    }
+
+    private static boolean canAddToSampler(String normalizedType) {
+        ElementClassInfo classInfo = ELEMENT_CLASS_MAP.get(normalizedType);
+        if (classInfo == null) {
+            return false;
+        }
+        try {
+            Class<?> modelClass = Class.forName(classInfo.modelClassName, false,
+                    JMeterElementManager.class.getClassLoader());
+            return TestElement.class.isAssignableFrom(modelClass)
+                    && !TestPlan.class.isAssignableFrom(modelClass)
+                    && !Sampler.class.isAssignableFrom(modelClass)
+                    && !Controller.class.isAssignableFrom(modelClass)
+                    && !NonTestElement.class.isAssignableFrom(modelClass);
+        } catch (ClassNotFoundException | LinkageError e) {
+            return false;
+        }
+    }
+
+    private static boolean canAddToTestPlan(String normalizedType) {
+        ElementClassInfo classInfo = ELEMENT_CLASS_MAP.get(normalizedType);
+        if (classInfo == null) {
+            return true;
+        }
+
+        try {
+            Class<?> modelClass = Class.forName(classInfo.modelClassName);
+            if (Sampler.class.isAssignableFrom(modelClass)) {
+                return false;
+            }
+            return !Controller.class.isAssignableFrom(modelClass)
+                    || AbstractThreadGroup.class.isAssignableFrom(modelClass)
+                    || TestFragmentController.class.isAssignableFrom(modelClass);
+        } catch (ClassNotFoundException | LinkageError e) {
+            return true;
+        }
     }
 
     /**

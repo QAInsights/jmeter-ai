@@ -25,10 +25,11 @@ import org.qainsights.jmeter.ai.service.ProviderSetupOption;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-final class BrandLogo {
+public final class BrandLogo {
 
     private static final Logger log = LoggerFactory.getLogger(BrandLogo.class);
-    private static final String RESOURCE_PREFIX = "/org/qainsights/jmeter/ai/logos/";
+    private static final String LOGO_RESOURCE_PREFIX = "/org/qainsights/jmeter/ai/logos/";
+    private static final String ACTION_RESOURCE_PREFIX = "/org/qainsights/jmeter/ai/icons/";
     private static final int VECTOR_VIEW_SIZE = 24;
     private static final ConcurrentMap<LogoKey, Object> DIAGRAMS = new ConcurrentHashMap<>();
     private static final AtomicBoolean FAILURE_LOGGED = new AtomicBoolean();
@@ -38,11 +39,38 @@ final class BrandLogo {
     }
 
     static Icon icon(String name, int size) {
+        return themedIcon(name, size, LOGO_RESOURCE_PREFIX);
+    }
+
+    /** Loads a vector logo in an explicit foreground color. */
+    public static Icon icon(String name, int size, Color foreground) {
+        if (foreground == null) {
+            return null;
+        }
+        return vectorIcon(name, size, LOGO_RESOURCE_PREFIX, foreground);
+    }
+
+    static Icon actionIcon(String name, int size) {
+        return themedIcon(name, size, ACTION_RESOURCE_PREFIX);
+    }
+
+    /** Loads a vector action icon in an explicit foreground color. */
+    public static Icon actionIcon(String name, int size, Color foreground) {
+        if (foreground == null) {
+            return null;
+        }
+        return vectorIcon(name, size, ACTION_RESOURCE_PREFIX, foreground);
+    }
+
+    private static Icon themedIcon(String name, int size, String resourcePrefix) {
+        return vectorIcon(name, size, resourcePrefix, ThemeColors.foreground());
+    }
+
+    private static Icon vectorIcon(String name, int size, String resourcePrefix, Color foreground) {
         if (name == null || !name.matches("[a-z]+") || size <= 0) {
             return null;
         }
-        Color foreground = ThemeColors.foreground();
-        LogoKey key = new LogoKey(name, foreground.getRGB());
+        LogoKey key = new LogoKey(resourcePrefix, name, foreground.getRGB());
         Object diagram = DIAGRAMS.computeIfAbsent(key, BrandLogo::loadDiagram);
         return diagram == null ? null : new SvgIcon(diagram, size);
     }
@@ -91,6 +119,7 @@ final class BrandLogo {
             return null;
         }
         return switch (option) {
+            case FREE -> null;
             case ANTHROPIC -> "anthropic";
             case OPENAI -> "openai";
             case GEMINI -> "gemini";
@@ -121,7 +150,7 @@ final class BrandLogo {
     }
 
     private static Object loadDiagram(LogoKey key) {
-        String resource = RESOURCE_PREFIX + key.name() + ".svg";
+        String resource = key.resourcePrefix() + key.name() + ".svg";
         try (InputStream stream = BrandLogo.class.getResourceAsStream(resource)) {
             if (stream == null) {
                 logFailure(key.name(), null);
@@ -152,9 +181,9 @@ final class BrandLogo {
     private static void logFailure(String name, Throwable failure) {
         if (FAILURE_LOGGED.compareAndSet(false, true)) {
             if (failure == null) {
-                log.debug("Provider logo unavailable: {}", name);
+                log.debug("Vector icon unavailable: {}", name);
             } else {
-                log.debug("Could not load provider logo: {}", name, failure);
+                log.debug("Could not load vector icon: {}", name, failure);
             }
         }
     }
@@ -165,7 +194,7 @@ final class BrandLogo {
         graphics.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
     }
 
-    private record LogoKey(String name, int foreground) {
+    private record LogoKey(String resourcePrefix, String name, int foreground) {
     }
 
     private static final class SvgIcon implements Icon {

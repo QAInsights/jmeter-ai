@@ -31,6 +31,7 @@ class TelemetryStateTest {
         first.setLastPingDay("2026-01-01");
         first.setFirstPingSent(true);
         first.setPendingFeatures(Map.of("chat_message", 3));
+        first.setPendingTokens(1200, 300);
         first.save();
 
         TelemetryState second = TelemetryState.load(dir);
@@ -39,6 +40,8 @@ class TelemetryStateTest {
         assertEquals("2026-01-01", second.getLastPingDay());
         assertTrue(second.isFirstPingSent());
         assertEquals(Map.of("chat_message", 3), second.getPendingFeatures());
+        assertEquals(1200, second.getPendingInputTokens());
+        assertEquals(300, second.getPendingOutputTokens());
     }
 
     @Test
@@ -49,6 +52,28 @@ class TelemetryStateTest {
         assertDoesNotThrow(() -> UUID.fromString(s.getInstallId()));
         // Reloading picks up the regenerated file.
         assertEquals(s.getInstallId(), TelemetryState.load(dir).getInstallId());
+    }
+
+    @Test
+    void firstUseFlagsSurviveReload() {
+        TelemetryState state = TelemetryState.load(dir);
+        assertTrue(state.recordFirstUse(TelemetryFeature.CHAT_MESSAGE));
+        assertTrue(state.recordFirstUse(TelemetryFeature.AGENT_RUN));
+        state.save();
+        TelemetryState reloaded = TelemetryState.load(dir);
+        assertFalse(reloaded.recordFirstUse(TelemetryFeature.CHAT_MESSAGE));
+        assertFalse(reloaded.recordFirstUse(TelemetryFeature.AGENT_RUN));
+    }
+
+    @Test
+    void oldStateDefaultsToNoFirstUse() throws Exception {
+        Files.writeString(dir.resolve("telemetry.json"),
+                "{\"installId\":\"existing\",\"firstPingSent\":true}");
+        TelemetryState state = TelemetryState.load(dir);
+        assertEquals("existing", state.getInstallId());
+        assertTrue(state.recordFirstUse(TelemetryFeature.CHAT_MESSAGE));
+        assertTrue(state.recordFirstUse(TelemetryFeature.AGENT_RUN));
+        assertFalse(state.recordFirstUse(TelemetryFeature.PANEL_OPEN));
     }
 
     @Test

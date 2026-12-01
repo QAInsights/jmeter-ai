@@ -300,12 +300,20 @@ final class ProviderSetupDialog extends JDialog {
         JLabel title = new JLabel("Connect a provider");
         title.setFont(UiTokens.title(title.getFont()));
         title.setForeground(ThemeColors.foreground());
-        JLabel subtitle = new JLabel(
-                "Paste a key and Feather Wand saves it to JMeter's user.properties. "
+        JTextArea subtitle = new JTextArea(
+                "Start with Feather Wand Free: 10 chat messages, no key needed. "
+                        + "Or paste a provider key and Feather Wand saves it to JMeter's user.properties. "
                         + "It works right away, no restart needed.");
-        subtitle.setFont(UiTokens.body(subtitle.getFont()));
+        subtitle.setEditable(false);
+        subtitle.setFocusable(false);
+        subtitle.setOpaque(false);
+        subtitle.setLineWrap(true);
+        subtitle.setWrapStyleWord(true);
+        subtitle.setFont(UiTokens.body(javax.swing.UIManager.getFont("Label.font")));
         subtitle.setForeground(ThemeColors.secondaryText());
         subtitle.setBorder(BorderFactory.createEmptyBorder(UiTokens.SPACE_1, 0, 0, 0));
+        title.setAlignmentX(Component.LEFT_ALIGNMENT);
+        subtitle.setAlignmentX(Component.LEFT_ALIGNMENT);
         header.add(title);
         header.add(subtitle);
         return header;
@@ -357,6 +365,10 @@ final class ProviderSetupDialog extends JDialog {
     static List<ProviderSetupOption> navigationProviderOptions(BooleanSupplier appleSupported) {
         java.util.ArrayList<ProviderSetupOption> options = new java.util.ArrayList<>();
         for (ProviderSetupOption option : ProviderSetupOption.values()) {
+            if (option == ProviderSetupOption.FREE
+                    && !org.qainsights.jmeter.ai.service.StarterAiService.isEnabled()) {
+                continue;
+            }
             if (option.isChatProvider()) {
                 options.add(option);
             } else if (option == ProviderSetupOption.APPLE_ON_DEVICE
@@ -923,7 +935,7 @@ final class ProviderSetupDialog extends JDialog {
         fields.setLayout(new BoxLayout(fields, BoxLayout.Y_AXIS));
         if (option.requiresKey()) {
             fields.add(buildKeyFields(option));
-        } else {
+        } else if (option != ProviderSetupOption.FREE) {
             fields.add(buildOllamaFields());
         }
         fields.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -1641,6 +1653,12 @@ final class ProviderSetupDialog extends JDialog {
     }
 
     private void saveOrTest() {
+        if (selectedOption == ProviderSetupOption.FREE) {
+            Telemetry.recordSetupSave(selectedOption.name());
+            onSaved.accept(selectedOption);
+            dispose();
+            return;
+        }
         if (selectedOption == ProviderSetupOption.OPENCODE) {
             if (openCodeDetecting || testing || !openCodeDetected) {
                 return;
@@ -1909,6 +1927,13 @@ final class ProviderSetupDialog extends JDialog {
     }
 
     private void updateActionButtons() {
+        if (selectedOption == ProviderSetupOption.FREE) {
+            testButton.setVisible(false);
+            closeButton.setEnabled(true);
+            saveButton.setText("Use Feather Wand Free");
+            saveButton.setEnabled(org.qainsights.jmeter.ai.service.StarterAiService.isEnabled());
+            return;
+        }
         boolean smart = selectedOption == ProviderSetupOption.SMART_ROUTING;
         boolean apple = selectedOption == ProviderSetupOption.APPLE_ON_DEVICE;
         boolean openCode = selectedOption == ProviderSetupOption.OPENCODE;
@@ -1992,6 +2017,9 @@ final class ProviderSetupDialog extends JDialog {
     }
 
     static boolean isConfigured(ProviderSetupOption option) {
+        if (option == ProviderSetupOption.FREE) {
+            return org.qainsights.jmeter.ai.service.StarterAiService.isEnabled();
+        }
         if (option == ProviderSetupOption.OPENCODE) {
             return Boolean.parseBoolean(AiConfig.getProperty(OpenCodeCliProvider.ENABLED_KEY, "false"));
         }

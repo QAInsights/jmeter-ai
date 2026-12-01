@@ -19,10 +19,17 @@ class AttachmentTransferHandler extends TransferHandler {
 
     private final TransferHandler delegate;
     private final Consumer<File> fileConsumer;
+    private final Consumer<String> textImportConsumer;
 
     AttachmentTransferHandler(TransferHandler delegate, Consumer<File> fileConsumer) {
+        this(delegate, fileConsumer, null);
+    }
+
+    AttachmentTransferHandler(
+            TransferHandler delegate, Consumer<File> fileConsumer, Consumer<String> textImportConsumer) {
         this.delegate = delegate;
         this.fileConsumer = fileConsumer;
+        this.textImportConsumer = textImportConsumer;
     }
 
     @Override
@@ -41,7 +48,24 @@ class AttachmentTransferHandler extends TransferHandler {
             }
             return imported;
         }
-        return delegate != null && delegate.importData(support);
+        String importedText = stringData(transferable);
+        boolean imported = delegate != null && delegate.importData(support);
+        if (imported && importedText != null && textImportConsumer != null) {
+            textImportConsumer.accept(importedText);
+        }
+        return imported;
+    }
+
+    private static String stringData(Transferable transferable) {
+        try {
+            if (transferable.isDataFlavorSupported(DataFlavor.stringFlavor)) {
+                Object data = transferable.getTransferData(DataFlavor.stringFlavor);
+                return data instanceof String text ? text : null;
+            }
+        } catch (Exception e) {
+            // Clipboard contents can disappear between paste dispatch and flavor resolution.
+        }
+        return null;
     }
 
     /** Extracts the file list from a drop/paste and feeds each file to the consumer. */

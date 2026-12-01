@@ -64,4 +64,9 @@ public class CommandIntellisenseProvider {
     public static String getDescription(String command) {
         return DESCRIPTIONS.getOrDefault(command, "");
     }
+
+    /** True when the token is an exact built-in command, not merely a prefix. */
+    public static boolean isCommand(String command) {
+        return DESCRIPTIONS.containsKey(command);
+    }
 }
