@@ -100,6 +100,28 @@ class OpenAiChatModelTest {
     }
 
     @Test
+    void followUp_appendsAUserMessageAfterTheFinalAssistantTurn() {
+        Deque<ChatCompletion> responses = new ArrayDeque<>();
+        responses.add(textCompletion("First final answer."));
+        responses.add(textCompletion("Follow-up answer."));
+        List<ChatCompletionCreateParams> captured = new ArrayList<>();
+        OpenAiChatModel chat = model(params -> {
+            captured.add(params);
+            return responses.removeFirst();
+        });
+
+        chat.start("initial request");
+        AssistantTurn turn = chat.followUp("please apply the plan now");
+
+        assertEquals("Follow-up answer.", turn.getText());
+        var request = com.openai.core.ObjectMappers.jsonMapper().valueToTree(captured.get(1)._body());
+        assertEquals(4, request.path("messages").size());
+        assertEquals("assistant", request.at("/messages/2/role").asText());
+        assertEquals("user", request.at("/messages/3/role").asText());
+        assertEquals("please apply the plan now", request.at("/messages/3/content").asText());
+    }
+
+    @Test
     void next_appendsToolResultsAndGrowsHistory() {
         Deque<ChatCompletion> responses = new ArrayDeque<>();
         responses.add(toolCompletion("call_1", "get_tree_state"));
@@ -110,7 +132,9 @@ class OpenAiChatModelTest {
             return responses.removeFirst();
         };
 
-        OpenAiChatModel chat = model(service);
+        var read = ToolSpec.builder("get_tree_state").description("Reads the tree").build();
+        OpenAiChatModel chat = new OpenAiChatModel(service, new OpenAiToolAdapter(),
+                List.of(read), "system", "gpt-4o", 1024);
         chat.start("inspect");
         AssistantTurn turn = chat.next(Collections.singletonList(
                 new ToolOutcome("call_1", "get_tree_state", "tree", false)));
@@ -121,6 +145,12 @@ class OpenAiChatModelTest {
         assertEquals(4, captured.get(1).messages().size());
         assertTrue(captured.get(1).messages().get(2).isAssistant());
         assertTrue(captured.get(1).messages().get(3).isTool());
+        var mapper = com.openai.core.ObjectMappers.jsonMapper();
+        var first = mapper.<com.fasterxml.jackson.databind.JsonNode>valueToTree(captured.get(0)._body());
+        var second = mapper.<com.fasterxml.jackson.databind.JsonNode>valueToTree(captured.get(1)._body());
+        assertEquals(first.path("tools").toString(), second.path("tools").toString());
+        assertEquals(first.at("/messages/0").toString(), second.at("/messages/0").toString());
+        assertEquals(first.at("/messages/1").toString(), second.at("/messages/1").toString());
     }
 
     @Test

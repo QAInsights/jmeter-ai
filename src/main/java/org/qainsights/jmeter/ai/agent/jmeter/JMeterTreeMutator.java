@@ -20,6 +20,7 @@ import org.apache.jmeter.protocol.http.control.HeaderManager;
 import org.apache.jmeter.protocol.http.sampler.HTTPSamplerBase;
 import org.apache.jmeter.protocol.http.util.HTTPArgument;
 import org.apache.jmeter.testelement.TestElement;
+import org.apache.jmeter.testelement.TestElementSchema;
 import org.apache.jmeter.testelement.property.CollectionProperty;
 import org.apache.jmeter.testelement.property.JMeterProperty;
 import org.apache.jmeter.testelement.property.MapProperty;
@@ -56,7 +57,7 @@ public final class JMeterTreeMutator {
     }
 
     /**
-     * Sets a string property on the node's test element. Refuses to overwrite a
+     * Sets a scalar property on the node's test element. Refuses to overwrite a
      * property that is currently a collection/map/nested element (e.g. an
      * assertion's pattern list or a header manager's headers) - doing so would
      * replace it with a plain {@code StringProperty} of the same name and
@@ -70,46 +71,88 @@ public final class JMeterTreeMutator {
      * the same name that JMeter never reads.
      */
     public boolean updateProperty(JMeterTreeModel model, JMeterTreeNode node, String property, String value) {
+        try {
+            return updatePropertyOrThrow(model, node, property, value);
+        } catch (InvalidScalarValueException e) {
+            return false;
+        }
+    }
+
+    /** Updates a scalar, distinguishing invalid literals from other mutation failures. */
+    public boolean updatePropertyOrThrow(JMeterTreeModel model, JMeterTreeNode node, String property, String value) {
         if (!isValid(model, node) || property == null || property.trim().isEmpty()) {
             return false;
         }
         String safeValue = value == null ? "" : value;
-        return mutate(() -> {
+        AtomicReference<InvalidScalarValueException> invalidValue = new AtomicReference<>();
+        boolean updated = mutate(() -> {
             TestElement target = resolvePropertyOwner(node.getTestElement(), property);
-            if (isNonScalar(target.getProperty(property))) {
+            JMeterProperty existing = target.getProperty(property);
+            if (isNonScalar(existing)) {
                 log.warn("Refusing to overwrite non-scalar property '{}' on {} with a plain string value",
                         property, target.getClass().getSimpleName());
                 return false;
             }
-            target.setProperty(property, safeValue);
+            HTTPSamplerBase sampler = target instanceof HTTPSamplerBase ? (HTTPSamplerBase) target : null;
+            boolean wasRaw = sampler != null && HTTPSamplerBase.POST_BODY_RAW.equals(property)
+                    && sampler.getPostBodyRaw();
+            try {
+                ScalarPropertyType.resolve(target, property, existing).write(target, property, safeValue);
+            } catch (InvalidScalarValueException e) {
+                invalidValue.set(e);
+                return false;
+            }
+            if (sampler != null) {
+                boolean raw = sampler.getPostBodyRaw();
+                if (raw || wasRaw) {
+                    normalizeHttpArgumentEncoding(sampler.getArguments(), raw);
+                }
+            }
             model.nodeChanged(node);
             return true;
         });
+        if (invalidValue.get() != null) {
+            throw invalidValue.get();
+        }
+        return updated;
+    }
+
+    public static final class InvalidScalarValueException extends IllegalArgumentException {
+        InvalidScalarValueException(String message) {
+            super(message);
+        }
     }
 
     /**
-     * Returns the element that actually owns {@code property}: {@code element}
-     * itself, unless the property is absent there but present on a nested
-     * {@code TestElementProperty} child - in which case that nested element is
-     * returned instead. Falls back to {@code element} when no owner is found
-     * (e.g. {@code property} is genuinely new), preserving the ability to set
-     * brand-new top-level properties.
+     * Resolves a property by its stored value or native schema, including keys
+     * absent from a nested element because it is using its default.
      */
-    private static TestElement resolvePropertyOwner(TestElement element, String property) {
-        if (!(element.getProperty(property) instanceof NullProperty)) {
+    public static TestElement resolvePropertyOwner(TestElement element, String property) {
+        if (!(element.getProperty(property) instanceof NullProperty) || declaresProperty(element, property)) {
             return element;
         }
+        TestElement declaredOwner = element;
         PropertyIterator it = element.propertyIterator();
         while (it.hasNext()) {
             JMeterProperty candidate = it.next();
             if (candidate instanceof TestElementProperty) {
                 TestElement nested = ((TestElementProperty) candidate).getElement();
-                if (nested != null && !(nested.getProperty(property) instanceof NullProperty)) {
-                    return nested;
+                if (nested != null) {
+                    if (!(nested.getProperty(property) instanceof NullProperty)) {
+                        return nested;
+                    }
+                    if (declaredOwner == element && declaresProperty(nested, property)) {
+                        declaredOwner = nested;
+                    }
                 }
             }
         }
-        return element;
+        return declaredOwner;
+    }
+
+    private static boolean declaresProperty(TestElement element, String property) {
+        TestElementSchema schema = element.getSchema();
+        return schema != null && schema.getProperties().containsKey(property);
     }
 
     /**
@@ -242,7 +285,23 @@ public final class JMeterTreeMutator {
             sampler.setArguments(arguments);
         }
         arguments.setProperty(new CollectionProperty(Arguments.ARGUMENTS, built));
+        normalizeHttpArgumentEncoding(arguments, sampler.getPostBodyRaw());
         return true;
+    }
+
+    private static void normalizeHttpArgumentEncoding(Arguments arguments, boolean raw) {
+        if (arguments == null) {
+            return;
+        }
+        for (JMeterProperty property : arguments.getArguments()) {
+            if (property.getObjectValue() instanceof HTTPArgument argument) {
+                String name = argument.getName();
+                boolean encode = !raw && name != null && !name.isEmpty();
+                if (argument.isAlwaysEncoded() != encode) {
+                    argument.setAlwaysEncoded(encode);
+                }
+            }
+        }
     }
 
     /** Builds every entry via {@link #buildStructuredEntry}, or {@code null} if any is invalid. */
@@ -285,11 +344,7 @@ public final class JMeterTreeMutator {
             return new Argument(field(entry, "name"), field(entry, "value"));
         }
         if (HTTPSamplerBase.ARGUMENTS.equals(property)) {
-            // HTTPSamplerBase.getQueryString() casts each entry to HTTPArgument (falling back to
-            // wrapping a plain Argument with a logged warning) - build the real type directly so an
-            // HTTP Request's own parameters (as opposed to a standalone Arguments/UDV element,
-            // handled above) are set exactly as JMeter's own "Add" button in the Parameters table
-            // would produce.
+            // HTTPSamplerBase.getQueryString() expects HTTPArgument and logs a warning for plain Argument.
             return new HTTPArgument(field(entry, "name"), field(entry, "value"));
         }
         if (AUTH_LIST.equals(property)) {

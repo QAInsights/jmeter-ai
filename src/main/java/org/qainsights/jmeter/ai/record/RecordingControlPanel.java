@@ -18,6 +18,7 @@ public final class RecordingControlPanel extends JPanel {
     private final RecordingArtifactStore artifactStore;
     private final JToggleButton toggleBtn = new JToggleButton("Record");
     private final JLabel statusLabel = new JLabel("🔴 OFF");
+    private boolean compact;
 
     public RecordingControlPanel(RecordingSessionController controller, RecordingArtifactStore artifactStore) {
         this.controller = controller;
@@ -47,6 +48,11 @@ public final class RecordingControlPanel extends JPanel {
                 }
             }
         });
+    }
+
+    public void setCompact(boolean compact) {
+        this.compact = compact;
+        updateStatus(controller.getSnapshot());
     }
 
     /**
@@ -84,20 +90,23 @@ public final class RecordingControlPanel extends JPanel {
     }
 
     private void updateUiFromState(RecordingSessionSnapshot snapshot) {
-        SwingUtilities.invokeLater(() -> {
-            boolean active = snapshot.state() != RecordingSessionState.OFF;
-            toggleBtn.setSelected(active);
-            
-            if (snapshot.state() == RecordingSessionState.ARMED) {
-                statusLabel.setText("🟢 ARMED");
-                statusLabel.setForeground(ThemeColors.success());
-            } else if (active) {
-                statusLabel.setText("🟡 " + snapshot.state().name());
-                statusLabel.setForeground(ThemeColors.warning());
-            } else {
-                statusLabel.setText("🔴 OFF");
-                statusLabel.setForeground(ThemeColors.secondaryText());
-            }
-        });
+        SwingUtilities.invokeLater(() -> updateStatus(snapshot));
+    }
+
+    private void updateStatus(RecordingSessionSnapshot snapshot) {
+        boolean active = snapshot.state() != RecordingSessionState.OFF;
+        toggleBtn.setSelected(active);
+        statusLabel.setToolTipText(compact ? "Recording " + snapshot.state().name() : null);
+
+        if (snapshot.state() == RecordingSessionState.ARMED) {
+            statusLabel.setText(compact ? "●" : "🟢 ARMED");
+            statusLabel.setForeground(ThemeColors.success());
+        } else if (active) {
+            statusLabel.setText(compact ? "●" : "🟡 " + snapshot.state().name());
+            statusLabel.setForeground(ThemeColors.warning());
+        } else {
+            statusLabel.setText(compact ? "○" : "🔴 OFF");
+            statusLabel.setForeground(ThemeColors.secondaryText());
+        }
     }
 }

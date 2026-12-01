@@ -87,6 +87,20 @@ class CommandDispatcherStreamingTest {
     }
 
     @Test
+    void richComposerDispatchSeparatesTranscriptTextFromModelContext() {
+        aiConfigMockedStatic.when(AiConfig::isStreamingEnabled).thenReturn(true);
+        setupSuccessfulStreaming();
+
+        commandDispatcher.dispatch(
+                "Check @Login API",
+                "Check @[Login API | HTTP Request | Test Plan]");
+
+        verify(cb).appendUserMessage("You: Check @Login API");
+        verify(cb).addToConversationHistory("Check @[Login API | HTTP Request | Test Plan]");
+        verify(cb).getAiStreamResponse(eq("Check @[Login API | HTTP Request | Test Plan]"), any(), any(), any());
+    }
+
+    @Test
     void testDispatch_whenStreamingEnabled_callsAddToConversationHistory() {
         aiConfigMockedStatic.when(AiConfig::isStreamingEnabled).thenReturn(true);
         String message = "Hello";

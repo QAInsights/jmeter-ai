@@ -21,6 +21,7 @@ import org.qainsights.jmeter.ai.agent.loop.AgentLoop;
 import org.qainsights.jmeter.ai.agent.loop.AssistantTurn;
 import org.qainsights.jmeter.ai.agent.loop.ChatModel;
 import org.qainsights.jmeter.ai.agent.openai.OpenAiChatModel;
+import org.qainsights.jmeter.ai.agent.openai.OpenAiResponsesModel;
 import org.qainsights.jmeter.ai.agent.openai.OpenAiToolAdapter;
 import org.qainsights.jmeter.ai.agent.schema.SchemaGrounding;
 import org.qainsights.jmeter.ai.agent.tool.AgentToolRegistry;
@@ -29,10 +30,11 @@ import org.qainsights.jmeter.ai.agent.tool.ToolExecutor;
 import org.qainsights.jmeter.ai.agent.tool.ToolRegistry;
 import org.qainsights.jmeter.ai.agent.tool.ToolSpec;
 import org.qainsights.jmeter.ai.agent.tool.handlers.ApplyCorrelationHandler;
-import org.qainsights.jmeter.ai.agent.tool.handlers.ParameterizeValuesHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.DeleteElementHandler;
+import org.qainsights.jmeter.ai.agent.tool.handlers.ImportPlanContentHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.MoveElementHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.OpenPlanHandler;
+import org.qainsights.jmeter.ai.agent.tool.handlers.ParameterizeValuesHandler;
 import org.qainsights.jmeter.ai.cli.SubscriptionCliProvider;
 import org.qainsights.jmeter.ai.service.AiService;
 import org.qainsights.jmeter.ai.service.ClaudeService;
@@ -46,6 +48,7 @@ import org.qainsights.jmeter.ai.service.OpenAiService;
 import org.qainsights.jmeter.ai.service.reasoning.ReasoningSettings;
 import org.qainsights.jmeter.ai.service.TypeSafeJudgmentProvider.JudgmentException;
 import org.qainsights.jmeter.ai.utils.AiConfig;
+import org.qainsights.jmeter.ai.utils.GatewayConfig;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -74,8 +77,8 @@ public final class JMeterAgent {
     /** Tool names that require confirmation via the {@link ToolConfirmationGate} when set. */
     private static final Set<String> DESTRUCTIVE_TOOLS = Collections.unmodifiableSet(new HashSet<>(
             Arrays.asList(DeleteElementHandler.DELETE_ELEMENT, MoveElementHandler.MOVE_ELEMENT,
-                    OpenPlanHandler.OPEN_PLAN, ApplyCorrelationHandler.APPLY_CORRELATION,
-                    ParameterizeValuesHandler.PARAMETERIZE_VALUES)));
+                    OpenPlanHandler.OPEN_PLAN, ImportPlanContentHandler.IMPORT_PLAN_CONTENT,
+                    ApplyCorrelationHandler.APPLY_CORRELATION, ParameterizeValuesHandler.PARAMETERIZE_VALUES)));
 
     /** Tool names gated behind the destructive-action confirmation dialog. */
     public static Set<String> destructiveTools() {
@@ -96,8 +99,8 @@ public final class JMeterAgent {
 
     /**
      * @param confirmationGate asked before running a destructive tool ({@code delete_element},
-     *                          {@code move_element}, {@code open_plan}, {@code apply_correlation}, {@code parameterize_values});
-     *                          parameterization dry runs are not gated;
+     *                          {@code move_element}, {@code open_plan}, {@code import_plan_content},
+     *                          {@code apply_correlation} and file-writing {@code parameterize_values});
      *                          {@code null} runs destructive tools without confirmation
      */
     public JMeterAgent(ClaudeChatModel.MessageService service, String model, long maxTokens, int maxIterations,
@@ -139,11 +142,18 @@ public final class JMeterAgent {
      */
     public static AgentChatModelFactory claudeFactory(ClaudeChatModel.MessageService service, String model,
                                                       long maxTokens, ReasoningSettings reasoningSettings) {
+        return claudeFactory(service, model, maxTokens, reasoningSettings, true);
+    }
+
+    /** Allows an injected Anthropic-compatible service to opt out of prompt caching. */
+    public static AgentChatModelFactory claudeFactory(ClaudeChatModel.MessageService service, String model,
+                                                      long maxTokens, ReasoningSettings reasoningSettings,
+                                                      boolean promptCaching) {
         Long thinkingBudget = thinkingBudgetFor(reasoningSettings, model);
         String effort = thinkingBudget == null ? null : effectiveAgentEffort(reasoningSettings);
         return (specs, systemPrompt, priorTurns) -> new ClaudeChatModel(service, new ClaudeToolAdapter(),
                 specs, systemPrompt, model, maxTokens, ClaudeChatModel.toSeedHistory(priorTurns),
-                thinkingBudget, effort);
+                thinkingBudget, effort, promptCaching);
     }
 
     /**
@@ -190,6 +200,25 @@ public final class JMeterAgent {
                                                       long maxTokens, ReasoningSettings reasoningSettings) {
         return (specs, systemPrompt, priorTurns) -> new OpenAiChatModel(service, new OpenAiToolAdapter(),
                 specs, systemPrompt, model, maxTokens, OpenAiChatModel.toSeedHistory(priorTurns), reasoningSettings);
+    }
+
+    /**
+     * Builds a factory that uses the Responses API when the selected reasoning
+     * effort requires it, and otherwise keeps the Chat Completions transport.
+     */
+    public static AgentChatModelFactory openAiFactory(OpenAiChatModel.CompletionService chatService,
+                                                      OpenAiResponsesModel.ResponseService responsesService,
+                                                      String model, long maxTokens,
+                                                      ReasoningSettings reasoningSettings) {
+        return (specs, systemPrompt, priorTurns) -> {
+            OpenAiToolAdapter adapter = new OpenAiToolAdapter();
+            if (!GatewayConfig.isOpenAiGateway() && OpenAiResponsesModel.applies(model, reasoningSettings)) {
+                return new OpenAiResponsesModel(responsesService, adapter, specs, systemPrompt, model, maxTokens,
+                        OpenAiResponsesModel.toSeedHistory(priorTurns), reasoningSettings);
+            }
+            return new OpenAiChatModel(chatService, adapter, specs, systemPrompt, model, maxTokens,
+                    OpenAiChatModel.toSeedHistory(priorTurns), reasoningSettings);
+        };
     }
 
     /**
@@ -253,7 +282,8 @@ public final class JMeterAgent {
 
     /**
      * Wires an agent against an existing {@link ClaudeService}'s client and model. Destructive
-     * tools (delete/move/open_plan/apply_correlation/parameterize_values) are gated behind a confirmation dialog
+     * tools (delete/move/open_plan/import_plan_content/apply_correlation/parameterize_values) are gated behind
+     * a confirmation dialog
      * unless {@code jmeter.ai.agent.confirm.destructive} is set to {@code false}.
      * Parameterization is gated only when writing a file, not on candidate scans.
      */

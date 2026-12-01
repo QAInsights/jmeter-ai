@@ -13,6 +13,7 @@ import org.qainsights.jmeter.ai.agent.tool.handlers.DeleteElementHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.DuplicateElementHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.FindCorrelationCandidatesHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.GetTestResultsHandler;
+import org.qainsights.jmeter.ai.agent.tool.handlers.ImportPlanContentHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.MoveElementHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.OpenPlanHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.ParameterizeValuesHandler;
@@ -72,6 +73,7 @@ public final class AgentToolPacks {
                 DuplicateElementHandler.DUPLICATE_ELEMENT,
                 RenameElementHandler.RENAME_ELEMENT,
                 ReorderElementHandler.REORDER_ELEMENT,
+                ImportPlanContentHandler.IMPORT_PLAN_CONTENT,
                 ParameterizeValuesHandler.PARAMETERIZE_VALUES));
         values.put(AgentRequestRouter.Route.RUN_DIAGNOSE, withRead(
                 RunTestHandler.RUN_TEST, StopTestHandler.STOP_TEST, GetTestResultsHandler.GET_TEST_RESULTS));
@@ -81,6 +83,7 @@ public final class AgentToolPacks {
                 ParameterizeValuesHandler.PARAMETERIZE_VALUES));
         values.put(AgentRequestRouter.Route.PLAN_FILES, withRead(
                 SavePlanHandler.SAVE_PLAN, OpenPlanHandler.OPEN_PLAN,
+                ImportPlanContentHandler.IMPORT_PLAN_CONTENT,
                 ParameterizeValuesHandler.PARAMETERIZE_VALUES));
         return Collections.unmodifiableMap(values);
     }

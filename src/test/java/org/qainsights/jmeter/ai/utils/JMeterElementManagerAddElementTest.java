@@ -1,5 +1,7 @@
 package org.qainsights.jmeter.ai.utils;
 
+import org.apache.jmeter.control.LoopController;
+import org.apache.jmeter.control.gui.LoopControlPanel;
 import org.apache.jmeter.control.gui.TestPlanGui;
 import org.apache.jmeter.gui.GuiPackage;
 import org.apache.jmeter.gui.JMeterGUIComponent;
@@ -7,21 +9,28 @@ import org.apache.jmeter.gui.tree.JMeterTreeListener;
 import org.apache.jmeter.gui.tree.JMeterTreeModel;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.apache.jmeter.protocol.http.control.gui.HttpTestSampleGui;
+import org.apache.jmeter.protocol.http.modifier.RegExUserParameters;
 import org.apache.jmeter.protocol.http.sampler.HTTPSamplerProxy;
 import org.apache.jmeter.testelement.TestElement;
 import org.apache.jmeter.testelement.TestPlan;
 import org.apache.jmeter.threads.ThreadGroup;
 import org.apache.jmeter.threads.gui.ThreadGroupGui;
 import org.apache.jmeter.util.JMeterUtils;
+import org.qainsights.jmeter.ai.agent.schema.SchemaGrounding;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 
+import javax.swing.JTree;
+import javax.swing.SwingUtilities;
+import javax.swing.tree.TreePath;
+import java.lang.reflect.Field;
 import java.util.Set;
 import java.util.stream.Stream;
 
@@ -32,6 +41,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -42,13 +52,17 @@ import static org.mockito.Mockito.when;
 class JMeterElementManagerAddElementTest {
 
     /**
-     * Entries shipped by ApacheJMeter_core/_http/_java (the only JMeter modules on this
-     * project's classpath) that {@code addElement} must be able to instantiate.
+     * Entries shipped by the JMeter modules on this project's classpath that {@code addElement} must be able to
+     * instantiate.
      */
     private static final Set<String> CORE_ENTRIES = Set.of(
             "httpsampler", "httptestsample", "httprequest", "graphqlhttprequest", "ajpsampler", "javarequest",
+            "jdbcrequest", "tcpsampler", "ftprequest", "osprocesssampler",
             "jsr223sampler", "beanshellsampler", "debugsampler", "flowcontrolaction", "threadgroup",
             "loopcontroller", "ifcontroller", "whilecontroller", "transactioncontroller", "foreachcontroller",
+            "simplecontroller", "onceonlycontroller", "interleavecontroller", "randomcontroller",
+            "randomordercontroller", "throughputcontroller", "switchcontroller", "includecontroller",
+            "criticalsectioncontroller", "recordingcontroller",
             "modulecontroller", "runtimecontroller", "responseassert", "jsonassertion", "durationassertion",
             "sizeassertion", "xpathassertion", "jsr223assertion", "constanttimer", "uniformrandomtimer",
             "gaussianrandomtimer", "poissonrandomtimer", "jsr223timer", "jsr223preprocessor", "userparameters",
@@ -73,6 +87,11 @@ class JMeterElementManagerAddElementTest {
 
     private static Stream<String> coreEntries() {
         return CORE_ENTRIES.stream().sorted();
+    }
+
+    private static Stream<Arguments> schemaElementTypes() {
+        return new SchemaGrounding().all().stream()
+                .map(elementType -> arguments(elementType.getType(), elementType.getAddAlias()));
     }
 
     /** Resolves a class, or returns null when it is not loadable on this classpath. */
@@ -132,6 +151,104 @@ class JMeterElementManagerAddElementTest {
         assertNotNull(tryLoad(info.modelClassName), key + ": model class " + info.modelClassName + " not found");
         assertNotNull(tryLoad(info.guiClassName), key + ": GUI class " + info.guiClassName + " not found");
         assertNotNull(JMeterElementManager.getJMeterGuiClass(key));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("schemaElementTypes")
+    void schemaAddAliasesResolveOnTheClasspath(String schemaType, String addAlias) {
+        JMeterElementManager.ElementClassInfo info = JMeterElementManager.getElementClassMap().get(addAlias);
+        assertNotNull(info, schemaType + " add_element alias '" + addAlias + "' is missing from ELEMENT_CLASS_MAP");
+        assertNotNull(tryLoad(info.modelClassName),
+                schemaType + " (" + addAlias + "): model class " + info.modelClassName + " not found");
+        assertNotNull(tryLoad(info.guiClassName),
+                schemaType + " (" + addAlias + "): GUI class " + info.guiClassName + " not found");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"simplecontroller", "onceonlycontroller", "interleavecontroller", "randomcontroller",
+            "randomordercontroller", "throughputcontroller", "switchcontroller", "includecontroller",
+            "criticalsectioncontroller", "recordingcontroller"})
+    void correctedControllerGuisCreateTheirMappedModel(String key) throws ReflectiveOperationException {
+        JMeterElementManager.ElementClassInfo info = JMeterElementManager.getElementClassMap().get(key);
+        Class<?> modelClass = Class.forName(info.modelClassName);
+        Class<?> guiClass = Class.forName(info.guiClassName);
+        JMeterGUIComponent gui = (JMeterGUIComponent) guiClass.getDeclaredConstructor().newInstance();
+
+        assertEquals(modelClass, gui.createTestElement().getClass());
+    }
+
+    @Test
+    void addElementUsesJMeterGuiDefaults() throws Exception {
+        Field guiPackageInstance = GuiPackage.class.getDeclaredField("guiPack");
+        guiPackageInstance.setAccessible(true);
+        GuiPackage previousGuiPackage = (GuiPackage) guiPackageInstance.get(null);
+
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                try {
+                    JMeterTreeModel treeModel = new JMeterTreeModel();
+                    JMeterTreeListener treeListener = new JMeterTreeListener(treeModel);
+                    JTree tree = new JTree(treeModel);
+                    treeListener.setJTree(tree);
+                    treeListener.setActionHandler(event -> {
+                    });
+                    tree.addTreeSelectionListener(treeListener);
+                    GuiPackage.initInstance(treeListener, treeModel);
+
+                    JMeterTreeNode testPlanNode = (JMeterTreeNode) treeModel.getRoot();
+                    tree.setSelectionPath(new TreePath(testPlanNode.getPath()));
+
+                    ThreadGroup threadGroup = new ThreadGroup();
+                    threadGroup.setProperty(TestElement.TEST_CLASS, ThreadGroup.class.getName());
+                    threadGroup.setProperty(TestElement.GUI_CLASS, ThreadGroupGui.class.getName());
+                    threadGroup.setName("Thread Group");
+                    JMeterElementManager.initializeThreadGroupDefaults(threadGroup);
+                    JMeterTreeNode threadGroupNode = treeModel.addComponent(threadGroup, testPlanNode);
+                    tree.setSelectionPath(new TreePath(threadGroupNode.getPath()));
+                    assertSame(threadGroupNode, treeListener.getCurrentNode());
+
+                    assertTrue(JMeterElementManager.addElement("constanttimer", null));
+                    TestElement constantTimer = ((JMeterTreeNode) threadGroupNode
+                            .getChildAt(threadGroupNode.getChildCount() - 1)).getTestElement();
+                    assertEquals("300", constantTimer.getPropertyAsString("ConstantTimer.delay"));
+
+                    assertTrue(JMeterElementManager.addElement("responseassert", null));
+                    TestElement responseAssertion = ((JMeterTreeNode) threadGroupNode
+                            .getChildAt(threadGroupNode.getChildCount() - 1)).getTestElement();
+                    assertEquals("Assertion.response_data",
+                            responseAssertion.getPropertyAsString("Assertion.test_field"));
+                    assertEquals(16, responseAssertion.getProperty("Assertion.test_type").getIntValue());
+
+                    assertTrue(JMeterElementManager.addElement("interleavecontroller", null));
+                    TestElement interleaveController = ((JMeterTreeNode) threadGroupNode
+                            .getChildAt(threadGroupNode.getChildCount() - 1)).getTestElement();
+                    assertEquals(1, interleaveController.getProperty("InterleaveControl.style").getIntValue());
+
+                    assertTrue(JMeterElementManager.addElement("foreachcontroller", null));
+                    TestElement foreachController = ((JMeterTreeNode) threadGroupNode
+                            .getChildAt(threadGroupNode.getChildCount() - 1)).getTestElement();
+                    assertTrue(foreachController.getProperty("ForeachController.useSeparator").getBooleanValue());
+
+                    LoopController parentLoop = new LoopController();
+                    parentLoop.setLoops("5");
+                    parentLoop.setProperty(TestElement.TEST_CLASS, LoopController.class.getName());
+                    parentLoop.setProperty(TestElement.GUI_CLASS, LoopControlPanel.class.getName());
+                    JMeterTreeNode parentLoopNode = treeModel.addComponent(parentLoop, threadGroupNode);
+                    tree.setSelectionPath(new TreePath(parentLoopNode.getPath()));
+                    GuiPackage.getInstance().updateCurrentGui();
+                    assertSame(parentLoopNode, treeListener.getCurrentNode());
+
+                    assertTrue(JMeterElementManager.addElement("loopcontroller", null));
+                    assertEquals(5, parentLoop.getLoops());
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            });
+        } finally {
+            SwingUtilities.invokeAndWait(() -> {
+            });
+            guiPackageInstance.set(null, previousGuiPackage);
+        }
     }
 
     @ParameterizedTest(name = "{0}")
@@ -298,6 +415,10 @@ class JMeterElementManagerAddElementTest {
             when(guiPackage.getTreeListener()).thenReturn(treeListener);
             when(guiPackage.getTreeModel()).thenReturn(treeModel);
             when(treeListener.getCurrentNode()).thenReturn(currentNode);
+            when(guiPackage.createTestElement(any(), any())).thenAnswer(invocation -> {
+                Class<?> modelClass = invocation.getArgument(1);
+                return (TestElement) modelClass.getDeclaredConstructor().newInstance();
+            });
         }
 
         TestElement addedElement() throws Exception {
@@ -350,6 +471,19 @@ class JMeterElementManagerAddElementTest {
     }
 
     @Test
+    void addElementRejectsIncompatiblePlacementBeforeCreatingElement() throws Exception {
+        TestPlan plan = new TestPlan();
+        plan.setProperty(TestElement.GUI_CLASS, TestPlanGui.class.getName());
+        Gui g = new Gui(new JMeterTreeNode(plan, null));
+        try (MockedStatic<GuiPackage> gui = mockStatic(GuiPackage.class)) {
+            gui.when(GuiPackage::getInstance).thenReturn(g.guiPackage);
+
+            assertFalse(JMeterElementManager.addElement("httpsampler", "Nested"));
+            verify(g.guiPackage, never()).createTestElement(any(), any());
+        }
+    }
+
+    @Test
     void addElementReturnsFalseWhenPlacementIsIncompatible() throws Exception {
         Gui g = new Gui(samplerNode());
         try (MockedStatic<GuiPackage> gui = mockStatic(GuiPackage.class)) {
@@ -358,6 +492,22 @@ class JMeterElementManagerAddElementTest {
             assertFalse(JMeterElementManager.addElement("threadgroup", "Users"));
             assertFalse(JMeterElementManager.addElement("httpsampler", "Nested"));
             verify(g.treeModel, never()).addComponent(any(), any());
+        }
+    }
+
+    @Test
+    void addElementAddsRegexUserParametersAliasUnderHttpSampler() throws Exception {
+        JMeterTreeNode sampler = samplerNode();
+        Gui g = new Gui(sampler);
+        try (MockedStatic<GuiPackage> gui = mockStatic(GuiPackage.class)) {
+            gui.when(GuiPackage::getInstance).thenReturn(g.guiPackage);
+
+            String alias = new SchemaGrounding().get("Regular Expression User Parameters").getAddAlias();
+            assertTrue(JMeterElementManager.addElement(alias, "Extract user"));
+
+            RegExUserParameters processor = assertInstanceOf(RegExUserParameters.class, g.addedElement());
+            assertEquals("Extract user", processor.getName());
+            verify(g.treeModel).addComponent(processor, sampler);
         }
     }
 

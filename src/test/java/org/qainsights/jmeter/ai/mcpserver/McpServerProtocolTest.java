@@ -28,7 +28,7 @@ class McpServerProtocolTest {
                 org.qainsights.jmeter.ai.agent.JMeterAgent.destructiveTools(), (name, args) -> false, "test");
         JsonNode list = liveRegistry.handle(json.readTree(
                 "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}")).path("result").path("tools");
-        assertEquals(22, list.size());
+        assertEquals(23, list.size());
         JsonNode parameterize = null;
         for (JsonNode tool : list) {
             if ("parameterize_values".equals(tool.path("name").asText())) {
@@ -75,6 +75,8 @@ class McpServerProtocolTest {
         assertEquals("feather-wand", result.path("serverInfo").path("name").asText());
         assertEquals("9.9.9", result.path("serverInfo").path("version").asText());
         assertTrue(result.path("instructions").asText().contains("get_tree_state"));
+        assertTrue(result.path("instructions").asText()
+                .contains("open_plan, import_plan_content and apply_correlation"));
     }
 
     @Test

@@ -18,7 +18,7 @@ class SuggestionCellRendererTest {
         JLabel label = (JLabel) renderer.getListCellRendererComponent(
                 new JList<>(), "@lint", 0, false, false);
         assertTrue(label.getText().startsWith("<html>"));
-        assertTrue(label.getText().contains("<b>@lint</b>"));
+        assertTrue(label.getText().contains("<b><span"));
         assertTrue(label.getText().contains("meaningful names"));
     }
 
@@ -29,6 +29,21 @@ class SuggestionCellRendererTest {
         JLabel label = (JLabel) renderer.getListCellRendererComponent(
                 new JList<>(), "plain suggestion", 0, false, false);
         assertEquals("plain suggestion", label.getText());
+    }
+
+
+    @Test
+    void rendererUsesCurrentThemeForegroundForSelectedRows() {
+        IntellisensePopup.SuggestionCellRenderer renderer =
+                new IntellisensePopup.SuggestionCellRenderer();
+        JLabel label = (JLabel) renderer.getListCellRendererComponent(
+                new JList<>(), "@lint", 0, true, false);
+
+        assertEquals(org.qainsights.jmeter.ai.gui.theme.ThemeColors.foreground(), label.getForeground());
+        java.awt.Color foreground = org.qainsights.jmeter.ai.gui.theme.ThemeColors.foreground();
+        assertTrue(label.getText().contains("color:rgb(" + foreground.getRed() + ","
+                + foreground.getGreen() + "," + foreground.getBlue() + ")"),
+                "HTML rows must carry the theme foreground explicitly");
     }
 
     @Test

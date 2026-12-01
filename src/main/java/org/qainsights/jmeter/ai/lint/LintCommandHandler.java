@@ -13,7 +13,8 @@ import java.util.regex.Pattern;
  */
 public class LintCommandHandler {
     private static final Logger log = LoggerFactory.getLogger(LintCommandHandler.class);
-    private static final Pattern LINT_COMMAND_PATTERN = Pattern.compile("@lint(?:\\s+(.+))?");
+    private static final Pattern LINT_COMMAND_PATTERN = Pattern.compile("@lint(?:\\s+(.+))?",
+            Pattern.DOTALL | Pattern.UNICODE_CHARACTER_CLASS);
     private final AiService aiService;
     private boolean isProcessing = false;
     
@@ -43,22 +44,10 @@ public class LintCommandHandler {
             // Log the exact message for debugging
             log.info("Received lint message: '{}'", message);
             
-            // Make sure the message starts with @lint
-            if (!message.trim().startsWith("@lint")) {
-                message = "@lint " + message.trim();
-            }
-            
-            // Extract the command after @lint
-            Matcher matcher = LINT_COMMAND_PATTERN.matcher(message.trim());
-            if (!matcher.find()) {
+            String command = lintAction(message);
+            if (command == null) {
                 log.error("Failed to match pattern for message: '{}'", message);
                 return "Invalid @lint command format. Please use '@lint [command]'.";
-            }
-            
-            // Get the command, defaulting to "rename" if none specified
-            String command = matcher.group(1);
-            if (command == null || command.trim().isEmpty()) {
-                command = "rename";
             }
             log.info("Processing @lint command with action: {}", command);
             
@@ -72,6 +61,43 @@ public class LintCommandHandler {
         }
     }
     
+    /** Extracts the lint action, defaulting to rename when no action is present. */
+    static String lintAction(String message) {
+        if (message == null) {
+            return "rename";
+        }
+        String text = stripUnicodeWhitespace(message);
+        if (!text.startsWith("@lint")) {
+            text = "@lint " + text;
+        }
+        Matcher matcher = LINT_COMMAND_PATTERN.matcher(text);
+        if (!matcher.find()) {
+            return null;
+        }
+        String command = matcher.group(1);
+        if (command == null) {
+            return "rename";
+        }
+        command = stripUnicodeWhitespace(command);
+        return command.isEmpty() ? "rename" : command;
+    }
+
+    private static String stripUnicodeWhitespace(String value) {
+        int start = 0;
+        int end = value.length();
+        while (start < end && isUnicodeWhitespace(value.charAt(start))) {
+            start++;
+        }
+        while (end > start && isUnicodeWhitespace(value.charAt(end - 1))) {
+            end--;
+        }
+        return value.substring(start, end);
+    }
+
+    private static boolean isUnicodeWhitespace(char c) {
+        return Character.isWhitespace(c) || Character.isSpaceChar(c);
+    }
+
     /**
      * Processes the lint action.
      * 

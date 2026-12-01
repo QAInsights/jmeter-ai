@@ -1,9 +1,17 @@
 package org.qainsights.jmeter.ai.gui;
 
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import javax.swing.SwingUtilities;
+
+import org.apache.jmeter.gui.GuiPackage;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.function.Executable;
+import org.junit.jupiter.api.function.ThrowingSupplier;
 import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.qainsights.jmeter.ai.service.ProviderSetupOption;
@@ -17,6 +25,17 @@ import static org.mockito.Mockito.mockStatic;
 
 @ExtendWith(MockitoExtension.class)
 class AiChatPanelTest {
+
+    @Test
+    void autoSetupOnlyForInteractiveUnconfiguredWelcomeOncePerProcess() {
+        java.util.concurrent.atomic.AtomicBoolean opened = new java.util.concurrent.atomic.AtomicBoolean();
+        assertFalse(AiChatPanel.shouldAutoOpenProviderSetup(true, true, true, true, opened));
+        assertFalse(AiChatPanel.shouldAutoOpenProviderSetup(false, false, true, true, opened));
+        assertFalse(AiChatPanel.shouldAutoOpenProviderSetup(false, true, false, true, opened));
+        assertFalse(AiChatPanel.shouldAutoOpenProviderSetup(false, true, true, false, opened));
+        assertTrue(AiChatPanel.shouldAutoOpenProviderSetup(false, true, true, true, opened));
+        assertFalse(AiChatPanel.shouldAutoOpenProviderSetup(false, true, true, true, opened));
+    }
 
     @org.junit.jupiter.api.io.TempDir
     java.nio.file.Path tempDir;
@@ -41,8 +60,12 @@ class AiChatPanelTest {
         System.setProperty(ConversationStore.DIR_PROPERTY,
                 tempDir.resolve("sessions").toString());
         restoreSessions = false;
-        aiConfigMockedStatic = mockStatic(AiConfig.class);
-        aiConfigMockedStatic.when(() -> AiConfig.getProperty(anyString(), anyString())).thenAnswer(invocation -> {
+        aiConfigMockedStatic = mockPanelConfig();
+    }
+
+    private MockedStatic<AiConfig> mockPanelConfig() {
+        MockedStatic<AiConfig> config = mockStatic(AiConfig.class);
+        config.when(() -> AiConfig.getProperty(anyString(), anyString())).thenAnswer(invocation -> {
             String key = invocation.getArgument(0);
             String defaultValue = invocation.getArgument(1);
             if (key.equals("jmeter.ai.service.type")) return "openai";
@@ -51,6 +74,7 @@ class AiChatPanelTest {
             if (key.equals(ConversationStore.RESTORE_PROPERTY)) return String.valueOf(restoreSessions);
             return defaultValue;
         });
+        return config;
     }
 
     @AfterEach
@@ -81,8 +105,29 @@ class AiChatPanelTest {
 
     private boolean restoreSessions;
 
+    private void onEdtWithPanelConfig(Executable action) throws Exception {
+        callOnEdtWithPanelConfig(() -> {
+            action.execute();
+            return null;
+        });
+    }
+
+    private <T> T callOnEdtWithPanelConfig(ThrowingSupplier<T> action) throws Exception {
+        FutureTask<T> task = new FutureTask<>(() -> {
+            try (MockedStatic<AiConfig> config = mockPanelConfig()) {
+                return assertDoesNotThrow(action);
+            }
+        });
+        SwingUtilities.invokeAndWait(task);
+        return task.get();
+    }
+
     @Test
     void startersLiveOutsideTranscriptAndFollowWelcomeLifecycle() throws Exception {
+        onEdtWithPanelConfig(this::verifyStarterLifecycle);
+    }
+
+    private void verifyStarterLifecycle() throws Exception {
         AiChatPanel panel = new AiChatPanel();
         java.lang.reflect.Field startersField = AiChatPanel.class.getDeclaredField("starterSuggestions");
         startersField.setAccessible(true);
@@ -105,12 +150,17 @@ class AiChatPanelTest {
 
     @Test
     void starterPrefillsWithoutSendingOrOverwritingADraft() throws Exception {
-        AiChatPanel panel = new AiChatPanel();
-        try (MockedStatic<org.qainsights.jmeter.ai.telemetry.Telemetry> telemetry =
+        onEdtWithPanelConfig(this::verifyStarterPrefill);
+    }
+
+    private void verifyStarterPrefill() throws Exception {
+        try (MockedStatic<GuiPackage> gui = mockStatic(GuiPackage.class);
+             MockedStatic<org.qainsights.jmeter.ai.telemetry.Telemetry> telemetry =
                 mockStatic(org.qainsights.jmeter.ai.telemetry.Telemetry.class)) {
+            AiChatPanel panel = new AiChatPanel();
             java.lang.reflect.Field field = AiChatPanel.class.getDeclaredField("messageField");
             field.setAccessible(true);
-            javax.swing.JTextArea input = (javax.swing.JTextArea) field.get(panel);
+            javax.swing.text.JTextComponent input = (javax.swing.text.JTextComponent) field.get(panel);
             java.lang.reflect.Method use = AiChatPanel.class.getDeclaredMethod(
                     "useStarterSuggestion", ChatStarterSuggestion.class);
             use.setAccessible(true);
@@ -148,18 +198,54 @@ class AiChatPanelTest {
     }
 
     @Test
-    void testConstructorAndBasicMethods() {
-        AiChatPanel panel = new AiChatPanel();
+    void longComposerDraftKeepsScrollPaneCappedWhileContentCanScroll() throws Exception {
+        onEdtWithPanelConfig(() -> {
+            AiChatPanel panel = new AiChatPanel();
+            java.lang.reflect.Field field = AiChatPanel.class.getDeclaredField("messageField");
+            field.setAccessible(true);
+            javax.swing.text.JTextComponent input = (javax.swing.text.JTextComponent) field.get(panel);
+            javax.swing.JScrollPane scrollPane = (javax.swing.JScrollPane)
+                    javax.swing.SwingUtilities.getAncestorOfClass(javax.swing.JScrollPane.class, input);
 
-        assertNotNull(panel);
-        assertNotNull(panel.getConversationHistory());
-        assertNull(panel.getSelectedModel());
-        
-        // Test basic callback methods
-        assertDoesNotThrow(() -> panel.setInputEnabled(true));
-        assertDoesNotThrow(() -> panel.setInputEnabled(false));
-        assertDoesNotThrow(panel::clearMessageField);
-        assertDoesNotThrow(() -> panel.setLastCommandType("LINT"));
+            int maximumViewportHeight = ((org.qainsights.jmeter.ai.gui.composer.RichComposerPane) input)
+                    .preferredViewportHeight();
+            input.setText("one\ntwo\nthree\nfour\nfive\nsix\nseven\neight");
+
+            assertTrue(input.getPreferredSize().height > maximumViewportHeight);
+            assertEquals(maximumViewportHeight, scrollPane.getPreferredSize().height);
+
+            scrollPane.setSize(320, maximumViewportHeight);
+            scrollPane.doLayout();
+            input.validate();
+            javax.swing.JViewport viewport = scrollPane.getViewport();
+            int maxScrollY = viewport.getViewSize().height - viewport.getExtentSize().height;
+            assertTrue(maxScrollY > 0);
+
+            viewport.setViewPosition(new java.awt.Point(0, maxScrollY));
+            input.setSize(viewport.getViewSize());
+            input.getUI().getRootView(input).setSize(input.getWidth(), input.getHeight());
+            java.awt.geom.Rectangle2D endBounds = input.modelToView2D(input.getDocument().getLength() - 1);
+            assertEquals(maxScrollY, viewport.getViewPosition().y);
+            assertTrue(endBounds.getY() >= maxScrollY);
+            assertTrue(endBounds.getY() < maxScrollY + viewport.getExtentSize().height);
+        });
+    }
+
+    @Test
+    void testConstructorAndBasicMethods() throws Exception {
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            AiChatPanel panel = new AiChatPanel();
+
+            assertNotNull(panel);
+            assertNotNull(panel.getConversationHistory());
+            assertNull(panel.getSelectedModel());
+
+            // Test basic callback methods
+            assertDoesNotThrow(() -> panel.setInputEnabled(true));
+            assertDoesNotThrow(() -> panel.setInputEnabled(false));
+            assertDoesNotThrow(panel::clearMessageField);
+            assertDoesNotThrow(() -> panel.setLastCommandType("LINT"));
+        });
     }
 
     @Test
@@ -316,7 +402,11 @@ class AiChatPanelTest {
     // --- F9: context stats ---------------------------------------------------
 
     @Test
-    void modelSelectorAndSendActionStayInsideComposer() {
+    void modelSelectorAndSendActionStayInsideComposer() throws Exception {
+        onEdtWithPanelConfig(this::verifyComposerControls);
+    }
+
+    private void verifyComposerControls() {
         AiChatPanel panel = new AiChatPanel();
         GeminiBorderPanel composer = findComponent(panel, GeminiBorderPanel.class);
         ModelSelectorPanel selector = findComponent(panel, ModelSelectorPanel.class);
@@ -330,7 +420,11 @@ class AiChatPanelTest {
     }
 
     @Test
-    void agentModeIsPreselectedAndAppearsBeforeAttachmentAction() {
+    void agentModeIsPreselectedAndAppearsBeforeAttachmentAction() throws Exception {
+        onEdtWithPanelConfig(this::verifyInitialAgentModeAndLayout);
+    }
+
+    private void verifyInitialAgentModeAndLayout() {
         AiChatPanel panel = new AiChatPanel();
         InteractionModeSelector selector = findComponent(panel, InteractionModeSelector.class);
         javax.swing.JButton attach = findButton(
@@ -346,13 +440,16 @@ class AiChatPanelTest {
 
     @Test
     void modelThinkingEffortAndFavoriteShareOneRow() throws Exception {
+        onEdtWithPanelConfig(this::verifyReasoningRow);
+    }
+
+    private void verifyReasoningRow() {
         AiChatPanel panel = new AiChatPanel();
         ModelSelectorPanel selector = findComponent(panel, ModelSelectorPanel.class);
         ReasoningControls reasoning = findComponent(panel, ReasoningControls.class);
         assertNotNull(selector);
         assertNotNull(reasoning);
         selector.setModels(java.util.List.of("claude-sonnet-4-6"), "claude-sonnet-4-6");
-        flushEdt();
         panel.setSize(500, 760);
         layoutRecursively(panel);
 
@@ -380,32 +477,51 @@ class AiChatPanelTest {
         layoutRecursively(panel);
 
         javax.swing.AbstractButton record = findButtonByText(panel, "Record");
-        javax.swing.AbstractButton donate = findButtonByText(panel, "Donate");
+        javax.swing.JButton whatsNew = findButton(panel, "What's new in Feather Wand");
+        javax.swing.JButton testimonial = findButton(panel, "Share a testimonial");
+        javax.swing.JButton donate = findButton(
+                panel, "Support this project as it takes time, tokens and resources to build and maintain");
         javax.swing.JButton overflow = findButton(panel, "More actions");
         javax.swing.JButton newConversation = findButton(panel, "Start a new conversation");
         assertNotNull(record);
+        assertNotNull(whatsNew);
+        assertNotNull(testimonial);
         assertNotNull(donate);
         assertNotNull(overflow);
         assertNotNull(newConversation);
 
         for (javax.swing.AbstractButton button : java.util.List.of(
-                record, donate, overflow, newConversation)) {
+                record, whatsNew, testimonial, donate, overflow, newConversation)) {
             assertEquals(org.qainsights.jmeter.ai.gui.theme.UiTokens.HEADER_CONTROL_HEIGHT,
                     button.getHeight());
         }
         assertTrue(record.getWidth()
                 >= org.qainsights.jmeter.ai.gui.theme.UiTokens.HEADER_TEXT_BUTTON_WIDTH);
-        assertTrue(donate.getWidth()
-                >= org.qainsights.jmeter.ai.gui.theme.UiTokens.HEADER_TEXT_BUTTON_WIDTH);
+        assertEquals(org.qainsights.jmeter.ai.gui.theme.UiTokens.HEADER_CONTROL_HEIGHT,
+                whatsNew.getWidth());
+        assertEquals(org.qainsights.jmeter.ai.gui.theme.UiTokens.HEADER_CONTROL_HEIGHT,
+                testimonial.getWidth());
+        assertEquals(org.qainsights.jmeter.ai.gui.theme.UiTokens.HEADER_CONTROL_HEIGHT,
+                donate.getWidth());
 
         java.awt.Point recordPoint = javax.swing.SwingUtilities.convertPoint(record, 0, 0, panel);
+        java.awt.Point whatsNewPoint = javax.swing.SwingUtilities.convertPoint(whatsNew, 0, 0, panel);
+        java.awt.Point testimonialPoint = javax.swing.SwingUtilities.convertPoint(testimonial, 0, 0, panel);
         java.awt.Point donatePoint = javax.swing.SwingUtilities.convertPoint(donate, 0, 0, panel);
         java.awt.Point overflowPoint = javax.swing.SwingUtilities.convertPoint(overflow, 0, 0, panel);
         java.awt.Point newPoint = javax.swing.SwingUtilities.convertPoint(newConversation, 0, 0, panel);
         int recordCenter = recordPoint.y + record.getHeight() / 2;
+        assertEquals(recordCenter, whatsNewPoint.y + whatsNew.getHeight() / 2);
+        assertEquals(recordCenter, testimonialPoint.y + testimonial.getHeight() / 2);
         assertEquals(recordCenter, donatePoint.y + donate.getHeight() / 2);
         assertEquals(recordCenter, overflowPoint.y + overflow.getHeight() / 2);
         assertEquals(recordCenter, newPoint.y + newConversation.getHeight() / 2);
+        assertEquals(org.qainsights.jmeter.ai.gui.theme.UiTokens.HEADER_ACTION_GAP,
+                whatsNewPoint.x - recordPoint.x - record.getWidth());
+        assertEquals(org.qainsights.jmeter.ai.gui.theme.UiTokens.HEADER_ACTION_GAP,
+                testimonialPoint.x - whatsNewPoint.x - whatsNew.getWidth());
+        assertEquals(org.qainsights.jmeter.ai.gui.theme.UiTokens.HEADER_ACTION_GAP,
+                donatePoint.x - testimonialPoint.x - testimonial.getWidth());
         assertEquals(org.qainsights.jmeter.ai.gui.theme.UiTokens.HEADER_ACTION_GAP,
                 overflowPoint.x - donatePoint.x - donate.getWidth());
         assertEquals(org.qainsights.jmeter.ai.gui.theme.UiTokens.HEADER_ACTION_GAP,
@@ -413,46 +529,73 @@ class AiChatPanelTest {
     }
 
     @Test
-    void narrowHeaderKeepsNewConversationActionVisible() throws Exception {
+    void narrowHeaderKeepsIconActionsVisible() throws Exception {
+        aiConfigMockedStatic.when(() -> AiConfig.getProperty("jmeter.ai.record.enabled", "false"))
+                .thenReturn("true");
         AiChatPanel panel = new AiChatPanel();
         panel.setSize(350, 700);
         layoutRecursively(panel);
         flushEdt();
         layoutRecursively(panel);
+        javax.swing.JButton whatsNew = findButton(panel, "What's new in Feather Wand");
+        javax.swing.JButton testimonial = findButton(panel, "Share a testimonial");
         javax.swing.JButton newConversation = findButton(
                 panel, "Start a new conversation");
+        javax.swing.AbstractButton record = findButtonByText(panel, "Record");
+        javax.swing.JLabel recordingStatus = findLabelContaining(panel, "○");
 
+        assertNotNull(whatsNew);
+        assertNotNull(testimonial);
         assertNotNull(newConversation);
-        java.awt.Point location = javax.swing.SwingUtilities.convertPoint(
-                newConversation, 0, 0, panel);
-        assertTrue(location.x >= 0);
-        assertTrue(location.x + newConversation.getWidth() <= panel.getWidth());
+        assertNotNull(record);
+        assertNotNull(recordingStatus);
+        assertTrue(recordingStatus.isVisible());
+        assertEquals("Recording OFF", recordingStatus.getToolTipText());
+        int actionCenter = -1;
+        for (javax.swing.AbstractButton button : java.util.List.of(
+                record, whatsNew, testimonial, newConversation)) {
+            java.awt.Point location = javax.swing.SwingUtilities.convertPoint(
+                    button, 0, 0, panel);
+            assertTrue(location.x >= 0);
+            assertTrue(location.x + button.getWidth() <= panel.getWidth());
+            int center = location.y + button.getHeight() / 2;
+            if (actionCenter < 0) {
+                actionCenter = center;
+            }
+            assertEquals(actionCenter, center);
+        }
     }
 
     @Test
-    void freshConversationUsesDedicatedWelcomeState() {
-        AiChatPanel panel = new AiChatPanel();
-        assertNotNull(findComponent(panel, WelcomePanel.class));
+    void freshConversationUsesDedicatedWelcomeState() throws Exception {
+        onEdtWithPanelConfig(() -> {
+            AiChatPanel panel = new AiChatPanel();
+            assertNotNull(findComponent(panel, WelcomePanel.class));
+        });
     }
 
     @Test
-    void contextStatsLabelIsInstalledInOptionsRow() {
-        AiChatPanel panel = new AiChatPanel();
-        ContextStatsLabel found = findContextStatsLabel(panel);
-        assertNotNull(found, "the input options row should carry the context-stats label");
+    void contextStatsLabelIsInstalledInOptionsRow() throws Exception {
+        onEdtWithPanelConfig(() -> {
+            AiChatPanel panel = new AiChatPanel();
+            ContextStatsLabel found = findContextStatsLabel(panel);
+            assertNotNull(found, "the input options row should carry the context-stats label");
+        });
     }
 
     @Test
     void contextStatsResetOnNewConversation() throws Exception {
+        onEdtWithPanelConfig(this::verifyContextStatsReset);
+    }
+
+    private void verifyContextStatsReset() {
         AiChatPanel panel = new AiChatPanel();
         panel.addToConversationHistory("hello");
-        flushEdt();
         ContextStatsLabel label = findContextStatsLabel(panel);
         assertNotNull(label);
         assertTrue(label.getText().startsWith("ctx ~"), "estimate shows after a user turn: " + label.getText());
 
         panel.startNewConversation();
-        flushEdt();
         assertEquals("", label.getText(), "label clears for the new conversation");
     }
 
@@ -463,6 +606,23 @@ class AiChatPanelTest {
                 layoutRecursively(container);
             }
         }
+    }
+
+    private static javax.swing.JLabel findLabelContaining(
+            java.awt.Container root, String text) {
+        for (java.awt.Component component : root.getComponents()) {
+            if (component instanceof javax.swing.JLabel label
+                    && label.getText() != null && label.getText().contains(text)) {
+                return label;
+            }
+            if (component instanceof java.awt.Container container) {
+                javax.swing.JLabel found = findLabelContaining(container, text);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
     }
 
     private static javax.swing.AbstractButton findButtonByText(
@@ -611,8 +771,10 @@ class AiChatPanelTest {
             panel.onStreamComplete("partial and the rest");
             panel.stopCurrentResponse();
         });
-        javax.swing.SwingUtilities.invokeAndWait(() -> { });
+        onEdtWithPanelConfig(() -> verifyStoppedStreamTranscript(panel));
+    }
 
+    private void verifyStoppedStreamTranscript(AiChatPanel panel) throws Exception {
         java.lang.reflect.Field field = AiChatPanel.class.getDeclaredField("transcript");
         field.setAccessible(true);
         TranscriptView transcript = (TranscriptView) field.get(panel);
@@ -681,5 +843,100 @@ class AiChatPanelTest {
         javax.swing.SwingUtilities.invokeAndWait(() -> { });
 
         assertEquals(java.util.List.of("question B"), panel.getConversationHistory());
+    }
+
+    @Test void commandRequestsShowPrivacyAndAllowanceWithoutChangingTheWelcomeOnSelection() throws Exception {
+        onEdtWithPanelConfig(this::verifyFreeCommandTranscript);
+    }
+
+    private void verifyFreeCommandTranscript() throws Exception {
+        AiChatPanel panel = new AiChatPanel();
+        org.qainsights.jmeter.ai.service.StarterAiService service = org.mockito.Mockito.mock(org.qainsights.jmeter.ai.service.StarterAiService.class);
+        org.mockito.Mockito.when(service.showPrivacyNotice()).thenReturn(true, false);
+        installFreeRouter(panel, service);
+        panel.resolveAiService(org.qainsights.jmeter.ai.service.StarterAiService.MODEL_ID);
+        panel.resolveAiService(org.qainsights.jmeter.ai.service.StarterAiService.MODEL_ID);
+        org.mockito.Mockito.verify(service, org.mockito.Mockito.never()).showPrivacyNotice();
+        org.mockito.Mockito.when(service.getRemainingMessage()).thenReturn("7 of 10 free messages left.");
+        var commandService = panel.resolveCommandAiService(org.qainsights.jmeter.ai.service.StarterAiService.MODEL_ID);
+        org.mockito.Mockito.verify(service, org.mockito.Mockito.never()).showPrivacyNotice();
+        commandService.generateResponse(java.util.List.of("Lint this"));
+        panel.onWorkerSuccess("Lint result");
+        commandService.generateResponse(java.util.List.of("Optimize this"));
+        panel.onWorkerSuccess("Optimization result");
+        TranscriptView transcript = (TranscriptView) panelField(panel, "transcript");
+        long notices = java.util.Arrays.stream(transcript.getComponents()).filter(javax.swing.JTextArea.class::isInstance)
+                .map(javax.swing.JTextArea.class::cast).filter(text -> text.getText().contains(
+                        org.qainsights.jmeter.ai.service.StarterAiService.PRIVACY_NOTICE)).count();
+        assertEquals(1, notices);
+        assertTrue(java.util.Arrays.stream(transcript.getComponents()).filter(javax.swing.JTextArea.class::isInstance)
+                .map(javax.swing.JTextArea.class::cast).anyMatch(text -> text.getText().contains("7 of 10")));
+        assertEquals(1, java.util.Arrays.stream(transcript.getComponents()).filter(QuietButton.class::isInstance).count());
+    }
+
+    @Test void freeStreamReadsTheOriginalServicesAllowanceAfterReload() throws Exception {
+        AtomicReference<Runnable> complete = new AtomicReference<>();
+        TranscriptView transcript = callOnEdtWithPanelConfig(() -> startFreeStreamAndSwapRouter(complete));
+
+        assertNotNull(complete.get());
+        FutureTask<Void> completion = new FutureTask<>(complete.get(), null);
+        Thread worker = new Thread(completion, "test-starter-stream");
+        worker.setDaemon(true);
+        worker.start();
+        completion.get(5, TimeUnit.SECONDS);
+
+        SwingUtilities.invokeAndWait(() -> assertTrue(java.util.Arrays.stream(transcript.getComponents())
+                .filter(javax.swing.JTextArea.class::isInstance)
+                .map(javax.swing.JTextArea.class::cast).anyMatch(text -> text.getText().contains("7 of 10"))));
+    }
+
+    private TranscriptView startFreeStreamAndSwapRouter(AtomicReference<Runnable> complete) throws Exception {
+        AiChatPanel panel = new AiChatPanel();
+        org.qainsights.jmeter.ai.service.StarterAiService original = org.mockito.Mockito.mock(org.qainsights.jmeter.ai.service.StarterAiService.class);
+        org.mockito.Mockito.when(original.getRemainingMessage()).thenReturn("7 of 10 free messages left.");
+        org.mockito.Mockito.when(original.generateStreamResponse(org.mockito.ArgumentMatchers.anyList(), org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
+                .thenAnswer(call -> { complete.set(call.getArgument(3)); return (Runnable) () -> { }; });
+        installFreeRouter(panel, original);
+        ModelSelectorPanel selector = (ModelSelectorPanel) panelField(panel, "modelSelectorPanel");
+        selector.setModels(java.util.List.of(org.qainsights.jmeter.ai.service.StarterAiService.MODEL_ID),
+                org.qainsights.jmeter.ai.service.StarterAiService.MODEL_ID);
+        panel.getAiStreamResponse("Hi", token -> { }, () -> { }, e -> fail(e));
+        installFreeRouter(panel, org.mockito.Mockito.mock(org.qainsights.jmeter.ai.service.StarterAiService.class));
+        return (TranscriptView) panelField(panel, "transcript");
+    }
+
+    @Test void localCommandSuccessDoesNotShowAFreeConnectAction() throws Exception {
+        TranscriptView transcript = callOnEdtWithPanelConfig(this::completeLocalCommand);
+        SwingUtilities.invokeAndWait(() -> assertFalse(java.util.Arrays.stream(transcript.getComponents())
+                .filter(QuietButton.class::isInstance)
+                .map(QuietButton.class::cast).anyMatch(button -> "Connect a provider".equals(button.getText()))));
+    }
+
+    private TranscriptView completeLocalCommand() throws Exception {
+        AiChatPanel panel = new AiChatPanel();
+        installFreeRouter(panel, org.mockito.Mockito.mock(org.qainsights.jmeter.ai.service.StarterAiService.class));
+        ModelSelectorPanel selector = (ModelSelectorPanel) panelField(panel, "modelSelectorPanel");
+        selector.setModels(java.util.List.of(org.qainsights.jmeter.ai.service.StarterAiService.MODEL_ID),
+                org.qainsights.jmeter.ai.service.StarterAiService.MODEL_ID);
+        panel.onWorkerSuccess("Local @this information");
+        return (TranscriptView) panelField(panel, "transcript");
+    }
+
+    private static Object panelField(AiChatPanel panel, String name) throws Exception {
+        java.lang.reflect.Field field = AiChatPanel.class.getDeclaredField(name);
+        field.setAccessible(true);
+        return field.get(panel);
+    }
+
+    private static void installFreeRouter(AiChatPanel panel, org.qainsights.jmeter.ai.service.StarterAiService service) throws Exception {
+        org.qainsights.jmeter.ai.service.AiServiceHolder holder = new org.qainsights.jmeter.ai.service.AiServiceHolder();
+        holder.setStarterService(service);
+        java.lang.reflect.Field field = AiChatPanel.class.getDeclaredField("aiResponseRouter");
+        field.setAccessible(true);
+        field.set(panel, new AiResponseRouter(holder));
+        field = AiChatPanel.class.getDeclaredField("starterService");
+        field.setAccessible(true);
+        field.set(panel, service);
     }
 }
