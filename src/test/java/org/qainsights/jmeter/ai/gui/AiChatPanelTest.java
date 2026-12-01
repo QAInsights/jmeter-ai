@@ -2,6 +2,7 @@ package org.qainsights.jmeter.ai.gui;
 
 import java.awt.GraphicsEnvironment;
 import java.awt.Insets;
+import java.awt.event.ComponentEvent;
 import java.awt.event.KeyEvent;
 import java.util.Arrays;
 import java.util.concurrent.FutureTask;
@@ -58,9 +59,13 @@ class AiChatPanelTest {
             return window;
         });
         try {
-            SwingUtilities.invokeAndWait(() -> resizeChatFrame(frame, 1000));
             SwingUtilities.invokeAndWait(() -> {
-                ComposerViewport composer = findComponent(frame, ComposerViewport.class);
+                resizeChatFrame(frame, 1000);
+                frame.validate();
+            });
+            SwingUtilities.invokeAndWait(() -> {
+                AiChatPanel panel = (AiChatPanel) frame.getContentPane();
+                ComposerViewport composer = findComponent(panel, ComposerViewport.class);
                 JComponent grip = (JComponent) ((java.awt.Container) composer.getComponent(1)).getComponent(0);
                 Object expand = grip.getInputMap().get(KeyStroke.getKeyStroke(KeyEvent.VK_UP, 0));
                 for (int i = 0; i < 40; i++) {
@@ -68,8 +73,12 @@ class AiChatPanelTest {
                 }
                 frame.validate();
                 assertEquals(500, composer.getHeight());
-                resizeChatFrame(frame, 400);
+                // Verify the resize notification invalidates cached layout before another layout pass.
+                assertTrue(composer.isValid());
+                panel.dispatchEvent(new ComponentEvent(panel, ComponentEvent.COMPONENT_RESIZED));
+                assertFalse(composer.isValid());
             });
+            SwingUtilities.invokeAndWait(() -> resizeChatFrame(frame, 400));
             SwingUtilities.invokeAndWait(() -> {
                 frame.validate();
                 ComposerViewport composer = findComponent(frame, ComposerViewport.class);
@@ -85,7 +94,6 @@ class AiChatPanelTest {
     private static void resizeChatFrame(JFrame frame, int height) {
         Insets insets = frame.getInsets();
         frame.setSize(548 + insets.left + insets.right, height + insets.top + insets.bottom);
-        frame.validate();
     }
 
     @org.junit.jupiter.api.io.TempDir
