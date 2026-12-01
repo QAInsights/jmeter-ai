@@ -10,6 +10,7 @@ import java.awt.event.KeyAdapter;
 import java.awt.event.KeyEvent;
 import java.beans.PropertyChangeEvent;
 import java.beans.PropertyChangeListener;
+import java.io.IOException;
 import java.net.URI;
 import java.text.AttributedCharacterIterator;
 import java.util.ArrayList;
@@ -921,16 +922,25 @@ public class AiChatPanel
     private void openLink(String url, String description) {
         try {
             URI uri = new URI(url);
+            boolean linux = "Linux".equals(System.getProperty("os.name"));
             if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
-                Desktop.getDesktop().browse(uri);
-            } else if ("Linux".equals(System.getProperty("os.name"))) {
-                new ProcessBuilder("xdg-open", uri.toASCIIString())
-                        .redirectOutput(ProcessBuilder.Redirect.DISCARD)
-                        .redirectError(ProcessBuilder.Redirect.DISCARD)
-                        .start();
-            } else {
+                try {
+                    Desktop.getDesktop().browse(uri);
+                    return;
+                } catch (IOException | UnsupportedOperationException e) {
+                    if (!linux) {
+                        throw e;
+                    }
+                    log.debug("Desktop browsing failed for {}, trying xdg-open", description, e);
+                }
+            }
+            if (!linux) {
                 throw new UnsupportedOperationException("Desktop browsing is unavailable");
             }
+            new ProcessBuilder("xdg-open", uri.toASCIIString())
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                    .redirectError(ProcessBuilder.Redirect.DISCARD)
+                    .start();
         } catch (Exception e) {
             log.error("Failed to open {} link", description, e);
         }
