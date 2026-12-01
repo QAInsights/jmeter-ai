@@ -74,12 +74,22 @@ public class CommandDispatcher {
      * @param message the trimmed user message
      */
     public void dispatch(String message) {
+        dispatch(message, message);
+    }
+
+    /**
+     * Dispatches separate transcript and model representations of the same user
+     * intent. Rich composer tokens can stay readable in the transcript while
+     * the model receives their expanded deterministic context.
+     */
+    public void dispatch(String displayMessage, String modelMessage) {
+        String message = modelMessage;
         if (message.isEmpty()) {
             return;
         }
 
         log.info("Sending user message: {}", message);
-        cb.appendUserMessage("You: " + message);
+        cb.appendUserMessage("You: " + displayMessage);
         cb.addToConversationHistory(message);
         cb.appendLoadingIndicator();
 
@@ -92,6 +102,16 @@ public class CommandDispatcher {
         }
 
         switch (getCommand(message)) {
+            case "@param":
+                cb.removeLoadingIndicator();
+                cb.setLastCommandType("NONE");
+                if (org.qainsights.jmeter.ai.param.ParameterizeThisMenu.enabled()) {
+                    org.qainsights.jmeter.ai.param.ParameterizeThisMenu.open();
+                } else {
+                    cb.appendMessageToChat("Parameterize this is disabled by jmeter.ai.param.enabled=false.");
+                }
+                cb.setInputEnabled(true);
+                return;
             case "@this":
                 Telemetry.record(TelemetryFeature.CMD_THIS);
                 handleThisCommand();
@@ -119,11 +139,11 @@ public class CommandDispatcher {
                 return;
             case "@sla":
                 Telemetry.record(TelemetryFeature.CMD_SLA);
-                handleSlaCommand(message);
+                handleSlaCommand(normalizeUnicodeSpaces(message));
                 return;
             case "@load":
                 Telemetry.record(TelemetryFeature.CMD_LOAD);
-                handleLoadCommand(message);
+                handleLoadCommand(normalizeUnicodeSpaces(message));
                 return;
             case "@testplan":
                 Telemetry.record(TelemetryFeature.CMD_TESTPLAN);
@@ -209,12 +229,7 @@ public class CommandDispatcher {
         cb.setLastCommandType("NONE");
         cb.setInputEnabled(false);
 
-        // Extract the user prompt by stripping out the "@testplan" prefix
-        String prompt = "";
-        int spaceIndex = message.trim().indexOf(' ');
-        if (spaceIndex != -1) {
-            prompt = message.trim().substring(spaceIndex + 1).trim();
-        }
+        String prompt = commandArguments(message);
         if (prompt.isEmpty()) {
             prompt = "Please summarize this test plan and give me key recommendations.";
         }
@@ -319,7 +334,7 @@ public class CommandDispatcher {
             @Override
             protected String doInBackground() throws Exception {
                 String selectedModel = cb.getSelectedModel();
-                AiService serviceToUse = cb.resolveAiService(selectedModel);
+                AiService serviceToUse = cb.resolveCommandAiService(selectedModel);
                 return OptimizeRequestHandler.analyzeAndOptimizeSelectedElement(serviceToUse);
             }
 
@@ -347,7 +362,7 @@ public class CommandDispatcher {
                 if (selectedModel == null) {
                     return "Please select a model first.";
                 }
-                AiService serviceToUse = cb.resolveAiService(selectedModel);
+                AiService serviceToUse = cb.resolveCommandAiService(selectedModel);
                 LintCommandHandler lintCommandHandler = new LintCommandHandler(serviceToUse);
                 return lintCommandHandler.processLintCommand(message);
             }
@@ -574,9 +589,17 @@ public class CommandDispatcher {
                 && !selectedModel.startsWith("meta:")
                 && !selectedModel.startsWith("bedrock:")
                 && !selectedModel.startsWith("apple:")
+                && !selectedModel.startsWith("free:")
                 && !selectedModel.startsWith("codex:")
                 && !selectedModel.startsWith("claude-code:")
                 && !selectedModel.startsWith("opencode:");
+    }
+
+    /** Arguments after the leading command separator, or an empty string. */
+    static String commandArguments(String message) {
+        String trimmedMessage = trimCommandWhitespace(message);
+        int spaceIndex = firstCommandSeparatorIndex(trimmedMessage);
+        return spaceIndex == -1 ? "" : trimCommandWhitespace(trimmedMessage.substring(spaceIndex + 1));
     }
 
     /**
@@ -586,11 +609,45 @@ public class CommandDispatcher {
      * @return the @command token, or "" if none
      */
     static String getCommand(String message) {
-        String trimmed = message.trim();
+        String trimmed = trimCommandWhitespace(message);
         if (!trimmed.startsWith("@")) {
             return "";
         }
-        int spaceIndex = trimmed.indexOf(' ');
+        int spaceIndex = firstCommandSeparatorIndex(trimmed);
         return spaceIndex == -1 ? trimmed : trimmed.substring(0, spaceIndex);
+    }
+
+    private static int firstCommandSeparatorIndex(String message) {
+        for (int i = 0; i < message.length(); i++) {
+            if (isCommandWhitespace(message.charAt(i))) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private static String trimCommandWhitespace(String message) {
+        int start = 0;
+        int end = message.length();
+        while (start < end && isCommandWhitespace(message.charAt(start))) {
+            start++;
+        }
+        while (end > start && isCommandWhitespace(message.charAt(end - 1))) {
+            end--;
+        }
+        return message.substring(start, end);
+    }
+
+    private static boolean isCommandWhitespace(char c) {
+        return Character.isWhitespace(c) || Character.isSpaceChar(c);
+    }
+
+    static String normalizeUnicodeSpaces(String message) {
+        StringBuilder normalized = new StringBuilder(message.length());
+        for (int i = 0; i < message.length(); i++) {
+            char c = message.charAt(i);
+            normalized.append(Character.isSpaceChar(c) ? ' ' : c);
+        }
+        return normalized.toString();
     }
 }

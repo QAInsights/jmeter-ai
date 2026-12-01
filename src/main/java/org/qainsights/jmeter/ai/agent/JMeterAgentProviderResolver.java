@@ -15,6 +15,7 @@ import org.qainsights.jmeter.ai.service.OpenRouterAiService;
 import org.qainsights.jmeter.ai.service.MetaMuseAiService;
 import org.qainsights.jmeter.ai.service.OpenAiService;
 import org.qainsights.jmeter.ai.utils.AiConfig;
+import org.qainsights.jmeter.ai.utils.GatewayConfig;
 
 import com.anthropic.client.AnthropicClient;
 import com.google.genai.Client;
@@ -30,15 +31,17 @@ final class JMeterAgentProviderResolver {
         AnthropicClient client = claude.getClient();
         ClaudeChatModel.MessageService service = params -> client.messages().create(params);
         return new JMeterAgent(JMeterAgent.claudeFactory(service, claude.getCurrentModel(), maxTokens,
-                claude.getReasoningSettings()), JMeterAgent.maxIterations(), destructiveGate());
+                claude.getReasoningSettings(), !GatewayConfig.isAnthropicGateway()),
+                JMeterAgent.maxIterations(), destructiveGate());
     }
 
     static JMeterAgent forOpenAi(OpenAiService openAi) {
         long maxTokens = maxTokens();
         OpenAIClient client = openAi.getClient();
         OpenAiChatModel.CompletionService service = params -> client.chat().completions().create(params);
-        return new JMeterAgent(JMeterAgent.openAiFactory(service, openAi.getCurrentModel(), maxTokens,
-                openAi.getReasoningSettings()), JMeterAgent.maxIterations(), destructiveGate());
+        return new JMeterAgent(JMeterAgent.openAiFactory(service, params -> client.responses().create(params),
+                openAi.getCurrentModel(), maxTokens, openAi.getReasoningSettings()),
+                JMeterAgent.maxIterations(), destructiveGate());
     }
 
     static JMeterAgent forDeepseek(DeepseekAiService deepseek) {
@@ -114,13 +117,14 @@ final class JMeterAgentProviderResolver {
             ClaudeService claude = (ClaudeService) service;
             AnthropicClient client = claude.getClient();
             return JMeterAgent.claudeFactory(params -> client.messages().create(params),
-                    claude.getCurrentModel(), maxTokens, claude.getReasoningSettings());
+                    claude.getCurrentModel(), maxTokens, claude.getReasoningSettings(), !GatewayConfig.isAnthropicGateway());
         }
         if (service instanceof OpenAiService) {
             OpenAiService openAi = (OpenAiService) service;
             OpenAIClient client = openAi.getClient();
             return JMeterAgent.openAiFactory(params -> client.chat().completions().create(params),
-                    openAi.getCurrentModel(), maxTokens, openAi.getReasoningSettings());
+                    params -> client.responses().create(params), openAi.getCurrentModel(), maxTokens,
+                    openAi.getReasoningSettings());
         }
         if (service instanceof GoogleAiService) {
             GoogleAiService google = (GoogleAiService) service;
@@ -155,7 +159,7 @@ final class JMeterAgentProviderResolver {
         if (deepseek.isAnthropicFormat()) {
             AnthropicClient client = deepseek.getAnthropicClient();
             return JMeterAgent.claudeFactory(params -> client.messages().create(params),
-                    deepseek.getCurrentModel(), maxTokens, null);
+                    deepseek.getCurrentModel(), maxTokens, null, false);
         }
         return JMeterAgent.openAiCompatibleFactory(deepseek.getClient(), deepseek.getCurrentModel(), maxTokens);
     }

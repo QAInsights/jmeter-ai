@@ -31,7 +31,7 @@ public final class UiTokens {
     public static final int WELCOME_DEFAULT_WIDTH = 420;
     public static final int WELCOME_MIN_WIDTH = 220;
     public static final int WELCOME_MIN_HEIGHT = 180;
-    public static final int SUGGESTION_ROW_HEIGHT = 48;
+    public static final int SUGGESTION_ROW_HEIGHT = 42;
     public static final int REASONING_CONTROL_GAP = 6;
     public static final int EFFORT_MIN_WIDTH = 80;
     public static final int EFFORT_MIN_HEIGHT = 28;

@@ -21,12 +21,13 @@ public final class Telemetry {
     private static final AtomicBoolean STARTED = new AtomicBoolean();
 
     private static volatile TelemetryCounters counters;
+    private static volatile TelemetryTokenCounters tokenCounters;
     private static volatile TelemetryState state;
     private static volatile String lastSelectedModel;
     private static final Pattern KEY = Pattern.compile("[a-z0-9_]{1,40}");
     private static final Set<String> SETUP_OPTIONS = Set.of(
             "anthropic", "openai", "gemini", "deepseek", "grok", "metamuse",
-            "openrouter", "opencode", "ollama", "smartrouting", "appleondevice");
+            "openrouter", "opencode", "ollama", "smartrouting", "appleondevice", "free");
     private static final Set<String> SETUP_OUTCOMES = Set.of(
             "ok", "auth_rejected", "rate_limited", "http_error", "network_error");
     private static final Set<String> DECISION_BACKENDS = Set.of("typesafe", "openai", "openrouter");
@@ -70,18 +71,21 @@ public final class Telemetry {
             TelemetryState loaded = TelemetryState.load();
             TelemetryCounters loadedCounters = new TelemetryCounters();
             loadedCounters.loadPending(loaded.getPendingFeatures());
+            TelemetryTokenCounters loadedTokenCounters = new TelemetryTokenCounters();
+            loadedTokenCounters.loadPending(loaded.getPendingInputTokens(), loaded.getPendingOutputTokens());
             state = loaded;
             counters = loadedCounters;
+            tokenCounters = loadedTokenCounters;
 
             if (loaded.isNewInstall()) {
                 log.info("Feather Wand sends an anonymous daily usage ping "
                         + "(plugin/JMeter/Java version, OS, provider and well-known model name, provider counts per message, "
-                        + "setup test and save outcomes, Decisions call results, UI feature counts, Agent run-size buckets, "
-                        + "cancellation and error counts; no prompts, keys or test plan content). "
+                        + "aggregate input/output token counts, setup test and save outcomes, Decisions call results, "
+                        + "UI feature counts, Agent run-size buckets, cancellation and error counts; no prompts, keys or test plan content). "
                         + "Disable with jmeter.ai.telemetry.enabled=false or DO_NOT_TRACK=1.");
             }
 
-            TelemetryClient client = new TelemetryClient(config, loaded, loadedCounters,
+            TelemetryClient client = new TelemetryClient(config, loaded, loadedCounters, loadedTokenCounters,
                     new HttpTelemetrySender(config.endpoint(), TelemetryClient.pluginVersion()));
 
             ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
@@ -95,8 +99,13 @@ public final class Telemetry {
                 try {
                     TelemetryState s = state;
                     TelemetryCounters c = counters;
+                    TelemetryTokenCounters tokens = tokenCounters;
                     if (s != null && c != null) {
                         s.setPendingFeatures(c.snapshot());
+                        if (tokens != null) {
+                            TelemetryTokenCounters.Snapshot pending = tokens.snapshot();
+                            s.setPendingTokens(pending.inputTokens(), pending.outputTokens());
+                        }
                         s.save();
                     }
                 } catch (Throwable t) {
@@ -105,6 +114,18 @@ public final class Telemetry {
             }, "feather-wand-telemetry-shutdown"));
         } catch (Throwable t) {
             log.debug("Telemetry failed to start", t);
+        }
+    }
+
+    /** Adds provider-reported or locally estimated token usage to the aggregate daily ping counters. */
+    public static void recordTokenUsage(long inputTokens, long outputTokens) {
+        try {
+            TelemetryTokenCounters c = tokenCounters;
+            if (c != null) {
+                c.add(inputTokens, outputTokens);
+            }
+        } catch (Throwable t) {
+            // telemetry must never break the plugin
         }
     }
 
@@ -196,6 +217,19 @@ public final class Telemetry {
         return previous;
     }
 
+    /** Swaps in the token counters that usage recording writes to, returning the previous ones. Tests only. */
+    static TelemetryTokenCounters swapTokenCountersForTesting(TelemetryTokenCounters replacement) {
+        TelemetryTokenCounters previous = tokenCounters;
+        tokenCounters = replacement;
+        return previous;
+    }
+
+    static TelemetryState swapStateForTesting(TelemetryState replacement) {
+        TelemetryState previous = state;
+        state = replacement;
+        return previous;
+    }
+
     /** Counts a provider failure as err_&lt;provider&gt;_&lt;category&gt;; never the message itself. */
     public static void recordError(Throwable error) {
         try {
@@ -259,6 +293,12 @@ public final class Telemetry {
             TelemetryCounters c = counters;
             if (c != null && feature != null) {
                 c.increment(feature);
+                TelemetryState s = state;
+                if (s != null && (feature == TelemetryFeature.CHAT_MESSAGE || feature == TelemetryFeature.AGENT_RUN)
+                        && s.recordFirstUse(feature)) {
+                    c.increment(feature == TelemetryFeature.CHAT_MESSAGE
+                            ? TelemetryFeature.FIRST_CHAT_MESSAGE : TelemetryFeature.FIRST_AGENT_RUN);
+                }
             }
         } catch (Throwable t) {
             // telemetry must never break the plugin

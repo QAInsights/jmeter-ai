@@ -27,6 +27,12 @@ class ElementPropertyCatalogTest {
     }
 
     @Test
+    void threadGroupRampTimeDescribesStartingAllThreadsAtOnce() {
+        ElementPropertyCatalog.Property rampTime = findProperty("ThreadGroup", "ThreadGroup.ramp_time");
+        assertTrue(rampTime.getDescription().contains("Use 0 to start all threads at once"));
+    }
+
+    @Test
     void propertiesFor_unknownOrNull_isEmpty() {
         assertTrue(ElementPropertyCatalog.propertiesFor("NotARealType").isEmpty());
         assertTrue(ElementPropertyCatalog.propertiesFor(null).isEmpty());
@@ -254,5 +260,36 @@ class ElementPropertyCatalogTest {
         String hint = ElementPropertyCatalog.invalidValueHint("SizeAssertion", "SizeAssertion.operator", "9")
                 .orElseThrow();
         assertTrue(hint.contains("1, 2, 3, 4, 5, 6"), hint);
+    }
+
+    @Test
+    void resolveFlatStringListProperty_acceptsCanonicalCaseInsensitiveAndAliases() {
+        assertEquals("Asserion.test_strings",
+                ElementPropertyCatalog.resolveFlatStringListProperty("ResponseAssertion", "Asserion.test_strings")
+                        .orElseThrow());
+        assertEquals("Asserion.test_strings",
+                ElementPropertyCatalog.resolveFlatStringListProperty("rEsPoNsEaSsErTiOn", "aSsErIoN.TeSt_StRiNgS")
+                        .orElseThrow());
+        assertEquals("Asserion.test_strings",
+                ElementPropertyCatalog.resolveFlatStringListProperty("ResponseAssertion", "Assertion.test_strings")
+                        .orElseThrow());
+        assertEquals("Asserion.test_strings",
+                ElementPropertyCatalog.resolveFlatStringListProperty("ResponseAssertion", "test_strings")
+                        .orElseThrow());
+        assertEquals("Asserion.test_strings",
+                ElementPropertyCatalog.resolveFlatStringListProperty("ResponseAssertion", "patterns")
+                        .orElseThrow());
+        assertTrue(ElementPropertyCatalog.resolveFlatStringListProperty("HeaderManager", "HeaderManager.headers")
+                .isEmpty());
+    }
+
+    @Test
+    void resolveStructuredListProperty_normalizesCaseMismatch() {
+        assertEquals("HTTPsampler.Arguments",
+                ElementPropertyCatalog.resolveStructuredListProperty("HTTPSamplerProxy", "HTTPSampler.Arguments")
+                        .orElseThrow());
+        assertEquals("HeaderManager.headers",
+                ElementPropertyCatalog.resolveStructuredListProperty("HeaderManager", "headermanager.headers")
+                        .orElseThrow());
     }
 }

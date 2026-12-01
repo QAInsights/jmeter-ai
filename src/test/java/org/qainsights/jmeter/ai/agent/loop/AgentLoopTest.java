@@ -7,6 +7,7 @@ import java.util.Collections;
 import java.util.Deque;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -16,16 +17,21 @@ import org.qainsights.jmeter.ai.agent.tool.ToolExecutor;
 import org.qainsights.jmeter.ai.agent.tool.ToolRegistry;
 import org.qainsights.jmeter.ai.agent.tool.ToolResult;
 import org.qainsights.jmeter.ai.agent.tool.ToolSpec;
+import org.qainsights.jmeter.ai.agent.tool.handlers.ReadToolHandlers;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 /** Unit tests for {@link AgentLoop} using a scripted {@link ChatModel} and a fake tool. */
 class AgentLoopTest {
 
+    private static final String RAW_JMX = "<jmeterTestPlan version=\"1.2\"></jmeterTestPlan>";
+
     /** Replays a queue of scripted assistant turns regardless of input. */
     private static final class ScriptedModel implements ChatModel {
         final Deque<AssistantTurn> turns = new ArrayDeque<>();
         final List<List<ToolOutcome>> received = new ArrayList<>();
+        final List<String> followUps = new ArrayList<>();
+        boolean followUpSupported = true;
         Runnable afterStart = () -> { };
 
         @Override
@@ -40,30 +46,46 @@ class AgentLoopTest {
             received.add(toolOutcomes);
             return turns.removeFirst();
         }
+
+        @Override
+        public AssistantTurn followUp(String userMessage) {
+            followUps.add(userMessage);
+            return followUpSupported ? turns.removeFirst() : null;
+        }
     }
 
     private final List<Map<String, Object>> echoCalls = new ArrayList<>();
 
     private ToolExecutor executorWithEcho() {
-        ToolRegistry registry = new ToolRegistry();
-        registry.register(new Tool() {
-            @Override
-            public ToolSpec getSpec() {
-                return ToolSpec.builder("echo").description("echo").build();
-            }
+        return executorWithEcho("echo");
+    }
 
-            @Override
-            public ToolResult execute(Map<String, Object> arguments) {
-                echoCalls.add(arguments);
-                return ToolResult.ok("echoed");
-            }
-        });
+    private ToolExecutor executorWithEcho(String... names) {
+        ToolRegistry registry = new ToolRegistry();
+        for (String name : names) {
+            registry.register(new Tool() {
+                @Override
+                public ToolSpec getSpec() {
+                    return ToolSpec.builder(name).description("echo").build();
+                }
+
+                @Override
+                public ToolResult execute(Map<String, Object> arguments) {
+                    echoCalls.add(arguments);
+                    return ToolResult.ok("echoed");
+                }
+            });
+        }
         return new ToolExecutor(registry);
     }
 
     private static AssistantTurn toolTurn(String callId) {
+        return toolTurn(callId, "echo");
+    }
+
+    private static AssistantTurn toolTurn(String callId, String toolName) {
         return new AssistantTurn("", Collections.singletonList(
-                new AssistantTurn.ToolCall(callId, "echo", Collections.singletonMap("k", "v"))));
+                new AssistantTurn.ToolCall(callId, toolName, Collections.singletonMap("k", "v"))));
     }
 
     @Test
@@ -77,6 +99,178 @@ class AgentLoopTest {
         assertEquals("Hello, nothing to do.", result.getFinalText());
         assertEquals(1, result.getIterations());
         assertTrue(echoCalls.isEmpty());
+    }
+
+    @Test
+    void run_rawJmxFinalTurnFollowsUpAndExecutesImportTool() {
+        ScriptedModel model = new ScriptedModel();
+        model.turns.add(new AssistantTurn(RAW_JMX, Collections.emptyList()));
+        model.turns.add(toolTurn("import-1", "import_plan_content"));
+        model.turns.add(new AssistantTurn("Plan imported.", Collections.emptyList()));
+        List<String> progress = new ArrayList<>();
+
+        AgentLoop.AgentResult result = new AgentLoop(model, executorWithEcho("import_plan_content"), 5)
+                .run("build a plan", progress::add);
+
+        assertTrue(result.isCompleted());
+        assertEquals("Plan imported.", result.getFinalText());
+        assertEquals(List.of(AgentLoop.RAW_JMX_NUDGE), model.followUps);
+        assertEquals(1, echoCalls.size());
+        assertTrue(progress.contains("\u21bb Reply contained raw JMX without changing the plan; asking the Agent to apply it with tools."));
+    }
+
+    @Test
+    void run_rawJmxAfterNudgeDoesNotNudgeTwice() {
+        ScriptedModel model = new ScriptedModel();
+        model.turns.add(new AssistantTurn(RAW_JMX, Collections.emptyList()));
+        model.turns.add(new AssistantTurn("<jmeterTestPlan>second plan</jmeterTestPlan>", Collections.emptyList()));
+
+        AgentLoop.AgentResult result = new AgentLoop(model, executorWithEcho(), 5).run("build a plan", null);
+
+        assertTrue(result.isCompleted());
+        assertEquals("<jmeterTestPlan>second plan</jmeterTestPlan>", result.getFinalText());
+        assertEquals(1, model.followUps.size());
+    }
+
+    @Test
+    void run_successfulWriteToolPreventsRawJmxNudge() {
+        ScriptedModel model = new ScriptedModel();
+        model.turns.add(toolTurn("add-1", "add_element"));
+        model.turns.add(new AssistantTurn(RAW_JMX, Collections.emptyList()));
+
+        AgentLoop.AgentResult result = new AgentLoop(model, executorWithEcho("add_element"), 5)
+                .run("add a timer", null);
+
+        assertTrue(result.isCompleted());
+        assertEquals(RAW_JMX, result.getFinalText());
+        assertTrue(model.followUps.isEmpty());
+    }
+
+    @Test
+    void run_successfulExpandToolsDoesNotPreventRawJmxNudge() {
+        ScriptedModel model = new ScriptedModel();
+        model.turns.add(toolTurn("expand-1", "expand_tools"));
+        model.turns.add(new AssistantTurn(RAW_JMX, Collections.emptyList()));
+        model.turns.add(new AssistantTurn("Plan applied.", Collections.emptyList()));
+
+        AgentLoop.AgentResult result = new AgentLoop(model, executorWithEcho("expand_tools"), 5)
+                .run("build a plan", null);
+
+        assertTrue(result.isCompleted());
+        assertEquals("Plan applied.", result.getFinalText());
+        assertEquals(List.of(AgentLoop.RAW_JMX_NUDGE), model.followUps);
+    }
+
+    @Test
+    void run_successfulReadToolDoesNotPreventRawJmxNudge() {
+        ScriptedModel model = new ScriptedModel();
+        model.turns.add(toolTurn("tree-1", ReadToolHandlers.GET_TREE_STATE));
+        model.turns.add(new AssistantTurn(RAW_JMX, Collections.emptyList()));
+        model.turns.add(new AssistantTurn("Plan applied.", Collections.emptyList()));
+
+        AgentLoop.AgentResult result = new AgentLoop(model,
+                executorWithEcho(ReadToolHandlers.GET_TREE_STATE), 5).run("build a plan", null);
+
+        assertTrue(result.isCompleted());
+        assertEquals("Plan applied.", result.getFinalText());
+        assertEquals(List.of(AgentLoop.RAW_JMX_NUDGE), model.followUps);
+    }
+
+    @Test
+    void run_failedWriteToolDoesNotPreventRawJmxNudge() {
+        ScriptedModel model = new ScriptedModel();
+        model.turns.add(toolTurn("add-1", "add_element"));
+        model.turns.add(new AssistantTurn(RAW_JMX, Collections.emptyList()));
+        model.turns.add(new AssistantTurn("Plan applied.", Collections.emptyList()));
+
+        AgentLoop.AgentResult result = new AgentLoop(model, executorWithEcho(), 5)
+                .run("build a plan", null);
+
+        assertTrue(result.isCompleted());
+        assertEquals("Plan applied.", result.getFinalText());
+        assertEquals(List.of(AgentLoop.RAW_JMX_NUDGE), model.followUps);
+        assertTrue(model.received.get(0).get(0).isError());
+    }
+
+    @Test
+    void run_unsupportedFollowUpCompletesWithOriginalJmxText() {
+        ScriptedModel model = new ScriptedModel();
+        model.followUpSupported = false;
+        model.turns.add(new AssistantTurn(RAW_JMX, Collections.emptyList()));
+
+        AgentLoop.AgentResult result = new AgentLoop(model, executorWithEcho(), 5).run("build a plan", null);
+
+        assertTrue(result.isCompleted());
+        assertEquals(RAW_JMX, result.getFinalText());
+        assertEquals(List.of(AgentLoop.RAW_JMX_NUDGE), model.followUps);
+    }
+
+    @Test
+    void run_iterationCapPreventsRawJmxFollowUp() {
+        ScriptedModel model = new ScriptedModel();
+        model.turns.add(new AssistantTurn(RAW_JMX, Collections.emptyList()));
+
+        AgentLoop.AgentResult result = new AgentLoop(model, executorWithEcho(), 1).run("build a plan", null);
+
+        assertTrue(result.isCompleted());
+        assertEquals(RAW_JMX, result.getFinalText());
+        assertTrue(model.followUps.isEmpty());
+    }
+
+    @Test
+    void run_plainTextDoesNotTriggerRawJmxFollowUp() {
+        ScriptedModel model = new ScriptedModel();
+        model.turns.add(new AssistantTurn("Here is how to build a test plan.", Collections.emptyList()));
+
+        AgentLoop.AgentResult result = new AgentLoop(model, executorWithEcho(), 5).run("explain", null);
+
+        assertTrue(result.isCompleted());
+        assertEquals("Here is how to build a test plan.", result.getFinalText());
+        assertTrue(model.followUps.isEmpty());
+    }
+
+    @Test
+    void run_openJmxTagWithoutClosingTagDoesNotTriggerFollowUp() {
+        ScriptedModel model = new ScriptedModel();
+        model.turns.add(new AssistantTurn("<jmeterTestPlan>", Collections.emptyList()));
+
+        AgentLoop.AgentResult result = new AgentLoop(model, executorWithEcho(), 5).run("explain", null);
+
+        assertTrue(result.isCompleted());
+        assertEquals("<jmeterTestPlan>", result.getFinalText());
+        assertTrue(model.followUps.isEmpty());
+    }
+
+    @Test
+    void run_declinedImportDoesNotTriggerFollowUp() {
+        boolean[] executed = {false};
+        ToolRegistry registry = new ToolRegistry();
+        registry.register(new Tool() {
+            @Override
+            public ToolSpec getSpec() {
+                return ToolSpec.builder("import_plan_content").description("Imports a plan").build();
+            }
+
+            @Override
+            public ToolResult execute(Map<String, Object> arguments) {
+                executed[0] = true;
+                return ToolResult.ok("imported");
+            }
+        });
+        ToolExecutor executor = new ToolExecutor(registry, Set.of("import_plan_content"),
+                (toolName, arguments) -> false);
+        ScriptedModel model = new ScriptedModel();
+        model.turns.add(toolTurn("import-1", "import_plan_content"));
+        model.turns.add(new AssistantTurn(RAW_JMX, Collections.emptyList()));
+
+        AgentLoop.AgentResult result = new AgentLoop(model, executor, 5).run("build a plan", null);
+
+        assertTrue(result.isCompleted());
+        assertEquals(RAW_JMX, result.getFinalText());
+        assertFalse(executed[0]);
+        assertTrue(model.received.get(0).get(0).isError());
+        assertTrue(model.received.get(0).get(0).getContent().contains(ToolExecutor.ERR_DECLINED));
+        assertTrue(model.followUps.isEmpty());
     }
 
     @Test
@@ -97,6 +291,90 @@ class AgentLoopTest {
         assertEquals(1, model.received.size());
         assertEquals("echoed", model.received.get(0).get(0).getContent());
         assertFalse(progress.isEmpty());
+    }
+
+    @Test
+    void run_reusesOnlyTheLatestFullTreeForLargeExactRepeats() {
+        String treeTool = ReadToolHandlers.GET_TREE_STATE;
+        String first = "a".repeat(2048);
+        String changed = "b" + first.substring(1);
+        String small = first.substring(1);
+        String unchanged = "Tree snapshot unchanged; identical to the latest full get_tree_state result above.";
+        Deque<ToolResult> toolResults = new ArrayDeque<>(List.of(
+                ToolResult.ok(first), ToolResult.ok(first), ToolResult.ok(changed),
+                ToolResult.error("unavailable", "Tree unavailable"), ToolResult.ok(changed),
+                ToolResult.ok(small), ToolResult.ok(small), ToolResult.ok(changed)));
+        ToolRegistry registry = new ToolRegistry();
+        registry.register(new Tool() {
+            @Override
+            public ToolSpec getSpec() {
+                return ToolSpec.builder(treeTool).description("tree").build();
+            }
+
+            @Override
+            public ToolResult execute(Map<String, Object> arguments) {
+                return toolResults.removeFirst();
+            }
+        });
+
+        ScriptedModel model = new ScriptedModel();
+        List<String> expected = List.of(first, unchanged, changed, "ERROR [unavailable] Tree unavailable",
+                unchanged, small, small, changed);
+        for (int i = 0; i < expected.size(); i++) {
+            model.turns.add(new AssistantTurn("", List.of(
+                    new AssistantTurn.ToolCall("tree-" + i, treeTool, Map.of()))));
+        }
+        model.turns.add(new AssistantTurn("Done.", List.of()));
+
+        var result = new AgentLoop(model, new ToolExecutor(registry), 10).run("inspect", null);
+
+        assertTrue(result.isCompleted());
+        assertTrue(toolResults.isEmpty());
+        assertEquals(expected.size(), model.received.size());
+        for (int i = 0; i < expected.size(); i++) {
+            assertEquals(1, model.received.get(i).size());
+            ToolOutcome outcome = model.received.get(i).get(0);
+            assertEquals("tree-" + i, outcome.getToolCallId());
+            assertEquals(treeTool, outcome.getName());
+            assertEquals(expected.get(i), outcome.getContent());
+            assertEquals(i == 3, outcome.isError());
+        }
+    }
+
+    @Test
+    void run_keepsSameTurnTreeResultsInCallOrder() {
+        String treeTool = ReadToolHandlers.GET_TREE_STATE;
+        String snapshot = "tree".repeat(1024);
+        AtomicInteger executions = new AtomicInteger();
+        ToolRegistry registry = new ToolRegistry();
+        registry.register(new Tool() {
+            @Override
+            public ToolSpec getSpec() {
+                return ToolSpec.builder(treeTool).description("tree").build();
+            }
+
+            @Override
+            public ToolResult execute(Map<String, Object> arguments) {
+                executions.incrementAndGet();
+                return ToolResult.ok(snapshot);
+            }
+        });
+        ScriptedModel model = new ScriptedModel();
+        model.turns.add(new AssistantTurn("", List.of(
+                new AssistantTurn.ToolCall("tree-z", treeTool, Map.of()),
+                new AssistantTurn.ToolCall("tree-a", treeTool, Map.of()))));
+        model.turns.add(new AssistantTurn("Done.", List.of()));
+
+        var result = new AgentLoop(model, new ToolExecutor(registry), 3).run("inspect", null);
+
+        assertTrue(result.isCompleted());
+        assertEquals(2, executions.get());
+        assertEquals(1, model.received.size());
+        List<ToolOutcome> batch = model.received.get(0);
+        assertEquals(List.of("tree-z", "tree-a"), batch.stream().map(ToolOutcome::getToolCallId).toList());
+        assertEquals(List.of(snapshot, "Tree snapshot unchanged; identical to the latest full get_tree_state result above."),
+                batch.stream().map(ToolOutcome::getContent).toList());
+        assertTrue(batch.stream().noneMatch(ToolOutcome::isError));
     }
 
     @Test
