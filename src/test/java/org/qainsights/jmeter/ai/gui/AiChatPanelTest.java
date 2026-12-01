@@ -1,8 +1,12 @@
 package org.qainsights.jmeter.ai.gui;
 
+import java.awt.event.KeyEvent;
+import java.util.Arrays;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import javax.swing.KeyStroke;
+import javax.swing.JTextArea;
 import javax.swing.SwingUtilities;
 
 import org.apache.jmeter.gui.GuiPackage;
@@ -14,10 +18,12 @@ import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.api.function.ThrowingSupplier;
 import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.qainsights.jmeter.ai.gui.composer.RichComposerPane;
 import org.qainsights.jmeter.ai.service.ProviderSetupOption;
 import org.qainsights.jmeter.ai.service.prefs.ModelSelectorPreferences;
 import org.qainsights.jmeter.ai.service.session.ConversationStore;
 import org.qainsights.jmeter.ai.utils.AiConfig;
+import org.qainsights.jmeter.ai.utils.Constants;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -246,6 +252,68 @@ class AiChatPanelTest {
             assertDoesNotThrow(panel::clearMessageField);
             assertDoesNotThrow(() -> panel.setLastCommandType("LINT"));
         });
+    }
+
+    @Test
+    void sendingComposerCommandClearsHistoryAndReachesPlanUndoAndRedo() throws Exception {
+        AiChatPanel panel = callOnEdtWithPanelConfig(AiChatPanel::new);
+        RichComposerPane composer = (RichComposerPane) panelField(panel, "messageField");
+        TranscriptView transcript = (TranscriptView) panelField(panel, "transcript");
+        java.lang.reflect.Method send = AiChatPanel.class.getDeclaredMethod("sendMessage");
+        send.setAccessible(true);
+
+        onEdtWithPanelConfig(() -> {
+            composer.setText("@code");
+            send.invoke(panel);
+            assertEquals("", composer.serializedText());
+
+            panel.setLastCommandType("LOAD");
+            pressComposerShortcut(composer, Constants.UNDO_KEY_STROKE);
+            assertEquals("", composer.serializedText());
+            pressComposerShortcut(composer, Constants.REDO_KEY_STROKE);
+            assertEquals("", composer.serializedText());
+
+            composer.setText("new draft");
+            pressComposerShortcut(composer, Constants.UNDO_KEY_STROKE);
+            assertEquals("", composer.serializedText());
+            pressComposerShortcut(composer, Constants.REDO_KEY_STROKE);
+            assertEquals("new draft", composer.serializedText());
+        });
+
+        SwingUtilities.invokeAndWait(() -> {
+            var notes = Arrays.stream(transcript.getComponents())
+                    .filter(JTextArea.class::isInstance).map(JTextArea.class::cast)
+                    .map(JTextArea::getText).toList();
+            assertEquals(1, notes.stream().filter(note -> note.startsWith("Nothing to undo:")).count());
+            assertEquals(1, notes.stream().filter(note -> note.startsWith("Redo isn't available for `@load`")).count());
+        });
+    }
+
+    @Test
+    void menuCommandPreservesUnsentDraftAndItsTextUndoHistory() throws Exception {
+        AiChatPanel panel = callOnEdtWithPanelConfig(AiChatPanel::new);
+        RichComposerPane composer = (RichComposerPane) panelField(panel, "messageField");
+
+        onEdtWithPanelConfig(() -> {
+            String draft = "See https://github.com/QAInsights/jmeter-ai/issues/286";
+            composer.setText(draft);
+            panel.runCommand("@code");
+            assertEquals(draft, composer.serializedText());
+            assertEquals(1, composer.tokenCount());
+            pressComposerShortcut(composer, Constants.UNDO_KEY_STROKE);
+            assertEquals("", composer.serializedText());
+            pressComposerShortcut(composer, Constants.REDO_KEY_STROKE);
+            assertEquals(draft, composer.serializedText());
+            assertEquals(1, composer.tokenCount());
+        });
+    }
+
+    private static void pressComposerShortcut(RichComposerPane composer, KeyStroke key) {
+        KeyEvent event = new KeyEvent(composer, KeyEvent.KEY_PRESSED, 0, key.getModifiers(),
+                key.getKeyCode(), KeyEvent.CHAR_UNDEFINED);
+        assertTrue(SwingUtilities.notifyAction(
+                composer.getActionMap().get(composer.getInputMap().get(key)),
+                key, event, composer, key.getModifiers()));
     }
 
     @Test

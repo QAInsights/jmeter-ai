@@ -664,6 +664,8 @@ public class AiChatPanel
         geminiBorderPanel = new GeminiBorderPanel();
 
         RichComposerPane input = new RichComposerPane(1, 6, 20);
+        input.setUndoRedoFallbacks(transcript.getActionMap().get("undoAction"),
+                transcript.getActionMap().get("redoAction"));
         input.setPlaceholder("Ask Feather Wand about your test plan");
         messageField = input;
         messageField.setFont(font);
@@ -1349,6 +1351,9 @@ public class AiChatPanel
             text += markers;
             displayText += markers;
         }
+        if (!text.isEmpty()) {
+            clearMessageField();
+        }
         commandDispatcher.dispatch(displayText, text);
     }
 
@@ -1657,6 +1662,9 @@ public class AiChatPanel
     @Override
     public void clearMessageField() {
         messageField.setText("");
+        if (messageField instanceof RichComposerPane composer) {
+            composer.discardUndoHistory();
+        }
     }
 
     public void runCommand(String command) {

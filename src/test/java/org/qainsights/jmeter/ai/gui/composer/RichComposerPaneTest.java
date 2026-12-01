@@ -6,10 +6,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Font;
 import java.awt.geom.Rectangle2D;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
+import javax.swing.AbstractAction;
+import javax.swing.Action;
+import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
+import javax.swing.text.DefaultStyledDocument;
 import org.junit.jupiter.api.Test;
 import org.qainsights.jmeter.ai.intellisense.ElementMention;
+import org.qainsights.jmeter.ai.utils.Constants;
 
 class RichComposerPaneTest {
 
@@ -213,6 +219,60 @@ class RichComposerPaneTest {
             assertEquals(1, pane.tokenCount());
             assertEquals("Check @[Login API | HTTP Request | Test Plan] ", pane.serializedText());
         });
+    }
+
+    @Test
+    void undoingAnAutomaticMentionRestoresIntactDraftWithoutRetokenizingIt() throws Exception {
+        RichComposerPane pane = new RichComposerPane(4, 20);
+        ElementMention mention = new ElementMention("Login API", "HTTP Request", "Test Plan");
+        onEdt(() -> {
+            pane.setExactMentionResolver(name -> name.equals(mention.name())
+                    ? Optional.of(mention) : Optional.empty());
+            pane.setText("Check @Login API");
+            pane.setCaretPosition(pane.getDocument().getLength());
+            pane.replaceSelection(" ");
+        });
+        onEdt(() -> {
+            assertEquals(1, pane.tokenCount());
+            historyAction(pane, Constants.UNDO_KEY_STROKE).actionPerformed(null);
+            assertEquals(0, pane.tokenCount());
+            assertEquals("Check @Login API ", pane.serializedText());
+        });
+        onEdt(() -> {
+            assertEquals(0, pane.tokenCount());
+            historyAction(pane, Constants.REDO_KEY_STROKE).actionPerformed(null);
+            assertEquals("Check @[Login API | HTTP Request | Test Plan] ", pane.serializedText());
+            assertEquals(1, pane.tokenCount());
+        });
+    }
+
+    @Test
+    void replacingTheDocumentDropsOldHistoryAndRespectsDisabledPlanActions() throws Exception {
+        onEdt(() -> {
+            RichComposerPane pane = new RichComposerPane(4, 20);
+            Action disabled = new AbstractAction() {
+                @Override
+                public void actionPerformed(java.awt.event.ActionEvent event) {
+                    throw new AssertionError("Disabled plan action ran");
+                }
+            };
+            disabled.setEnabled(false);
+            pane.setUndoRedoFallbacks(disabled, disabled);
+            pane.setText("old draft");
+            assertTrue(historyAction(pane, Constants.UNDO_KEY_STROKE).isEnabled());
+
+            pane.setDocument(new DefaultStyledDocument());
+            assertFalse(historyAction(pane, Constants.UNDO_KEY_STROKE).isEnabled());
+            assertFalse(historyAction(pane, Constants.REDO_KEY_STROKE).isEnabled());
+            pane.replaceSelection("new draft");
+            assertTrue(historyAction(pane, Constants.UNDO_KEY_STROKE).isEnabled());
+            historyAction(pane, Constants.UNDO_KEY_STROKE).actionPerformed(null);
+            assertEquals("", pane.serializedText());
+        });
+    }
+
+    private static Action historyAction(RichComposerPane pane, KeyStroke key) {
+        return pane.getActionMap().get(pane.getInputMap().get(key));
     }
 
     private static void onEdt(ThrowingRunnable runnable) throws Exception {

@@ -7,21 +7,29 @@ import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Insets;
 import java.awt.RenderingHints;
+import java.awt.event.ActionEvent;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import javax.swing.AbstractAction;
+import javax.swing.Action;
+import javax.swing.KeyStroke;
 import javax.swing.JTextPane;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
+import javax.swing.event.UndoableEditListener;
 import javax.swing.text.AttributeSet;
 import javax.swing.text.BadLocationException;
 import javax.swing.text.Document;
 import javax.swing.text.SimpleAttributeSet;
 import javax.swing.text.StyleConstants;
 import javax.swing.text.StyledDocument;
-import javax.swing.event.DocumentEvent;
-import javax.swing.event.DocumentListener;
+import javax.swing.undo.CompoundEdit;
+import javax.swing.undo.UndoManager;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.intellisense.ElementMention;
+import org.qainsights.jmeter.ai.utils.Constants;
 
 /**
  * Composer editor with deterministic plaintext semantics and rich inline
@@ -44,6 +52,34 @@ public class RichComposerPane extends JTextPane {
     private Runnable contentResizeListener = () -> { };
     private Function<String, Optional<ElementMention>> exactMentionResolver;
     private Consumer<ComposerToken> tokenClickHandler;
+    private final UndoManager draftHistory = new UndoManager();
+    private CompoundEdit compoundEdit;
+    private final UndoableEditListener recordDraftEdit = event -> {
+        if (compoundEdit != null) {
+            compoundEdit.addEdit(event.getEdit());
+        } else {
+            draftHistory.addEdit(event.getEdit());
+        }
+    };
+    private final DocumentListener draftChanges = new DocumentListener() {
+        @Override
+        public void insertUpdate(DocumentEvent event) {
+            if (!transforming) {
+                lastInsertEnd = event.getOffset() + event.getLength();
+            }
+            contentChanged();
+        }
+
+        @Override
+        public void removeUpdate(DocumentEvent event) {
+            contentChanged();
+        }
+
+        @Override
+        public void changedUpdate(DocumentEvent event) {
+            // Attribute-only changes do not alter the plaintext/token boundary.
+        }
+    };
 
     public RichComposerPane(int rows, int columns) {
         this(rows, rows, columns);
@@ -58,29 +94,93 @@ public class RichComposerPane extends JTextPane {
                         java.awt.event.KeyEvent.VK_ENTER,
                         java.awt.event.KeyEvent.SHIFT_DOWN_MASK),
                 "insert-break");
-        getDocument().addDocumentListener(new DocumentListener() {
+        getDocument().addDocumentListener(draftChanges);
+        getDocument().addUndoableEditListener(recordDraftEdit);
+        addPropertyChangeListener("document", event -> {
+            Document previous = (Document) event.getOldValue();
+            if (previous != null) {
+                previous.removeDocumentListener(draftChanges);
+                previous.removeUndoableEditListener(recordDraftEdit);
+            }
+            discardUndoHistory();
+            getDocument().addDocumentListener(draftChanges);
+            getDocument().addUndoableEditListener(recordDraftEdit);
+        });
+        setUndoRedoFallbacks(null, null);
+    }
+
+    private void contentChanged() {
+        revalidate();
+        contentResizeListener.run();
+        scheduleTokenize();
+    }
+
+    public void setUndoRedoFallbacks(Action undo, Action redo) {
+        bindHistoryAction(Constants.UNDO_KEY_STROKE, "undoDraft", true, undo);
+        bindHistoryAction(Constants.REDO_KEY_STROKE, "redoDraft", false, redo);
+    }
+
+    private void bindHistoryAction(KeyStroke shortcut, String name, boolean undo, Action fallback) {
+        getInputMap().put(shortcut, name);
+        getActionMap().put(name, new AbstractAction() {
+            private boolean hasDraftEdit() {
+                return undo ? draftHistory.canUndo() : draftHistory.canRedo();
+            }
+
             @Override
-            public void insertUpdate(DocumentEvent e) {
-                if (!transforming) {
-                    lastInsertEnd = e.getOffset() + e.getLength();
+            public boolean isEnabled() {
+                return RichComposerPane.this.isEnabled()
+                        && (hasDraftEdit() || (fallback != null && fallback.isEnabled()));
+            }
+
+            @Override
+            public void actionPerformed(ActionEvent event) {
+                if (!hasDraftEdit()) {
+                    if (fallback != null && fallback.isEnabled()) {
+                        fallback.actionPerformed(event);
+                    }
+                    return;
                 }
-                revalidate();
-                contentResizeListener.run();
-                scheduleTokenize();
-            }
-
-            @Override
-            public void removeUpdate(DocumentEvent e) {
-                revalidate();
-                contentResizeListener.run();
-                scheduleTokenize();
-            }
-
-            @Override
-            public void changedUpdate(DocumentEvent e) {
-                // Attribute-only changes do not alter the plaintext/token boundary.
+                // Restoring the draft must not immediately re-tokenize an undone pill.
+                tokenizeScheduled = false;
+                lastInsertEnd = -1;
+                transforming = true;
+                try {
+                    if (undo) {
+                        draftHistory.undo();
+                    } else {
+                        draftHistory.redo();
+                    }
+                } finally {
+                    transforming = false;
+                }
             }
         });
+    }
+
+    public void discardUndoHistory() {
+        draftHistory.discardAllEdits();
+        tokenizeScheduled = false;
+        lastInsertEnd = -1;
+    }
+
+    private boolean beginCompoundEdit() {
+        if (compoundEdit != null) {
+            return false;
+        }
+        compoundEdit = new CompoundEdit();
+        return true;
+    }
+
+    private void endCompoundEdit(boolean started) {
+        if (started) {
+            CompoundEdit completed = compoundEdit;
+            compoundEdit = null;
+            completed.end();
+            if (completed.isSignificant()) {
+                draftHistory.addEdit(completed);
+            }
+        }
     }
 
     public String getPlaceholder() {
@@ -113,8 +213,33 @@ public class RichComposerPane extends JTextPane {
 
     @Override
     public void setText(String text) {
-        super.setText(text);
-        tokenizeLinks(true);
+        boolean started = beginCompoundEdit();
+        try {
+            super.setText(text);
+            tokenizeLinks(true);
+        } finally {
+            endCompoundEdit(started);
+        }
+    }
+
+    @Override
+    public void paste() {
+        boolean started = beginCompoundEdit();
+        try {
+            super.paste();
+        } finally {
+            endCompoundEdit(started);
+        }
+    }
+
+    @Override
+    public void replaceSelection(String content) {
+        boolean started = beginCompoundEdit();
+        try {
+            super.replaceSelection(content);
+        } finally {
+            endCompoundEdit(started);
+        }
     }
 
     @Override
@@ -182,6 +307,7 @@ public class RichComposerPane extends JTextPane {
         if (insertion == null) {
             return Math.max(0, Math.min(caret, getDocument().getLength()));
         }
+        boolean started = beginCompoundEdit();
         try {
             Document document = getDocument();
             String text = document.getText(0, document.getLength());
@@ -210,6 +336,7 @@ public class RichComposerPane extends JTextPane {
             return getCaretPosition();
         } finally {
             transforming = false;
+            endCompoundEdit(started);
         }
     }
 
@@ -345,6 +472,7 @@ public class RichComposerPane extends JTextPane {
             int start, int end, ElementMention mention, String trailingWhitespace)
             throws BadLocationException {
         StyledDocument document = getStyledDocument();
+        boolean started = beginCompoundEdit();
         transforming = true;
         try {
             document.remove(start, end - start);
@@ -362,6 +490,7 @@ public class RichComposerPane extends JTextPane {
             setCaretPosition(Math.min(caret, document.getLength()));
         } finally {
             transforming = false;
+            endCompoundEdit(started);
         }
     }
 
@@ -369,6 +498,7 @@ public class RichComposerPane extends JTextPane {
         if (transforming) {
             return;
         }
+        boolean started = beginCompoundEdit();
         try {
             StyledDocument document = getStyledDocument();
             String text = document.getText(0, document.getLength());
@@ -412,6 +542,7 @@ public class RichComposerPane extends JTextPane {
             // A concurrent edit invalidated the offsets; the next document event retries.
         } finally {
             transforming = false;
+            endCompoundEdit(started);
         }
     }
 
@@ -468,6 +599,9 @@ public class RichComposerPane extends JTextPane {
         }
         tokenizeScheduled = true;
         javax.swing.SwingUtilities.invokeLater(() -> {
+            if (!tokenizeScheduled) {
+                return;
+            }
             tokenizeScheduled = false;
             tokenizeLinks(false);
             autoTokenizeExactMention();
