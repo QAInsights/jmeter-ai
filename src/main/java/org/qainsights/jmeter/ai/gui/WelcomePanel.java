@@ -11,6 +11,7 @@ import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
 import java.awt.geom.Rectangle2D;
 import javax.swing.BorderFactory;
+import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JPanel;
 import javax.swing.JTextPane;
@@ -24,22 +25,29 @@ import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 final class WelcomePanel extends JPanel {
 
     private final String markdown;
+    private final JPanel body = new JPanel();
     private final JTextPane content;
     private final QuietButton connectButton;
+    private final WelcomeBenchmarkCard benchmarkCard;
     private final boolean compactSetup;
+
     WelcomePanel(String markdown, Font font) {
         this(markdown, font, null);
     }
 
     WelcomePanel(String markdown, Font font, Runnable connect) {
+        this(markdown, font, connect, null);
+    }
+
+    WelcomePanel(String markdown, Font font, Runnable connect, Runnable openBenchmark) {
         super(new GridBagLayout());
         this.markdown = markdown == null ? "" : markdown;
         compactSetup = connect != null;
+        benchmarkCard = openBenchmark == null ? null : new WelcomeBenchmarkCard(openBenchmark);
         setOpaque(false);
         setBorder(BorderFactory.createEmptyBorder(
                 UiTokens.SPACE_6, UiTokens.SPACE_4, UiTokens.SPACE_6, UiTokens.SPACE_4));
 
-        JPanel body = new JPanel();
         body.setLayout(new BoxLayout(body, BoxLayout.Y_AXIS));
         body.setOpaque(false);
 
@@ -62,13 +70,17 @@ final class WelcomePanel extends JPanel {
         render();
         body.add(content);
         if (connect != null) {
-            body.add(javax.swing.Box.createVerticalStrut(UiTokens.SPACE_3));
+            body.add(Box.createVerticalStrut(UiTokens.SPACE_3));
             connectButton = new QuietButton("Connect a provider", QuietButton.Kind.PRIMARY);
             connectButton.setAlignmentX(Component.LEFT_ALIGNMENT);
             connectButton.addActionListener(event -> connect.run());
             body.add(connectButton);
         } else {
             connectButton = null;
+        }
+        if (benchmarkCard != null) {
+            body.add(Box.createVerticalStrut(UiTokens.SPACE_5));
+            body.add(benchmarkCard);
         }
 
         GridBagConstraints constraints = new GridBagConstraints();
@@ -86,8 +98,9 @@ final class WelcomePanel extends JPanel {
     public Dimension getPreferredSize() {
         int availableWidth = UiTokens.WELCOME_DEFAULT_WIDTH;
         if (getParent() != null && getParent().getWidth() > 0) {
+            Insets parentInsets = getParent().getInsets();
             availableWidth = getParent().getWidth()
-                    - getInsets().left - getInsets().right;
+                    - getInsets().left - getInsets().right - parentInsets.left - parentInsets.right;
         }
         updateContentSize(availableWidth);
         return super.getPreferredSize();
@@ -109,6 +122,9 @@ final class WelcomePanel extends JPanel {
     void applyFont(Font font) {
         if (font != null) {
             content.setFont(font);
+            if (benchmarkCard != null) {
+                benchmarkCard.applyFont(font);
+            }
             revalidate();
         }
     }
@@ -119,6 +135,9 @@ final class WelcomePanel extends JPanel {
         Style style = document.getStyle("default");
         if (style != null) {
             StyleConstants.setForeground(style, ThemeColors.foreground());
+        }
+        if (benchmarkCard != null) {
+            benchmarkCard.applyTheme();
         }
         repaint();
     }
@@ -148,12 +167,16 @@ final class WelcomePanel extends JPanel {
                     rootView.getPreferredSpan(javax.swing.text.View.Y_AXIS));
         }
         int measuredContentHeight = measuredHeight + contentInsets.top + contentInsets.bottom;
-        int height = compactSetup
+        int height = compactSetup || benchmarkCard != null
                 ? Math.max(1, measuredContentHeight)
                 : Math.max(UiTokens.WELCOME_MIN_HEIGHT, measuredContentHeight + UiTokens.SPACE_8);
         content.setPreferredSize(new Dimension(resolvedWidth, height));
         content.setMinimumSize(new Dimension(0, height));
         content.setMaximumSize(new Dimension(Integer.MAX_VALUE, height));
+        if (benchmarkCard != null) {
+            benchmarkCard.updateContentWidth(resolvedWidth);
+        }
+        ((BoxLayout) body.getLayout()).invalidateLayout(body);
     }
 
     private void render() {
