@@ -62,7 +62,8 @@ class WelcomePanelTest {
     void benchmarkCardWrapsAndOpensTheSameLinkWhenAProviderIsUnconfigured() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             AtomicInteger opened = new AtomicInteger();
-            WelcomePanel welcome = new WelcomePanel("# Welcome", new Font(Font.DIALOG, Font.PLAIN, 13),
+            WelcomePanel welcome = new WelcomePanel("# Welcome\n\nSetup instructions.",
+                    new Font(Font.DIALOG, Font.PLAIN, 13),
                     () -> { }, opened::incrementAndGet);
             JPanel transcript = new JPanel();
             transcript.add(welcome);
@@ -71,6 +72,9 @@ class WelcomePanelTest {
             transcript.setSize(320, 500);
             assertTrue(welcome.getPreferredSize().height > wideHeight);
             assertNotNull(welcome.connectButton());
+            JPanel body = (JPanel) welcome.getComponent(0);
+            assertTrue(body.getComponent(2) instanceof WelcomeBenchmarkCard);
+            assertTrue(findTextPane(welcome).getText().contains("Setup instructions."));
             JButton link = findButton(welcome, "Explore P95 Bench");
             assertNotNull(link);
             link.doClick(0);

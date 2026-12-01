@@ -7,15 +7,19 @@ import java.awt.Font;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
+import java.awt.Rectangle;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
 import java.awt.geom.Rectangle2D;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
+import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JTextPane;
 import javax.swing.text.BadLocationException;
+import javax.swing.text.DefaultCaret;
+import javax.swing.text.Position;
 import javax.swing.text.Style;
 import javax.swing.text.StyleConstants;
 import javax.swing.text.StyledDocument;
@@ -27,6 +31,7 @@ final class WelcomePanel extends JPanel {
     private final String markdown;
     private final JPanel body = new JPanel();
     private final JTextPane content;
+    private final JLabel heading;
     private final QuietButton connectButton;
     private final WelcomeBenchmarkCard benchmarkCard;
     private final boolean compactSetup;
@@ -51,10 +56,27 @@ final class WelcomePanel extends JPanel {
         body.setLayout(new BoxLayout(body, BoxLayout.Y_AXIS));
         body.setOpaque(false);
 
+        String firstLine = this.markdown.lines().findFirst().orElse("");
+        heading = benchmarkCard != null && firstLine.startsWith("# ")
+                ? new JLabel(firstLine.substring(2)) : null;
+        String contentMarkdown = heading == null ? this.markdown
+                : this.markdown.substring(firstLine.length()).stripLeading();
+        if (heading != null) {
+            heading.setForeground(ThemeColors.foreground());
+            heading.setAlignmentX(Component.LEFT_ALIGNMENT);
+            body.add(heading);
+            body.add(Box.createVerticalStrut(UiTokens.SPACE_4));
+            body.add(benchmarkCard);
+            body.add(Box.createVerticalStrut(UiTokens.SPACE_4));
+        }
+
         content = new JTextPane();
         content.setEditable(false);
         content.setOpaque(false);
         content.setCaretColor(new Color(0, 0, 0, 0));
+        if (content.getCaret() instanceof DefaultCaret caret) {
+            caret.setUpdatePolicy(DefaultCaret.NEVER_UPDATE);
+        }
         content.setBorder(BorderFactory.createEmptyBorder());
         content.setAlignmentX(Component.LEFT_ALIGNMENT);
         content.putClientProperty("html.disable", Boolean.TRUE);
@@ -67,7 +89,7 @@ final class WelcomePanel extends JPanel {
             }
         });
         applyFont(font);
-        render();
+        render(contentMarkdown);
         body.add(content);
         if (connect != null) {
             body.add(Box.createVerticalStrut(UiTokens.SPACE_3));
@@ -78,7 +100,7 @@ final class WelcomePanel extends JPanel {
         } else {
             connectButton = null;
         }
-        if (benchmarkCard != null) {
+        if (benchmarkCard != null && heading == null) {
             body.add(Box.createVerticalStrut(UiTokens.SPACE_5));
             body.add(benchmarkCard);
         }
@@ -122,6 +144,9 @@ final class WelcomePanel extends JPanel {
     void applyFont(Font font) {
         if (font != null) {
             content.setFont(font);
+            if (heading != null) {
+                heading.setFont(UiTokens.title(font));
+            }
             if (benchmarkCard != null) {
                 benchmarkCard.applyFont(font);
             }
@@ -131,6 +156,9 @@ final class WelcomePanel extends JPanel {
 
     void applyTheme() {
         content.setForeground(ThemeColors.foreground());
+        if (heading != null) {
+            heading.setForeground(ThemeColors.foreground());
+        }
         StyledDocument document = content.getStyledDocument();
         Style style = document.getStyle("default");
         if (style != null) {
@@ -146,8 +174,8 @@ final class WelcomePanel extends JPanel {
         int resolvedWidth = Math.max(UiTokens.WELCOME_MIN_WIDTH, width);
         Insets contentInsets = content.getInsets();
         javax.swing.text.View rootView = content.getUI().getRootView(content);
-        rootView.setSize(Math.max(1,
-                resolvedWidth - contentInsets.left - contentInsets.right), Integer.MAX_VALUE);
+        int textWidth = Math.max(1, resolvedWidth - contentInsets.left - contentInsets.right);
+        rootView.setSize(textWidth, Integer.MAX_VALUE);
         int measuredHeight = (int) Math.ceil(rootView.getPreferredSpan(javax.swing.text.View.Y_AXIS));
         try {
             javax.swing.text.Document document = content.getDocument();
@@ -157,9 +185,11 @@ final class WelcomePanel extends JPanel {
                 lastTextOffset--;
             }
             if (lastTextOffset >= 0) {
-                Rectangle2D lastTextBounds = content.modelToView2D(lastTextOffset);
+                var lastTextShape = rootView.modelToView(lastTextOffset,
+                        new Rectangle(0, 0, textWidth, measuredHeight), Position.Bias.Forward);
+                Rectangle2D lastTextBounds = lastTextShape == null ? null : lastTextShape.getBounds2D();
                 if (lastTextBounds != null) {
-                    measuredHeight = (int) Math.ceil(lastTextBounds.getMaxY() - contentInsets.top);
+                    measuredHeight = (int) Math.ceil(lastTextBounds.getMaxY());
                 }
             }
         } catch (BadLocationException e) {
@@ -179,16 +209,16 @@ final class WelcomePanel extends JPanel {
         ((BoxLayout) body.getLayout()).invalidateLayout(body);
     }
 
-    private void render() {
+    private void render(String contentMarkdown) {
         try {
             StyledDocument document = content.getStyledDocument();
             Style style = document.getStyle("default");
             if (style != null) {
                 StyleConstants.setForeground(style, ThemeColors.foreground());
             }
-            new MessageProcessor().appendMessage(document, markdown, null, true);
+            new MessageProcessor().appendMessage(document, contentMarkdown, null, true);
         } catch (BadLocationException e) {
-            content.setText(markdown);
+            content.setText(contentMarkdown);
         }
     }
 }

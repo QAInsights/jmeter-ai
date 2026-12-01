@@ -82,7 +82,9 @@ final class WelcomeBenchmarkCard extends JPanel {
 
     private void sizeLink() {
         link.setFont(UiTokens.label(description.getFont()));
-        link.setMaximumSize(link.getPreferredSize());
+        Dimension size = link.getPreferredSize();
+        link.setMinimumSize(new Dimension(0, size.height));
+        link.setMaximumSize(size);
     }
 
     void updateContentWidth(int width) {
