@@ -1,10 +1,14 @@
 package org.qainsights.jmeter.ai.gui;
 
+import java.awt.GraphicsEnvironment;
+import java.awt.Insets;
 import java.awt.event.KeyEvent;
 import java.util.Arrays;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import javax.swing.JComponent;
+import javax.swing.JFrame;
 import javax.swing.KeyStroke;
 import javax.swing.JTextArea;
 import javax.swing.SwingUtilities;
@@ -26,6 +30,7 @@ import org.qainsights.jmeter.ai.utils.AiConfig;
 import org.qainsights.jmeter.ai.utils.Constants;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mockStatic;
 
@@ -41,6 +46,46 @@ class AiChatPanelTest {
         assertFalse(AiChatPanel.shouldAutoOpenProviderSetup(false, true, true, false, opened));
         assertTrue(AiChatPanel.shouldAutoOpenProviderSetup(false, true, true, true, opened));
         assertFalse(AiChatPanel.shouldAutoOpenProviderSetup(false, true, true, true, opened));
+    }
+
+    @Test
+    void shrinkingTheChatPanelClampsTheExpandedComposerAndKeepsTheTranscriptVisible() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        JFrame frame = callOnEdtWithPanelConfig(() -> {
+            JFrame window = new JFrame();
+            window.setContentPane(new AiChatPanel());
+            window.pack();
+            return window;
+        });
+        try {
+            SwingUtilities.invokeAndWait(() -> resizeChatFrame(frame, 1000));
+            SwingUtilities.invokeAndWait(() -> {
+                ComposerViewport composer = findComponent(frame, ComposerViewport.class);
+                JComponent grip = (JComponent) ((java.awt.Container) composer.getComponent(1)).getComponent(0);
+                Object expand = grip.getInputMap().get(KeyStroke.getKeyStroke(KeyEvent.VK_UP, 0));
+                for (int i = 0; i < 40; i++) {
+                    grip.getActionMap().get(expand).actionPerformed(null);
+                }
+                frame.validate();
+                assertEquals(500, composer.getHeight());
+                resizeChatFrame(frame, 400);
+            });
+            SwingUtilities.invokeAndWait(() -> {
+                frame.validate();
+                ComposerViewport composer = findComponent(frame, ComposerViewport.class);
+                assertTrue(composer.getHeight() <= 200);
+                TranscriptView transcript = findComponent(frame, TranscriptView.class);
+                assertTrue(transcript.getVisibleRect().height > 0);
+            });
+        } finally {
+            SwingUtilities.invokeAndWait(frame::dispose);
+        }
+    }
+
+    private static void resizeChatFrame(JFrame frame, int height) {
+        Insets insets = frame.getInsets();
+        frame.setSize(548 + insets.left + insets.right, height + insets.top + insets.bottom);
+        frame.validate();
     }
 
     @org.junit.jupiter.api.io.TempDir

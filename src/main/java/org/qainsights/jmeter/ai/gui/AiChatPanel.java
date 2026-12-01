@@ -755,6 +755,13 @@ public class AiChatPanel
         );
 
         ComposerViewport composerViewport = new ComposerViewport(input, this::availableComposerHeight);
+        addComponentListener(new ComponentAdapter() {
+            @Override
+            public void componentResized(ComponentEvent event) {
+                // The composer budget uses the chat panel's height, even when the editor hasn't changed.
+                composerViewport.revalidate();
+            }
+        });
         input.setContentResizeListener(() -> {
             composerViewport.revalidate();
             geminiBorderPanel.revalidate();
