@@ -1,6 +1,19 @@
 package org.qainsights.jmeter.ai.gui;
 
 import org.junit.jupiter.api.Test;
+import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
+import org.qainsights.jmeter.ai.gui.theme.UiTokens;
+
+import java.awt.Color;
+import java.awt.Component;
+import java.awt.Container;
+import java.awt.Font;
+import java.util.Arrays;
+import java.util.stream.Stream;
+import javax.swing.JButton;
+import javax.swing.JLabel;
+import javax.swing.UIManager;
+import javax.swing.text.StyleConstants;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -82,6 +95,67 @@ class MessageCardTest {
         card.setMarkdownContent("**bold** text");
         assertTrue(bodyText(card).contains("bold text"));
         assertFalse(bodyText(card).contains("**"));
+    }
+
+    @Test
+    void themeRefreshRecolorsMarkdownAndAttachmentChipsWithoutLosingSelection() throws Exception {
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            Object old = UIManager.put("Panel.background", Color.WHITE);
+            try {
+                MessageCard assistant = card(MessageCard.Role.ASSISTANT);
+                assistant.setMarkdownContent("[example](https://example.com)\n\n```text\ncode\n```");
+                var body = findBody(assistant);
+                body.select(1, 4);
+                var document = body.getStyledDocument();
+                Color oldLink = StyleConstants.getForeground(document.getCharacterElement(0).getAttributes());
+
+                MessageCard user = card(MessageCard.Role.USER);
+                user.setPlainContent("Hello [file:sample]");
+                JLabel chip = descendants(user).filter(JLabel.class::isInstance).map(JLabel.class::cast)
+                        .filter(label -> "[file:sample]".equals(label.getText())).findFirst().orElseThrow();
+
+                UIManager.put("Panel.background", Color.BLACK);
+                assistant.applyTheme();
+                user.applyTheme();
+
+                assertFalse(oldLink.equals(ThemeColors.accent()));
+                assertEquals(ThemeColors.accent(),
+                        StyleConstants.getForeground(document.getCharacterElement(0).getAttributes()));
+                Component code = java.util.stream.IntStream.range(0, document.getLength())
+                        .mapToObj(i -> StyleConstants.getComponent(document.getCharacterElement(i).getAttributes()))
+                        .filter(java.util.Objects::nonNull).findFirst().orElseThrow();
+                assertEquals(ThemeColors.codeBackground(), code.getBackground());
+                assertEquals(ThemeColors.secondaryText(), chip.getForeground());
+                assertEquals("xam", body.getSelectedText());
+            } finally {
+                UIManager.put("Panel.background", old);
+            }
+        });
+    }
+
+    @Test
+    void zoomScalesCopyAndSavePromptAndKeepsRoomForCopyFeedback() {
+        MessageCard card = card(MessageCard.Role.USER);
+        JButton copy = action(card, "Copy");
+        int initialWidth = copy.getPreferredSize().width;
+        Font zoom = new Font(Font.DIALOG, Font.PLAIN, 24);
+
+        card.applyFont(zoom);
+
+        assertEquals(UiTokens.caption(zoom), copy.getFont());
+        assertEquals(UiTokens.caption(zoom), action(card, "Save prompt").getFont());
+        assertTrue(copy.getPreferredSize().width > initialWidth);
+    }
+
+    private static JButton action(MessageCard card, String text) {
+        return descendants(card).filter(JButton.class::isInstance).map(JButton.class::cast)
+                .filter(button -> text.equals(button.getText())).findFirst().orElseThrow();
+    }
+
+    private static Stream<Component> descendants(Container root) {
+        return Arrays.stream(root.getComponents()).flatMap(child ->
+                child instanceof Container container ? Stream.concat(Stream.of(child), descendants(container))
+                        : Stream.of(child));
     }
 
     @Test

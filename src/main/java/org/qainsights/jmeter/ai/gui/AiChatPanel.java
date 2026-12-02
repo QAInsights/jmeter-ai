@@ -113,6 +113,7 @@ public class AiChatPanel
      */
     private org.qainsights.jmeter.ai.service.prompts.PromptLibrary promptLibrary;
     private JTextComponent messageField;
+    private InputBoxIntellisense intellisense;
     private JTree starterTree;
     private javax.swing.tree.TreeModel starterModel;
     private final PropertyChangeListener starterTreeModelListener = event -> bindStarterModel();
@@ -789,7 +790,7 @@ public class AiChatPanel
             }
         });
         
-        InputBoxIntellisense intellisense = new InputBoxIntellisense(messageField);
+        intellisense = new InputBoxIntellisense(messageField);
         intellisense.setPromptLibrary(promptLibrary());
         intellisense.setSubmitAction(this::sendMessage);
         JMeterElementIntellisenseProvider elementProvider = JMeterElementIntellisenseProvider.live();
@@ -2133,8 +2134,10 @@ public class AiChatPanel
     public void propertyChange(PropertyChangeEvent evt) {
         // Check if this is a UI refresh event
         if ("lookAndFeel".equals(evt.getPropertyName())) {
-            updateFontSizes();
-            SwingUtilities.invokeLater(this::refreshChatColors);
+            SwingUtilities.invokeLater(() -> {
+                updateFontSizes();
+                refreshChatColors();
+            });
         }
     }
 
@@ -2529,6 +2532,9 @@ public class AiChatPanel
         }
         if (attachmentBar != null) {
             attachmentBar.applyTheme();
+        }
+        if (intellisense != null) {
+            intellisense.refreshTheme();
         }
         if (messageField != null) {
             messageField.setBackground(ThemeColors.elevatedSurface());

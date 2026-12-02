@@ -14,9 +14,28 @@ import javax.swing.*;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.mockConstruction;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.times;
 
 @ExtendWith(MockitoExtension.class)
 class AiMenuCreatorTest {
+
+    @Test
+    void copyingMcpSetupAgainRestartsTheSameFeedbackTimer() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            try (var timers = mockConstruction(Timer.class)) {
+                JButton copy = McpServerMenuItem.McpServerDialog.createCopyButton(() -> { });
+                var listener = copy.getActionListeners()[0];
+                listener.actionPerformed(null);
+                listener.actionPerformed(null);
+
+                assertEquals("Copied", copy.getText());
+                assertEquals(1, timers.constructed().size());
+                verify(timers.constructed().get(0), times(2)).restart();
+            }
+        });
+    }
 
     private MockedStatic<AiConfig> aiConfigMockedStatic;
 

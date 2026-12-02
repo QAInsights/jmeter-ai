@@ -21,6 +21,22 @@ public class IntellisensePopupTest {
     }
     
     @Test
+    void reapplyingThemeUpdatesPopupColorsWithoutClearingSelection() {
+        popup.suggestionList.setListData(new String[] {"@lint"});
+        popup.setSelectedIndex(0);
+        popup.suggestionList.setSelectionBackground(java.awt.Color.MAGENTA);
+        var container = (javax.swing.JPopupMenu) popup.scrollPane.getParent();
+        container.setBackground(java.awt.Color.MAGENTA);
+
+        popup.applyTheme();
+
+        assertEquals("@lint", popup.getSelectedValue());
+        assertEquals(org.qainsights.jmeter.ai.gui.theme.ThemeColors.selectedBackground(),
+                popup.suggestionList.getSelectionBackground());
+        assertEquals(org.qainsights.jmeter.ai.gui.theme.ThemeColors.elevatedSurface(), container.getBackground());
+    }
+
+    @Test
     public void testInitialState() {
         assertFalse(popup.isVisible());
         assertNull(popup.getSelectedValue());

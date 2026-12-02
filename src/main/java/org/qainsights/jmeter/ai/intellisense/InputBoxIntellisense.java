@@ -515,6 +515,10 @@ public class InputBoxIntellisense {
         return viewport != null ? viewport : textArea;
     }
 
+    public void refreshTheme() {
+        intellisensePopup.applyTheme();
+    }
+
     /** The suggestion popup (package-private for tests). */
     IntellisensePopup popup() {
         return intellisensePopup;

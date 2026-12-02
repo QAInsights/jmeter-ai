@@ -6,9 +6,15 @@ import org.apache.jmeter.protocol.http.sampler.HTTPSamplerProxy;
 import org.apache.jmeter.threads.ThreadGroup;
 import org.apache.jmeter.util.JMeterUtils;
 import org.junit.jupiter.api.Test;
+import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import java.lang.reflect.Field;
+import java.nio.file.Path;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import javax.swing.JCheckBox;
+import javax.swing.JLabel;
+import javax.swing.JTextField;
 import javax.swing.JSpinner;
 import javax.swing.SpinnerNumberModel;
 import javax.swing.SwingUtilities;
@@ -16,6 +22,50 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class ParameterSampleDialogTest {
+    @Test
+    void sampleGenerationFailureChangesProgressToErrorColor(
+            @org.junit.jupiter.api.io.TempDir Path directory) throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeFalse(java.awt.GraphicsEnvironment.isHeadless());
+        if (JMeterUtils.getJMeterProperties() == null) {
+            JMeterUtils.loadJMeterProperties("nonexistent.properties");
+        }
+        CountDownLatch failed = new CountDownLatch(1);
+        ParameterizeThisDialog[] dialog = new ParameterizeThisDialog[1];
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                JMeterTreeNode group = new JMeterTreeNode(new ThreadGroup(), null);
+                HTTPSamplerProxy http = new HTTPSamplerProxy();
+                http.addArgument("user", "alice");
+                JMeterTreeNode scope = new JMeterTreeNode(http, null);
+                group.add(scope);
+                dialog[0] = new ParameterizeThisDialog(mock(GuiPackage.class), scope,
+                        prompt -> { throw new IllegalStateException("sample provider unavailable"); });
+                field(dialog[0], "filename", JTextField.class).setText(directory.resolve("new.csv").toString());
+                field(dialog[0], "askAi", JCheckBox.class).setSelected(true);
+                JLabel error = field(dialog[0], "error", JLabel.class);
+                error.addPropertyChangeListener("text", change -> {
+                    if (String.valueOf(change.getNewValue()).startsWith("Could not generate sample rows.")) {
+                        failed.countDown();
+                    }
+                });
+                try {
+                    var apply = ParameterizeThisDialog.class.getDeclaredMethod("apply");
+                    apply.setAccessible(true);
+                    apply.invoke(dialog[0]);
+                } catch (ReflectiveOperationException e) {
+                    throw new AssertionError(e);
+                }
+            });
+            assertTrue(failed.await(5, TimeUnit.SECONDS), "Expected sample generation failure");
+            SwingUtilities.invokeAndWait(() ->
+                    assertEquals(ThemeColors.error(), field(dialog[0], "error", JLabel.class).getForeground()));
+        } finally {
+            if (dialog[0] != null) {
+                SwingUtilities.invokeAndWait(dialog[0]::dispose);
+            }
+        }
+    }
+
     @Test
     void csvPreflightUsesAnIsolatedSnapshotAndRejectsTheEdt(@org.junit.jupiter.api.io.TempDir java.nio.file.Path directory) throws Exception {
         java.nio.file.Path file = directory.resolve("users.csv");

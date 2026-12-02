@@ -34,32 +34,19 @@ public class IntellisensePopup {
         suggestionList = new JList<>();
         suggestionList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         suggestionList.setFocusable(false);
-        suggestionList.setSelectionBackground(
-                org.qainsights.jmeter.ai.gui.theme.ThemeColors.selectedBackground());
-        suggestionList.setSelectionForeground(
-                org.qainsights.jmeter.ai.gui.theme.ThemeColors.foreground());
         suggestionList.setFixedCellHeight(UiTokens.SUGGESTION_ROW_HEIGHT);
         SuggestionCellRenderer renderer = new SuggestionCellRenderer(() -> descriptionLookup);
         renderer.setIndexedDescriptionLookupSupplier(() -> indexedDescriptionLookup);
         suggestionList.setCellRenderer(renderer);
         scrollPane = new JScrollPane(suggestionList);
         scrollPane.setBorder(null);
-        popupMenu.setBackground(org.qainsights.jmeter.ai.gui.theme.ThemeColors.elevatedSurface());
-        popupMenu.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(
-                        org.qainsights.jmeter.ai.gui.theme.ThemeColors.separator()),
-                BorderFactory.createEmptyBorder(4, 4, 4, 4)));
         popupMenu.add(scrollPane);
 
         footerLabel = new JLabel();
         footerLabel.setFont(footerLabel.getFont().deriveFont(Font.PLAIN, 10.5f));
-        footerLabel.setForeground(org.qainsights.jmeter.ai.gui.theme.ThemeColors.secondaryText());
-        footerLabel.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(1, 0, 0, 0,
-                        org.qainsights.jmeter.ai.gui.theme.ThemeColors.separator()),
-                BorderFactory.createEmptyBorder(4, 10, 2, 10)));
         popupMenu.add(footerLabel);
         setFooterHint(DEFAULT_FOOTER_HINT);
+        applyTheme();
     }
 
     /** Updates the compact keyboard hint footer shown under the suggestion list. */
@@ -95,7 +82,7 @@ public class IntellisensePopup {
         parent.requestFocusInWindow();
     }
 
-    private void applyTheme() {
+    void applyTheme() {
         suggestionList.setSelectionBackground(
                 org.qainsights.jmeter.ai.gui.theme.ThemeColors.selectedBackground());
         suggestionList.setSelectionForeground(
@@ -108,6 +95,12 @@ public class IntellisensePopup {
                 BorderFactory.createLineBorder(
                         org.qainsights.jmeter.ai.gui.theme.ThemeColors.separator()),
                 BorderFactory.createEmptyBorder(4, 4, 4, 4)));
+        footerLabel.setForeground(org.qainsights.jmeter.ai.gui.theme.ThemeColors.secondaryText());
+        footerLabel.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(1, 0, 0, 0,
+                        org.qainsights.jmeter.ai.gui.theme.ThemeColors.separator()),
+                BorderFactory.createEmptyBorder(4, 10, 2, 10)));
+        popupMenu.repaint();
     }
 
     Dimension sizePopup(int width) {

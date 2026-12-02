@@ -309,17 +309,27 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
 
     void addMakeItPassOffer(Runnable onClick) {
         dismissWelcome();
-        JPanel offer = new JPanel();
-        offer.setOpaque(false);
-        offer.setAlignmentX(Component.LEFT_ALIGNMENT);
-        javax.swing.JButton button = new QuietButton("Make it pass", QuietButton.Kind.PRIMARY).compact();
-        button.addActionListener(event -> {
-            offer.setVisible(false);
-            onClick.run();
-        });
-        offer.add(button);
+        JPanel offer = new MakeItPassOffer(onClick);
         insertBeforeGlue(offer);
         relayout(offer);
+    }
+
+    private static final class MakeItPassOffer extends JPanel {
+        private final QuietButton button = new QuietButton("Make it pass", QuietButton.Kind.PRIMARY).compact();
+
+        private MakeItPassOffer(Runnable onClick) {
+            setOpaque(false);
+            setAlignmentX(Component.LEFT_ALIGNMENT);
+            button.addActionListener(event -> {
+                setVisible(false);
+                onClick.run();
+            });
+            add(button);
+        }
+
+        private void applyTheme() {
+            button.setForeground(ThemeColors.onAccent());
+        }
     }
 
     QuietButton addAgentUndoFooter(String summary, Runnable undoAction) {
@@ -473,6 +483,8 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
                 card.applyTheme();
             } else if (child instanceof JevTriageCard card) {
                 card.applyTheme();
+            } else if (child instanceof MakeItPassOffer offer) {
+                offer.applyTheme();
             }
         }
         revalidate();

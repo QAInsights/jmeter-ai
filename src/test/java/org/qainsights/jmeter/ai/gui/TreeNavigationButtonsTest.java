@@ -50,6 +50,7 @@ class TreeNavigationButtonsTest {
             // This should not throw any exception
             assertDoesNotThrow(buttons::setUpButtonActionListener);
             assertFalse(buttons.getUpButton().isEnabled());
+            assertFalse(buttons.getDownButton().isEnabled());
         }
     }
 
@@ -67,6 +68,22 @@ class TreeNavigationButtonsTest {
 
             assertDoesNotThrow(buttons::setUpButtonActionListener);
             assertTrue(buttons.getUpButton().isEnabled());
+        }
+    }
+
+    @Test
+    void bothButtonsAreDisabledWhenTheTreeSelectionIsCleared() {
+        TreeNavigationButtons buttons = new TreeNavigationButtons();
+        try (MockedStatic<GuiPackage> gui = mockStatic(GuiPackage.class)) {
+            gui.when(GuiPackage::getInstance).thenReturn(guiPackage);
+            when(guiPackage.getTreeListener()).thenReturn(treeListener);
+            when(treeListener.getJTree()).thenReturn(jTree);
+            when(jTree.isSelectionEmpty()).thenReturn(true);
+
+            buttons.setUpButtonActionListener();
+
+            assertFalse(buttons.getUpButton().isEnabled());
+            assertFalse(buttons.getDownButton().isEnabled());
         }
     }
 

@@ -43,8 +43,8 @@ class UndoRedoDispatcherTest {
         UndoRedoDispatcher dispatcher = new UndoRedoDispatcher(callback);
         dispatcher.undoLastRename();
 
-        // Verify that appendMessageToChat is eventually called with the warning message
-        verify(callback, timeout(2000)).appendMessageToChat("Please select a model first.");
+        verify(callback, timeout(2000)).appendMessageToChat("Nothing to undo.");
+        verifyNoInteractions(aiService);
     }
 
     @Test

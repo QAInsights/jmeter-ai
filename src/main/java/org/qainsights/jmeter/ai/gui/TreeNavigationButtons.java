@@ -1,6 +1,7 @@
 package org.qainsights.jmeter.ai.gui;
 
 import javax.swing.JButton;
+import javax.swing.JTree;
 import javax.swing.SwingConstants;
 import java.awt.Dimension;
 import java.awt.Insets;
@@ -9,6 +10,7 @@ import java.awt.event.ActionListener;
 import javax.swing.tree.TreeNode;
 import javax.swing.tree.TreePath;
 import org.apache.jmeter.gui.GuiPackage;
+import org.apache.jmeter.gui.tree.JMeterTreeListener;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -76,8 +78,10 @@ public class TreeNavigationButtons {
         
         // Add a property change listener to update button state when selection changes
         GuiPackage guiPackage = GuiPackage.getInstance();
-        if (guiPackage != null && guiPackage.getTreeListener() != null) {
-            guiPackage.getTreeListener().getJTree().addTreeSelectionListener(e -> {
+        JTree tree = guiPackage != null && guiPackage.getTreeListener() != null
+                ? guiPackage.getTreeListener().getJTree() : null;
+        if (tree != null) {
+            tree.addTreeSelectionListener(e -> {
                 // Small delay to ensure the current node is updated
                 javax.swing.SwingUtilities.invokeLater(() -> {
                     log.info("Tree selection changed, updating button state");
@@ -171,14 +175,13 @@ public class TreeNavigationButtons {
      */
     private void updateUpButtonState() {
         GuiPackage guiPackage = GuiPackage.getInstance();
-        if (guiPackage == null) {
-            upButton.setEnabled(false);
-            return;
-        }
-        
-        JMeterTreeNode currentNode = guiPackage.getTreeListener().getCurrentNode();
+        JMeterTreeListener listener = guiPackage == null ? null : guiPackage.getTreeListener();
+        JTree tree = listener == null ? null : listener.getJTree();
+        JMeterTreeNode currentNode = tree == null || tree.isSelectionEmpty()
+                ? null : listener.getCurrentNode();
         if (currentNode == null) {
             upButton.setEnabled(false);
+            downButton.setEnabled(false);
             return;
         }
         

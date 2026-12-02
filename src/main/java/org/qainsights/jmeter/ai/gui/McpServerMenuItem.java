@@ -21,6 +21,7 @@ import javax.swing.JScrollPane;
 import javax.swing.JTabbedPane;
 import javax.swing.JTextArea;
 import javax.swing.SwingUtilities;
+import javax.swing.Timer;
 import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Dimension;
@@ -216,22 +217,29 @@ public class McpServerMenuItem extends JMenuItem {
             scroll.setBorder(BorderFactory.createLineBorder(ThemeColors.separator(), 1, true));
             panel.add(scroll, BorderLayout.CENTER);
 
-            JButton copy = new QuietButton("Copy setup", QuietButton.Kind.OUTLINED);
-            copy.setToolTipText("Copies the setup with the full token");
-            copy.setEnabled(full != null);
-            copy.addActionListener(e -> {
+            JButton copy = createCopyButton(() -> {
                 Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(full), null);
                 Telemetry.record(TelemetryFeature.MCP_SETUP_COPY);
-                copy.setText("Copied");
-                javax.swing.Timer reset = new javax.swing.Timer(1500, evt -> copy.setText("Copy setup"));
-                reset.setRepeats(false);
-                reset.start();
             });
+            copy.setToolTipText("Copies the setup with the full token");
+            copy.setEnabled(full != null);
             JPanel row = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
             row.setOpaque(false);
             row.add(copy);
             panel.add(row, BorderLayout.SOUTH);
             clients.addTab(name, panel);
+        }
+
+        static JButton createCopyButton(Runnable copySetup) {
+            JButton copy = new QuietButton("Copy setup", QuietButton.Kind.OUTLINED);
+            Timer reset = new Timer(1500, e -> copy.setText("Copy setup"));
+            reset.setRepeats(false);
+            copy.addActionListener(e -> {
+                copySetup.run();
+                copy.setText("Copied");
+                reset.restart();
+            });
+            return copy;
         }
 
         static String mask(String token) {

@@ -411,6 +411,7 @@ final class ParameterizeThisDialog extends JDialog {
             }
             preflight(path, plan, reuse, file, chosen, names, values);
         } catch (Exception exception) {
+            error.setForeground(ThemeColors.error());
             error.setText(exception.getMessage());
         }
     }
@@ -517,6 +518,7 @@ final class ParameterizeThisDialog extends JDialog {
                     samples -> commit(target, reuse, file, chosen, names, values, oldNames, samples),
                     message -> {
                         setBusy(false);
+                        error.setForeground(ThemeColors.error());
                         error.setText(message);
                     });
             sampleRequest.start();
@@ -605,6 +607,7 @@ final class ParameterizeThisDialog extends JDialog {
                             JOptionPane.INFORMATION_MESSAGE);
                 } catch (Exception exception) {
                     setBusy(false);
+                    error.setForeground(ThemeColors.error());
                     error.setText("Could not apply variables. " + (exception.getCause() == null
                             ? exception.getMessage() : exception.getCause().getMessage()));
                 }
