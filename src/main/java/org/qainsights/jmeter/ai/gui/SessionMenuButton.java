@@ -3,10 +3,12 @@ package org.qainsights.jmeter.ai.gui;
 import java.awt.Component;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
+import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JFileChooser;
 import javax.swing.JMenu;
 import javax.swing.JMenuItem;
@@ -18,7 +20,9 @@ import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 import org.qainsights.jmeter.ai.service.session.ConversationExporter;
 import org.qainsights.jmeter.ai.service.session.ConversationSession;
 import org.qainsights.jmeter.ai.telemetry.Telemetry;
+import org.qainsights.jmeter.ai.telemetry.TelemetryConfig;
 import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
+import org.qainsights.jmeter.ai.utils.UserPropertiesWriter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -76,6 +80,8 @@ class SessionMenuButton extends QuietButton {
         menu.addSeparator();
         menu.add(exportItem("Export chat as Markdown…", ConversationExporter.Format.MARKDOWN));
         menu.add(exportItem("Export chat as HTML…", ConversationExporter.Format.HTML));
+        menu.addSeparator();
+        menu.add(telemetryToggleItem());
         addActionListener(e -> {
             populateRecentChats();
             menu.show(this, 0, getHeight());
@@ -115,6 +121,42 @@ class SessionMenuButton extends QuietButton {
         }
         int turns = session.turns().size();
         return preview + " (" + turns + (turns == 1 ? " msg)" : " msgs)");
+    }
+
+    private JCheckBoxMenuItem telemetryToggleItem() {
+        TelemetryConfig config = new TelemetryConfig();
+        boolean environmentOptOut = config.isEnvironmentOptOut();
+        JCheckBoxMenuItem item = new JCheckBoxMenuItem(
+                "Send anonymous usage telemetry", config.isEnabled());
+        item.setEnabled(!environmentOptOut);
+        item.setToolTipText(environmentOptOut
+                ? "Disabled by DO_NOT_TRACK or FEATHER_WAND_TELEMETRY."
+                : "Anonymous daily usage counts only — never prompts, API keys, or test plans. Saved to user.properties.");
+        item.addActionListener(e -> applyTelemetryPreference(item.isSelected()));
+        return item;
+    }
+
+    private void applyTelemetryPreference(boolean enabled) {
+        if (!enabled) {
+            Telemetry.setEnabled(false);
+        }
+        LinkedHashMap<String, String> values = new LinkedHashMap<>();
+        values.put(TelemetryConfig.ENABLED_PROPERTY, String.valueOf(enabled));
+        boolean saved = true;
+        try {
+            UserPropertiesWriter.apply(UserPropertiesWriter.resolve(), values);
+        } catch (IOException ex) {
+            log.warn("Could not persist telemetry preference to user.properties", ex);
+            saved = false;
+        }
+        if (enabled) {
+            Telemetry.setEnabled(true);
+        }
+        if (!saved) {
+            JOptionPane.showMessageDialog(dialogParent,
+                    "The telemetry preference applies to this session but could not be saved to user.properties.",
+                    "Telemetry preference not saved", JOptionPane.WARNING_MESSAGE);
+        }
     }
 
     private JMenuItem exportItem(String label, ConversationExporter.Format format) {

@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.File;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
@@ -66,6 +67,32 @@ class ClaudeCodeCliAdapterTest {
         List<String> command = adapter.buildCommand("/my/project");
 
         assertEquals("/my/project", command.get(2));
+    }
+
+    @Test
+    void sessionPromptIsPassedSeparatelyFromExistingProjectInstructions() throws Exception {
+        ClaudeCodeCliAdapter adapter = new ClaudeCodeCliAdapter();
+        adapter.detectedPath = "/path/to/claude";
+        Path projectInstructions = Files.writeString(tempDir.resolve("CLAUDE.md"), "Project instructions");
+        SessionPromptFile prompt = SessionPromptFile.createPrivate("JMeter context");
+        try {
+            assertEquals(List.of("/path/to/claude", "--add-dir", tempDir.toString(),
+                    "--append-system-prompt-file", prompt.path().toString()),
+                    adapter.buildCommand(tempDir.toString(), prompt.path()));
+            assertEquals("JMeter context", Files.readString(prompt.path()));
+        } finally {
+            prompt.cleanup();
+        }
+        assertEquals("Project instructions", Files.readString(projectInstructions));
+        assertFalse(Files.exists(prompt.path()));
+    }
+
+    @Test
+    void cleanupPreservesModifiedProjectFallback() throws Exception {
+        SessionPromptFile prompt = SessionPromptFile.createProjectFallback(tempDir, "Generated context");
+        Files.writeString(prompt.path(), "User instructions");
+        prompt.cleanup();
+        assertEquals("User instructions", Files.readString(prompt.path()));
     }
 
     // ── detect ─────────────────────────────────────────────────────────────────

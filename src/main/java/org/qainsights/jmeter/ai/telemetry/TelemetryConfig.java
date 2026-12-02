@@ -26,16 +26,11 @@ public class TelemetryConfig {
      * false, when DO_NOT_TRACK is 1/true, or when FEATHER_WAND_TELEMETRY is 0/false.
      */
     public boolean isEnabled() {
-        if (!Boolean.parseBoolean(AiConfig.getProperty(ENABLED_PROPERTY, "true"))) {
-            return false;
-        }
-        if (isTruthy(env.apply("DO_NOT_TRACK"))) {
-            return false;
-        }
-        if (isFalsy(env.apply("FEATHER_WAND_TELEMETRY"))) {
-            return false;
-        }
-        return true;
+        return Boolean.parseBoolean(AiConfig.getProperty(ENABLED_PROPERTY, "true")) && !isEnvironmentOptOut();
+    }
+
+    public boolean isEnvironmentOptOut() {
+        return isTruthy(env.apply("DO_NOT_TRACK")) || isFalsy(env.apply("FEATHER_WAND_TELEMETRY"));
     }
 
     public String endpoint() {

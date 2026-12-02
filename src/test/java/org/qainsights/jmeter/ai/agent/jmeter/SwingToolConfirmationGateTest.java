@@ -145,7 +145,15 @@ class SwingToolConfirmationGateTest {
                 .filter(l -> textOf(l).contains("cannot be undone"))
                 .findFirst()
                 .orElseThrow();
-        assertEquals(new java.awt.Color(0xB0, 0x48, 0x3E), note.getForeground());
+        assertEquals(org.qainsights.jmeter.ai.gui.theme.ThemeColors.error(), note.getForeground());
+    }
+
+    @Test
+    void defaultOption_focusesDenyForWarnAndDanger() {
+        Object[] options = {"Allow", "Deny"};
+        assertEquals("Deny", SwingToolConfirmationGate.defaultOptionFor(ConfirmationPreview.Level.DANGER, options));
+        assertEquals("Deny", SwingToolConfirmationGate.defaultOptionFor(ConfirmationPreview.Level.WARN, options));
+        assertEquals("Allow", SwingToolConfirmationGate.defaultOptionFor(ConfirmationPreview.Level.INFO, options));
     }
 
     private static String textOf(javax.swing.JComponent c) {

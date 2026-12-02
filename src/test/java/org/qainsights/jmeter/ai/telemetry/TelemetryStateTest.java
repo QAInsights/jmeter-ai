@@ -45,6 +45,24 @@ class TelemetryStateTest {
     }
 
     @Test
+    void discardingPendingDataPreservesInstallIdAndLastPing() {
+        TelemetryState first = TelemetryState.load(dir);
+        first.setLastPingDay("2026-01-01");
+        first.setPendingFeatures(Map.of("chat_message", 3));
+        first.setPendingTokens(1200, 300);
+        first.save();
+
+        first.discardPending();
+
+        TelemetryState second = TelemetryState.load(dir);
+        assertEquals(first.getInstallId(), second.getInstallId());
+        assertEquals("2026-01-01", second.getLastPingDay());
+        assertTrue(second.getPendingFeatures().isEmpty());
+        assertEquals(0, second.getPendingInputTokens());
+        assertEquals(0, second.getPendingOutputTokens());
+    }
+
+    @Test
     void corruptFileIsRegenerated() throws Exception {
         Files.writeString(dir.resolve("telemetry.json"), "{not json!!");
         TelemetryState s = TelemetryState.load(dir);

@@ -36,6 +36,17 @@ class TestPlanReloaderTest {
     @TempDir
     File tempDir;
 
+    @Test
+    void automaticReloadTargetMustMatchTheOpenPlan() throws IOException {
+        File watched = new File(tempDir, "watched.jmx");
+        File other = new File(tempDir, "other.jmx");
+        Files.createFile(watched.toPath());
+        Files.createFile(other.toPath());
+        assertTrue(TestPlanReloader.samePlan(watched, new File(tempDir, "./watched.jmx")));
+        assertFalse(TestPlanReloader.samePlan(watched, other));
+        assertFalse(TestPlanReloader.samePlan(watched, null));
+    }
+
     @AfterEach
     void closeFileServer() throws IOException {
         FileServer.getFileServer().closeFiles();

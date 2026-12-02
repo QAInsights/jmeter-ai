@@ -17,7 +17,7 @@ import org.qainsights.jmeter.ai.correlation.CorrelationCandidate;
  * {@code FindCorrelationCandidatesHandler}/{@code ApplyCorrelationHandler} pair on every
  * agent turn, so per-instance state would not be shared between "find" and a later
  * "apply" call. This mirrors the same static-state pattern already used by
- * {@code CorrelationEngine.Collector}/{@code Ender} and {@code TestPlanRunner}'s
+ * {@code CorrelationEngine.Collector} and {@code TestPlanRunner}'s
  * {@code SampleCollector}/{@code RunEndedListener} in this codebase.
  */
 public final class CorrelationCandidateStore {

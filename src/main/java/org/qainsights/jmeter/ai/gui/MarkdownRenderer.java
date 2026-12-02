@@ -2,6 +2,8 @@ package org.qainsights.jmeter.ai.gui;
 
 import java.awt.Color;
 import java.awt.Font;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -35,6 +37,8 @@ class MarkdownRenderer {
         MarkdownRenderer.class
     );
 
+    static final String LINK_URL_ATTRIBUTE = "featherwand-link-url";
+
     private static final Pattern CODE_BLOCK_PATTERN = Pattern.compile(
         "```([\\w-]*)\\s*([\\s\\S]*?)```"
     );
@@ -45,7 +49,6 @@ class MarkdownRenderer {
     private static final Pattern LINK_PATTERN = Pattern.compile(
         "\\[([^\\]]+)\\]\\(([^)]+)\\)"
     );
-
     private final Map<String, String> codeSnippets = new HashMap<>();
 
     /**
@@ -293,16 +296,27 @@ class MarkdownRenderer {
         while (i < line.length()) {
             char c = line.charAt(i);
 
-            // Links: [label](url) - label shown accented/underlined, url dropped
-            if (c == '[') {
+            // Links: [label](url) - label shown accented/underlined, url preserved as attribute
+            if (currentStyle != styles.code && c == '[') {
                 Matcher m = LINK_PATTERN.matcher(line.substring(i));
                 if (m.lookingAt() && m.start() == 0) {
                     doc.insertString(doc.getLength(), currentText.toString(), currentStyle);
                     currentText.setLength(0);
-                    doc.insertString(doc.getLength(), m.group(1), styles.link);
+                    insertLink(doc, m.group(1), m.group(2).trim(), styles.link);
                     i += m.end();
                     continue;
                 }
+            }
+
+            String emphasis = currentStyle == styles.bold ? "**" : currentStyle == styles.italic ? "*" : "";
+            String rawUrl = currentStyle == styles.code || (c != 'h' && c != 'H')
+                    ? null : bareUrlAt(line, i, emphasis);
+            if (rawUrl != null) {
+                doc.insertString(doc.getLength(), currentText.toString(), currentStyle);
+                currentText.setLength(0);
+                insertLink(doc, rawUrl, rawUrl, styles.link);
+                i += rawUrl.length();
+                continue;
             }
 
             // Check for bold (**text**)
@@ -320,7 +334,23 @@ class MarkdownRenderer {
                 currentStyle = currentStyle == styles.italic ? styles.normal : styles.italic;
                 i++;
             } else if (c == '`') {
-                // Check for inline code (`text`)
+                // Inline code (`text`): if the entire span is a single web URL, make it clickable
+                if (currentStyle != styles.code) {
+                    int closing = line.indexOf('`', i + 1);
+                    if (closing > i + 1) {
+                        String span = line.substring(i + 1, closing);
+                        if (isSingleWebUrl(span)) {
+                            doc.insertString(doc.getLength(), currentText.toString(), currentStyle);
+                            currentText.setLength(0);
+                            SimpleAttributeSet codeLink = new SimpleAttributeSet(styles.code);
+                            StyleConstants.setForeground(codeLink, ThemeColors.accent());
+                            StyleConstants.setUnderline(codeLink, true);
+                            insertLink(doc, span, span.trim(), codeLink);
+                            i = closing + 1;
+                            continue;
+                        }
+                    }
+                }
                 doc.insertString(doc.getLength(), currentText.toString(), currentStyle);
                 currentText.setLength(0);
                 currentStyle = currentStyle == styles.code ? styles.normal : styles.code;
@@ -339,6 +369,79 @@ class MarkdownRenderer {
         if (!appendNewline) {
             doc.insertString(doc.getLength(), "\n", styles.normal);
         }
+    }
+
+    private static String bareUrlAt(String line, int start, String emphasis) {
+        if (start > 0) {
+            int previous = line.codePointBefore(start);
+            if (Character.isLetterOrDigit(previous) || previous == '_' || previous == '@') {
+                return null;
+            }
+        }
+        int schemeLength = line.regionMatches(true, start, "https://", 0, 8) ? 8
+                : line.regionMatches(true, start, "http://", 0, 7) ? 7 : 0;
+        if (schemeLength == 0) {
+            return null;
+        }
+        Deque<Integer> opens = new ArrayDeque<>();
+        int end = start + schemeLength;
+        for (; end < line.length(); end++) {
+            char c = line.charAt(end);
+            if (Character.isWhitespace(c) || "<>\"'`".indexOf(c) >= 0
+                    || closesBareUrlEmphasis(line, end, emphasis)) {
+                break;
+            }
+            if (c == '(' || c == '[') {
+                opens.push(end);
+            } else if (c == ')' || c == ']') {
+                if (opens.isEmpty() || line.charAt(opens.peek()) != (c == ')' ? '(' : '[')) {
+                    break;
+                }
+                opens.pop();
+            }
+        }
+        if (!opens.isEmpty()) {
+            end = opens.getLast();
+        }
+        String url = trimTrailingUrlPunctuation(line.substring(start, end));
+        return url.length() > schemeLength ? url : null;
+    }
+
+    private static boolean closesBareUrlEmphasis(String line, int start, String emphasis) {
+        if (emphasis.isEmpty() || !line.startsWith(emphasis, start)) {
+            return false;
+        }
+        int after = start + emphasis.length();
+        return after == line.length() || Character.isWhitespace(line.charAt(after))
+                || ".,;:!?)]<>\"'`".indexOf(line.charAt(after)) >= 0;
+    }
+
+    private static void insertLink(StyledDocument doc, String label, String url, SimpleAttributeSet baseStyle)
+            throws BadLocationException {
+        SimpleAttributeSet attrs = new SimpleAttributeSet(baseStyle);
+        attrs.addAttribute(LINK_URL_ATTRIBUTE, url);
+        doc.insertString(doc.getLength(), label, attrs);
+    }
+
+    private static boolean isSingleWebUrl(String text) {
+        if (text == null) {
+            return false;
+        }
+        String trimmed = text.trim();
+        return MarkdownLinkSupport.isWebUrl(trimmed) && !trimmed.matches(".*\\s.*");
+    }
+
+    private static String trimTrailingUrlPunctuation(String url) {
+        int end = url.length();
+        while (end > 0) {
+            char last = url.charAt(end - 1);
+            if (last == '.' || last == ',' || last == ';' || last == ':' || last == '!' || last == '?') {
+                end--;
+            } else {
+                break;
+            }
+        }
+        return url.substring(0, end);
     }
 
     /** Named bundle of the inline styles used while scanning a line. */

@@ -206,8 +206,8 @@ public class CodeCommandHandler {
                 return null;
             }
 
-            // Get the GUI component
-            JMeterGUIComponent guiComp = guiPackage.getCurrentGui();
+            // Get the GUI component without triggering updateCurrentNode() side effects
+            JMeterGUIComponent guiComp = guiPackage.getGui(node.getTestElement());
             if (!(guiComp instanceof TestBeanGUI)) {
                 return null;
             }

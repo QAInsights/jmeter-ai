@@ -17,6 +17,7 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.CancellationException;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -30,6 +31,13 @@ import static org.junit.jupiter.api.Assertions.*;
 class CorrelationEngineTest {
 
     private final CorrelationEngine engine = new CorrelationEngine();
+
+    @Test
+    void cancelBeforeRunPreventsSetupAndJtlReads() {
+        engine.cancel();
+        assertThrows(CancellationException.class, engine::runAndCorrelate);
+        assertThrows(CancellationException.class, () -> engine.parseJtl(Path.of("missing.jtl")));
+    }
 
     @BeforeAll
     static void initJMeterProperties() {
