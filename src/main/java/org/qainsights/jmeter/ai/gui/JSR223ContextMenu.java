@@ -1,12 +1,14 @@
 package org.qainsights.jmeter.ai.gui;
 
 import org.fife.ui.rsyntaxtextarea.RSyntaxTextArea;
+import org.fife.ui.rtextarea.RTextAreaEditorKit;
 import org.qainsights.jmeter.ai.service.AiService;
 import org.qainsights.jmeter.ai.service.CodeRefactorer;
 import org.qainsights.jmeter.ai.service.GroovyCodeFormatter;
 import org.qainsights.jmeter.ai.telemetry.Telemetry;
 import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
 import org.qainsights.jmeter.ai.utils.AiConfig;
+import org.qainsights.jmeter.ai.utils.Constants;
 import java.awt.event.ActionEvent;
 import java.util.function.Supplier;
 import org.apache.jmeter.gui.action.ActionNames;
@@ -232,6 +234,11 @@ public class JSR223ContextMenu {
             }
         });
         textArea.setPopupMenu(popupMenu);
+
+        // RSyntaxTextArea groups replacements in its own undo history, not JMeter's Swing history.
+        InputMap editorKeys = textArea.getInputMap();
+        editorKeys.put(Constants.UNDO_KEY_STROKE, RTextAreaEditorKit.rtaUndoAction);
+        editorKeys.put(Constants.REDO_KEY_STROKE, RTextAreaEditorKit.rtaRedoAction);
 
         // Mark the text area as having a context menu
         textArea.putClientProperty("contextMenuAdded", Boolean.TRUE);
