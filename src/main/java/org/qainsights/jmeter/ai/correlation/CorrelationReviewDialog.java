@@ -11,6 +11,9 @@ import javax.swing.table.AbstractTableModel;
 import javax.swing.tree.TreeNode;
 import javax.swing.tree.TreePath;
 import java.awt.*;
+import java.awt.event.ActionEvent;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
@@ -104,24 +107,24 @@ public class CorrelationReviewDialog extends JDialog {
         rowMenu.add(approveItem);
         rowMenu.add(rejectItem);
         rowMenu.add(goToItem);
-        table.setComponentPopupMenu(rowMenu);
-        table.addMouseListener(new java.awt.event.MouseAdapter() {
+        table.addMouseListener(new MouseAdapter() {
             @Override
-            public void mousePressed(java.awt.event.MouseEvent e) {
-                selectRowAtPopup(e);
+            public void mousePressed(MouseEvent e) {
+                showRowMenu(e);
             }
 
             @Override
-            public void mouseReleased(java.awt.event.MouseEvent e) {
-                selectRowAtPopup(e);
+            public void mouseReleased(MouseEvent e) {
+                showRowMenu(e);
             }
 
-            private void selectRowAtPopup(java.awt.event.MouseEvent e) {
-                if (e.isPopupTrigger()) {
-                    int row = table.rowAtPoint(e.getPoint());
-                    if (row >= 0 && row < table.getRowCount()) {
-                        table.setRowSelectionInterval(row, row);
-                    }
+            private void showRowMenu(MouseEvent e) {
+                if (!e.isPopupTrigger()) return;
+                int row = table.rowAtPoint(e.getPoint());
+                if (row >= 0) {
+                    table.setRowSelectionInterval(row, row);
+                    rowMenu.show(table, e.getX(), e.getY());
+                    e.consume();
                 }
             }
         });
@@ -158,6 +161,16 @@ public class CorrelationReviewDialog extends JDialog {
         add(bottom, BorderLayout.SOUTH);
         updateActionStates();
         getRootPane().setDefaultButton(applyBtn);
+        table.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
+                .put(KeyStroke.getKeyStroke("ENTER"), "applyApproved");
+        table.getActionMap().put("applyApproved", new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                if (applyBtn.isEnabled()) {
+                    applyBtn.doClick();
+                }
+            }
+        });
         getRootPane().registerKeyboardAction(e -> dispose(),
                 KeyStroke.getKeyStroke("ESCAPE"), JComponent.WHEN_IN_FOCUSED_WINDOW);
     }
@@ -236,7 +249,7 @@ public class CorrelationReviewDialog extends JDialog {
         worker.execute();
     }
 
-    private void updateResults(List<CorrelationCandidate> newCandidates) {
+    void updateResults(List<CorrelationCandidate> newCandidates) {
         this.candidates = newCandidates;
         tableModel.setData(newCandidates);
         updateActionStates();
