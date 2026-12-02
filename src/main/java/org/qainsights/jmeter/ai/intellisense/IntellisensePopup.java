@@ -66,11 +66,27 @@ public class IntellisensePopup {
      * on screen and off the text being typed.
      */
     public void showAbove(Component parent, int x, int y, List<String> suggestions) {
+        applyTheme();
         prepare(suggestions);
         sizeScrollPane(parent.getWidth());
         popupMenu.pack();
         popupMenu.show(parent, x, aboveY(y, popupMenu.getPreferredSize().height));
         parent.requestFocusInWindow();
+    }
+
+    private void applyTheme() {
+        suggestionList.setSelectionBackground(
+                org.qainsights.jmeter.ai.gui.theme.ThemeColors.selectedBackground());
+        suggestionList.setSelectionForeground(
+                org.qainsights.jmeter.ai.gui.theme.ThemeColors.foreground());
+        suggestionList.setBackground(
+                org.qainsights.jmeter.ai.gui.theme.ThemeColors.elevatedSurface());
+        popupMenu.setBackground(
+                org.qainsights.jmeter.ai.gui.theme.ThemeColors.elevatedSurface());
+        popupMenu.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(
+                        org.qainsights.jmeter.ai.gui.theme.ThemeColors.separator()),
+                BorderFactory.createEmptyBorder(4, 4, 4, 4)));
     }
 
     /**

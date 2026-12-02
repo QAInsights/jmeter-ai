@@ -30,10 +30,9 @@ public class UndoRedoDispatcher {
             @Override
             protected String doInBackground() throws Exception {
                 String selectedModel = cb.getSelectedModel();
-                if (selectedModel == null) {
-                    return "Please select a model first.";
-                }
-                AiService serviceToUse = cb.resolveAiService(selectedModel);
+                AiService serviceToUse = selectedModel != null
+                        ? cb.resolveAiService(selectedModel)
+                        : cb.resolveAiService("");
                 return new LintCommandHandler(serviceToUse).undoLastRename();
             }
 

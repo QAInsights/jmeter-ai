@@ -223,10 +223,7 @@ class MessageCard extends JPanel {
             StyledDocument doc = body.getStyledDocument();
             Style defaultStyle = doc.getStyle("default");
             if (defaultStyle != null) {
-                StyleConstants.setForeground(
-                    defaultStyle,
-                    ThemeColors.themeColor("TextPane.foreground", Color.BLACK)
-                );
+                StyleConstants.setForeground(defaultStyle, ThemeColors.foreground());
             }
             messageProcessor.appendMessage(doc, markdown, null, true);
         } catch (BadLocationException e) {
@@ -301,6 +298,9 @@ class MessageCard extends JPanel {
     void applyFont(Font font) {
         if (font != null) {
             body.setFont(font);
+            if (senderLabel != null) {
+                senderLabel.setFont(UiTokens.label(font));
+            }
         }
     }
 
@@ -311,7 +311,13 @@ class MessageCard extends JPanel {
         }
         applySenderTheme();
         if (body != null) {
-            body.setForeground(ThemeColors.foreground());
+            Color fg = ThemeColors.foreground();
+            body.setForeground(fg);
+            StyledDocument doc = body.getStyledDocument();
+            Style defaultStyle = doc.getStyle("default");
+            if (defaultStyle != null) {
+                StyleConstants.setForeground(defaultStyle, fg);
+            }
         }
         repaint();
     }

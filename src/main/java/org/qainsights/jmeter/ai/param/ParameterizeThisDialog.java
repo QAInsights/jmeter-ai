@@ -78,6 +78,10 @@ final class ParameterizeThisDialog extends JDialog {
         this.scope = scope;
         this.aiCall = aiCall;
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
+        getRootPane().registerKeyboardAction(
+                e -> dispose(),
+                javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ESCAPE, 0),
+                javax.swing.JComponent.WHEN_IN_FOCUSED_WINDOW);
         Telemetry.record(TelemetryFeature.PARAM_OPENED);
         candidates = ParameterScanner.scan(scope);
         rows =
@@ -455,6 +459,7 @@ final class ParameterizeThisDialog extends JDialog {
         CSVDataSet csv = reuse == null ? null : (CSVDataSet) reuse.clone();
         char separator = delimiter.getText().charAt(0);
         setBusy(true);
+        error.setForeground(org.qainsights.jmeter.ai.gui.theme.ThemeColors.secondaryText());
         error.setText("Checking the CSV file...");
         preflightRequest = new SwingWorker<Preflight, Void>() {
             @Override
@@ -475,15 +480,17 @@ final class ParameterizeThisDialog extends JDialog {
                         }
                     }
                     if (result.exists() && JOptionPane.showConfirmDialog(ParameterizeThisDialog.this,
-                            (reuse == null ? "Replace existing CSV file?\\n" : "Append columns to existing CSV file?\\n")
+                            (reuse == null ? "Replace existing CSV file?\n" : "Append columns to existing CSV file?\n")
                                     + target, "Confirm CSV change", JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) {
                         setBusy(false);
+                        error.setForeground(org.qainsights.jmeter.ai.gui.theme.ThemeColors.error());
                         error.setText(" ");
                         return;
                     }
                     continueApply(target, reuse, file, chosen, names, values, result.oldNames());
                 } catch (Exception exception) {
                     setBusy(false);
+                    error.setForeground(org.qainsights.jmeter.ai.gui.theme.ThemeColors.error());
                     Throwable cause = exception.getCause() == null ? exception : exception.getCause();
                     error.setText(cause.getMessage());
                 }

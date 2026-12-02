@@ -24,8 +24,8 @@ public class TreeNavigationButtons {
         downButton = new QuietButton("").iconOnly();
         upButton.setIcon(ActionIcons.chevronUp(15));
         downButton.setIcon(ActionIcons.chevronDown(15));
-        configureButton(upButton, "Navigate Up");
-        configureButton(downButton, "Navigate Down");
+        configureButton(upButton, "Select previous element in tree");
+        configureButton(downButton, "Select next element in tree");
         log.info("TreeNavigationButtons initialized");
     }
     
@@ -197,6 +197,28 @@ public class TreeNavigationButtons {
             log.info("Enabling up button for node: {}", nodeName);
             upButton.setEnabled(true);
         }
+        downButton.setEnabled(hasNextNode(currentNode));
+    }
+
+    private static boolean hasNextNode(JMeterTreeNode node) {
+        if (node.getChildCount() > 0) {
+            return true;
+        }
+        TreeNode current = node;
+        TreeNode parent = current.getParent();
+        while (parent != null) {
+            for (int i = 0; i < parent.getChildCount(); i++) {
+                if (parent.getChildAt(i) == current) {
+                    if (i < parent.getChildCount() - 1) {
+                        return true;
+                    }
+                    break;
+                }
+            }
+            current = parent;
+            parent = current.getParent();
+        }
+        return false;
     }
 
     public void setDownButtonActionListener() {

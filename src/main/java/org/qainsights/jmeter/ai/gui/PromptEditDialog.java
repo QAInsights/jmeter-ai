@@ -102,6 +102,11 @@ public final class PromptEditDialog extends JDialog {
         form.add(south, BorderLayout.SOUTH);
 
         setContentPane(form);
+        getRootPane().registerKeyboardAction(
+                e -> dispose(),
+                javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ESCAPE, 0),
+                javax.swing.JComponent.WHEN_IN_FOCUSED_WINDOW);
+        getRootPane().setDefaultButton(save);
         setMinimumSize(new java.awt.Dimension(
                 UiTokens.PROMPT_DIALOG_MIN_WIDTH, UiTokens.PROMPT_DIALOG_MIN_HEIGHT));
         pack();

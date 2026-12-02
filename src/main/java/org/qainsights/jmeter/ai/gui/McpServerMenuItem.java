@@ -44,7 +44,11 @@ public class McpServerMenuItem extends JMenuItem {
 
     private void showDialog() {
         if (dialog == null || !dialog.isDisplayable()) {
-            dialog = new McpServerDialog(SwingUtilities.getWindowAncestor(this));
+            org.apache.jmeter.gui.GuiPackage gui = org.apache.jmeter.gui.GuiPackage.getInstance();
+            Window owner = gui != null && gui.getMainFrame() != null
+                    ? gui.getMainFrame()
+                    : SwingUtilities.getWindowAncestor(this);
+            dialog = new McpServerDialog(owner);
         } else {
             dialog.refresh();
         }
@@ -116,6 +120,10 @@ public class McpServerMenuItem extends JMenuItem {
             root.add(south, BorderLayout.SOUTH);
 
             setContentPane(root);
+            getRootPane().registerKeyboardAction(
+                    e -> dispose(),
+                    javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ESCAPE, 0),
+                    javax.swing.JComponent.WHEN_IN_FOCUSED_WINDOW);
             refresh();
             setMinimumSize(new Dimension(620, 420));
             pack();
@@ -215,6 +223,9 @@ public class McpServerMenuItem extends JMenuItem {
                 Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(full), null);
                 Telemetry.record(TelemetryFeature.MCP_SETUP_COPY);
                 copy.setText("Copied");
+                javax.swing.Timer reset = new javax.swing.Timer(1500, evt -> copy.setText("Copy setup"));
+                reset.setRepeats(false);
+                reset.start();
             });
             JPanel row = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
             row.setOpaque(false);

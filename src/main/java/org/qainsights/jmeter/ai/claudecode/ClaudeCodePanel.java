@@ -181,17 +181,27 @@ public class ClaudeCodePanel extends JPanel {
         reloadBtn.addActionListener(e -> reloadTestPlan());
         buttonPanel.add(reloadBtn);
 
-        JButton refreshBtn = createHeaderButton("\u21BB Context", "Send test plan context to Claude Code");
+        String cliName = selectedCli != null ? selectedCli.getName() : "AI CLI";
+        JButton refreshBtn = createHeaderButton("\u21BB Context", "Send test plan context to " + cliName);
         refreshBtn.addActionListener(e -> sendTestPlanContext());
         buttonPanel.add(refreshBtn);
 
-        JButton restartBtn = createHeaderButton("\u25B6 Restart", "Restart Claude Code");
+        JButton restartBtn = createHeaderButton("\u25B6 Restart", "Restart " + cliName);
         restartBtn.addActionListener(e -> restartClaudeCode());
         buttonPanel.add(restartBtn);
 
-        JButton stopBtn = createHeaderButton("\u25A0 Stop", "Stop Claude Code");
+        JButton stopBtn = createHeaderButton("\u25A0 Stop", "Stop " + cliName);
         stopBtn.addActionListener(e -> stopClaudeCode());
         buttonPanel.add(stopBtn);
+
+        if (cliComboBox != null) {
+            cliComboBox.addActionListener(e -> {
+                String active = selectedCli != null ? selectedCli.getName() : "AI CLI";
+                refreshBtn.setToolTipText("Send test plan context to " + active);
+                restartBtn.setToolTipText("Restart " + active);
+                stopBtn.setToolTipText("Stop " + active);
+            });
+        }
 
         header.add(buttonPanel, BorderLayout.EAST);
 
