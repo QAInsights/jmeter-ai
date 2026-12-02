@@ -1,7 +1,10 @@
 package org.qainsights.jmeter.ai.gui;
 
 import java.awt.Insets;
+import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
+import javax.swing.JPanel;
+import javax.swing.SwingUtilities;
 import org.junit.jupiter.api.Test;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 
@@ -51,6 +54,50 @@ class DonateButtonTest {
             button.removeNotify();
         }
         assertFalse(button.isAnimationRunning());
+    }
+
+    @Test
+    void hoverAnimationStopsOnExitHideAndRemoval() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            DonateButton button = new DonateButton();
+            hover(button, MouseEvent.MOUSE_ENTERED);
+            assertFalse(button.isAnimationRunning());
+
+            JPanel parent = new JPanel();
+            parent.add(button);
+            parent.addNotify();
+            try {
+                hover(button, MouseEvent.MOUSE_ENTERED);
+                assertTrue(button.isAnimationRunning());
+                hover(button, MouseEvent.MOUSE_EXITED);
+                assertFalse(button.isAnimationRunning());
+
+                hover(button, MouseEvent.MOUSE_ENTERED);
+                parent.setVisible(false);
+                assertFalse(button.isAnimationRunning());
+                hover(button, MouseEvent.MOUSE_ENTERED);
+                assertFalse(button.isAnimationRunning());
+
+                parent.setVisible(true);
+                hover(button, MouseEvent.MOUSE_ENTERED);
+                assertTrue(button.isAnimationRunning());
+                parent.remove(button);
+                assertFalse(button.isAnimationRunning());
+            } finally {
+                parent.removeNotify();
+            }
+        });
+    }
+
+    private static void hover(DonateButton button, int type) {
+        var event = new MouseEvent(button, type, 0, 0, 0, 0, 0, 0, 0, false, MouseEvent.NOBUTTON);
+        for (var listener : button.getMouseListeners()) {
+            if (type == MouseEvent.MOUSE_ENTERED) {
+                listener.mouseEntered(event);
+            } else {
+                listener.mouseExited(event);
+            }
+        }
     }
 
     @Test

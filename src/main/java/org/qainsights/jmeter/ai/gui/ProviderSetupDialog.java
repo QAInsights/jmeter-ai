@@ -99,6 +99,7 @@ final class ProviderSetupDialog extends JDialog {
             "Saved key. Paste a replacement.";
 
     private final Consumer<ProviderSetupOption> onSaved;
+    private Runnable onKeyRemoved = () -> { };
     private final ProviderConnectionTester connectionTester;
     private final Path propertiesPath;
     private final Runnable testCompletionCallback;
@@ -1312,6 +1313,16 @@ final class ProviderSetupDialog extends JDialog {
         if (choice != javax.swing.JOptionPane.YES_OPTION) {
             return;
         }
+        persistKeyRemoval(option);
+    }
+
+    void setOnKeyRemoved(Runnable onKeyRemoved) {
+        this.onKeyRemoved = onKeyRemoved;
+    }
+
+    void persistKeyRemoval(ProviderSetupOption option) {
+        var properties = org.apache.jmeter.util.JMeterUtils.getJMeterProperties();
+        Object previous = properties.get(option.keyProperty());
         try {
             LinkedHashMap<String, String> cleared = new LinkedHashMap<>();
             cleared.put(option.keyProperty(), "");
@@ -1321,8 +1332,13 @@ final class ProviderSetupDialog extends JDialog {
             }
             selectOption(option);
             setStatus("Removed saved key for " + option.displayName() + ".", ThemeColors.info());
-            onSaved.accept(option);
-        } catch (Exception e) {
+            onKeyRemoved.run();
+        } catch (IOException e) {
+            if (previous == null) {
+                properties.remove(option.keyProperty());
+            } else {
+                properties.put(option.keyProperty(), previous);
+            }
             setStatus("Could not remove key: " + e.getMessage(), ThemeColors.error());
         }
     }
@@ -1416,7 +1432,8 @@ final class ProviderSetupDialog extends JDialog {
         if (savedKeyUsed) {
             key = AiConfig.getProperty(selectedOption.keyProperty(), "");
         }
-        if ((selectedOption.requiresKey() || keyedSmartBackend) && (key == null || key.isBlank())) {
+        if ((keyedSmartBackend || (selectedOption.requiresKey() && !hasGatewayCredentials(selectedOption)))
+                && (key == null || key.isBlank())) {
             setStatus("Paste an API key before testing the connection.", ThemeColors.error());
             return;
         }
@@ -1654,7 +1671,7 @@ final class ProviderSetupDialog extends JDialog {
                         && ProviderStatus.isApiKeyConfigured(option.keyProperty())
                         && key.equals(AiConfig.getProperty(option.keyProperty(), ""));
             }
-            return key.equals(readKey());
+            return key.equals(readKey()) && (!key.isBlank() || hasGatewayCredentials(option));
         }
         try {
             ProviderConnectionTester.OllamaEndpoint endpoint =
@@ -1799,7 +1816,7 @@ final class ProviderSetupDialog extends JDialog {
         } else if (selectedOption.requiresKey()) {
             String key = readKey();
             if (key.isBlank()
-                    && !ProviderStatus.isApiKeyConfigured(selectedOption.keyProperty())) {
+                    && !isConfigured(selectedOption)) {
                 setStatus("Paste an API key before saving.", ThemeColors.error());
                 return;
             }
@@ -2096,16 +2113,7 @@ final class ProviderSetupDialog extends JDialog {
             return Boolean.parseBoolean(AiConfig.getProperty(OpenCodeCliProvider.ENABLED_KEY, "false"));
         }
         if (option.requiresKey()) {
-            if (ProviderStatus.isApiKeyConfigured(option.keyProperty())) {
-                return true;
-            }
-            if (option == ProviderSetupOption.ANTHROPIC) {
-                return org.qainsights.jmeter.ai.utils.GatewayConfig.hasAnthropicGatewayCredentials();
-            }
-            if (option == ProviderSetupOption.OPENAI) {
-                return org.qainsights.jmeter.ai.utils.GatewayConfig.hasOpenAiGatewayCredentials();
-            }
-            return false;
+            return ProviderStatus.isApiKeyConfigured(option.keyProperty()) || hasGatewayCredentials(option);
         }
         if (option == ProviderSetupOption.SMART_ROUTING) {
             String backend = AgentJudgmentConfig.provider();
@@ -2133,7 +2141,16 @@ final class ProviderSetupDialog extends JDialog {
     }
 
     static String keyPlaceholder(ProviderSetupOption option) {
-        return isConfigured(option) ? SAVED_KEY_PLACEHOLDER : "Paste your API key";
+        return ProviderStatus.isApiKeyConfigured(option.keyProperty()) ? SAVED_KEY_PLACEHOLDER
+                : hasGatewayCredentials(option) ? "Gateway credentials configured" : "Paste your API key";
+    }
+
+    private static boolean hasGatewayCredentials(ProviderSetupOption option) {
+        return switch (option) {
+            case ANTHROPIC -> org.qainsights.jmeter.ai.utils.GatewayConfig.hasAnthropicGatewayCredentials();
+            case OPENAI -> org.qainsights.jmeter.ai.utils.GatewayConfig.hasOpenAiGatewayCredentials();
+            default -> false;
+        };
     }
 
     private void copySettings() {

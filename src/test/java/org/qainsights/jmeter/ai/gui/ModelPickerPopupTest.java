@@ -195,6 +195,39 @@ class ModelPickerPopupTest {
     }
 
     @Test
+    void emptyPickerDistinguishesNoModelsFromNoSearchMatches() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+        SwingUtilities.invokeAndWait(() -> {
+            JFrame owner = new JFrame();
+            var empty = new ModelPickerPopup(owner, List.of(), null, prefs(), ModelCapabilityCatalog.getInstance());
+            var populated = new ModelPickerPopup(owner, MODELS, null, prefs(), ModelCapabilityCatalog.getInstance());
+            try {
+                assertTrue(containsLabel(empty.getContentPane(), "No models available"));
+                empty.setFilterTextForTest("unknown");
+                assertTrue(containsLabel(empty.getContentPane(), "No models available"));
+                populated.setFilterTextForTest("unknown");
+                assertTrue(containsLabel(populated.getContentPane(), "No matching models"));
+            } finally {
+                empty.dispose();
+                populated.dispose();
+                owner.dispose();
+            }
+        });
+    }
+
+    private static boolean containsLabel(java.awt.Container root, String text) {
+        for (var component : root.getComponents()) {
+            if (component instanceof javax.swing.JLabel label && text.equals(label.getText())) {
+                return true;
+            }
+            if (component instanceof java.awt.Container child && containsLabel(child, text)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @Test
     void pressingBlankSpaceDoesNotMoveTheSelectionToTheLastRow() throws Exception {
         withPickerList((models, row, blank) -> {
             models.setSelectedIndex(0);

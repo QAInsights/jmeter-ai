@@ -208,7 +208,7 @@ class ModelSelectorPanelTest {
         ModelSelectorPanel panel = panel(prefs());
         panel.setModels(List.of(), "claude-opus-4-8");
         assertNull(panel.getSelectedModel());
-        assertEquals("Loading available models\u2026", panel.buttonText());
+        assertEquals("No models loaded", panel.buttonText());
     }
 
     @Test
@@ -218,6 +218,26 @@ class ModelSelectorPanelTest {
         panel.setModels(List.of(), null);
 
         assertTrue(selectorButtonOf(panel).isEnabled());
+        assertEquals("No models loaded", panel.buttonText());
+    }
+
+    @Test
+    void losingTheLastModelClearsTheFavoriteAndNotifiesRouting() {
+        var preferences = prefs();
+        var panel = panel(preferences);
+        var selected = new java.util.ArrayList<String>();
+        panel.setSelectionListener(selected::add);
+        panel.setModels(MODELS, "openai:gpt-5.1");
+        preferences.togglePinned("openai:gpt-5.1");
+        assertTrue(starButtonOf(panel).isSelected());
+
+        panel.setModels(List.of(), null);
+
+        assertNull(panel.getSelectedModel());
+        assertFalse(starButtonOf(panel).isSelected());
+        assertFalse(starButtonOf(panel).isEnabled());
+        assertEquals(2, selected.size());
+        assertNull(selected.get(1));
     }
 
     @Test

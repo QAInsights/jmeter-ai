@@ -276,6 +276,9 @@ public class AiChatPanel
         loadModelsInBackground();
         add(createChatPanel(largerFont), BorderLayout.CENTER);
         add(createBottomPanel(largerFont), BorderLayout.SOUTH);
+        if (!providerStatus().isReady() && starterService != null) {
+            modelSelectorPanel.setModels(List.of(StarterAiService.MODEL_ID), StarterAiService.MODEL_ID);
+        }
 
         // Display welcome message (skipped when a previous session is restored)
         if (!restoreLastSessionIfEnabled()) {
@@ -516,7 +519,7 @@ public class AiChatPanel
      */
     private void onModelSelected(String selectedModel) {
         log.info("Model selected: {}", selectedModel);
-        if (interactionModeSelector != null && selectedModel != null) {
+        if (interactionModeSelector != null) {
             interactionModeSelector.setModelSupportsAgent(
                     supportsAgent(selectedModel));
         }
@@ -1293,6 +1296,7 @@ public class AiChatPanel
                     }
                     selectFirstModelForPendingProvider(models);
                     refreshWelcomeIfReady();
+                    refreshStarterSuggestion();
                 } catch (Exception e) {
                     log.error("Failed to load models", e);
                 } finally {
@@ -1356,6 +1360,10 @@ public class AiChatPanel
                 this::reloadProvidersAfterSave,
                 ollamaDetected,
                 initialOption);
+        dialog.setOnKeyRemoved(() -> {
+            pendingProviderSelection = null;
+            reloadProviders(modelSelectorPanel.getSelectedModel());
+        });
         dialog.setVisible(true);
     }
 
@@ -1369,7 +1377,7 @@ public class AiChatPanel
         }
         for (String model : models) {
             if (modelBelongsToProvider(model, pendingProviderSelection)) {
-                modelSelectorPanel.applyIfAvailable(model);
+                modelSelectorPanel.select(model);
                 pendingProviderSelection = null;
                 return;
             }
@@ -1523,7 +1531,9 @@ public class AiChatPanel
 
     private void refreshStarterSuggestion() {
         if (starterSuggestions != null) {
-            starterSuggestions.setSuggestions(transcript.isWelcomeShowing() && canChatNow()
+            starterSuggestions.setSuggestions(transcript.isWelcomeShowing()
+                            && (providerStatus().isReady() || (starterService != null
+                            && StarterAiService.MODEL_ID.equals(modelSelectorPanel.getSelectedModel())))
                             ? currentStarterSuggestions() : List.of(),
                     this::useStarterSuggestion);
         }

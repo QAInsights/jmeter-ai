@@ -313,7 +313,7 @@ public final class ProviderConnectionTester {
             String name = entry.getKey();
             String value = entry.getValue();
             if (name != null && !name.isBlank() && value != null) {
-                builder.header(name.trim(), value);
+                builder.setHeader(name.trim(), value);
             }
         }
     }

@@ -30,9 +30,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -42,7 +44,7 @@ public class Models {
     private static final long OLLAMA_DISCOVERY_TIMEOUT_SECONDS = 2L;
     private static final long PROVIDER_DISCOVERY_TIMEOUT_SECONDS = 12L;
 
-    private record DiscoveryTask(String provider, CompletableFuture<List<String>> future, long timeoutSeconds) {
+    record DiscoveryTask(String provider, CompletableFuture<List<String>> future, long timeoutSeconds) {
     }
 
     /**
@@ -77,7 +79,7 @@ public class Models {
                 && (ProviderStatus.isBedrockConfigured()
                 || "bedrock".equalsIgnoreCase(AiConfig.getProperty("jmeter.ai.service.type", "")));
 
-        ExecutorService pool = Executors.newFixedThreadPool(8, r -> {
+        ExecutorService pool = Executors.newFixedThreadPool(9, r -> {
             Thread t = new Thread(r, "fw-model-discovery");
             t.setDaemon(true);
             return t;
@@ -216,7 +218,7 @@ public class Models {
         return allModels;
     }
 
-    private static DiscoveryTask submitDiscovery(
+    static DiscoveryTask submitDiscovery(
             ExecutorService pool, String provider, long timeoutSeconds, Supplier<List<String>> loader) {
         CompletableFuture<List<String>> future = CompletableFuture.supplyAsync(() -> {
             try {
@@ -227,21 +229,24 @@ public class Models {
                 return List.of();
             }
         }, pool);
-        return new DiscoveryTask(provider, future, timeoutSeconds);
+        return new DiscoveryTask(provider, future.orTimeout(timeoutSeconds, TimeUnit.SECONDS), timeoutSeconds);
     }
 
     private static void collectDiscovery(DiscoveryTask task, List<String> allModels) {
         try {
-            List<String> ids = task.future().get(task.timeoutSeconds(), TimeUnit.SECONDS);
+            List<String> ids = task.future().get();
             allModels.addAll(ids);
             if (!ids.isEmpty()) {
                 log.info("Added {} {} models to selector", ids.size(), task.provider());
             }
-        } catch (java.util.concurrent.TimeoutException e) {
-            task.future().cancel(true);
-            log.warn("Timed out loading {} models after {}s", task.provider(), task.timeoutSeconds());
-        } catch (Exception e) {
-            log.error("Error collecting {} models: {}", task.provider(), e.getMessage(), e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (ExecutionException e) {
+            if (e.getCause() instanceof TimeoutException) {
+                log.warn("Timed out loading {} models after {}s", task.provider(), task.timeoutSeconds());
+            } else {
+                log.error("Error collecting {} models", task.provider(), e.getCause());
+            }
         }
     }
 

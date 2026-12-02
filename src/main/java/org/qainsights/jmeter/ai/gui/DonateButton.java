@@ -6,6 +6,7 @@ import java.awt.Graphics2D;
 import java.awt.Insets;
 import java.awt.RenderingHints;
 import java.awt.event.MouseAdapter;
+import java.awt.event.HierarchyEvent;
 import java.awt.event.MouseEvent;
 import javax.swing.JButton;
 import javax.swing.Timer;
@@ -46,10 +47,15 @@ class DonateButton extends JButton {
         setToolTipText("Support this project as it takes time, tokens and resources to build and maintain");
         getAccessibleContext().setAccessibleName("Donate to support Feather Wand");
         animationTimer = new Timer(45, event -> advanceAnimation());
+        addHierarchyListener(event -> {
+            if ((event.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0 && !isShowing()) {
+                animationTimer.stop();
+            }
+        });
         addMouseListener(new MouseAdapter() {
             @Override
             public void mouseEntered(MouseEvent e) {
-                if (isDisplayable()) {
+                if (isShowing()) {
                     animationTimer.start();
                 }
             }
@@ -65,12 +71,6 @@ class DonateButton extends JButton {
         if (getText() == null || getText().isEmpty()) {
             setIcon(BrandLogo.actionIcon("coffee", 16));
         }
-    }
-
-    @Override
-    public void addNotify() {
-        super.addNotify();
-        // Stay calm at rest; animation starts on hover instead of spinning at 22fps continuously.
     }
 
     @Override

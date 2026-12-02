@@ -549,7 +549,8 @@ class ModelPickerPopup extends JDialog {
         next.addAll(visibleModels);
         listModel = next;
         modelList.setModel(next);
-        modelScroll.setViewportView(visibleModels.isEmpty() ? emptyStateLabel() : modelList);
+        modelScroll.setViewportView(visibleModels.isEmpty()
+                ? emptyStateLabel(filterField.getText().isBlank() || allModels.isEmpty()) : modelList);
         if (!selectVisible(keep) && listModel.getSize() > 0) {
             modelList.setSelectedIndex(0);
         }
@@ -578,8 +579,9 @@ class ModelPickerPopup extends JDialog {
         modelList.ensureIndexIsVisible(next);
     }
 
-    private static javax.swing.JLabel emptyStateLabel() {
-        javax.swing.JLabel label = new javax.swing.JLabel("No matching models", javax.swing.SwingConstants.CENTER);
+    private static javax.swing.JLabel emptyStateLabel(boolean noModels) {
+        javax.swing.JLabel label = new javax.swing.JLabel(
+                noModels ? "No models available" : "No matching models", javax.swing.SwingConstants.CENTER);
         label.setForeground(ThemeColors.secondaryText());
         label.setBorder(BorderFactory.createEmptyBorder(UiTokens.SPACE_4, UiTokens.SPACE_3, UiTokens.SPACE_4, UiTokens.SPACE_3));
         return label;

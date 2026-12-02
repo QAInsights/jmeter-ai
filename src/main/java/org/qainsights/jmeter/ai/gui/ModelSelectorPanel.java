@@ -137,14 +137,21 @@ class ModelSelectorPanel extends JPanel {
             selectorButton.setEnabled(true);
             applyModel(toSelect);
         } else {
+            boolean selectionCleared = currentModel != null;
             currentModel = null;
             starButton.setEnabled(false);
+            syncStar();
             if (connectProviderAction != null && cliProviders.isEmpty()) {
                 selectorButton.setText("Connect a provider\u2026");
                 selectorButton.setToolTipText("No models loaded — click to connect a provider");
                 selectorButton.setEnabled(true);
             } else {
+                selectorButton.setText("No models loaded");
+                selectorButton.setToolTipText("No models loaded");
                 selectorButton.setEnabled(!cliProviders.isEmpty());
+            }
+            if (selectionCleared) {
+                selectionListener.accept(null);
             }
         }
     }
