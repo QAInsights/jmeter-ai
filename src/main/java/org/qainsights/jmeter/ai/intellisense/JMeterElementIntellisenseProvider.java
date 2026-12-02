@@ -10,6 +10,7 @@ import javax.swing.tree.TreeNode;
 import org.apache.jmeter.gui.GuiPackage;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.apache.jmeter.testelement.TestElement;
+import org.qainsights.jmeter.ai.utils.JMeterElementLabels;
 
 /**
  * Supplies live test-plan elements for @ mention completion. The tree is read
@@ -152,45 +153,7 @@ public class JMeterElementIntellisenseProvider {
 
     static String friendlyType(TestElement element) {
         String guiClass = element.getPropertyAsString(TestElement.GUI_CLASS);
-        String simple = guiClass == null || guiClass.isBlank()
-                ? element.getClass().getSimpleName()
-                : guiClass.substring(guiClass.lastIndexOf('.') + 1);
-        if (simple.endsWith("Gui")) {
-            simple = simple.substring(0, simple.length() - 3);
-        }
-        return switch (simple) {
-            case "HttpTestSample" -> "HTTP Request";
-            case "GraphQLHTTPSampler" -> "GraphQL HTTP Request";
-            case "TestPlan" -> "Test Plan";
-            case "ThreadGroup" -> "Thread Group";
-            case "TransactionController" -> "Transaction Controller";
-            case "ResponseAssertion", "Assertion" -> "Response Assertion";
-            case "JSR223PostProcessor" -> "JSR223 PostProcessor";
-            case "JSR223PreProcessor" -> "JSR223 PreProcessor";
-            case "JSR223Sampler" -> "JSR223 Sampler";
-            case "CSVDataSet" -> "CSV Data Set";
-            default -> humanize(simple);
-        };
-    }
-
-    private static String humanize(String value) {
-        if (value == null || value.isBlank()) {
-            return "JMeter Element";
-        }
-        String spaced = value
-                .replace("Proxy", "")
-                .replaceAll("([a-z])([A-Z])", "$1 $2")
-                .replaceAll("([A-Z]+)([A-Z][a-z])", "$1 $2")
-                .trim();
-        return spaced
-                .replace("Http", "HTTP")
-                .replace("Jsr", "JSR")
-                .replace("Csv", "CSV")
-                .replace("Json", "JSON")
-                .replace("Xpath", "XPath")
-                .replace("Jdbc", "JDBC")
-                .replace("Ftp", "FTP")
-                .replace("Tcp", "TCP")
-                .replace("Jms", "JMS");
+        return JMeterElementLabels.forClassName(guiClass == null || guiClass.isBlank()
+                ? element.getClass().getSimpleName() : guiClass);
     }
 }

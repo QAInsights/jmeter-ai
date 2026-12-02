@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.LinkedHashMap;
 
 import org.apache.jmeter.assertions.ResponseAssertion;
+import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.apache.jmeter.protocol.http.sampler.HTTPSamplerProxy;
 import org.apache.jmeter.reporters.ResultCollector;
 import org.apache.jmeter.testelement.TestElement;
@@ -16,6 +17,113 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PlanDiffTest {
+    @Test
+    void liveRenameIsOneModification() {
+        JMeterTreeNode parent = node(new TestPlan("Test Plan"));
+        JMeterTreeNode request = node(sampler("Login", "/login"));
+        parent.add(request);
+        var before = liveSnapshot(parent);
+
+        request.setName("Sign in");
+
+        PlanDiff diff = PlanDiff.between(before, liveSnapshot(parent));
+        assertOnlyModified(diff, "Test Plan/Sign in");
+        assertEquals("Login", diff.modified().get(0).beforeProperties().get(TestElement.NAME));
+        assertEquals("Sign in", diff.modified().get(0).afterProperties().get(TestElement.NAME));
+    }
+
+    @Test
+    void renamingParentDoesNotModifyItsChildren() {
+        JMeterTreeNode plan = node(new TestPlan("Test Plan"));
+        JMeterTreeNode parent = threadGroup("Group C");
+        plan.add(parent);
+        parent.add(node(sampler("Request", "/request")));
+        var before = liveSnapshot(plan);
+
+        parent.setName("Renamed C");
+
+        assertOnlyModified(PlanDiff.between(before, liveSnapshot(plan)), "Test Plan/Renamed C");
+    }
+
+    @Test
+    void addAndRenameCountsAnAdditionAndAModificationEvenAtTheOldPath() {
+        JMeterTreeNode plan = node(new TestPlan("Test Plan"));
+        JMeterTreeNode parent = threadGroup("Group C");
+        plan.add(parent);
+        parent.add(node(sampler("Request", "/request")));
+        var before = liveSnapshot(plan);
+
+        parent.setName("Renamed C");
+        plan.add(threadGroup("Group C"));
+
+        PlanDiff diff = PlanDiff.between(before, liveSnapshot(plan));
+        assertEquals(List.of("Test Plan/Group C"), diff.added().stream().map(PlanDiff.ElementChange::path).toList());
+        assertEquals(List.of("Test Plan/Renamed C"), diff.modified().stream().map(PlanDiff.ElementChange::path).toList());
+        assertTrue(diff.removed().isEmpty());
+    }
+
+    @Test
+    void movingASubtreeCountsOnlyTheMovedNodeAsModified() {
+        JMeterTreeNode plan = node(new TestPlan("Test Plan"));
+        JMeterTreeNode source = threadGroup("Source");
+        JMeterTreeNode target = threadGroup("Target");
+        plan.add(source);
+        plan.add(target);
+        JMeterTreeNode request = node(sampler("Login", "/login"));
+        ResponseAssertion assertion = new ResponseAssertion();
+        assertion.setName("Check");
+        request.add(node(assertion));
+        source.add(request);
+        var before = liveSnapshot(plan);
+
+        target.add(request);
+
+        assertOnlyModified(PlanDiff.between(before, liveSnapshot(plan)), "Test Plan/Target/Login");
+    }
+
+    @Test
+    void livePropertyEditRemainsAModification() {
+        JMeterTreeNode plan = node(new TestPlan("Test Plan"));
+        HTTPSamplerProxy request = sampler("Login", "/login");
+        plan.add(node(request));
+        var before = liveSnapshot(plan);
+
+        request.setPath("/signin");
+
+        PlanDiff diff = PlanDiff.between(before, liveSnapshot(plan));
+        assertOnlyModified(diff, "Test Plan/Login");
+        assertEquals("/signin", diff.modified().get(0).afterProperties().get("HTTPSampler.path"));
+    }
+
+    private static void assertOnlyModified(PlanDiff diff, String path) {
+        assertEquals(List.of(path), diff.modified().stream().map(PlanDiff.ElementChange::path).toList());
+        assertTrue(diff.added().isEmpty());
+        assertTrue(diff.removed().isEmpty());
+    }
+
+    private static Map<String, PlanDiff.ElementSnapshot> liveSnapshot(JMeterTreeNode root) {
+        return PlanDiff.snapshotWithNodeIdentity(toTree(root));
+    }
+
+    private static HashTree toTree(JMeterTreeNode node) {
+        HashTree tree = new ListedHashTree();
+        HashTree children = tree.add(node);
+        for (int i = 0; i < node.getChildCount(); i++) {
+            children.add(toTree((JMeterTreeNode) node.getChildAt(i)));
+        }
+        return tree;
+    }
+
+    private static JMeterTreeNode node(TestElement element) {
+        return new JMeterTreeNode(element, null);
+    }
+
+    private static JMeterTreeNode threadGroup(String name) {
+        var group = new org.apache.jmeter.threads.ThreadGroup();
+        group.setName(name);
+        return node(group);
+    }
+
     @Test
     void preservesTreeInsertionOrderInSnapshotsAndDiffs() {
         HashTree tree = plan();

@@ -118,6 +118,7 @@ public class CommandDispatcher {
                 handleOptimizeCommand();
                 return;
             case "@code":
+                cb.removeLoadingIndicator();
                 cb.appendRedMessage(
                         "The @code command is disabled. Please use the right-click context menu in the JSR223 editor instead.");
                 cb.setInputEnabled(true);
@@ -148,7 +149,7 @@ public class CommandDispatcher {
                 return;
             case "@fix":
                 Telemetry.record(TelemetryFeature.CMD_FIX);
-                new FixCommandRunner(cb, agentFactory).run();
+                new FixCommandRunner(cb, agentFactory, glowController).run();
                 return;
             default:
                 break;

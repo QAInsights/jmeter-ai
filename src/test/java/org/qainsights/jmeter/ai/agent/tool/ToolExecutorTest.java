@@ -6,6 +6,8 @@ import org.junit.jupiter.api.Test;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -103,6 +105,30 @@ class ToolExecutorTest {
     void execute_toolReturnsNull_returnsNullResultError() {
         registry.register(tool(ToolSpec.builder("nullish").build(), args -> null));
         assertEquals(ToolExecutor.ERR_NULL_RESULT, executor.execute("nullish", new HashMap<>()).getErrorCode());
+    }
+
+    @Test
+    void execute_alreadyStoppedSkipsConfirmationAndToolExecution() {
+        registry.register(tool(ToolSpec.builder("delete_element").build(),
+                args -> fail("Stopped tool should not execute")));
+        ToolExecutor gated = new ToolExecutor(registry, Set.of("delete_element"),
+                (name, args) -> fail("Stopped tool should not ask for confirmation"));
+
+        assertEquals("cancelled", gated.execute("delete_element", Map.of(), () -> true).getErrorCode());
+    }
+
+    @Test
+    void execute_stoppedDuringConfirmationDoesNotRunApprovedTool() {
+        var stopped = new AtomicBoolean();
+        registry.register(tool(ToolSpec.builder("delete_element").build(),
+                args -> fail("Stopped tool should not execute")));
+        ToolExecutor gated = new ToolExecutor(registry, Set.of("delete_element"), (name, args) -> {
+            stopped.set(true);
+            return true;
+        });
+
+        assertEquals("cancelled",
+                gated.execute("delete_element", Map.of(), stopped::get).getErrorCode());
     }
 
     @Test

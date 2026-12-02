@@ -22,7 +22,7 @@ class TranscriptViewTest {
         org.junit.jupiter.api.Assertions.assertFalse(hasVisibleRetry(view.getCard(0)));
         view.setRetryHandler(() -> { });
         view.appendStreamToken("Partial");
-        assertEquals("Partial", view.abandonStream());
+        assertEquals("Partial", view.abandonStream(true));
         assertTrue(hasVisibleRetry(view.getCard(1)));
     }
 

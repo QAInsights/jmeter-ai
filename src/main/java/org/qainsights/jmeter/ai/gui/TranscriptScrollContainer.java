@@ -2,8 +2,12 @@ package org.qainsights.jmeter.ai.gui;
 
 import java.awt.BorderLayout;
 import java.awt.Component;
+import java.awt.EventQueue;
 import java.awt.FlowLayout;
 import java.awt.Point;
+import java.awt.event.KeyEvent;
+import java.awt.event.MouseEvent;
+import java.awt.event.MouseWheelEvent;
 import javax.swing.BorderFactory;
 import javax.swing.JPanel;
 import javax.swing.JScrollBar;
@@ -84,12 +88,27 @@ final class TranscriptScrollContainer extends JPanel {
         updateJumpVisibility();
     }
 
+    void scrollSelectionDrag(Component source, Point point) {
+        var viewport = scrollPane.getViewport();
+        int y = SwingUtilities.convertPoint(source, point, viewport).y;
+        int distance = y < 0 ? y : Math.max(0, y - viewport.getHeight() + 1);
+        JScrollBar bar = scrollPane.getVerticalScrollBar();
+        int target = Math.max(bar.getMinimum(),
+                Math.min(bar.getMaximum() - bar.getVisibleAmount(), bar.getValue() + distance));
+        if (target != bar.getValue()) {
+            following = false;
+            bar.setValue(target);
+            following = ChatScroller.isPinnedToBottom(scrollPane);
+            updateJumpVisibility();
+        }
+    }
+
     private void scrollRangeChanged(JScrollBar bar) {
         boolean geometryChanged = bar.getVisibleAmount() != previousExtent || bar.getMaximum() != previousMaximum;
         boolean positionChanged = bar.getValue() != previousValue;
         rememberScrollRange(bar);
         boolean atBottom = ChatScroller.isPinnedToBottom(scrollPane);
-        if (!geometryChanged && positionChanged) {
+        if (!geometryChanged && positionChanged && isScrollInput(bar)) {
             following = atBottom;
         }
         if (following && !atBottom && !bar.getValueIsAdjusting() && !followQueued) {
@@ -100,6 +119,19 @@ final class TranscriptScrollContainer extends JPanel {
             });
         }
         updateJumpVisibility();
+    }
+
+    private boolean isScrollInput(JScrollBar bar) {
+        // The scroll pane mirrors viewport moves (including layout and caret requests) to the bar.
+        // A bar-driven scroll changes the model before its new position reaches the viewport.
+        if (bar.getValueIsAdjusting() || bar.getValue() != scrollPane.getViewport().getViewPosition().y) {
+            return true;
+        }
+        var event = EventQueue.getCurrentEvent();
+        return (event instanceof KeyEvent || event instanceof MouseWheelEvent
+                        || event instanceof MouseEvent mouse && mouse.getID() == MouseEvent.MOUSE_DRAGGED)
+                && event.getSource() instanceof Component source
+                && SwingUtilities.isDescendingFrom(source, scrollPane);
     }
 
     private void rememberScrollRange(JScrollBar bar) {

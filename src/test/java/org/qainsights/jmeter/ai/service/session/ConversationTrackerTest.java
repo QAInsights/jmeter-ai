@@ -68,6 +68,33 @@ class ConversationTrackerTest {
     }
 
     @Test
+    void revertingAgentRunReplacesOnlyItsRepliesAndPersistsTheReminder() {
+        var store = new ConversationStore(tempDir.resolve("sessions"));
+        var tracker = new ConversationTracker(store);
+        tracker.addTurn("user", "Earlier request", "", List.of());
+        tracker.addTurn("assistant", "Earlier reply", "", List.of());
+        tracker.addTurn("user", "Rename Group C", "", List.of());
+        int requestIndex = tracker.currentUserTurnIndex();
+        tracker.addTurn("tool", "Changed Group C", "", List.of());
+        tracker.addTurn("assistant", "Renamed Group C", "", List.of());
+        tracker.addTurn("user", "Later request", "", List.of());
+        tracker.addTurn("assistant", "Later reply", "", List.of());
+
+        tracker.revertAgentRun(requestIndex, "", List.of());
+
+        var restored = new ConversationTracker(store);
+        restored.adopt(store.load(tracker.sessionId()).orElseThrow());
+        String note = restored.agentUndoReminder();
+        assertTrue(note.contains("The plan was restored to its pre-run state."));
+        assertEquals(List.of("Earlier request", "Earlier reply",
+                "[Reverted by user via Undo — do not reapply]\n\nRename Group C", note,
+                "Later request", "Later reply"), restored.providerHistory(false));
+        assertEquals(tracker.historyCopy(), restored.historyCopy());
+        restored.rotate("", List.of());
+        assertTrue(restored.agentUndoReminder().isEmpty());
+    }
+
+    @Test
     void rotateArchivesAndStartsFresh() {
         ConversationTracker tracker = tracker();
         tracker.addTurn("user", "old", "", List.of());

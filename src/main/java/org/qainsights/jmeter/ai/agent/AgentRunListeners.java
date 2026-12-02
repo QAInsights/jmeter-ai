@@ -1,15 +1,18 @@
 package org.qainsights.jmeter.ai.agent;
 
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 import org.qainsights.jmeter.ai.agent.jmeter.TestRunSummary;
+import org.qainsights.jmeter.ai.agent.jmeter.TestRunController;
 import org.qainsights.jmeter.ai.agent.loop.AssistantTurn;
+import org.qainsights.jmeter.ai.agent.loop.ToolOutcome;
 
 /**
  * The optional per-run callbacks {@link JMeterAgent} reports to: tool-activity
  * progress lines, tool-call starts (for the tree activity cue), streamed reasoning,
  * Jev routing/expansion notices, Jev failure-triage notices, and completed test-result
- * summaries. Any slot may be null; {@link #empty()} is the no-op bundle for callers that
+ * summaries, and completed tool calls. Any slot may be null; {@link #empty()} is the no-op bundle for callers that
  * want none of them.
  */
 public record AgentRunListeners(Consumer<String> progress,
@@ -17,7 +20,28 @@ public record AgentRunListeners(Consumer<String> progress,
                                 Consumer<String> reasoning,
                                 Consumer<AgentRequestRouter.Notice> routingNotice,
                                 Consumer<TriageNotice> triageNotice,
-                                Consumer<TestRunSummary> testResults) {
+                                Consumer<TestRunSummary> testResults,
+                                BiConsumer<AssistantTurn.ToolCall, ToolOutcome> toolCompleted,
+                                TestRunController testRunController) {
+
+    public AgentRunListeners(Consumer<String> progress,
+                             Consumer<AssistantTurn.ToolCall> toolCallStarted,
+                             Consumer<String> reasoning,
+                             Consumer<AgentRequestRouter.Notice> routingNotice,
+                             Consumer<TriageNotice> triageNotice,
+                             Consumer<TestRunSummary> testResults,
+                             BiConsumer<AssistantTurn.ToolCall, ToolOutcome> toolCompleted) {
+        this(progress, toolCallStarted, reasoning, routingNotice, triageNotice, testResults, toolCompleted, null);
+    }
+
+    public AgentRunListeners(Consumer<String> progress,
+                             Consumer<AssistantTurn.ToolCall> toolCallStarted,
+                             Consumer<String> reasoning,
+                             Consumer<AgentRequestRouter.Notice> routingNotice,
+                             Consumer<TriageNotice> triageNotice,
+                             Consumer<TestRunSummary> testResults) {
+        this(progress, toolCallStarted, reasoning, routingNotice, triageNotice, testResults, null);
+    }
 
     public AgentRunListeners(Consumer<String> progress,
                              Consumer<AssistantTurn.ToolCall> toolCallStarted,

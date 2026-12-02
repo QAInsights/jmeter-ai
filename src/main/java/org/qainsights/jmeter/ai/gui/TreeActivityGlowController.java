@@ -131,7 +131,7 @@ public final class TreeActivityGlowController {
     private void tick() {
         TreeActivitySequencer.Frame<JMeterTreeNode> frame = sequencer.tick(System.currentTimeMillis());
         JMeterTreeNode previous = paintedNode;
-        paintedNode = frame.getTarget();
+        paintedNode = visibleNodeOrAncestor(frame.getTarget());
         paintedAlpha = frame.getAlpha();
         rotationAngle = (rotationAngle + ROTATION_STEP_DEGREES) % 360;
 
@@ -141,6 +141,30 @@ public final class TreeActivityGlowController {
         if (frame.isIdle() && previous == null) {
             timer.stop();
         }
+    }
+
+    /**
+     * Resolves {@code node} to the closest visible row when {@code node} sits inside
+     * a collapsed branch, so the glow surfaces on its collapsed parent rather than
+     * disappearing off-screen.
+     */
+    JMeterTreeNode visibleNodeOrAncestor(JMeterTreeNode node) {
+        if (node == null || installedOn == null) {
+            return node;
+        }
+        try {
+            JMeterTreeNode current = node;
+            while (current != null) {
+                if (installedOn.getPathBounds(new TreePath(current.getPath())) != null) {
+                    return current;
+                }
+                Object parent = current.getParent();
+                current = parent instanceof JMeterTreeNode ? (JMeterTreeNode) parent : null;
+            }
+        } catch (RuntimeException ignored) {
+            // Node may have been removed from the tree mid-run.
+        }
+        return node;
     }
 
     private void repaintRowFor(JMeterTreeNode node) {

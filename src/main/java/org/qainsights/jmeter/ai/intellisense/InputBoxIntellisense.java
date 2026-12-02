@@ -436,8 +436,10 @@ public class InputBoxIntellisense {
             List<String> suggestions;
             if (query != null) {
                 suggestions = promptSuggestions(query);
+                intellisensePopup.setFooterHint(IntellisensePopup.PROMPT_FOOTER_HINT);
             } else {
                 exitPromptMode();
+                intellisensePopup.setFooterHint(IntellisensePopup.DEFAULT_FOOTER_HINT);
                 String prefix = text.substring(atIdx, caret);
                 suggestions = mixedSuggestions(prefix);
             }

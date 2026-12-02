@@ -3,9 +3,12 @@ package org.qainsights.jmeter.ai.gui;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Cursor;
+import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.Insets;
+import java.awt.event.MouseEvent;
+import java.awt.event.MouseMotionAdapter;
 import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
@@ -13,6 +16,7 @@ import javax.swing.ImageIcon;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JTextPane;
+import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 import javax.swing.text.BadLocationException;
 import javax.swing.text.DefaultCaret;
@@ -74,6 +78,7 @@ class MessageCard extends JPanel {
     private JButton editButton;
     private JButton retryButton;
     private Timer copyResetTimer;
+    private String pendingMarkdown;
 
     MessageCard(Role role, Font font, MessageProcessor messageProcessor) {
         super(new BorderLayout());
@@ -108,6 +113,22 @@ class MessageCard extends JPanel {
         body = MarkdownLinkSupport.createPane();
         body.setEditable(false);
         ((DefaultCaret) body.getCaret()).setUpdatePolicy(DefaultCaret.NEVER_UPDATE);
+        body.addMouseMotionListener(new MouseMotionAdapter() {
+            @Override
+            public void mouseDragged(MouseEvent event) {
+                if ((event.getModifiersEx() & MouseEvent.BUTTON1_DOWN_MASK) != 0
+                        && body.getSelectionStart() != body.getSelectionEnd()
+                        && SwingUtilities.getAncestorOfClass(TranscriptScrollContainer.class, body)
+                                instanceof TranscriptScrollContainer container) {
+                    container.scrollSelectionDrag(body, event.getPoint());
+                }
+            }
+        });
+        body.addCaretListener(event -> {
+            if (event.getDot() == event.getMark() && pendingMarkdown != null) {
+                SwingUtilities.invokeLater(this::renderPendingMarkdown);
+            }
+        });
         body.setOpaque(false);
         if (font != null) {
             body.setFont(font);
@@ -313,6 +334,7 @@ class MessageCard extends JPanel {
      * so far (including previously streamed raw text).
      */
     void setMarkdownContent(String markdown) {
+        pendingMarkdown = null;
         rawText.setLength(0);
         rawText.append(markdown);
         try {
@@ -331,6 +353,23 @@ class MessageCard extends JPanel {
         }
         revalidate();
         repaint();
+    }
+
+    void finishStreamingText(String markdown) {
+        if (body.getSelectionStart() == body.getSelectionEnd()) {
+            setMarkdownContent(markdown);
+        } else {
+            rawText.setLength(0);
+            rawText.append(markdown);
+            pendingMarkdown = markdown;
+        }
+    }
+
+    private void renderPendingMarkdown() {
+        if (pendingMarkdown != null && body.getSelectionStart() == body.getSelectionEnd()) {
+            setMarkdownContent(pendingMarkdown);
+            setMaximumSize(new Dimension(Integer.MAX_VALUE, getPreferredSize().height));
+        }
     }
 
     /** Appends a raw (unparsed) text token, used while streaming. */

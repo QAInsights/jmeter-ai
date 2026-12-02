@@ -254,9 +254,9 @@ class AgentE2ETest {
         assertEquals(4, model.receivedOutcomes.size());
 
         // Progress lines include tool-call indicators
-        assertTrue(progress.stream().anyMatch(l -> l.contains("get_tree_state")));
-        assertTrue(progress.stream().anyMatch(l -> l.contains("add_element")));
-        assertTrue(progress.stream().anyMatch(l -> l.contains("update_element_property")));
+        assertTrue(progress.stream().anyMatch(l -> l.startsWith("→ Inspect test plan tree")));
+        assertTrue(progress.stream().anyMatch(l -> l.startsWith("→ Add ")));
+        assertTrue(progress.stream().anyMatch(l -> l.startsWith("→ Update ")));
     }
 
     @Test

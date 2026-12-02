@@ -92,6 +92,10 @@ public interface CommandCallback {
         return history.isEmpty() ? List.of() : history.subList(0, history.size() - 1);
     }
 
+    default String getAgentUndoReminder() {
+        return "";
+    }
+
     void addUserToConversationHistory(String entry);
 
     void addToConversationHistory(String entry);
@@ -147,6 +151,23 @@ public interface CommandCallback {
     }
 
     default void offerMakeItPass() {
+    }
+
+    /**
+     * Opens an agent-undo scope. Implementations that display an undo footer must override this
+     * and invalidate all earlier scope predicates when a new scope starts.
+     */
+    default BooleanSupplier beginAgentUndoScope() {
+        return () -> true;
+    }
+
+    /**
+     * Offers undo and takes ownership of the backup. Run {@code releaseBackup} exactly once
+     * on successful undo, when the footer is discarded or superseded, or immediately if no
+     * footer is offered. An unsuccessful undo leaves the backup available for retry.
+     */
+    default void appendAgentUndoFooter(String summary, BooleanSupplier undoAction, Runnable releaseBackup) {
+        releaseBackup.run();
     }
 
     void appendErrorMessageToChat(String context, Exception e);

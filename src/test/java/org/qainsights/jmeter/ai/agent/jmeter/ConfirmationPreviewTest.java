@@ -12,9 +12,11 @@ import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.qainsights.jmeter.ai.agent.correlation.CorrelationCandidateStore;
 import org.qainsights.jmeter.ai.agent.jmeter.ConfirmationPreview.Preview;
 import org.qainsights.jmeter.ai.agent.jmeter.ConfirmationPreview.Row;
 import org.qainsights.jmeter.ai.agent.tool.handlers.ImportPlanContentHandler;
+import org.qainsights.jmeter.ai.correlation.CorrelationCandidate;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -248,18 +250,58 @@ class ConfirmationPreviewTest {
 
     @Test
     void correlationCountsSelectedCandidates() {
-        Preview p = preview.describe("apply_correlation",
-                args("candidate_ids", List.of("c1", "c2", "c3")), wrapperRoot);
-        assertEquals("Apply correlation to 3 candidates?", p.summary());
-        assertEquals("3 selected", rowValue(p, "Candidates"));
-        assertEquals(ConfirmationPreview.Level.INFO, p.level());
+        var candidate = new org.qainsights.jmeter.ai.correlation.CorrelationCandidate();
+        candidate.setParameterName("notTheVariable");
+        candidate.setVariableName(" ");
+        var store = org.qainsights.jmeter.ai.agent.correlation.CorrelationCandidateStore.get();
+        org.qainsights.jmeter.ai.agent.correlation.CorrelationCandidateStore.set(List.of(candidate));
+        try {
+            Preview p = preview.describe("apply_correlation",
+                    args("candidate_ids", List.of("1", "01")), wrapperRoot);
+            assertEquals("Apply correlation to 1 candidate?", p.summary());
+            assertEquals("1 selected", rowValue(p, "Candidates"));
+            assertEquals("${?} (source → 0 targets)", rowValue(p, "Variables"));
+            assertEquals(ConfirmationPreview.Level.INFO, p.level());
+            Preview invalid = preview.describe("apply_correlation",
+                    args("candidate_ids", List.of("1", "2")), wrapperRoot);
+            assertEquals(ConfirmationPreview.Level.WARN, invalid.level());
+            assertEquals("invalid selection", rowValue(invalid, "Candidates"));
+            assertTrue(invalid.note().contains("Deny this request and ask the agent to scan again."));
+            assertTrue(invalid.note().contains("'2' is not a valid candidate id"));
+            assertTrue(invalid.note().contains("(1-1)"));
+        } finally {
+            org.qainsights.jmeter.ai.agent.correlation.CorrelationCandidateStore.set(store);
+        }
+    }
+
+    @Test
+    void correlationWithNoCandidatesAsksForAScanWithoutShowingARange() {
+        var previous = CorrelationCandidateStore.get();
+        CorrelationCandidateStore.set(List.of());
+        try {
+            for (var selection : List.of(args("candidate_ids", List.of("1")), args("apply_all", true))) {
+                Preview p = preview.describe("apply_correlation", selection, wrapperRoot);
+                assertEquals(ConfirmationPreview.Level.WARN, p.level());
+                assertEquals("No correlation candidates are available", p.summary());
+                assertTrue(p.note().contains("ask the agent to scan for correlation candidates first"));
+                assertFalse(p.note().contains("1-0"));
+            }
+        } finally {
+            CorrelationCandidateStore.set(previous);
+        }
     }
 
     @Test
     void correlationApplyAll() {
-        Preview p = preview.describe("apply_correlation", args("apply_all", true), wrapperRoot);
-        assertEquals("Apply correlation to all pending candidates?", p.summary());
-        assertEquals("all pending", rowValue(p, "Candidates"));
+        var previous = CorrelationCandidateStore.get();
+        CorrelationCandidateStore.set(List.of(new CorrelationCandidate()));
+        try {
+            Preview p = preview.describe("apply_correlation", args("apply_all", true), wrapperRoot);
+            assertEquals("Apply correlation to all pending candidates?", p.summary());
+            assertEquals("all pending", rowValue(p, "Candidates"));
+        } finally {
+            CorrelationCandidateStore.set(previous);
+        }
     }
 
     // --- fallback / edge cases -------------------------------------------------

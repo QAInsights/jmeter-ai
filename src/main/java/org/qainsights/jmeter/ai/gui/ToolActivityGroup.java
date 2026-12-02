@@ -2,10 +2,14 @@ package org.qainsights.jmeter.ai.gui;
 
 import java.awt.BorderLayout;
 import java.awt.Cursor;
+import java.awt.EventQueue;
 import java.awt.Font;
+import java.awt.event.InputEvent;
 import javax.swing.BorderFactory;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+import javax.swing.SwingUtilities;
 import javax.swing.JTextArea;
 import javax.swing.Timer;
 import javax.swing.text.DefaultCaret;
@@ -31,9 +35,13 @@ class ToolActivityGroup extends JPanel {
     private final Timer spinnerTimer;
     private final long startedAtNanos = System.nanoTime();
 
+    private static final int MAX_LIVE_BODY_HEIGHT = 180;
+
     private long elapsedSeconds;
     private int lineCount = 0;
+    private int toolCallCount = 0;
     private boolean running = true;
+    private boolean stopped = false;
     private boolean collapsed = false;
 
     ToolActivityGroup() {
@@ -65,15 +73,31 @@ class ToolActivityGroup extends JPanel {
         ((DefaultCaret) bodyArea.getCaret()).setUpdatePolicy(DefaultCaret.NEVER_UPDATE);
         bodyArea.setOpaque(false);
         bodyArea.setLineWrap(true);
-        bodyArea.setWrapStyleWord(false);
+        bodyArea.setWrapStyleWord(true);
         bodyArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 11));
         bodyArea.setForeground(ThemeColors.secondaryText());
         bodyArea.setBorder(BorderFactory.createEmptyBorder(
                 0, UiTokens.SPACE_4, UiTokens.SPACE_3, UiTokens.SPACE_3));
 
+        JScrollPane bodyScroll = new JScrollPane(
+                bodyArea,
+                javax.swing.ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED,
+                javax.swing.ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER) {
+            @Override
+            public java.awt.Dimension getPreferredSize() {
+                java.awt.Dimension pref = super.getPreferredSize();
+                int cap = running ? MAX_LIVE_BODY_HEIGHT : Integer.MAX_VALUE;
+                return new java.awt.Dimension(pref.width, Math.min(pref.height, cap));
+            }
+        };
+        bodyScroll.setBorder(BorderFactory.createEmptyBorder());
+        bodyScroll.setOpaque(false);
+        bodyScroll.getViewport().setOpaque(false);
+        followLiveActivity(bodyScroll);
+
         bodyWrapper = new JPanel(new BorderLayout());
         bodyWrapper.setOpaque(false);
-        bodyWrapper.add(bodyArea, BorderLayout.CENTER);
+        bodyWrapper.add(bodyScroll, BorderLayout.CENTER);
         add(bodyWrapper, BorderLayout.CENTER);
 
         spinnerTimer = new Timer(SPINNER_DELAY_MS, e -> {
@@ -85,9 +109,49 @@ class ToolActivityGroup extends JPanel {
         updateHeader();
     }
 
+    private void followLiveActivity(JScrollPane scrollPane) {
+        var bar = scrollPane.getVerticalScrollBar();
+        bar.getModel().addChangeListener(new javax.swing.event.ChangeListener() {
+            private int extent = bar.getVisibleAmount();
+            private int maximum = bar.getMaximum();
+            private int value = bar.getValue();
+            private boolean following = true;
+            private boolean queued;
+
+            @Override
+            public void stateChanged(javax.swing.event.ChangeEvent event) {
+                boolean geometryChanged = extent != bar.getVisibleAmount() || maximum != bar.getMaximum();
+                boolean positionChanged = value != bar.getValue();
+                extent = bar.getVisibleAmount();
+                maximum = bar.getMaximum();
+                value = bar.getValue();
+                var input = EventQueue.getCurrentEvent();
+                boolean scrollInput = bar.getValueIsAdjusting()
+                        || value != scrollPane.getViewport().getViewPosition().y
+                        || input instanceof InputEvent && input.getSource() instanceof java.awt.Component source
+                                && SwingUtilities.isDescendingFrom(source, scrollPane);
+                boolean atBottom = ChatScroller.isPinnedToBottom(scrollPane);
+                if (!geometryChanged && positionChanged && scrollInput) {
+                    following = atBottom;
+                }
+                if (running && following && !atBottom && !bar.getValueIsAdjusting() && !queued) {
+                    queued = true;
+                    SwingUtilities.invokeLater(() -> {
+                        queued = false;
+                        ChatScroller.scrollToBottomIfPinned(scrollPane,
+                                running && following && !bar.getValueIsAdjusting());
+                    });
+                }
+            }
+        });
+    }
+
     /** Appends one tool-activity line to the group body. */
     void addLine(String line) {
         lineCount++;
+        if (line != null && line.startsWith("\u2192")) {
+            toolCallCount++;
+        }
         if (bodyArea.getDocument().getLength() > 0) {
             bodyArea.append("\n");
         }
@@ -101,10 +165,15 @@ class ToolActivityGroup extends JPanel {
      * header, and auto-collapses the body to keep the transcript tidy.
      */
     void finish() {
+        finish(false);
+    }
+
+    void finish(boolean cancelledByUser) {
         if (!running) {
             return;
         }
         running = false;
+        stopped = cancelledByUser;
         elapsedSeconds = java.util.concurrent.TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - startedAtNanos);
         spinnerTimer.stop();
         setCollapsed(true);
@@ -170,6 +239,7 @@ class ToolActivityGroup extends JPanel {
 
     private void updateHeader() {
         String chevron = collapsed ? "▸ " : "▾ ";
+        int displayCount = toolCallCount > 0 ? toolCallCount : lineCount;
         headerLabel.setForeground(running ? ThemeColors.accent() : ThemeColors.secondaryText());
         if (running) {
             long seconds = java.util.concurrent.TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - startedAtNanos);
@@ -177,14 +247,14 @@ class ToolActivityGroup extends JPanel {
             headerLabel.setIconTextGap(UiTokens.SPACE_1);
             headerLabel.setText(
                 chevron + "Agent activity"
-                    + (lineCount > 0 ? " (" + lineCount + ")" : "")
+                    + (displayCount > 0 ? " (" + displayCount + ")" : "")
                     + (seconds >= 2 ? " \u00B7 " + seconds + "s" : "")
             );
         } else {
             headerLabel.setIcon(null);
             headerLabel.setText(
-                chevron + "\u2699 Agent activity - " + lineCount
-                    + (lineCount == 1 ? " tool call" : " tool calls")
+                chevron + "\u2699 Agent activity - " + (stopped ? "stopped after " : "") + displayCount
+                    + (displayCount == 1 ? " tool call" : " tool calls")
                     + (elapsedSeconds >= 1 ? " \u00B7 " + elapsedSeconds + "s" : "")
             );
         }

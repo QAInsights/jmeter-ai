@@ -209,7 +209,15 @@ public class AiChatPanel
         SLA,
         LOAD,
         PARAMETERIZE,
+        AGENT,
     }
+
+    private BooleanSupplier lastAgentUndo;
+    private Runnable releaseAgentBackup;
+    private QuietButton agentUndoButton;
+    private long agentUndoScope;
+    private int agentUndoRequestIndex = -1;
+    private boolean hidingFromDock;
 
     private LastCommandType lastCommandType =
             org.qainsights.jmeter.ai.param.ParameterPlacement.hasUndo()
@@ -383,7 +391,7 @@ public class AiChatPanel
             attachmentRegistry.restore(snapshot.id(), snapshot.fileName(), snapshot.content(),
                     FileContentPreparer.Mode.parse(snapshot.mode()));
         }
-        for (ConversationSession.Turn turn : session.turns()) {
+        for (ConversationSession.Turn turn : session.displayTurns()) {
             if ("user".equals(turn.role())) {
                 transcript.addUserMessage(turn.text());
                 lastSubmittedPrompt = turn.text();
@@ -608,6 +616,9 @@ public class AiChatPanel
                         case PARAMETERIZE:
                             undoRedoDispatcher.undoLastParameterize();
                             break;
+                        case AGENT:
+                            undoAgentChanges();
+                            break;
                         case LINT:
                             undoLastRename();
                             break;
@@ -651,6 +662,9 @@ public class AiChatPanel
                             break;
                         case PARAMETERIZE:
                             appendMessageToChat("Redo isn't available for Parameterize. Open the dialog again instead.");
+                            break;
+                        case AGENT:
+                            appendMessageToChat("Redo isn't available for agent changes.");
                             break;
                         case LINT:
                             redoLastUndo();
@@ -1119,6 +1133,10 @@ public class AiChatPanel
 
     @Override
     public void onUserSubmission(String displayMessage) {
+        agentUndoScope++;
+        if (displayMessage == null) {
+            releaseAgentUndo(false);
+        }
         lastSubmittedPrompt = displayMessage;
         retryPrompt = null;
         transcript.setRetryHandler(null);
@@ -1447,6 +1465,10 @@ public class AiChatPanel
 
     @Override
     public void removeNotify() {
+        if (!hidingFromDock) {
+            agentUndoScope++;
+            releaseAgentUndo(false);
+        }
         if (starterTree != null) {
             starterTree.removeTreeSelectionListener(starterSelectionListener);
             starterTree.removePropertyChangeListener("model", starterTreeModelListener);
@@ -1454,6 +1476,15 @@ public class AiChatPanel
         }
         bindStarterModel();
         super.removeNotify();
+    }
+
+    void hideFromDock(javax.swing.JSplitPane splitPane) {
+        hidingFromDock = true;
+        try {
+            SidePanelDock.undock(splitPane);
+        } finally {
+            hidingFromDock = false;
+        }
     }
 
     private void bindStarterModel() {
@@ -1690,6 +1721,10 @@ public class AiChatPanel
 
     @Override
     public void setInputEnabled(boolean enabled) {
+        setInputEnabled(enabled, true);
+    }
+
+    private void setInputEnabled(boolean enabled, boolean focusComposer) {
         messageField.setEnabled(enabled);
         if (inputOptionsRow != null) {
             inputOptionsRow.setSendEnabled(enabled);
@@ -1697,9 +1732,15 @@ public class AiChatPanel
         if (geminiBorderPanel != null) {
             geminiBorderPanel.setThinking(!enabled);
         }
-        if (enabled) {
+        if (enabled && focusComposer) {
             messageField.requestFocusInWindow();
         }
+    }
+
+    private boolean hasFocusedTranscriptSelection() {
+        return KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner() instanceof JTextComponent text
+                && SwingUtilities.isDescendingFrom(text, transcript)
+                && text.getSelectionStart() != text.getSelectionEnd();
     }
 
     /** Lets the pet know the AI is (or is no longer) thinking; no-op when the pet is off. */
@@ -1736,7 +1777,7 @@ public class AiChatPanel
         Telemetry.record(TelemetryFeature.OUTCOME_CANCELLED);
         streamGeneration.incrementAndGet();
         currentCancelHandle.run();
-        String partial = transcript.abandonStream();
+        String partial = transcript.abandonStream(true);
         firstTokenReceived = false;
         if (conversationTracker.history().size() == requestHistorySize) {
             addToConversationHistory(partial.isBlank() ? STOPPED_REPLY : partial);
@@ -1815,7 +1856,7 @@ public class AiChatPanel
             transcript.completeStream(fullResponse);
             firstTokenReceived = false;
             hideStopButton();
-            setInputEnabled(true);
+            setInputEnabled(true, !hasFocusedTranscriptSelection());
             refreshContextStats();
         });
     }
@@ -1838,7 +1879,7 @@ public class AiChatPanel
             }
             firstTokenReceived = false;
             hideStopButton();
-            String partial = transcript.abandonStream();
+            String partial = transcript.abandonStream(false);
             if (!partial.isBlank() && conversationTracker.lastTurnIsUser()) {
                 addToConversationHistory(partial);
             }
@@ -1950,6 +1991,11 @@ public class AiChatPanel
     @Override
     public List<String> getPriorProviderHistory() {
         return conversationTracker.providerHistory(true);
+    }
+
+    @Override
+    public String getAgentUndoReminder() {
+        return conversationTracker.agentUndoReminder();
     }
 
     @Override
@@ -2127,6 +2173,61 @@ public class AiChatPanel
         runOnEdt(() -> transcript.addMakeItPassOffer(() -> commandDispatcher.dispatch("@fix")));
     }
 
+    @Override
+    public BooleanSupplier beginAgentUndoScope() {
+        releaseAgentUndo(false);
+        agentUndoRequestIndex = conversationTracker.currentUserTurnIndex();
+        long scope = ++agentUndoScope;
+        return () -> agentUndoScope == scope;
+    }
+
+    @Override
+    public void appendAgentUndoFooter(String summary, BooleanSupplier undoAction, Runnable releaseBackup) {
+        int requestIndex = agentUndoRequestIndex;
+        releaseAgentUndo(false);
+        agentUndoRequestIndex = requestIndex;
+        lastAgentUndo = undoAction;
+        releaseAgentBackup = releaseBackup;
+        lastCommandType = LastCommandType.AGENT;
+        agentUndoButton = transcript.addAgentUndoFooter(summary, this::undoAgentChanges);
+    }
+
+    private void undoAgentChanges() {
+        BooleanSupplier undo = lastAgentUndo;
+        if (undo == null || !messageField.isEnabled()) {
+            return;
+        }
+        Runnable backup = releaseAgentBackup;
+        lastAgentUndo = null;
+        boolean undone = undo.getAsBoolean();
+        if (backup != releaseAgentBackup) {
+            return;
+        }
+        if (undone) {
+            int requestIndex = agentUndoRequestIndex;
+            releaseAgentUndo(true);
+            conversationTracker.revertAgentRun(requestIndex, getSelectedModel(), attachmentRegistry.all());
+            refreshContextStats();
+        } else if (lastAgentUndo == null && releaseAgentBackup != null) {
+            lastAgentUndo = undo;
+        }
+    }
+
+    private void releaseAgentUndo(boolean undone) {
+        agentUndoRequestIndex = -1;
+        lastAgentUndo = null;
+        if (agentUndoButton != null) {
+            agentUndoButton.setEnabled(false);
+            agentUndoButton.setText(undone ? "Undone" : "Undo unavailable");
+            agentUndoButton = null;
+        }
+        Runnable release = releaseAgentBackup;
+        releaseAgentBackup = null;
+        if (release != null) {
+            release.run();
+        }
+    }
+
     /**
      * Appends a red error message to the chat area and logs the exception.
      *
@@ -2269,7 +2370,7 @@ public class AiChatPanel
                 addToConversationHistory(org.qainsights.jmeter.ai.service.HistoryWindow.FAILED_REPLY);
             }
             removeLoadingIndicator();
-            transcript.abandonStream();
+            transcript.abandonStream(false);
             transcript.addSystemMessage(userMessage, ThemeColors.error());
             boolean showedFreeConnect = false;
             for (Throwable cause = e; cause != null; cause = cause.getCause()) {

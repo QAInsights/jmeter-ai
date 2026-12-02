@@ -2,10 +2,16 @@ package org.qainsights.jmeter.ai.gui;
 
 import java.awt.GraphicsEnvironment;
 import java.awt.Insets;
+import java.awt.Robot;
 import java.awt.Window;
 import java.awt.event.ComponentEvent;
+import java.awt.event.FocusAdapter;
+import java.awt.event.FocusEvent;
 import java.awt.event.KeyEvent;
 import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -13,11 +19,16 @@ import javax.swing.JComponent;
 import javax.swing.JFrame;
 import javax.swing.KeyStroke;
 import javax.swing.JTextArea;
+import javax.swing.JTextPane;
 import javax.swing.SwingUtilities;
 
+import com.openai.core.JsonValue;
+import com.openai.core.ObjectMappers;
 import com.openai.core.http.Headers;
 import com.openai.errors.UnauthorizedException;
 import com.openai.models.ErrorObject;
+import com.openai.models.chat.completions.ChatCompletion;
+import com.openai.models.chat.completions.ChatCompletionCreateParams;
 import org.apache.jmeter.gui.GuiPackage;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -27,6 +38,7 @@ import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.api.function.ThrowingSupplier;
 import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.qainsights.jmeter.ai.agent.JMeterAgent;
 import org.qainsights.jmeter.ai.gui.composer.RichComposerPane;
 import org.qainsights.jmeter.ai.service.ProviderSetupOption;
 import org.qainsights.jmeter.ai.service.prefs.ModelSelectorPreferences;
@@ -36,11 +48,104 @@ import org.qainsights.jmeter.ai.utils.Constants;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mockStatic;
 
 @ExtendWith(MockitoExtension.class)
 class AiChatPanelTest {
+
+    @Test
+    void agentUndoButtonAndShortcutShareOneActionAndReleaseBackups() throws Exception {
+        callOnEdtWithPanelConfig(() -> {
+            AiChatPanel panel = new AiChatPanel();
+            var attempts = new java.util.concurrent.atomic.AtomicInteger();
+            var releases = new java.util.concurrent.atomic.AtomicInteger();
+            var oldScope = panel.beginAgentUndoScope();
+            panel.appendAgentUndoFooter("Changed a sampler", () -> attempts.incrementAndGet() == 2,
+                    releases::incrementAndGet);
+            var button = findButtonByText(panel, "Undo changes");
+            button.doClick();
+            assertTrue(button.isEnabled());
+            var transcript = findComponent(panel, TranscriptView.class);
+            transcript.getActionMap().get("undoAction").actionPerformed(null);
+            assertFalse(button.isEnabled());
+            assertEquals("Undone", button.getText());
+            button.doClick();
+            assertEquals(2, attempts.get());
+            assertEquals(1, releases.get());
+
+            panel.appendAgentUndoFooter("Changed another sampler", () -> true, releases::incrementAndGet);
+            var oldButton = findButtonByText(panel, "Undo changes");
+            var newScope = panel.beginAgentUndoScope();
+            assertFalse(oldScope.getAsBoolean());
+            assertFalse(oldButton.isEnabled());
+            assertEquals(2, releases.get());
+            panel.appendAgentUndoFooter("Changed a thread group", () -> true, releases::incrementAndGet);
+            panel.startNewConversation();
+            assertFalse(newScope.getAsBoolean());
+            assertEquals(3, releases.get());
+            return null;
+        });
+    }
+
+    @Test
+    void nextAgentRequestReceivesRewrittenHistoryAndAnUndoReminderAfterSuccessfulRestore() throws Exception {
+        String question = "What is the thread count of Group A?";
+        String answer = "Group A has 3 threads.";
+        var request = new CompletableFuture<ChatCompletionCreateParams>();
+        var finished = new CompletableFuture<Void>();
+        callOnEdtWithPanelConfig(() -> {
+            AiChatPanel panel = new AiChatPanel() {
+                @Override
+                public void addToConversationHistory(String entry) {
+                    super.addToConversationHistory(entry);
+                    if (answer.equals(entry)) {
+                        finished.complete(null);
+                    }
+                }
+            };
+            panel.addUserToConversationHistory("Rename Group C");
+            panel.beginAgentUndoScope();
+            panel.addToConversationHistory("Renamed Group C to Renamed C.");
+            var attempts = new java.util.concurrent.atomic.AtomicInteger();
+            panel.appendAgentUndoFooter("Changed a thread group", () -> attempts.incrementAndGet() == 2, () -> {});
+            var button = findButtonByText(panel, "Undo changes");
+            button.doClick();
+            assertEquals(List.of("Rename Group C", "Renamed Group C to Renamed C."), panel.getConversationHistory());
+            assertTrue(panel.getAgentUndoReminder().isEmpty());
+
+            button.doClick();
+            panel.addUserToConversationHistory("Explain a sampler");
+            panel.addToConversationHistory("It generates a request.");
+            panel.addUserToConversationHistory(question);
+            JMeterAgent agent = new JMeterAgent(JMeterAgent.openAiFactory(params -> {
+                request.complete(params);
+                return JsonValue.from(Map.of(
+                        "id", "test", "object", "chat.completion", "created", 0, "model", "gpt-4o",
+                        "choices", List.of(Map.of("index", 0, "finish_reason", "stop",
+                                "message", Map.of("role", "assistant", "content", answer)))))
+                        .convert(ChatCompletion.class);
+            }, "gpt-4o", 1024), 5, null);
+            new AgentCommandRunner(panel, new TreeActivityGlowController(), service -> agent).run(question);
+            return null;
+        });
+        var messages = ObjectMappers.jsonMapper().valueToTree(request.get(5, TimeUnit.SECONDS).messages());
+        finished.get(5, TimeUnit.SECONDS);
+        assertEquals(6, messages.size());
+        assertEquals("user", messages.get(1).path("role").asText());
+        assertEquals("[Reverted by user via Undo — do not reapply]\n\nRename Group C",
+                messages.get(1).path("content").asText());
+        assertEquals("assistant", messages.get(2).path("role").asText());
+        String note = messages.get(2).path("content").asText();
+        assertTrue(note.contains("The plan was restored to its pre-run state."));
+        assertTrue(note.contains("unless the current user request explicitly asks"));
+        assertFalse(messages.toString().contains("Renamed Group C to Renamed C."));
+        assertEquals("Explain a sampler", messages.get(3).path("content").asText());
+        assertEquals("It generates a request.", messages.get(4).path("content").asText());
+        assertEquals("user", messages.get(5).path("role").asText());
+        assertEquals(note + "\n\n" + question, messages.get(5).path("content").asText());
+    }
 
     @Test
     void autoSetupOnlyForInteractiveUnconfiguredWelcomeOncePerProcess() {
@@ -548,6 +653,73 @@ class AiChatPanelTest {
     }
 
     @Test
+    void temporarilyUndockingKeepsAgentUndoUntilPermanentRemoval() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        callOnEdtWithPanelConfig(() -> {
+            JFrame frame = new JFrame();
+            try {
+                frame.add(new javax.swing.JPanel(), java.awt.BorderLayout.CENTER);
+                AiChatPanel panel = new AiChatPanel();
+                var content = frame.getContentPane();
+                var dock = SidePanelDock.dock(content, panel, 0.7, 800);
+                frame.pack();
+                panel.addUserToConversationHistory("Rename Group C");
+                var current = panel.beginAgentUndoScope();
+                var releases = new java.util.concurrent.atomic.AtomicInteger();
+                panel.appendAgentUndoFooter("Changed a thread group", () -> true, releases::incrementAndGet);
+                var undo = findButtonByText(panel, "Undo changes");
+
+                panel.hideFromDock(dock);
+                assertFalse(panel.isDisplayable());
+                assertTrue(current.getAsBoolean());
+                assertEquals(0, releases.get());
+
+                SidePanelDock.dock(content, panel, 0.7, 800);
+                frame.pack();
+                assertTrue(undo.isEnabled());
+                frame.dispose();
+                assertFalse(undo.isEnabled());
+                assertFalse(current.getAsBoolean());
+                assertEquals(1, releases.get());
+            } finally {
+                frame.dispose();
+            }
+            return null;
+        });
+    }
+
+    @Test
+    void reopensUndoneChatWithoutRenderingProviderHistoryMarkers() throws Exception {
+        callOnEdtWithPanelConfig(() -> {
+            AiChatPanel panel = new AiChatPanel();
+            panel.addUserToConversationHistory("Rename Group C");
+            panel.beginAgentUndoScope();
+            panel.addToConversationHistory("Renamed Group C.");
+            panel.appendAgentUndoFooter("Changed a thread group", () -> true, () -> {});
+            findButtonByText(panel, "Undo changes").doClick();
+            panel.addUserToConversationHistory("What is the thread count?");
+            panel.addToConversationHistory("Three threads.");
+            var saved = panel.buildSession();
+            panel.startNewConversation();
+            panel.restoreSession(saved);
+
+            var transcript = (TranscriptView) panelField(panel, "transcript");
+            assertEquals(3, transcript.getCardCount());
+            assertEquals("Rename Group C", transcript.getCard(0).getText());
+            assertEquals("What is the thread count?", transcript.getCard(1).getText());
+            assertEquals("Three threads.", transcript.getCard(2).getText());
+            assertEquals("Rename Group C (3 msgs)", SessionMenuButton.sessionLabel(saved));
+            assertFalse(org.qainsights.jmeter.ai.service.session.ConversationExporter.toMarkdown(saved)
+                    .contains("Reverted by user"));
+            assertFalse(org.qainsights.jmeter.ai.service.session.ConversationExporter.toHtml(saved)
+                    .contains("The plan was restored to its pre-run state."));
+            assertEquals(saved.turns(), panel.buildSession().turns());
+            assertTrue(panel.getAgentUndoReminder().contains("The plan was restored to its pre-run state."));
+            return null;
+        });
+    }
+
+    @Test
     void restoreCarriesSessionModelForReselection() throws Exception {
         restoreSessions = true;
         // plant a session file with a model set (the panel can't pick a model
@@ -934,6 +1106,62 @@ class AiChatPanelTest {
 
         assertEquals(java.util.List.of("add a thread group", "question", AiChatPanel.STOPPED_REPLY),
                 panel.getConversationHistory());
+    }
+
+    @Test
+    void completingAStreamKeepsTheFocusedTranscriptSelectionVisible() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        Robot robot = new Robot();
+        AiChatPanel panel = callOnEdtWithPanelConfig(AiChatPanel::new);
+        JFrame frame = new JFrame();
+        String reply = "Text to select in the streaming reply.";
+        try {
+            onEdtWithPanelConfig(() -> {
+                frame.add(panel);
+                frame.setSize(800, 600);
+                panel.setInputEnabled(false);
+                panel.beginStream();
+                panel.appendStreamToken(reply);
+                frame.setVisible(true);
+            });
+            robot.waitForIdle();
+            var windowFocused = new FutureTask<>(frame::isFocused);
+            SwingUtilities.invokeAndWait(windowFocused);
+            assumeTrue(windowFocused.get(), "The test window could not acquire keyboard focus");
+            var focused = new CompletableFuture<Void>();
+            JTextPane body = callOnEdtWithPanelConfig(() -> {
+                TranscriptView transcript = findComponent(panel, TranscriptView.class);
+                JTextPane text = findComponent(transcript.getCard(0), JTextPane.class);
+                text.addFocusListener(new FocusAdapter() {
+                    @Override
+                    public void focusGained(FocusEvent event) {
+                        focused.complete(null);
+                    }
+                });
+                if (text.isFocusOwner()) {
+                    focused.complete(null);
+                } else {
+                    text.requestFocusInWindow();
+                }
+                return text;
+            });
+            focused.get(5, TimeUnit.SECONDS);
+            onEdtWithPanelConfig(() -> {
+                body.select(0, 4);
+                assertTrue(body.isFocusOwner());
+                assertTrue(body.getCaret().isSelectionVisible());
+                panel.onStreamComplete(reply);
+            });
+            robot.waitForIdle();
+            onEdtWithPanelConfig(() -> {
+                assertTrue(findComponent(panel, RichComposerPane.class).isEnabled());
+                assertEquals("Text", body.getSelectedText());
+                assertTrue(body.isFocusOwner(), "Completion should not transfer focus to the composer");
+                assertTrue(body.getCaret().isSelectionVisible());
+            });
+        } finally {
+            SwingUtilities.invokeAndWait(frame::dispose);
+        }
     }
 
     @Test

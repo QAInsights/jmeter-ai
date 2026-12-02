@@ -222,7 +222,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
     void completeStream(String fullMarkdown) {
         finishReasoningIfRunning();
         if (streamingCard != null) {
-            streamingCard.setMarkdownContent(fullMarkdown);
+            streamingCard.finishStreamingText(fullMarkdown);
             relayout(streamingCard);
             attachRetryToLatestAssistant(streamingCard);
             streamingCard = null;
@@ -231,18 +231,17 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         }
     }
 
-    /**
-     * Ends a stream the user stopped: the card keeps its partial text and the
-     * next reply gets a card of its own. Returns the partial text.
-     */
-    String abandonStream() {
-        finishActivityIfRunning();
+    /** Keeps partial text after interruption and gives the next reply its own card. */
+    String abandonStream(boolean stoppedByUser) {
+        if (activityGroup != null && activityGroup.isRunning()) {
+            activityGroup.finish(stoppedByUser);
+        }
         finishReasoningIfRunning();
         if (streamingCard == null) {
             return "";
         }
         String partial = streamingCard.getText();
-        streamingCard.setMarkdownContent(partial);
+        streamingCard.finishStreamingText(partial);
         relayout(streamingCard);
         attachRetryToLatestAssistant(streamingCard);
         streamingCard = null;
@@ -321,6 +320,33 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         offer.add(button);
         insertBeforeGlue(offer);
         relayout(offer);
+    }
+
+    QuietButton addAgentUndoFooter(String summary, Runnable undoAction) {
+        dismissWelcome();
+        JPanel footer = new JPanel(new java.awt.BorderLayout(UiTokens.SPACE_2, 0));
+        footer.setOpaque(true);
+        footer.setBackground(ThemeColors.accentSoft());
+        footer.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 3, 0, 0, ThemeColors.accent()),
+                BorderFactory.createEmptyBorder(
+                        UiTokens.SPACE_2, UiTokens.SPACE_3,
+                        UiTokens.SPACE_2, UiTokens.SPACE_3)));
+        footer.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        javax.swing.JLabel summaryLabel = new javax.swing.JLabel(
+                summary == null || summary.isBlank() ? "Test plan updated" : summary);
+        summaryLabel.setFont(UiTokens.caption(summaryLabel.getFont()));
+        summaryLabel.setForeground(ThemeColors.foreground());
+        footer.add(summaryLabel, java.awt.BorderLayout.CENTER);
+
+        QuietButton undoBtn = new QuietButton("Undo changes", QuietButton.Kind.OUTLINED).compact();
+        undoBtn.addActionListener(e -> undoAction.run());
+        footer.add(undoBtn, java.awt.BorderLayout.EAST);
+
+        insertBeforeGlue(footer);
+        relayout(footer);
+        return undoBtn;
     }
 
     private void finishActivityIfRunning() {
