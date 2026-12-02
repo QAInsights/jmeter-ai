@@ -36,6 +36,7 @@ public class TelemetryClient {
     private final TelemetryTokenCounters tokenCounters;
     private final TelemetrySender sender;
     private final Clock clock;
+    private volatile boolean stopped;
 
     public TelemetryClient(TelemetryConfig config, TelemetryState state,
                            TelemetryCounters counters, TelemetryTokenCounters tokenCounters,
@@ -57,7 +58,7 @@ public class TelemetryClient {
 
     public void tick() {
         try {
-            if (!config.isEnabled()) {
+            if (!canSend()) {
                 return;
             }
             String today = LocalDate.now(clock).toString();
@@ -71,7 +72,10 @@ public class TelemetryClient {
                 log.debug("Telemetry payload exceeds the byte budget");
                 return;
             }
-            if (sender.send(json)) {
+            synchronized (state) {
+                if (!canSend() || !sender.send(json) || !canSend()) {
+                    return;
+                }
                 counters.subtract(snapshot);
                 tokenCounters.subtract(tokenSnapshot);
                 state.setLastPingDay(today);
@@ -83,6 +87,17 @@ public class TelemetryClient {
             }
         } catch (Throwable t) {
             log.debug("Telemetry tick failed", t);
+        }
+    }
+
+    private boolean canSend() {
+        return !stopped && !Thread.currentThread().isInterrupted() && config.isEnabled();
+    }
+
+    void stopAndDiscardPending() {
+        synchronized (state) {
+            stopped = true;
+            state.discardPending();
         }
     }
 

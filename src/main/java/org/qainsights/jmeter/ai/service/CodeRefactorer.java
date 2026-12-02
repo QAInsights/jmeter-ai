@@ -1,11 +1,16 @@
 package org.qainsights.jmeter.ai.service;
 
+import org.apache.jmeter.gui.GuiPackage;
+import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.fife.ui.rsyntaxtextarea.RSyntaxTextArea;
 import org.qainsights.jmeter.ai.utils.AiConfig;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import javax.swing.*;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
+import javax.swing.text.Document;
 import java.util.List;
 
 /**
@@ -13,6 +18,7 @@ import java.util.List;
  */
 public class CodeRefactorer {
     private static final Logger log = LoggerFactory.getLogger(CodeRefactorer.class);
+    private static final String ACTIVE_REFACTOR = CodeRefactorer.class.getName() + ".active";
 
     // Prompt template for refactoring code
     private static final String REFACTOR_PROMPT = "Refactor the following code following best practices to improve its structure, readability, and maintainability. "
@@ -37,6 +43,7 @@ public class CodeRefactorer {
             + "CODE TO REFACTOR:";
 
     private final AiService aiService;
+    private final String modelOverride;
 
     /**
      * Constructs a new CodeRefactorer with the specified AI service.
@@ -44,7 +51,12 @@ public class CodeRefactorer {
      * @param aiService The AI service to use for refactoring
      */
     public CodeRefactorer(AiService aiService) {
+        this(aiService, null);
+    }
+
+    public CodeRefactorer(AiService aiService, String modelOverride) {
         this.aiService = aiService;
+        this.modelOverride = modelOverride;
     }
 
     /**
@@ -65,6 +77,120 @@ public class CodeRefactorer {
      */
     public boolean refactorTryCatchFinally(RSyntaxTextArea textArea) {
         return processRefactoring(textArea, REFACTOR_TRY_CATCH_FINALLY_PROMPT, "Refactor Try, Catch, Finally");
+    }
+
+    public void refactorSelectedCodeAsync(RSyntaxTextArea textArea) {
+        processRefactoringAsync(textArea, REFACTOR_PROMPT, "Refactor Code");
+    }
+
+    public void refactorTryCatchFinallyAsync(RSyntaxTextArea textArea) {
+        processRefactoringAsync(textArea, REFACTOR_TRY_CATCH_FINALLY_PROMPT, "Refactor Try, Catch, Finally");
+    }
+
+    private void processRefactoringAsync(RSyntaxTextArea textArea, String promptTemplate, String messageTitle) {
+        if (textArea.getClientProperty(ACTIVE_REFACTOR) != null) {
+            return;
+        }
+        String selectedText = textArea.getSelectedText();
+        if (selectedText == null || selectedText.isEmpty()) {
+            JOptionPane.showMessageDialog(
+                    textArea, "Please select some code first", messageTitle, JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        int selectionStart = textArea.getSelectionStart();
+        int selectionEnd = textArea.getSelectionEnd();
+        JMeterTreeNode targetNode = currentNode();
+        Document document = textArea.getDocument();
+        DocumentRevision revision = new DocumentRevision();
+        document.addDocumentListener(revision);
+        textArea.putClientProperty(ACTIVE_REFACTOR, revision);
+        boolean wasEditable = textArea.isEditable();
+        java.awt.Cursor previousCursor = textArea.getCursor();
+        textArea.setEditable(false);
+        textArea.setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.WAIT_CURSOR));
+        String prompt = promptTemplate + "\n\n" + selectedText;
+        String model = resolveModel();
+
+        new SwingWorker<String, Void>() {
+            @Override
+            protected String doInBackground() {
+                return cleanUpCodeResponse(aiService.generateResponse(List.of(prompt), model));
+            }
+
+            @Override
+            protected void done() {
+                document.removeDocumentListener(revision);
+                textArea.putClientProperty(ACTIVE_REFACTOR, null);
+                textArea.setEditable(wasEditable);
+                textArea.setCursor(previousCursor);
+                if (revision.changed || textArea.getDocument() != document || currentNode() != targetNode) {
+                    return;
+                }
+                try {
+                    String refactoredCode = get();
+                    if (refactoredCode != null) {
+                        textArea.replaceRange(refactoredCode, selectionStart, selectionEnd);
+                    }
+                } catch (Exception ex) {
+                    Throwable cause = ex instanceof java.util.concurrent.ExecutionException && ex.getCause() != null
+                            ? ex.getCause() : ex;
+                    log.error("Error during code refactoring", cause);
+                    JOptionPane.showMessageDialog(
+                            textArea,
+                            "Error during refactoring: " + cause.getMessage(),
+                            "Refactoring Error",
+                            JOptionPane.ERROR_MESSAGE);
+                }
+            }
+        }.execute();
+    }
+
+    private static JMeterTreeNode currentNode() {
+        GuiPackage gui = GuiPackage.getInstance();
+        return gui == null ? null : gui.getTreeListener().getCurrentNode();
+    }
+
+    private static final class DocumentRevision implements DocumentListener {
+        private boolean changed;
+
+        @Override
+        public void insertUpdate(DocumentEvent e) {
+            changed = true;
+        }
+
+        @Override
+        public void removeUpdate(DocumentEvent e) {
+            changed = true;
+        }
+
+        @Override
+        public void changedUpdate(DocumentEvent e) {
+            changed = true;
+        }
+    }
+
+    private String resolveModel() {
+        if (modelOverride != null && !modelOverride.isBlank()) {
+            return modelOverride;
+        }
+        String aiServiceType = AiConfig.getProperty("jmeter.ai.service.type", "openai");
+        if ("openai".equalsIgnoreCase(aiServiceType)) {
+            return AiConfig.getProperty("openai.default.model", "gpt-4o");
+        } else if ("anthropic".equalsIgnoreCase(aiServiceType)) {
+            return firstConfigured(
+                    AiConfig.getProperty("anthropic.default.model", ""),
+                    AiConfig.getProperty("claude.default.model", ""),
+                    AiConfig.getProperty("anthropic.model", "claude-sonnet-4-6"));
+        } else if ("google".equalsIgnoreCase(aiServiceType)) {
+            return AiConfig.getProperty("google.default.model", "gemini-2.5-flash");
+        } else if ("ollama".equalsIgnoreCase(aiServiceType)) {
+            return AiConfig.getProperty("ollama.default.model", "deepseek-r1:1.5b");
+        } else if ("deepseek".equalsIgnoreCase(aiServiceType)) {
+            return AiConfig.getProperty("deepseek.default.model", "deepseek-chat");
+        } else if ("apple".equalsIgnoreCase(aiServiceType)) {
+            return "on-device";
+        }
+        return AiConfig.getProperty("openai.default.model", "gpt-4o");
     }
 
     /**
@@ -89,36 +215,8 @@ public class CodeRefactorer {
 
         try {
             String prompt = promptTemplate + "\n\n" + selectedText;
-
-            // Get the model based on the AI service type
-            String aiServiceType = AiConfig.getProperty("jmeter.ai.service.type", "openai");
-            String model;
-
-            if ("openai".equalsIgnoreCase(aiServiceType)) {
-                model = AiConfig.getProperty("openai.default.model", "gpt-4o");
-            } else if ("anthropic".equalsIgnoreCase(aiServiceType)) {
-                model = firstConfigured(
-                        AiConfig.getProperty("anthropic.default.model", ""),
-                        AiConfig.getProperty("claude.default.model", ""),
-                        AiConfig.getProperty("anthropic.model", "claude-sonnet-4-6"));
-            } else if ("google".equalsIgnoreCase(aiServiceType)) {
-                model = AiConfig.getProperty("google.default.model", "gemini-2.5-flash");
-            } else if ("ollama".equalsIgnoreCase(aiServiceType)) {
-                model = AiConfig.getProperty("ollama.default.model", "deepseek-r1:1.5b");
-            } else if ("deepseek".equalsIgnoreCase(aiServiceType)) {
-                model = AiConfig.getProperty("deepseek.default.model", "deepseek-chat");
-            } else if ("apple".equalsIgnoreCase(aiServiceType)) {
-                model = "on-device";
-            } else {
-                model = AiConfig.getProperty("openai.default.model", "gpt-4o");
-            }
-
-            String refactoredCode = aiService.generateResponse(List.of(prompt), model);
-
-            // Clean up any remaining markdown or code block markers
+            String refactoredCode = aiService.generateResponse(List.of(prompt), resolveModel());
             refactoredCode = cleanUpCodeResponse(refactoredCode);
-
-            // Replace only the selected text
             textArea.replaceSelection(refactoredCode);
             return true;
         } catch (Exception ex) {

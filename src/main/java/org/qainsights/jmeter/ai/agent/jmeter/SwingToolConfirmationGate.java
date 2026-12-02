@@ -2,23 +2,29 @@ package org.qainsights.jmeter.ai.agent.jmeter;
 
 import java.awt.BorderLayout;
 import java.awt.Color;
+import java.awt.Component;
 import java.awt.Font;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 
 import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
+import javax.swing.JCheckBox;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.UIManager;
 
+import org.apache.jmeter.gui.GuiPackage;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.qainsights.jmeter.ai.agent.tool.ToolConfirmationGate;
 import org.qainsights.jmeter.ai.agent.tool.handlers.ReadToolHandlers;
+import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 
 /**
  * Production {@link ToolConfirmationGate}: builds a structured
@@ -36,17 +42,21 @@ public final class SwingToolConfirmationGate implements ToolConfirmationGate {
         boolean confirm(ConfirmationPreview.Preview preview);
     }
 
-    private static final Color WARN_COLOR = new Color(0xB0, 0x86, 0x0B);
-    private static final Color DANGER_COLOR = new Color(0xB0, 0x48, 0x3E);
-
     private final EdtExecutor edt;
     private final ConfirmDialog dialog;
     private final Supplier<JMeterTreeNode> rootSupplier;
     private final ConfirmationPreview previewBuilder;
+    private final Set<String> approvedForRun = ConcurrentHashMap.newKeySet();
+    private final boolean useDefaultDialog;
+    private final boolean rememberApprovals;
 
     public SwingToolConfirmationGate() {
-        this(EdtExecutor.swing(), SwingToolConfirmationGate::showDialog,
-                ReadToolHandlers.guiPackageTree()::getRoot, new ConfirmationPreview());
+        this(true);
+    }
+
+    public SwingToolConfirmationGate(boolean rememberApprovals) {
+        this(EdtExecutor.swing(), null,
+                ReadToolHandlers.guiPackageTree()::getRoot, new ConfirmationPreview(), rememberApprovals);
     }
 
     public SwingToolConfirmationGate(EdtExecutor edt, ConfirmDialog dialog) {
@@ -55,14 +65,24 @@ public final class SwingToolConfirmationGate implements ToolConfirmationGate {
 
     public SwingToolConfirmationGate(EdtExecutor edt, ConfirmDialog dialog,
             Supplier<JMeterTreeNode> rootSupplier, ConfirmationPreview previewBuilder) {
+        this(edt, dialog, rootSupplier, previewBuilder, true);
+    }
+
+    private SwingToolConfirmationGate(EdtExecutor edt, ConfirmDialog dialog,
+            Supplier<JMeterTreeNode> rootSupplier, ConfirmationPreview previewBuilder, boolean rememberApprovals) {
         this.edt = edt == null ? EdtExecutor.swing() : edt;
+        this.useDefaultDialog = dialog == null;
         this.dialog = dialog;
         this.rootSupplier = rootSupplier == null ? () -> null : rootSupplier;
         this.previewBuilder = previewBuilder == null ? new ConfirmationPreview() : previewBuilder;
+        this.rememberApprovals = rememberApprovals;
     }
 
     @Override
     public boolean confirm(String toolName, Map<String, Object> arguments) {
+        if (toolName != null && approvedForRun.contains(toolName)) {
+            return true;
+        }
         boolean[] result = {false};
         // Preview built AND dialog shown inside the EDT block: Swing tree
         // models are not thread-safe, and the user may keep editing the tree
@@ -71,17 +91,38 @@ public final class SwingToolConfirmationGate implements ToolConfirmationGate {
         edt.run(() -> {
             ConfirmationPreview.Preview preview =
                     previewBuilder.describe(toolName, arguments, rootSupplier.get());
-            result[0] = dialog.confirm(preview);
+            result[0] = useDefaultDialog
+                    ? showDialog(toolName, preview, rememberApprovals ? approvedForRun : null)
+                    : dialog.confirm(preview);
         });
         return result[0];
     }
 
-    private static boolean showDialog(ConfirmationPreview.Preview preview) {
+    static Object defaultOptionFor(ConfirmationPreview.Level level, Object[] options) {
+        if (level == ConfirmationPreview.Level.WARN || level == ConfirmationPreview.Level.DANGER) {
+            return options[1];
+        }
+        return options[0];
+    }
+
+    private static boolean showDialog(String toolName, ConfirmationPreview.Preview preview,
+            Set<String> approvedForRun) {
         Object[] options = {"Allow", "Deny"};
-        int choice = JOptionPane.showOptionDialog(null, buildConfirmPanel(preview),
+        JCheckBox rememberBox = approvedForRun != null && toolName != null && !toolName.isBlank()
+                ? new JCheckBox("Allow '" + toolName + "' for the rest of this run")
+                : null;
+        JPanel body = buildConfirmPanel(preview, rememberBox);
+        GuiPackage gui = GuiPackage.getInstance();
+        Component parent = gui == null ? null : gui.getMainFrame();
+        int choice = JOptionPane.showOptionDialog(parent, body,
                 "Confirm AI Agent Action", JOptionPane.YES_NO_OPTION,
-                JOptionPane.WARNING_MESSAGE, null, options, options[0]);
-        return choice == JOptionPane.YES_OPTION;
+                JOptionPane.WARNING_MESSAGE, null, options,
+                defaultOptionFor(preview.level(), options));
+        boolean allowed = choice == JOptionPane.YES_OPTION;
+        if (allowed && rememberBox != null && rememberBox.isSelected()) {
+            approvedForRun.add(toolName);
+        }
+        return allowed;
     }
 
     /**
@@ -89,6 +130,10 @@ public final class SwingToolConfirmationGate implements ToolConfirmationGate {
      * rows, and the severity-tinted note. Package-private for testing.
      */
     static JPanel buildConfirmPanel(ConfirmationPreview.Preview preview) {
+        return buildConfirmPanel(preview, null);
+    }
+
+    static JPanel buildConfirmPanel(ConfirmationPreview.Preview preview, JCheckBox rememberBox) {
         JPanel panel = new JPanel(new BorderLayout(0, 8));
         panel.setBorder(BorderFactory.createEmptyBorder(4, 4, 4, 4));
 
@@ -102,7 +147,7 @@ public final class SwingToolConfirmationGate implements ToolConfirmationGate {
 
         JLabel summary = new JLabel(preview.summary());
         summary.setFont(summary.getFont().deriveFont(Font.BOLD));
-        summary.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
+        summary.setAlignmentX(Component.LEFT_ALIGNMENT);
         content.add(summary);
 
         if (!preview.rows().isEmpty()) {
@@ -111,12 +156,19 @@ public final class SwingToolConfirmationGate implements ToolConfirmationGate {
 
         javax.swing.JTextArea note = wrappingText(preview.note(), 320);
         note.setForeground(switch (preview.level()) {
-            case WARN -> WARN_COLOR;
-            case DANGER -> DANGER_COLOR;
-            default -> UIManager.getColor("Label.foreground");
+            case WARN -> ThemeColors.warning();
+            case DANGER -> ThemeColors.error();
+            default -> ThemeColors.foreground();
         });
-        note.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
+        note.setAlignmentX(Component.LEFT_ALIGNMENT);
         content.add(note);
+
+        if (rememberBox != null) {
+            rememberBox.setOpaque(false);
+            rememberBox.setBorder(BorderFactory.createEmptyBorder(8, 0, 0, 0));
+            rememberBox.setAlignmentX(Component.LEFT_ALIGNMENT);
+            content.add(rememberBox);
+        }
 
         panel.add(content, BorderLayout.CENTER);
         return panel;

@@ -66,6 +66,18 @@ class AiResponseRouterStreamingTest {
     private static MockedStatic<AiConfig> aiConfigMockedStatic;
     private final List<String> conversation = Collections.singletonList("Hello");
 
+    @Test
+    void unavailableBedrockStreamReportsBothCredentialOptions() {
+        AiResponseRouter bare = new AiResponseRouter(new AiServiceHolder());
+        List<String> errors = new ArrayList<>();
+        bare.generateStreamResponse("bedrock:model", conversation, token -> fail("Unexpected token"),
+                () -> fail("Unexpected completion"), error -> errors.add(error.getMessage()));
+
+        assertEquals(1, errors.size());
+        assertTrue(errors.get(0).contains("bedrock.api.key"));
+        assertTrue(errors.get(0).contains("bedrock.aws.access.key and bedrock.aws.secret.key"));
+    }
+
     @BeforeAll
     static void setUpAll() {
         aiConfigMockedStatic = mockStatic(AiConfig.class);

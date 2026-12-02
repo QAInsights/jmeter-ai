@@ -33,6 +33,9 @@ import java.util.function.Consumer;
  * selected model ID prefix and manages service selection logic.
  */
 public class AiResponseRouter {
+    private static final String BEDROCK_NOT_CONFIGURED = "Error: Bedrock service not configured. Set bedrock.api.key or "
+            + "bedrock.aws.access.key and bedrock.aws.secret.key in user.properties "
+            + "(or jmeter.properties) and restart JMeter.";
     private static final Logger log = LoggerFactory.getLogger(AiResponseRouter.class);
 
     private final ClaudeService claudeService;
@@ -158,9 +161,7 @@ public class AiResponseRouter {
                 bedrockService.setModel(bedrockModelId);
                 return bedrockService.generateResponse(conversationHistory);
             }
-            return "Error: Bedrock service not configured. Set bedrock.api.key or "
-                    + "bedrock.aws.access.key and bedrock.aws.secret.key in user.properties "
-                    + "(or jmeter.properties) and restart JMeter.";
+            return BEDROCK_NOT_CONFIGURED;
         } else if (selectedModel.startsWith(AppleFoundationAiService.MODEL_PREFIX)) {
             try {
                 return appleFoundationAiService == null
@@ -246,32 +247,32 @@ public class AiResponseRouter {
             if (googleService != null) {
                 return googleService.generateStreamResponse(conversationHistory, googleModelId, tokenConsumer, reasoningConsumer, onComplete, onError);
             }
-            return () -> {};
+            return failUnavailableStream(onError, notConfiguredMessage("Google Gemini", "google.api.key"));
         } else if (selectedModel.startsWith("grok:")) {
             String grokModelId = selectedModel.substring(5);
             if (grokService != null) {
                 return grokService.generateStreamResponse(conversationHistory, grokModelId, tokenConsumer, reasoningConsumer, onComplete, onError);
             }
-            return () -> {};
+            return failUnavailableStream(onError, notConfiguredMessage("Grok (xAI)", "grok.api.key"));
         } else if (selectedModel.startsWith(OpenRouterAiService.MODEL_PREFIX)) {
             String modelId = selectedModel.substring(OpenRouterAiService.MODEL_PREFIX.length());
             if (openRouterService != null) {
                 return openRouterService.generateStreamResponse(
                         conversationHistory, modelId, tokenConsumer, reasoningConsumer, onComplete, onError);
             }
-            return () -> {};
+            return failUnavailableStream(onError, notConfiguredMessage("OpenRouter", "openrouter.api.key"));
         } else if (selectedModel.startsWith("meta:")) {
             String metaModelId = selectedModel.substring(5);
             if (metaMuseService != null) {
                 return metaMuseService.generateStreamResponse(conversationHistory, metaModelId, tokenConsumer, reasoningConsumer, onComplete, onError);
             }
-            return () -> {};
+            return failUnavailableStream(onError, notConfiguredMessage("Meta Muse", "meta.api.key"));
         } else if (selectedModel.startsWith("bedrock:")) {
             String bedrockModelId = selectedModel.substring(8);
             if (bedrockService != null) {
                 return bedrockService.generateStreamResponse(conversationHistory, bedrockModelId, tokenConsumer, reasoningConsumer, onComplete, onError);
             }
-            return () -> {};
+            return failUnavailableStream(onError, BEDROCK_NOT_CONFIGURED);
         } else if (selectedModel.startsWith(AppleFoundationAiService.MODEL_PREFIX)) {
             if (appleFoundationAiService != null) {
                 return appleFoundationAiService.generateStreamResponse(conversationHistory,
@@ -286,23 +287,30 @@ public class AiResponseRouter {
             if (codexService != null) {
                 return codexService.generateStreamResponse(conversationHistory, codexModelId, tokenConsumer, reasoningConsumer, onComplete, onError);
             }
-            return () -> {};
+            return failUnavailableStream(onError, "Error: ChatGPT / Codex is not available in this session.");
         } else if (selectedModel.startsWith(ClaudeCodeCliProvider.MODEL_PREFIX)) {
             String claudeCodeModelId = selectedModel.substring(ClaudeCodeCliProvider.MODEL_PREFIX.length());
             if (claudeCodeService != null) {
                 return claudeCodeService.generateStreamResponse(conversationHistory, claudeCodeModelId, tokenConsumer, reasoningConsumer, onComplete, onError);
             }
-            return () -> {};
+            return failUnavailableStream(onError, "Error: Claude Code is not available in this session.");
         } else if (selectedModel.startsWith(OpenCodeCliProvider.MODEL_PREFIX)) {
             String openCodeModelId = selectedModel.substring(OpenCodeCliProvider.MODEL_PREFIX.length());
             if (openCodeService != null) {
                 return openCodeService.generateStreamResponse(conversationHistory, openCodeModelId, tokenConsumer, reasoningConsumer, onComplete, onError);
             }
-            return () -> {};
+            return failUnavailableStream(onError, "Error: OpenCode is not available in this session.");
         } else {
             // Anthropic
             return claudeService.generateStreamResponse(conversationHistory, selectedModel, tokenConsumer, reasoningConsumer, onComplete, onError);
         }
+    }
+
+    private static Runnable failUnavailableStream(Consumer<Exception> onError, String message) {
+        if (onError != null) {
+            onError.accept(new IllegalStateException(message));
+        }
+        return () -> {};
     }
 
     /**
@@ -349,15 +357,21 @@ public class AiResponseRouter {
         }
         if (selectedModel.startsWith("openai:")) {
             String openAiModelId = selectedModel.substring(7);
-            openAiService.setModel(openAiModelId);
+            if (openAiService != null) {
+                openAiService.setModel(openAiModelId);
+            }
             return openAiService;
         } else if (selectedModel.startsWith("ollama:")) {
             String ollamaModelId = selectedModel.substring(7);
-            ollamaService.setModel(ollamaModelId);
+            if (ollamaService != null) {
+                ollamaService.setModel(ollamaModelId);
+            }
             return ollamaService;
         } else if (selectedModel.startsWith("deepseek:")) {
             String deepseekModelId = selectedModel.substring(9);
-            deepseekService.setModel(deepseekModelId);
+            if (deepseekService != null) {
+                deepseekService.setModel(deepseekModelId);
+            }
             return deepseekService;
         } else if (selectedModel.startsWith("google:")) {
             String googleModelId = selectedModel.substring(7);
@@ -407,7 +421,9 @@ public class AiResponseRouter {
             }
             return openCodeService;
         } else {
-            claudeService.setModel(selectedModel);
+            if (claudeService != null) {
+                claudeService.setModel(selectedModel);
+            }
             return claudeService;
         }
     }

@@ -21,8 +21,9 @@ class SessionMenuButtonTest {
                 "s1", 0L, "", List.of("hello"), List.of(1L), List.of());
         SessionMenuButton button = new SessionMenuButton(null, () -> session, () -> { });
 
-        assertEquals(4, button.menuItemCount());
+        assertEquals(6, button.menuItemCount());
         assertEquals("Connect a provider…", button.menuItemLabel(0));
+        assertEquals("Send anonymous usage telemetry", button.menuItemLabel(5));
         assertEquals("", button.getText());
         assertNotNull(button.getIcon());
         assertEquals("More actions", button.getToolTipText());
