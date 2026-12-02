@@ -1,6 +1,7 @@
 package org.qainsights.jmeter.ai.agent.tool;
 
 import java.util.Map;
+import java.util.function.BooleanSupplier;
 
 /**
  * Seam asked by {@link ToolExecutor} before running a tool that has been marked
@@ -19,4 +20,8 @@ public interface ToolConfirmationGate {
      * @return {@code true} to proceed, {@code false} to decline the call
      */
     boolean confirm(String toolName, Map<String, Object> arguments);
+
+    default boolean confirm(String toolName, Map<String, Object> arguments, BooleanSupplier stopRequested) {
+        return !stopRequested.getAsBoolean() && confirm(toolName, arguments);
+    }
 }

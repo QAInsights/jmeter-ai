@@ -71,6 +71,10 @@ public final class SafeText {
         }
         String value = name.group(1) != null ? name.group(1)
                 : name.group(2) != null ? name.group(2) : name.group(3);
+        return isSensitiveFieldName(value);
+    }
+
+    public static boolean isSensitiveFieldName(String value) {
         return value != null && value.toLowerCase(java.util.Locale.ROOT)
                 .matches(".*" + SENSITIVE_NAME + ".*");
     }

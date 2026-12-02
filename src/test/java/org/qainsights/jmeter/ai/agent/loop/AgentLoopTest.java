@@ -300,9 +300,10 @@ class AgentLoopTest {
         String changed = "b" + first.substring(1);
         String small = first.substring(1);
         String unchanged = "Tree snapshot unchanged; identical to the latest full get_tree_state result above.";
+        String error = "Tree unavailable. " + "x".repeat(350);
         Deque<ToolResult> toolResults = new ArrayDeque<>(List.of(
                 ToolResult.ok(first), ToolResult.ok(first), ToolResult.ok(changed),
-                ToolResult.error("unavailable", "Tree unavailable"), ToolResult.ok(changed),
+                ToolResult.error("unavailable", error), ToolResult.ok(changed),
                 ToolResult.ok(small), ToolResult.ok(small), ToolResult.ok(changed)));
         ToolRegistry registry = new ToolRegistry();
         registry.register(new Tool() {
@@ -318,7 +319,7 @@ class AgentLoopTest {
         });
 
         ScriptedModel model = new ScriptedModel();
-        List<String> expected = List.of(first, unchanged, changed, "ERROR [unavailable] Tree unavailable",
+        List<String> expected = List.of(first, unchanged, changed, "ERROR [unavailable] " + error,
                 unchanged, small, small, changed);
         for (int i = 0; i < expected.size(); i++) {
             model.turns.add(new AssistantTurn("", List.of(
@@ -326,9 +327,11 @@ class AgentLoopTest {
         }
         model.turns.add(new AssistantTurn("Done.", List.of()));
 
-        var result = new AgentLoop(model, new ToolExecutor(registry), 10).run("inspect", null);
+        List<String> progress = new ArrayList<>();
+        var result = new AgentLoop(model, new ToolExecutor(registry), 10).run("inspect", progress::add);
 
         assertTrue(result.isCompleted());
+        assertTrue(progress.contains("← " + expected.get(3).substring(0, 300) + "…"));
         assertTrue(toolResults.isEmpty());
         assertEquals(expected.size(), model.received.size());
         for (int i = 0; i < expected.size(); i++) {

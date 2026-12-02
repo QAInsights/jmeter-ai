@@ -30,6 +30,7 @@ public final class ToolExecutor {
     public static final String ERR_TOOL_EXCEPTION = "tool_exception";
     public static final String ERR_NULL_RESULT = "null_result";
     public static final String ERR_DECLINED = "declined_by_user";
+    private static final String ERR_CANCELLED = "cancelled";
 
     private final ToolRegistry registry;
     private final Set<String> confirmationRequiredTools;
@@ -61,6 +62,11 @@ public final class ToolExecutor {
      * @return a successful or descriptive-error {@link ToolResult}
      */
     public ToolResult execute(String toolName, Map<String, Object> arguments) {
+        return execute(toolName, arguments, () -> false);
+    }
+
+    public ToolResult execute(String toolName, Map<String, Object> arguments,
+                              java.util.function.BooleanSupplier stopRequested) {
         Tool tool = registry.get(toolName);
         if (tool == null) {
             Telemetry.recordUnknownTool();
@@ -77,17 +83,28 @@ public final class ToolExecutor {
             }
         }
 
+        if (stopRequested.getAsBoolean()) {
+            return ToolResult.error(ERR_CANCELLED, "Tool execution was stopped.");
+        }
         if (confirmationGate != null && confirmationRequiredTools.contains(toolName)
                 && (!ParameterizeValuesHandler.PARAMETERIZE_VALUES.equals(toolName)
-                        || ParameterizeValuesHandler.writesFile(args))
-                && !confirmationGate.confirm(toolName, args)) {
-            Telemetry.recordToolDeclined();
-            return ToolResult.error(ERR_DECLINED, "The user declined to confirm '" + toolName
-                    + "'. Do not retry this call automatically; tell the user it was skipped and ask how "
-                    + "they'd like to proceed.");
+                        || ParameterizeValuesHandler.writesFile(args))) {
+            boolean confirmed = confirmationGate.confirm(toolName, args, stopRequested);
+            if (stopRequested.getAsBoolean()) {
+                return ToolResult.error(ERR_CANCELLED, "Tool execution was stopped.");
+            }
+            if (!confirmed) {
+                Telemetry.recordToolDeclined();
+                return ToolResult.error(ERR_DECLINED, "The user declined to confirm '" + toolName
+                        + "'. Do not retry this call automatically; tell the user it was skipped and ask how "
+                        + "they'd like to proceed.");
+            }
         }
 
         try {
+            if (stopRequested.getAsBoolean()) {
+                return ToolResult.error(ERR_CANCELLED, "Tool execution was stopped.");
+            }
             ToolResult result = tool.execute(args);
             Telemetry.recordTool(toolName, result != null && result.isSuccess());
             if (result == null) {

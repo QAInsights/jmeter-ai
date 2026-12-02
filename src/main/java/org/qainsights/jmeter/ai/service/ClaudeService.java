@@ -1,7 +1,6 @@
 package org.qainsights.jmeter.ai.service;
 
 import com.anthropic.client.AnthropicClient;
-import com.anthropic.client.okhttp.AnthropicOkHttpClient;
 import com.anthropic.core.http.StreamResponse;
 import com.anthropic.models.messages.Message;
 import com.anthropic.models.messages.MessageCreateParams;
@@ -49,12 +48,6 @@ public class ClaudeService implements AiService {
             AiConfig.getProperty("claude.max.history.size", "10")
         );
 
-        // Initialize the client
-        String API_KEY = AiConfig.getProperty(
-            "anthropic.api.key",
-            "YOUR_API_KEY"
-        );
-
         // Check if logging should be enabled
         String loggingLevel = AiConfig.getProperty("anthropic.log.level", "");
         if (!loggingLevel.isEmpty()) {
@@ -66,7 +59,7 @@ public class ClaudeService implements AiService {
             );
         }
 
-        this.client = GatewayConfig.apply(AnthropicOkHttpClient.builder().apiKey(API_KEY)).build();
+        this.client = GatewayConfig.anthropicClientBuilder().build();
         log.info("Initialized Anthropic service with baseUrl: {}", GatewayConfig.anthropicBaseUrl());
 
         // Get default model from properties or use SONNET if not specified

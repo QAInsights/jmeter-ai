@@ -10,9 +10,14 @@ import org.qainsights.jmeter.ai.gui.theme.UiTokens;
  * Popup panel for displaying intellisense suggestions below the input box.
  */
 public class IntellisensePopup {
+    static final String DEFAULT_FOOTER_HINT = "↑↓ navigate · Enter insert/run · Tab insert · Esc close";
+    static final String PROMPT_FOOTER_HINT = "↑↓ navigate · Enter/Tab insert · F2 edit · Del delete · Esc close";
+    private static final int MAX_VISIBLE_ROWS = 7;
+
     private final JPopupMenu popupMenu;
     protected final JList<String> suggestionList; // Changed to protected for testing
     protected final JScrollPane scrollPane;
+    private final JLabel footerLabel;
 
     /**
      * Supplies the one-line description shown under a suggestion. Defaults to
@@ -45,6 +50,23 @@ public class IntellisensePopup {
                         org.qainsights.jmeter.ai.gui.theme.ThemeColors.separator()),
                 BorderFactory.createEmptyBorder(4, 4, 4, 4)));
         popupMenu.add(scrollPane);
+
+        footerLabel = new JLabel();
+        footerLabel.setFont(footerLabel.getFont().deriveFont(Font.PLAIN, 10.5f));
+        footerLabel.setForeground(org.qainsights.jmeter.ai.gui.theme.ThemeColors.secondaryText());
+        footerLabel.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(1, 0, 0, 0,
+                        org.qainsights.jmeter.ai.gui.theme.ThemeColors.separator()),
+                BorderFactory.createEmptyBorder(4, 10, 2, 10)));
+        popupMenu.add(footerLabel);
+        setFooterHint(DEFAULT_FOOTER_HINT);
+    }
+
+    /** Updates the compact keyboard hint footer shown under the suggestion list. */
+    public void setFooterHint(String hint) {
+        String text = hint == null || hint.isBlank() ? DEFAULT_FOOTER_HINT : hint;
+        footerLabel.setText(text);
+        footerLabel.setToolTipText(text);
     }
 
     /** Overrides how descriptions under suggestions are resolved (e.g. prompt previews). */
@@ -68,9 +90,8 @@ public class IntellisensePopup {
     public void showAbove(Component parent, int x, int y, List<String> suggestions) {
         applyTheme();
         prepare(suggestions);
-        sizeScrollPane(parent.getWidth());
-        popupMenu.pack();
-        popupMenu.show(parent, x, aboveY(y, popupMenu.getPreferredSize().height));
+        Dimension size = sizePopup(parent.getWidth());
+        popupMenu.show(parent, x, aboveY(y, size.height));
         parent.requestFocusInWindow();
     }
 
@@ -87,6 +108,18 @@ public class IntellisensePopup {
                 BorderFactory.createLineBorder(
                         org.qainsights.jmeter.ai.gui.theme.ThemeColors.separator()),
                 BorderFactory.createEmptyBorder(4, 4, 4, 4)));
+    }
+
+    Dimension sizePopup(int width) {
+        popupMenu.setPreferredSize(null);
+        Insets border = popupMenu.getInsets();
+        sizeScrollPane(width > 0 ? Math.max(1, width - border.left - border.right) : 0);
+        Dimension size = popupMenu.getPreferredSize();
+        if (width > 0) {
+            size.width = width;
+        }
+        popupMenu.setPopupSize(size);
+        return size;
     }
 
     /**
@@ -117,7 +150,7 @@ public class IntellisensePopup {
     private void prepare(List<String> suggestions) {
         suggestionList.setListData(suggestions.toArray(new String[0]));
         suggestionList.setSelectedIndex(0);
-        suggestionList.setVisibleRowCount(Math.min(5, suggestions.size()));
+        suggestionList.setVisibleRowCount(Math.min(MAX_VISIBLE_ROWS, suggestions.size()));
     }
 
     /**

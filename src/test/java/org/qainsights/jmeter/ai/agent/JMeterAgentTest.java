@@ -11,7 +11,6 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.qainsights.jmeter.ai.agent.claude.ClaudeChatModel;
 import org.qainsights.jmeter.ai.agent.loop.AgentLoop;
@@ -36,11 +35,6 @@ import static org.junit.jupiter.api.Assertions.*;
  * without touching the live JMeter tree.
  */
 class JMeterAgentTest {
-
-    @BeforeEach
-    void resetUndoNudge() {
-        JMeterAgent.resetUndoNudgeForTests();
-    }
 
     private static Message textMessage(String text) {
         Map<String, Object> usage = new LinkedHashMap<>();
@@ -197,14 +191,16 @@ class JMeterAgentTest {
         assertTrue(progressLines.stream().noneMatch(l -> l.contains("declined")));
     }
 
-    @Test
-    void runRestricted_stopBeforeConfirmationDeclinesToolWithoutOpeningGate() {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void runRestricted_stopBeforeOrDuringConfirmationPreventsToolExecution(boolean duringConfirmation) {
         AtomicBoolean stopRequested = new AtomicBoolean();
         AtomicInteger confirmationCalls = new AtomicInteger();
         AtomicInteger toolExecutions = new AtomicInteger();
         AtomicInteger modelNextCalls = new AtomicInteger();
         ToolConfirmationGate confirmationGate = (toolName, args) -> {
             confirmationCalls.incrementAndGet();
+            stopRequested.set(true);
             return true;
         };
         AgentChatModelFactory modelFactory = (specs, systemPrompt, priorTurns) -> new ChatModel() {
@@ -236,33 +232,32 @@ class JMeterAgentTest {
         JMeterAgent agent = new JMeterAgent(modelFactory, 5, confirmationGate);
 
         AgentLoop.AgentResult result = agent.runRestricted("stop", registry, "",
-                new AgentRunListeners(null, call -> stopRequested.set(true), null, null, null),
+                new AgentRunListeners(null, call -> stopRequested.set(!duringConfirmation), null, null, null),
                 stopRequested::get);
 
         assertFalse(result.isCompleted());
-        assertEquals(0, confirmationCalls.get());
+        assertEquals(duringConfirmation ? 1 : 0, confirmationCalls.get());
         assertEquals(0, toolExecutions.get());
         assertEquals(0, modelNextCalls.get());
     }
 
     @Test
-    void run_undoHistoryDisabled_showsNudgeOnceOnFirstRunOnly() {
-        // undo.history.size defaults to 0 in a plain test JVM, so UndoHistory.isEnabled()
-        // is false here - exercising the "not yet enabled" branch of the nudge.
+    void run_doesNotRecommendEnablingNativeUndoHistory() {
         ClaudeChatModel.MessageService service = params -> textMessage("ok");
         JMeterAgent agent = new JMeterAgent(service, "claude", 1024, 5);
 
         List<String> firstRun = new ArrayList<>();
         agent.run("hello", null, firstRun::add);
-        assertTrue(firstRun.stream().anyMatch(l -> l.contains("Undo/Redo")));
+        assertTrue(firstRun.stream().noneMatch(l -> l.contains("undo.history.size")));
 
         List<String> secondRun = new ArrayList<>();
-        agent.run("hello again", null, secondRun::add);
-        assertTrue(secondRun.stream().noneMatch(l -> l.contains("Undo/Redo")));
+        agent.runRestricted("hello again", new ToolRegistry(), "",
+                new AgentRunListeners(secondRun::add, null, null, null, null));
+        assertTrue(secondRun.stream().noneMatch(l -> l.contains("undo.history.size")));
     }
 
     @Test
-    void run_nullProgress_doesNotThrowWhileCheckingUndoHistory() {
+    void run_acceptsNullProgress() {
         ClaudeChatModel.MessageService service = params -> textMessage("ok");
         JMeterAgent agent = new JMeterAgent(service, "claude", 1024, 5);
 

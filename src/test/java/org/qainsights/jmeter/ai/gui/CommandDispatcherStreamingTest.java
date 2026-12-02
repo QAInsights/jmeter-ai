@@ -55,6 +55,20 @@ class CommandDispatcherStreamingTest {
     // ==================== Streaming Dispatch Path ====================
 
     @Test
+    void onlyPlainProviderChatOffersRetry() {
+        commandDispatcher.dispatch("@code");
+        verify(cb).onUserSubmission("@code");
+        verify(cb, never()).onRetryableChat(any(), any());
+
+        aiConfigMockedStatic.when(AiConfig::isStreamingEnabled).thenReturn(true);
+        setupSuccessfulStreaming();
+        commandDispatcher.dispatch("Display prompt", "Expanded prompt");
+        verify(cb).onRetryableChat("Display prompt", "Expanded prompt");
+        commandDispatcher.retryChat("Display prompt", "Expanded prompt");
+        verify(cb, times(2)).getAiStreamResponse(eq("Expanded prompt"), any(), any(), any());
+    }
+
+    @Test
     void testDispatch_whenStreamingEnabled_callsShowStopButton() {
         aiConfigMockedStatic.when(AiConfig::isStreamingEnabled).thenReturn(true);
         setupSuccessfulStreaming();
@@ -96,7 +110,7 @@ class CommandDispatcherStreamingTest {
                 "Check @[Login API | HTTP Request | Test Plan]");
 
         verify(cb).appendUserMessage("You: Check @Login API");
-        verify(cb).addToConversationHistory("Check @[Login API | HTTP Request | Test Plan]");
+        verify(cb).addUserToConversationHistory("Check @[Login API | HTTP Request | Test Plan]");
         verify(cb).getAiStreamResponse(eq("Check @[Login API | HTTP Request | Test Plan]"), any(), any(), any());
     }
 
@@ -108,7 +122,7 @@ class CommandDispatcherStreamingTest {
 
         commandDispatcher.dispatch(message);
 
-        verify(cb).addToConversationHistory(message);
+        verify(cb).addUserToConversationHistory(message);
     }
 
     @Test
@@ -222,7 +236,8 @@ class CommandDispatcherStreamingTest {
                 eq("Error getting AI stream response"),
                 eq(testError),
                 eq("Error: Sorry, I encountered an error while processing your request. Provider said: API Error.\n\n"
-                        + "Full details are in jmeter.log.")
+                        + "Full details are in jmeter.log."),
+                isNull()
         );
     }
 
@@ -252,7 +267,8 @@ class CommandDispatcherStreamingTest {
 
         // Only the user message should be in history (added by dispatch before streaming)
         // The AI response should NOT be added since onError doesn't call addToConversationHistory
-        verify(cb, times(1)).addToConversationHistory(anyString());
+        verify(cb).addUserToConversationHistory(message);
+        verify(cb, never()).addToConversationHistory(anyString());
     }
 
     // ==================== Streaming vs Non-Streaming ====================
@@ -285,7 +301,7 @@ class CommandDispatcherStreamingTest {
 
         commandDispatcher.dispatch("Hello");
 
-        verify(cb, never()).getAiResponse(anyString());
+        verify(cb, never()).getAiResponse(anyString(), nullable(String.class));
     }
 
     @Test

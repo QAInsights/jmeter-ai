@@ -30,18 +30,18 @@ public class CommandIntellisenseProvider {
 
     public CommandIntellisenseProvider() {
         commands = new ArrayList<>();
-        commands.add("@code");
-        commands.add("@wrap");
-        commands.add("@lint");
-        commands.add("@usage");
-        commands.add("@optimize");
-        commands.add("@this");
-        commands.add("@testplan");
-        commands.add("@sla");
-        commands.add("@load");
-        commands.add("@param");
         commands.add("@fix");
+        commands.add("@load");
+        commands.add("@sla");
+        commands.add("@param");
+        commands.add("@testplan");
+        commands.add("@this");
         commands.add("@prompts");
+        commands.add("@lint");
+        commands.add("@wrap");
+        commands.add("@optimize");
+        commands.add("@usage");
+        commands.add("@code");
 
         // Add more commands here as needed
     }

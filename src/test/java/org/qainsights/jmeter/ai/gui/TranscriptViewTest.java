@@ -12,6 +12,33 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class TranscriptViewTest {
 
+    @Test
+    void stoppedReplyCanBeRetriedAndOldCardLosesRetry() {
+        TranscriptView view = view();
+        view.setRetryHandler(() -> { });
+        view.addAssistantMessage("Previous");
+        assertTrue(hasVisibleRetry(view.getCard(0)));
+        view.setRetryHandler(null);
+        org.junit.jupiter.api.Assertions.assertFalse(hasVisibleRetry(view.getCard(0)));
+        view.setRetryHandler(() -> { });
+        view.appendStreamToken("Partial");
+        assertEquals("Partial", view.abandonStream(true));
+        assertTrue(hasVisibleRetry(view.getCard(1)));
+    }
+
+    private static boolean hasVisibleRetry(java.awt.Container container) {
+        for (java.awt.Component component : container.getComponents()) {
+            if (component instanceof javax.swing.JButton button && "Retry".equals(button.getText())
+                    && button.isVisible()) {
+                return true;
+            }
+            if (component instanceof java.awt.Container child && hasVisibleRetry(child)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private TranscriptView view() {
         return new TranscriptView(
             new Font(Font.DIALOG, Font.PLAIN, 13)

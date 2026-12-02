@@ -1,6 +1,7 @@
 package org.qainsights.jmeter.ai.agent.tool;
 
 import org.qainsights.jmeter.ai.agent.TriageNotice;
+import org.qainsights.jmeter.ai.agent.jmeter.TestRunController;
 import org.qainsights.jmeter.ai.agent.jmeter.TestRunSummary;
 import org.qainsights.jmeter.ai.agent.tool.handlers.AddElementHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.ApplyCorrelationHandler;
@@ -49,6 +50,12 @@ public final class AgentToolRegistry {
     /** Builds a registry with optional failure-triage and completed-test-result sinks. */
     public static ToolRegistry createDefault(java.util.function.Consumer<TriageNotice> triageNotice,
                                              java.util.function.Consumer<TestRunSummary> testResults) {
+        return createDefault(triageNotice, testResults, null);
+    }
+
+    public static ToolRegistry createDefault(java.util.function.Consumer<TriageNotice> triageNotice,
+                                             java.util.function.Consumer<TestRunSummary> testResults,
+                                             TestRunController testRunController) {
         ToolRegistry registry = new ToolRegistry();
         for (Tool tool : new ReadToolHandlers().tools()) {
             registry.register(tool);
@@ -63,7 +70,8 @@ public final class AgentToolRegistry {
         registry.register(new DuplicateElementHandler().tool());
         registry.register(new RenameElementHandler().tool());
         registry.register(new ReorderElementHandler().tool());
-        registry.register(new RunTestHandler().tool());
+        registry.register((testRunController == null ? new RunTestHandler()
+                : new RunTestHandler(testRunController)).tool());
         registry.register(new StopTestHandler().tool());
         registry.register(new GetTestResultsHandler(triageNotice, testResults).tool());
         registry.register(new SavePlanHandler().tool());

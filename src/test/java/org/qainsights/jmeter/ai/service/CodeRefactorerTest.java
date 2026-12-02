@@ -1,5 +1,7 @@
 package org.qainsights.jmeter.ai.service;
 
+import org.apache.jmeter.gui.util.JSyntaxTextArea;
+import org.apache.jmeter.util.JMeterUtils;
 import org.fife.ui.rsyntaxtextarea.RSyntaxTextArea;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -9,6 +11,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
@@ -16,10 +19,16 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.qainsights.jmeter.ai.utils.AiConfig;
 
 import javax.swing.*;
+import java.awt.GraphicsEnvironment;
+import java.awt.Toolkit;
+import java.awt.event.KeyEvent;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
@@ -64,6 +73,80 @@ class CodeRefactorerTest {
         aiConfigMockedStatic.when(() -> AiConfig.getProperty("jmeter.ai.service.type", "openai")).thenReturn("openai");
         aiConfigMockedStatic.when(() -> AiConfig.getProperty("openai.default.model", "gpt-4o")).thenReturn("gpt-4o");
         codeRefactorer = new CodeRefactorer(aiService);
+    }
+
+    @Test
+    void asyncRefactorDiscardsChangedDocumentsAndDoesNotStartAnotherRequest() throws Exception {
+        CountDownLatch releaseResponse = new CountDownLatch(1);
+        CountDownLatch restoredEditor = new CountDownLatch(1);
+        RSyntaxTextArea editor = new RSyntaxTextArea();
+        when(aiService.generateResponse(any(), eq("test-model"))).thenAnswer(invocation -> {
+            assertTrue(releaseResponse.await(5, TimeUnit.SECONDS));
+            return "refactored";
+        });
+
+        SwingUtilities.invokeAndWait(() -> {
+            editor.setText("first script");
+            editor.select(0, 5);
+            editor.addPropertyChangeListener("editable", event -> {
+                if (Boolean.TRUE.equals(event.getNewValue())) {
+                    restoredEditor.countDown();
+                }
+            });
+            new CodeRefactorer(aiService, "test-model").refactorSelectedCodeAsync(editor);
+            new CodeRefactorer(aiService, "test-model").refactorTryCatchFinallyAsync(editor);
+            editor.setText("second script");
+        });
+        releaseResponse.countDown();
+        assertTrue(restoredEditor.await(5, TimeUnit.SECONDS));
+        SwingUtilities.invokeAndWait(() -> assertEquals("second script", editor.getText()));
+        verify(aiService, times(1)).generateResponse(any(), eq("test-model"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void jsr223RefactorSupportsOneShortcutToUndoAndRedo(boolean priorScriptEdit) throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        if (JMeterUtils.getJMeterProperties() == null) {
+            JMeterUtils.loadJMeterProperties("nonexistent.properties");
+        }
+        String original = "println 'original'";
+        String refactored = "println('refactored')";
+        when(aiService.generateResponse(any(), eq("test-model"))).thenReturn(refactored);
+        CountDownLatch restoredEditor = new CountDownLatch(1);
+        JSyntaxTextArea[] editor = new JSyntaxTextArea[1];
+        SwingUtilities.invokeAndWait(() -> {
+            var area = editor[0] = JSyntaxTextArea.getInstance(5, 30);
+            area.setInitialText(priorScriptEdit ? "" : original);
+            if (priorScriptEdit) {
+                area.replaceSelection(original);
+            }
+            area.selectAll();
+            area.addPropertyChangeListener("editable", event -> {
+                if (Boolean.TRUE.equals(event.getNewValue())) {
+                    restoredEditor.countDown();
+                }
+            });
+            new CodeRefactorer(aiService, "test-model").refactorSelectedCodeAsync(area);
+        });
+        assertTrue(restoredEditor.await(5, TimeUnit.SECONDS));
+        SwingUtilities.invokeAndWait(() -> {
+            var area = editor[0];
+            assertEquals(refactored, area.getText());
+            pressEditorShortcut(area, KeyEvent.VK_Z);
+            assertEquals(original, area.getText());
+            assertEquals(priorScriptEdit, area.canUndo());
+            pressEditorShortcut(area, KeyEvent.VK_Y);
+            assertEquals(refactored, area.getText());
+        });
+    }
+
+    private static void pressEditorShortcut(RSyntaxTextArea area, int keyCode) {
+        int modifiers = Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx();
+        KeyStroke key = KeyStroke.getKeyStroke(keyCode, modifiers);
+        KeyEvent event = new KeyEvent(area, KeyEvent.KEY_PRESSED, 0, modifiers, keyCode, KeyEvent.CHAR_UNDEFINED);
+        assertTrue(SwingUtilities.notifyAction(area.getActionMap().get(area.getInputMap().get(key)),
+                key, event, area, modifiers));
     }
 
     /**

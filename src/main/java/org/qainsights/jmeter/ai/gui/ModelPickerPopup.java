@@ -4,6 +4,7 @@ import java.awt.AWTEvent;
 import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Point;
+import java.awt.Rectangle;
 import java.awt.Toolkit;
 import java.awt.Window;
 import java.awt.event.AWTEventListener;
@@ -24,6 +25,7 @@ import javax.swing.DefaultListModel;
 import javax.swing.JDialog;
 import javax.swing.JList;
 import javax.swing.JOptionPane;
+import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTextField;
 import javax.swing.ScrollPaneConstants;
@@ -48,7 +50,7 @@ import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
  * {@link ModelPickerRenderer}). With an empty filter the list is ordered
  * pinned → recently used → featured → everything else; typing filters on
  * display name, provider, or raw id. Clicking a row's star zone toggles its
- * pin (persisted immediately); Enter or double-click confirms, Esc or
+ * pin (persisted immediately); Enter or a single click on the model row confirms, Esc or
  * clicking elsewhere cancels. Implemented as an undecorated, non-modal
  * {@link JDialog} owned by the main window: a {@link JWindow} cannot take
  * keyboard focus on the JDK (probe-verified: {@code isFocusableWindow()} is
@@ -71,6 +73,7 @@ class ModelPickerPopup extends JDialog {
     private DefaultListModel<String> listModel = new DefaultListModel<>();
     private final JList<String> modelList;
     private final JScrollPane modelScroll;
+    private final JPanel footerPanel;
     private final JTextField filterField;
     private final Consumer<List<String>> onModelsDiscovered;
     private final AWTEventListener outsideClickListener = this::handleAwtEvent;
@@ -114,8 +117,9 @@ class ModelPickerPopup extends JDialog {
         this.prefs = prefs;
         this.onModelsDiscovered = onModelsDiscovered;
 
-        filterField = new JTextField();
-        filterField.putClientProperty("JTextField.placeholderText", "Search models and providers");
+        PlaceholderTextField searchField = new PlaceholderTextField();
+        searchField.setPlaceholder("Search models and providers");
+        filterField = searchField;
         filterField.getAccessibleContext().setAccessibleName("Search models and providers");
         filterField.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createLineBorder(ThemeColors.separator(), 1, true),
@@ -144,7 +148,11 @@ class ModelPickerPopup extends JDialog {
                 if (e.getKeyCode() == KeyEvent.VK_ENTER) {
                     confirm();
                 } else if (e.getKeyCode() == KeyEvent.VK_DOWN && listModel.getSize() > 0) {
-                    modelList.requestFocusInWindow();
+                    moveSelection(1);
+                    e.consume();
+                } else if (e.getKeyCode() == KeyEvent.VK_UP && listModel.getSize() > 0) {
+                    moveSelection(-1);
+                    e.consume();
                 } else if (e.getKeyCode() == KeyEvent.VK_ESCAPE) {
                     dispose();
                 }
@@ -155,6 +163,15 @@ class ModelPickerPopup extends JDialog {
             @Override
             public boolean getScrollableTracksViewportWidth() {
                 return true;
+            }
+
+            @Override
+            protected void processMouseEvent(MouseEvent e) {
+                if (e.getID() == MouseEvent.MOUSE_PRESSED && modelIndexAt(this, e.getPoint()) < 0) {
+                    e.consume();
+                    return;
+                }
+                super.processMouseEvent(e);
             }
         };
         modelList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
@@ -183,10 +200,23 @@ class ModelPickerPopup extends JDialog {
                 }
             }
         });
-        modelList.addMouseListener(new MouseAdapter() {
+        MouseAdapter listMouse = new MouseAdapter() {
+            @Override
+            public void mouseMoved(MouseEvent e) {
+                int index = modelIndexAt(modelList, e.getPoint());
+                if (index < 0) {
+                    modelList.clearSelection();
+                } else if (index != modelList.getSelectedIndex()) {
+                    modelList.setSelectedIndex(index);
+                }
+            }
+
             @Override
             public void mouseClicked(MouseEvent e) {
-                int index = modelList.locationToIndex(e.getPoint());
+                if (!SwingUtilities.isLeftMouseButton(e)) {
+                    return;
+                }
+                int index = modelIndexAt(modelList, e.getPoint());
                 if (index < 0) {
                     return;
                 }
@@ -194,11 +224,14 @@ class ModelPickerPopup extends JDialog {
                     Telemetry.record(TelemetryFeature.PICKER_PIN);
                     prefs.togglePinned(listModel.get(index));
                     refresh();
-                } else if (e.getClickCount() == 2) {
+                } else if (e.getClickCount() == 1) {
+                    modelList.setSelectedIndex(index);
                     confirm();
                 }
             }
-        });
+        };
+        modelList.addMouseListener(listMouse);
+        modelList.addMouseMotionListener(listMouse);
 
         getContentPane().setLayout(new BorderLayout(0, UiTokens.SPACE_2));
         getContentPane().setBackground(ThemeColors.elevatedSurface());
@@ -208,10 +241,14 @@ class ModelPickerPopup extends JDialog {
         modelScroll.setBorder(BorderFactory.createLineBorder(ThemeColors.separator()));
         modelScroll.getViewport().setBackground(ThemeColors.elevatedSurface());
         getContentPane().add(modelScroll, BorderLayout.CENTER);
+        footerPanel = new JPanel();
+        footerPanel.setLayout(new javax.swing.BoxLayout(footerPanel, javax.swing.BoxLayout.Y_AXIS));
+        footerPanel.setOpaque(false);
         if (!cliProviders.isEmpty()) {
-            getContentPane().add(new CliProviderStatusPanel(cliProviders, this::promptForCustomModel,
-                    this::providerRefreshed), BorderLayout.SOUTH);
+            footerPanel.add(new CliProviderStatusPanel(cliProviders, this::promptForCustomModel,
+                    this::providerRefreshed));
         }
+        getContentPane().add(footerPanel, BorderLayout.SOUTH);
         getRootPane().setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createLineBorder(ThemeColors.separator()),
                 BorderFactory.createEmptyBorder(
@@ -444,6 +481,12 @@ class ModelPickerPopup extends JDialog {
         }
     }
 
+    static int modelIndexAt(JList<?> list, Point point) {
+        int index = list.locationToIndex(point);
+        Rectangle bounds = index < 0 ? null : list.getCellBounds(index, index);
+        return bounds != null && bounds.contains(point) ? index : -1;
+    }
+
     static boolean shouldDismissForMouseEvent(AWTEvent event, Component popupRoot) {
         if (!(event instanceof MouseEvent mouseEvent)
                 || mouseEvent.getID() != MouseEvent.MOUSE_PRESSED
@@ -506,9 +549,43 @@ class ModelPickerPopup extends JDialog {
         next.addAll(visibleModels);
         listModel = next;
         modelList.setModel(next);
+        modelScroll.setViewportView(visibleModels.isEmpty()
+                ? emptyStateLabel(filterField.getText().isBlank() || allModels.isEmpty()) : modelList);
         if (!selectVisible(keep) && listModel.getSize() > 0) {
             modelList.setSelectedIndex(0);
         }
+    }
+
+    void setConnectProviderAction(Runnable action) {
+        if (action == null) {
+            return;
+        }
+        QuietButton link = new QuietButton("Connect a provider\u2026", QuietButton.Kind.GHOST).compact();
+        link.setAlignmentX(Component.LEFT_ALIGNMENT);
+        link.addActionListener(e -> {
+            dispose();
+            action.run();
+        });
+        footerPanel.add(link);
+    }
+
+    private void moveSelection(int delta) {
+        int size = listModel.getSize();
+        if (size == 0) {
+            return;
+        }
+        int selected = modelList.getSelectedIndex();
+        int next = selected < 0 ? (delta > 0 ? 0 : size - 1) : Math.floorMod(selected + delta, size);
+        modelList.setSelectedIndex(next);
+        modelList.ensureIndexIsVisible(next);
+    }
+
+    private static javax.swing.JLabel emptyStateLabel(boolean noModels) {
+        javax.swing.JLabel label = new javax.swing.JLabel(
+                noModels ? "No models available" : "No matching models", javax.swing.SwingConstants.CENTER);
+        label.setForeground(ThemeColors.secondaryText());
+        label.setBorder(BorderFactory.createEmptyBorder(UiTokens.SPACE_4, UiTokens.SPACE_3, UiTokens.SPACE_4, UiTokens.SPACE_3));
+        return label;
     }
 
     private boolean selectVisible(String model) {

@@ -19,10 +19,10 @@ class ChatScrollerTest {
      * be 0), so the range properties are set explicitly for determinism.
      */
     private JScrollPane scrollPaneWithRange(int value, int extent, int max) {
-        JScrollPane pane = new JScrollPane(new JTextArea());
-        pane.getVerticalScrollBar()
-            .getModel()
-            .setRangeProperties(value, extent, 0, max, false);
+        javax.swing.JScrollBar bar = new javax.swing.JScrollBar();
+        bar.getModel().setRangeProperties(value, extent, 0, max, false);
+        JScrollPane pane = org.mockito.Mockito.mock(JScrollPane.class);
+        org.mockito.Mockito.when(pane.getVerticalScrollBar()).thenReturn(bar);
         return pane;
     }
 
@@ -33,10 +33,9 @@ class ChatScrollerTest {
     }
 
     @Test
-    void pinnedWithinToleranceOfBottom() {
-        int tolerance = ChatScroller.BOTTOM_TOLERANCE_PX;
-        JScrollPane pane = scrollPaneWithRange(5000 - 100 - tolerance, 100, 5000);
-        assertTrue(ChatScroller.isPinnedToBottom(pane));
+    void notPinnedEvenOnePixelAboveBottom() {
+        JScrollPane pane = scrollPaneWithRange(4899, 100, 5000);
+        assertFalse(ChatScroller.isPinnedToBottom(pane));
     }
 
     @Test
@@ -55,10 +54,8 @@ class ChatScrollerTest {
         // Mock the pane: a real pane wires viewport listeners that fight the
         // value change in unparented components, hiding the model behavior
         // under test. The detached scrollbar keeps real clamping semantics.
-        javax.swing.JScrollBar bar = new javax.swing.JScrollBar();
-        bar.getModel().setRangeProperties(10, 100, 0, 5000, false);
-        JScrollPane pane = org.mockito.Mockito.mock(JScrollPane.class);
-        org.mockito.Mockito.when(pane.getVerticalScrollBar()).thenReturn(bar);
+        JScrollPane pane = scrollPaneWithRange(10, 100, 5000);
+        var bar = pane.getVerticalScrollBar();
 
         ChatScroller.scrollToBottomIfPinned(pane, false);
         assertEquals(10, bar.getValue());

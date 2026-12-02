@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import java.awt.Font;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class TranscriptViewStopTest {
 
@@ -14,7 +15,7 @@ class TranscriptViewStopTest {
         view.appendStreamToken("Partial ");
         view.appendStreamToken("answer");
 
-        assertEquals("Partial answer", view.abandonStream());
+        assertEquals("Partial answer", view.abandonStream(true));
 
         view.appendStreamToken("Next reply");
         view.completeStream("Next reply");
@@ -26,6 +27,22 @@ class TranscriptViewStopTest {
     @Test
     void abandonWithoutAStreamReturnsEmptyText() {
         TranscriptView view = new TranscriptView(new Font(Font.DIALOG, Font.PLAIN, 13));
-        assertEquals("", view.abandonStream());
+        assertEquals("", view.abandonStream(true));
+    }
+
+    @Test
+    void onlyAUserStopLabelsAgentActivityStopped() throws Exception {
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            for (boolean stopped : new boolean[]{true, false}) {
+                TranscriptView view = new TranscriptView(new Font(Font.DIALOG, Font.PLAIN, 13));
+                view.addToolActivity("→ Inspect test plan tree");
+                view.abandonStream(stopped);
+                var group = java.util.Arrays.stream(view.getComponents())
+                        .filter(ToolActivityGroup.class::isInstance).findFirst().orElseThrow();
+                var header = (javax.swing.JLabel) ((ToolActivityGroup) group).getComponent(0);
+                assertEquals(stopped, header.getText().contains("stopped after"));
+                assertTrue(header.getText().contains("1 tool call"));
+            }
+        });
     }
 }

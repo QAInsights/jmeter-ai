@@ -9,7 +9,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.qainsights.jmeter.ai.agent.google.GoogleChatModel;
 import org.qainsights.jmeter.ai.agent.loop.AgentLoop;
@@ -32,11 +31,6 @@ import static org.junit.jupiter.api.Assertions.*;
 class JMeterAgentGoogleTest {
 
     private static final ObjectMapper JSON = new ObjectMapper();
-
-    @BeforeEach
-    void resetUndoNudge() {
-        JMeterAgent.resetUndoNudgeForTests();
-    }
 
     private static GenerateContentResponse response(Map<String, Object> contentJson) {
         try {

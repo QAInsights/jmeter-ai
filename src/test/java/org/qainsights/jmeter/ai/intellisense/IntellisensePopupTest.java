@@ -135,6 +135,17 @@ public class IntellisensePopupTest {
     }
 
     @Test
+    public void longFooterCannotWidenTheDockedPopup() {
+        popup.setFooterHint(IntellisensePopup.PROMPT_FOOTER_HINT);
+        assertEquals(100, popup.sizePopup(100).width);
+        var menu = (javax.swing.JPopupMenu) popup.scrollPane.getParent();
+        assertEquals(100, menu.getPreferredSize().width);
+        var footer = (javax.swing.JLabel) menu.getComponent(1);
+        assertTrue(footer.getPreferredSize().width > 100);
+        assertEquals(IntellisensePopup.PROMPT_FOOTER_HINT, footer.getToolTipText());
+    }
+
+    @Test
     public void verticalScrollbarCanForceHorizontalScrollbarAfterLayout() {
         String longest = "a very long suggestion row that exactly fills the dock width";
         popup.suggestionList.setListData(new String[]{longest, "two", "three", "four", "five"});

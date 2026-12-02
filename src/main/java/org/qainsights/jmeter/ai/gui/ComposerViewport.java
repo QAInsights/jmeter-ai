@@ -89,10 +89,10 @@ final class ComposerViewport extends JPanel {
             setOpaque(false);
             setFocusable(true);
             setCursor(Cursor.getPredefinedCursor(Cursor.N_RESIZE_CURSOR));
-            setToolTipText("Drag to resize");
+            setToolTipText("Drag to resize \u00B7 Double-click to reset");
             setPreferredSize(new Dimension(UiTokens.SPACE_6 * 2, GRIP_HEIGHT));
             getAccessibleContext().setAccessibleName("Resize message box");
-            getAccessibleContext().setAccessibleDescription("Use the Up and Down arrow keys to resize.");
+            getAccessibleContext().setAccessibleDescription("Use Up and Down to resize, or Home to reset.");
             addFocusListener(new FocusAdapter() {
                 @Override
                 public void focusGained(FocusEvent event) {
@@ -116,6 +116,13 @@ final class ComposerViewport extends JPanel {
                 public void mouseExited(MouseEvent event) {
                     hovered = false;
                     repaint();
+                }
+
+                @Override
+                public void mouseClicked(MouseEvent event) {
+                    if (SwingUtilities.isLeftMouseButton(event) && event.getClickCount() == 2) {
+                        resetHeight();
+                    }
                 }
 
                 @Override
@@ -148,6 +155,19 @@ final class ComposerViewport extends JPanel {
             addMouseMotionListener(mouse);
             bindArrow(KeyEvent.VK_UP, "expand", UiTokens.SPACE_4);
             bindArrow(KeyEvent.VK_DOWN, "shrink", -UiTokens.SPACE_4);
+            getInputMap(WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_HOME, 0), "reset");
+            getActionMap().put("reset", new AbstractAction() {
+                @Override
+                public void actionPerformed(ActionEvent event) {
+                    resetHeight();
+                }
+            });
+        }
+
+        private void resetHeight() {
+            manualHeight = 0;
+            revalidate();
+            repaint();
         }
 
         private void bindArrow(int keyCode, String action, int change) {

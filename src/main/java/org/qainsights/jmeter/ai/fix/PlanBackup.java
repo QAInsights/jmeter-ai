@@ -25,6 +25,7 @@ import org.apache.jmeter.gui.tree.JMeterTreeModel;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.apache.jmeter.services.FileServer;
 import org.apache.jorphan.collections.HashTree;
+import org.apache.jorphan.collections.ListedHashTree;
 import org.qainsights.jmeter.ai.agent.jmeter.EdtExecutor;
 import org.qainsights.jmeter.ai.agent.jmeter.ElementLoader;
 import org.qainsights.jmeter.ai.agent.jmeter.ElementSaver;
@@ -269,10 +270,23 @@ public class PlanBackup implements FixLoop.BackupStore {
             gui.updateCurrentNode();
             JMeterTreeModel model = gui.getTreeModel();
             HashTree tree = model == null ? null : model.getTestPlan();
-            HashTree clone = tree == null ? null : (HashTree) tree.clone();
+            HashTree clone = tree == null ? null : detachedTree(tree);
             snapshot.set(new Snapshot(clone, captureState(gui)));
         });
         return snapshot.get();
+    }
+
+    private static HashTree detachedTree(HashTree tree) {
+        HashTree copy = new ListedHashTree();
+        for (Object key : tree.list()) {
+            Object detached = key;
+            if (key instanceof JMeterTreeNode node) {
+                detached = new JMeterTreeNode((org.apache.jmeter.testelement.TestElement)
+                        node.getTestElement().clone(), null);
+            }
+            copy.add(detached, detachedTree(tree.getTree(key)));
+        }
+        return copy;
     }
 
     private static PlanState captureState(GuiPackage gui) {
@@ -311,6 +325,10 @@ public class PlanBackup implements FixLoop.BackupStore {
         } catch (IOException | NoSuchAlgorithmException e) {
             throw new IllegalStateException("Could not hash the test plan.", e);
         }
+    }
+
+    public static String backupTreeHash(File file) {
+        return file == null ? null : sha256(file.getPath());
     }
 
     static String sha256(String filePath) {

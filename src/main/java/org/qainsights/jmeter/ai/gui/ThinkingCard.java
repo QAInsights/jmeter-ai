@@ -8,6 +8,7 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JTextArea;
 import javax.swing.Timer;
+import javax.swing.text.DefaultCaret;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 
@@ -20,17 +21,17 @@ import org.qainsights.jmeter.ai.gui.theme.UiTokens;
  */
 class ThinkingCard extends JPanel {
 
-    /** ASCII spinner frames (braille spinners have spotty font coverage). */
-    private static final String[] SPINNER_FRAMES = {"|", "/", "-", "\\"};
-    private static final int SPINNER_DELAY_MS = 120;
+    private static final int SPINNER_DELAY_MS = 90;
     private static final int MAX_HEADER_CHARS = 60;
 
     private final JLabel headerLabel;
+    private final SpinnerIcon spinner = new SpinnerIcon(12);
     private final JTextArea bodyArea;
     private final JPanel bodyWrapper;
     private final Timer spinnerTimer;
+    private final long startedAtNanos = System.nanoTime();
 
-    private int spinnerFrame = 0;
+    private long elapsedSeconds;
     private boolean running = true;
     private boolean collapsed = false;
 
@@ -60,6 +61,7 @@ class ThinkingCard extends JPanel {
 
         bodyArea = new JTextArea();
         bodyArea.setEditable(false);
+        ((DefaultCaret) bodyArea.getCaret()).setUpdatePolicy(DefaultCaret.NEVER_UPDATE);
         bodyArea.setOpaque(false);
         bodyArea.setLineWrap(true);
         bodyArea.setWrapStyleWord(true);
@@ -74,8 +76,9 @@ class ThinkingCard extends JPanel {
         add(bodyWrapper, BorderLayout.CENTER);
 
         spinnerTimer = new Timer(SPINNER_DELAY_MS, e -> {
-            spinnerFrame = (spinnerFrame + 1) % SPINNER_FRAMES.length;
+            spinner.advance();
             updateHeader();
+            headerLabel.repaint();
         });
         spinnerTimer.start();
         updateHeader();
@@ -97,6 +100,7 @@ class ThinkingCard extends JPanel {
             return;
         }
         running = false;
+        elapsedSeconds = java.util.concurrent.TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - startedAtNanos);
         spinnerTimer.stop();
         setCollapsed(true);
     }
@@ -158,9 +162,18 @@ class ThinkingCard extends JPanel {
         String chevron = collapsed ? "▸ " : "▾ ";
         headerLabel.setForeground(running ? ThemeColors.accent() : ThemeColors.secondaryText());
         if (running) {
-            headerLabel.setText(chevron + SPINNER_FRAMES[spinnerFrame] + " Thinking…");
+            long seconds = java.util.concurrent.TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - startedAtNanos);
+            headerLabel.setIcon(spinner);
+            headerLabel.setIconTextGap(UiTokens.SPACE_1);
+            headerLabel.setText(seconds >= 2
+                    ? chevron + "Thinking\u2026 (" + seconds + "s)"
+                    : chevron + "Thinking\u2026");
         } else {
-            headerLabel.setText(chevron + "✦ Thoughts" + previewSuffix());
+            headerLabel.setIcon(null);
+            String label = elapsedSeconds >= 1
+                    ? "\u2726 Thought for " + elapsedSeconds + "s"
+                    : "\u2726 Thoughts";
+            headerLabel.setText(chevron + label + previewSuffix());
         }
     }
 

@@ -32,7 +32,11 @@ public final class RunTestHandler {
 
     /** Production constructor wiring the live JMeter tree and {@code ActionRouter}. */
     public RunTestHandler() {
-        this(ReadToolHandlers.guiPackageTree()::getRoot, TestRunController.live());
+        this(TestRunController.live());
+    }
+
+    public RunTestHandler(TestRunController controller) {
+        this(ReadToolHandlers.guiPackageTree()::getRoot, controller);
     }
 
     public RunTestHandler(Supplier<JMeterTreeNode> rootSupplier, TestRunController controller) {

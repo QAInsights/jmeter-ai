@@ -31,8 +31,8 @@ class ConversationTrackerTest {
     void addTurnAutosavesSession() throws Exception {
         ConversationTracker tracker = tracker();
         String id = tracker.sessionId();
-        tracker.addTurn("hello", "openai:gpt-5.1", List.of());
-        tracker.addTurn("hi there", "openai:gpt-5.1", List.of());
+        tracker.addTurn("user", "hello", "openai:gpt-5.1", List.of());
+        tracker.addTurn("assistant", "hi there", "openai:gpt-5.1", List.of());
 
         Path file = tempDir.resolve("sessions").resolve(id + ".json");
         assertTrue(Files.exists(file));
@@ -44,8 +44,8 @@ class ConversationTrackerTest {
     @Test
     void snapshotPairsHistoryWithTimestamps() {
         ConversationTracker tracker = tracker();
-        tracker.addTurn("one", "", List.of());
-        tracker.addTurn("two", "", List.of());
+        tracker.addTurn("user", "one", "", List.of());
+        tracker.addTurn("assistant", "two", "", List.of());
 
         ConversationSession session = tracker.snapshot("m", List.of());
         assertEquals(tracker.sessionId(), session.id());
@@ -55,9 +55,49 @@ class ConversationTrackerTest {
     }
 
     @Test
+    void providerHistoryPreservesRolesAfterAnUnpairedCommand() {
+        ConversationTracker tracker = tracker();
+        tracker.addTurn("user", "@load", "", List.of());
+        tracker.addTurn("user", "question", "", List.of());
+        String noReply = org.qainsights.jmeter.ai.service.HistoryWindow.FAILED_REPLY;
+        assertEquals(List.of("@load", noReply, "question"), tracker.providerHistory(false));
+        assertEquals(List.of("@load", noReply), tracker.providerHistory(true));
+        tracker.addTurn("assistant", "response", "", List.of());
+        assertEquals(List.of("@load", noReply, "question", "response"), tracker.providerHistory(false));
+        assertEquals(List.of("@load", "question", "response"), tracker.historyCopy());
+    }
+
+    @Test
+    void revertingAgentRunReplacesOnlyItsRepliesAndPersistsTheReminder() {
+        var store = new ConversationStore(tempDir.resolve("sessions"));
+        var tracker = new ConversationTracker(store);
+        tracker.addTurn("user", "Earlier request", "", List.of());
+        tracker.addTurn("assistant", "Earlier reply", "", List.of());
+        tracker.addTurn("user", "Rename Group C", "", List.of());
+        int requestIndex = tracker.currentUserTurnIndex();
+        tracker.addTurn("tool", "Changed Group C", "", List.of());
+        tracker.addTurn("assistant", "Renamed Group C", "", List.of());
+        tracker.addTurn("user", "Later request", "", List.of());
+        tracker.addTurn("assistant", "Later reply", "", List.of());
+
+        tracker.revertAgentRun(requestIndex, "", List.of());
+
+        var restored = new ConversationTracker(store);
+        restored.adopt(store.load(tracker.sessionId()).orElseThrow());
+        String note = restored.agentUndoReminder();
+        assertTrue(note.contains("The plan was restored to its pre-run state."));
+        assertEquals(List.of("Earlier request", "Earlier reply",
+                "[Reverted by user via Undo — do not reapply]\n\nRename Group C", note,
+                "Later request", "Later reply"), restored.providerHistory(false));
+        assertEquals(tracker.historyCopy(), restored.historyCopy());
+        restored.rotate("", List.of());
+        assertTrue(restored.agentUndoReminder().isEmpty());
+    }
+
+    @Test
     void rotateArchivesAndStartsFresh() {
         ConversationTracker tracker = tracker();
-        tracker.addTurn("old", "", List.of());
+        tracker.addTurn("user", "old", "", List.of());
         String oldId = tracker.sessionId();
 
         tracker.rotate("", List.of());
@@ -98,7 +138,7 @@ class ConversationTrackerTest {
                 try {
                     start.await();
                     for (int i = 0; i < turnsPerThread; i++) {
-                        tracker.addTurn("t" + thread + "-" + i, "m", List.of());
+                        tracker.addTurn("user", "t" + thread + "-" + i, "m", List.of());
                     }
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();

@@ -49,6 +49,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 class ProviderSetupDialogTest {
@@ -847,6 +848,73 @@ class ProviderSetupDialogTest {
     @Test
     void statusTextUsesTheBodyFontInsteadOfMonospaced() {
         assertFalse(Font.MONOSPACED.equals(ProviderSetupDialog.createStatusText().getFont().getFamily()));
+    }
+
+    @Test
+    void gatewayOnlyCredentialsCanTestAndSaveWithoutWritingAVendorKey() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        String key = setJMeterProperty("openai.api.key", "");
+        String baseUrl = setJMeterProperty("openai.base.url", "https://gateway.example/v1");
+        String headers = setJMeterProperty("openai.extra.headers", "X-Gateway-Key=test-gateway");
+        String type = JMeterUtils.getProperty("jmeter.ai.service.type");
+        var tested = new CountDownLatch(1);
+        var saved = new AtomicReference<ProviderSetupOption>();
+        var requestHeaders = new AtomicReference<java.net.http.HttpHeaders>();
+        var dialog = new AtomicReference<ProviderSetupDialog>();
+        var path = tempDir.resolve("gateway.properties");
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                dialog.set(new ProviderSetupDialog(null, saved::set, false,
+                        new ProviderConnectionTester(request -> {
+                            requestHeaders.set(request.headers());
+                            return new ProviderConnectionTester.Response(200, "{\"data\":[]}");
+                        }), path, tested::countDown));
+                dialog.get().selectOption(ProviderSetupOption.OPENAI);
+                component(dialog.get(), "testButton", QuietButton.class).doClick();
+            });
+            assertTrue(tested.await(5, TimeUnit.SECONDS));
+            assertEquals(List.of("test-gateway"), requestHeaders.get().allValues("X-Gateway-Key"));
+            assertTrue(requestHeaders.get().allValues("Authorization").isEmpty());
+            SwingUtilities.invokeAndWait(() -> component(dialog.get(), "saveButton", QuietButton.class).doClick());
+            assertEquals(ProviderSetupOption.OPENAI, saved.get());
+            assertTrue(Files.readString(path).contains("jmeter.ai.service.type=openai"));
+            assertFalse(Files.readString(path).contains("openai.api.key"));
+        } finally {
+            SwingUtilities.invokeAndWait(() -> {
+                if (dialog.get() != null) {
+                    dialog.get().dispose();
+                }
+            });
+            restoreJMeterProperty("openai.api.key", key);
+            restoreJMeterProperty("openai.base.url", baseUrl);
+            restoreJMeterProperty("openai.extra.headers", headers);
+            restoreJMeterProperty("jmeter.ai.service.type", type);
+        }
+    }
+
+    @Test
+    void failedKeyRemovalLeavesTheRuntimeKeyAvailableForRetry() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        String key = setJMeterProperty("openai.api.key", "saved-key-for-test");
+        Path unwritable = Files.createDirectory(tempDir.resolve("not-a-properties-file"));
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                var dialog = new ProviderSetupDialog(null, option -> fail("Not a provider connection"),
+                        false, new ProviderConnectionTester(), unwritable);
+                try {
+                    dialog.selectOption(ProviderSetupOption.OPENAI);
+                    dialog.setOnKeyRemoved(() -> fail("Failed removal must not reload providers"));
+                    dialog.persistKeyRemoval(ProviderSetupOption.OPENAI);
+                    assertEquals("saved-key-for-test", JMeterUtils.getProperty("openai.api.key"));
+                    assertTrue(component(dialog, "statusText", JTextArea.class).getText()
+                            .contains("Could not remove key"));
+                } finally {
+                    dialog.dispose();
+                }
+            });
+        } finally {
+            restoreJMeterProperty("openai.api.key", key);
+        }
     }
 
     @Test

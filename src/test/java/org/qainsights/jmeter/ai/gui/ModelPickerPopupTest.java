@@ -3,7 +3,12 @@ package org.qainsights.jmeter.ai.gui;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.awt.BorderLayout;
 import java.awt.Graphics2D;
+import java.awt.GraphicsEnvironment;
+import java.awt.Point;
+import java.awt.event.KeyEvent;
+import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -11,6 +16,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.JFrame;
+import javax.swing.JList;
 import javax.swing.ListCellRenderer;
 import javax.swing.SwingUtilities;
 
@@ -167,6 +173,139 @@ class ModelPickerPopupTest {
         assertEquals(4, ModelPickerPopup.filterAndSort(MODELS, null, prefs()).size());
         assertEquals(4, ModelPickerPopup.filterAndSort(MODELS, "  ", prefs()).size());
         assertTrue(ModelPickerPopup.filterAndSort(MODELS, "nonexistent", prefs()).isEmpty());
+    }
+
+    @Test
+    void blankSpaceBelowTheLastModelIsNotASelectableRow() {
+        JList<String> models = new JList<>(new String[] { "first", "second" });
+        models.setFixedCellHeight(20);
+        models.setSize(200, 100);
+        assertEquals(1, ModelPickerPopup.modelIndexAt(models, new Point(10, 25)));
+        assertEquals(1, models.locationToIndex(new Point(10, 60)));
+        assertEquals(-1, ModelPickerPopup.modelIndexAt(models, new Point(10, 60)));
+    }
+
+    @Test
+    void movingFromAModelRowToBlankSpaceClearsTheHighlight() throws Exception {
+        withPickerList((models, row, blank) -> {
+            models.dispatchEvent(mouseEvent(models, MouseEvent.MOUSE_MOVED, row, MouseEvent.NOBUTTON));
+            assertEquals(0, models.getSelectedIndex());
+
+            models.dispatchEvent(mouseEvent(models, MouseEvent.MOUSE_MOVED, blank, MouseEvent.NOBUTTON));
+            assertTrue(models.isSelectionEmpty());
+        });
+    }
+
+    @Test
+    void filterArrowsSelectTheFirstOrLastRowAfterTheHighlightClears() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+        SwingUtilities.invokeAndWait(() -> {
+            JFrame owner = new JFrame();
+            ModelPickerPopup popup = new ModelPickerPopup(owner, MODELS, null, prefs(),
+                    ModelCapabilityCatalog.getInstance());
+            try {
+                var content = popup.getContentPane();
+                var filter = ((BorderLayout) content.getLayout()).getLayoutComponent(BorderLayout.NORTH);
+                var models = popup.modelList();
+                int last = models.getModel().getSize() - 1;
+
+                models.clearSelection();
+                pressFilterArrow(filter, KeyEvent.VK_DOWN);
+                assertEquals(0, models.getSelectedIndex());
+                pressFilterArrow(filter, KeyEvent.VK_UP);
+                assertEquals(last, models.getSelectedIndex());
+                pressFilterArrow(filter, KeyEvent.VK_DOWN);
+                assertEquals(0, models.getSelectedIndex());
+
+                models.clearSelection();
+                pressFilterArrow(filter, KeyEvent.VK_UP);
+                assertEquals(last, models.getSelectedIndex());
+            } finally {
+                popup.dispose();
+                owner.dispose();
+            }
+        });
+    }
+
+    private static void pressFilterArrow(java.awt.Component filter, int key) {
+        var event = new KeyEvent(filter, KeyEvent.KEY_PRESSED, 0, 0, key, KeyEvent.CHAR_UNDEFINED);
+        for (var listener : filter.getKeyListeners()) {
+            listener.keyPressed(event);
+        }
+        assertTrue(event.isConsumed());
+    }
+
+    @Test
+    void emptyPickerDistinguishesNoModelsFromNoSearchMatches() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+        SwingUtilities.invokeAndWait(() -> {
+            JFrame owner = new JFrame();
+            var empty = new ModelPickerPopup(owner, List.of(), null, prefs(), ModelCapabilityCatalog.getInstance());
+            var populated = new ModelPickerPopup(owner, MODELS, null, prefs(), ModelCapabilityCatalog.getInstance());
+            try {
+                assertTrue(containsLabel(empty.getContentPane(), "No models available"));
+                empty.setFilterTextForTest("unknown");
+                assertTrue(containsLabel(empty.getContentPane(), "No models available"));
+                populated.setFilterTextForTest("unknown");
+                assertTrue(containsLabel(populated.getContentPane(), "No matching models"));
+            } finally {
+                empty.dispose();
+                populated.dispose();
+                owner.dispose();
+            }
+        });
+    }
+
+    private static boolean containsLabel(java.awt.Container root, String text) {
+        for (var component : root.getComponents()) {
+            if (component instanceof javax.swing.JLabel label && text.equals(label.getText())) {
+                return true;
+            }
+            if (component instanceof java.awt.Container child && containsLabel(child, text)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @Test
+    void pressingBlankSpaceDoesNotMoveTheSelectionToTheLastRow() throws Exception {
+        withPickerList((models, row, blank) -> {
+            models.setSelectedIndex(0);
+            MouseEvent press = mouseEvent(models, MouseEvent.MOUSE_PRESSED, blank, MouseEvent.BUTTON1);
+            models.dispatchEvent(press);
+
+            assertTrue(press.isConsumed());
+            assertEquals(0, models.getSelectedIndex());
+        });
+    }
+
+    private void withPickerList(PickerListCheck check) throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+        SwingUtilities.invokeAndWait(() -> {
+            JFrame owner = new JFrame();
+            ModelPickerPopup popup = new ModelPickerPopup(owner, MODELS,
+                    "google:gemini-2.5-pro", prefs(), ModelCapabilityCatalog.getInstance());
+            try {
+                JList<String> models = popup.modelList();
+                models.setSize(340, models.getPreferredSize().height + 50);
+                Point row = new Point(50, models.getFixedCellHeight() / 2);
+                Point blank = new Point(50, models.getPreferredSize().height + 10);
+                check.verify(models, row, blank);
+            } finally {
+                popup.dispose();
+                owner.dispose();
+            }
+        });
+    }
+
+    private interface PickerListCheck {
+        void verify(JList<String> models, Point row, Point blank);
+    }
+
+    private static MouseEvent mouseEvent(JList<?> models, int id, Point point, int button) {
+        return new MouseEvent(models, id, System.currentTimeMillis(), 0,
+                point.x, point.y, button == MouseEvent.NOBUTTON ? 0 : 1, false, button);
     }
 
     @Test

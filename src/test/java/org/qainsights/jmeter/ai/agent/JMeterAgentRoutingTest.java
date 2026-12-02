@@ -7,7 +7,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.apache.jmeter.util.JMeterUtils;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.qainsights.jmeter.ai.agent.loop.AssistantTurn;
 import org.qainsights.jmeter.ai.agent.loop.ChatModel;
@@ -24,11 +23,6 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class JMeterAgentRoutingTest {
-
-    @BeforeEach
-    void resetUndoNudge() {
-        JMeterAgent.resetUndoNudgeForTests();
-    }
 
     @Test
     void focusedRouteFiltersSpecsAndPublishesNoticeBeforeModelStarts() {

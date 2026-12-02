@@ -9,7 +9,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.qainsights.jmeter.ai.agent.loop.AgentLoop;
 import org.qainsights.jmeter.ai.agent.openai.OpenAiChatModel;
@@ -27,11 +26,6 @@ import static org.junit.jupiter.api.Assertions.*;
  * the Anthropic one - proving the tools are provider-agnostic.
  */
 class JMeterAgentOpenAiTest {
-
-    @BeforeEach
-    void resetUndoNudge() {
-        JMeterAgent.resetUndoNudgeForTests();
-    }
 
     private static ChatCompletion completion(Map<String, Object> message) {
         Map<String, Object> choice = new LinkedHashMap<>();

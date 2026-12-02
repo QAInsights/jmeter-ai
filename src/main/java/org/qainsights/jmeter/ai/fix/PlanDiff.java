@@ -2,10 +2,13 @@ package org.qainsights.jmeter.ai.fix;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -39,22 +42,52 @@ public final class PlanDiff {
         List<ElementChange> additions = new ArrayList<>();
         List<ElementChange> removals = new ArrayList<>();
         List<ElementChange> modifications = new ArrayList<>();
+        Map<String, String> matches = matchElements(before, after);
+        Set<String> matchedAfterPaths = new HashSet<>(matches.values());
         before.forEach((path, oldElement) -> {
-            ElementSnapshot newElement = after.get(path);
+            String newPath = matches.get(path);
+            ElementSnapshot newElement = newPath == null ? null : after.get(newPath);
             if (newElement == null) {
                 removals.add(ElementChange.removed(path, oldElement));
-            } else if (!sameForComparison(oldElement, newElement)) {
-                modifications.add(ElementChange.modified(path, oldElement, newElement));
+            } else if (!sameForComparison(oldElement, newElement)
+                    || (oldElement.node != null && oldElement.node == newElement.node
+                        && !Objects.equals(matches.get(oldElement.parentPath), newElement.parentPath))) {
+                modifications.add(ElementChange.modified(newPath, oldElement, newElement));
             }
         });
         after.forEach((path, newElement) -> {
-            if (!before.containsKey(path)) {
+            if (!matchedAfterPaths.contains(path)) {
                 additions.add(ElementChange.element(path, newElement));
             }
         });
         this.added = List.copyOf(additions);
         this.removed = List.copyOf(removals);
         this.modified = List.copyOf(modifications);
+    }
+
+    private static Map<String, String> matchElements(Map<String, ElementSnapshot> before,
+                                                      Map<String, ElementSnapshot> after) {
+        Map<JMeterTreeNode, String> afterByNode = new IdentityHashMap<>();
+        after.forEach((path, element) -> {
+            if (element.node != null) {
+                afterByNode.put(element.node, path);
+            }
+        });
+        Map<String, String> matches = new LinkedHashMap<>();
+        Set<String> used = new HashSet<>();
+        before.forEach((path, element) -> {
+            String newPath = afterByNode.get(element.node);
+            if (newPath != null) {
+                matches.put(path, newPath);
+                used.add(newPath);
+            }
+        });
+        before.keySet().forEach(path -> {
+            if (!matches.containsKey(path) && after.containsKey(path) && used.add(path)) {
+                matches.put(path, path);
+            }
+        });
+        return matches;
     }
 
     private static boolean sameForComparison(ElementSnapshot before, ElementSnapshot after) {
@@ -72,8 +105,16 @@ public final class PlanDiff {
     }
 
     public static Map<String, ElementSnapshot> snapshot(HashTree tree) {
+        return snapshot(tree, false);
+    }
+
+    public static Map<String, ElementSnapshot> snapshotWithNodeIdentity(HashTree tree) {
+        return snapshot(tree, true);
+    }
+
+    private static Map<String, ElementSnapshot> snapshot(HashTree tree, boolean trackNodes) {
         Map<String, ElementSnapshot> result = new LinkedHashMap<>();
-        walk(tree, "", result);
+        walk(tree, null, result, trackNodes);
         return orderedMap(result);
     }
 
@@ -114,7 +155,8 @@ public final class PlanDiff {
         return after;
     }
 
-    private static void walk(HashTree tree, String parentPath, Map<String, ElementSnapshot> result) {
+    private static void walk(HashTree tree, String parentPath, Map<String, ElementSnapshot> result,
+                             boolean trackNodes) {
         if (tree == null) {
             return;
         }
@@ -129,9 +171,10 @@ public final class PlanDiff {
             if (occurrence > 1) {
                 segment += "[" + occurrence + "]";
             }
-            String path = parentPath.isEmpty() ? segment : parentPath + "/" + segment;
-            result.put(path, new ElementSnapshot(element.getClass().getName(), properties(element)));
-            walk(tree.getTree(key), path, result);
+            String path = parentPath == null || parentPath.isEmpty() ? segment : parentPath + "/" + segment;
+            JMeterTreeNode node = trackNodes && key instanceof JMeterTreeNode treeNode ? treeNode : null;
+            result.put(path, new ElementSnapshot(element.getClass().getName(), properties(element), node, parentPath));
+            walk(tree.getTree(key), path, result, trackNodes);
         }
     }
 
@@ -164,10 +207,19 @@ public final class PlanDiff {
     public static final class ElementSnapshot {
         private final String className;
         private final Map<String, String> properties;
+        private final JMeterTreeNode node;
+        private final String parentPath;
 
         ElementSnapshot(String className, Map<String, String> properties) {
+            this(className, properties, null, null);
+        }
+
+        private ElementSnapshot(String className, Map<String, String> properties,
+                                JMeterTreeNode node, String parentPath) {
             this.className = className;
             this.properties = orderedMap(properties);
+            this.node = node;
+            this.parentPath = parentPath;
         }
 
         public String className() {
