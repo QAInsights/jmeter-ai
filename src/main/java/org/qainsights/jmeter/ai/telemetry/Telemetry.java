@@ -10,7 +10,6 @@ import org.slf4j.LoggerFactory;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Static entry point for Feather Wand usage telemetry. Everything here is
@@ -18,7 +17,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
  */
 public final class Telemetry {
     private static final Logger log = LoggerFactory.getLogger(Telemetry.class);
-    private static final AtomicBoolean STARTED = new AtomicBoolean();
+    private static boolean shutdownHookRegistered;
+    private static TelemetryClient activeClient;
 
     private static volatile TelemetryCounters counters;
     private static volatile TelemetryTokenCounters tokenCounters;
@@ -56,12 +56,9 @@ public final class Telemetry {
         }
     }
 
-    /** Idempotent: only the first call does anything. */
-    public static void start() {
-        if (!STARTED.compareAndSet(false, true)) {
-            return;
-        }
-        if (runningUnderTests()) {
+    /** Starts telemetry if enabled and not already running. */
+    public static synchronized void start() {
+        if (scheduler != null || runningUnderTests()) {
             return;
         }
         try {
@@ -74,10 +71,6 @@ public final class Telemetry {
             loadedCounters.loadPending(loaded.getPendingFeatures());
             TelemetryTokenCounters loadedTokenCounters = new TelemetryTokenCounters();
             loadedTokenCounters.loadPending(loaded.getPendingInputTokens(), loaded.getPendingOutputTokens());
-            state = loaded;
-            counters = loadedCounters;
-            tokenCounters = loadedTokenCounters;
-
             if (loaded.isNewInstall()) {
                 log.info("Feather Wand sends an anonymous daily usage ping "
                         + "(plugin/JMeter/Java version, OS, provider and well-known model name, provider counts per message, "
@@ -89,50 +82,69 @@ public final class Telemetry {
             TelemetryClient client = new TelemetryClient(config, loaded, loadedCounters, loadedTokenCounters,
                     new HttpTelemetrySender(config.endpoint(), TelemetryClient.pluginVersion()));
 
+            if (!shutdownHookRegistered) {
+                Runtime.getRuntime().addShutdownHook(new Thread(Telemetry::saveOnShutdown,
+                        "feather-wand-telemetry-shutdown"));
+                shutdownHookRegistered = true;
+            }
             ScheduledExecutorService exec = Executors.newSingleThreadScheduledExecutor(r -> {
                 Thread t = new Thread(r, "feather-wand-telemetry");
                 t.setDaemon(true);
                 return t;
             });
-            scheduler = exec;
             exec.scheduleWithFixedDelay(client::tick, 30, TimeUnit.HOURS.toSeconds(1), TimeUnit.SECONDS);
-
-            Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-                try {
-                    TelemetryState s = state;
-                    TelemetryCounters c = counters;
-                    TelemetryTokenCounters tokens = tokenCounters;
-                    if (s != null && c != null) {
-                        s.setPendingFeatures(c.snapshot());
-                        if (tokens != null) {
-                            TelemetryTokenCounters.Snapshot pending = tokens.snapshot();
-                            s.setPendingTokens(pending.inputTokens(), pending.outputTokens());
-                        }
-                        s.save();
-                    }
-                } catch (Throwable t) {
-                    // shutdown; nothing useful to do
-                }
-            }, "feather-wand-telemetry-shutdown"));
+            state = loaded;
+            counters = loadedCounters;
+            tokenCounters = loadedTokenCounters;
+            activeClient = client;
+            scheduler = exec;
         } catch (Throwable t) {
             log.debug("Telemetry failed to start", t);
         }
     }
 
+    private static synchronized void saveOnShutdown() {
+        try {
+            if (state != null && counters != null && tokenCounters != null && new TelemetryConfig().isEnabled()) {
+                synchronized (state) {
+                    state.setPendingFeatures(counters.snapshot());
+                    TelemetryTokenCounters.Snapshot pending = tokenCounters.snapshot();
+                    state.setPendingTokens(pending.inputTokens(), pending.outputTokens());
+                    state.save();
+                }
+            }
+        } catch (Throwable t) {
+            log.debug("Telemetry failed to save on shutdown", t);
+        }
+    }
+
     /** Live-toggles telemetry on or off for the current JMeter session. */
-    public static void setEnabled(boolean enabled) {
-        if (!enabled) {
-            ScheduledExecutorService exec = scheduler;
-            scheduler = null;
-            if (exec != null) {
-                exec.shutdownNow();
+    public static synchronized void setEnabled(boolean enabled) {
+        if (enabled) {
+            start();
+            return;
+        }
+        if (runningUnderTests()) {
+            return;
+        }
+        try {
+            TelemetryClient client = activeClient;
+            activeClient = null;
+            if (scheduler != null) {
+                scheduler.shutdownNow();
+                scheduler = null;
             }
             counters = null;
             tokenCounters = null;
             state = null;
-            STARTED.set(false);
-        } else {
-            start();
+            lastSelectedModel = null;
+            if (client != null) {
+                client.stopAndDiscardPending();
+            } else {
+                TelemetryState.discardStoredPending();
+            }
+        } catch (Throwable t) {
+            log.debug("Telemetry failed to stop", t);
         }
     }
 

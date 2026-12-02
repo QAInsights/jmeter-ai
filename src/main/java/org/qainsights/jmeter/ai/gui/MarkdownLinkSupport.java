@@ -14,6 +14,7 @@ import javax.swing.SwingUtilities;
 import javax.swing.text.AttributeSet;
 import javax.swing.text.BadLocationException;
 import javax.swing.text.Element;
+import javax.swing.text.Position;
 import javax.swing.text.StyledDocument;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -75,11 +76,14 @@ final class MarkdownLinkSupport {
             return null;
         }
         int offset = pane.viewToModel2D(point);
-        if (offset < 0 || offset >= doc.getLength()) {
+        if (offset < 0) {
             return null;
         }
-        if (!isPointOnCharacter(pane, offset, point)) {
-            return null;
+        if (offset == doc.getLength() || !isPointOnCharacter(pane, offset, point)) {
+            offset--;
+            if (offset < 0 || !isPointOnCharacter(pane, offset, point)) {
+                return null;
+            }
         }
         Element element = doc.getCharacterElement(offset);
         AttributeSet attrs = element.getAttributes();
@@ -93,17 +97,16 @@ final class MarkdownLinkSupport {
     private static boolean isPointOnCharacter(JTextPane pane, int offset, Point point) {
         try {
             Rectangle2D start = pane.modelToView2D(offset);
-            Rectangle2D end = pane.modelToView2D(offset + 1);
-            if (start == null) {
+            Rectangle2D end = pane.getUI().modelToView2D(pane, offset + 1, Position.Bias.Backward);
+            if (start == null || end == null) {
                 return false;
             }
             if (point.y < start.getY() || point.y > start.getMaxY()) {
                 return false;
             }
-            double rightEdge = (end != null && Math.abs(end.getY() - start.getY()) < 2.0)
-                    ? Math.max(start.getMaxX(), end.getX())
-                    : start.getMaxX() + 12.0;
-            return point.x >= start.getX() - 2.0 && point.x <= rightEdge + 2.0;
+            double left = Math.min(start.getX(), end.getX());
+            double right = Math.max(start.getX(), end.getX());
+            return end.getY() == start.getY() && point.x >= left && point.x < right;
         } catch (BadLocationException e) {
             return false;
         }
@@ -114,7 +117,8 @@ final class MarkdownLinkSupport {
             return false;
         }
         String trimmed = url.trim();
-        return trimmed.startsWith("http://") || trimmed.startsWith("https://");
+        return trimmed.regionMatches(true, 0, "http://", 0, 7)
+                || trimmed.regionMatches(true, 0, "https://", 0, 8);
     }
 
     static void openUrl(String url) {

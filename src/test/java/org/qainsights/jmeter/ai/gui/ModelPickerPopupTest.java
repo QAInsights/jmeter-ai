@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.awt.Graphics2D;
+import java.awt.Point;
 import java.awt.image.BufferedImage;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -11,6 +12,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.JFrame;
+import javax.swing.JList;
 import javax.swing.ListCellRenderer;
 import javax.swing.SwingUtilities;
 
@@ -167,6 +169,16 @@ class ModelPickerPopupTest {
         assertEquals(4, ModelPickerPopup.filterAndSort(MODELS, null, prefs()).size());
         assertEquals(4, ModelPickerPopup.filterAndSort(MODELS, "  ", prefs()).size());
         assertTrue(ModelPickerPopup.filterAndSort(MODELS, "nonexistent", prefs()).isEmpty());
+    }
+
+    @Test
+    void blankSpaceBelowTheLastModelIsNotASelectableRow() {
+        JList<String> models = new JList<>(new String[] { "first", "second" });
+        models.setFixedCellHeight(20);
+        models.setSize(200, 100);
+        assertEquals(1, ModelPickerPopup.modelIndexAt(models, new Point(10, 25)));
+        assertEquals(1, models.locationToIndex(new Point(10, 60)));
+        assertEquals(-1, ModelPickerPopup.modelIndexAt(models, new Point(10, 60)));
     }
 
     @Test

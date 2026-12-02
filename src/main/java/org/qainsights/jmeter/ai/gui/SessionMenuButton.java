@@ -65,23 +65,39 @@ class SessionMenuButton extends QuietButton {
     }
 
     private JCheckBoxMenuItem telemetryToggleItem() {
+        TelemetryConfig config = new TelemetryConfig();
+        boolean environmentOptOut = config.isEnvironmentOptOut();
         JCheckBoxMenuItem item = new JCheckBoxMenuItem(
-                "Send anonymous usage telemetry", new TelemetryConfig().isEnabled());
-        item.setToolTipText(
-                "Anonymous daily usage counts only — never prompts, API keys, or test plans. Saved to user.properties.");
+                "Send anonymous usage telemetry", config.isEnabled());
+        item.setEnabled(!environmentOptOut);
+        item.setToolTipText(environmentOptOut
+                ? "Disabled by DO_NOT_TRACK or FEATHER_WAND_TELEMETRY."
+                : "Anonymous daily usage counts only — never prompts, API keys, or test plans. Saved to user.properties.");
         item.addActionListener(e -> applyTelemetryPreference(item.isSelected()));
         return item;
     }
 
     private void applyTelemetryPreference(boolean enabled) {
+        if (!enabled) {
+            Telemetry.setEnabled(false);
+        }
         LinkedHashMap<String, String> values = new LinkedHashMap<>();
         values.put(TelemetryConfig.ENABLED_PROPERTY, String.valueOf(enabled));
+        boolean saved = true;
         try {
             UserPropertiesWriter.apply(UserPropertiesWriter.resolve(), values);
         } catch (IOException ex) {
             log.warn("Could not persist telemetry preference to user.properties", ex);
+            saved = false;
         }
-        Telemetry.setEnabled(enabled);
+        if (enabled) {
+            Telemetry.setEnabled(true);
+        }
+        if (!saved) {
+            JOptionPane.showMessageDialog(dialogParent,
+                    "The telemetry preference applies to this session but could not be saved to user.properties.",
+                    "Telemetry preference not saved", JOptionPane.WARNING_MESSAGE);
+        }
     }
 
     private JMenuItem exportItem(String label, ConversationExporter.Format format) {

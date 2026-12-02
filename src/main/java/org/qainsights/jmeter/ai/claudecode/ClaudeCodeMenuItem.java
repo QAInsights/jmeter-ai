@@ -147,7 +147,7 @@ public class ClaudeCodeMenuItem extends JMenuItem implements ActionListener {
             if (currentPanel == null) {
                 currentPanel = new ClaudeCodePanel();
                 ClaudeCodePanel panelRef = currentPanel;
-                Runtime.getRuntime().addShutdownHook(new Thread(panelRef::stopClaudeCode, "feather-wand-cli-shutdown"));
+                Runtime.getRuntime().addShutdownHook(new Thread(panelRef::stopForShutdown, "feather-wand-cli-shutdown"));
                 log.info("Created new Claude Code panel");
             }
 

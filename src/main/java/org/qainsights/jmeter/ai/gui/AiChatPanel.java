@@ -450,14 +450,17 @@ public class AiChatPanel
                     supportsAgent(selectedModel));
         }
         AiService resolved = resolveAiService(selectedModel);
-        if (resolved != null && !(resolved instanceof StarterAiService)) {
+        if (selectedModel != null && !selectedModel.isBlank() && resolved != null
+                && !selectedModel.startsWith(StarterAiService.MODEL_PREFIX)) {
             int colon = selectedModel.indexOf(':');
             String bareModel = colon >= 0 ? selectedModel.substring(colon + 1) : selectedModel;
             JSR223ContextMenu.updateService(resolved, bareModel);
+        } else {
+            JSR223ContextMenu.updateService(null, null);
         }
         reasoningControls.updateForModel(selectedModel);
         refreshContextStats();
-        if (selectedModel.startsWith("ollama:")) {
+        if (resolved != null && selectedModel != null && selectedModel.startsWith("ollama:")) {
             // Probe the local model's real capabilities in the background
             // and refresh the controls when the answer arrives.
             String ollamaModelId = selectedModel.substring(7);

@@ -17,6 +17,8 @@ import org.qainsights.jmeter.ai.utils.AiConfig;
 
 import javax.swing.*;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -64,6 +66,34 @@ class CodeRefactorerTest {
         aiConfigMockedStatic.when(() -> AiConfig.getProperty("jmeter.ai.service.type", "openai")).thenReturn("openai");
         aiConfigMockedStatic.when(() -> AiConfig.getProperty("openai.default.model", "gpt-4o")).thenReturn("gpt-4o");
         codeRefactorer = new CodeRefactorer(aiService);
+    }
+
+    @Test
+    void asyncRefactorDiscardsChangedDocumentsAndDoesNotStartAnotherRequest() throws Exception {
+        CountDownLatch releaseResponse = new CountDownLatch(1);
+        CountDownLatch restoredEditor = new CountDownLatch(1);
+        RSyntaxTextArea editor = new RSyntaxTextArea();
+        when(aiService.generateResponse(any(), eq("test-model"))).thenAnswer(invocation -> {
+            assertTrue(releaseResponse.await(5, TimeUnit.SECONDS));
+            return "refactored";
+        });
+
+        SwingUtilities.invokeAndWait(() -> {
+            editor.setText("first script");
+            editor.select(0, 5);
+            editor.addPropertyChangeListener("editable", event -> {
+                if (Boolean.TRUE.equals(event.getNewValue())) {
+                    restoredEditor.countDown();
+                }
+            });
+            new CodeRefactorer(aiService, "test-model").refactorSelectedCodeAsync(editor);
+            new CodeRefactorer(aiService, "test-model").refactorTryCatchFinallyAsync(editor);
+            editor.setText("second script");
+        });
+        releaseResponse.countDown();
+        assertTrue(restoredEditor.await(5, TimeUnit.SECONDS));
+        SwingUtilities.invokeAndWait(() -> assertEquals("second script", editor.getText()));
+        verify(aiService, times(1)).generateResponse(any(), eq("test-model"));
     }
 
     /**

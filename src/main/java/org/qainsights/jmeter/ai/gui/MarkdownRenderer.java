@@ -2,6 +2,8 @@ package org.qainsights.jmeter.ai.gui;
 
 import java.awt.Color;
 import java.awt.Font;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -47,10 +49,6 @@ class MarkdownRenderer {
     private static final Pattern LINK_PATTERN = Pattern.compile(
         "\\[([^\\]]+)\\]\\(([^)]+)\\)"
     );
-    private static final Pattern BARE_URL_PATTERN = Pattern.compile(
-        "https?://[^\\s<>()\\[\\]\"'`]+"
-    );
-
     private final Map<String, String> codeSnippets = new HashMap<>();
 
     /**
@@ -298,17 +296,15 @@ class MarkdownRenderer {
                 }
             }
 
-            // Bare URLs: https://... or http://... outside inline code
-            if (currentStyle != styles.code && (line.startsWith("https://", i) || line.startsWith("http://", i))) {
-                Matcher m = BARE_URL_PATTERN.matcher(line.substring(i));
-                if (m.lookingAt() && m.start() == 0) {
-                    String rawUrl = trimTrailingUrlPunctuation(m.group());
-                    doc.insertString(doc.getLength(), currentText.toString(), currentStyle);
-                    currentText.setLength(0);
-                    insertLink(doc, rawUrl, rawUrl, styles.link);
-                    i += rawUrl.length();
-                    continue;
-                }
+            String emphasis = currentStyle == styles.bold ? "**" : currentStyle == styles.italic ? "*" : "";
+            String rawUrl = currentStyle == styles.code || (c != 'h' && c != 'H')
+                    ? null : bareUrlAt(line, i, emphasis);
+            if (rawUrl != null) {
+                doc.insertString(doc.getLength(), currentText.toString(), currentStyle);
+                currentText.setLength(0);
+                insertLink(doc, rawUrl, rawUrl, styles.link);
+                i += rawUrl.length();
+                continue;
             }
 
             // Check for bold (**text**)
@@ -359,6 +355,51 @@ class MarkdownRenderer {
         if (!appendNewline) {
             doc.insertString(doc.getLength(), "\n", styles.normal);
         }
+    }
+
+    private static String bareUrlAt(String line, int start, String emphasis) {
+        if (start > 0) {
+            int previous = line.codePointBefore(start);
+            if (Character.isLetterOrDigit(previous) || previous == '_' || previous == '@') {
+                return null;
+            }
+        }
+        int schemeLength = line.regionMatches(true, start, "https://", 0, 8) ? 8
+                : line.regionMatches(true, start, "http://", 0, 7) ? 7 : 0;
+        if (schemeLength == 0) {
+            return null;
+        }
+        Deque<Integer> opens = new ArrayDeque<>();
+        int end = start + schemeLength;
+        for (; end < line.length(); end++) {
+            char c = line.charAt(end);
+            if (Character.isWhitespace(c) || "<>\"'`".indexOf(c) >= 0
+                    || closesBareUrlEmphasis(line, end, emphasis)) {
+                break;
+            }
+            if (c == '(' || c == '[') {
+                opens.push(end);
+            } else if (c == ')' || c == ']') {
+                if (opens.isEmpty() || line.charAt(opens.peek()) != (c == ')' ? '(' : '[')) {
+                    break;
+                }
+                opens.pop();
+            }
+        }
+        if (!opens.isEmpty()) {
+            end = opens.getLast();
+        }
+        String url = trimTrailingUrlPunctuation(line.substring(start, end));
+        return url.length() > schemeLength ? url : null;
+    }
+
+    private static boolean closesBareUrlEmphasis(String line, int start, String emphasis) {
+        if (emphasis.isEmpty() || !line.startsWith(emphasis, start)) {
+            return false;
+        }
+        int after = start + emphasis.length();
+        return after == line.length() || Character.isWhitespace(line.charAt(after))
+                || ".,;:!?)]<>\"'`".indexOf(line.charAt(after)) >= 0;
     }
 
     private static void insertLink(StyledDocument doc, String label, String url, SimpleAttributeSet baseStyle)

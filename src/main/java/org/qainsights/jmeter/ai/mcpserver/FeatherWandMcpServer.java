@@ -105,6 +105,6 @@ public final class FeatherWandMcpServer {
     }
 
     private static ToolConfirmationGate destructiveGate() {
-        return confirmsDestructive() ? new SwingToolConfirmationGate() : null;
+        return confirmsDestructive() ? new SwingToolConfirmationGate(false) : null;
     }
 }

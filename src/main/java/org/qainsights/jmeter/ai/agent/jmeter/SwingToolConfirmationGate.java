@@ -48,10 +48,15 @@ public final class SwingToolConfirmationGate implements ToolConfirmationGate {
     private final ConfirmationPreview previewBuilder;
     private final Set<String> approvedForRun = ConcurrentHashMap.newKeySet();
     private final boolean useDefaultDialog;
+    private final boolean rememberApprovals;
 
     public SwingToolConfirmationGate() {
+        this(true);
+    }
+
+    public SwingToolConfirmationGate(boolean rememberApprovals) {
         this(EdtExecutor.swing(), null,
-                ReadToolHandlers.guiPackageTree()::getRoot, new ConfirmationPreview());
+                ReadToolHandlers.guiPackageTree()::getRoot, new ConfirmationPreview(), rememberApprovals);
     }
 
     public SwingToolConfirmationGate(EdtExecutor edt, ConfirmDialog dialog) {
@@ -60,11 +65,17 @@ public final class SwingToolConfirmationGate implements ToolConfirmationGate {
 
     public SwingToolConfirmationGate(EdtExecutor edt, ConfirmDialog dialog,
             Supplier<JMeterTreeNode> rootSupplier, ConfirmationPreview previewBuilder) {
+        this(edt, dialog, rootSupplier, previewBuilder, true);
+    }
+
+    private SwingToolConfirmationGate(EdtExecutor edt, ConfirmDialog dialog,
+            Supplier<JMeterTreeNode> rootSupplier, ConfirmationPreview previewBuilder, boolean rememberApprovals) {
         this.edt = edt == null ? EdtExecutor.swing() : edt;
         this.useDefaultDialog = dialog == null;
         this.dialog = dialog;
         this.rootSupplier = rootSupplier == null ? () -> null : rootSupplier;
         this.previewBuilder = previewBuilder == null ? new ConfirmationPreview() : previewBuilder;
+        this.rememberApprovals = rememberApprovals;
     }
 
     @Override
@@ -81,7 +92,7 @@ public final class SwingToolConfirmationGate implements ToolConfirmationGate {
             ConfirmationPreview.Preview preview =
                     previewBuilder.describe(toolName, arguments, rootSupplier.get());
             result[0] = useDefaultDialog
-                    ? showDialog(toolName, preview, approvedForRun)
+                    ? showDialog(toolName, preview, rememberApprovals ? approvedForRun : null)
                     : dialog.confirm(preview);
         });
         return result[0];
@@ -97,7 +108,7 @@ public final class SwingToolConfirmationGate implements ToolConfirmationGate {
     private static boolean showDialog(String toolName, ConfirmationPreview.Preview preview,
             Set<String> approvedForRun) {
         Object[] options = {"Allow", "Deny"};
-        JCheckBox rememberBox = toolName != null && !toolName.isBlank()
+        JCheckBox rememberBox = approvedForRun != null && toolName != null && !toolName.isBlank()
                 ? new JCheckBox("Allow '" + toolName + "' for the rest of this run")
                 : null;
         JPanel body = buildConfirmPanel(preview, rememberBox);

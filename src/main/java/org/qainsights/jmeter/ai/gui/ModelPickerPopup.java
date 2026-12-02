@@ -4,6 +4,7 @@ import java.awt.AWTEvent;
 import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Point;
+import java.awt.Rectangle;
 import java.awt.Toolkit;
 import java.awt.Window;
 import java.awt.event.AWTEventListener;
@@ -48,7 +49,7 @@ import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
  * {@link ModelPickerRenderer}). With an empty filter the list is ordered
  * pinned → recently used → featured → everything else; typing filters on
  * display name, provider, or raw id. Clicking a row's star zone toggles its
- * pin (persisted immediately); Enter or double-click confirms, Esc or
+ * pin (persisted immediately); Enter or a single click on the model row confirms, Esc or
  * clicking elsewhere cancels. Implemented as an undecorated, non-modal
  * {@link JDialog} owned by the main window: a {@link JWindow} cannot take
  * keyboard focus on the JDK (probe-verified: {@code isFocusableWindow()} is
@@ -187,7 +188,7 @@ class ModelPickerPopup extends JDialog {
         MouseAdapter listMouse = new MouseAdapter() {
             @Override
             public void mouseMoved(MouseEvent e) {
-                int index = modelList.locationToIndex(e.getPoint());
+                int index = modelIndexAt(modelList, e.getPoint());
                 if (index >= 0 && index != modelList.getSelectedIndex()) {
                     modelList.setSelectedIndex(index);
                 }
@@ -198,7 +199,7 @@ class ModelPickerPopup extends JDialog {
                 if (!SwingUtilities.isLeftMouseButton(e)) {
                     return;
                 }
-                int index = modelList.locationToIndex(e.getPoint());
+                int index = modelIndexAt(modelList, e.getPoint());
                 if (index < 0) {
                     return;
                 }
@@ -457,6 +458,12 @@ class ModelPickerPopup extends JDialog {
         if (isShowing() && shouldDismissForMouseEvent(event, getRootPane())) {
             dispose();
         }
+    }
+
+    static int modelIndexAt(JList<?> list, Point point) {
+        int index = list.locationToIndex(point);
+        Rectangle bounds = index < 0 ? null : list.getCellBounds(index, index);
+        return bounds != null && bounds.contains(point) ? index : -1;
     }
 
     static boolean shouldDismissForMouseEvent(AWTEvent event, Component popupRoot) {

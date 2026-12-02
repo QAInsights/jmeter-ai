@@ -127,7 +127,7 @@ public final class TestPlanRunner {
             // JMeter reflectively clones per-thread SampleListener/TestStateListener test elements
             // via their no-arg constructor (see AbstractTestElement.clone()) - any instance field set
             // here would not survive that clone. Collector/Ender therefore coordinate via static state,
-            // reset per call by prepare(), mirroring CorrelationEngine.Collector/Ender's proven pattern.
+            // reset per call by prepare().
             SampleCollector.prepare();
             lastSampleResults = Collections.emptyList();
             done = new CountDownLatch(1);

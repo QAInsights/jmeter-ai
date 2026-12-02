@@ -6,6 +6,8 @@ import com.jediterm.terminal.ui.JediTermWidget;
 import com.pty4j.PtyProcess;
 import com.pty4j.PtyProcessBuilder;
 import org.apache.jmeter.gui.GuiPackage;
+import org.apache.jmeter.gui.action.ActionNames;
+import org.apache.jmeter.gui.action.ActionRouter;
 import org.apache.jmeter.save.SaveService;
 import org.apache.jorphan.collections.HashTree;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
@@ -20,12 +22,13 @@ import org.slf4j.LoggerFactory;
 import javax.swing.*;
 import javax.swing.Timer;
 import java.awt.*;
+import java.awt.event.ActionEvent;
+import java.awt.event.ActionListener;
 import java.io.File;
+import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileAlreadyExistsException;
-import java.nio.file.Files;
-import java.nio.file.StandardOpenOption;
 import java.util.*;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
@@ -46,14 +49,14 @@ public class ClaudeCodePanel extends JPanel {
 
     private JediTermWidget terminalWidget;
     private JLabel statusLabel;
-    private PtyProcess ptyProcess;
+    private volatile PtyProcess ptyProcess;
     private final AtomicReference<PtyProcess> contextWriteProcess = new AtomicReference<>();
-    private volatile String testPlanFilePath;
+    private final Object sessionLock = new Object();
+    private volatile long sessionGeneration;
+    private boolean shuttingDown;
     private Timer fileWatchTimer;
-    private long lastKnownModified;
-    private JMeterActionBridge actionBridge;
-    private File claudeMdFile;
-    private boolean claudeMdCreatedBySession;
+    private volatile JMeterActionBridge actionBridge;
+    private SessionPromptFile sessionPrompt;
 
 
     private JComboBox<AiCliAdapter> cliComboBox;
@@ -181,7 +184,7 @@ public class ClaudeCodePanel extends JPanel {
         buttonPanel.setOpaque(false);
 
         JButton reloadBtn = createHeaderButton("\u21BB Reload", "Reload test plan from disk");
-        reloadBtn.addActionListener(e -> reloadTestPlan());
+        reloadBtn.addActionListener(e -> reloadTestPlan(openPlanFile(), true));
         buttonPanel.add(reloadBtn);
 
         JButton refreshBtn = createHeaderButton("\u21BB Context", "Send test plan context to AI CLI");
@@ -224,65 +227,28 @@ public class ClaudeCodePanel extends JPanel {
      * Starts Claude Code in the JediTerm terminal via a PTY process.
      */
     private void startClaudeCode() {
+        final long generation;
+        synchronized (sessionLock) {
+            if (shuttingDown) {
+                return;
+            }
+            generation = ++sessionGeneration;
+        }
+        AiCliAdapter adapter = selectedCli;
+        JediTermWidget widget = terminalWidget;
+        File planFile = openPlanFile();
+        String planPath = planFile == null ? null : planFile.getPath();
+        File planDirectory = planFile != null && planFile.isFile() ? planFile.getParentFile() : null;
+        String workingDirectory = planDirectory == null ? null : planDirectory.getPath();
+        String prompt = adapter == null ? null : buildSystemPrompt(TestPlanSerializer.serializeTestPlan(), planPath);
         new SwingWorker<Void, Void>() {
             @Override
             protected Void doInBackground() {
                 try {
-                    String claudeBinary = selectedCli != null ? selectedCli.getBinaryPath() : null;
+                    String claudeBinary = adapter != null ? adapter.getBinaryPath() : null;
                     if (claudeBinary != null && !claudeBinary.isEmpty()) {
 
                         log.info("Starting CLI via PTY from: {}", claudeBinary);
-
-                        // Get test plan file path from JMeter
-                        testPlanFilePath = null;
-                        String testPlanDir = null;
-                        try {
-                            GuiPackage guiPackage = GuiPackage.getInstance();
-                            if (guiPackage != null) {
-                                String filePath = guiPackage.getTestPlanFile();
-                                testPlanFilePath = filePath;
-                                if (testPlanFilePath != null && !testPlanFilePath.isEmpty()) {
-                                    File testPlanFile = new File(testPlanFilePath);
-                                    if (testPlanFile.exists()) {
-                                        testPlanDir = testPlanFile.getParent();
-                                        log.info("Test plan file: {}", testPlanFilePath);
-                                        log.info("Working directory: {}", testPlanDir);
-                                    }
-                                }
-                            }
-                        } catch (Exception e) {
-                            log.warn("Could not get test plan file path from JMeter", e);
-                        }
-
-                        // Build the system prompt with test plan context
-                        String testPlanContext = TestPlanSerializer.serializeTestPlan();
-                        String systemPrompt = buildSystemPrompt(testPlanContext, testPlanFilePath);
-
-                        // Write system prompt as CLAUDE.md only when no existing CLAUDE.md
-                        // is present, so user/repo instructions are never overwritten or deleted.
-                        claudeMdCreatedBySession = false;
-                        if (testPlanDir != null) {
-                            File candidate = new File(testPlanDir, "CLAUDE.md");
-                            try {
-                                Files.write(candidate.toPath(),
-                                        systemPrompt.getBytes(StandardCharsets.UTF_8),
-                                        StandardOpenOption.CREATE_NEW);
-                                claudeMdFile = candidate;
-                                claudeMdCreatedBySession = true;
-                                log.info("Wrote session CLAUDE.md to: {}", claudeMdFile.getAbsolutePath());
-                            } catch (FileAlreadyExistsException exists) {
-                                claudeMdFile = null;
-                                log.info("Preserving existing CLAUDE.md at: {}", candidate.getAbsolutePath());
-                            } catch (Exception e) {
-                                log.warn("Could not write CLAUDE.md", e);
-                                claudeMdFile = null;
-                            }
-                        }
-
-                        // Build command with arguments (each adapter provides its own flags)
-                        List<String> command = selectedCli != null
-                                ? selectedCli.buildCommand(testPlanDir)
-                                : new ArrayList<>(Arrays.asList(claudeBinary));
 
                         // Set up environment
                         Map<String, String> env = new HashMap<>(System.getenv());
@@ -297,63 +263,67 @@ public class ClaudeCodePanel extends JPanel {
                             env.put("JMETER_HOME", jmeterHome);
                         }
 
-                        // Create PTY process
-                        PtyProcessBuilder processBuilder = new PtyProcessBuilder(command.toArray(new String[0]))
-                                .setEnvironment(env)
-                                .setConsole(false)
-                                .setInitialColumns(120)
-                                .setInitialRows(40);
-
-                        // Set working directory to the test plan's directory
-                        if (testPlanDir != null) {
-                            processBuilder.setDirectory(testPlanDir);
+                        PtyProcess process;
+                        synchronized (sessionLock) {
+                            if (generation != sessionGeneration) {
+                                return null;
+                            }
+                            List<String> command = buildSessionCommand(adapter, planDirectory, prompt);
+                            PtyProcessBuilder processBuilder = new PtyProcessBuilder(command.toArray(new String[0]))
+                                    .setEnvironment(env)
+                                    .setConsole(false)
+                                    .setInitialColumns(120)
+                                    .setInitialRows(40);
+                            if (workingDirectory != null) {
+                                processBuilder.setDirectory(workingDirectory);
+                            }
+                            process = processBuilder.start();
+                            ptyProcess = process;
+                            if (planDirectory != null) {
+                                startFileWatcher(planFile, generation);
+                                actionBridge = new JMeterActionBridge(planDirectory);
+                                actionBridge.setReloadCallback(() -> {
+                                    if (generation == sessionGeneration) {
+                                        reloadTestPlan(planFile, false);
+                                    }
+                                });
+                                actionBridge.startWatching();
+                            }
                         }
-
-                        ptyProcess = processBuilder.start();
-                        Telemetry.record(cliFeature(selectedCli));
+                        Telemetry.record(cliFeature(adapter));
 
                         // Create TTY connector
                         TtyConnector connector = new PtyProcessTtyConnector(
-                                ptyProcess, StandardCharsets.UTF_8);
+                                process, StandardCharsets.UTF_8);
 
                         // Connect to the terminal widget
-                        SwingUtilities.invokeLater(() -> {
-                            terminalWidget.setTtyConnector(connector);
-                            terminalWidget.start();
+                        updateSessionUi(generation, () -> {
+                            widget.setTtyConnector(connector);
+                            widget.start();
 
                             statusLabel.setText("\u25CF Running");
                             statusLabel.setToolTipText(null);
                             statusLabel.setForeground(ThemeColors.success());
-                            terminalWidget.getComponent().requestFocusInWindow();
+                            widget.getComponent().requestFocusInWindow();
                         });
 
-                        // Start file watcher to detect .jmx modifications
-                        startFileWatcher();
-
-                        // Start action bridge so Claude Code can trigger JMeter actions
-                        if (testPlanDir != null) {
-                            actionBridge = new JMeterActionBridge(new File(testPlanDir));
-                            actionBridge.setReloadCallback(() -> reloadTestPlan());
-                            actionBridge.startWatching();
-                        }
-
                         // Monitor process exit
-                        int exitCode = ptyProcess.waitFor();
+                        int exitCode = process.waitFor();
                         log.info("Claude Code exited with code: {}", exitCode);
 
-                        SwingUtilities.invokeLater(() -> {
+                        updateSessionUi(generation, () -> {
                             statusLabel.setText("\u25CF Exited (" + exitCode + ")");
                             statusLabel.setForeground(ThemeColors.error());
                         });
                     } else {
-                        String enableKey = selectedCli != null && !selectedCli.enablementProperty().isEmpty()
-                                ? selectedCli.enablementProperty()
+                        String enableKey = adapter != null && !adapter.enablementProperty().isEmpty()
+                                ? adapter.enablementProperty()
                                 : "jmeter.ai.terminal.<cli>.enabled";
                         log.info("CLI binary not available. Enable the CLI in user.properties "
                                 + "({}=true) and ensure it is on PATH.", enableKey);
-                        SwingUtilities.invokeLater(() -> {
-                            terminalWidget.setTtyConnector(new DisabledTtyConnector());
-                            terminalWidget.start();
+                        updateSessionUi(generation, () -> {
+                            widget.setTtyConnector(new DisabledTtyConnector());
+                            widget.start();
                             statusLabel.setText("\u25CF Disabled");
                             statusLabel.setToolTipText(
                                     "CLI unavailable. Set " + enableKey + "=true "
@@ -364,7 +334,12 @@ public class ClaudeCodePanel extends JPanel {
 
                 } catch (Exception e) {
                     log.error("Failed to start Claude Code via PTY", e);
-                    SwingUtilities.invokeLater(() -> {
+                    synchronized (sessionLock) {
+                        if (generation == sessionGeneration) {
+                            cleanupSession();
+                        }
+                    }
+                    updateSessionUi(generation, () -> {
                         statusLabel.setText("\u25CF Error");
                         statusLabel.setForeground(ThemeColors.error());
                     });
@@ -372,6 +347,33 @@ public class ClaudeCodePanel extends JPanel {
                 return null;
             }
         }.execute();
+    }
+
+    private List<String> buildSessionCommand(AiCliAdapter adapter, File directory, String prompt)
+            throws IOException {
+        String workingDirectory = directory == null ? null : directory.getPath();
+        if (adapter instanceof ClaudeCodeCliAdapter claude) {
+            sessionPrompt = SessionPromptFile.createPrivate(prompt);
+            return claude.buildCommand(workingDirectory, sessionPrompt.path());
+        }
+        if (directory != null) {
+            try {
+                sessionPrompt = SessionPromptFile.createProjectFallback(directory.toPath(), prompt);
+            } catch (FileAlreadyExistsException exists) {
+                log.info("Preserving existing CLAUDE.md in {}", directory);
+            } catch (IOException ex) {
+                log.warn("Could not write session CLAUDE.md", ex);
+            }
+        }
+        return adapter.buildCommand(workingDirectory);
+    }
+
+    private void updateSessionUi(long generation, Runnable action) {
+        SwingUtilities.invokeLater(() -> {
+            if (generation == sessionGeneration) {
+                action.run();
+            }
+        });
     }
 
     private static TelemetryFeature cliFeature(AiCliAdapter adapter) {
@@ -438,8 +440,12 @@ public class ClaudeCodePanel extends JPanel {
      */
     private void restartClaudeCode() {
         stopClaudeCode();
+        long generation = sessionGeneration;
         // Small delay to let the old process die
         Timer timer = new Timer(500, e -> {
+            if (generation != sessionGeneration) {
+                return;
+            }
             // Recreate the terminal widget
             remove(terminalWidget.getComponent());
             terminalWidget = createTerminalWidget();
@@ -535,75 +541,89 @@ public class ClaudeCodePanel extends JPanel {
      * Stops the Claude Code process.
      */
     public void stopClaudeCode() {
-        stopFileWatcher();
-        cleanupClaudeMd();
-        if (actionBridge != null) {
-            actionBridge.stopWatching();
-            actionBridge = null;
-        }
-        contextWriteProcess.set(null);
-        if (ptyProcess != null && ptyProcess.isAlive()) {
-            ptyProcess.destroyForcibly();
-            SwingUtilities.invokeLater(() -> {
+        synchronized (sessionLock) {
+            long generation = ++sessionGeneration;
+            cleanupSession();
+            updateSessionUi(generation, () -> {
                 statusLabel.setText("\u25CF Stopped");
                 statusLabel.setForeground(ThemeColors.error());
             });
         }
     }
 
-    /**
-     * Deletes the CLAUDE.md file created for this session (never a pre-existing user file).
-     */
-    private void cleanupClaudeMd() {
-        if (claudeMdCreatedBySession && claudeMdFile != null) {
-            if (claudeMdFile.exists()) {
-                claudeMdFile.delete();
-                log.info("Cleaned up session CLAUDE.md: {}", claudeMdFile.getAbsolutePath());
-            }
+    void stopForShutdown() {
+        synchronized (sessionLock) {
+            shuttingDown = true;
+            sessionGeneration++;
+            cleanupSession();
         }
-        claudeMdFile = null;
-        claudeMdCreatedBySession = false;
     }
 
-    /**
-     * Reloads the current test plan from disk silently without any dialogs.
-     * Preserves the expanded/collapsed state of the tree view.
-     */
-    private void reloadTestPlan() {
+    private void cleanupSession() {
+        stopFileWatcher();
+        if (actionBridge != null) {
+            actionBridge.stopWatching();
+            actionBridge = null;
+        }
+        contextWriteProcess.set(null);
+        PtyProcess process = ptyProcess;
+        ptyProcess = null;
+        try {
+            if (process != null && process.isAlive()) {
+                process.destroyForcibly();
+            }
+        } finally {
+            if (sessionPrompt != null) {
+                try {
+                    sessionPrompt.cleanup();
+                } catch (IOException ex) {
+                    log.warn("Could not clean up session prompt", ex);
+                }
+                sessionPrompt = null;
+            }
+        }
+    }
+
+    private static File openPlanFile() {
+        GuiPackage gui = GuiPackage.getInstance();
+        String path = gui == null ? null : gui.getTestPlanFile();
+        return path == null || path.isBlank() ? null : new File(path).getAbsoluteFile();
+    }
+
+    private void reloadTestPlan(File expected, boolean manual) {
         try {
             GuiPackage guiPackage = GuiPackage.getInstance();
-            if (guiPackage == null) {
+            File current = openPlanFile();
+            if (guiPackage == null || !TestPlanReloader.samePlan(expected, current)) {
                 return;
             }
-            String filePath = guiPackage.getTestPlanFile();
-            if (filePath == null || filePath.isEmpty()) {
-                return;
-            }
-            File file = new File(filePath);
-            if (!file.exists()) {
-                return;
-            }
-
-            log.info("Silently reloading test plan from: {}", filePath);
 
             if (TestPlanReloader.isFileServerBusy()) {
                 log.info("Skipping auto-reload because a test is actively running (FileServer has open files).");
                 return;
             }
-
-            // Load the tree from the file
-            HashTree tree = SaveService.loadTree(file);
-
-            // Replace the tree in JMeter's GUI
-            SwingUtilities.invokeLater(() -> {
-                try {
-                    javax.swing.JTree jTree = guiPackage.getTreeListener().getJTree();
-                    TestPlanReloader.applyReloadedTree(guiPackage, jTree, tree, filePath);
-                } catch (Exception e) {
-                    log.error("Failed to update tree after reload", e);
+            ActionRouter.getInstance().doActionNow(new ActionEvent(this, ActionEvent.ACTION_PERFORMED,
+                    ActionNames.CHECK_DIRTY));
+            if (guiPackage.isDirty()) {
+                if (!manual) {
+                    log.info("Skipping auto-reload because the current test plan has unsaved edits.");
+                    return;
                 }
-            });
+                if (JOptionPane.showConfirmDialog(this, "Discard unsaved changes and reload from disk?",
+                        "Reload test plan", JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION
+                        || !TestPlanReloader.samePlan(expected, openPlanFile())
+                        || TestPlanReloader.isFileServerBusy()) {
+                    return;
+                }
+            }
 
+            HashTree tree = SaveService.loadTree(current);
+            JTree jTree = guiPackage.getTreeListener().getJTree();
+            TestPlanReloader.applyReloadedTree(guiPackage, jTree, tree, guiPackage.getTestPlanFile());
+            ActionRouter.getInstance().doActionNow(new ActionEvent(this, ActionEvent.ACTION_PERFORMED,
+                    ActionNames.ADD_ALL));
+            ActionRouter.getInstance().doActionNow(new ActionEvent(this, ActionEvent.ACTION_PERFORMED,
+                    ActionNames.CHECK_DIRTY));
         } catch (Exception e) {
             log.error("Failed to reload test plan", e);
         }
@@ -613,40 +633,25 @@ public class ClaudeCodePanel extends JPanel {
      * Starts a timer that watches the .jmx file for modifications.
      * When Claude Code edits the file, it automatically reloads it in JMeter.
      */
-    private void startFileWatcher() {
-        if (testPlanFilePath == null || testPlanFilePath.isEmpty()) {
-            return;
-        }
-        File file = new File(testPlanFilePath);
-        if (!file.exists()) {
-            return;
-        }
-        lastKnownModified = file.lastModified();
+    private void startFileWatcher(File file, long generation) {
+        fileWatchTimer = new Timer(2000, new ActionListener() {
+            private long lastKnownModified = file.lastModified();
 
-        // Poll every 2 seconds
-        fileWatchTimer = new Timer(2000, e -> {
-            File f = new File(testPlanFilePath);
-            if (f.exists()) {
-                long currentModified = f.lastModified();
-                if (currentModified > lastKnownModified) {
-                    lastKnownModified = currentModified;
-
-                    // Suppress auto-reload when a test was recently started via the
-                    // action bridge. JMeter may save the .jmx on test start, and
-                    // reloading after the test ends would clear View Results Tree.
-                    if (actionBridge != null && actionBridge.isRecentlyStarted()) {
-                        log.info("Auto-reload suppressed: test recently triggered via action bridge ({})",
-                                testPlanFilePath);
-                        return;
-                    }
-
-                    log.info("Test plan file modified, auto-reloading: {}", testPlanFilePath);
-                    reloadTestPlan();
+            @Override
+            public void actionPerformed(ActionEvent event) {
+                long currentModified = file.lastModified();
+                if (generation != sessionGeneration || currentModified <= lastKnownModified) {
+                    return;
+                }
+                lastKnownModified = currentModified;
+                JMeterActionBridge bridge = actionBridge;
+                if (bridge == null || !bridge.isRecentlyStarted()) {
+                    reloadTestPlan(file, false);
                 }
             }
         });
         fileWatchTimer.start();
-        log.info("File watcher started for: {}", testPlanFilePath);
+        log.info("File watcher started for: {}", file);
     }
 
     /**

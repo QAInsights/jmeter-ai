@@ -1,11 +1,16 @@
 package org.qainsights.jmeter.ai.service;
 
+import org.apache.jmeter.gui.GuiPackage;
+import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.fife.ui.rsyntaxtextarea.RSyntaxTextArea;
 import org.qainsights.jmeter.ai.utils.AiConfig;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import javax.swing.*;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
+import javax.swing.text.Document;
 import java.util.List;
 
 /**
@@ -13,6 +18,7 @@ import java.util.List;
  */
 public class CodeRefactorer {
     private static final Logger log = LoggerFactory.getLogger(CodeRefactorer.class);
+    private static final String ACTIVE_REFACTOR = CodeRefactorer.class.getName() + ".active";
 
     // Prompt template for refactoring code
     private static final String REFACTOR_PROMPT = "Refactor the following code following best practices to improve its structure, readability, and maintainability. "
@@ -82,6 +88,9 @@ public class CodeRefactorer {
     }
 
     private void processRefactoringAsync(RSyntaxTextArea textArea, String promptTemplate, String messageTitle) {
+        if (textArea.getClientProperty(ACTIVE_REFACTOR) != null) {
+            return;
+        }
         String selectedText = textArea.getSelectedText();
         if (selectedText == null || selectedText.isEmpty()) {
             JOptionPane.showMessageDialog(
@@ -90,6 +99,12 @@ public class CodeRefactorer {
         }
         int selectionStart = textArea.getSelectionStart();
         int selectionEnd = textArea.getSelectionEnd();
+        JMeterTreeNode targetNode = currentNode();
+        Document document = textArea.getDocument();
+        DocumentRevision revision = new DocumentRevision();
+        document.addDocumentListener(revision);
+        textArea.putClientProperty(ACTIVE_REFACTOR, revision);
+        boolean wasEditable = textArea.isEditable();
         java.awt.Cursor previousCursor = textArea.getCursor();
         textArea.setEditable(false);
         textArea.setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.WAIT_CURSOR));
@@ -104,8 +119,13 @@ public class CodeRefactorer {
 
             @Override
             protected void done() {
-                textArea.setEditable(true);
+                document.removeDocumentListener(revision);
+                textArea.putClientProperty(ACTIVE_REFACTOR, null);
+                textArea.setEditable(wasEditable);
                 textArea.setCursor(previousCursor);
+                if (revision.changed || textArea.getDocument() != document || currentNode() != targetNode) {
+                    return;
+                }
                 try {
                     String refactoredCode = get();
                     if (refactoredCode != null) {
@@ -129,14 +149,33 @@ public class CodeRefactorer {
             RSyntaxTextArea textArea, String refactoredCode, int start, int end) {
         textArea.beginAtomicEdit();
         try {
-            int len = textArea.getDocument().getLength();
-            if (start >= 0 && end <= len && start <= end) {
-                textArea.replaceRange(refactoredCode, start, end);
-            } else {
-                textArea.replaceSelection(refactoredCode);
-            }
+            textArea.replaceRange(refactoredCode, start, end);
         } finally {
             textArea.endAtomicEdit();
+        }
+    }
+
+    private static JMeterTreeNode currentNode() {
+        GuiPackage gui = GuiPackage.getInstance();
+        return gui == null ? null : gui.getTreeListener().getCurrentNode();
+    }
+
+    private static final class DocumentRevision implements DocumentListener {
+        private boolean changed;
+
+        @Override
+        public void insertUpdate(DocumentEvent e) {
+            changed = true;
+        }
+
+        @Override
+        public void removeUpdate(DocumentEvent e) {
+            changed = true;
+        }
+
+        @Override
+        public void changedUpdate(DocumentEvent e) {
+            changed = true;
         }
     }
 
