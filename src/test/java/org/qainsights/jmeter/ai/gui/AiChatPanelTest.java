@@ -2,6 +2,7 @@ package org.qainsights.jmeter.ai.gui;
 
 import java.awt.GraphicsEnvironment;
 import java.awt.Insets;
+import java.awt.Window;
 import java.awt.event.ComponentEvent;
 import java.awt.event.KeyEvent;
 import java.util.Arrays;
@@ -14,6 +15,9 @@ import javax.swing.KeyStroke;
 import javax.swing.JTextArea;
 import javax.swing.SwingUtilities;
 
+import com.openai.core.http.Headers;
+import com.openai.errors.UnauthorizedException;
+import com.openai.models.ErrorObject;
 import org.apache.jmeter.gui.GuiPackage;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -960,6 +964,51 @@ class AiChatPanelTest {
         }
         assertTrue(texts.contains("partial"), texts.toString());
         assertTrue(texts.stream().noneMatch(text -> text.contains("the rest")), texts.toString());
+    }
+
+    @Test
+    void authRecoveryOpensSetupOnTheFailedModelEvenAfterSwitchingModels() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        onEdtWithPanelConfig(() -> {
+            AiChatPanel panel = new AiChatPanel();
+            String failedModel = "openai:gpt-4o";
+            String otherModel = "claude-sonnet-4-6";
+            ModelSelectorPanel selector = findComponent(panel, ModelSelectorPanel.class);
+            selector.setModels(java.util.List.of(failedModel, otherModel), failedModel);
+
+            var error = UnauthorizedException.builder().headers(Headers.builder().build())
+                    .error(ErrorObject.builder().message("Invalid key").code("").param("").type("").build())
+                    .build();
+            panel.onWorkerError("Request failed", error,
+                    org.qainsights.jmeter.ai.utils.ProviderErrors.describe(error), failedModel);
+            selector.applyIfAvailable(otherModel);
+            assertEquals(otherModel, panel.getSelectedModel());
+
+            TranscriptView transcript = findComponent(panel, TranscriptView.class);
+            QuietButton setup = Arrays.stream(transcript.getComponents())
+                    .filter(javax.swing.JPanel.class::isInstance)
+                    .map(javax.swing.JPanel.class::cast)
+                    .flatMap(row -> Arrays.stream(row.getComponents()))
+                    .filter(QuietButton.class::isInstance)
+                    .map(QuietButton.class::cast)
+                    .filter(button -> "Open provider setup".equals(button.getText()))
+                    .findFirst().orElseThrow();
+            FutureTask<ProviderSetupOption> selection = new FutureTask<>(() -> {
+                var dialog = Arrays.stream(Window.getWindows()).filter(Window::isShowing)
+                        .filter(ProviderSetupDialog.class::isInstance).findFirst().orElseThrow();
+                try {
+                    var field = ProviderSetupDialog.class.getDeclaredField("selectedOption");
+                    field.setAccessible(true);
+                    return (ProviderSetupOption) field.get(dialog);
+                } finally {
+                    dialog.dispose();
+                }
+            });
+            SwingUtilities.invokeLater(selection);
+            setup.doClick();
+            assertTrue(selection.isDone(), "Provider setup did not open");
+            assertEquals(ProviderSetupOption.OPENAI, selection.get());
+        });
     }
 
     @Test

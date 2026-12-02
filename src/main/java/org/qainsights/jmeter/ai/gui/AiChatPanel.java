@@ -14,6 +14,7 @@ import java.io.IOException;
 import java.net.URI;
 import java.text.AttributedCharacterIterator;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.function.BooleanSupplier;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -1318,15 +1319,20 @@ public class AiChatPanel
     }
 
     void openProviderSetup() {
+        openProviderSetup(null);
+    }
+
+    private void openProviderSetup(ProviderSetupOption initialOption) {
         if (!SwingUtilities.isEventDispatchThread()) {
-            SwingUtilities.invokeLater(this::openProviderSetup);
+            SwingUtilities.invokeLater(() -> openProviderSetup(initialOption));
             return;
         }
         Telemetry.record(TelemetryFeature.SETUP_OPEN);
         ProviderSetupDialog dialog = new ProviderSetupDialog(
                 SwingUtilities.getWindowAncestor(this),
                 this::reloadProvidersAfterSave,
-                ollamaDetected);
+                ollamaDetected,
+                initialOption);
         dialog.setVisible(true);
     }
 
@@ -1829,6 +1835,11 @@ public class AiChatPanel
         Exception e,
         String userMessage
     ) {
+        onStreamError(logMessage, e, userMessage, getSelectedModel());
+    }
+
+    @Override
+    public void onStreamError(String logMessage, Exception e, String userMessage, String failedModel) {
         int generation = streamGeneration.get();
         SwingUtilities.invokeLater(() -> {
             if (generation != streamGeneration.get()) {
@@ -1840,7 +1851,7 @@ public class AiChatPanel
             if (!partial.isBlank() && conversationTracker.lastTurnIsUser()) {
                 addToConversationHistory(partial);
             }
-            onWorkerError(logMessage, e, userMessage);
+            onWorkerError(logMessage, e, userMessage, failedModel);
         });
     }
 
@@ -2006,10 +2017,9 @@ public class AiChatPanel
      * @return The AI response
      */
     @Override
-    public String getAiResponse(String message) {
+    public String getAiResponse(String message, String model) {
         nonStreamFreeResponse.set(null);
         AiResponseRouter router = aiResponseRouter;
-        String model = modelSelectorPanel.getSelectedModel();
         AiService service = router.resolveAiService(model);
         StarterAiService freeService = service instanceof StarterAiService ? (StarterAiService) service : null;
         showFreePrivacyNotice(freeService);
@@ -2254,6 +2264,11 @@ public class AiChatPanel
         Exception e,
         String userMessage
     ) {
+        onWorkerError(logMessage, e, userMessage, getSelectedModel());
+    }
+
+    @Override
+    public void onWorkerError(String logMessage, Exception e, String userMessage, String failedModel) {
         nonStreamFreeResponse.set(null);
         CliProviderException cliProviderException = findCliProviderException(e);
         if (cliProviderException == null) {
@@ -2266,6 +2281,7 @@ public class AiChatPanel
                 addToConversationHistory(org.qainsights.jmeter.ai.service.HistoryWindow.FAILED_REPLY);
             }
             removeLoadingIndicator();
+            transcript.abandonStream();
             transcript.addSystemMessage(userMessage, ThemeColors.error());
             boolean showedFreeConnect = false;
             for (Throwable cause = e; cause != null; cause = cause.getCause()) {
@@ -2276,22 +2292,27 @@ public class AiChatPanel
                 }
             }
             if (!showedFreeConnect) {
-                transcript.addErrorRecoveryActions(recoveryActionsFor(e));
+                transcript.addErrorRecoveryActions(recoveryActionsFor(e, failedModel));
             }
             setInputEnabled(true);
         });
     }
 
-    private List<java.util.Map.Entry<String, Runnable>> recoveryActionsFor(Exception error) {
+    private List<java.util.Map.Entry<String, Runnable>> recoveryActionsFor(Exception error, String failedModel) {
         List<java.util.Map.Entry<String, Runnable>> actions = new ArrayList<>();
         RetryPrompt prompt = retryPrompt;
+        ProviderSetupOption initialOption = failedModel == null || failedModel.isBlank() ? null
+                : Arrays.stream(ProviderSetupOption.values())
+                        .filter(option -> modelBelongsToProvider(failedModel, option))
+                        .findFirst().orElse(null);
+        Runnable setup = () -> openProviderSetup(initialOption);
         if (findCliProviderException(error) != null) {
-            actions.add(java.util.Map.entry("Open provider setup", this::openProviderSetup));
+            actions.add(java.util.Map.entry("Open provider setup", setup));
         } else {
             String category = org.qainsights.jmeter.ai.utils.ProviderErrors.category(error);
             switch (category) {
                 case "auth", "forbidden" -> {
-                    actions.add(java.util.Map.entry("Open provider setup", this::openProviderSetup));
+                    actions.add(java.util.Map.entry("Open provider setup", setup));
                     return actions;
                 }
                 case "not_found" -> {

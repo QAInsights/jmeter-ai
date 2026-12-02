@@ -53,6 +53,10 @@ public interface CommandCallback {
 
     void onStreamError(String logMessage, Exception e, String userMessage);
 
+    default void onStreamError(String logMessage, Exception e, String userMessage, String failedModel) {
+        onStreamError(logMessage, e, userMessage);
+    }
+
     Runnable getAiStreamResponse(String message, java.util.function.Consumer<String> tokenConsumer, Runnable onComplete, java.util.function.Consumer<Exception> onError);
 
     /**
@@ -94,7 +98,7 @@ public interface CommandCallback {
 
     // --- Service resolution ---
 
-    String getAiResponse(String message);
+    String getAiResponse(String message, String model);
 
     AiService resolveAiService(String selectedModel);
 
@@ -152,4 +156,8 @@ public interface CommandCallback {
     void onWorkerSuccess(String response);
 
     void onWorkerError(String logMessage, Exception e, String userMessage);
+
+    default void onWorkerError(String logMessage, Exception e, String userMessage, String failedModel) {
+        onWorkerError(logMessage, e, userMessage);
+    }
 }

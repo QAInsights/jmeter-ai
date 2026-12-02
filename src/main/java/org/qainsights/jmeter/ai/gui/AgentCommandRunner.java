@@ -104,6 +104,7 @@ final class AgentCommandRunner {
 
         boolean streamFinalText = AiConfig.isStreamingEnabled();
         String selectedModel = cb.getSelectedModel();
+        String provider = isOpenRouterModel(selectedModel) ? "openrouter" : null;
         java.util.concurrent.atomic.AtomicBoolean offeredFix = new java.util.concurrent.atomic.AtomicBoolean();
 
         SwingWorker<String, AgentChunk> worker = new SwingWorker<>() {
@@ -140,38 +141,20 @@ final class AgentCommandRunner {
                                 + "[Agent stopped after reaching the step limit.]";
                     }
                     return finish(summary.isEmpty() ? "Done." : summary);
-                } catch (CliProviderException cliError) {
-                    // The provider itself is unusable (CLI missing, not signed in,
-                    // timed out): retrying as plain chat would just pay for the same
-                    // failure twice, so surface the message the provider wrote.
-                    Telemetry.record(TelemetryFeature.OUTCOME_ERROR);
-                    log.warn("Agent run aborted: {}", cliError.getMessage());
-                    return finish("Error: " + cliError.getMessage());
                 } catch (RuntimeException agentError) {
                     if (isCancelled()) {
                         return "";
                     }
-                    if (RateLimitErrors.isRateLimited(agentError)) {
-                        Telemetry.record(TelemetryFeature.OUTCOME_ERROR);
-                        Telemetry.recordError(agentError);
-                        // Falling back to plain chat would spend more of the same exhausted quota.
-                        log.warn("Agent run aborted by rate limit: {}", agentError.getMessage());
-                        return finish("Error: " + RateLimitErrors.describe(agentError));
-                    }
-                    String provider = isOpenRouterModel(selectedModel) ? "openrouter" : null;
-                    if (ProviderErrors.isConfigurationError(agentError, provider)) {
-                        Telemetry.record(TelemetryFeature.OUTCOME_ERROR);
-                        // A rejected key or unknown model fails plain chat the same way.
-                        log.warn("Agent run aborted by provider configuration error: {}",
-                                agentError.getMessage());
-                        return finish(ProviderErrors.describe(agentError, "running the agent", true, provider));
+                    if (agentError instanceof CliProviderException || RateLimitErrors.isRateLimited(agentError)
+                            || ProviderErrors.isConfigurationError(agentError, provider)) {
+                        throw agentError;
                     }
                     Telemetry.record(TelemetryFeature.OUTCOME_FALLBACK);
                     Telemetry.recordError(agentError);
                     log.error("Agent loop failed, degrading to plain AI response", agentError);
                     publish(AgentChunk.progress("[Agent error: " + agentError.getMessage()
                             + " - falling back to a plain answer.]"));
-                    return finish(cb.getAiResponse(message));
+                    return finish(cb.getAiResponse(message, selectedModel));
                 }
             }
 
@@ -226,9 +209,11 @@ final class AgentCommandRunner {
                     }
                 } catch (InterruptedException | ExecutionException e) {
                     Telemetry.record(TelemetryFeature.OUTCOME_ERROR);
+                    String errorMessage = e.getCause() instanceof CliProviderException cliError
+                            ? "Error: " + cliError.getMessage()
+                            : ProviderErrors.describe(e, "running the agent", true, provider);
                     cb.onWorkerError("Error running the agent", e,
-                            ProviderErrors.describe(e, "running the agent", true,
-                                    isOpenRouterModel(selectedModel) ? "openrouter" : null));
+                            errorMessage, selectedModel);
                 }
             }
         };

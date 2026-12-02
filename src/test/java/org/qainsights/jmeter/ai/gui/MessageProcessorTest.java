@@ -168,7 +168,7 @@ class MessageProcessorTest {
             @Override public java.util.List<String> getConversationHistory() { return java.util.Collections.emptyList(); }
             @Override public void addUserToConversationHistory(String entry) {}
             @Override public void addToConversationHistory(String entry) {}
-            @Override public String getAiResponse(String message) { return null; }
+            @Override public String getAiResponse(String message, String model) { return null; }
             @Override public org.qainsights.jmeter.ai.service.AiService resolveAiService(String selectedModel) { return null; }
             @Override public String getCurrentElementInfo() { return null; }
             @Override public void setLastCommandType(String type) {}

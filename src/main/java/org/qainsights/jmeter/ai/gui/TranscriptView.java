@@ -242,6 +242,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
      * next reply gets a card of its own. Returns the partial text.
      */
     String abandonStream() {
+        finishActivityIfRunning();
         finishReasoningIfRunning();
         if (streamingCard == null) {
             return "";

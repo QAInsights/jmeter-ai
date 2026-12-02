@@ -236,7 +236,8 @@ class CommandDispatcherStreamingTest {
                 eq("Error getting AI stream response"),
                 eq(testError),
                 eq("Error: Sorry, I encountered an error while processing your request. Provider said: API Error.\n\n"
-                        + "Full details are in jmeter.log.")
+                        + "Full details are in jmeter.log."),
+                isNull()
         );
     }
 
@@ -300,7 +301,7 @@ class CommandDispatcherStreamingTest {
 
         commandDispatcher.dispatch("Hello");
 
-        verify(cb, never()).getAiResponse(anyString());
+        verify(cb, never()).getAiResponse(anyString(), nullable(String.class));
     }
 
     @Test

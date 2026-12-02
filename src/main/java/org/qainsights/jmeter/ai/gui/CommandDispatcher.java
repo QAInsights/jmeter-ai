@@ -203,6 +203,7 @@ public class CommandDispatcher {
     }
 
     private void requestChatResponse(String displayMessage, String message) {
+        String model = cb.getSelectedModel();
         cb.onRetryableChat(displayMessage, message);
         if (AiConfig.isStreamingEnabled()) {
             log.info("Processing as streaming AI request");
@@ -210,7 +211,7 @@ public class CommandDispatcher {
 
             StringBuilder fullResponse = new StringBuilder();
 
-            Runnable cancelHandle = cb.getAiStreamResponse(message,
+            cb.getAiStreamResponse(message,
                 token -> {
                     fullResponse.append(token);
                     cb.appendStreamToken(token);
@@ -220,14 +221,14 @@ public class CommandDispatcher {
                     cb.onStreamComplete(response);
                     cb.addToConversationHistory(response);
                 },
-                e -> cb.onStreamError("Error getting AI stream response", e, chatErrorMessage(e))
+                e -> cb.onStreamError("Error getting AI stream response", e, chatErrorMessage(e), model)
             );
         } else {
             log.info("Processing as regular AI request");
             new SwingWorker<String, Void>() {
                 @Override
                 protected String doInBackground() throws Exception {
-                    return cb.getAiResponse(message);
+                    return cb.getAiResponse(message, model);
                 }
 
                 @Override
@@ -237,7 +238,7 @@ public class CommandDispatcher {
                         cb.onWorkerSuccess(response);
                         cb.addToConversationHistory(response);
                     } catch (InterruptedException | ExecutionException e) {
-                        cb.onWorkerError("Error getting AI response", e, chatErrorMessage(e));
+                        cb.onWorkerError("Error getting AI response", e, chatErrorMessage(e), model);
                     }
                 }
             }.execute();
@@ -255,6 +256,7 @@ public class CommandDispatcher {
         }
 
         final String userPrompt = prompt;
+        final String model = cb.getSelectedModel();
         final java.util.List<String> history = cb.getConversationHistory();
         final int lastIndex = history.size() - 1;
         final String originalUserMessage = history.get(lastIndex);
@@ -281,7 +283,7 @@ public class CommandDispatcher {
                     cb.onStreamComplete(response);
                     cb.addToConversationHistory(response);
                 },
-                e -> cb.onStreamError("Error getting AI stream response", e, chatErrorMessage(e))
+                e -> cb.onStreamError("Error getting AI stream response", e, chatErrorMessage(e), model)
             );
 
             // Restore the original user message in the conversation history immediately
@@ -298,7 +300,7 @@ public class CommandDispatcher {
                     
                     history.set(lastIndex, combinedPrompt);
                     try {
-                        return cb.getAiResponse(userPrompt);
+                        return cb.getAiResponse(userPrompt, model);
                     } finally {
                         javax.swing.SwingUtilities.invokeLater(() -> {
                             history.set(lastIndex, originalUserMessage);
@@ -313,7 +315,7 @@ public class CommandDispatcher {
                         cb.onWorkerSuccess(response);
                         cb.addToConversationHistory(response);
                     } catch (InterruptedException | java.util.concurrent.ExecutionException e) {
-                        cb.onWorkerError("Error getting AI response", e, chatErrorMessage(e));
+                        cb.onWorkerError("Error getting AI response", e, chatErrorMessage(e), model);
                     }
                 }
             }.execute();
