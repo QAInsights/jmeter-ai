@@ -154,31 +154,32 @@ class CommandDispatcherAgentModeTest {
     }
 
     @Test
-    void cancellingStopsTheGuiTestAfterAConcurrentSuccessfulStart() throws Exception {
+    void cancellationReachesTheSameGuiTestControllerUsedByTheAgent() throws Exception {
         lenient().when(cb.isAgentModeSelected()).thenReturn(true);
+        TestRunController controller = mock(TestRunController.class);
         CountDownLatch starting = new CountDownLatch(1);
         CountDownLatch interruptReceived = new CountDownLatch(1);
         when(agent.run(eq(MESSAGE), eq(MESSAGE), anyList(), any(AgentRunListeners.class),
                 any(java.util.function.BooleanSupplier.class))).thenAnswer(invocation -> {
             var listeners = invocation.getArgument(3, AgentRunListeners.class);
+            assertSame(controller, listeners.testRunController());
             starting.countDown();
             try {
                 new CountDownLatch(1).await(WORKER_TIMEOUT_MS, TimeUnit.MILLISECONDS);
             } catch (InterruptedException expected) {
                 interruptReceived.countDown();
             }
-            var start = new AssistantTurn.ToolCall("1", "run_test", Map.of());
-            listeners.toolCompleted().accept(start, new ToolOutcome("1", "run_test", "Started", false));
+            listeners.testRunController().dispatch(ActionNames.ACTION_START);
             return result(true, "Done");
         });
-        TestRunController controller = mock(TestRunController.class);
         new AgentCommandRunner(cb, new TreeActivityGlowController(), ignored -> agent, controller).run(MESSAGE);
         assertTrue(starting.await(WORKER_TIMEOUT_MS, TimeUnit.MILLISECONDS));
         var cancelHandle = ArgumentCaptor.forClass(Runnable.class);
         verify(cb).setCancelHandle(cancelHandle.capture());
         cancelHandle.getValue().run();
         assertTrue(interruptReceived.await(WORKER_TIMEOUT_MS, TimeUnit.MILLISECONDS));
-        verify(controller, timeout(WORKER_TIMEOUT_MS)).dispatch(ActionNames.ACTION_STOP);
+        verify(controller).stopOwnedRun();
+        verify(controller, timeout(WORKER_TIMEOUT_MS)).dispatch(ActionNames.ACTION_START);
     }
 
     private static TestRunSummary summary(boolean failed) {

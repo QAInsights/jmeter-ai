@@ -2,6 +2,7 @@ package org.qainsights.jmeter.ai.agent.jmeter;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.apache.jmeter.config.ConfigTestElement;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
@@ -29,6 +30,17 @@ class SwingToolConfirmationGateTest {
         wrapperRoot.add(testPlan);
         testPlan.add(threadGroup);
         return wrapperRoot;
+    }
+
+    @Test
+    void cancellationBeforeTheEdtTaskRunsSkipsTheDialog() {
+        var cancelled = new AtomicBoolean();
+        var gate = new SwingToolConfirmationGate(task -> {
+            cancelled.set(true);
+            task.run();
+        }, preview -> fail("A stopped agent should not show a confirmation dialog"));
+
+        assertFalse(gate.confirm("delete_element", Map.of(), cancelled::get));
     }
 
     @Test

@@ -10,21 +10,18 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 
-import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
 
 import org.apache.jmeter.gui.GuiPackage;
-import org.apache.jmeter.gui.action.ActionNames;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.qainsights.jmeter.ai.agent.AgentRunListeners;
 import org.qainsights.jmeter.ai.agent.JMeterAgent;
 import org.qainsights.jmeter.ai.agent.jmeter.EdtExecutor;
+import org.qainsights.jmeter.ai.agent.jmeter.OwnedGuiTestRun;
 import org.qainsights.jmeter.ai.agent.jmeter.TestRunController;
 import org.qainsights.jmeter.ai.agent.loop.AgentLoop;
 import org.qainsights.jmeter.ai.agent.loop.AssistantTurn;
 import org.qainsights.jmeter.ai.agent.tool.handlers.ParameterizeValuesHandler;
-import org.qainsights.jmeter.ai.agent.tool.handlers.RunTestHandler;
-import org.qainsights.jmeter.ai.agent.tool.handlers.StopTestHandler;
 import org.qainsights.jmeter.ai.cli.CliProviderException;
 import org.qainsights.jmeter.ai.fix.PlanBackup;
 import org.qainsights.jmeter.ai.service.AiService;
@@ -64,7 +61,7 @@ final class AgentCommandRunner {
 
     AgentCommandRunner(CommandCallback cb, TreeActivityGlowController glowController,
                        Function<AiService, JMeterAgent> agentFactory) {
-        this(cb, glowController, agentFactory, TestRunController.live());
+        this(cb, glowController, agentFactory, OwnedGuiTestRun.live());
     }
 
     AgentCommandRunner(CommandCallback cb, TreeActivityGlowController glowController,
@@ -187,12 +184,6 @@ final class AgentCommandRunner {
         AtomicBoolean cancelled = new AtomicBoolean();
         AtomicBoolean attemptedPlanEdit = new AtomicBoolean();
         AtomicBoolean editedPlan = new AtomicBoolean();
-        AtomicBoolean startedGuiTest = new AtomicBoolean();
-        Runnable stopGuiTest = () -> {
-            if (startedGuiTest.getAndSet(false)) {
-                SwingUtilities.invokeLater(() -> testRunController.dispatch(ActionNames.ACTION_STOP));
-            }
-        };
         org.qainsights.jmeter.ai.fix.PlanBackup backups = new org.qainsights.jmeter.ai.fix.PlanBackup();
         AtomicReference<Thread> runningThread = new AtomicReference<>();
 
@@ -273,15 +264,7 @@ final class AgentCommandRunner {
                                             if (changesPlan(call)) {
                                                 editedPlan.set(true);
                                             }
-                                            if (RunTestHandler.RUN_TEST.equals(call.getName())) {
-                                                startedGuiTest.set(true);
-                                                if (cancelled.get()) {
-                                                    stopGuiTest.run();
-                                                }
-                                            } else if (StopTestHandler.STOP_TEST.equals(call.getName())) {
-                                                startedGuiTest.set(false);
-                                            }
-                                        }),
+                                        }, testRunController),
                                 cancelled::get);
                     } finally {
                         glowController.onRunFinished();
@@ -408,7 +391,7 @@ final class AgentCommandRunner {
                 }
             }
             org.qainsights.jmeter.ai.agent.jmeter.TestPlanRunner.stopActive(true);
-            stopGuiTest.run();
+            testRunController.stopOwnedRun();
         });
         cb.showStopButton();
         worker.execute();

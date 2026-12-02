@@ -198,6 +198,9 @@ public final class ConversationStore {
             node.put("role", turn.role());
             node.put("text", turn.text());
             node.put("ts", turn.timestamp());
+            if (turn.undoMarker() != ConversationSession.UndoMarker.NONE) {
+                node.put("undoMarker", turn.undoMarker().name());
+            }
         }
         ArrayNode attachments = root.putArray("attachments");
         for (ConversationSession.AttachmentSnapshot snapshot : session.attachments()) {
@@ -216,7 +219,12 @@ public final class ConversationStore {
             turns.add(new ConversationSession.Turn(
                     node.path("role").asText(turns.size() % 2 == 0 ? "user" : "assistant"),
                     node.path("text").asText(""),
-                    node.path("ts").asLong(0L)));
+                    node.path("ts").asLong(0L),
+                    switch (node.path("undoMarker").asText()) {
+                        case "REVERTED_REQUEST" -> ConversationSession.UndoMarker.REVERTED_REQUEST;
+                        case "UNDO_NOTE" -> ConversationSession.UndoMarker.UNDO_NOTE;
+                        default -> ConversationSession.UndoMarker.NONE;
+                    }));
         }
         List<ConversationSession.AttachmentSnapshot> attachments = new ArrayList<>();
         for (JsonNode node : root.path("attachments")) {

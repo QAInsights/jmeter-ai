@@ -80,6 +80,15 @@ public final class SwingToolConfirmationGate implements ToolConfirmationGate {
 
     @Override
     public boolean confirm(String toolName, Map<String, Object> arguments) {
+        return confirm(toolName, arguments, () -> false);
+    }
+
+    @Override
+    public boolean confirm(String toolName, Map<String, Object> arguments,
+                           java.util.function.BooleanSupplier stopRequested) {
+        if (stopRequested.getAsBoolean()) {
+            return false;
+        }
         if (toolName != null && approvedForRun.contains(toolName)) {
             return true;
         }
@@ -89,6 +98,9 @@ public final class SwingToolConfirmationGate implements ToolConfirmationGate {
         // until the modal opens - so reads happen on the EDT too (the read is
         // quick; the modal blocks the agent thread anyway).
         edt.run(() -> {
+            if (stopRequested.getAsBoolean()) {
+                return;
+            }
             ConfirmationPreview.Preview preview =
                     previewBuilder.describe(toolName, arguments, rootSupplier.get());
             result[0] = useDefaultDialog

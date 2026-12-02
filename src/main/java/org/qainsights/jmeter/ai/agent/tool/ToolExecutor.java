@@ -88,12 +88,17 @@ public final class ToolExecutor {
         }
         if (confirmationGate != null && confirmationRequiredTools.contains(toolName)
                 && (!ParameterizeValuesHandler.PARAMETERIZE_VALUES.equals(toolName)
-                        || ParameterizeValuesHandler.writesFile(args))
-                && !confirmationGate.confirm(toolName, args)) {
-            Telemetry.recordToolDeclined();
-            return ToolResult.error(ERR_DECLINED, "The user declined to confirm '" + toolName
-                    + "'. Do not retry this call automatically; tell the user it was skipped and ask how "
-                    + "they'd like to proceed.");
+                        || ParameterizeValuesHandler.writesFile(args))) {
+            boolean confirmed = confirmationGate.confirm(toolName, args, stopRequested);
+            if (stopRequested.getAsBoolean()) {
+                return ToolResult.error(ERR_CANCELLED, "Tool execution was stopped.");
+            }
+            if (!confirmed) {
+                Telemetry.recordToolDeclined();
+                return ToolResult.error(ERR_DECLINED, "The user declined to confirm '" + toolName
+                        + "'. Do not retry this call automatically; tell the user it was skipped and ask how "
+                        + "they'd like to proceed.");
+            }
         }
 
         try {

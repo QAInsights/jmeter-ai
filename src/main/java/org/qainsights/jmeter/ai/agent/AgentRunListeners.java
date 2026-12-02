@@ -4,6 +4,7 @@ import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 import org.qainsights.jmeter.ai.agent.jmeter.TestRunSummary;
+import org.qainsights.jmeter.ai.agent.jmeter.TestRunController;
 import org.qainsights.jmeter.ai.agent.loop.AssistantTurn;
 import org.qainsights.jmeter.ai.agent.loop.ToolOutcome;
 
@@ -20,7 +21,18 @@ public record AgentRunListeners(Consumer<String> progress,
                                 Consumer<AgentRequestRouter.Notice> routingNotice,
                                 Consumer<TriageNotice> triageNotice,
                                 Consumer<TestRunSummary> testResults,
-                                BiConsumer<AssistantTurn.ToolCall, ToolOutcome> toolCompleted) {
+                                BiConsumer<AssistantTurn.ToolCall, ToolOutcome> toolCompleted,
+                                TestRunController testRunController) {
+
+    public AgentRunListeners(Consumer<String> progress,
+                             Consumer<AssistantTurn.ToolCall> toolCallStarted,
+                             Consumer<String> reasoning,
+                             Consumer<AgentRequestRouter.Notice> routingNotice,
+                             Consumer<TriageNotice> triageNotice,
+                             Consumer<TestRunSummary> testResults,
+                             BiConsumer<AssistantTurn.ToolCall, ToolOutcome> toolCompleted) {
+        this(progress, toolCallStarted, reasoning, routingNotice, triageNotice, testResults, toolCompleted, null);
+    }
 
     public AgentRunListeners(Consumer<String> progress,
                              Consumer<AssistantTurn.ToolCall> toolCallStarted,

@@ -1,6 +1,7 @@
 package org.qainsights.jmeter.ai.utils;
 
 import java.util.Locale;
+import java.util.MissingResourceException;
 import java.util.ResourceBundle;
 
 import org.apache.jmeter.util.JMeterUtils;
@@ -56,18 +57,24 @@ public final class JMeterElementLabels {
         return JMeterUtils.getResString(key, fallback);
     }
 
-    private static String beanLabel(String bean) {
+    static String beanLabel(String bean) {
         Locale locale = JMeterUtils.getLocale();
-        return ResourceBundle.getBundle("org.apache.jmeter." + bean + "Resources",
-                locale == null ? Locale.getDefault() : locale)
-                .getString("displayName");
+        try {
+            return ResourceBundle.getBundle("org.apache.jmeter." + bean + "Resources",
+                    locale == null ? Locale.getDefault() : locale)
+                    .getString("displayName");
+        } catch (MissingResourceException e) {
+            return humanize(bean.substring(bean.lastIndexOf('.') + 1));
+        }
     }
 
     private static String humanize(String value) {
         if (value.isBlank()) {
             return "JMeter Element";
         }
-        return value.replace("Proxy", "")
+        String name = value.endsWith("Proxy") && value.length() > "Proxy".length()
+                ? value.substring(0, value.length() - "Proxy".length()) : value;
+        return name
                 .replaceAll("([a-z])([A-Z])", "$1 $2")
                 .replaceAll("([A-Z]+)([A-Z][a-z])", "$1 $2")
                 .trim()

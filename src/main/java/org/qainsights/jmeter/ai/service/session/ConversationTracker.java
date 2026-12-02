@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import org.qainsights.jmeter.ai.service.attach.Attachment;
+import org.qainsights.jmeter.ai.service.session.ConversationSession.UndoMarker;
 
 /**
  * Owns the live conversation state for the chat panel - the message history,
@@ -32,6 +33,7 @@ public final class ConversationTracker {
     private final List<String> history = new ArrayList<>();
     private final List<String> roles = new ArrayList<>();
     private final List<Long> timestamps = new ArrayList<>();
+    private final List<UndoMarker> undoMarkers = new ArrayList<>();
     private String sessionId;
     private long createdAt;
 
@@ -65,6 +67,7 @@ public final class ConversationTracker {
         history.add(entry);
         roles.add(role);
         timestamps.add(System.currentTimeMillis());
+        undoMarkers.add(UndoMarker.NONE);
         store.save(snapshotLocked(model, attachments));
     }
 
@@ -86,18 +89,21 @@ public final class ConversationTracker {
             nextRequest++;
         }
         history.set(requestIndex, REVERTED_REQUEST_PREFIX + history.get(requestIndex));
+        undoMarkers.set(requestIndex, UndoMarker.REVERTED_REQUEST);
         history.subList(replyIndex, nextRequest).clear();
         roles.subList(replyIndex, nextRequest).clear();
         timestamps.subList(replyIndex, nextRequest).clear();
+        undoMarkers.subList(replyIndex, nextRequest).clear();
         history.add(replyIndex, AGENT_UNDO_NOTE);
         roles.add(replyIndex, "assistant");
         timestamps.add(replyIndex, System.currentTimeMillis());
+        undoMarkers.add(replyIndex, UndoMarker.UNDO_NOTE);
         store.save(snapshotLocked(model, attachments));
     }
 
     public synchronized String agentUndoReminder() {
         for (int i = roles.size() - 1; i >= 0; i--) {
-            if ("assistant".equals(roles.get(i)) && AGENT_UNDO_NOTE.equals(history.get(i))) {
+            if (undoMarkers.get(i) == UndoMarker.UNDO_NOTE) {
                 return AGENT_UNDO_NOTE;
             }
         }
@@ -147,6 +153,7 @@ public final class ConversationTracker {
         history.clear();
         roles.clear();
         timestamps.clear();
+        undoMarkers.clear();
         resetSessionState();
     }
 
@@ -160,12 +167,15 @@ public final class ConversationTracker {
         session.turns().forEach(turn -> roles.add(turn.role()));
         timestamps.clear();
         timestamps.addAll(session.turnTimestamps());
+        undoMarkers.clear();
+        session.turns().forEach(turn -> undoMarkers.add(turn.undoMarker()));
     }
 
     private ConversationSession snapshotLocked(String model, List<Attachment> attachments) {
         List<ConversationSession.Turn> turns = new ArrayList<>(history.size());
         for (int i = 0; i < history.size(); i++) {
-            turns.add(new ConversationSession.Turn(roles.get(i), history.get(i), timestamps.get(i)));
+            turns.add(new ConversationSession.Turn(roles.get(i), history.get(i), timestamps.get(i),
+                    undoMarkers.get(i)));
         }
         return ConversationSession.fromTurns(sessionId, createdAt, model, turns, attachments);
     }

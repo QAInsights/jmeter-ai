@@ -430,7 +430,8 @@ public final class JMeterAgent {
                                       List<String> priorConversationTurns, AgentRunListeners listeners,
                                       BooleanSupplier stopRequested) {
         AgentRunListeners sinks = AgentRunListeners.orEmpty(listeners);
-        ToolRegistry fullRegistry = AgentToolRegistry.createDefault(sinks.triageNotice(), sinks.testResults());
+        ToolRegistry fullRegistry = AgentToolRegistry.createDefault(
+                sinks.triageNotice(), sinks.testResults(), sinks.testRunController());
         AgentRequestRouter.Decision decision = route(routingMessage);
         ToolRegistry registry = AgentToolPacks.select(fullRegistry, decision);
         AgentToolExpander expander = AgentToolExpander.registerIfEnabled(requestRouter, routingMessage,

@@ -18,9 +18,9 @@ class ToolActivityGroupTest {
         assumeFalse(GraphicsEnvironment.isHeadless());
         JFrame frame = new JFrame();
         ToolActivityGroup group = new ToolActivityGroup();
-        var pane = (JScrollPane) ((javax.swing.JPanel) group.getComponent(1)).getComponent(0);
-        var bar = pane.getVerticalScrollBar();
         try {
+            var pane = (JScrollPane) ((javax.swing.JPanel) group.getComponent(1)).getComponent(0);
+            var bar = pane.getVerticalScrollBar();
             SwingUtilities.invokeAndWait(() -> {
                 frame.add(group, java.awt.BorderLayout.NORTH);
                 for (int i = 0; i < 40; i++) {

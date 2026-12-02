@@ -38,6 +38,9 @@ public interface TestRunController {
      */
     boolean isRunning();
 
+    default void stopOwnedRun() {
+    }
+
     /**
      * Live controller: queues on the EDT through {@link ActionRouter#actionPerformed},
      * exactly like JMeter's own Start/Stop/Shutdown toolbar

@@ -5,6 +5,8 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.qainsights.jmeter.ai.service.attach.Attachment;
 import org.qainsights.jmeter.ai.service.attach.FileContentPreparer;
+import org.qainsights.jmeter.ai.service.session.ConversationSession.Turn;
+import org.qainsights.jmeter.ai.service.session.ConversationSession.UndoMarker;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -13,6 +15,20 @@ import static org.junit.jupiter.api.Assertions.*;
  * alternation, timestamps, and attachment snapshots.
  */
 class ConversationSessionTest {
+
+    @Test
+    void displayTurnsOnlyHidesExplicitUndoMetadata() {
+        String markedRequest = ConversationTracker.REVERTED_REQUEST_PREFIX + "Rename Group C";
+        Turn reverted = new Turn("user", markedRequest, 1L, UndoMarker.REVERTED_REQUEST);
+        Turn undoNote = new Turn("assistant", ConversationTracker.AGENT_UNDO_NOTE, 2L, UndoMarker.UNDO_NOTE);
+        Turn ordinaryRequest = new Turn("user", markedRequest, 3L);
+        Turn ordinaryReply = new Turn("assistant", ConversationTracker.AGENT_UNDO_NOTE, 4L);
+        var session = new ConversationSession("s1", 0L, "",
+                List.of(reverted, undoNote, ordinaryRequest, ordinaryReply), List.of());
+
+        assertEquals(List.of(new Turn("user", "Rename Group C", 1L), ordinaryRequest, ordinaryReply),
+                session.displayTurns());
+    }
 
     @Test
     void fromHistoryAlternatesRolesAndKeepsTimestamps() {

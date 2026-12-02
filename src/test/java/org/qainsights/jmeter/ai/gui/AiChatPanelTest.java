@@ -48,6 +48,7 @@ import org.qainsights.jmeter.ai.utils.Constants;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mockStatic;
 
@@ -1124,6 +1125,9 @@ class AiChatPanelTest {
                 frame.setVisible(true);
             });
             robot.waitForIdle();
+            var windowFocused = new FutureTask<>(frame::isFocused);
+            SwingUtilities.invokeAndWait(windowFocused);
+            assumeTrue(windowFocused.get(), "The test window could not acquire keyboard focus");
             var focused = new CompletableFuture<Void>();
             JTextPane body = callOnEdtWithPanelConfig(() -> {
                 TranscriptView transcript = findComponent(panel, TranscriptView.class);

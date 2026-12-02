@@ -13,8 +13,15 @@ import org.qainsights.jmeter.ai.service.attach.Attachment;
  */
 public final class ConversationSession {
 
+    public enum UndoMarker {
+        NONE, REVERTED_REQUEST, UNDO_NOTE
+    }
+
     /** One turn of the conversation. Role is {@code "user"} or {@code "assistant"}. */
-    public record Turn(String role, String text, long timestamp) {
+    public record Turn(String role, String text, long timestamp, UndoMarker undoMarker) {
+        public Turn(String role, String text, long timestamp) {
+            this(role, text, timestamp, UndoMarker.NONE);
+        }
     }
 
     /** The attachment data needed to re-register it after a restart. */
@@ -107,11 +114,11 @@ public final class ConversationSession {
 
     public List<Turn> displayTurns() {
         return turns.stream()
-                .filter(turn -> !("assistant".equals(turn.role())
-                        && ConversationTracker.AGENT_UNDO_NOTE.equals(turn.text())))
+                .filter(turn -> turn.undoMarker() != UndoMarker.UNDO_NOTE)
                 .map(turn -> {
                     String prefix = ConversationTracker.REVERTED_REQUEST_PREFIX;
-                    if ("user".equals(turn.role()) && turn.text() != null && turn.text().startsWith(prefix)) {
+                    if (turn.undoMarker() == UndoMarker.REVERTED_REQUEST
+                            && turn.text() != null && turn.text().startsWith(prefix)) {
                         return new Turn(turn.role(), turn.text().substring(prefix.length()), turn.timestamp());
                     }
                     return turn;
