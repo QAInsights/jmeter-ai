@@ -73,7 +73,7 @@ class ModelSelectorPanel extends JPanel {
         starButton.setFocusPainted(true);
         starButton.setPreferredSize(new Dimension(
                 UiTokens.FAVORITE_WIDTH, UiTokens.FAVORITE_HEIGHT));
-        starButton.setEnabled(false);
+        syncStar();
         starButton.addActionListener(e -> onStarToggled());
         // keeps the toolbar star in sync when the picker's star zones change pins
         prefs.addChangeListener(this::syncStar);
@@ -139,7 +139,6 @@ class ModelSelectorPanel extends JPanel {
         } else {
             boolean selectionCleared = currentModel != null;
             currentModel = null;
-            starButton.setEnabled(false);
             syncStar();
             if (connectProviderAction != null && cliProviders.isEmpty()) {
                 selectorButton.setText("Connect a provider\u2026");
@@ -170,7 +169,6 @@ class ModelSelectorPanel extends JPanel {
         selectorButton.setText(ModelDisplay.parse(model)[0]);
         selectorButton.setToolTipText("Selected model: " + ModelDisplay.formatLabel(model)
                 + " - click to change");
-        starButton.setEnabled(true);
         syncStar();
         selectionListener.accept(model);
     }
@@ -219,7 +217,10 @@ class ModelSelectorPanel extends JPanel {
     }
 
     private void syncStar() {
-        starButton.setSelected(currentModel != null && prefs.isPinned(currentModel));
+        boolean hasSelection = currentModel != null;
+        starButton.setSelected(hasSelection && prefs.isPinned(currentModel));
+        starButton.setEnabled(hasSelection);
+        starButton.setVisible(hasSelection);
     }
 
     private void addModels(List<String> models) {

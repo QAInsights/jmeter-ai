@@ -222,6 +222,22 @@ class ModelSelectorPanelTest {
     }
 
     @Test
+    void favoriteIsVisibleOnlyWhileAModelIsSelected() {
+        ModelSelectorPanel panel = panel(prefs());
+        var star = starButtonOf(panel);
+        assertFalse(star.isVisible());
+
+        panel.setModels(MODELS, "openai:gpt-5.1");
+        assertTrue(star.isVisible());
+
+        panel.setModels(List.of(), null);
+        assertFalse(star.isVisible());
+
+        panel.setModels(MODELS, "openai:gpt-4o");
+        assertTrue(star.isVisible());
+    }
+
+    @Test
     void losingTheLastModelClearsTheFavoriteAndNotifiesRouting() {
         var preferences = prefs();
         var panel = panel(preferences);

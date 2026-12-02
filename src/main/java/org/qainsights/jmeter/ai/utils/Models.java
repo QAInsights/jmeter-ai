@@ -1,7 +1,6 @@
 package org.qainsights.jmeter.ai.utils;
 
 import com.anthropic.client.AnthropicClient;
-import com.anthropic.client.okhttp.AnthropicOkHttpClient;
 import com.anthropic.models.models.ModelInfo;
 import com.anthropic.models.models.ModelListPage;
 import com.anthropic.models.models.ModelListParams;
@@ -419,9 +418,7 @@ public class Models {
         try {
             log.info("Fetching available models from Anthropic API");
             if (client == null) {
-                client = GatewayConfig.apply(AnthropicOkHttpClient.builder()
-                        .apiKey(AiConfig.getProperty("anthropic.api.key", "YOUR_API_KEY")))
-                        .build();
+                client = GatewayConfig.anthropicClientBuilder().build();
             }
 
             ModelListParams modelListParams = ModelListParams.builder().build();

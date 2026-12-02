@@ -9,7 +9,11 @@ import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
+import org.qainsights.jmeter.ai.service.ClaudeService;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -18,6 +22,8 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mockStatic;
 
 class AnthropicGatewayRoutingTest {
@@ -25,6 +31,8 @@ class AnthropicGatewayRoutingTest {
     private final List<String> paths = new CopyOnWriteArrayList<>();
     private final List<String> apiKeyHeaders = new CopyOnWriteArrayList<>();
     private final List<String> corpTokenHeaders = new CopyOnWriteArrayList<>();
+    private final List<String> modelApiKeyHeaders = new CopyOnWriteArrayList<>();
+    private final List<String> modelCorpTokenHeaders = new CopyOnWriteArrayList<>();
     private String baseUrl;
 
     @BeforeEach
@@ -39,6 +47,15 @@ class AnthropicGatewayRoutingTest {
                     {"id":"msg_test","type":"message","role":"assistant","model":"claude-sonnet-4-6",
                      "content":[{"type":"text","text":"hello"}],"stop_reason":"end_turn",
                      "stop_sequence":null,"usage":{"input_tokens":1,"output_tokens":1}}
+                    """);
+        });
+        server.createContext("/v1/models", exchange -> {
+            modelApiKeyHeaders.add(exchange.getRequestHeaders().getFirst("x-api-key"));
+            modelCorpTokenHeaders.add(exchange.getRequestHeaders().getFirst("X-Corp-Token"));
+            respond(exchange, """
+                    {"data":[{"id":"claude-sonnet-4-6","type":"model","display_name":"Claude",
+                     "created_at":"2025-01-01T00:00:00Z"}],"has_more":false,
+                     "first_id":"claude-sonnet-4-6","last_id":"claude-sonnet-4-6"}
                     """);
         });
         server.start();
@@ -90,6 +107,8 @@ class AnthropicGatewayRoutingTest {
 
     private MockedStatic<AiConfig> mockConfig() {
         MockedStatic<AiConfig> mocked = mockStatic(AiConfig.class);
+        mocked.when(() -> AiConfig.getProperty(anyString(), anyString()))
+                .thenAnswer(invocation -> invocation.getArgument(1));
         mocked.when(() -> AiConfig.getProperty("anthropic.base.url", GatewayConfig.ANTHROPIC_DEFAULT_BASE_URL))
                 .thenReturn(baseUrl);
         mocked.when(() -> AiConfig.getProperty("anthropic.extra.headers", ""))
@@ -97,6 +116,25 @@ class AnthropicGatewayRoutingTest {
         mocked.when(() -> AiConfig.getProperty("anthropic.models", ""))
                 .thenReturn("");
         return mocked;
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = "YOUR_ANTHROPIC_API_KEY")
+    void modelDiscoveryUsesGatewayHeadersWithoutAVendorKey(String configuredKey) {
+        try (MockedStatic<AiConfig> config = mockConfig()) {
+            if (configuredKey != null) {
+                config.when(() -> AiConfig.getProperty(org.mockito.ArgumentMatchers.eq("anthropic.api.key"), anyString()))
+                        .thenReturn(configuredKey);
+            }
+
+            assertEquals(List.of("claude-sonnet-4-6"), Models.getAnthropicModelIds(new ClaudeService().getClient()));
+            assertEquals(List.of("claude-sonnet-4-6"), Models.getAnthropicModelIds(null));
+
+            assertEquals(List.of("abc123", "abc123"), modelCorpTokenHeaders);
+            assertNull(modelApiKeyHeaders.get(0), "discovery with the configured service client");
+            assertNull(modelApiKeyHeaders.get(1), "discovery with a fallback client");
+        }
     }
 
     private static void respond(HttpExchange exchange, String body) throws IOException {

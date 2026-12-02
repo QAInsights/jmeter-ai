@@ -433,7 +433,7 @@ class AiChatPanelTest {
 
     @Test
     void testConstructorAndBasicMethods() throws Exception {
-        javax.swing.SwingUtilities.invokeAndWait(() -> {
+        onEdtWithPanelConfig(() -> {
             AiChatPanel panel = new AiChatPanel();
 
             assertNotNull(panel);
