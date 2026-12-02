@@ -205,7 +205,7 @@ class ModelSelectorPanel extends JPanel {
         selectorButton.setEnabled(!allModels.isEmpty() || !cliProviders.isEmpty());
     }
 
-    private void openPopup() {
+    void openPopup() {
         if (allModels.isEmpty() && cliProviders.isEmpty()) {
             return;
         }

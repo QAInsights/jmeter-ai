@@ -339,12 +339,28 @@ public class AiChatPanel
         if (loaded.isEmpty()) {
             return false;
         }
-        ConversationSession session = loaded.get();
+        restoreSession(loaded.get());
+        return true;
+    }
+
+    void restoreSession(ConversationSession session) {
+        if (session == null) {
+            return;
+        }
+        stopCurrentResponse();
         log.info("Restoring conversation session {} ({} turns)", session.id(), session.turns().size());
+        transcript.clearTranscript();
+        attachmentBar.clear();
+        attachmentRegistry.clear();
+        usageStats.reset();
+        lastCommandType = LastCommandType.NONE;
+
         conversationTracker.adopt(session);
         if (!session.model().isEmpty()) {
-            // reselected once the model list arrives in loadModelsInBackground
             restoredSessionModel = session.model();
+            if (modelSelectorPanel != null) {
+                modelSelectorPanel.applyIfAvailable(session.model());
+            }
         }
         for (ConversationSession.AttachmentSnapshot snapshot : session.attachments()) {
             attachmentRegistry.restore(snapshot.id(), snapshot.fileName(), snapshot.content(),
@@ -357,11 +373,7 @@ public class AiChatPanel
                 transcript.addAssistantMessage(turn.text());
             }
         }
-        // show the estimate for the restored history immediately (no usage
-        // was recorded this process, so the label would otherwise stay blank
-        // until the model list arrives)
         refreshContextStats();
-        return true;
     }
 
     /** Snapshots the current conversation for saving/exporting (package-private for tests). */
@@ -487,18 +499,22 @@ public class AiChatPanel
 
         transcript = new TranscriptView(font);
         transcript.addPropertyChangeListener("welcomeShowing", event -> refreshStarterSuggestion());
+        transcript.setEditPromptHandler(this::loadPromptIntoComposer);
+        transcript.setRetryHandler(this::retryLastUserPrompt);
+        transcript.setAssistantMetadataSupplier(this::currentAssistantMetadata);
         baseChatFontSize = font.getSize2D();
         transcript.setBackground(ThemeColors.canvas());
         transcript.setOpaque(true);
 
         registerUndoRedoKeyBindings();
+        registerPanelShortcuts();
 
         JScrollPane scrollPane = new JScrollPane(transcript);
         scrollPane.setBorder(BorderFactory.createEmptyBorder(
                 0, UiTokens.SPACE_2, 0, UiTokens.SPACE_2));
         scrollPane.getViewport().setBackground(ThemeColors.canvas());
         scrollPane.getVerticalScrollBar().setUnitIncrement(UiTokens.SPACE_4);
-        chatPanel.add(scrollPane, BorderLayout.CENTER);
+        chatPanel.add(new TranscriptScrollContainer(scrollPane), BorderLayout.CENTER);
         return chatPanel;
     }
 
@@ -667,7 +683,7 @@ public class AiChatPanel
         RichComposerPane input = new RichComposerPane(1, 6, 20);
         input.setUndoRedoFallbacks(transcript.getActionMap().get("undoAction"),
                 transcript.getActionMap().get("redoAction"));
-        input.setPlaceholder("Ask Feather Wand about your test plan");
+        input.setPlaceholder("Ask about your test plan, or type @ for commands & elements");
         messageField = input;
         messageField.setFont(font);
         baseMessageFontSize = font.getSize2D();
@@ -750,6 +766,12 @@ public class AiChatPanel
                     ) {
                         e.consume();
                         sendMessage();
+                    } else if (
+                        e.getKeyCode() == KeyEvent.VK_UP &&
+                        !imeComposing &&
+                        messageField.getText().isEmpty()
+                    ) {
+                        recallLastUserPrompt();
                     }
                 }
             }
@@ -964,18 +986,126 @@ public class AiChatPanel
         donateButton.addActionListener(e -> openDonateLink());
         panel.add(donateButton);
 
-        SessionMenuButton sessionMenu =
-                new SessionMenuButton(this, this::buildSession, this::openProviderSetup);
+        SessionMenuButton sessionMenu = new SessionMenuButton(
+                this, this::buildSession, this::openProviderSetup,
+                () -> sessionStore.loadRecent(10), this::restoreSession);
         panel.add(sessionMenu);
 
         QuietButton newChatButton = createStyledButton("", 16);
         newChatButton.iconOnly(UiTokens.HEADER_CONTROL_HEIGHT);
         newChatButton.setIcon(ActionIcons.plus(16));
-        newChatButton.setToolTipText("Start a new conversation");
+        newChatButton.setToolTipText("Start a new conversation (" + shortcutHint("N") + ")");
         newChatButton.getAccessibleContext().setAccessibleName("Start a new conversation");
-        newChatButton.addActionListener(e -> startNewConversation());
+        newChatButton.addActionListener(e -> requestNewConversation());
         panel.add(newChatButton);
         return panel;
+    }
+
+    private void registerPanelShortcuts() {
+        int mask = Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx()
+                | java.awt.event.InputEvent.SHIFT_DOWN_MASK;
+        InputMap windowInputs = getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW);
+        ActionMap actions = getActionMap();
+
+        windowInputs.put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), "stopResponse");
+        actions.put("stopResponse", new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                if (currentCancelHandle != null) {
+                    stopCurrentResponse();
+                }
+            }
+        });
+
+        InputMap panelInputs = getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT);
+        panelInputs.put(KeyStroke.getKeyStroke(KeyEvent.VK_N, mask), "newChat");
+        actions.put("newChat", new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                requestNewConversation();
+            }
+        });
+        panelInputs.put(KeyStroke.getKeyStroke(KeyEvent.VK_M, mask), "openModelPicker");
+        actions.put("openModelPicker", new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                if (modelSelectorPanel != null) {
+                    modelSelectorPanel.openPopup();
+                }
+            }
+        });
+    }
+
+    static String shortcutHint(String key) {
+        boolean mac = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("mac");
+        return mac ? "\u2318\u21E7" + key : "Ctrl+Shift+" + key;
+    }
+
+    private void loadPromptIntoComposer(String text) {
+        if (text == null || !messageField.isEnabled()) {
+            return;
+        }
+        messageField.setText(text);
+        messageField.setCaretPosition(messageField.getDocument().getLength());
+        messageField.requestFocusInWindow();
+    }
+
+    private void retryLastUserPrompt() {
+        if (currentCancelHandle != null || !messageField.isEnabled()) {
+            return;
+        }
+        List<String> history = conversationTracker.history();
+        for (int i = history.size() - 1; i >= 0; i--) {
+            if (i % 2 == 0) {
+                String prompt = history.get(i);
+                if (prompt != null && !prompt.isBlank()) {
+                    commandDispatcher.dispatch(prompt);
+                    return;
+                }
+            }
+        }
+    }
+
+    private String currentAssistantMetadata() {
+        String selected = modelSelectorPanel == null ? null : modelSelectorPanel.getSelectedModel();
+        if (selected == null || selected.isBlank()) {
+            return null;
+        }
+        String displayModel = ModelDisplay.parse(selected)[0];
+        String mode = isAgentModeSelected() ? "Agent" : "Chat";
+        return displayModel + " \u00B7 " + mode;
+    }
+
+    private void recallLastUserPrompt() {
+        List<String> history = conversationTracker.history();
+        for (int i = history.size() - 1; i >= 0; i--) {
+            if (i % 2 == 0) {
+                String clean = org.qainsights.jmeter.ai.service.attach.AttachmentMarkerParser
+                        .stripMarkers(history.get(i)).trim();
+                if (!clean.isEmpty()) {
+                    messageField.setText(clean);
+                    messageField.setCaretPosition(messageField.getDocument().getLength());
+                    return;
+                }
+            }
+        }
+    }
+
+    private void requestNewConversation() {
+        boolean busy = currentCancelHandle != null;
+        boolean hasPendingFiles = attachmentBar != null && attachmentBar.hasAttachments();
+        if (busy || hasPendingFiles) {
+            String message = busy
+                    ? "A response is still running. Stop it and start a new conversation?"
+                    : "You have attached files not yet sent. Clear them and start a new conversation?";
+            int choice = JOptionPane.showConfirmDialog(
+                    this, message, "Start new conversation",
+                    JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE);
+            if (choice != JOptionPane.YES_OPTION) {
+                return;
+            }
+        }
+        startNewConversation();
     }
 
     private void updateHeaderDensity(int width) {
@@ -1297,6 +1427,8 @@ public class AiChatPanel
         }
     }
 
+    private String lastInsertedStarterPrompt;
+
     private void useStarterSuggestion(ChatStarterSuggestion displayed) {
         if (!transcript.isWelcomeShowing() || !messageField.isEnabled()) {
             return;
@@ -1305,9 +1437,11 @@ public class AiChatPanel
             refreshStarterSuggestion();
             return;
         }
-        if (messageField.getText().isBlank()) {
+        String current = messageField.getText();
+        if (current.isBlank() || current.equals(lastInsertedStarterPrompt)) {
             messageField.setText(displayed.prompt());
             messageField.setCaretPosition(messageField.getDocument().getLength());
+            lastInsertedStarterPrompt = displayed.prompt();
             Telemetry.record(TelemetryFeature.CHAT_STARTER_PICK);
         }
         messageField.requestFocusInWindow();
@@ -1991,7 +2125,6 @@ public class AiChatPanel
         processAiResponse(response);
         StarterAiService freeService = nonStreamFreeResponse.getAndSet(null);
         runOnEdt(() -> showFreeConnectAction(freeService));
-        playResponseChime();
         setInputEnabled(true);
     }
 
@@ -2061,14 +2194,41 @@ public class AiChatPanel
             }
             removeLoadingIndicator();
             transcript.addSystemMessage(userMessage, ThemeColors.error());
+            boolean showedFreeConnect = false;
             for (Throwable cause = e; cause != null; cause = cause.getCause()) {
                 if (cause instanceof StarterAiService.Failure) {
                     transcript.addConnectProviderAction(this::openProviderSetup);
+                    showedFreeConnect = true;
                     break;
                 }
             }
+            if (!showedFreeConnect) {
+                transcript.addErrorRecoveryActions(recoveryActionsFor(e));
+            }
             setInputEnabled(true);
         });
+    }
+
+    private List<java.util.Map.Entry<String, Runnable>> recoveryActionsFor(Exception error) {
+        List<java.util.Map.Entry<String, Runnable>> actions = new ArrayList<>();
+        if (findCliProviderException(error) != null) {
+            actions.add(java.util.Map.entry("Open provider setup", this::openProviderSetup));
+            actions.add(java.util.Map.entry("Retry", this::retryLastUserPrompt));
+            return actions;
+        }
+        String category = org.qainsights.jmeter.ai.utils.ProviderErrors.category(error);
+        switch (category) {
+            case "auth", "forbidden" ->
+                    actions.add(java.util.Map.entry("Open provider setup", this::openProviderSetup));
+            case "not_found" ->
+                    actions.add(java.util.Map.entry("Switch model", () -> modelSelectorPanel.openPopup()));
+            case "rate_limit" -> {
+                actions.add(java.util.Map.entry("New chat", this::requestNewConversation));
+                actions.add(java.util.Map.entry("Retry", this::retryLastUserPrompt));
+            }
+            default -> actions.add(java.util.Map.entry("Retry", this::retryLastUserPrompt));
+        }
+        return actions;
     }
 
     private static CliProviderException findCliProviderException(Throwable error) {

@@ -45,6 +45,9 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
     private ThinkingCard thinkingCard;
     private java.util.function.Function<String, org.qainsights.jmeter.ai.service.attach.Attachment> attachmentLookup;
     private java.util.function.Consumer<String> savePromptHandler;
+    private java.util.function.Consumer<String> editPromptHandler;
+    private Runnable retryHandler;
+    private java.util.function.Supplier<String> assistantMetadataSupplier;
     private WelcomePanel welcomePanel;
 
     TranscriptView(Font baseFont) {
@@ -96,6 +99,18 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         this.savePromptHandler = handler;
     }
 
+    void setEditPromptHandler(java.util.function.Consumer<String> handler) {
+        this.editPromptHandler = handler;
+    }
+
+    void setRetryHandler(Runnable handler) {
+        this.retryHandler = handler;
+    }
+
+    void setAssistantMetadataSupplier(java.util.function.Supplier<String> supplier) {
+        this.assistantMetadataSupplier = supplier;
+    }
+
     /** Adds a user message bubble (plain text, no markdown parsing). */
     void addUserMessage(String text) {
         finishActivityIfRunning();
@@ -104,22 +119,30 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         );
         card.setAttachmentLookup(attachmentLookup);
         card.setSavePromptHandler(savePromptHandler);
+        card.setEditHandler(editPromptHandler);
+        card.setMetadata(currentTimeLabel());
         card.setPlainContent(text);
         addCard(card);
+        scrollToBottomDeferred(true);
     }
 
     /** Adds a complete assistant message (markdown-rendered). */
     void addAssistantMessage(String markdown) {
+        boolean wasPinned = isPinned();
         finishActivityIfRunning();
         MessageCard card = new MessageCard(
             MessageCard.Role.ASSISTANT, baseFont, messageProcessor
         );
+        card.setMetadata(assistantMetadata());
         card.setMarkdownContent(markdown);
         addCard(card);
+        attachRetryToLatestAssistant(card);
+        scrollToBottomDeferred(wasPinned);
     }
 
     /** Adds a small colored system note (errors, cancellations, status). */
     void addSystemMessage(String text, Color color) {
+        boolean wasPinned = isPinned();
         dismissWelcome();
         JTextArea note = new JTextArea(text);
         note.setEditable(false);
@@ -138,6 +161,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         note.setAlignmentX(Component.LEFT_ALIGNMENT);
         insertBeforeGlue(note);
         relayout(note);
+        scrollToBottomDeferred(wasPinned);
     }
 
     // --- Streaming ----------------------------------------------------------
@@ -155,31 +179,56 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         relayout(button);
     }
 
+    void addErrorRecoveryActions(java.util.List<java.util.Map.Entry<String, Runnable>> actions) {
+        if (actions == null || actions.isEmpty()) {
+            return;
+        }
+        boolean wasPinned = isPinned();
+        JPanel strip = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, UiTokens.SPACE_2, 0));
+        strip.setOpaque(false);
+        strip.setBorder(BorderFactory.createEmptyBorder(0, UiTokens.SPACE_2, UiTokens.SPACE_2, UiTokens.SPACE_2));
+        strip.setAlignmentX(Component.LEFT_ALIGNMENT);
+        for (java.util.Map.Entry<String, Runnable> entry : actions) {
+            QuietButton button = new QuietButton(entry.getKey(), QuietButton.Kind.OUTLINED).compact();
+            button.addActionListener(event -> entry.getValue().run());
+            strip.add(button);
+        }
+        insertBeforeGlue(strip);
+        relayout(strip);
+        scrollToBottomDeferred(wasPinned);
+    }
+
     /** Starts a new assistant card that will receive streamed tokens. */
     void beginAssistantStream() {
         finishActivityIfRunning();
         streamingCard = new MessageCard(
             MessageCard.Role.ASSISTANT, baseFont, messageProcessor
         );
+        streamingCard.setMetadata(assistantMetadata());
         addCard(streamingCard);
     }
 
     /** Appends a raw token to the streaming card (starts one if needed). */
     void appendStreamToken(String token) {
+        boolean wasPinned = isPinned();
         finishReasoningIfRunning();
         if (streamingCard == null) {
             beginAssistantStream();
         }
         streamingCard.appendRawText(token);
         relayout(streamingCard);
+        scrollToBottomDeferred(wasPinned);
     }
 
     /** Re-renders the streaming card with fully processed markdown. */
     void completeStream(String fullMarkdown) {
+        boolean wasPinned = isPinned();
         if (streamingCard != null) {
             streamingCard.setMarkdownContent(fullMarkdown);
             relayout(streamingCard);
+            attachRetryToLatestAssistant(streamingCard);
             streamingCard = null;
+            scrollToBottomDeferred(wasPinned);
         } else if (fullMarkdown != null && !fullMarkdown.isEmpty()) {
             addAssistantMessage(fullMarkdown);
         }
@@ -205,6 +254,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
 
     /** Routes a tool-activity line into the current (or a new) group. */
     void addToolActivity(String line) {
+        boolean wasPinned = isPinned();
         dismissWelcome();
         if (activityGroup == null || !activityGroup.isRunning()) {
             activityGroup = new ToolActivityGroup();
@@ -213,6 +263,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         }
         activityGroup.addLine(line);
         relayout(activityGroup);
+        scrollToBottomDeferred(wasPinned);
     }
 
     void addJevRoute(AgentRequestRouter.Notice notice, String modelId) {
@@ -285,6 +336,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
 
     /** Appends a streamed reasoning token to the current (or a new) thinking card. */
     void appendReasoningToken(String token) {
+        boolean wasPinned = isPinned();
         dismissWelcome();
         if (thinkingCard == null || !thinkingCard.isRunning()) {
             finishReasoningIfRunning();
@@ -294,6 +346,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         }
         thinkingCard.appendText(token);
         relayout(thinkingCard);
+        scrollToBottomDeferred(wasPinned);
     }
 
     /** Finishes the current thinking card (auto-collapses it). No-op when none. */
@@ -330,10 +383,12 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         if (thinkingRow != null) {
             return;
         }
+        boolean wasPinned = isPinned();
         dismissWelcome();
         thinkingRow = new ThinkingRow();
         insertBeforeGlue(thinkingRow);
         relayout(thinkingRow);
+        scrollToBottomDeferred(wasPinned);
     }
 
     /** Removes the thinking row (no-op when not showing). */
@@ -493,6 +548,39 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         add(glue);
         revalidate();
         repaint();
+    }
+
+    private void attachRetryToLatestAssistant(MessageCard latest) {
+        for (MessageCard card : cards) {
+            if (card.getRole() == MessageCard.Role.ASSISTANT) {
+                card.setRetryHandler(card == latest ? retryHandler : null);
+            }
+        }
+    }
+
+    private String assistantMetadata() {
+        String base = assistantMetadataSupplier == null ? null : assistantMetadataSupplier.get();
+        String time = currentTimeLabel();
+        if (base == null || base.isBlank()) {
+            return time;
+        }
+        return base + " \u00B7 " + time;
+    }
+
+    private static String currentTimeLabel() {
+        return java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"));
+    }
+
+    private boolean isPinned() {
+        return ChatScroller.isPinnedToBottom(ChatScroller.scrollPaneOf(this));
+    }
+
+    private void scrollToBottomDeferred(boolean shouldScroll) {
+        if (!shouldScroll) {
+            return;
+        }
+        javax.swing.SwingUtilities.invokeLater(() ->
+                ChatScroller.scrollToBottomIfPinned(ChatScroller.scrollPaneOf(this), true));
     }
 
     /**

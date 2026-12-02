@@ -603,7 +603,8 @@ class AiChatPanelTest {
         javax.swing.JButton donate = findButton(
                 panel, "Support this project as it takes time, tokens and resources to build and maintain");
         javax.swing.JButton overflow = findButton(panel, "More actions");
-        javax.swing.JButton newConversation = findButton(panel, "Start a new conversation");
+        javax.swing.JButton newConversation = findButton(
+                panel, "Start a new conversation (" + AiChatPanel.shortcutHint("N") + ")");
         assertNotNull(record);
         assertNotNull(whatsNew);
         assertNotNull(testimonial);
@@ -661,7 +662,7 @@ class AiChatPanelTest {
         javax.swing.JButton whatsNew = findButton(panel, "What's new in Feather Wand");
         javax.swing.JButton testimonial = findButton(panel, "Share a testimonial");
         javax.swing.JButton newConversation = findButton(
-                panel, "Start a new conversation");
+                panel, "Start a new conversation (" + AiChatPanel.shortcutHint("N") + ")");
         javax.swing.AbstractButton record = findButtonByText(panel, "Record");
         javax.swing.JLabel recordingStatus = findLabelContaining(panel, "○");
 

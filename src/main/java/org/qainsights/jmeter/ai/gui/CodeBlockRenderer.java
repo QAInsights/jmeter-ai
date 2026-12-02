@@ -93,6 +93,14 @@ final class CodeBlockRenderer {
         copyButton.setToolTipText("Copy code to clipboard");
         copyButton.setFont(UiTokens.caption(copyButton.getFont()));
         copyButton.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        copyButton.setText("Copied \u2713");
+        java.awt.Dimension copiedSize = copyButton.getPreferredSize();
+        copyButton.setText("Copy");
+        copyButton.setPreferredSize(new java.awt.Dimension(
+                Math.max(copyButton.getPreferredSize().width, copiedSize.width),
+                Math.max(copyButton.getPreferredSize().height, copiedSize.height)));
+        Timer resetTimer = new Timer(2000, event -> copyButton.setText("Copy"));
+        resetTimer.setRepeats(false);
         copyButton.addActionListener(
             new ActionListener() {
                 @Override
@@ -107,11 +115,7 @@ final class CodeBlockRenderer {
 
                     // Provide visual feedback
                     copyButton.setText("Copied \u2713");
-                    Timer timer = new Timer(2000, event ->
-                        copyButton.setText("Copy")
-                    );
-                    timer.setRepeats(false);
-                    timer.start();
+                    resetTimer.restart();
                 }
             }
         );
@@ -132,6 +136,13 @@ final class CodeBlockRenderer {
         codeArea.setBorder(BorderFactory.createEmptyBorder(
                 UiTokens.SPACE_1, UiTokens.SPACE_2,
                 UiTokens.SPACE_2, UiTokens.SPACE_2));
-        return codeArea;
+        javax.swing.JScrollPane scroll = new javax.swing.JScrollPane(
+                codeArea,
+                javax.swing.ScrollPaneConstants.VERTICAL_SCROLLBAR_NEVER,
+                javax.swing.ScrollPaneConstants.HORIZONTAL_SCROLLBAR_AS_NEEDED);
+        scroll.setBorder(BorderFactory.createEmptyBorder());
+        scroll.setBackground(codeBg);
+        scroll.getViewport().setBackground(codeBg);
+        return scroll;
     }
 }

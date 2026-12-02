@@ -122,6 +122,19 @@ public final class ConversationStore {
                 .map(SessionFile::session);
     }
 
+    /** Up to {@code limit} most recently updated sessions, newest first. */
+    public synchronized List<ConversationSession> loadRecent(int limit) {
+        if (limit <= 0) {
+            return List.of();
+        }
+        return loadAll().stream()
+                .sorted(Comparator.comparingLong(SessionFile::updatedAt)
+                        .thenComparing(f -> f.session.id()).reversed())
+                .limit(limit)
+                .map(SessionFile::session)
+                .toList();
+    }
+
     /** All readable sessions, oldest first (corrupt files are skipped). */
     synchronized List<SessionFile> loadAll() {
         if (!Files.isDirectory(dir)) {

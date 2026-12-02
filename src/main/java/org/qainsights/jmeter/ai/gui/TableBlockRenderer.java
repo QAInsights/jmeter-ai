@@ -102,8 +102,16 @@ final class TableBlockRenderer {
             }
         }
 
+        javax.swing.JScrollPane scroll = new javax.swing.JScrollPane(
+                grid,
+                javax.swing.ScrollPaneConstants.VERTICAL_SCROLLBAR_NEVER,
+                javax.swing.ScrollPaneConstants.HORIZONTAL_SCROLLBAR_AS_NEEDED);
+        scroll.setBorder(BorderFactory.createEmptyBorder());
+        scroll.setOpaque(false);
+        scroll.getViewport().setOpaque(false);
+
         SimpleAttributeSet componentStyle = new SimpleAttributeSet();
-        StyleConstants.setComponent(componentStyle, grid);
+        StyleConstants.setComponent(componentStyle, scroll);
         doc.insertString(doc.getLength(), " ", componentStyle);
         doc.insertString(doc.getLength(), "\n", null);
     }

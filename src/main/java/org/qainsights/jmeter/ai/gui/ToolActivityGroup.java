@@ -21,16 +21,16 @@ import org.qainsights.jmeter.ai.gui.theme.UiTokens;
  */
 class ToolActivityGroup extends JPanel {
 
-    /** ASCII spinner frames (braille spinners have spotty font coverage). */
-    private static final String[] SPINNER_FRAMES = {"|", "/", "-", "\\"};
-    private static final int SPINNER_DELAY_MS = 120;
+    private static final int SPINNER_DELAY_MS = 90;
 
     private final JLabel headerLabel;
+    private final SpinnerIcon spinner = new SpinnerIcon(12);
     private final JTextArea bodyArea;
     private final JPanel bodyWrapper;
     private final Timer spinnerTimer;
+    private final long startedAtMillis = System.currentTimeMillis();
 
-    private int spinnerFrame = 0;
+    private long elapsedSeconds;
     private int lineCount = 0;
     private boolean running = true;
     private boolean collapsed = false;
@@ -75,8 +75,9 @@ class ToolActivityGroup extends JPanel {
         add(bodyWrapper, BorderLayout.CENTER);
 
         spinnerTimer = new Timer(SPINNER_DELAY_MS, e -> {
-            spinnerFrame = (spinnerFrame + 1) % SPINNER_FRAMES.length;
+            spinner.advance();
             updateHeader();
+            headerLabel.repaint();
         });
         spinnerTimer.start();
         updateHeader();
@@ -102,6 +103,7 @@ class ToolActivityGroup extends JPanel {
             return;
         }
         running = false;
+        elapsedSeconds = (System.currentTimeMillis() - startedAtMillis) / 1000L;
         spinnerTimer.stop();
         setCollapsed(true);
     }
@@ -168,14 +170,20 @@ class ToolActivityGroup extends JPanel {
         String chevron = collapsed ? "▸ " : "▾ ";
         headerLabel.setForeground(running ? ThemeColors.accent() : ThemeColors.secondaryText());
         if (running) {
+            long seconds = (System.currentTimeMillis() - startedAtMillis) / 1000L;
+            headerLabel.setIcon(spinner);
+            headerLabel.setIconTextGap(UiTokens.SPACE_1);
             headerLabel.setText(
-                chevron + SPINNER_FRAMES[spinnerFrame] + " Agent activity"
+                chevron + "Agent activity"
                     + (lineCount > 0 ? " (" + lineCount + ")" : "")
+                    + (seconds >= 2 ? " \u00B7 " + seconds + "s" : "")
             );
         } else {
+            headerLabel.setIcon(null);
             headerLabel.setText(
-                chevron + "⚙ Agent activity - " + lineCount
+                chevron + "\u2699 Agent activity - " + lineCount
                     + (lineCount == 1 ? " tool call" : " tool calls")
+                    + (elapsedSeconds >= 1 ? " \u00B7 " + elapsedSeconds + "s" : "")
             );
         }
     }

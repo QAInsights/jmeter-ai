@@ -98,7 +98,6 @@ final class AgentCommandRunner {
         log.info("Processing message via agent loop");
         cb.setLastCommandType("NONE");
         cb.setInputEnabled(false);
-        cb.removeLoadingIndicator();
 
         // The current message was just appended as the last entry; everything before
         // it is prior conversation context to seed the agent with multi-turn memory.
@@ -201,6 +200,7 @@ final class AgentCommandRunner {
                 if (isCancelled()) {
                     return;
                 }
+                cb.removeLoadingIndicator();
                 for (AgentChunk chunk : chunks) {
                     if (chunk.isToken()) {
                         cb.appendStreamToken(chunk.getText());
@@ -215,6 +215,7 @@ final class AgentCommandRunner {
                 if (isCancelled()) {
                     return;
                 }
+                cb.removeLoadingIndicator();
                 cb.hideStopButton();
                 try {
                     String response = get();

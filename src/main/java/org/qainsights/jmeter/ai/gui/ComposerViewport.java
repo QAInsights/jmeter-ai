@@ -89,7 +89,7 @@ final class ComposerViewport extends JPanel {
             setOpaque(false);
             setFocusable(true);
             setCursor(Cursor.getPredefinedCursor(Cursor.N_RESIZE_CURSOR));
-            setToolTipText("Drag to resize");
+            setToolTipText("Drag to resize \u00B7 Double-click to reset");
             setPreferredSize(new Dimension(UiTokens.SPACE_6 * 2, GRIP_HEIGHT));
             getAccessibleContext().setAccessibleName("Resize message box");
             getAccessibleContext().setAccessibleDescription("Use the Up and Down arrow keys to resize.");
@@ -116,6 +116,15 @@ final class ComposerViewport extends JPanel {
                 public void mouseExited(MouseEvent event) {
                     hovered = false;
                     repaint();
+                }
+
+                @Override
+                public void mouseClicked(MouseEvent event) {
+                    if (SwingUtilities.isLeftMouseButton(event) && event.getClickCount() == 2) {
+                        manualHeight = 0;
+                        revalidate();
+                        repaint();
+                    }
                 }
 
                 @Override

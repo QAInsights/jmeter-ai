@@ -52,6 +52,7 @@ class ReasoningControls extends JPanel {
             if (!updating) {
                 Telemetry.record(TelemetryFeature.REASONING_SET);
                 settings.userSetThinkingEnabled(thinkingToggle.isSelected());
+                syncEffortEnabled();
             }
         });
         add(thinkingToggle);
@@ -111,10 +112,15 @@ class ReasoningControls extends JPanel {
                 }
             }
             setVisible(canToggle || !levels.isEmpty());
+            syncEffortEnabled();
         } finally {
             updating = false;
         }
         revalidate();
+    }
+
+    private void syncEffortEnabled() {
+        effortCombo.setEnabled(!thinkingToggle.isVisible() || thinkingToggle.isSelected());
     }
 
     /**

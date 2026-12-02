@@ -28,6 +28,9 @@ class MarkdownRendererTableTest {
         for (int offset = 0; offset < doc.getLength(); offset++) {
             Element leaf = doc.getCharacterElement(offset);
             java.awt.Component component = StyleConstants.getComponent(leaf.getAttributes());
+            if (component instanceof javax.swing.JScrollPane scrollPane) {
+                component = scrollPane.getViewport().getView();
+            }
             if (component instanceof JPanel && ((JPanel) component).getLayout() instanceof java.awt.GridLayout) {
                 count++;
             }

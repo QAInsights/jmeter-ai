@@ -61,12 +61,18 @@ class MessageCard extends JPanel {
     private final Role role;
     private final JTextPane body;
     private JLabel senderLabel;
+    private JLabel metaLabel;
     private final StringBuilder rawText = new StringBuilder();
     private final MessageProcessor messageProcessor;
     private final JPanel chipsPanel;
     private java.util.function.Function<String, org.qainsights.jmeter.ai.service.attach.Attachment> attachmentLookup;
     private java.util.function.Consumer<String> savePromptHandler;
+    private java.util.function.Consumer<String> editHandler;
+    private Runnable retryHandler;
     private JButton savePromptButton;
+    private JButton editButton;
+    private JButton retryButton;
+    private Timer copyResetTimer;
 
     MessageCard(Role role, Font font, MessageProcessor messageProcessor) {
         super(new BorderLayout());
@@ -125,6 +131,28 @@ class MessageCard extends JPanel {
         }
     }
 
+    void setEditHandler(java.util.function.Consumer<String> handler) {
+        this.editHandler = handler;
+        if (editButton != null) {
+            editButton.setVisible(handler != null);
+        }
+    }
+
+    void setRetryHandler(Runnable handler) {
+        this.retryHandler = handler;
+        if (retryButton != null) {
+            retryButton.setVisible(handler != null);
+        }
+    }
+
+    void setMetadata(String metadata) {
+        if (metaLabel != null) {
+            boolean hasMeta = metadata != null && !metadata.isBlank();
+            metaLabel.setText(hasMeta ? "\u00B7 " + metadata : "");
+            metaLabel.setVisible(hasMeta);
+        }
+    }
+
     /**
      * The message text with attachment markers replaced by their file names
      * (unknown ids stripped) - what the "Save prompt" action hands to the
@@ -150,6 +178,8 @@ class MessageCard extends JPanel {
         JPanel header = new JPanel(new BorderLayout());
         header.setOpaque(false);
 
+        JPanel senderWrap = new JPanel(new FlowLayout(FlowLayout.LEFT, UiTokens.SPACE_1, 0));
+        senderWrap.setOpaque(false);
         senderLabel = new JLabel(role.displayName());
         senderLabel.setFont(UiTokens.label(senderLabel.getFont()));
         if (role == Role.ASSISTANT) {
@@ -160,8 +190,13 @@ class MessageCard extends JPanel {
                 senderLabel.setIconTextGap(UiTokens.SPACE_1);
             }
         }
+        metaLabel = new JLabel("");
+        metaLabel.setFont(UiTokens.caption(metaLabel.getFont()));
+        metaLabel.setVisible(false);
         applySenderTheme();
-        header.add(senderLabel, BorderLayout.WEST);
+        senderWrap.add(senderLabel);
+        senderWrap.add(metaLabel);
+        header.add(senderWrap, BorderLayout.WEST);
 
         JButton copy = new QuietButton("Copy");
         copy.setIcon(ActionIcons.copy(12));
@@ -169,22 +204,41 @@ class MessageCard extends JPanel {
         copy.setToolTipText("Copy this message");
         copy.setFont(UiTokens.caption(copy.getFont()));
         copy.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        copy.setText("Copied \u2713");
+        java.awt.Dimension copiedSize = copy.getPreferredSize();
+        copy.setText("Copy");
+        copy.setPreferredSize(new java.awt.Dimension(
+                Math.max(copy.getPreferredSize().width, copiedSize.width),
+                Math.max(copy.getPreferredSize().height, copiedSize.height)));
+        copyResetTimer = new Timer(2000, ev -> copy.setText("Copy"));
+        copyResetTimer.setRepeats(false);
         copy.addActionListener(e -> {
+            String clipboardText = role == Role.USER ? textForPrompt() : getText();
             java.awt.Toolkit.getDefaultToolkit()
                 .getSystemClipboard()
                 .setContents(
-                    new java.awt.datatransfer.StringSelection(getText()),
+                    new java.awt.datatransfer.StringSelection(clipboardText),
                     null
                 );
             copy.setText("Copied \u2713");
-            Timer timer = new Timer(2000, ev -> copy.setText("Copy"));
-            timer.setRepeats(false);
-            timer.start();
+            copyResetTimer.restart();
         });
 
         JPanel copyWrap = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
         copyWrap.setOpaque(false);
         if (role == Role.USER) {
+            editButton = new QuietButton("Edit");
+            editButton.setToolTipText("Load this prompt back into the message box");
+            editButton.setFont(UiTokens.caption(editButton.getFont()));
+            editButton.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            editButton.setVisible(editHandler != null);
+            editButton.addActionListener(e -> {
+                if (editHandler != null) {
+                    editHandler.accept(textForPrompt());
+                }
+            });
+            copyWrap.add(editButton);
+
             savePromptButton = new QuietButton("Save prompt");
             savePromptButton.setToolTipText("Save this message as a reusable prompt");
             savePromptButton.setFont(UiTokens.caption(savePromptButton.getFont()));
@@ -196,6 +250,18 @@ class MessageCard extends JPanel {
                 }
             });
             copyWrap.add(savePromptButton);
+        } else {
+            retryButton = new QuietButton("Retry");
+            retryButton.setToolTipText("Regenerate the last response");
+            retryButton.setFont(UiTokens.caption(retryButton.getFont()));
+            retryButton.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            retryButton.setVisible(retryHandler != null);
+            retryButton.addActionListener(e -> {
+                if (retryHandler != null) {
+                    retryHandler.run();
+                }
+            });
+            copyWrap.add(retryButton);
         }
         copyWrap.add(copy);
         header.add(copyWrap, BorderLayout.EAST);
@@ -320,6 +386,9 @@ class MessageCard extends JPanel {
         if (senderLabel != null) {
             senderLabel.setForeground(
                     role == Role.USER ? ThemeColors.secondaryText() : ThemeColors.accent());
+        }
+        if (metaLabel != null) {
+            metaLabel.setForeground(ThemeColors.secondaryText());
         }
     }
 

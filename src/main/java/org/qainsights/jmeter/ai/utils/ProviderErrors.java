@@ -60,8 +60,8 @@ public final class ProviderErrors {
                     + "switch Agent Mode off for plain chat.";
         } else if (status == 401) {
             text = "Authentication failed (HTTP 401): the provider rejected the API key. "
-                    + "Check the API key for the selected provider in user.properties or "
-                    + "jmeter.properties and restart JMeter.";
+                    + "Update your API key in Connect a provider (no restart needed), "
+                    + "or check user.properties.";
         } else if (status == 403) {
             text = "Access denied (HTTP 403): the API key is not allowed to use this model or "
                     + "endpoint. Check your plan, organization, or gateway permissions.";

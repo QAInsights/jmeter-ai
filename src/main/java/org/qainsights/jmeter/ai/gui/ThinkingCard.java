@@ -20,17 +20,17 @@ import org.qainsights.jmeter.ai.gui.theme.UiTokens;
  */
 class ThinkingCard extends JPanel {
 
-    /** ASCII spinner frames (braille spinners have spotty font coverage). */
-    private static final String[] SPINNER_FRAMES = {"|", "/", "-", "\\"};
-    private static final int SPINNER_DELAY_MS = 120;
+    private static final int SPINNER_DELAY_MS = 90;
     private static final int MAX_HEADER_CHARS = 60;
 
     private final JLabel headerLabel;
+    private final SpinnerIcon spinner = new SpinnerIcon(12);
     private final JTextArea bodyArea;
     private final JPanel bodyWrapper;
     private final Timer spinnerTimer;
+    private final long startedAtMillis = System.currentTimeMillis();
 
-    private int spinnerFrame = 0;
+    private long elapsedSeconds;
     private boolean running = true;
     private boolean collapsed = false;
 
@@ -74,8 +74,9 @@ class ThinkingCard extends JPanel {
         add(bodyWrapper, BorderLayout.CENTER);
 
         spinnerTimer = new Timer(SPINNER_DELAY_MS, e -> {
-            spinnerFrame = (spinnerFrame + 1) % SPINNER_FRAMES.length;
+            spinner.advance();
             updateHeader();
+            headerLabel.repaint();
         });
         spinnerTimer.start();
         updateHeader();
@@ -97,6 +98,7 @@ class ThinkingCard extends JPanel {
             return;
         }
         running = false;
+        elapsedSeconds = (System.currentTimeMillis() - startedAtMillis) / 1000L;
         spinnerTimer.stop();
         setCollapsed(true);
     }
@@ -158,9 +160,18 @@ class ThinkingCard extends JPanel {
         String chevron = collapsed ? "▸ " : "▾ ";
         headerLabel.setForeground(running ? ThemeColors.accent() : ThemeColors.secondaryText());
         if (running) {
-            headerLabel.setText(chevron + SPINNER_FRAMES[spinnerFrame] + " Thinking…");
+            long seconds = (System.currentTimeMillis() - startedAtMillis) / 1000L;
+            headerLabel.setIcon(spinner);
+            headerLabel.setIconTextGap(UiTokens.SPACE_1);
+            headerLabel.setText(seconds >= 2
+                    ? chevron + "Thinking\u2026 (" + seconds + "s)"
+                    : chevron + "Thinking\u2026");
         } else {
-            headerLabel.setText(chevron + "✦ Thoughts" + previewSuffix());
+            headerLabel.setIcon(null);
+            String label = elapsedSeconds >= 1
+                    ? "\u2726 Thought for " + elapsedSeconds + "s"
+                    : "\u2726 Thoughts";
+            headerLabel.setText(chevron + label + previewSuffix());
         }
     }
 
