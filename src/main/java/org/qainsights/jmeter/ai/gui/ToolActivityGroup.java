@@ -8,6 +8,7 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JTextArea;
 import javax.swing.Timer;
+import javax.swing.text.DefaultCaret;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 
@@ -21,18 +22,18 @@ import org.qainsights.jmeter.ai.gui.theme.UiTokens;
  */
 class ToolActivityGroup extends JPanel {
 
-    /** ASCII spinner frames (braille spinners have spotty font coverage). */
-    private static final String[] SPINNER_FRAMES = {"|", "/", "-", "\\"};
-    private static final int SPINNER_DELAY_MS = 120;
+    private static final int SPINNER_DELAY_MS = 90;
 
     private final JLabel headerLabel;
+    private final SpinnerIcon spinner = new SpinnerIcon(12);
     private final JTextArea bodyArea;
     private final JPanel bodyWrapper;
     private final Timer spinnerTimer;
+    private final long startedAtNanos = System.nanoTime();
 
     private static final int MAX_LIVE_BODY_HEIGHT = 180;
 
-    private int spinnerFrame = 0;
+    private long elapsedSeconds;
     private int lineCount = 0;
     private int toolCallCount = 0;
     private boolean running = true;
@@ -65,6 +66,7 @@ class ToolActivityGroup extends JPanel {
 
         bodyArea = new JTextArea();
         bodyArea.setEditable(false);
+        ((DefaultCaret) bodyArea.getCaret()).setUpdatePolicy(DefaultCaret.NEVER_UPDATE);
         bodyArea.setOpaque(false);
         bodyArea.setLineWrap(true);
         bodyArea.setWrapStyleWord(true);
@@ -94,8 +96,9 @@ class ToolActivityGroup extends JPanel {
         add(bodyWrapper, BorderLayout.CENTER);
 
         spinnerTimer = new Timer(SPINNER_DELAY_MS, e -> {
-            spinnerFrame = (spinnerFrame + 1) % SPINNER_FRAMES.length;
+            spinner.advance();
             updateHeader();
+            headerLabel.repaint();
         });
         spinnerTimer.start();
         updateHeader();
@@ -129,6 +132,7 @@ class ToolActivityGroup extends JPanel {
         }
         running = false;
         stopped = cancelledByUser;
+        elapsedSeconds = java.util.concurrent.TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - startedAtNanos);
         spinnerTimer.stop();
         setCollapsed(true);
     }
@@ -196,19 +200,20 @@ class ToolActivityGroup extends JPanel {
         int displayCount = toolCallCount > 0 ? toolCallCount : lineCount;
         headerLabel.setForeground(running ? ThemeColors.accent() : ThemeColors.secondaryText());
         if (running) {
+            long seconds = java.util.concurrent.TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - startedAtNanos);
+            headerLabel.setIcon(spinner);
+            headerLabel.setIconTextGap(UiTokens.SPACE_1);
             headerLabel.setText(
-                chevron + SPINNER_FRAMES[spinnerFrame] + " Agent activity"
+                chevron + "Agent activity"
                     + (displayCount > 0 ? " (" + displayCount + ")" : "")
-            );
-        } else if (stopped) {
-            headerLabel.setText(
-                chevron + "⚙ Agent activity - stopped after " + displayCount
-                    + (displayCount == 1 ? " tool call" : " tool calls")
+                    + (seconds >= 2 ? " \u00B7 " + seconds + "s" : "")
             );
         } else {
+            headerLabel.setIcon(null);
             headerLabel.setText(
-                chevron + "⚙ Agent activity - " + displayCount
+                chevron + "\u2699 Agent activity - " + (stopped ? "stopped after " : "") + displayCount
                     + (displayCount == 1 ? " tool call" : " tool calls")
+                    + (elapsedSeconds >= 1 ? " \u00B7 " + elapsedSeconds + "s" : "")
             );
         }
     }

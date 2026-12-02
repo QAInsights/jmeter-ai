@@ -160,7 +160,7 @@ class ChineseCharacterSupportTest {
         dispatcher.dispatch(msg);
 
         // The raw Chinese string (not a mangled copy) must end up in history.
-        verify(cb).addToConversationHistory(msg);
+        verify(cb).addUserToConversationHistory(msg);
     }
 
     @Test

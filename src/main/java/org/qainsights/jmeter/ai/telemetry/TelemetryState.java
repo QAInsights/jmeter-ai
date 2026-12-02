@@ -78,6 +78,18 @@ public class TelemetryState {
         return Path.of(System.getProperty("user.home"), ".jmeter-ai");
     }
 
+    static void discardStoredPending() {
+        if (Files.isRegularFile(defaultDir().resolve(FILE_NAME))) {
+            load().discardPending();
+        }
+    }
+
+    synchronized void discardPending() {
+        setPendingFeatures(Map.of());
+        setPendingTokens(0, 0);
+        save();
+    }
+
     public synchronized void save() {
         try {
             Files.createDirectories(file.getParent());

@@ -4,6 +4,7 @@ import java.awt.AWTEvent;
 import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Point;
+import java.awt.Rectangle;
 import java.awt.Toolkit;
 import java.awt.Window;
 import java.awt.event.AWTEventListener;
@@ -48,7 +49,7 @@ import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
  * {@link ModelPickerRenderer}). With an empty filter the list is ordered
  * pinned → recently used → featured → everything else; typing filters on
  * display name, provider, or raw id. Clicking a row's star zone toggles its
- * pin (persisted immediately); Enter or double-click confirms, Esc or
+ * pin (persisted immediately); Enter or a single click on the model row confirms, Esc or
  * clicking elsewhere cancels. Implemented as an undecorated, non-modal
  * {@link JDialog} owned by the main window: a {@link JWindow} cannot take
  * keyboard focus on the JDK (probe-verified: {@code isFocusableWindow()} is
@@ -114,8 +115,9 @@ class ModelPickerPopup extends JDialog {
         this.prefs = prefs;
         this.onModelsDiscovered = onModelsDiscovered;
 
-        filterField = new JTextField();
-        filterField.putClientProperty("JTextField.placeholderText", "Search models and providers");
+        PlaceholderTextField searchField = new PlaceholderTextField();
+        searchField.setPlaceholder("Search models and providers");
+        filterField = searchField;
         filterField.getAccessibleContext().setAccessibleName("Search models and providers");
         filterField.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createLineBorder(ThemeColors.separator(), 1, true),
@@ -156,6 +158,15 @@ class ModelPickerPopup extends JDialog {
             public boolean getScrollableTracksViewportWidth() {
                 return true;
             }
+
+            @Override
+            protected void processMouseEvent(MouseEvent e) {
+                if (e.getID() == MouseEvent.MOUSE_PRESSED && modelIndexAt(this, e.getPoint()) < 0) {
+                    e.consume();
+                    return;
+                }
+                super.processMouseEvent(e);
+            }
         };
         modelList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         modelList.setSelectionBackground(ThemeColors.selectedBackground());
@@ -183,10 +194,23 @@ class ModelPickerPopup extends JDialog {
                 }
             }
         });
-        modelList.addMouseListener(new MouseAdapter() {
+        MouseAdapter listMouse = new MouseAdapter() {
+            @Override
+            public void mouseMoved(MouseEvent e) {
+                int index = modelIndexAt(modelList, e.getPoint());
+                if (index < 0) {
+                    modelList.clearSelection();
+                } else if (index != modelList.getSelectedIndex()) {
+                    modelList.setSelectedIndex(index);
+                }
+            }
+
             @Override
             public void mouseClicked(MouseEvent e) {
-                int index = modelList.locationToIndex(e.getPoint());
+                if (!SwingUtilities.isLeftMouseButton(e)) {
+                    return;
+                }
+                int index = modelIndexAt(modelList, e.getPoint());
                 if (index < 0) {
                     return;
                 }
@@ -194,11 +218,14 @@ class ModelPickerPopup extends JDialog {
                     Telemetry.record(TelemetryFeature.PICKER_PIN);
                     prefs.togglePinned(listModel.get(index));
                     refresh();
-                } else if (e.getClickCount() == 2) {
+                } else if (e.getClickCount() == 1) {
+                    modelList.setSelectedIndex(index);
                     confirm();
                 }
             }
-        });
+        };
+        modelList.addMouseListener(listMouse);
+        modelList.addMouseMotionListener(listMouse);
 
         getContentPane().setLayout(new BorderLayout(0, UiTokens.SPACE_2));
         getContentPane().setBackground(ThemeColors.elevatedSurface());
@@ -442,6 +469,12 @@ class ModelPickerPopup extends JDialog {
         if (isShowing() && shouldDismissForMouseEvent(event, getRootPane())) {
             dispose();
         }
+    }
+
+    static int modelIndexAt(JList<?> list, Point point) {
+        int index = list.locationToIndex(point);
+        Rectangle bounds = index < 0 ? null : list.getCellBounds(index, index);
+        return bounds != null && bounds.contains(point) ? index : -1;
     }
 
     static boolean shouldDismissForMouseEvent(AWTEvent event, Component popupRoot) {

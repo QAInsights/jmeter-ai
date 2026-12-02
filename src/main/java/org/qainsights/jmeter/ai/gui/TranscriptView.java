@@ -45,6 +45,9 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
     private ThinkingCard thinkingCard;
     private java.util.function.Function<String, org.qainsights.jmeter.ai.service.attach.Attachment> attachmentLookup;
     private java.util.function.Consumer<String> savePromptHandler;
+    private java.util.function.Consumer<String> editPromptHandler;
+    private Runnable retryHandler;
+    private java.util.function.Supplier<String> assistantMetadataSupplier;
     private WelcomePanel welcomePanel;
 
     TranscriptView(Font baseFont) {
@@ -96,6 +99,21 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         this.savePromptHandler = handler;
     }
 
+    void setEditPromptHandler(java.util.function.Consumer<String> handler) {
+        this.editPromptHandler = handler;
+    }
+
+    void setRetryHandler(Runnable handler) {
+        this.retryHandler = handler;
+        if (handler == null) {
+            attachRetryToLatestAssistant(null);
+        }
+    }
+
+    void setAssistantMetadataSupplier(java.util.function.Supplier<String> supplier) {
+        this.assistantMetadataSupplier = supplier;
+    }
+
     /** Adds a user message bubble (plain text, no markdown parsing). */
     void addUserMessage(String text) {
         finishActivityIfRunning();
@@ -104,8 +122,14 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         );
         card.setAttachmentLookup(attachmentLookup);
         card.setSavePromptHandler(savePromptHandler);
+        card.setEditHandler(editPromptHandler);
+        card.setMetadata(currentTimeLabel());
         card.setPlainContent(text);
         addCard(card);
+        if (javax.swing.SwingUtilities.getAncestorOfClass(TranscriptScrollContainer.class, this)
+                instanceof TranscriptScrollContainer container) {
+            container.scrollToBottom();
+        }
     }
 
     /** Adds a complete assistant message (markdown-rendered). */
@@ -114,8 +138,10 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         MessageCard card = new MessageCard(
             MessageCard.Role.ASSISTANT, baseFont, messageProcessor
         );
+        card.setMetadata(assistantMetadata());
         card.setMarkdownContent(markdown);
         addCard(card);
+        attachRetryToLatestAssistant(card);
     }
 
     /** Adds a small colored system note (errors, cancellations, status). */
@@ -155,12 +181,30 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         relayout(button);
     }
 
+    void addErrorRecoveryActions(java.util.List<java.util.Map.Entry<String, Runnable>> actions) {
+        if (actions == null || actions.isEmpty()) {
+            return;
+        }
+        JPanel strip = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, UiTokens.SPACE_2, 0));
+        strip.setOpaque(false);
+        strip.setBorder(BorderFactory.createEmptyBorder(0, UiTokens.SPACE_2, UiTokens.SPACE_2, UiTokens.SPACE_2));
+        strip.setAlignmentX(Component.LEFT_ALIGNMENT);
+        for (java.util.Map.Entry<String, Runnable> entry : actions) {
+            QuietButton button = new QuietButton(entry.getKey(), QuietButton.Kind.OUTLINED).compact();
+            button.addActionListener(event -> entry.getValue().run());
+            strip.add(button);
+        }
+        insertBeforeGlue(strip);
+        relayout(strip);
+    }
+
     /** Starts a new assistant card that will receive streamed tokens. */
     void beginAssistantStream() {
         finishActivityIfRunning();
         streamingCard = new MessageCard(
             MessageCard.Role.ASSISTANT, baseFont, messageProcessor
         );
+        streamingCard.setMetadata(assistantMetadata());
         addCard(streamingCard);
     }
 
@@ -176,9 +220,11 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
 
     /** Re-renders the streaming card with fully processed markdown. */
     void completeStream(String fullMarkdown) {
+        finishReasoningIfRunning();
         if (streamingCard != null) {
             streamingCard.setMarkdownContent(fullMarkdown);
             relayout(streamingCard);
+            attachRetryToLatestAssistant(streamingCard);
             streamingCard = null;
         } else if (fullMarkdown != null && !fullMarkdown.isEmpty()) {
             addAssistantMessage(fullMarkdown);
@@ -190,6 +236,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
      * next reply gets a card of its own. Returns the partial text.
      */
     String abandonStream() {
+        finishActivityIfRunning();
         finishReasoningIfRunning();
         if (activityGroup != null && activityGroup.isRunning()) {
             activityGroup.finish(true);
@@ -200,6 +247,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         String partial = streamingCard.getText();
         streamingCard.setMarkdownContent(partial);
         relayout(streamingCard);
+        attachRetryToLatestAssistant(streamingCard);
         streamingCard = null;
         return partial;
     }
@@ -530,6 +578,27 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         add(glue);
         revalidate();
         repaint();
+    }
+
+    private void attachRetryToLatestAssistant(MessageCard latest) {
+        for (MessageCard card : cards) {
+            if (card.getRole() == MessageCard.Role.ASSISTANT) {
+                card.setRetryHandler(card == latest ? retryHandler : null);
+            }
+        }
+    }
+
+    private String assistantMetadata() {
+        String base = assistantMetadataSupplier == null ? null : assistantMetadataSupplier.get();
+        String time = currentTimeLabel();
+        if (base == null || base.isBlank()) {
+            return time;
+        }
+        return base + " \u00B7 " + time;
+    }
+
+    private static String currentTimeLabel() {
+        return java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"));
     }
 
     /**

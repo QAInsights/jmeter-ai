@@ -11,6 +11,9 @@ import org.slf4j.LoggerFactory;
 
 import javax.swing.JTree;
 import javax.swing.tree.TreePath;
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -24,6 +27,15 @@ final class TestPlanReloader {
     private static final Logger log = LoggerFactory.getLogger(TestPlanReloader.class);
 
     private TestPlanReloader() {
+    }
+
+    static boolean samePlan(File expected, File current) {
+        try {
+            return expected != null && current != null && expected.isFile() && current.isFile()
+                    && Files.isSameFile(expected.toPath(), current.toPath());
+        } catch (IOException ex) {
+            return false;
+        }
     }
 
     /**

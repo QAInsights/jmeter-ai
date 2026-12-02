@@ -6,14 +6,10 @@ import java.util.List;
 import org.qainsights.jmeter.ai.service.attach.Attachment;
 
 /**
- * One chat conversation as a persistable value: the alternating user/assistant
- * turns (mirroring the panel's flat {@code List<String>} history), the model in
+ * One chat conversation as a persistable value: the explicit user/assistant
+ * turns, the model in
  * use, and snapshots of every attachment so restored sessions can re-resolve
  * {@code [file:<id>]} markers without the original files.
- * <p>
- * Turn roles derive from position (even = user, odd = assistant) because that
- * is the invariant {@code CommandDispatcher} maintains; a dangling final user
- * turn (e.g. a request that errored out) is preserved as-is.
  */
 public final class ConversationSession {
 
@@ -61,6 +57,11 @@ public final class ConversationSession {
             long ts = timestamps != null && i < timestamps.size() ? timestamps.get(i) : 0L;
             turns.add(new Turn(role, history.get(i), ts));
         }
+        return fromTurns(id, createdAt, model, turns, attachments);
+    }
+
+    static ConversationSession fromTurns(String id, long createdAt, String model,
+            List<Turn> turns, List<Attachment> attachments) {
         List<AttachmentSnapshot> snapshots = new ArrayList<>();
         if (attachments != null) {
             for (Attachment attachment : attachments) {
@@ -70,7 +71,7 @@ public final class ConversationSession {
         return new ConversationSession(id, createdAt, model, turns, snapshots);
     }
 
-    /** The flat alternating history list this session was built from. */
+    /** The flat text history, in turn order. */
     public List<String> toHistory() {
         List<String> history = new ArrayList<>();
         for (Turn turn : turns) {

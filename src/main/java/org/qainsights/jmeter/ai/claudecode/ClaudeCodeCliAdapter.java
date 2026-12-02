@@ -3,6 +3,7 @@ package org.qainsights.jmeter.ai.claudecode;
 import org.qainsights.jmeter.ai.utils.AiConfig;
 
 import java.io.File;
+import java.nio.file.Path;
 import java.util.List;
 
 public class ClaudeCodeCliAdapter extends BaseCliAdapter {
@@ -44,6 +45,13 @@ public class ClaudeCodeCliAdapter extends BaseCliAdapter {
             command.add("--add-dir");
             command.add(workingDirectory);
         }
+        return command;
+    }
+
+    List<String> buildCommand(String workingDirectory, Path sessionPrompt) {
+        List<String> command = buildCommand(workingDirectory);
+        command.add("--append-system-prompt-file");
+        command.add(sessionPrompt.toString());
         return command;
     }
 

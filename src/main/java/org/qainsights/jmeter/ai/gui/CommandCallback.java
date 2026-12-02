@@ -23,6 +23,12 @@ public interface CommandCallback {
 
     void appendUserMessage(String message);
 
+    default void onUserSubmission(String displayMessage) {
+    }
+
+    default void onRetryableChat(String displayMessage, String modelMessage) {
+    }
+
     void appendLoadingIndicator();
 
     void removeLoadingIndicator();
@@ -46,6 +52,10 @@ public interface CommandCallback {
     void onStreamComplete(String fullResponse);
 
     void onStreamError(String logMessage, Exception e, String userMessage);
+
+    default void onStreamError(String logMessage, Exception e, String userMessage, String failedModel) {
+        onStreamError(logMessage, e, userMessage);
+    }
 
     Runnable getAiStreamResponse(String message, java.util.function.Consumer<String> tokenConsumer, Runnable onComplete, java.util.function.Consumer<Exception> onError);
 
@@ -77,11 +87,18 @@ public interface CommandCallback {
 
     List<String> getConversationHistory();
 
+    default List<String> getPriorProviderHistory() {
+        List<String> history = getConversationHistory();
+        return history.isEmpty() ? List.of() : history.subList(0, history.size() - 1);
+    }
+
+    void addUserToConversationHistory(String entry);
+
     void addToConversationHistory(String entry);
 
     // --- Service resolution ---
 
-    String getAiResponse(String message);
+    String getAiResponse(String message, String model);
 
     AiService resolveAiService(String selectedModel);
 
@@ -142,4 +159,8 @@ public interface CommandCallback {
     void onWorkerSuccess(String response);
 
     void onWorkerError(String logMessage, Exception e, String userMessage);
+
+    default void onWorkerError(String logMessage, Exception e, String userMessage, String failedModel) {
+        onWorkerError(logMessage, e, userMessage);
+    }
 }

@@ -156,7 +156,15 @@ final class ProviderSetupDialog extends JDialog {
     }
 
     ProviderSetupDialog(Window owner, Consumer<ProviderSetupOption> onSaved, boolean ollamaDetected) {
-        this(owner, onSaved, ollamaDetected, new ProviderConnectionTester(), UserPropertiesWriter.resolve());
+        this(owner, onSaved, ollamaDetected, null);
+    }
+
+    ProviderSetupDialog(Window owner, Consumer<ProviderSetupOption> onSaved, boolean ollamaDetected,
+            ProviderSetupOption initialOption) {
+        this(owner, onSaved, ollamaDetected, new ProviderConnectionTester(), UserPropertiesWriter.resolve(),
+                () -> { }, () -> AppleFoundationHelper.isSupportedPlatform(
+                        System.getProperty("os.name", ""), System.getProperty("os.arch", "")),
+                AppleFoundationHelper::status, null, initialOption);
     }
 
     ProviderSetupDialog(
@@ -204,6 +212,21 @@ final class ProviderSetupDialog extends JDialog {
             BooleanSupplier appleSupportedPlatform,
             Supplier<AppleFoundationHelper.Status> appleStatusSupplier,
             OpenCodeSetupProbe openCodeSetupProbe) {
+        this(owner, onSaved, ollamaDetected, connectionTester, propertiesPath, testCompletionCallback,
+                appleSupportedPlatform, appleStatusSupplier, openCodeSetupProbe, null);
+    }
+
+    private ProviderSetupDialog(
+            Window owner,
+            Consumer<ProviderSetupOption> onSaved,
+            boolean ollamaDetected,
+            ProviderConnectionTester connectionTester,
+            Path propertiesPath,
+            Runnable testCompletionCallback,
+            BooleanSupplier appleSupportedPlatform,
+            Supplier<AppleFoundationHelper.Status> appleStatusSupplier,
+            OpenCodeSetupProbe openCodeSetupProbe,
+            ProviderSetupOption initialOption) {
         super(owner, "Connect a provider", ModalityType.APPLICATION_MODAL);
         this.onSaved = onSaved == null ? option -> { } : onSaved;
         this.connectionTester = connectionTester;
@@ -274,7 +297,8 @@ final class ProviderSetupDialog extends JDialog {
         saveButton.addActionListener(e -> saveOrTest());
         closeButton.addActionListener(e -> dispose());
 
-        selectOption(ollamaDetected ? ProviderSetupOption.OLLAMA : ProviderSetupOption.ANTHROPIC);
+        ProviderSetupOption defaultOption = ollamaDetected ? ProviderSetupOption.OLLAMA : ProviderSetupOption.ANTHROPIC;
+        selectOption(rows.stream().anyMatch(row -> row.option() == initialOption) ? initialOption : defaultOption);
         pack();
         setMinimumSize(new Dimension(790, 500));
         setSize(Math.min(Math.max(850, getPreferredSize().width), usableScreen.width),
@@ -288,7 +312,7 @@ final class ProviderSetupDialog extends JDialog {
                 setLocationRelativeTo(owner);
             }
         });
-        if (ollamaDetected) {
+        if (ollamaDetected && selectedOption == ProviderSetupOption.OLLAMA) {
             startTest(false);
         }
     }

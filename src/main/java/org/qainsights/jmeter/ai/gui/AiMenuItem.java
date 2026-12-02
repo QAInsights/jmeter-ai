@@ -360,6 +360,9 @@ public class AiMenuItem extends JMenuItem implements ActionListener {
         }
         mainFrame.revalidate();
         mainFrame.repaint();
+        if (splitPane != null && currentChatPanel != null) {
+            currentChatPanel.focusComposer();
+        }
         return splitPane != null;
     }
 

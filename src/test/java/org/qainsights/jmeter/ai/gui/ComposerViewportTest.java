@@ -49,6 +49,7 @@ class ComposerViewportTest {
             JScrollPane scroll = (JScrollPane) layout.getLayoutComponent(BorderLayout.CENTER);
             JComponent grip = (JComponent) ((JPanel) layout.getLayoutComponent(BorderLayout.NORTH)).getComponent(0);
             assertTrue(grip.isFocusable());
+            int automaticHeight = scroll.getPreferredSize().height;
 
             drag(grip, 600, 100);
             assertEquals(400, scroll.getPreferredSize().height);
@@ -62,6 +63,8 @@ class ComposerViewportTest {
             assertEquals(175, scroll.getPreferredSize().height);
             heightBudget.set(412);
             assertEquals(400, scroll.getPreferredSize().height);
+            press(grip, KeyEvent.VK_HOME);
+            assertEquals(automaticHeight, scroll.getPreferredSize().height);
         });
     }
 

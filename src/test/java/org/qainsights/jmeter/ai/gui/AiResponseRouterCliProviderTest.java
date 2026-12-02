@@ -14,6 +14,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
@@ -169,18 +170,20 @@ class AiResponseRouterCliProviderTest {
     }
 
     @Test
-    void streamingWithoutACliServiceReturnsANoOpHandleAndFiresNoCallback() {
+    void streamingWithoutACliServiceReturnsANoOpHandleAndReportsProviderError() {
         AiServiceHolder holder = new AiServiceHolder();
         holder.setClaudeService(claudeService);
         AiResponseRouter bare = new AiResponseRouter(holder);
         AtomicInteger callbacks = new AtomicInteger();
+        List<String> errors = new ArrayList<>();
+        Consumer<Exception> onError = e -> errors.add(e.getMessage());
 
         Runnable codexHandle = bare.generateStreamResponse("codex:default", history,
-                token -> callbacks.incrementAndGet(), callbacks::incrementAndGet, e -> callbacks.incrementAndGet());
+                token -> callbacks.incrementAndGet(), callbacks::incrementAndGet, onError);
         Runnable claudeCodeHandle = bare.generateStreamResponse("claude-code:default", history,
-                token -> callbacks.incrementAndGet(), callbacks::incrementAndGet, e -> callbacks.incrementAndGet());
+                token -> callbacks.incrementAndGet(), callbacks::incrementAndGet, onError);
         Runnable openCodeHandle = bare.generateStreamResponse("opencode:default", history,
-                token -> callbacks.incrementAndGet(), callbacks::incrementAndGet, e -> callbacks.incrementAndGet());
+                token -> callbacks.incrementAndGet(), callbacks::incrementAndGet, onError);
 
         assertNotNull(codexHandle);
         assertNotNull(claudeCodeHandle);
@@ -189,6 +192,9 @@ class AiResponseRouterCliProviderTest {
         claudeCodeHandle.run();
         openCodeHandle.run();
         assertEquals(0, callbacks.get());
+        assertEquals(List.of("Error: ChatGPT / Codex is not available in this session.",
+                "Error: Claude Code is not available in this session.",
+                "Error: OpenCode is not available in this session."), errors);
         verifyNoInteractions(claudeService);
     }
 
