@@ -534,6 +534,7 @@ public class AiChatPanel
         }
         reasoningControls.updateForModel(selectedModel);
         refreshContextStats();
+        refreshStarterSuggestion();
         if (resolved != null && selectedModel != null && selectedModel.startsWith("ollama:")) {
             // Probe the local model's real capabilities in the background
             // and refresh the controls when the answer arrives.

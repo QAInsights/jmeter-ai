@@ -574,7 +574,8 @@ class ModelPickerPopup extends JDialog {
         if (size == 0) {
             return;
         }
-        int next = Math.floorMod(Math.max(0, modelList.getSelectedIndex()) + delta, size);
+        int selected = modelList.getSelectedIndex();
+        int next = selected < 0 ? (delta > 0 ? 0 : size - 1) : Math.floorMod(selected + delta, size);
         modelList.setSelectedIndex(next);
         modelList.ensureIndexIsVisible(next);
     }

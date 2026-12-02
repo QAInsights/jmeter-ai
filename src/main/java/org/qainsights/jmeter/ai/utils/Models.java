@@ -136,6 +136,10 @@ public class Models {
             for (DiscoveryTask task : tasks) {
                 collectDiscovery(task, allModels);
             }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            log.debug("Model discovery interrupted; returning models collected so far");
+            return allModels;
         } finally {
             pool.shutdownNow();
         }
@@ -231,15 +235,13 @@ public class Models {
         return new DiscoveryTask(provider, future.orTimeout(timeoutSeconds, TimeUnit.SECONDS), timeoutSeconds);
     }
 
-    private static void collectDiscovery(DiscoveryTask task, List<String> allModels) {
+    private static void collectDiscovery(DiscoveryTask task, List<String> allModels) throws InterruptedException {
         try {
             List<String> ids = task.future().get();
             allModels.addAll(ids);
             if (!ids.isEmpty()) {
                 log.info("Added {} {} models to selector", ids.size(), task.provider());
             }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
         } catch (ExecutionException e) {
             if (e.getCause() instanceof TimeoutException) {
                 log.warn("Timed out loading {} models after {}s", task.provider(), task.timeoutSeconds());

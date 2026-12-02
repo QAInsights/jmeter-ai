@@ -3,9 +3,11 @@ package org.qainsights.jmeter.ai.gui;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.awt.BorderLayout;
 import java.awt.Graphics2D;
 import java.awt.GraphicsEnvironment;
 import java.awt.Point;
+import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
 import java.nio.file.Path;
@@ -192,6 +194,45 @@ class ModelPickerPopupTest {
             models.dispatchEvent(mouseEvent(models, MouseEvent.MOUSE_MOVED, blank, MouseEvent.NOBUTTON));
             assertTrue(models.isSelectionEmpty());
         });
+    }
+
+    @Test
+    void filterArrowsSelectTheFirstOrLastRowAfterTheHighlightClears() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+        SwingUtilities.invokeAndWait(() -> {
+            JFrame owner = new JFrame();
+            ModelPickerPopup popup = new ModelPickerPopup(owner, MODELS, null, prefs(),
+                    ModelCapabilityCatalog.getInstance());
+            try {
+                var content = popup.getContentPane();
+                var filter = ((BorderLayout) content.getLayout()).getLayoutComponent(BorderLayout.NORTH);
+                var models = popup.modelList();
+                int last = models.getModel().getSize() - 1;
+
+                models.clearSelection();
+                pressFilterArrow(filter, KeyEvent.VK_DOWN);
+                assertEquals(0, models.getSelectedIndex());
+                pressFilterArrow(filter, KeyEvent.VK_UP);
+                assertEquals(last, models.getSelectedIndex());
+                pressFilterArrow(filter, KeyEvent.VK_DOWN);
+                assertEquals(0, models.getSelectedIndex());
+
+                models.clearSelection();
+                pressFilterArrow(filter, KeyEvent.VK_UP);
+                assertEquals(last, models.getSelectedIndex());
+            } finally {
+                popup.dispose();
+                owner.dispose();
+            }
+        });
+    }
+
+    private static void pressFilterArrow(java.awt.Component filter, int key) {
+        var event = new KeyEvent(filter, KeyEvent.KEY_PRESSED, 0, 0, key, KeyEvent.CHAR_UNDEFINED);
+        for (var listener : filter.getKeyListeners()) {
+            listener.keyPressed(event);
+        }
+        assertTrue(event.isConsumed());
     }
 
     @Test

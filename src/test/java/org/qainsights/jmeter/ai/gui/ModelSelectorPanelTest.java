@@ -209,6 +209,7 @@ class ModelSelectorPanelTest {
         panel.setModels(List.of(), "claude-opus-4-8");
         assertNull(panel.getSelectedModel());
         assertEquals("No models loaded", panel.buttonText());
+        assertFalse(selectorButtonOf(panel).isEnabled());
     }
 
     @Test

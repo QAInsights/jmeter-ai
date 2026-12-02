@@ -303,6 +303,23 @@ class AiChatPanelTest {
     }
 
     @Test
+    void switchingModelsRefreshesFreeStarterVisibility() throws Exception {
+        freeOnly = true;
+        onEdtWithPanelConfig(() -> {
+            AiChatPanel panel = new AiChatPanel();
+            var selector = (ModelSelectorPanel) panelField(panel, "modelSelectorPanel");
+            var starters = (ChatStartersPanel) panelField(panel, "starterSuggestions");
+            String free = panel.getSelectedModel();
+            assertTrue(starters.isVisible());
+
+            selector.select("openai:gpt-4o");
+            assertFalse(starters.isVisible());
+            selector.select(free);
+            assertTrue(starters.isVisible());
+        });
+    }
+
+    @Test
     void providerSelectionOverridesRecentModelAndRecordsUse() throws Exception {
         onEdtWithPanelConfig(() -> {
             ModelSelectorPreferences.load().recordUse("claude-opus-4-8");

@@ -24,6 +24,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mockStatic;
 
 class AnthropicGatewayRoutingTest {
@@ -124,7 +125,7 @@ class AnthropicGatewayRoutingTest {
     void modelDiscoveryUsesGatewayHeadersWithoutAVendorKey(String configuredKey) {
         try (MockedStatic<AiConfig> config = mockConfig()) {
             if (configuredKey != null) {
-                config.when(() -> AiConfig.getProperty(org.mockito.ArgumentMatchers.eq("anthropic.api.key"), anyString()))
+                config.when(() -> AiConfig.getProperty(eq("anthropic.api.key"), anyString()))
                         .thenReturn(configuredKey);
             }
 
@@ -134,6 +135,17 @@ class AnthropicGatewayRoutingTest {
             assertEquals(List.of("abc123", "abc123"), modelCorpTokenHeaders);
             assertNull(modelApiKeyHeaders.get(0), "discovery with the configured service client");
             assertNull(modelApiKeyHeaders.get(1), "discovery with a fallback client");
+        }
+    }
+
+    @Test
+    void modelDiscoverySendsAConfiguredVendorKeyAlongsideGatewayHeaders() {
+        try (var config = mockConfig()) {
+            config.when(() -> AiConfig.getProperty(eq("anthropic.api.key"), anyString())).thenReturn("test-key");
+
+            assertEquals(List.of("claude-sonnet-4-6"), Models.getAnthropicModelIds(new ClaudeService().getClient()));
+            assertEquals(List.of("abc123"), modelCorpTokenHeaders);
+            assertEquals(List.of("test-key"), modelApiKeyHeaders);
         }
     }
 
