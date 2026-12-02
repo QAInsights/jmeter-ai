@@ -6,8 +6,8 @@ import java.util.List;
 import org.qainsights.jmeter.ai.service.attach.Attachment;
 
 /**
- * Owns the live conversation state for the chat panel - the flat alternating
- * user/assistant history, per-turn timestamps, and the current session id -
+ * Owns the live conversation state for the chat panel - the message history,
+ * per-turn roles and timestamps, and the current session id -
  * and autosaves through a {@link ConversationStore} after every turn.
  * <p>
  * Extracted from {@code AiChatPanel} so all history mutation + snapshotting is
@@ -25,6 +25,7 @@ public final class ConversationTracker {
 
     private final ConversationStore store;
     private final List<String> history = new ArrayList<>();
+    private final List<String> roles = new ArrayList<>();
     private final List<Long> timestamps = new ArrayList<>();
     private String sessionId;
     private long createdAt;
@@ -55,10 +56,38 @@ public final class ConversationTracker {
     }
 
     /** Appends a turn and autosaves the session. */
-    public synchronized void addTurn(String entry, String model, List<Attachment> attachments) {
+    public synchronized void addTurn(String role, String entry, String model, List<Attachment> attachments) {
         history.add(entry);
+        roles.add(role);
         timestamps.add(System.currentTimeMillis());
         store.save(snapshotLocked(model, attachments));
+    }
+
+    public synchronized boolean lastTurnIsUser() {
+        return !roles.isEmpty() && "user".equals(roles.get(roles.size() - 1));
+    }
+
+    /** Projects explicit roles onto the alternating format expected by providers. */
+    public synchronized List<String> providerHistory(boolean omitLatest) {
+        List<String> turns = new ArrayList<>();
+        int limit = omitLatest ? history.size() - 1 : history.size();
+        for (int i = 0; i < limit; i++) {
+            boolean user = "user".equals(roles.get(i));
+            if (user && turns.size() % 2 != 0) {
+                turns.add(org.qainsights.jmeter.ai.service.HistoryWindow.FAILED_REPLY);
+            } else if (!user && turns.size() % 2 == 0) {
+                if (!turns.isEmpty()) {
+                    int previous = turns.size() - 1;
+                    turns.set(previous, turns.get(previous) + "\n\n" + history.get(i));
+                }
+                continue;
+            }
+            turns.add(history.get(i));
+        }
+        if (omitLatest && turns.size() % 2 != 0) {
+            turns.add(org.qainsights.jmeter.ai.service.HistoryWindow.FAILED_REPLY);
+        }
+        return turns;
     }
 
     /** A consistent snapshot of the session as it stands now. */
@@ -79,6 +108,7 @@ public final class ConversationTracker {
     public synchronized void rotate(String model, List<Attachment> attachments) {
         save(model, attachments);
         history.clear();
+        roles.clear();
         timestamps.clear();
         resetSessionState();
     }
@@ -89,11 +119,17 @@ public final class ConversationTracker {
         createdAt = session.createdAt();
         history.clear();
         history.addAll(session.toHistory());
+        roles.clear();
+        session.turns().forEach(turn -> roles.add(turn.role()));
         timestamps.clear();
         timestamps.addAll(session.turnTimestamps());
     }
 
     private ConversationSession snapshotLocked(String model, List<Attachment> attachments) {
-        return ConversationSession.fromHistory(sessionId, createdAt, model, history, timestamps, attachments);
+        List<ConversationSession.Turn> turns = new ArrayList<>(history.size());
+        for (int i = 0; i < history.size(); i++) {
+            turns.add(new ConversationSession.Turn(roles.get(i), history.get(i), timestamps.get(i)));
+        }
+        return ConversationSession.fromTurns(sessionId, createdAt, model, turns, attachments);
     }
 }

@@ -42,7 +42,7 @@ class MarkdownRenderer {
     private static final Pattern CODE_BLOCK_PATTERN = Pattern.compile(
         "```([\\w-]*)\\s*([\\s\\S]*?)```"
     );
-    private static final Pattern BULLET_PATTERN = Pattern.compile("^[-*]\\s+.*");
+    private static final Pattern BULLET_PATTERN = Pattern.compile("^(\\s*)[-*]\\s+.*");
     private static final Pattern HR_PATTERN = Pattern.compile(
         "^\\s*(-{3,}|\\*{3,}|_{3,})\\s*$"
     );
@@ -172,10 +172,22 @@ class MarkdownRenderer {
                 doc.insertString(doc.getLength(), line.substring(3) + "\n", heading2);
             } else if (line.startsWith("### ")) {
                 doc.insertString(doc.getLength(), line.substring(4) + "\n", heading3);
-            } else if (BULLET_PATTERN.matcher(line).matches()) {
-                // Unordered list item: normalized bullet + inline formatting
-                doc.insertString(doc.getLength(), "• ", bold);
+            } else if (line.startsWith("#### ")) {
+                doc.insertString(doc.getLength(), line.substring(5) + "\n", bold);
+            } else if (line.startsWith("> ")) {
+                SimpleAttributeSet quoteStyle = new SimpleAttributeSet(italic);
+                StyleConstants.setForeground(quoteStyle, ThemeColors.secondaryText());
+                doc.insertString(doc.getLength(), "\u2502 ", quoteStyle);
                 processInline(doc, line.substring(2), styles, false);
+            } else if (BULLET_PATTERN.matcher(line).matches()) {
+                // Unordered list item (including nested): normalized bullet + inline formatting
+                int markerIdx = 0;
+                while (markerIdx < line.length() && Character.isWhitespace(line.charAt(markerIdx))) {
+                    markerIdx++;
+                }
+                String indent = line.substring(0, markerIdx);
+                doc.insertString(doc.getLength(), indent + "\u2022 ", bold);
+                processInline(doc, line.substring(markerIdx + 1).stripLeading(), styles, false);
             } else {
                 processInline(doc, line, styles, true);
             }
@@ -279,6 +291,7 @@ class MarkdownRenderer {
     ) throws BadLocationException {
         StringBuilder currentText = new StringBuilder();
         SimpleAttributeSet currentStyle = styles.normal;
+        SimpleAttributeSet outsideCodeStyle = styles.normal;
 
         int i = 0;
         while (i < line.length()) {
@@ -308,13 +321,17 @@ class MarkdownRenderer {
             }
 
             // Check for bold (**text**)
-            if (currentStyle != styles.code && c == '*' && i + 1 < line.length() && line.charAt(i + 1) == '*') {
+            if (currentStyle != styles.code && c == '*' && i + 1 < line.length() && line.charAt(i + 1) == '*'
+                    && (currentStyle == styles.bold || line.indexOf("**", i + 2) >= 0)) {
                 doc.insertString(doc.getLength(), currentText.toString(), currentStyle);
                 currentText.setLength(0);
                 currentStyle = currentStyle == styles.bold ? styles.normal : styles.bold;
                 i += 2;
-            } else if (currentStyle != styles.code && c == '*') {
-                // Check for italic (*text*)
+            } else if (currentStyle != styles.code && c == '*'
+                    && (i + 1 == line.length() || line.charAt(i + 1) != '*')
+                    && (i == 0 || line.charAt(i - 1) != '*')
+                    && (currentStyle == styles.italic || line.indexOf('*', i + 1) >= 0)) {
+                // Check for italic (*text*) only when a closing '*' exists on this line
                 doc.insertString(doc.getLength(), currentText.toString(), currentStyle);
                 currentText.setLength(0);
                 currentStyle = currentStyle == styles.italic ? styles.normal : styles.italic;
@@ -339,7 +356,12 @@ class MarkdownRenderer {
                 }
                 doc.insertString(doc.getLength(), currentText.toString(), currentStyle);
                 currentText.setLength(0);
-                currentStyle = currentStyle == styles.code ? styles.normal : styles.code;
+                if (currentStyle == styles.code) {
+                    currentStyle = outsideCodeStyle;
+                } else {
+                    outsideCodeStyle = currentStyle;
+                    currentStyle = styles.code;
+                }
                 i++;
             } else {
                 currentText.append(c);

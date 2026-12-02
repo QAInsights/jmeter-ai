@@ -4,13 +4,17 @@ import java.awt.Component;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JFileChooser;
+import javax.swing.JMenu;
 import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
 import javax.swing.JPopupMenu;
+import javax.swing.SwingWorker;
 import javax.swing.filechooser.FileNameExtensionFilter;
 
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
@@ -34,15 +38,29 @@ class SessionMenuButton extends QuietButton {
 
     private final transient Component dialogParent;
     private final transient Supplier<ConversationSession> sessionSupplier;
+    private final transient Supplier<List<ConversationSession>> recentSessionsSupplier;
+    private final transient Consumer<String> onRestoreSession;
     private final JPopupMenu menu;
+    private JMenu recentChatsMenu;
 
     SessionMenuButton(
             Component dialogParent,
             Supplier<ConversationSession> sessionSupplier,
             Runnable connectProvider) {
+        this(dialogParent, sessionSupplier, connectProvider, null, null);
+    }
+
+    SessionMenuButton(
+            Component dialogParent,
+            Supplier<ConversationSession> sessionSupplier,
+            Runnable connectProvider,
+            Supplier<List<ConversationSession>> recentSessionsSupplier,
+            Consumer<String> onRestoreSession) {
         super("");
         this.dialogParent = dialogParent;
         this.sessionSupplier = sessionSupplier;
+        this.recentSessionsSupplier = recentSessionsSupplier;
+        this.onRestoreSession = onRestoreSession;
         iconOnly(UiTokens.HEADER_CONTROL_HEIGHT);
         setIcon(ActionIcons.more(16));
         setToolTipText("More actions");
@@ -56,12 +74,80 @@ class SessionMenuButton extends QuietButton {
             }
         });
         menu.add(connect);
+        if (recentSessionsSupplier != null && onRestoreSession != null) {
+            recentChatsMenu = new JMenu("Recent chats");
+            menu.add(recentChatsMenu);
+        }
         menu.addSeparator();
         menu.add(exportItem("Export chat as Markdown…", ConversationExporter.Format.MARKDOWN));
         menu.add(exportItem("Export chat as HTML…", ConversationExporter.Format.HTML));
         menu.addSeparator();
         menu.add(telemetryToggleItem());
-        addActionListener(e -> menu.show(this, 0, getHeight()));
+        addActionListener(e -> {
+            loadRecentChats();
+            menu.show(this, 0, getHeight());
+        });
+    }
+
+    void loadRecentChats() {
+        if (recentChatsMenu == null || !recentChatsMenu.isEnabled()) {
+            return;
+        }
+        recentChatsMenu.setEnabled(false);
+        recentChatsMenu.setText("Loading recent chats…");
+        new SwingWorker<List<ConversationSession>, Void>() {
+            @Override
+            protected List<ConversationSession> doInBackground() {
+                return recentSessionsSupplier.get();
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    populateRecentChats(get());
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                } catch (java.util.concurrent.ExecutionException ex) {
+                    log.warn("Could not list recent conversations", ex);
+                    populateRecentChats(List.of());
+                } finally {
+                    recentChatsMenu.setText("Recent chats");
+                    recentChatsMenu.setEnabled(true);
+                }
+            }
+        }.execute();
+    }
+
+    private void populateRecentChats(List<ConversationSession> recent) {
+        recentChatsMenu.removeAll();
+        if (recent == null || recent.isEmpty()) {
+            JMenuItem empty = new JMenuItem("No saved chats yet");
+            empty.setEnabled(false);
+            recentChatsMenu.add(empty);
+            return;
+        }
+        for (ConversationSession session : recent) {
+            JMenuItem item = new JMenuItem(sessionLabel(session));
+            String id = session.id();
+            item.addActionListener(e -> onRestoreSession.accept(id));
+            recentChatsMenu.add(item);
+        }
+    }
+
+    static String sessionLabel(ConversationSession session) {
+        String preview = session.turns().stream()
+                .filter(t -> "user".equals(t.role()))
+                .map(ConversationSession.Turn::text)
+                .map(org.qainsights.jmeter.ai.service.attach.AttachmentMarkerParser::stripMarkers)
+                .map(s -> s.replace('\n', ' ').trim())
+                .filter(s -> !s.isEmpty())
+                .findFirst()
+                .orElse(session.id());
+        if (preview.length() > 42) {
+            preview = preview.substring(0, 42) + "\u2026";
+        }
+        int turns = session.turns().size();
+        return preview + " (" + turns + (turns == 1 ? " msg)" : " msgs)");
     }
 
     private JCheckBoxMenuItem telemetryToggleItem() {

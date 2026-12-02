@@ -122,6 +122,33 @@ public final class ConversationStore {
                 .map(SessionFile::session);
     }
 
+    public synchronized Optional<ConversationSession> load(String id) {
+        if (!isValidSessionId(id)) {
+            return Optional.empty();
+        }
+        Path file = dir.resolve(id + ".json");
+        try {
+            ConversationSession session = fromJson(MAPPER.readTree(file.toFile()));
+            return id.equals(session.id()) ? Optional.of(session) : Optional.empty();
+        } catch (Exception e) {
+            log.debug("Could not read session {}", id, e);
+            return Optional.empty();
+        }
+    }
+
+    /** Up to {@code limit} most recently updated sessions, newest first. */
+    public synchronized List<ConversationSession> loadRecent(int limit) {
+        if (limit <= 0) {
+            return List.of();
+        }
+        return loadAll().stream()
+                .sorted(Comparator.comparingLong(SessionFile::updatedAt)
+                        .thenComparing(f -> f.session.id()).reversed())
+                .limit(limit)
+                .map(SessionFile::session)
+                .toList();
+    }
+
     /** All readable sessions, oldest first (corrupt files are skipped). */
     synchronized List<SessionFile> loadAll() {
         if (!Files.isDirectory(dir)) {
@@ -187,7 +214,7 @@ public final class ConversationStore {
         List<ConversationSession.Turn> turns = new ArrayList<>();
         for (JsonNode node : root.path("turns")) {
             turns.add(new ConversationSession.Turn(
-                    node.path("role").asText("user"),
+                    node.path("role").asText(turns.size() % 2 == 0 ? "user" : "assistant"),
                     node.path("text").asText(""),
                     node.path("ts").asLong(0L)));
         }
