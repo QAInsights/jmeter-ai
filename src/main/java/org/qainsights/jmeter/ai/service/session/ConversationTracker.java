@@ -23,6 +23,11 @@ import org.qainsights.jmeter.ai.service.attach.Attachment;
  */
 public final class ConversationTracker {
 
+    private static final String REVERTED_REQUEST = "[Reverted by user via Undo — do not reapply]";
+    private static final String AGENT_UNDO_NOTE =
+            "[The user undid the previous agent changes. The plan was restored to its pre-run state. "
+                    + "Do not reapply the reverted changes unless the current user request explicitly asks for them.]";
+
     private final ConversationStore store;
     private final List<String> history = new ArrayList<>();
     private final List<String> roles = new ArrayList<>();
@@ -65,6 +70,38 @@ public final class ConversationTracker {
 
     public synchronized boolean lastTurnIsUser() {
         return !roles.isEmpty() && "user".equals(roles.get(roles.size() - 1));
+    }
+
+    public synchronized int currentUserTurnIndex() {
+        return lastTurnIsUser() ? roles.size() - 1 : -1;
+    }
+
+    public synchronized void revertAgentRun(int requestIndex, String model, List<Attachment> attachments) {
+        if (requestIndex < 0 || requestIndex >= roles.size() || !"user".equals(roles.get(requestIndex))) {
+            return;
+        }
+        int replyIndex = requestIndex + 1;
+        int nextRequest = replyIndex;
+        while (nextRequest < roles.size() && !"user".equals(roles.get(nextRequest))) {
+            nextRequest++;
+        }
+        history.set(requestIndex, REVERTED_REQUEST + "\n\n" + history.get(requestIndex));
+        history.subList(replyIndex, nextRequest).clear();
+        roles.subList(replyIndex, nextRequest).clear();
+        timestamps.subList(replyIndex, nextRequest).clear();
+        history.add(replyIndex, AGENT_UNDO_NOTE);
+        roles.add(replyIndex, "assistant");
+        timestamps.add(replyIndex, System.currentTimeMillis());
+        store.save(snapshotLocked(model, attachments));
+    }
+
+    public synchronized String agentUndoReminder() {
+        for (int i = roles.size() - 1; i >= 0; i--) {
+            if ("assistant".equals(roles.get(i)) && AGENT_UNDO_NOTE.equals(history.get(i))) {
+                return AGENT_UNDO_NOTE;
+            }
+        }
+        return "";
     }
 
     /** Projects explicit roles onto the alternating format expected by providers. */

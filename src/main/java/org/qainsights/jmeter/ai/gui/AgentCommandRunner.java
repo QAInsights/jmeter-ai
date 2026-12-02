@@ -158,6 +158,7 @@ final class AgentCommandRunner {
         // it is prior conversation context to seed the agent with multi-turn memory.
         List<String> history = cb.getPriorProviderHistory();
         List<String> priorTurns = history.isEmpty() ? List.of() : cb.resolveAttachmentMarkers(history);
+        String undoReminder = cb.getAgentUndoReminder();
 
         boolean streamFinalText = AiConfig.isStreamingEnabled();
         String selectedModel = cb.getSelectedModel();
@@ -210,6 +211,9 @@ final class AgentCommandRunner {
                     AgentLoop.AgentResult result;
                     try {
                         String resolvedMessage = cb.resolveAttachmentMarkers(List.of(message)).get(0);
+                        if (undoReminder != null && !undoReminder.isBlank()) {
+                            resolvedMessage = undoReminder + "\n\n" + resolvedMessage;
+                        }
                         result = agent.run(resolvedMessage, message, priorTurns,
                                 new AgentRunListeners(
                                         line -> publish(AgentChunk.progress(line)),

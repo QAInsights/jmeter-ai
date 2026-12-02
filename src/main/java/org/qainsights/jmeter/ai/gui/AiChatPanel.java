@@ -216,6 +216,7 @@ public class AiChatPanel
     private Runnable releaseAgentBackup;
     private QuietButton agentUndoButton;
     private long agentUndoScope;
+    private int agentUndoRequestIndex = -1;
 
     private LastCommandType lastCommandType =
             org.qainsights.jmeter.ai.param.ParameterPlacement.hasUndo()
@@ -1971,6 +1972,11 @@ public class AiChatPanel
     }
 
     @Override
+    public String getAgentUndoReminder() {
+        return conversationTracker.agentUndoReminder();
+    }
+
+    @Override
     public void addUserToConversationHistory(String entry) {
         addConversationTurn("user", entry);
     }
@@ -2148,13 +2154,16 @@ public class AiChatPanel
     @Override
     public BooleanSupplier beginAgentUndoScope() {
         releaseAgentUndo(false);
+        agentUndoRequestIndex = conversationTracker.currentUserTurnIndex();
         long scope = ++agentUndoScope;
         return () -> agentUndoScope == scope;
     }
 
     @Override
     public void appendAgentUndoFooter(String summary, BooleanSupplier undoAction, Runnable releaseBackup) {
+        int requestIndex = agentUndoRequestIndex;
         releaseAgentUndo(false);
+        agentUndoRequestIndex = requestIndex;
         lastAgentUndo = undoAction;
         releaseAgentBackup = releaseBackup;
         lastCommandType = LastCommandType.AGENT;
@@ -2173,15 +2182,17 @@ public class AiChatPanel
             return;
         }
         if (undone) {
+            int requestIndex = agentUndoRequestIndex;
             releaseAgentUndo(true);
-            addToConversationHistory("[The user undid the previous agent changes. The plan was restored to its "
-                    + "pre-run state. Do not reapply those changes unless the user asks.]");
+            conversationTracker.revertAgentRun(requestIndex, getSelectedModel(), attachmentRegistry.all());
+            refreshContextStats();
         } else if (lastAgentUndo == null && releaseAgentBackup != null) {
             lastAgentUndo = undo;
         }
     }
 
     private void releaseAgentUndo(boolean undone) {
+        agentUndoRequestIndex = -1;
         lastAgentUndo = null;
         if (agentUndoButton != null) {
             agentUndoButton.setEnabled(false);

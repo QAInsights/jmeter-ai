@@ -6,6 +6,9 @@ import java.awt.Window;
 import java.awt.event.ComponentEvent;
 import java.awt.event.KeyEvent;
 import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -15,9 +18,13 @@ import javax.swing.KeyStroke;
 import javax.swing.JTextArea;
 import javax.swing.SwingUtilities;
 
+import com.openai.core.JsonValue;
+import com.openai.core.ObjectMappers;
 import com.openai.core.http.Headers;
 import com.openai.errors.UnauthorizedException;
 import com.openai.models.ErrorObject;
+import com.openai.models.chat.completions.ChatCompletion;
+import com.openai.models.chat.completions.ChatCompletionCreateParams;
 import org.apache.jmeter.gui.GuiPackage;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -27,6 +34,7 @@ import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.api.function.ThrowingSupplier;
 import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.qainsights.jmeter.ai.agent.JMeterAgent;
 import org.qainsights.jmeter.ai.gui.composer.RichComposerPane;
 import org.qainsights.jmeter.ai.service.ProviderSetupOption;
 import org.qainsights.jmeter.ai.service.prefs.ModelSelectorPreferences;
@@ -77,27 +85,61 @@ class AiChatPanelTest {
     }
 
     @Test
-    void nextAgentRequestReceivesTheUndoEventOnlyAfterSuccessfulRestore() throws Exception {
+    void nextAgentRequestReceivesRewrittenHistoryAndAnUndoReminderAfterSuccessfulRestore() throws Exception {
+        String question = "What is the thread count of Group A?";
+        String answer = "Group A has 3 threads.";
+        var request = new CompletableFuture<ChatCompletionCreateParams>();
+        var finished = new CompletableFuture<Void>();
         callOnEdtWithPanelConfig(() -> {
-            AiChatPanel panel = new AiChatPanel();
+            AiChatPanel panel = new AiChatPanel() {
+                @Override
+                public void addToConversationHistory(String entry) {
+                    super.addToConversationHistory(entry);
+                    if (answer.equals(entry)) {
+                        finished.complete(null);
+                    }
+                }
+            };
             panel.addUserToConversationHistory("Rename Group C");
-            panel.addToConversationHistory("Renamed it.");
+            panel.beginAgentUndoScope();
+            panel.addToConversationHistory("Renamed Group C to Renamed C.");
             var attempts = new java.util.concurrent.atomic.AtomicInteger();
             panel.appendAgentUndoFooter("Changed a thread group", () -> attempts.incrementAndGet() == 2, () -> {});
             var button = findButtonByText(panel, "Undo changes");
             button.doClick();
-            assertEquals(java.util.List.of("Rename Group C", "Renamed it."), panel.getConversationHistory());
+            assertEquals(List.of("Rename Group C", "Renamed Group C to Renamed C."), panel.getConversationHistory());
+            assertTrue(panel.getAgentUndoReminder().isEmpty());
 
             button.doClick();
-            panel.addUserToConversationHistory("What is the thread count of Group A?");
-            var history = panel.getPriorProviderHistory();
-            assertEquals(2, history.size());
-            assertEquals("Rename Group C", history.get(0));
-            assertTrue(history.get(1).startsWith("Renamed it."));
-            assertTrue(history.get(1).contains("The user undid the previous agent changes."));
-            assertTrue(history.get(1).contains("Do not reapply those changes unless the user asks."));
+            panel.addUserToConversationHistory("Explain a sampler");
+            panel.addToConversationHistory("It generates a request.");
+            panel.addUserToConversationHistory(question);
+            JMeterAgent agent = new JMeterAgent(JMeterAgent.openAiFactory(params -> {
+                request.complete(params);
+                return JsonValue.from(Map.of(
+                        "id", "test", "object", "chat.completion", "created", 0, "model", "gpt-4o",
+                        "choices", List.of(Map.of("index", 0, "finish_reason", "stop",
+                                "message", Map.of("role", "assistant", "content", answer)))))
+                        .convert(ChatCompletion.class);
+            }, "gpt-4o", 1024), 5, null);
+            new AgentCommandRunner(panel, new TreeActivityGlowController(), service -> agent).run(question);
             return null;
         });
+        var messages = ObjectMappers.jsonMapper().valueToTree(request.get(5, TimeUnit.SECONDS).messages());
+        finished.get(5, TimeUnit.SECONDS);
+        assertEquals(6, messages.size());
+        assertEquals("user", messages.get(1).path("role").asText());
+        assertEquals("[Reverted by user via Undo — do not reapply]\n\nRename Group C",
+                messages.get(1).path("content").asText());
+        assertEquals("assistant", messages.get(2).path("role").asText());
+        String note = messages.get(2).path("content").asText();
+        assertTrue(note.contains("The plan was restored to its pre-run state."));
+        assertTrue(note.contains("unless the current user request explicitly asks"));
+        assertFalse(messages.toString().contains("Renamed Group C to Renamed C."));
+        assertEquals("Explain a sampler", messages.get(3).path("content").asText());
+        assertEquals("It generates a request.", messages.get(4).path("content").asText());
+        assertEquals("user", messages.get(5).path("role").asText());
+        assertEquals(note + "\n\n" + question, messages.get(5).path("content").asText());
     }
 
     @Test

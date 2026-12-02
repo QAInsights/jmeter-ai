@@ -92,6 +92,10 @@ public interface CommandCallback {
         return history.isEmpty() ? List.of() : history.subList(0, history.size() - 1);
     }
 
+    default String getAgentUndoReminder() {
+        return "";
+    }
+
     void addUserToConversationHistory(String entry);
 
     void addToConversationHistory(String entry);
