@@ -17,6 +17,51 @@ import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 class TranscriptScrollContainerTest {
     @Test
+    void pinnedFollowUpAndFastReplyStayAtBottomAcrossLayoutChanges() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        JFrame frame = new JFrame();
+        TranscriptView transcript = new TranscriptView(new Font(Font.DIALOG, Font.PLAIN, 14));
+        JScrollPane scrollPane = new JScrollPane(transcript);
+        TranscriptScrollContainer container = new TranscriptScrollContainer(scrollPane);
+        var toolbar = new javax.swing.JPanel();
+        toolbar.setPreferredSize(new java.awt.Dimension(1, 55));
+        toolbar.setVisible(false);
+        Robot robot = new Robot();
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                frame.add(container, java.awt.BorderLayout.CENTER);
+                frame.add(toolbar, java.awt.BorderLayout.SOUTH);
+                frame.setBounds(25, 25, 600, 320);
+                frame.setVisible(true);
+                transcript.addUserMessage("Show me a checklist");
+                transcript.addAssistantMessage("Check the sampler assertions.\n\n".repeat(25));
+            });
+            robot.waitForIdle();
+            SwingUtilities.invokeAndWait(container::scrollToBottom);
+            for (int i = 0; i < 2; i++) {
+                SwingUtilities.invokeAndWait(() -> {
+                    assertTrue(ChatScroller.isPinnedToBottom(scrollPane));
+                    transcript.addUserMessage("What should I check next?");
+                    transcript.showThinking();
+                });
+                SwingUtilities.invokeAndWait(() -> {
+                    transcript.hideThinking();
+                    transcript.addAssistantMessage("Check the response codes.");
+                    // The surrounding chat layout can change when the reply is shown.
+                    SwingUtilities.invokeLater(() -> toolbar.setVisible(true));
+                });
+                robot.waitForIdle();
+                SwingUtilities.invokeAndWait(() -> {
+                    assertTrue(ChatScroller.isPinnedToBottom(scrollPane));
+                    assertFalse(container.jumpButton().isVisible());
+                });
+            }
+        } finally {
+            SwingUtilities.invokeAndWait(frame::dispose);
+        }
+    }
+
+    @Test
     void liveTokensPreserveUserScrollUntilLatestOrKeyboardEnd() throws Exception {
         assumeFalse(GraphicsEnvironment.isHeadless());
         JFrame frame = new JFrame();

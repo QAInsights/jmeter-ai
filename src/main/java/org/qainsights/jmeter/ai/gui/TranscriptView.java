@@ -126,12 +126,14 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         card.setMetadata(currentTimeLabel());
         card.setPlainContent(text);
         addCard(card);
-        scrollToBottomDeferred(true);
+        if (javax.swing.SwingUtilities.getAncestorOfClass(TranscriptScrollContainer.class, this)
+                instanceof TranscriptScrollContainer container) {
+            container.scrollToBottom();
+        }
     }
 
     /** Adds a complete assistant message (markdown-rendered). */
     void addAssistantMessage(String markdown) {
-        boolean wasPinned = isPinned();
         finishActivityIfRunning();
         MessageCard card = new MessageCard(
             MessageCard.Role.ASSISTANT, baseFont, messageProcessor
@@ -140,12 +142,10 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         card.setMarkdownContent(markdown);
         addCard(card);
         attachRetryToLatestAssistant(card);
-        scrollToBottomDeferred(wasPinned);
     }
 
     /** Adds a small colored system note (errors, cancellations, status). */
     void addSystemMessage(String text, Color color) {
-        boolean wasPinned = isPinned();
         dismissWelcome();
         JTextArea note = new JTextArea(text);
         note.setEditable(false);
@@ -164,7 +164,6 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         note.setAlignmentX(Component.LEFT_ALIGNMENT);
         insertBeforeGlue(note);
         relayout(note);
-        scrollToBottomDeferred(wasPinned);
     }
 
     // --- Streaming ----------------------------------------------------------
@@ -186,7 +185,6 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         if (actions == null || actions.isEmpty()) {
             return;
         }
-        boolean wasPinned = isPinned();
         JPanel strip = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, UiTokens.SPACE_2, 0));
         strip.setOpaque(false);
         strip.setBorder(BorderFactory.createEmptyBorder(0, UiTokens.SPACE_2, UiTokens.SPACE_2, UiTokens.SPACE_2));
@@ -198,7 +196,6 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         }
         insertBeforeGlue(strip);
         relayout(strip);
-        scrollToBottomDeferred(wasPinned);
     }
 
     /** Starts a new assistant card that will receive streamed tokens. */
@@ -213,26 +210,22 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
 
     /** Appends a raw token to the streaming card (starts one if needed). */
     void appendStreamToken(String token) {
-        boolean wasPinned = isPinned();
         finishReasoningIfRunning();
         if (streamingCard == null) {
             beginAssistantStream();
         }
         streamingCard.appendRawText(token);
         relayout(streamingCard);
-        scrollToBottomDeferred(wasPinned);
     }
 
     /** Re-renders the streaming card with fully processed markdown. */
     void completeStream(String fullMarkdown) {
-        boolean wasPinned = isPinned();
         finishReasoningIfRunning();
         if (streamingCard != null) {
             streamingCard.setMarkdownContent(fullMarkdown);
             relayout(streamingCard);
             attachRetryToLatestAssistant(streamingCard);
             streamingCard = null;
-            scrollToBottomDeferred(wasPinned);
         } else if (fullMarkdown != null && !fullMarkdown.isEmpty()) {
             addAssistantMessage(fullMarkdown);
         }
@@ -260,7 +253,6 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
 
     /** Routes a tool-activity line into the current (or a new) group. */
     void addToolActivity(String line) {
-        boolean wasPinned = isPinned();
         dismissWelcome();
         if (activityGroup == null || !activityGroup.isRunning()) {
             activityGroup = new ToolActivityGroup();
@@ -269,7 +261,6 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         }
         activityGroup.addLine(line);
         relayout(activityGroup);
-        scrollToBottomDeferred(wasPinned);
     }
 
     void addJevRoute(AgentRequestRouter.Notice notice, String modelId) {
@@ -342,7 +333,6 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
 
     /** Appends a streamed reasoning token to the current (or a new) thinking card. */
     void appendReasoningToken(String token) {
-        boolean wasPinned = isPinned();
         dismissWelcome();
         if (thinkingCard == null || !thinkingCard.isRunning()) {
             finishReasoningIfRunning();
@@ -352,7 +342,6 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         }
         thinkingCard.appendText(token);
         relayout(thinkingCard);
-        scrollToBottomDeferred(wasPinned);
     }
 
     /** Finishes the current thinking card (auto-collapses it). No-op when none. */
@@ -389,12 +378,10 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         if (thinkingRow != null) {
             return;
         }
-        boolean wasPinned = isPinned();
         dismissWelcome();
         thinkingRow = new ThinkingRow();
         insertBeforeGlue(thinkingRow);
         relayout(thinkingRow);
-        scrollToBottomDeferred(wasPinned);
     }
 
     /** Removes the thinking row (no-op when not showing). */
@@ -575,27 +562,6 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
 
     private static String currentTimeLabel() {
         return java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"));
-    }
-
-    private boolean isPinned() {
-        return ChatScroller.isPinnedToBottom(ChatScroller.scrollPaneOf(this));
-    }
-
-    private void scrollToBottomDeferred(boolean shouldScroll) {
-        if (!shouldScroll) {
-            return;
-        }
-        javax.swing.JScrollPane scrollPane = ChatScroller.scrollPaneOf(this);
-        if (scrollPane != null) {
-            javax.swing.JScrollBar bar = scrollPane.getVerticalScrollBar();
-            int position = bar.getValue();
-            javax.swing.SwingUtilities.invokeLater(() -> {
-                if (bar.getValue() == position && !bar.getValueIsAdjusting()) {
-                    scrollPane.validate();
-                    ChatScroller.scrollToBottomIfPinned(scrollPane, true);
-                }
-            });
-        }
     }
 
     /**

@@ -4,8 +4,6 @@ import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.FlowLayout;
 import java.awt.Point;
-import java.awt.event.ComponentAdapter;
-import java.awt.event.ComponentEvent;
 import javax.swing.BorderFactory;
 import javax.swing.JPanel;
 import javax.swing.JScrollBar;
@@ -23,6 +21,11 @@ final class TranscriptScrollContainer extends JPanel {
 
     private final JScrollPane scrollPane;
     private final QuietButton jumpButton;
+    private boolean following = true;
+    private boolean followQueued;
+    private int previousValue;
+    private int previousExtent;
+    private int previousMaximum;
 
     TranscriptScrollContainer(JScrollPane scrollPane) {
         this.scrollPane = scrollPane;
@@ -63,14 +66,11 @@ final class TranscriptScrollContainer extends JPanel {
 
         JScrollBar bar = scrollPane.getVerticalScrollBar();
         if (bar != null) {
-            bar.addAdjustmentListener(e -> updateJumpVisibility());
+            rememberScrollRange(bar);
+            following = ChatScroller.isPinnedToBottom(scrollPane);
+            bar.getModel().addChangeListener(e -> scrollRangeChanged(bar));
+            updateJumpVisibility();
         }
-        scrollPane.getViewport().addComponentListener(new ComponentAdapter() {
-            @Override
-            public void componentResized(ComponentEvent e) {
-                updateJumpVisibility();
-            }
-        });
     }
 
     @Override
@@ -79,17 +79,37 @@ final class TranscriptScrollContainer extends JPanel {
     }
 
     void scrollToBottom() {
+        following = true;
         ChatScroller.scrollToBottomIfPinned(scrollPane, true);
         updateJumpVisibility();
     }
 
-    void updateJumpVisibility() {
-        JScrollBar bar = scrollPane.getVerticalScrollBar();
-        if (bar == null) {
-            jumpButton.setVisible(false);
-            return;
+    private void scrollRangeChanged(JScrollBar bar) {
+        boolean geometryChanged = bar.getVisibleAmount() != previousExtent || bar.getMaximum() != previousMaximum;
+        boolean positionChanged = bar.getValue() != previousValue;
+        rememberScrollRange(bar);
+        boolean atBottom = ChatScroller.isPinnedToBottom(scrollPane);
+        if (!geometryChanged && positionChanged) {
+            following = atBottom;
         }
-        boolean shouldShow = !ChatScroller.isPinnedToBottom(scrollPane);
+        if (following && !atBottom && !bar.getValueIsAdjusting() && !followQueued) {
+            followQueued = true;
+            SwingUtilities.invokeLater(() -> {
+                followQueued = false;
+                ChatScroller.scrollToBottomIfPinned(scrollPane, following && !bar.getValueIsAdjusting());
+            });
+        }
+        updateJumpVisibility();
+    }
+
+    private void rememberScrollRange(JScrollBar bar) {
+        previousValue = bar.getValue();
+        previousExtent = bar.getVisibleAmount();
+        previousMaximum = bar.getMaximum();
+    }
+
+    private void updateJumpVisibility() {
+        boolean shouldShow = !following && !ChatScroller.isPinnedToBottom(scrollPane);
         if (jumpButton.isVisible() != shouldShow) {
             jumpButton.setVisible(shouldShow);
             revalidate();
