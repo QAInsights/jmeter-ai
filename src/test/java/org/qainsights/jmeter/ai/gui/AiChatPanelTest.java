@@ -2,8 +2,11 @@ package org.qainsights.jmeter.ai.gui;
 
 import java.awt.GraphicsEnvironment;
 import java.awt.Insets;
+import java.awt.Robot;
 import java.awt.Window;
 import java.awt.event.ComponentEvent;
+import java.awt.event.FocusAdapter;
+import java.awt.event.FocusEvent;
 import java.awt.event.KeyEvent;
 import java.util.Arrays;
 import java.util.List;
@@ -16,6 +19,7 @@ import javax.swing.JComponent;
 import javax.swing.JFrame;
 import javax.swing.KeyStroke;
 import javax.swing.JTextArea;
+import javax.swing.JTextPane;
 import javax.swing.SwingUtilities;
 
 import com.openai.core.JsonValue;
@@ -1101,6 +1105,59 @@ class AiChatPanelTest {
 
         assertEquals(java.util.List.of("add a thread group", "question", AiChatPanel.STOPPED_REPLY),
                 panel.getConversationHistory());
+    }
+
+    @Test
+    void completingAStreamKeepsTheFocusedTranscriptSelectionVisible() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        Robot robot = new Robot();
+        AiChatPanel panel = callOnEdtWithPanelConfig(AiChatPanel::new);
+        JFrame frame = new JFrame();
+        String reply = "Text to select in the streaming reply.";
+        try {
+            onEdtWithPanelConfig(() -> {
+                frame.add(panel);
+                frame.setSize(800, 600);
+                panel.setInputEnabled(false);
+                panel.beginStream();
+                panel.appendStreamToken(reply);
+                frame.setVisible(true);
+            });
+            robot.waitForIdle();
+            var focused = new CompletableFuture<Void>();
+            JTextPane body = callOnEdtWithPanelConfig(() -> {
+                TranscriptView transcript = findComponent(panel, TranscriptView.class);
+                JTextPane text = findComponent(transcript.getCard(0), JTextPane.class);
+                text.addFocusListener(new FocusAdapter() {
+                    @Override
+                    public void focusGained(FocusEvent event) {
+                        focused.complete(null);
+                    }
+                });
+                if (text.isFocusOwner()) {
+                    focused.complete(null);
+                } else {
+                    text.requestFocusInWindow();
+                }
+                return text;
+            });
+            focused.get(5, TimeUnit.SECONDS);
+            onEdtWithPanelConfig(() -> {
+                body.select(0, 4);
+                assertTrue(body.isFocusOwner());
+                assertTrue(body.getCaret().isSelectionVisible());
+                panel.onStreamComplete(reply);
+            });
+            robot.waitForIdle();
+            onEdtWithPanelConfig(() -> {
+                assertTrue(findComponent(panel, RichComposerPane.class).isEnabled());
+                assertEquals("Text", body.getSelectedText());
+                assertTrue(body.isFocusOwner(), "Completion should not transfer focus to the composer");
+                assertTrue(body.getCaret().isSelectionVisible());
+            });
+        } finally {
+            SwingUtilities.invokeAndWait(frame::dispose);
+        }
     }
 
     @Test

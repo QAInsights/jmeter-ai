@@ -1721,6 +1721,10 @@ public class AiChatPanel
 
     @Override
     public void setInputEnabled(boolean enabled) {
+        setInputEnabled(enabled, true);
+    }
+
+    private void setInputEnabled(boolean enabled, boolean focusComposer) {
         messageField.setEnabled(enabled);
         if (inputOptionsRow != null) {
             inputOptionsRow.setSendEnabled(enabled);
@@ -1728,9 +1732,15 @@ public class AiChatPanel
         if (geminiBorderPanel != null) {
             geminiBorderPanel.setThinking(!enabled);
         }
-        if (enabled) {
+        if (enabled && focusComposer) {
             messageField.requestFocusInWindow();
         }
+    }
+
+    private boolean hasFocusedTranscriptSelection() {
+        return KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner() instanceof JTextComponent text
+                && SwingUtilities.isDescendingFrom(text, transcript)
+                && text.getSelectionStart() != text.getSelectionEnd();
     }
 
     /** Lets the pet know the AI is (or is no longer) thinking; no-op when the pet is off. */
@@ -1846,7 +1856,7 @@ public class AiChatPanel
             transcript.completeStream(fullResponse);
             firstTokenReceived = false;
             hideStopButton();
-            setInputEnabled(true);
+            setInputEnabled(true, !hasFocusedTranscriptSelection());
             refreshContextStats();
         });
     }
