@@ -3,6 +3,7 @@ package org.qainsights.jmeter.ai.intellisense;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeEach;
 import java.awt.BorderLayout;
+import java.awt.DefaultKeyboardFocusManager;
 import java.awt.Font;
 import java.awt.GraphicsEnvironment;
 import java.awt.Point;
@@ -14,6 +15,8 @@ import java.util.List;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JPopupMenu;
+import javax.swing.JScrollPane;
+import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
@@ -53,23 +56,29 @@ public class IntellisensePopupTest {
         assumeFalse(GraphicsEnvironment.isHeadless());
         SwingUtilities.invokeAndWait(() -> {
             JFrame frame = new JFrame();
-            JTextField composer = new JTextField();
-            IntellisensePopup open = new IntellisensePopup();
+            JTextArea composer = new JTextArea("line\n".repeat(40));
+            JScrollPane scroller = new JScrollPane(composer);
+            InputBoxIntellisense intellisense =
+                    new InputBoxIntellisense(composer, new DefaultKeyboardFocusManager());
+            IntellisensePopup open = intellisense.popup();
             try {
-                frame.add(composer, BorderLayout.SOUTH);
-                frame.setBounds(100, 150, 540, 300);
+                frame.add(scroller, BorderLayout.CENTER);
+                frame.setBounds(100, 260, 540, 300);
                 frame.setVisible(true);
                 Font base = composer.getFont();
-                open.applyZoom(base, 1f);
-                open.showAbove(composer, 0, 0, List.of("@code", "@lint"));
+                intellisense.applyZoom(base, 1f);
+                assertFalse(open.isVisible());
+                scroller.getViewport().setViewPosition(new Point(0, 30));
+                assertTrue(scroller.getViewport().getViewPosition().y > 0);
+                Point dock = SwingUtilities.convertPoint(scroller.getViewport(), 0, 0, composer);
+                open.showAbove(composer, dock.x, dock.y, List.of("@code", "@lint"));
                 open.setSelectedIndex(1);
                 JPopupMenu menu = (JPopupMenu) open.scrollPane.getParent();
                 JLabel footer = (JLabel) menu.getComponent(1);
                 int originalHeight = menu.getPreferredSize().height;
                 Font zoomed = base.deriveFont(base.getSize2D() * 1.5f);
 
-                open.applyZoom(zoomed, 1.5f);
-                open.resizeAbove(composer, new Point());
+                intellisense.applyZoom(zoomed, 1.5f);
 
                 assertTrue(open.isVisible());
                 assertEquals("@lint", open.getSelectedValue());
@@ -83,11 +92,10 @@ public class IntellisensePopupTest {
                 assertEquals(15.75f, footer.getFont().getSize2D());
                 assertEquals(composer.getWidth(), menu.getPreferredSize().width);
                 assertTrue(menu.getPreferredSize().height > originalHeight);
-                assertEquals(composer.getLocationOnScreen().y,
+                assertEquals(scroller.getViewport().getLocationOnScreen().y,
                         menu.getLocationOnScreen().y + menu.getPreferredSize().height);
 
-                open.applyZoom(base, 1f);
-                open.resizeAbove(composer, new Point());
+                intellisense.applyZoom(base, 1f);
 
                 assertEquals(originalHeight, menu.getPreferredSize().height);
                 assertEquals("@lint", open.getSelectedValue());

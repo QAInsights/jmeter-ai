@@ -3,6 +3,7 @@ package org.qainsights.jmeter.ai.intellisense;
 import java.awt.Component;
 import java.awt.Container;
 import java.awt.Font;
+import java.awt.KeyboardFocusManager;
 import java.awt.Point;
 import java.awt.event.InputMethodEvent;
 import java.awt.event.InputMethodListener;
@@ -76,11 +77,15 @@ public class InputBoxIntellisense {
      * @param textArea The text area to add intellisense to
      */
     public InputBoxIntellisense(JTextComponent textArea) {
+        this(textArea, KeyboardFocusManager.getCurrentKeyboardFocusManager());
+    }
+
+    InputBoxIntellisense(JTextComponent textArea, KeyboardFocusManager focusManager) {
         this.textArea = textArea;
         this.intellisenseProvider = new CommandIntellisenseProvider();
         this.intellisensePopup = new IntellisensePopup();
 
-        setupKeyListeners();
+        setupKeyListeners(focusManager);
         setupMouseListeners();
         setupDocumentListener();
     }
@@ -150,7 +155,7 @@ public class InputBoxIntellisense {
     /**
      * Sets up key listeners for the text area to handle intellisense activation and navigation.
      */
-    private void setupKeyListeners() {
+    private void setupKeyListeners(KeyboardFocusManager focusManager) {
         // -----------------------------------------------------------------------
         // Track IME composition state so that candidate-selection ENTER / TAB
         // presses are NOT stolen by the intellisense popup when the user is
@@ -188,7 +193,7 @@ public class InputBoxIntellisense {
         // which component holds focus. Returning true consumes the event, so
         // the text area never double-handles them.
         // -----------------------------------------------------------------------
-        java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(e -> {
+        focusManager.addKeyEventDispatcher(e -> {
             if (imeComposing
                     || e.getID() != KeyEvent.KEY_PRESSED
                     || !intellisensePopup.isVisible()) {

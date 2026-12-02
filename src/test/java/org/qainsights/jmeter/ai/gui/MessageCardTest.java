@@ -7,11 +7,16 @@ import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Container;
+import java.awt.Dimension;
 import java.awt.Font;
 import java.util.Arrays;
+import java.util.List;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import javax.swing.JButton;
 import javax.swing.JLabel;
+import javax.swing.JTextArea;
+import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 import javax.swing.text.StyleConstants;
 
@@ -131,6 +136,48 @@ class MessageCardTest {
                 UIManager.put("Panel.background", old);
             }
         });
+    }
+
+    @Test
+    void themeRebuildPreservesEachCodeSelectionAndResizesTheCard() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            Object old = UIManager.put("TextField.font", new Font(Font.DIALOG, Font.PLAIN, 12));
+            try {
+                MessageCard card = card(MessageCard.Role.ASSISTANT);
+                card.setMarkdownContent("```text\nfirst line\nsecond line\nthird line\n```\n\n"
+                        + "```text\nother block\n```");
+                int oldHeight = card.getPreferredSize().height;
+                card.setMaximumSize(new Dimension(Integer.MAX_VALUE, oldHeight));
+                List<JTextArea> before = codeAreas(card);
+                assertEquals(2, before.size());
+                before.get(0).getCaret().setDot(5);
+                before.get(0).getCaret().moveDot(0);
+                before.get(0).getCaret().setSelectionVisible(true);
+                before.get(1).select(6, 11);
+
+                UIManager.put("TextField.font", new Font(Font.DIALOG, Font.PLAIN, 32));
+                card.applyTheme();
+
+                List<JTextArea> after = codeAreas(card);
+                assertEquals("first", after.get(0).getSelectedText());
+                assertEquals(0, after.get(0).getCaret().getDot());
+                assertTrue(after.get(0).getCaret().isSelectionVisible());
+                assertEquals("block", after.get(1).getSelectedText());
+                assertTrue(card.getPreferredSize().height > oldHeight);
+                assertEquals(card.getPreferredSize().height, card.getMaximumSize().height);
+            } finally {
+                UIManager.put("TextField.font", old);
+            }
+        });
+    }
+
+    private static List<JTextArea> codeAreas(MessageCard card) {
+        var doc = findBody(card).getStyledDocument();
+        return IntStream.range(0, doc.getLength())
+                .mapToObj(i -> StyleConstants.getComponent(doc.getCharacterElement(i).getAttributes()))
+                .filter(Container.class::isInstance).distinct().map(Container.class::cast)
+                .flatMap(MessageCardTest::descendants)
+                .filter(JTextArea.class::isInstance).map(JTextArea.class::cast).toList();
     }
 
     @Test

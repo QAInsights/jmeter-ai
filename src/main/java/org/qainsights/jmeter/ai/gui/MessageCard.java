@@ -3,6 +3,7 @@ package org.qainsights.jmeter.ai.gui;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
+import java.awt.Container;
 import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
@@ -10,17 +11,22 @@ import java.awt.Font;
 import java.awt.Insets;
 import java.awt.event.MouseEvent;
 import java.awt.event.MouseMotionAdapter;
+import java.util.ArrayList;
+import java.util.List;
 import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
 import javax.swing.ImageIcon;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.JTextArea;
 import javax.swing.JTextPane;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 import javax.swing.text.BadLocationException;
+import javax.swing.text.Caret;
 import javax.swing.text.DefaultCaret;
+import javax.swing.text.Element;
 import javax.swing.text.SimpleAttributeSet;
 import javax.swing.text.Style;
 import javax.swing.text.StyleConstants;
@@ -378,7 +384,43 @@ class MessageCard extends JPanel {
     private void renderPendingMarkdown() {
         if (pendingMarkdown != null && body.getSelectionStart() == body.getSelectionEnd()) {
             setMarkdownContent(pendingMarkdown);
-            setMaximumSize(new Dimension(Integer.MAX_VALUE, getPreferredSize().height));
+            fitRenderedHeight();
+        }
+    }
+
+    private void fitRenderedHeight() {
+        setMaximumSize(new Dimension(Integer.MAX_VALUE, getPreferredSize().height));
+    }
+
+    private record Selection(int dot, int mark, boolean visible) {
+        Selection(Caret caret) {
+            this(caret.getDot(), caret.getMark(), caret.isSelectionVisible());
+        }
+
+        void restore(Caret caret) {
+            caret.setDot(mark);
+            caret.moveDot(dot);
+            caret.setSelectionVisible(visible);
+        }
+    }
+
+    private static List<JTextArea> embeddedTextAreas(StyledDocument doc) {
+        List<JTextArea> areas = new ArrayList<>();
+        for (int offset = 0; offset < doc.getLength();) {
+            Element run = doc.getCharacterElement(offset);
+            collectTextAreas(StyleConstants.getComponent(run.getAttributes()), areas);
+            offset = run.getEndOffset();
+        }
+        return areas;
+    }
+
+    private static void collectTextAreas(Component component, List<JTextArea> areas) {
+        if (component instanceof JTextArea area) {
+            areas.add(area);
+        } else if (component instanceof Container container) {
+            for (Component child : container.getComponents()) {
+                collectTextAreas(child, areas);
+            }
         }
     }
 
@@ -484,9 +526,18 @@ class MessageCard extends JPanel {
             if (markdownRendered && pendingMarkdown == null) {
                 int dot = body.getCaret().getDot();
                 int mark = body.getCaret().getMark();
+                List<Selection> codeSelections = embeddedTextAreas(doc).stream()
+                        .map(area -> new Selection(area.getCaret())).toList();
                 renderMarkdown(rawText.toString());
                 body.getCaret().setDot(Math.min(mark, doc.getLength()));
                 body.getCaret().moveDot(Math.min(dot, doc.getLength()));
+                if (!codeSelections.isEmpty()) {
+                    List<JTextArea> codeAreas = embeddedTextAreas(doc);
+                    for (int i = 0; i < Math.min(codeSelections.size(), codeAreas.size()); i++) {
+                        codeSelections.get(i).restore(codeAreas.get(i).getCaret());
+                    }
+                }
+                fitRenderedHeight();
             }
         }
         repaint();

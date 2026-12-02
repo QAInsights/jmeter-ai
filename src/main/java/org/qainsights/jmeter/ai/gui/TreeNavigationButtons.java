@@ -3,6 +3,9 @@ package org.qainsights.jmeter.ai.gui;
 import javax.swing.JButton;
 import javax.swing.JTree;
 import javax.swing.SwingConstants;
+import javax.swing.SwingUtilities;
+import javax.swing.event.TreeModelEvent;
+import javax.swing.event.TreeModelListener;
 import java.awt.Dimension;
 import java.awt.Insets;
 import java.awt.event.ActionEvent;
@@ -88,6 +91,38 @@ public class TreeNavigationButtons {
                     updateUpButtonState();
                 });
             });
+            TreeModelListener modelListener = new TreeModelListener() {
+                @Override
+                public void treeNodesChanged(TreeModelEvent e) {
+                    refresh();
+                }
+
+                @Override
+                public void treeNodesInserted(TreeModelEvent e) {
+                    refresh();
+                }
+
+                @Override
+                public void treeNodesRemoved(TreeModelEvent e) {
+                    refresh();
+                }
+
+                @Override
+                public void treeStructureChanged(TreeModelEvent e) {
+                    refresh();
+                }
+
+                private void refresh() {
+                    if (SwingUtilities.isEventDispatchThread()) {
+                        updateUpButtonState();
+                    } else {
+                        SwingUtilities.invokeLater(TreeNavigationButtons.this::updateUpButtonState);
+                    }
+                }
+            };
+            if (tree.getModel() != null) {
+                tree.getModel().addTreeModelListener(modelListener);
+            }
         } else {
             log.warn("GuiPackage or TreeListener is null, navigation buttons may not work properly");
         }
