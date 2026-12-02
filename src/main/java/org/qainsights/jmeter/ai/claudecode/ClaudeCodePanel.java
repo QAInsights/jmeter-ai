@@ -136,12 +136,6 @@ public class ClaudeCodePanel extends JPanel {
      * Creates the header panel with title and control buttons.
      */
     private JPanel createHeaderPanel() {
-        JPanel header = new JPanel(new BorderLayout());
-        header.setBackground(ThemeColors.surface());
-        header.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(0, 0, 1, 0, ThemeColors.separator()),
-                BorderFactory.createEmptyBorder(8, 12, 8, 12)));
-
         // Left: title + status
         JPanel leftPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
         leftPanel.setOpaque(false);
@@ -177,10 +171,8 @@ public class ClaudeCodePanel extends JPanel {
         statusLabel.setForeground(ThemeColors.warning());
         leftPanel.add(statusLabel);
 
-        header.add(leftPanel, BorderLayout.WEST);
-
         // Right: control buttons
-        JPanel buttonPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
+        JPanel buttonPanel = new JPanel(new GridLayout(1, 0, 4, 0));
         buttonPanel.setOpaque(false);
 
         JButton reloadBtn = createHeaderButton("\u21BB Reload", "Reload test plan from disk");
@@ -199,8 +191,55 @@ public class ClaudeCodePanel extends JPanel {
         stopBtn.addActionListener(e -> stopClaudeCode());
         buttonPanel.add(stopBtn);
 
-        header.add(buttonPanel, BorderLayout.EAST);
+        return layoutHeader(leftPanel, buttonPanel);
+    }
 
+    static JPanel layoutHeader(JPanel identity, JPanel actions) {
+        int horizontalGap = UiTokens.SPACE_2;
+        int verticalGap = UiTokens.SPACE_1;
+        JPanel header = new JPanel(new BorderLayout(horizontalGap, verticalGap)) {
+            private boolean stackActions(int width) {
+                Insets insets = getInsets();
+                return width > 0 && width - insets.left - insets.right
+                        < identity.getPreferredSize().width + horizontalGap + actions.getPreferredSize().width;
+            }
+
+            @Override
+            public Dimension getPreferredSize() {
+                Insets insets = getInsets();
+                Dimension left = identity.getPreferredSize();
+                Dimension right = actions.getPreferredSize();
+                Container parent = getParent();
+                int width = getWidth();
+                if (parent != null) {
+                    Insets parentInsets = parent.getInsets();
+                    width = parent.getWidth() - parentInsets.left - parentInsets.right;
+                }
+                if (stackActions(width)) {
+                    return new Dimension(Math.max(left.width, right.width) + insets.left + insets.right,
+                            left.height + verticalGap + right.height + insets.top + insets.bottom);
+                }
+                return new Dimension(left.width + horizontalGap + right.width + insets.left + insets.right,
+                        Math.max(left.height, right.height) + insets.top + insets.bottom);
+            }
+
+            @Override
+            public void doLayout() {
+                BorderLayout layout = (BorderLayout) getLayout();
+                String position = stackActions(getWidth()) ? BorderLayout.SOUTH : BorderLayout.EAST;
+                if (layout.getLayoutComponent(position) != actions) {
+                    layout.removeLayoutComponent(actions);
+                    layout.addLayoutComponent(actions, position);
+                }
+                super.doLayout();
+            }
+        };
+        header.setBackground(ThemeColors.surface());
+        header.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 0, 1, 0, ThemeColors.separator()),
+                BorderFactory.createEmptyBorder(8, 12, 8, 12)));
+        header.add(identity, BorderLayout.CENTER);
+        header.add(actions, BorderLayout.EAST);
         return header;
     }
 
