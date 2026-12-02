@@ -175,10 +175,10 @@ class MessageCard extends JPanel {
 
     /** Header row: bold sender name on the left, Copy button on the right. */
     private JPanel createHeader() {
-        JPanel header = new JPanel(new BorderLayout());
+        JPanel header = new JPanel(new BorderLayout(UiTokens.SPACE_2, 0));
         header.setOpaque(false);
 
-        JPanel senderWrap = new JPanel(new FlowLayout(FlowLayout.LEFT, UiTokens.SPACE_1, 0));
+        JPanel senderWrap = new JPanel(new BorderLayout(UiTokens.SPACE_1, 0));
         senderWrap.setOpaque(false);
         senderLabel = new JLabel(role.displayName());
         senderLabel.setFont(UiTokens.label(senderLabel.getFont()));
@@ -192,11 +192,12 @@ class MessageCard extends JPanel {
         }
         metaLabel = new JLabel("");
         metaLabel.setFont(UiTokens.caption(metaLabel.getFont()));
+        metaLabel.setMinimumSize(new java.awt.Dimension(0, 0));
         metaLabel.setVisible(false);
         applySenderTheme();
-        senderWrap.add(senderLabel);
-        senderWrap.add(metaLabel);
-        header.add(senderWrap, BorderLayout.WEST);
+        senderWrap.add(senderLabel, BorderLayout.WEST);
+        senderWrap.add(metaLabel, BorderLayout.CENTER);
+        header.add(senderWrap, BorderLayout.CENTER);
 
         JButton copy = new QuietButton("Copy");
         copy.setIcon(ActionIcons.copy(12));

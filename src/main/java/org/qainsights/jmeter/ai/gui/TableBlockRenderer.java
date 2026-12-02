@@ -105,7 +105,18 @@ final class TableBlockRenderer {
         javax.swing.JScrollPane scroll = new javax.swing.JScrollPane(
                 grid,
                 javax.swing.ScrollPaneConstants.VERTICAL_SCROLLBAR_NEVER,
-                javax.swing.ScrollPaneConstants.HORIZONTAL_SCROLLBAR_AS_NEEDED);
+                javax.swing.ScrollPaneConstants.HORIZONTAL_SCROLLBAR_AS_NEEDED) {
+            @Override
+            public java.awt.Dimension getPreferredSize() {
+                java.awt.Dimension viewPref = grid.getPreferredSize();
+                java.awt.Insets insets = getInsets();
+                int hsb = getHorizontalScrollBar() != null
+                        ? getHorizontalScrollBar().getPreferredSize().height : 0;
+                return new java.awt.Dimension(
+                        viewPref.width + insets.left + insets.right,
+                        viewPref.height + insets.top + insets.bottom + hsb);
+            }
+        };
         scroll.setBorder(BorderFactory.createEmptyBorder());
         scroll.setOpaque(false);
         scroll.getViewport().setOpaque(false);

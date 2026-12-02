@@ -39,7 +39,42 @@ public final class BrandLogo {
     }
 
     static Icon icon(String name, int size) {
+        if ("featherwand".equals(name) && size > 0) {
+            return featherWandIcon(size);
+        }
         return themedIcon(name, size, LOGO_RESOURCE_PREFIX);
+    }
+
+    private static Icon featherWandIcon(int size) {
+        java.net.URL url = BrandLogo.class.getResource("/org/qainsights/jmeter/ai/featherwand-32x32.png");
+        if (url == null) {
+            return null;
+        }
+        java.awt.Image img = new javax.swing.ImageIcon(url).getImage();
+        return new Icon() {
+            @Override
+            public void paintIcon(Component c, Graphics g, int x, int y) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                try {
+                    setQualityHints(g2);
+                    g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
+                            RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+                    g2.drawImage(img, x, y, size, size, null);
+                } finally {
+                    g2.dispose();
+                }
+            }
+
+            @Override
+            public int getIconWidth() {
+                return size;
+            }
+
+            @Override
+            public int getIconHeight() {
+                return size;
+            }
+        };
     }
 
     /** Loads a vector logo in an explicit foreground color. */
@@ -119,7 +154,7 @@ public final class BrandLogo {
             return null;
         }
         return switch (option) {
-            case FREE -> null;
+            case FREE -> "featherwand";
             case ANTHROPIC -> "anthropic";
             case OPENAI -> "openai";
             case GEMINI -> "gemini";
