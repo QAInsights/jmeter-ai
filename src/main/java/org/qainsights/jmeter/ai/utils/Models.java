@@ -29,12 +29,21 @@ import org.slf4j.LoggerFactory;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 public class Models {
     private static final Logger log = LoggerFactory.getLogger(Models.class);
+    private static final long OLLAMA_DISCOVERY_TIMEOUT_SECONDS = 2L;
+    private static final long PROVIDER_DISCOVERY_TIMEOUT_SECONDS = 12L;
+
+    private record DiscoveryTask(String provider, CompletableFuture<List<String>> future, long timeoutSeconds) {
+    }
 
     /**
      * Load all available models with provider prefixes for use in the model selector.
@@ -50,144 +59,84 @@ public class Models {
             return allModels;
         }
 
-        // Get Anthropic models
-        try {
-            if (serviceHolder.getClaudeService() != null && (ProviderStatus.isApiKeyConfigured("anthropic.api.key")
-                    || GatewayConfig.hasAnthropicGatewayCredentials())) {
-                List<String> anthropicModelIds = getAnthropicModelIds(serviceHolder.getClaudeService().getClient());
-                for (String modelId : anthropicModelIds) {
-                    allModels.add(modelId);
-                    log.debug("Added Anthropic model: {}", modelId);
-                }
-                log.info("Added {} Anthropic models", anthropicModelIds.size());
-            }
-        } catch (Exception e) {
-            log.error("Error loading Anthropic models: {}", e.getMessage(), e);
-        }
+        boolean anthropicReady = serviceHolder.getClaudeService() != null
+                && (ProviderStatus.isApiKeyConfigured("anthropic.api.key")
+                || GatewayConfig.hasAnthropicGatewayCredentials());
+        boolean openAiReady = serviceHolder.getOpenAiService() != null
+                && (ProviderStatus.isApiKeyConfigured("openai.api.key")
+                || GatewayConfig.hasOpenAiGatewayCredentials());
+        boolean ollamaReady = serviceHolder.getOllamaService() != null;
+        boolean deepseekReady = serviceHolder.getDeepseekService() != null
+                && ProviderStatus.isApiKeyConfigured("deepseek.api.key");
+        boolean googleReady = serviceHolder.getGoogleService() != null;
+        boolean grokReady = serviceHolder.getGrokService() != null;
+        boolean openRouterReady = serviceHolder.getOpenRouterService() != null;
+        boolean metaMuseReady = serviceHolder.getMetaMuseService() != null
+                && ProviderStatus.isApiKeyConfigured("meta.api.key");
+        boolean bedrockReady = serviceHolder.getBedrockService() != null
+                && (ProviderStatus.isBedrockConfigured()
+                || "bedrock".equalsIgnoreCase(AiConfig.getProperty("jmeter.ai.service.type", "")));
 
-        // Add OpenAI models
+        ExecutorService pool = Executors.newFixedThreadPool(8, r -> {
+            Thread t = new Thread(r, "fw-model-discovery");
+            t.setDaemon(true);
+            return t;
+        });
+        List<DiscoveryTask> tasks = new ArrayList<>();
         try {
-            if (serviceHolder.getOpenAiService() != null && (ProviderStatus.isApiKeyConfigured("openai.api.key")
-                    || GatewayConfig.hasOpenAiGatewayCredentials())) {
-                List<String> openAiModelIds = getOpenAiModelIds(serviceHolder.getOpenAiService().getClient());
-                for (String modelId : openAiModelIds) {
-                    allModels.add("openai:" + modelId);
-                    log.debug("Added OpenAI model to selector: {}", modelId);
-                }
-                log.info("Added {} OpenAI models to selector", openAiModelIds.size());
+            if (anthropicReady) {
+                tasks.add(submitDiscovery(pool, "Anthropic", PROVIDER_DISCOVERY_TIMEOUT_SECONDS, () ->
+                        getAnthropicModelIds(serviceHolder.getClaudeService().getClient())));
             }
-        } catch (Exception e) {
-            log.error("Error adding OpenAI models: {}", e.getMessage(), e);
-        }
-
-        // Add Ollama models
-        try {
-            if (serviceHolder.getOllamaService() != null) {
-                List<io.github.ollama4j.models.response.Model> ollamaModels = serviceHolder.getOllamaService().listModels();
-                if (ollamaModels != null) {
-                    for (io.github.ollama4j.models.response.Model ollamaModel : ollamaModels) {
-                        String modelId = "ollama:" + ollamaModel.getName();
-                        allModels.add(modelId);
-                        log.debug("Added Ollama model to selector: {}", ollamaModel.getName());
+            if (openAiReady) {
+                tasks.add(submitDiscovery(pool, "OpenAI", PROVIDER_DISCOVERY_TIMEOUT_SECONDS, () ->
+                        prefixModels("openai:", getOpenAiModelIds(serviceHolder.getOpenAiService().getClient()))));
+            }
+            if (ollamaReady) {
+                tasks.add(submitDiscovery(pool, "Ollama", OLLAMA_DISCOVERY_TIMEOUT_SECONDS, () -> {
+                    List<io.github.ollama4j.models.response.Model> ollamaModels =
+                            serviceHolder.getOllamaService().listModels();
+                    if (ollamaModels == null) {
+                        return List.of();
                     }
-                    log.info("Added {} Ollama models to selector", ollamaModels.size());
-                }
-            }
-        } catch (Exception e) {
-            log.error("Error adding Ollama models: {}", e.getMessage(), e);
-        }
-
-        // Add DeepSeek models
-        try {
-            if (serviceHolder.getDeepseekService() != null && ProviderStatus.isApiKeyConfigured("deepseek.api.key")) {
-                List<String> deepseekModels = getDeepSeekModelIds(serviceHolder.getDeepseekService());
-                if (deepseekModels != null) {
-                    for (String modelId : deepseekModels) {
-                        allModels.add("deepseek:" + modelId);
-                        log.debug("Added DeepSeek model to selector: {}", modelId);
+                    List<String> ids = new ArrayList<>(ollamaModels.size());
+                    for (io.github.ollama4j.models.response.Model m : ollamaModels) {
+                        ids.add("ollama:" + m.getName());
                     }
-                    log.info("Added {} DeepSeek models to selector", deepseekModels.size());
-                }
+                    return ids;
+                }));
             }
-        } catch (Exception e) {
-            log.error("Error adding DeepSeek models: {}", e.getMessage(), e);
-        }
+            if (deepseekReady) {
+                tasks.add(submitDiscovery(pool, "DeepSeek", PROVIDER_DISCOVERY_TIMEOUT_SECONDS, () ->
+                        prefixModels("deepseek:", getDeepSeekModelIds(serviceHolder.getDeepseekService()))));
+            }
+            if (googleReady) {
+                tasks.add(submitDiscovery(pool, "Google", PROVIDER_DISCOVERY_TIMEOUT_SECONDS, () ->
+                        prefixModels("google:", getGoogleModelIds(serviceHolder.getGoogleService()))));
+            }
+            if (grokReady) {
+                tasks.add(submitDiscovery(pool, "Grok", PROVIDER_DISCOVERY_TIMEOUT_SECONDS, () ->
+                        prefixModels("grok:", getGrokModelIds(serviceHolder.getGrokService()))));
+            }
+            if (openRouterReady) {
+                tasks.add(submitDiscovery(pool, "OpenRouter", PROVIDER_DISCOVERY_TIMEOUT_SECONDS, () ->
+                        prefixModels(OpenRouterAiService.MODEL_PREFIX,
+                                serviceHolder.getOpenRouterService().listModels())));
+            }
+            if (metaMuseReady) {
+                tasks.add(submitDiscovery(pool, "Meta Muse", PROVIDER_DISCOVERY_TIMEOUT_SECONDS, () ->
+                        prefixModels("meta:", getMetaMuseModelIds(serviceHolder.getMetaMuseService()))));
+            }
+            if (bedrockReady) {
+                tasks.add(submitDiscovery(pool, "Bedrock", PROVIDER_DISCOVERY_TIMEOUT_SECONDS, () ->
+                        prefixModels("bedrock:", getBedrockModelIds(serviceHolder.getBedrockService()))));
+            }
 
-        // Add Google models
-        try {
-            if (serviceHolder.getGoogleService() != null) {
-                List<String> googleModels = getGoogleModelIds(serviceHolder.getGoogleService());
-                if (googleModels != null) {
-                    for (String modelId : googleModels) {
-                        allModels.add("google:" + modelId);
-                        log.debug("Added Google model to selector: {}", modelId);
-                    }
-                    log.info("Added {} Google models to selector", googleModels.size());
-                }
+            for (DiscoveryTask task : tasks) {
+                collectDiscovery(task, allModels);
             }
-        } catch (Exception e) {
-            log.error("Error adding Google models: {}", e.getMessage(), e);
-        }
-
-        // Add Grok models
-        try {
-            if (serviceHolder.getGrokService() != null) {
-                List<String> grokModels = getGrokModelIds(serviceHolder.getGrokService());
-                if (grokModels != null) {
-                    for (String modelId : grokModels) {
-                        allModels.add("grok:" + modelId);
-                        log.debug("Added Grok model to selector: {}", modelId);
-                    }
-                    log.info("Added {} Grok models to selector", grokModels.size());
-                }
-            }
-        } catch (Exception e) {
-            log.error("Error adding Grok models: {}", e.getMessage(), e);
-        }
-
-        // Add OpenRouter models that advertise tool support
-        try {
-            if (serviceHolder.getOpenRouterService() != null) {
-                for (String modelId : serviceHolder.getOpenRouterService().listModels()) {
-                    allModels.add(OpenRouterAiService.MODEL_PREFIX + modelId);
-                    log.debug("Added OpenRouter model to selector: {}", modelId);
-                }
-            }
-        } catch (Exception e) {
-            log.error("Error adding OpenRouter models: {}", e.getMessage(), e);
-        }
-
-        // Add Meta Muse models
-        try {
-            if (serviceHolder.getMetaMuseService() != null && ProviderStatus.isApiKeyConfigured("meta.api.key")) {
-                List<String> metaMuseModels = getMetaMuseModelIds(serviceHolder.getMetaMuseService());
-                if (metaMuseModels != null) {
-                    for (String modelId : metaMuseModels) {
-                        allModels.add("meta:" + modelId);
-                        log.debug("Added Meta Muse model to selector: {}", modelId);
-                    }
-                    log.info("Added {} Meta Muse models to selector", metaMuseModels.size());
-                }
-            }
-        } catch (Exception e) {
-            log.error("Error adding Meta Muse models: {}", e.getMessage(), e);
-        }
-
-        // Add Bedrock models
-        try {
-            if (serviceHolder.getBedrockService() != null && (ProviderStatus.isBedrockConfigured()
-                    || "bedrock".equalsIgnoreCase(AiConfig.getProperty("jmeter.ai.service.type", "")))) {
-                List<String> bedrockModels = getBedrockModelIds(serviceHolder.getBedrockService());
-                if (bedrockModels != null) {
-                    for (String modelId : bedrockModels) {
-                        allModels.add("bedrock:" + modelId);
-                        log.debug("Added Bedrock model to selector: {}", modelId);
-                    }
-                    log.info("Added {} Bedrock models to selector", bedrockModels.size());
-                }
-            }
-        } catch (Exception e) {
-            log.error("Error adding Bedrock models: {}", e.getMessage(), e);
+        } finally {
+            pool.shutdownNow();
         }
 
         // Add subscription CLI models (no API call: the CLI owns its model list)
@@ -265,6 +214,46 @@ public class Models {
             allModels.add(StarterAiService.MODEL_ID);
         }
         return allModels;
+    }
+
+    private static DiscoveryTask submitDiscovery(
+            ExecutorService pool, String provider, long timeoutSeconds, Supplier<List<String>> loader) {
+        CompletableFuture<List<String>> future = CompletableFuture.supplyAsync(() -> {
+            try {
+                List<String> result = loader.get();
+                return result == null ? List.of() : result;
+            } catch (Exception e) {
+                log.error("Error loading {} models: {}", provider, e.getMessage(), e);
+                return List.of();
+            }
+        }, pool);
+        return new DiscoveryTask(provider, future, timeoutSeconds);
+    }
+
+    private static void collectDiscovery(DiscoveryTask task, List<String> allModels) {
+        try {
+            List<String> ids = task.future().get(task.timeoutSeconds(), TimeUnit.SECONDS);
+            allModels.addAll(ids);
+            if (!ids.isEmpty()) {
+                log.info("Added {} {} models to selector", ids.size(), task.provider());
+            }
+        } catch (java.util.concurrent.TimeoutException e) {
+            task.future().cancel(true);
+            log.warn("Timed out loading {} models after {}s", task.provider(), task.timeoutSeconds());
+        } catch (Exception e) {
+            log.error("Error collecting {} models: {}", task.provider(), e.getMessage(), e);
+        }
+    }
+
+    private static List<String> prefixModels(String prefix, List<String> modelIds) {
+        if (modelIds == null || modelIds.isEmpty()) {
+            return List.of();
+        }
+        List<String> prefixed = new ArrayList<>(modelIds.size());
+        for (String id : modelIds) {
+            prefixed.add(prefix + id);
+        }
+        return prefixed;
     }
 
     private static void addConfiguredFallback(List<String> models, boolean configured, String prefix, Supplier<String> currentModel) {

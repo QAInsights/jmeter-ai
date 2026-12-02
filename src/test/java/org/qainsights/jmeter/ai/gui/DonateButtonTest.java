@@ -46,7 +46,7 @@ class DonateButtonTest {
 
         button.addNotify();
         try {
-            assertTrue(button.isAnimationRunning());
+            assertFalse(button.isAnimationRunning(), "Donate button should stay calm when not hovered");
         } finally {
             button.removeNotify();
         }

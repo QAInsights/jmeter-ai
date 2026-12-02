@@ -65,9 +65,7 @@ final class WelcomePanel extends JPanel {
             heading.setForeground(ThemeColors.foreground());
             heading.setAlignmentX(Component.LEFT_ALIGNMENT);
             body.add(heading);
-            body.add(Box.createVerticalStrut(UiTokens.SPACE_4));
-            body.add(benchmarkCard);
-            body.add(Box.createVerticalStrut(UiTokens.SPACE_4));
+            body.add(Box.createVerticalStrut(UiTokens.SPACE_3));
         }
 
         content = new JTextPane();
@@ -100,7 +98,7 @@ final class WelcomePanel extends JPanel {
         } else {
             connectButton = null;
         }
-        if (benchmarkCard != null && heading == null) {
+        if (benchmarkCard != null) {
             body.add(Box.createVerticalStrut(UiTokens.SPACE_5));
             body.add(benchmarkCard);
         }

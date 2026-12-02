@@ -44,6 +44,7 @@ class ModelSelectorPanel extends JPanel {
     private List<String> featuredModels = List.of();
     private List<SubscriptionCliProvider> cliProviders = List.of();
     private Consumer<String> selectionListener = model -> { };
+    private Runnable connectProviderAction;
     private String currentModel;
 
     ModelSelectorPanel(ModelSelectorPreferences prefs, ModelCapabilityCatalog catalog) {
@@ -94,6 +95,11 @@ class ModelSelectorPanel extends JPanel {
         this.selectionListener = listener != null ? listener : model -> { };
     }
 
+    /** Registers the action to open Provider Setup when no models are available or from the picker footer. */
+    void setConnectProviderAction(Runnable action) {
+        this.connectProviderAction = action;
+    }
+
     /** The selected model id, or null while models are still loading. */
     String getSelectedModel() {
         return currentModel;
@@ -121,12 +127,25 @@ class ModelSelectorPanel extends JPanel {
                 allModels.add(custom);
             }
         }
-        selectorButton.setEnabled(!allModels.isEmpty() || !cliProviders.isEmpty());
-        String toSelect = defaultModel != null && allModels.contains(defaultModel)
+        String lastUsed = prefs.recents().isEmpty() ? null : prefs.recents().get(0);
+        String toSelect = lastUsed != null && allModels.contains(lastUsed)
+                ? lastUsed
+                : defaultModel != null && allModels.contains(defaultModel)
                 ? defaultModel
                 : allModels.isEmpty() ? null : allModels.get(0);
         if (toSelect != null) {
+            selectorButton.setEnabled(true);
             applyModel(toSelect);
+        } else {
+            currentModel = null;
+            starButton.setEnabled(false);
+            if (connectProviderAction != null && cliProviders.isEmpty()) {
+                selectorButton.setText("Connect a provider\u2026");
+                selectorButton.setToolTipText("No models loaded — click to connect a provider");
+                selectorButton.setEnabled(true);
+            } else {
+                selectorButton.setEnabled(!cliProviders.isEmpty());
+            }
         }
     }
 
@@ -207,11 +226,15 @@ class ModelSelectorPanel extends JPanel {
 
     private void openPopup() {
         if (allModels.isEmpty() && cliProviders.isEmpty()) {
+            if (connectProviderAction != null) {
+                connectProviderAction.run();
+            }
             return;
         }
         java.awt.Window owner = SwingUtilities.getWindowAncestor(this);
         ModelPickerPopup popup = new ModelPickerPopup(owner, allModels, currentModel, prefs, catalog,
                 cliProviders, this::addModels, featuredModels);
+        popup.setConnectProviderAction(connectProviderAction);
         popup.showFor(selectorButton, this::select);
     }
 

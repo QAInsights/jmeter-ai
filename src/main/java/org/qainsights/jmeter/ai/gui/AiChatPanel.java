@@ -257,6 +257,7 @@ public class AiChatPanel
         modelSelectorPanel = new ModelSelectorPanel(
                 ModelSelectorPreferences.load(), ModelCapabilityCatalog.getInstance());
         modelSelectorPanel.setSelectionListener(this::onModelSelected);
+        modelSelectorPanel.setConnectProviderAction(this::openProviderSetup);
         modelSelectorPanel.setCliProviders(enabledCliProviders());
         loadModelsInBackground();
         add(createChatPanel(largerFont), BorderLayout.CENTER);
@@ -282,9 +283,13 @@ public class AiChatPanel
                 && alreadyOpened.compareAndSet(false, true);
     }
 
+    private boolean canChatNow() {
+        return providerStatus().isReady() || starterService != null;
+    }
+
     private void maybeAutoOpenProviderSetup() {
         SwingUtilities.invokeLater(() -> {
-            if (shouldAutoOpenProviderSetup(providerStatus().isReady(), transcript.isWelcomeShowing(),
+            if (shouldAutoOpenProviderSetup(canChatNow(), transcript.isWelcomeShowing(),
                     isShowing() && !GraphicsEnvironment.isHeadless() && GuiPackage.getInstance() != null,
                     modelsDiscovered, SETUP_AUTO_OPENED)) {
                 Telemetry.record(TelemetryFeature.SETUP_AUTO_OPEN);
@@ -1291,7 +1296,7 @@ public class AiChatPanel
 
     private void refreshStarterSuggestion() {
         if (starterSuggestions != null) {
-            starterSuggestions.setSuggestions(transcript.isWelcomeShowing() && providerStatus().isReady()
+            starterSuggestions.setSuggestions(transcript.isWelcomeShowing() && canChatNow()
                             ? currentStarterSuggestions() : List.of(),
                     this::useStarterSuggestion);
         }
