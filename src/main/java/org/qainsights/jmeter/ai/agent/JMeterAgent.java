@@ -464,11 +464,7 @@ public final class JMeterAgent {
                                             AgentRunListeners sinks, ToolRegistry registry,
                                             AgentToolExpander expander, String extraInstructions,
                                             BooleanSupplier stopRequested) {
-        ToolConfirmationGate gate = confirmationGate;
-        if (stopRequested != null && gate != null) {
-            gate = (name, args) -> !stopRequested.getAsBoolean() && confirmationGate.confirm(name, args);
-        }
-        ToolExecutor executor = new ToolExecutor(registry, DESTRUCTIVE_TOOLS, gate);
+        ToolExecutor executor = new ToolExecutor(registry, DESTRUCTIVE_TOOLS, confirmationGate);
         List<ToolSpec> specs = registry.getSpecs();
         String systemPrompt = AgentSystemPrompt.build(new SchemaGrounding());
         if (extraInstructions != null && !extraInstructions.isBlank()) {
@@ -480,7 +476,7 @@ public final class JMeterAgent {
             expander.bindSpecSink(chat::updateToolSpecs);
         }
         return new AgentLoop(chat, executor, maxIterations, stopRequested)
-                .run(userMessage, sinks.progress(), sinks.toolCallStarted(), sinks.reasoning());
+                .run(userMessage, sinks.progress(), sinks.toolCallStarted(), sinks.reasoning(), sinks.toolCompleted());
     }
 
     private AgentRequestRouter.Decision route(String userMessage) {

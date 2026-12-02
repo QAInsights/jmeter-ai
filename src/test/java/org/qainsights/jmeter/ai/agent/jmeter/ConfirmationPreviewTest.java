@@ -264,6 +264,9 @@ class ConfirmationPreviewTest {
                     args("candidate_ids", List.of("1", "2")), wrapperRoot);
             assertEquals(ConfirmationPreview.Level.WARN, invalid.level());
             assertEquals("invalid selection", rowValue(invalid, "Candidates"));
+            assertTrue(invalid.note().contains("Deny this request and ask the agent to scan again."));
+            assertTrue(invalid.note().contains("'2' is not a valid candidate id"));
+            assertTrue(invalid.note().contains("(1-1)"));
         } finally {
             org.qainsights.jmeter.ai.agent.correlation.CorrelationCandidateStore.set(store);
         }

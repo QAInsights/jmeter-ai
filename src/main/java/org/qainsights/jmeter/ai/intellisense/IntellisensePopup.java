@@ -51,7 +51,7 @@ public class IntellisensePopup {
                 BorderFactory.createEmptyBorder(4, 4, 4, 4)));
         popupMenu.add(scrollPane);
 
-        footerLabel = new JLabel(DEFAULT_FOOTER_HINT);
+        footerLabel = new JLabel();
         footerLabel.setFont(footerLabel.getFont().deriveFont(Font.PLAIN, 10.5f));
         footerLabel.setForeground(org.qainsights.jmeter.ai.gui.theme.ThemeColors.secondaryText());
         footerLabel.setBorder(BorderFactory.createCompoundBorder(
@@ -59,11 +59,14 @@ public class IntellisensePopup {
                         org.qainsights.jmeter.ai.gui.theme.ThemeColors.separator()),
                 BorderFactory.createEmptyBorder(4, 10, 2, 10)));
         popupMenu.add(footerLabel);
+        setFooterHint(DEFAULT_FOOTER_HINT);
     }
 
     /** Updates the compact keyboard hint footer shown under the suggestion list. */
     public void setFooterHint(String hint) {
-        footerLabel.setText(hint == null || hint.isBlank() ? DEFAULT_FOOTER_HINT : hint);
+        String text = hint == null || hint.isBlank() ? DEFAULT_FOOTER_HINT : hint;
+        footerLabel.setText(text);
+        footerLabel.setToolTipText(text);
     }
 
     /** Overrides how descriptions under suggestions are resolved (e.g. prompt previews). */
@@ -86,10 +89,21 @@ public class IntellisensePopup {
      */
     public void showAbove(Component parent, int x, int y, List<String> suggestions) {
         prepare(suggestions);
-        sizeScrollPane(parent.getWidth());
-        popupMenu.pack();
-        popupMenu.show(parent, x, aboveY(y, popupMenu.getPreferredSize().height));
+        Dimension size = sizePopup(parent.getWidth());
+        popupMenu.show(parent, x, aboveY(y, size.height));
         parent.requestFocusInWindow();
+    }
+
+    Dimension sizePopup(int width) {
+        popupMenu.setPreferredSize(null);
+        Insets border = popupMenu.getInsets();
+        sizeScrollPane(width > 0 ? Math.max(1, width - border.left - border.right) : 0);
+        Dimension size = popupMenu.getPreferredSize();
+        if (width > 0) {
+            size.width = width;
+        }
+        popupMenu.setPopupSize(size);
+        return size;
     }
 
     /**

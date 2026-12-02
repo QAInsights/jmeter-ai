@@ -5,7 +5,14 @@ import java.awt.GraphicsEnvironment;
 import java.awt.Point;
 import java.awt.Rectangle;
 import java.awt.Robot;
+import java.awt.Toolkit;
+import java.awt.event.FocusAdapter;
+import java.awt.event.FocusEvent;
 import java.awt.event.KeyEvent;
+import java.awt.event.MouseEvent;
+import java.awt.event.MouseMotionAdapter;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.JFrame;
 import javax.swing.JScrollPane;
@@ -117,12 +124,12 @@ class TranscriptScrollContainerTest {
         var pill = container.jumpButton();
         String line = "Check the sampler assertions and expected response.\n";
         Robot robot = new Robot();
+        CountDownLatch focused = new CountDownLatch(1);
         try {
             SwingUtilities.invokeAndWait(() -> {
                 frame.setContentPane(container);
                 frame.setBounds(25, 25, 600, 320);
                 frame.setVisible(true);
-                scrollPane.requestFocusInWindow();
                 transcript.addUserMessage("Show me a checklist");
                 transcript.appendStreamToken(line.repeat(50));
             });
@@ -151,7 +158,41 @@ class TranscriptScrollContainerTest {
             robot.waitForIdle();
             SwingUtilities.invokeAndWait(() -> {
                 assertTrue(ChatScroller.isPinnedToBottom(scrollPane));
+                transcript.addMouseMotionListener(new MouseMotionAdapter() {
+                    @Override
+                    public void mouseDragged(MouseEvent event) {
+                        scrollPane.getViewport().setViewPosition(new Point(0, 20));
+                    }
+                });
+                Toolkit.getDefaultToolkit().getSystemEventQueue().postEvent(new MouseEvent(transcript,
+                        MouseEvent.MOUSE_DRAGGED, System.currentTimeMillis(), MouseEvent.BUTTON1_DOWN_MASK,
+                        5, 5, 0, false, MouseEvent.NOBUTTON));
             });
+            robot.waitForIdle();
+            SwingUtilities.invokeAndWait(() -> {
+                assertEquals(20, bar.getValue());
+                assertTrue(pill.isVisible());
+                transcript.appendStreamToken(line.repeat(6));
+            });
+            robot.waitForIdle();
+            SwingUtilities.invokeAndWait(() -> {
+                assertEquals(20, bar.getValue());
+                pill.doClick();
+                if (scrollPane.isFocusOwner()) {
+                    focused.countDown();
+                } else {
+                    scrollPane.addFocusListener(new FocusAdapter() {
+                        @Override
+                        public void focusGained(FocusEvent event) {
+                            focused.countDown();
+                        }
+                    });
+                    frame.toFront();
+                    scrollPane.requestFocus();
+                }
+            });
+            assertTrue(focused.await(5, TimeUnit.SECONDS), "Scroll pane did not receive keyboard focus");
+            robot.waitForIdle();
             robot.keyPress(KeyEvent.VK_UP);
             robot.keyRelease(KeyEvent.VK_UP);
             robot.waitForIdle();

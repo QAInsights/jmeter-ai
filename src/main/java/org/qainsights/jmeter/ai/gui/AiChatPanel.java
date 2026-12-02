@@ -217,6 +217,7 @@ public class AiChatPanel
     private QuietButton agentUndoButton;
     private long agentUndoScope;
     private int agentUndoRequestIndex = -1;
+    private boolean hidingFromDock;
 
     private LastCommandType lastCommandType =
             org.qainsights.jmeter.ai.param.ParameterPlacement.hasUndo()
@@ -390,7 +391,7 @@ public class AiChatPanel
             attachmentRegistry.restore(snapshot.id(), snapshot.fileName(), snapshot.content(),
                     FileContentPreparer.Mode.parse(snapshot.mode()));
         }
-        for (ConversationSession.Turn turn : session.turns()) {
+        for (ConversationSession.Turn turn : session.displayTurns()) {
             if ("user".equals(turn.role())) {
                 transcript.addUserMessage(turn.text());
                 lastSubmittedPrompt = turn.text();
@@ -1464,8 +1465,10 @@ public class AiChatPanel
 
     @Override
     public void removeNotify() {
-        agentUndoScope++;
-        releaseAgentUndo(false);
+        if (!hidingFromDock) {
+            agentUndoScope++;
+            releaseAgentUndo(false);
+        }
         if (starterTree != null) {
             starterTree.removeTreeSelectionListener(starterSelectionListener);
             starterTree.removePropertyChangeListener("model", starterTreeModelListener);
@@ -1473,6 +1476,15 @@ public class AiChatPanel
         }
         bindStarterModel();
         super.removeNotify();
+    }
+
+    void hideFromDock(javax.swing.JSplitPane splitPane) {
+        hidingFromDock = true;
+        try {
+            SidePanelDock.undock(splitPane);
+        } finally {
+            hidingFromDock = false;
+        }
     }
 
     private void bindStarterModel() {

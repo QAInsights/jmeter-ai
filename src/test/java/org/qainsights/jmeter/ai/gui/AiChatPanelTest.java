@@ -648,6 +648,73 @@ class AiChatPanelTest {
     }
 
     @Test
+    void temporarilyUndockingKeepsAgentUndoUntilPermanentRemoval() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        callOnEdtWithPanelConfig(() -> {
+            JFrame frame = new JFrame();
+            try {
+                frame.add(new javax.swing.JPanel(), java.awt.BorderLayout.CENTER);
+                AiChatPanel panel = new AiChatPanel();
+                var content = frame.getContentPane();
+                var dock = SidePanelDock.dock(content, panel, 0.7, 800);
+                frame.pack();
+                panel.addUserToConversationHistory("Rename Group C");
+                var current = panel.beginAgentUndoScope();
+                var releases = new java.util.concurrent.atomic.AtomicInteger();
+                panel.appendAgentUndoFooter("Changed a thread group", () -> true, releases::incrementAndGet);
+                var undo = findButtonByText(panel, "Undo changes");
+
+                panel.hideFromDock(dock);
+                assertFalse(panel.isDisplayable());
+                assertTrue(current.getAsBoolean());
+                assertEquals(0, releases.get());
+
+                SidePanelDock.dock(content, panel, 0.7, 800);
+                frame.pack();
+                assertTrue(undo.isEnabled());
+                frame.dispose();
+                assertFalse(undo.isEnabled());
+                assertFalse(current.getAsBoolean());
+                assertEquals(1, releases.get());
+            } finally {
+                frame.dispose();
+            }
+            return null;
+        });
+    }
+
+    @Test
+    void reopensUndoneChatWithoutRenderingProviderHistoryMarkers() throws Exception {
+        callOnEdtWithPanelConfig(() -> {
+            AiChatPanel panel = new AiChatPanel();
+            panel.addUserToConversationHistory("Rename Group C");
+            panel.beginAgentUndoScope();
+            panel.addToConversationHistory("Renamed Group C.");
+            panel.appendAgentUndoFooter("Changed a thread group", () -> true, () -> {});
+            findButtonByText(panel, "Undo changes").doClick();
+            panel.addUserToConversationHistory("What is the thread count?");
+            panel.addToConversationHistory("Three threads.");
+            var saved = panel.buildSession();
+            panel.startNewConversation();
+            panel.restoreSession(saved);
+
+            var transcript = (TranscriptView) panelField(panel, "transcript");
+            assertEquals(3, transcript.getCardCount());
+            assertEquals("Rename Group C", transcript.getCard(0).getText());
+            assertEquals("What is the thread count?", transcript.getCard(1).getText());
+            assertEquals("Three threads.", transcript.getCard(2).getText());
+            assertEquals("Rename Group C (3 msgs)", SessionMenuButton.sessionLabel(saved));
+            assertFalse(org.qainsights.jmeter.ai.service.session.ConversationExporter.toMarkdown(saved)
+                    .contains("Reverted by user"));
+            assertFalse(org.qainsights.jmeter.ai.service.session.ConversationExporter.toHtml(saved)
+                    .contains("The plan was restored to its pre-run state."));
+            assertEquals(saved.turns(), panel.buildSession().turns());
+            assertTrue(panel.getAgentUndoReminder().contains("The plan was restored to its pre-run state."));
+            return null;
+        });
+    }
+
+    @Test
     void restoreCarriesSessionModelForReselection() throws Exception {
         restoreSessions = true;
         // plant a session file with a model set (the panel can't pick a model

@@ -5,6 +5,7 @@ import com.openai.errors.RateLimitException;
 import com.openai.errors.UnauthorizedException;
 import com.openai.models.ErrorObject;
 import org.apache.jmeter.samplers.SampleResult;
+import org.apache.jmeter.gui.action.ActionNames;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -17,12 +18,18 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.qainsights.jmeter.ai.agent.AgentRunListeners;
 import org.qainsights.jmeter.ai.agent.JMeterAgent;
 import org.qainsights.jmeter.ai.agent.jmeter.TestRunSummary;
+import org.qainsights.jmeter.ai.agent.jmeter.TestRunController;
 import org.qainsights.jmeter.ai.agent.loop.AgentLoop;
+import org.qainsights.jmeter.ai.agent.loop.AssistantTurn;
+import org.qainsights.jmeter.ai.agent.loop.ToolOutcome;
 import org.qainsights.jmeter.ai.cli.CliProviderException;
 import org.qainsights.jmeter.ai.service.AiService;
 import org.qainsights.jmeter.ai.utils.AiConfig;
 
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 
@@ -127,6 +134,51 @@ class CommandDispatcherAgentModeTest {
         when(result.isCompleted()).thenReturn(completed);
         when(result.getFinalText()).thenReturn(finalText);
         return result;
+    }
+
+    @Test
+    void reportsSuccessfulEditsWhenNoBackupWasCreated() {
+        agentResolvesTo(agent);
+        when(agent.run(eq(MESSAGE), eq(MESSAGE), anyList(), any(AgentRunListeners.class),
+                any(java.util.function.BooleanSupplier.class))).thenAnswer(invocation -> {
+            var listeners = invocation.getArgument(3, AgentRunListeners.class);
+            var add = new AssistantTurn.ToolCall("1", "add_element", Map.of());
+            listeners.toolCallStarted().accept(add);
+            listeners.toolCompleted().accept(add, new ToolOutcome("1", "add_element", "Added a thread group.", false));
+            return result(true, "Done");
+        });
+        commandDispatcher.dispatch(MESSAGE);
+        verify(cb, timeout(WORKER_TIMEOUT_MS)).appendMessageToChat(
+                "The agent changed the test plan, but a backup could not be created. Undo is unavailable for this run.");
+        verify(cb, never()).appendAgentUndoFooter(anyString(), any(), any());
+    }
+
+    @Test
+    void cancellingStopsTheGuiTestAfterAConcurrentSuccessfulStart() throws Exception {
+        lenient().when(cb.isAgentModeSelected()).thenReturn(true);
+        CountDownLatch starting = new CountDownLatch(1);
+        CountDownLatch interruptReceived = new CountDownLatch(1);
+        when(agent.run(eq(MESSAGE), eq(MESSAGE), anyList(), any(AgentRunListeners.class),
+                any(java.util.function.BooleanSupplier.class))).thenAnswer(invocation -> {
+            var listeners = invocation.getArgument(3, AgentRunListeners.class);
+            starting.countDown();
+            try {
+                new CountDownLatch(1).await(WORKER_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+            } catch (InterruptedException expected) {
+                interruptReceived.countDown();
+            }
+            var start = new AssistantTurn.ToolCall("1", "run_test", Map.of());
+            listeners.toolCompleted().accept(start, new ToolOutcome("1", "run_test", "Started", false));
+            return result(true, "Done");
+        });
+        TestRunController controller = mock(TestRunController.class);
+        new AgentCommandRunner(cb, new TreeActivityGlowController(), ignored -> agent, controller).run(MESSAGE);
+        assertTrue(starting.await(WORKER_TIMEOUT_MS, TimeUnit.MILLISECONDS));
+        var cancelHandle = ArgumentCaptor.forClass(Runnable.class);
+        verify(cb).setCancelHandle(cancelHandle.capture());
+        cancelHandle.getValue().run();
+        assertTrue(interruptReceived.await(WORKER_TIMEOUT_MS, TimeUnit.MILLISECONDS));
+        verify(controller, timeout(WORKER_TIMEOUT_MS)).dispatch(ActionNames.ACTION_STOP);
     }
 
     private static TestRunSummary summary(boolean failed) {

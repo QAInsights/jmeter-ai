@@ -334,7 +334,7 @@ public class AiMenuItem extends JMenuItem implements ActionListener {
         }
         MainFrame mainFrame = guiPackage.getMainFrame();
         if (currentChatPanel != null && splitPane != null && splitPane.isShowing()) {
-            SidePanelDock.undock(splitPane);
+            currentChatPanel.hideFromDock(splitPane);
             splitPane = null;
             log.info("AI Chat Panel hidden");
         } else {

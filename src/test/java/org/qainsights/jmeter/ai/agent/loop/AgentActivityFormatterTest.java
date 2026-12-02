@@ -44,9 +44,21 @@ class AgentActivityFormatterTest {
                         "Added HTTPSamplerProxy 'Login' under 'Test Plan/API/v2'.", false)));
         assertEquals("→ Add " + org.apache.jmeter.util.JMeterUtils.getResString("threadgroup", "Thread Group"),
                 AgentActivityFormatter.formatCall(new AssistantTurn.ToolCall("2", "add_element",
-                        Map.of("test_class", "org.apache.jmeter.threads.ThreadGroup"))));
+                        Map.of("element_type", "org.apache.jmeter.threads.ThreadGroup"))));
         assertEquals("→ Add CustomSampler", AgentActivityFormatter.formatCall(
                 new AssistantTurn.ToolCall("3", "add_element", Map.of("element_type", "CustomSampler"))));
+    }
+
+    @Test
+    void usesNativeLabelsForAcronymsAndTestBeans() {
+        assertEquals("→ Add TCP Sampler", AgentActivityFormatter.formatCall(
+                new AssistantTurn.ToolCall("1", "add_element", Map.of("element_type", "TCPSampler"))));
+        assertEquals("→ Add RegEx User Parameters", AgentActivityFormatter.formatCall(
+                new AssistantTurn.ToolCall("2", "add_element", Map.of("element_type", "RegExUserParameters"))));
+        assertEquals("→ Add CSV Data Set Config", AgentActivityFormatter.formatCall(
+                new AssistantTurn.ToolCall("3", "add_element", Map.of("element_type", "CSVDataSet"))));
+        assertEquals("→ Add element", AgentActivityFormatter.formatCall(
+                new AssistantTurn.ToolCall("4", "add_element", Map.of("test_class", "ThreadGroup"))));
     }
 
     @Test
@@ -85,5 +97,12 @@ class AgentActivityFormatterTest {
                 Map.of("property", "apiKey", "value", "fake secret text"));
         assertEquals("Sensitive property updated.", AgentActivityFormatter.formatResult(call,
                 new ToolOutcome("1", "update_element_property", "Set 'apiKey' = 'fake secret text'", false)));
+        assertEquals("ERROR [invalid_property] Invalid value '[redacted]' for apiKey. Expected a number.",
+                AgentActivityFormatter.formatResult(call, new ToolOutcome("1", "update_element_property",
+                        "ERROR [invalid_property] Invalid value 'fake secret text' for apiKey. Expected a number.",
+                        true)));
+        assertEquals("ERROR [no_plan] No test plan is currently open.",
+                AgentActivityFormatter.formatResult(call, new ToolOutcome("1", "update_element_property",
+                        "ERROR [no_plan] No test plan is currently open.", true)));
     }
 }

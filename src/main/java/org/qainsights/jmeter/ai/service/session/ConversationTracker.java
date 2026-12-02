@@ -23,8 +23,8 @@ import org.qainsights.jmeter.ai.service.attach.Attachment;
  */
 public final class ConversationTracker {
 
-    private static final String REVERTED_REQUEST = "[Reverted by user via Undo — do not reapply]";
-    private static final String AGENT_UNDO_NOTE =
+    static final String REVERTED_REQUEST_PREFIX = "[Reverted by user via Undo — do not reapply]\n\n";
+    static final String AGENT_UNDO_NOTE =
             "[The user undid the previous agent changes. The plan was restored to its pre-run state. "
                     + "Do not reapply the reverted changes unless the current user request explicitly asks for them.]";
 
@@ -85,7 +85,7 @@ public final class ConversationTracker {
         while (nextRequest < roles.size() && !"user".equals(roles.get(nextRequest))) {
             nextRequest++;
         }
-        history.set(requestIndex, REVERTED_REQUEST + "\n\n" + history.get(requestIndex));
+        history.set(requestIndex, REVERTED_REQUEST_PREFIX + history.get(requestIndex));
         history.subList(replyIndex, nextRequest).clear();
         roles.subList(replyIndex, nextRequest).clear();
         timestamps.subList(replyIndex, nextRequest).clear();

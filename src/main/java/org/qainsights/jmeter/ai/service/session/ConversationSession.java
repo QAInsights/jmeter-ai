@@ -105,6 +105,20 @@ public final class ConversationSession {
         return turns;
     }
 
+    public List<Turn> displayTurns() {
+        return turns.stream()
+                .filter(turn -> !("assistant".equals(turn.role())
+                        && ConversationTracker.AGENT_UNDO_NOTE.equals(turn.text())))
+                .map(turn -> {
+                    String prefix = ConversationTracker.REVERTED_REQUEST_PREFIX;
+                    if ("user".equals(turn.role()) && turn.text() != null && turn.text().startsWith(prefix)) {
+                        return new Turn(turn.role(), turn.text().substring(prefix.length()), turn.timestamp());
+                    }
+                    return turn;
+                })
+                .toList();
+    }
+
     public List<AttachmentSnapshot> attachments() {
         return attachments;
     }

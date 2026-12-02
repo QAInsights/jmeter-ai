@@ -5,20 +5,26 @@ import org.qainsights.jmeter.ai.telemetry.Telemetry;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 
+import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
 
 import org.apache.jmeter.gui.GuiPackage;
+import org.apache.jmeter.gui.action.ActionNames;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.qainsights.jmeter.ai.agent.AgentRunListeners;
 import org.qainsights.jmeter.ai.agent.JMeterAgent;
 import org.qainsights.jmeter.ai.agent.jmeter.EdtExecutor;
+import org.qainsights.jmeter.ai.agent.jmeter.TestRunController;
 import org.qainsights.jmeter.ai.agent.loop.AgentLoop;
 import org.qainsights.jmeter.ai.agent.loop.AssistantTurn;
 import org.qainsights.jmeter.ai.agent.tool.handlers.ParameterizeValuesHandler;
+import org.qainsights.jmeter.ai.agent.tool.handlers.RunTestHandler;
+import org.qainsights.jmeter.ai.agent.tool.handlers.StopTestHandler;
 import org.qainsights.jmeter.ai.cli.CliProviderException;
 import org.qainsights.jmeter.ai.fix.PlanBackup;
 import org.qainsights.jmeter.ai.service.AiService;
@@ -46,6 +52,7 @@ final class AgentCommandRunner {
     private final CommandCallback cb;
     private final TreeActivityGlowController glowController;
     private final Function<AiService, JMeterAgent> agentFactory;
+    private final TestRunController testRunController;
 
     private static boolean isOpenRouterModel(String selectedModel) {
         return selectedModel != null && selectedModel.startsWith("openrouter:");
@@ -57,9 +64,15 @@ final class AgentCommandRunner {
 
     AgentCommandRunner(CommandCallback cb, TreeActivityGlowController glowController,
                        Function<AiService, JMeterAgent> agentFactory) {
+        this(cb, glowController, agentFactory, TestRunController.live());
+    }
+
+    AgentCommandRunner(CommandCallback cb, TreeActivityGlowController glowController,
+                       Function<AiService, JMeterAgent> agentFactory, TestRunController testRunController) {
         this.cb = cb;
         this.glowController = glowController;
         this.agentFactory = agentFactory;
+        this.testRunController = testRunController;
     }
 
     /** Tags a published chunk as either a tool progress line or a simulated final-text token. */
@@ -148,6 +161,13 @@ final class AgentCommandRunner {
         return "Plan changes: " + String.join(" \u00B7 ", parts);
     }
 
+    private static boolean changesPlan(AssistantTurn.ToolCall call) {
+        return AgentLoop.isPlanEditingTool(call.getName())
+                || (ParameterizeValuesHandler.PARAMETERIZE_VALUES.equals(call.getName())
+                        && call.getArguments() != null
+                        && ParameterizeValuesHandler.writesFile(call.getArguments()));
+    }
+
     void run(String message) {
         log.info("Processing message via agent loop");
         BooleanSupplier stillCurrent = cb.beginAgentUndoScope();
@@ -163,9 +183,16 @@ final class AgentCommandRunner {
         boolean streamFinalText = AiConfig.isStreamingEnabled();
         String selectedModel = cb.getSelectedModel();
         String provider = isOpenRouterModel(selectedModel) ? "openrouter" : null;
-        java.util.concurrent.atomic.AtomicBoolean offeredFix = new java.util.concurrent.atomic.AtomicBoolean();
-        java.util.concurrent.atomic.AtomicBoolean cancelled = new java.util.concurrent.atomic.AtomicBoolean();
-        java.util.concurrent.atomic.AtomicBoolean mutatedPlan = new java.util.concurrent.atomic.AtomicBoolean();
+        AtomicBoolean offeredFix = new AtomicBoolean();
+        AtomicBoolean cancelled = new AtomicBoolean();
+        AtomicBoolean attemptedPlanEdit = new AtomicBoolean();
+        AtomicBoolean editedPlan = new AtomicBoolean();
+        AtomicBoolean startedGuiTest = new AtomicBoolean();
+        Runnable stopGuiTest = () -> {
+            if (startedGuiTest.getAndSet(false)) {
+                SwingUtilities.invokeLater(() -> testRunController.dispatch(ActionNames.ACTION_STOP));
+            }
+        };
         org.qainsights.jmeter.ai.fix.PlanBackup backups = new org.qainsights.jmeter.ai.fix.PlanBackup();
         AtomicReference<Thread> runningThread = new AtomicReference<>();
 
@@ -218,11 +245,8 @@ final class AgentCommandRunner {
                                 new AgentRunListeners(
                                         line -> publish(AgentChunk.progress(line)),
                                         call -> {
-                                            if (AgentLoop.isPlanEditingTool(call.getName())
-                                                    || (ParameterizeValuesHandler.PARAMETERIZE_VALUES.equals(call.getName())
-                                                    && call.getArguments() != null
-                                                    && ParameterizeValuesHandler.writesFile(call.getArguments()))) {
-                                                mutatedPlan.set(true);
+                                            if (changesPlan(call)) {
+                                                attemptedPlanEdit.set(true);
                                             }
                                             glowController.onToolCallStarted(elementIdOf(call));
                                         },
@@ -241,7 +265,23 @@ final class AgentCommandRunner {
                                                 cb.appendJevTriage(triage, selectedModel);
                                             }
                                         },
-                                        summary -> offeredFix.set(summary.getFailureCount() > 0)),
+                                        summary -> offeredFix.set(summary.getFailureCount() > 0),
+                                        (call, outcome) -> {
+                                            if (outcome.isError()) {
+                                                return;
+                                            }
+                                            if (changesPlan(call)) {
+                                                editedPlan.set(true);
+                                            }
+                                            if (RunTestHandler.RUN_TEST.equals(call.getName())) {
+                                                startedGuiTest.set(true);
+                                                if (cancelled.get()) {
+                                                    stopGuiTest.run();
+                                                }
+                                            } else if (StopTestHandler.STOP_TEST.equals(call.getName())) {
+                                                startedGuiTest.set(false);
+                                            }
+                                        }),
                                 cancelled::get);
                     } finally {
                         glowController.onRunFinished();
@@ -263,7 +303,7 @@ final class AgentCommandRunner {
                             || ProviderErrors.isConfigurationError(agentError, provider)) {
                         throw agentError;
                     }
-                    if (mutatedPlan.get()) {
+                    if (attemptedPlanEdit.get()) {
                         Telemetry.record(TelemetryFeature.OUTCOME_ERROR);
                         Telemetry.recordError(agentError);
                         log.error("Agent loop failed after attempting a plan edit; skipping plain-chat fallback", agentError);
@@ -344,12 +384,17 @@ final class AgentCommandRunner {
                     cb.onWorkerError("Error running the agent", e,
                             errorMessage, selectedModel);
                 } finally {
+                    boolean current = stillCurrent == null || stillCurrent.getAsBoolean();
                     if (backupFile != null) {
-                        if (mutatedPlan.get() && (stillCurrent == null || stillCurrent.getAsBoolean())) {
-                            attachUndoFooterIfChanged(backups, backupFile, beforeSnapshot, beforeHash, mutatedPlan.get());
+                        if (attemptedPlanEdit.get() && current) {
+                            attachUndoFooterIfChanged(backups, backupFile, beforeSnapshot, beforeHash,
+                                    attemptedPlanEdit.get());
                         } else {
                             releaseBackup(backups, backupFile);
                         }
+                    } else if (editedPlan.get() && current) {
+                        cb.appendMessageToChat("The agent changed the test plan, but a backup could not be created. "
+                                + "Undo is unavailable for this run.");
                     }
                 }
             }
@@ -363,6 +408,7 @@ final class AgentCommandRunner {
                 }
             }
             org.qainsights.jmeter.ai.agent.jmeter.TestPlanRunner.stopActive(true);
+            stopGuiTest.run();
         });
         cb.showStopButton();
         worker.execute();

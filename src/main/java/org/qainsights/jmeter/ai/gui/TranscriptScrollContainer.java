@@ -6,6 +6,7 @@ import java.awt.EventQueue;
 import java.awt.FlowLayout;
 import java.awt.Point;
 import java.awt.event.KeyEvent;
+import java.awt.event.MouseEvent;
 import java.awt.event.MouseWheelEvent;
 import javax.swing.BorderFactory;
 import javax.swing.JPanel;
@@ -112,7 +113,8 @@ final class TranscriptScrollContainer extends JPanel {
             return true;
         }
         var event = EventQueue.getCurrentEvent();
-        return (event instanceof KeyEvent || event instanceof MouseWheelEvent)
+        return (event instanceof KeyEvent || event instanceof MouseWheelEvent
+                        || event instanceof MouseEvent mouse && mouse.getID() == MouseEvent.MOUSE_DRAGGED)
                 && event.getSource() instanceof Component source
                 && SwingUtilities.isDescendingFrom(source, scrollPane);
     }

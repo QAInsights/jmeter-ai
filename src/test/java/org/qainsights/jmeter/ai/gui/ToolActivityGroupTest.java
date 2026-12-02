@@ -1,12 +1,57 @@
 package org.qainsights.jmeter.ai.gui;
 
+import java.awt.GraphicsEnvironment;
+import javax.swing.JFrame;
+import javax.swing.JScrollPane;
+import javax.swing.SwingUtilities;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 class ToolActivityGroupTest {
+
+    @Test
+    void liveActivityFollowsOnlyWhileItsInnerViewportIsPinned() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        JFrame frame = new JFrame();
+        ToolActivityGroup group = new ToolActivityGroup();
+        var pane = (JScrollPane) ((javax.swing.JPanel) group.getComponent(1)).getComponent(0);
+        var bar = pane.getVerticalScrollBar();
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                frame.add(group, java.awt.BorderLayout.NORTH);
+                for (int i = 0; i < 40; i++) {
+                    group.addLine("Activity line " + i);
+                }
+                frame.setSize(380, 330);
+                frame.setVisible(true);
+                frame.validate();
+            });
+            SwingUtilities.invokeAndWait(() -> {
+                assertTrue(bar.isVisible());
+                assertTrue(ChatScroller.isPinnedToBottom(pane));
+                group.addLine("A new activity line while pinned");
+                frame.validate();
+            });
+            SwingUtilities.invokeAndWait(() -> {
+                assertTrue(ChatScroller.isPinnedToBottom(pane));
+                bar.setValueIsAdjusting(true);
+                bar.setValue(10);
+                bar.setValueIsAdjusting(false);
+                group.addLine("A new activity line while unpinned");
+                frame.validate();
+            });
+            SwingUtilities.invokeAndWait(() -> assertEquals(10, bar.getValue()));
+        } finally {
+            SwingUtilities.invokeAndWait(() -> {
+                group.dispose();
+                frame.dispose();
+            });
+        }
+    }
 
     @Test
     void startsRunningAndExpanded() {

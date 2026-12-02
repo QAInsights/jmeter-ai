@@ -191,14 +191,16 @@ class JMeterAgentTest {
         assertTrue(progressLines.stream().noneMatch(l -> l.contains("declined")));
     }
 
-    @Test
-    void runRestricted_stopBeforeConfirmationDeclinesToolWithoutOpeningGate() {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void runRestricted_stopBeforeOrDuringConfirmationPreventsToolExecution(boolean duringConfirmation) {
         AtomicBoolean stopRequested = new AtomicBoolean();
         AtomicInteger confirmationCalls = new AtomicInteger();
         AtomicInteger toolExecutions = new AtomicInteger();
         AtomicInteger modelNextCalls = new AtomicInteger();
         ToolConfirmationGate confirmationGate = (toolName, args) -> {
             confirmationCalls.incrementAndGet();
+            stopRequested.set(true);
             return true;
         };
         AgentChatModelFactory modelFactory = (specs, systemPrompt, priorTurns) -> new ChatModel() {
@@ -230,11 +232,11 @@ class JMeterAgentTest {
         JMeterAgent agent = new JMeterAgent(modelFactory, 5, confirmationGate);
 
         AgentLoop.AgentResult result = agent.runRestricted("stop", registry, "",
-                new AgentRunListeners(null, call -> stopRequested.set(true), null, null, null),
+                new AgentRunListeners(null, call -> stopRequested.set(!duringConfirmation), null, null, null),
                 stopRequested::get);
 
         assertFalse(result.isCompleted());
-        assertEquals(0, confirmationCalls.get());
+        assertEquals(duringConfirmation ? 1 : 0, confirmationCalls.get());
         assertEquals(0, toolExecutions.get());
         assertEquals(0, modelNextCalls.get());
     }

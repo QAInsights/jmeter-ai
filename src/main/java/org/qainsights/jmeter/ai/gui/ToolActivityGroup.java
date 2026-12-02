@@ -2,10 +2,14 @@ package org.qainsights.jmeter.ai.gui;
 
 import java.awt.BorderLayout;
 import java.awt.Cursor;
+import java.awt.EventQueue;
 import java.awt.Font;
+import java.awt.event.InputEvent;
 import javax.swing.BorderFactory;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+import javax.swing.SwingUtilities;
 import javax.swing.JTextArea;
 import javax.swing.Timer;
 import javax.swing.text.DefaultCaret;
@@ -75,7 +79,7 @@ class ToolActivityGroup extends JPanel {
         bodyArea.setBorder(BorderFactory.createEmptyBorder(
                 0, UiTokens.SPACE_4, UiTokens.SPACE_3, UiTokens.SPACE_3));
 
-        javax.swing.JScrollPane bodyScroll = new javax.swing.JScrollPane(
+        JScrollPane bodyScroll = new JScrollPane(
                 bodyArea,
                 javax.swing.ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED,
                 javax.swing.ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER) {
@@ -89,6 +93,7 @@ class ToolActivityGroup extends JPanel {
         bodyScroll.setBorder(BorderFactory.createEmptyBorder());
         bodyScroll.setOpaque(false);
         bodyScroll.getViewport().setOpaque(false);
+        followLiveActivity(bodyScroll);
 
         bodyWrapper = new JPanel(new BorderLayout());
         bodyWrapper.setOpaque(false);
@@ -102,6 +107,43 @@ class ToolActivityGroup extends JPanel {
         });
         spinnerTimer.start();
         updateHeader();
+    }
+
+    private void followLiveActivity(JScrollPane scrollPane) {
+        var bar = scrollPane.getVerticalScrollBar();
+        bar.getModel().addChangeListener(new javax.swing.event.ChangeListener() {
+            private int extent = bar.getVisibleAmount();
+            private int maximum = bar.getMaximum();
+            private int value = bar.getValue();
+            private boolean following = true;
+            private boolean queued;
+
+            @Override
+            public void stateChanged(javax.swing.event.ChangeEvent event) {
+                boolean geometryChanged = extent != bar.getVisibleAmount() || maximum != bar.getMaximum();
+                boolean positionChanged = value != bar.getValue();
+                extent = bar.getVisibleAmount();
+                maximum = bar.getMaximum();
+                value = bar.getValue();
+                var input = EventQueue.getCurrentEvent();
+                boolean scrollInput = bar.getValueIsAdjusting()
+                        || value != scrollPane.getViewport().getViewPosition().y
+                        || input instanceof InputEvent && input.getSource() instanceof java.awt.Component source
+                                && SwingUtilities.isDescendingFrom(source, scrollPane);
+                boolean atBottom = ChatScroller.isPinnedToBottom(scrollPane);
+                if (!geometryChanged && positionChanged && scrollInput) {
+                    following = atBottom;
+                }
+                if (running && following && !atBottom && !bar.getValueIsAdjusting() && !queued) {
+                    queued = true;
+                    SwingUtilities.invokeLater(() -> {
+                        queued = false;
+                        ChatScroller.scrollToBottomIfPinned(scrollPane,
+                                running && following && !bar.getValueIsAdjusting());
+                    });
+                }
+            }
+        });
     }
 
     /** Appends one tool-activity line to the group body. */

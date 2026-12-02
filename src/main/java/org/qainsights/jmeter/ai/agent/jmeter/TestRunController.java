@@ -39,14 +39,13 @@ public interface TestRunController {
     boolean isRunning();
 
     /**
-     * Live controller: dispatches through {@link ActionRouter#actionPerformed}
-     * on the EDT, exactly like JMeter's own Start/Stop/Shutdown toolbar
+     * Live controller: queues on the EDT through {@link ActionRouter#actionPerformed},
+     * exactly like JMeter's own Start/Stop/Shutdown toolbar
      * buttons, and reports running state via
      * {@link JMeterContextService#getNumberOfThreads()} - the same active-
      * thread counter JMeter's own status bar uses.
      */
     static TestRunController live() {
-        EdtExecutor edt = EdtExecutor.swing();
         return new TestRunController() {
             @Override
             public boolean dispatch(String actionName) {
@@ -54,8 +53,8 @@ public interface TestRunController {
                 if (gui == null) {
                     return false;
                 }
-                edt.run(() -> ActionRouter.getInstance().actionPerformed(
-                        new ActionEvent(TestRunController.class, ActionEvent.ACTION_PERFORMED, actionName)));
+                ActionRouter.getInstance().actionPerformed(
+                        new ActionEvent(TestRunController.class, ActionEvent.ACTION_PERFORMED, actionName));
                 return true;
             }
 

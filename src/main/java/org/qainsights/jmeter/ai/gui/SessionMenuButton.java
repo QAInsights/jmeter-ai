@@ -135,7 +135,8 @@ class SessionMenuButton extends QuietButton {
     }
 
     static String sessionLabel(ConversationSession session) {
-        String preview = session.turns().stream()
+        var displayTurns = session.displayTurns();
+        String preview = displayTurns.stream()
                 .filter(t -> "user".equals(t.role()))
                 .map(ConversationSession.Turn::text)
                 .map(org.qainsights.jmeter.ai.service.attach.AttachmentMarkerParser::stripMarkers)
@@ -146,7 +147,7 @@ class SessionMenuButton extends QuietButton {
         if (preview.length() > 42) {
             preview = preview.substring(0, 42) + "\u2026";
         }
-        int turns = session.turns().size();
+        int turns = displayTurns.size();
         return preview + " (" + turns + (turns == 1 ? " msg)" : " msgs)");
     }
 

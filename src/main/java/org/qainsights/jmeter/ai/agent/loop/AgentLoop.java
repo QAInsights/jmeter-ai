@@ -150,10 +150,17 @@ public final class AgentLoop {
     public AgentResult run(String userMessage, Consumer<String> progress,
                             Consumer<AssistantTurn.ToolCall> onToolCallStarted,
                             Consumer<String> reasoning) {
+        return run(userMessage, progress, onToolCallStarted, reasoning, null);
+    }
+
+    public AgentResult run(String userMessage, Consumer<String> progress,
+                            Consumer<AssistantTurn.ToolCall> onToolCallStarted,
+                            Consumer<String> reasoning,
+                            java.util.function.BiConsumer<AssistantTurn.ToolCall, ToolOutcome> toolCompleted) {
         TokenUsageTracker usage = model.usageTracker();
         AgentResult result = null;
         try {
-            result = runTurns(userMessage, progress, onToolCallStarted, reasoning);
+            result = runTurns(userMessage, progress, onToolCallStarted, reasoning, toolCompleted);
             return result;
         } finally {
             if (usage != null && usage.turns() > 0) {
@@ -167,7 +174,8 @@ public final class AgentLoop {
     }
 
     private AgentResult runTurns(String userMessage, Consumer<String> progress,
-                                 Consumer<AssistantTurn.ToolCall> onToolCallStarted, Consumer<String> reasoning) {
+                                 Consumer<AssistantTurn.ToolCall> onToolCallStarted, Consumer<String> reasoning,
+                                 java.util.function.BiConsumer<AssistantTurn.ToolCall, ToolOutcome> toolCompleted) {
         Consumer<String> sink = progress == null ? s -> { } : progress;
         Consumer<AssistantTurn.ToolCall> toolSink = onToolCallStarted == null ? c -> { } : onToolCallStarted;
         Consumer<String> reasoningSink = reasoning == null ? s -> { } : reasoning;
@@ -214,16 +222,19 @@ public final class AgentLoop {
                 }
                 toolSink.accept(call);
                 sink.accept(AgentActivityFormatter.formatCall(call));
-                ToolResult result = executor.execute(call.getName(), call.getArguments());
+                ToolResult result = executor.execute(call.getName(), call.getArguments(), this::stopped);
                 if (ToolExecutor.ERR_DECLINED.equals(result.getErrorCode())) {
                     userDeclinedTool = true;
+                }
+                ToolOutcome outcome = ToolOutcome.from(call, result);
+                if (toolCompleted != null) {
+                    toolCompleted.accept(call, outcome);
                 }
                 if (stopped()) {
                     return AgentResult.exhausted(turn.getText(), iterations);
                 }
-                ToolOutcome outcome = ToolOutcome.from(call, result);
                 String activityResult = AgentActivityFormatter.formatResult(call, outcome);
-                sink.accept("\u2190 " + (outcome.isError() ? activityResult : truncate(activityResult)));
+                sink.accept("\u2190 " + truncate(activityResult));
                 if (!outcome.isError() && isPlanEditingTool(outcome.getName())) {
                     planChanged = true;
                 }

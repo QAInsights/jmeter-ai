@@ -235,7 +235,8 @@ public final class ConfirmationPreview {
         } catch (IllegalArgumentException e) {
             return new Preview("Correlation selection is invalid",
                     List.of(new Row("Candidates", "invalid selection")),
-                    "No candidates will be applied. Select valid candidate IDs.", Level.WARN);
+                    "No candidates will be applied. Deny this request and ask the agent to scan again. "
+                            + e.getMessage(), Level.WARN);
         }
         int count = matched.size();
         List<Row> rows = new ArrayList<>();
