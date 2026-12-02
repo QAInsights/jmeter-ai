@@ -105,6 +105,9 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
 
     void setRetryHandler(Runnable handler) {
         this.retryHandler = handler;
+        if (handler == null) {
+            attachRetryToLatestAssistant(null);
+        }
     }
 
     void setAssistantMetadataSupplier(java.util.function.Supplier<String> supplier) {
@@ -246,6 +249,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         String partial = streamingCard.getText();
         streamingCard.setMarkdownContent(partial);
         relayout(streamingCard);
+        attachRetryToLatestAssistant(streamingCard);
         streamingCard = null;
         return partial;
     }
@@ -579,8 +583,13 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         if (!shouldScroll) {
             return;
         }
-        javax.swing.SwingUtilities.invokeLater(() ->
-                ChatScroller.scrollToBottomIfPinned(ChatScroller.scrollPaneOf(this), true));
+        javax.swing.JScrollPane scrollPane = ChatScroller.scrollPaneOf(this);
+        if (scrollPane != null) {
+            javax.swing.JScrollBar bar = scrollPane.getVerticalScrollBar();
+            int position = bar.getValue();
+            javax.swing.SwingUtilities.invokeLater(() ->
+                    ChatScroller.scrollToBottomIfPinned(scrollPane, bar.getValue() >= position));
+        }
     }
 
     /**

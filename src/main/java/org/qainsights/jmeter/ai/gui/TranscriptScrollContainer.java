@@ -3,6 +3,7 @@ package org.qainsights.jmeter.ai.gui;
 import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.FlowLayout;
+import java.awt.Point;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
 import javax.swing.BorderFactory;
@@ -10,6 +11,7 @@ import javax.swing.JPanel;
 import javax.swing.JScrollBar;
 import javax.swing.JScrollPane;
 import javax.swing.OverlayLayout;
+import javax.swing.SwingUtilities;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 
@@ -38,7 +40,16 @@ final class TranscriptScrollContainer extends JPanel {
         buttonRow.setBorder(BorderFactory.createEmptyBorder(0, 0, UiTokens.SPACE_2, 0));
         buttonRow.add(jumpButton);
 
-        JPanel overlay = new JPanel(new BorderLayout());
+        JPanel overlay = new JPanel(new BorderLayout()) {
+            @Override
+            public boolean contains(int x, int y) {
+                if (!jumpButton.isShowing()) {
+                    return false;
+                }
+                Point point = SwingUtilities.convertPoint(this, x, y, jumpButton);
+                return jumpButton.contains(point);
+            }
+        };
         overlay.setOpaque(false);
         overlay.add(buttonRow, BorderLayout.SOUTH);
         overlay.setAlignmentX(Component.CENTER_ALIGNMENT);

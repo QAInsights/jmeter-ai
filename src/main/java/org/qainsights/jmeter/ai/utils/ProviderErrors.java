@@ -59,9 +59,10 @@ public final class ProviderErrors {
                     + "Pick a model from the list, which only shows tool-capable models, or "
                     + "switch Agent Mode off for plain chat.";
         } else if (status == 401) {
-            text = "Authentication failed (HTTP 401): the provider rejected the API key. "
-                    + "Update your API key in Connect a provider (no restart needed), "
-                    + "or check user.properties.";
+            text = "Authentication failed (HTTP 401): the provider rejected the request credentials. "
+                    + "For providers configured in Connect a provider, update the API key there (no restart needed). "
+                    + "For manual configuration, check user.properties or jmeter.properties. "
+                    + "If using Bedrock with AWS credentials, check the AWS credential chain.";
         } else if (status == 403) {
             text = "Access denied (HTTP 403): the API key is not allowed to use this model or "
                     + "endpoint. Check your plan, organization, or gateway permissions.";

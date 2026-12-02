@@ -16,7 +16,7 @@ final class ThinkingRow extends JPanel {
     private final JLabel label;
     private final SpinnerIcon spinner = new SpinnerIcon(12);
     private final Timer timer;
-    private final long startedAtMillis = System.currentTimeMillis();
+    private final long startedAtNanos = System.nanoTime();
 
     ThinkingRow() {
         super(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 0, 0));
@@ -45,7 +45,7 @@ final class ThinkingRow extends JPanel {
 
     private void advance() {
         spinner.advance();
-        long seconds = (System.currentTimeMillis() - startedAtMillis) / 1000L;
+        long seconds = java.util.concurrent.TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - startedAtNanos);
         label.setText(seconds >= 2
                 ? "Feather Wand is thinking\u2026 (" + seconds + "s)"
                 : "Feather Wand is thinking\u2026");

@@ -92,7 +92,7 @@ final class ComposerViewport extends JPanel {
             setToolTipText("Drag to resize \u00B7 Double-click to reset");
             setPreferredSize(new Dimension(UiTokens.SPACE_6 * 2, GRIP_HEIGHT));
             getAccessibleContext().setAccessibleName("Resize message box");
-            getAccessibleContext().setAccessibleDescription("Use the Up and Down arrow keys to resize.");
+            getAccessibleContext().setAccessibleDescription("Use Up and Down to resize, or Home to reset.");
             addFocusListener(new FocusAdapter() {
                 @Override
                 public void focusGained(FocusEvent event) {
@@ -121,9 +121,7 @@ final class ComposerViewport extends JPanel {
                 @Override
                 public void mouseClicked(MouseEvent event) {
                     if (SwingUtilities.isLeftMouseButton(event) && event.getClickCount() == 2) {
-                        manualHeight = 0;
-                        revalidate();
-                        repaint();
+                        resetHeight();
                     }
                 }
 
@@ -157,6 +155,19 @@ final class ComposerViewport extends JPanel {
             addMouseMotionListener(mouse);
             bindArrow(KeyEvent.VK_UP, "expand", UiTokens.SPACE_4);
             bindArrow(KeyEvent.VK_DOWN, "shrink", -UiTokens.SPACE_4);
+            getInputMap(WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_HOME, 0), "reset");
+            getActionMap().put("reset", new AbstractAction() {
+                @Override
+                public void actionPerformed(ActionEvent event) {
+                    resetHeight();
+                }
+            });
+        }
+
+        private void resetHeight() {
+            manualHeight = 0;
+            revalidate();
+            repaint();
         }
 
         private void bindArrow(int keyCode, String action, int change) {

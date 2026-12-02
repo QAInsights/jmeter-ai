@@ -28,7 +28,7 @@ class ThinkingCard extends JPanel {
     private final JTextArea bodyArea;
     private final JPanel bodyWrapper;
     private final Timer spinnerTimer;
-    private final long startedAtMillis = System.currentTimeMillis();
+    private final long startedAtNanos = System.nanoTime();
 
     private long elapsedSeconds;
     private boolean running = true;
@@ -98,7 +98,7 @@ class ThinkingCard extends JPanel {
             return;
         }
         running = false;
-        elapsedSeconds = (System.currentTimeMillis() - startedAtMillis) / 1000L;
+        elapsedSeconds = java.util.concurrent.TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - startedAtNanos);
         spinnerTimer.stop();
         setCollapsed(true);
     }
@@ -160,7 +160,7 @@ class ThinkingCard extends JPanel {
         String chevron = collapsed ? "▸ " : "▾ ";
         headerLabel.setForeground(running ? ThemeColors.accent() : ThemeColors.secondaryText());
         if (running) {
-            long seconds = (System.currentTimeMillis() - startedAtMillis) / 1000L;
+            long seconds = java.util.concurrent.TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - startedAtNanos);
             headerLabel.setIcon(spinner);
             headerLabel.setIconTextGap(UiTokens.SPACE_1);
             headerLabel.setText(seconds >= 2

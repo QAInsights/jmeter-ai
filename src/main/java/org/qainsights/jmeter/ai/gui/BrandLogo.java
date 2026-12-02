@@ -54,7 +54,11 @@ public final class BrandLogo {
         return new Icon() {
             @Override
             public void paintIcon(Component c, Graphics g, int x, int y) {
-                Graphics2D g2 = (Graphics2D) g.create();
+                if (!(g instanceof Graphics2D graphics)) {
+                    g.drawImage(img, x, y, size, size, c);
+                    return;
+                }
+                Graphics2D g2 = (Graphics2D) graphics.create();
                 try {
                     setQualityHints(g2);
                     g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION,

@@ -55,6 +55,20 @@ class CommandDispatcherStreamingTest {
     // ==================== Streaming Dispatch Path ====================
 
     @Test
+    void onlyPlainProviderChatOffersRetry() {
+        commandDispatcher.dispatch("@code");
+        verify(cb).onUserSubmission("@code");
+        verify(cb, never()).onRetryableChat(any(), any());
+
+        aiConfigMockedStatic.when(AiConfig::isStreamingEnabled).thenReturn(true);
+        setupSuccessfulStreaming();
+        commandDispatcher.dispatch("Display prompt", "Expanded prompt");
+        verify(cb).onRetryableChat("Display prompt", "Expanded prompt");
+        commandDispatcher.retryChat("Display prompt", "Expanded prompt");
+        verify(cb, times(2)).getAiStreamResponse(eq("Expanded prompt"), any(), any(), any());
+    }
+
+    @Test
     void testDispatch_whenStreamingEnabled_callsShowStopButton() {
         aiConfigMockedStatic.when(AiConfig::isStreamingEnabled).thenReturn(true);
         setupSuccessfulStreaming();

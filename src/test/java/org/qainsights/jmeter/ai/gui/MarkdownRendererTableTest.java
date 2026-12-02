@@ -17,6 +17,16 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class MarkdownRendererTableTest {
 
+    @Test
+    void keepsInlineCodeWithinEmphasisAndLeavesUnmatchedStarsLiteral() throws Exception {
+        StyledDocument doc = render("*before `code` after*\n\n2 ** 3\n\n  -   item");
+        String rendered = doc.getText(0, doc.getLength());
+        assertTrue(rendered.contains("before code after\n"), rendered);
+        assertTrue(rendered.contains("2 ** 3"), rendered);
+        assertTrue(rendered.contains("  \u2022 item"), rendered);
+        assertTrue(StyleConstants.isItalic(doc.getCharacterElement(rendered.indexOf("after")).getAttributes()));
+    }
+
     private static StyledDocument render(String markdown) throws Exception {
         StyledDocument doc = new DefaultStyledDocument();
         new MarkdownRenderer().process(doc, markdown);

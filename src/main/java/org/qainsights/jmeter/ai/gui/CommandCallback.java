@@ -23,6 +23,12 @@ public interface CommandCallback {
 
     void appendUserMessage(String message);
 
+    default void onUserSubmission(String displayMessage) {
+    }
+
+    default void onRetryableChat(String displayMessage, String modelMessage) {
+    }
+
     void appendLoadingIndicator();
 
     void removeLoadingIndicator();

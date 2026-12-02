@@ -149,6 +149,7 @@ class MessageCard extends JPanel {
         if (metaLabel != null) {
             boolean hasMeta = metadata != null && !metadata.isBlank();
             metaLabel.setText(hasMeta ? "\u00B7 " + metadata : "");
+            metaLabel.setToolTipText(hasMeta ? metadata : null);
             metaLabel.setVisible(hasMeta);
         }
     }
@@ -159,6 +160,10 @@ class MessageCard extends JPanel {
      * prompt library, since session-scoped marker ids are meaningless later.
      */
     String textForPrompt() {
+        return textWithAttachmentNames().replaceAll("[ \\t]+", " ").replaceAll(" ?\\n ?", "\n").trim();
+    }
+
+    private String textWithAttachmentNames() {
         String text = getText();
         java.util.regex.Matcher matcher =
                 org.qainsights.jmeter.ai.service.attach.AttachmentMarkerParser.MARKER_PATTERN.matcher(text);
@@ -170,7 +175,7 @@ class MessageCard extends JPanel {
                     attachment != null ? "[" + attachment.getFileName() + "]" : ""));
         }
         matcher.appendTail(out);
-        return out.toString().replaceAll("[ \\t]+", " ").replaceAll(" ?\\n ?", "\n").trim();
+        return out.toString();
     }
 
     /** Header row: bold sender name on the left, Copy button on the right. */
@@ -190,7 +195,30 @@ class MessageCard extends JPanel {
                 senderLabel.setIconTextGap(UiTokens.SPACE_1);
             }
         }
-        metaLabel = new JLabel("");
+        metaLabel = new JLabel("") {
+            @Override
+            protected void paintComponent(java.awt.Graphics graphics) {
+                String full = getText();
+                java.awt.Insets insets = getInsets();
+                int available = getWidth() - insets.left - insets.right;
+                java.awt.FontMetrics metrics = graphics.getFontMetrics(getFont());
+                if (full == null || metrics.stringWidth(full) <= available) {
+                    super.paintComponent(graphics);
+                    return;
+                }
+                String ellipsis = "\u2026";
+                int end = full.length();
+                while (end > 0 && metrics.stringWidth(full.substring(0, end) + ellipsis) > available) {
+                    end = full.offsetByCodePoints(end, -1);
+                }
+                if (metrics.stringWidth(ellipsis) <= available) {
+                    graphics.setFont(getFont());
+                    graphics.setColor(getForeground());
+                    int baseline = (getHeight() - metrics.getHeight()) / 2 + metrics.getAscent();
+                    graphics.drawString(full.substring(0, end) + ellipsis, insets.left, baseline);
+                }
+            }
+        };
         metaLabel.setFont(UiTokens.caption(metaLabel.getFont()));
         metaLabel.setMinimumSize(new java.awt.Dimension(0, 0));
         metaLabel.setVisible(false);
@@ -214,7 +242,7 @@ class MessageCard extends JPanel {
         copyResetTimer = new Timer(2000, ev -> copy.setText("Copy"));
         copyResetTimer.setRepeats(false);
         copy.addActionListener(e -> {
-            String clipboardText = role == Role.USER ? textForPrompt() : getText();
+            String clipboardText = role == Role.USER ? textWithAttachmentNames() : getText();
             java.awt.Toolkit.getDefaultToolkit()
                 .getSystemClipboard()
                 .setContents(
@@ -235,7 +263,7 @@ class MessageCard extends JPanel {
             editButton.setVisible(editHandler != null);
             editButton.addActionListener(e -> {
                 if (editHandler != null) {
-                    editHandler.accept(textForPrompt());
+                    editHandler.accept(textWithAttachmentNames());
                 }
             });
             copyWrap.add(editButton);

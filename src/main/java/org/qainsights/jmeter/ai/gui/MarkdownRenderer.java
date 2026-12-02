@@ -187,7 +187,7 @@ class MarkdownRenderer {
                 }
                 String indent = line.substring(0, markerIdx);
                 doc.insertString(doc.getLength(), indent + "\u2022 ", bold);
-                processInline(doc, line.substring(markerIdx + 2), styles, false);
+                processInline(doc, line.substring(markerIdx + 1).stripLeading(), styles, false);
             } else {
                 processInline(doc, line, styles, true);
             }
@@ -291,6 +291,7 @@ class MarkdownRenderer {
     ) throws BadLocationException {
         StringBuilder currentText = new StringBuilder();
         SimpleAttributeSet currentStyle = styles.normal;
+        SimpleAttributeSet outsideCodeStyle = styles.normal;
 
         int i = 0;
         while (i < line.length()) {
@@ -327,6 +328,8 @@ class MarkdownRenderer {
                 currentStyle = currentStyle == styles.bold ? styles.normal : styles.bold;
                 i += 2;
             } else if (currentStyle != styles.code && c == '*'
+                    && (i + 1 == line.length() || line.charAt(i + 1) != '*')
+                    && (i == 0 || line.charAt(i - 1) != '*')
                     && (currentStyle == styles.italic || line.indexOf('*', i + 1) >= 0)) {
                 // Check for italic (*text*) only when a closing '*' exists on this line
                 doc.insertString(doc.getLength(), currentText.toString(), currentStyle);
@@ -353,7 +356,12 @@ class MarkdownRenderer {
                 }
                 doc.insertString(doc.getLength(), currentText.toString(), currentStyle);
                 currentText.setLength(0);
-                currentStyle = currentStyle == styles.code ? styles.normal : styles.code;
+                if (currentStyle == styles.code) {
+                    currentStyle = outsideCodeStyle;
+                } else {
+                    outsideCodeStyle = currentStyle;
+                    currentStyle = styles.code;
+                }
                 i++;
             } else {
                 currentText.append(c);

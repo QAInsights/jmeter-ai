@@ -438,6 +438,28 @@ class AiChatPanelTest {
     // --- F5: conversation persistence ----------------------------------------
 
     @Test
+    void recentChatDoesNotReplaceActiveOrBusyConversation() throws Exception {
+        AiChatPanel panel = new AiChatPanel();
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            panel.addToConversationHistory("original question");
+            var stale = panel.buildSession();
+            panel.addToConversationHistory("completed response");
+            panel.restoreSession(stale);
+            assertEquals(java.util.List.of("original question", "completed response"), panel.getConversationHistory());
+
+            var other = org.qainsights.jmeter.ai.service.session.ConversationSession.fromHistory(
+                    "other", 0L, "", java.util.List.of("another chat"), java.util.List.of(1L), java.util.List.of());
+            panel.setInputEnabled(false);
+            panel.restoreSession(other);
+            panel.startNewConversation();
+            assertEquals(stale.id(), panel.currentSessionId());
+            panel.setInputEnabled(true);
+            panel.restoreSession(other);
+            assertEquals("other", panel.currentSessionId());
+        });
+    }
+
+    @Test
     void turnsAreAutosavedToSessionFile() throws Exception {
         AiChatPanel panel = new AiChatPanel();
         panel.addToConversationHistory("hello");

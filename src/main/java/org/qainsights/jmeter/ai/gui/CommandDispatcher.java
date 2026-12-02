@@ -88,10 +88,7 @@ public class CommandDispatcher {
             return;
         }
 
-        log.info("Sending user message: {}", message);
-        cb.appendUserMessage("You: " + displayMessage);
-        cb.addToConversationHistory(message);
-        cb.appendLoadingIndicator();
+        appendSubmission(displayMessage, message);
 
         // An armed Record Mode session consumes the next message as its recording brief.
         if (org.qainsights.jmeter.ai.record.RecordingSessionController.getInstance().getSnapshot()
@@ -166,10 +163,7 @@ public class CommandDispatcher {
             return;
         }
 
-        Telemetry.noteModel(cb.getSelectedModel());
-        Telemetry.record(TelemetryFeature.CHAT_MESSAGE);
-        Telemetry.recordChatProvider(cb.getSelectedModel());
-
+        recordChatRequest();
         log.info("Checking if message is an element request: '{}'", message);
         cb.setInputEnabled(false);
 
@@ -184,6 +178,32 @@ public class CommandDispatcher {
             return;
         }
 
+        requestChatResponse(displayMessage, message);
+    }
+
+    void retryChat(String displayMessage, String modelMessage) {
+        appendSubmission(displayMessage, modelMessage);
+        recordChatRequest();
+        cb.setInputEnabled(false);
+        requestChatResponse(displayMessage, modelMessage);
+    }
+
+    private void recordChatRequest() {
+        Telemetry.noteModel(cb.getSelectedModel());
+        Telemetry.record(TelemetryFeature.CHAT_MESSAGE);
+        Telemetry.recordChatProvider(cb.getSelectedModel());
+    }
+
+    private void appendSubmission(String displayMessage, String modelMessage) {
+        log.info("Sending user message: {}", modelMessage);
+        cb.onUserSubmission(displayMessage);
+        cb.appendUserMessage("You: " + displayMessage);
+        cb.addToConversationHistory(modelMessage);
+        cb.appendLoadingIndicator();
+    }
+
+    private void requestChatResponse(String displayMessage, String message) {
+        cb.onRetryableChat(displayMessage, message);
         if (AiConfig.isStreamingEnabled()) {
             log.info("Processing as streaming AI request");
             cb.showStopButton();

@@ -122,6 +122,20 @@ public final class ConversationStore {
                 .map(SessionFile::session);
     }
 
+    public synchronized Optional<ConversationSession> load(String id) {
+        if (!isValidSessionId(id)) {
+            return Optional.empty();
+        }
+        Path file = dir.resolve(id + ".json");
+        try {
+            ConversationSession session = fromJson(MAPPER.readTree(file.toFile()));
+            return id.equals(session.id()) ? Optional.of(session) : Optional.empty();
+        } catch (Exception e) {
+            log.debug("Could not read session {}", id, e);
+            return Optional.empty();
+        }
+    }
+
     /** Up to {@code limit} most recently updated sessions, newest first. */
     public synchronized List<ConversationSession> loadRecent(int limit) {
         if (limit <= 0) {

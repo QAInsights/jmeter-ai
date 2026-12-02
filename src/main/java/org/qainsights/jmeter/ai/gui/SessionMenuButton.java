@@ -14,6 +14,7 @@ import javax.swing.JMenu;
 import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
 import javax.swing.JPopupMenu;
+import javax.swing.SwingWorker;
 import javax.swing.filechooser.FileNameExtensionFilter;
 
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
@@ -38,7 +39,7 @@ class SessionMenuButton extends QuietButton {
     private final transient Component dialogParent;
     private final transient Supplier<ConversationSession> sessionSupplier;
     private final transient Supplier<List<ConversationSession>> recentSessionsSupplier;
-    private final transient Consumer<ConversationSession> onRestoreSession;
+    private final transient Consumer<String> onRestoreSession;
     private final JPopupMenu menu;
     private JMenu recentChatsMenu;
 
@@ -54,7 +55,7 @@ class SessionMenuButton extends QuietButton {
             Supplier<ConversationSession> sessionSupplier,
             Runnable connectProvider,
             Supplier<List<ConversationSession>> recentSessionsSupplier,
-            Consumer<ConversationSession> onRestoreSession) {
+            Consumer<String> onRestoreSession) {
         super("");
         this.dialogParent = dialogParent;
         this.sessionSupplier = sessionSupplier;
@@ -83,17 +84,42 @@ class SessionMenuButton extends QuietButton {
         menu.addSeparator();
         menu.add(telemetryToggleItem());
         addActionListener(e -> {
-            populateRecentChats();
+            loadRecentChats();
             menu.show(this, 0, getHeight());
         });
     }
 
-    private void populateRecentChats() {
-        if (recentChatsMenu == null || recentSessionsSupplier == null || onRestoreSession == null) {
+    void loadRecentChats() {
+        if (recentChatsMenu == null || !recentChatsMenu.isEnabled()) {
             return;
         }
+        recentChatsMenu.setEnabled(false);
+        recentChatsMenu.setText("Loading recent chats…");
+        new SwingWorker<List<ConversationSession>, Void>() {
+            @Override
+            protected List<ConversationSession> doInBackground() {
+                return recentSessionsSupplier.get();
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    populateRecentChats(get());
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                } catch (java.util.concurrent.ExecutionException ex) {
+                    log.warn("Could not list recent conversations", ex);
+                    populateRecentChats(List.of());
+                } finally {
+                    recentChatsMenu.setText("Recent chats");
+                    recentChatsMenu.setEnabled(true);
+                }
+            }
+        }.execute();
+    }
+
+    private void populateRecentChats(List<ConversationSession> recent) {
         recentChatsMenu.removeAll();
-        List<ConversationSession> recent = recentSessionsSupplier.get();
         if (recent == null || recent.isEmpty()) {
             JMenuItem empty = new JMenuItem("No saved chats yet");
             empty.setEnabled(false);
@@ -102,7 +128,8 @@ class SessionMenuButton extends QuietButton {
         }
         for (ConversationSession session : recent) {
             JMenuItem item = new JMenuItem(sessionLabel(session));
-            item.addActionListener(e -> onRestoreSession.accept(session));
+            String id = session.id();
+            item.addActionListener(e -> onRestoreSession.accept(id));
             recentChatsMenu.add(item);
         }
     }
