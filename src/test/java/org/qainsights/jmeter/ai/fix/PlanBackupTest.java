@@ -45,6 +45,33 @@ class PlanBackupTest {
     }
 
     @Test
+    void backupHashMatchesSerializedPlanAndDetectsSiblingOrderAndSensitiveChanges() {
+        var first = new DebugSampler();
+        first.setName("First");
+        first.setProperty("credentials.password", "first-placeholder");
+        var second = new DebugSampler();
+        second.setName("Second");
+        var original = new ListedHashTree();
+        var root = new TestPlan("Test Plan");
+        original.add(root).add(first);
+        original.getTree(root).add(second);
+        PlanBackup backups = new PlanBackup(() -> original, f -> true, directory);
+        File backup = backups.backup();
+        try {
+            String originalHash = PlanBackup.backupTreeHash(backup);
+            assertEquals(PlanBackup.treeHash(original), originalHash);
+            var reversed = new ListedHashTree();
+            reversed.add(root).add(second);
+            reversed.getTree(root).add(first);
+            assertNotEquals(originalHash, PlanBackup.treeHash(reversed));
+            first.setProperty("credentials.password", "changed-placeholder");
+            assertNotEquals(originalHash, PlanBackup.treeHash(original));
+        } finally {
+            backups.unpin(backup);
+        }
+    }
+
+    @Test
     void restoreResetsFileServerBaseDirectoryCapturedAtBackup() throws Exception {
         Path originalBase = Files.createDirectories(directory.resolve("original-base"));
         originalBaseDirectory = originalBase.toString();

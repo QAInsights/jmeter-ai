@@ -10,7 +10,8 @@ import org.qainsights.jmeter.ai.gui.theme.UiTokens;
  * Popup panel for displaying intellisense suggestions below the input box.
  */
 public class IntellisensePopup {
-    static final String DEFAULT_FOOTER_HINT = "↑↓ navigate · Enter/Tab insert · Esc close";
+    static final String DEFAULT_FOOTER_HINT = "↑↓ navigate · Enter insert/run · Tab insert · Esc close";
+    static final String PROMPT_FOOTER_HINT = "↑↓ navigate · Enter/Tab insert · F2 edit · Del delete · Esc close";
     private static final int MAX_VISIBLE_ROWS = 7;
 
     private final JPopupMenu popupMenu;

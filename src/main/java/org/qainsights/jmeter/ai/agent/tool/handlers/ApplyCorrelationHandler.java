@@ -101,23 +101,10 @@ public final class ApplyCorrelationHandler {
         }
 
         List<CorrelationCandidate> selected;
-        if (applyAll) {
-            selected = new ArrayList<>(stored);
-        } else {
-            Set<Integer> indices = new LinkedHashSet<>();
-            for (String id : ids) {
-                int index = parseIndex(id);
-                if (index < 1 || index > stored.size()) {
-                    return ToolResult.error(ERR_INVALID_CANDIDATE_ID,
-                            "'" + id + "' is not a valid candidate id. Call find_correlation_candidates again "
-                                    + "to get current ids (1-" + stored.size() + ").");
-                }
-                indices.add(index);
-            }
-            selected = new ArrayList<>();
-            for (int index : indices) {
-                selected.add(stored.get(index - 1));
-            }
+        try {
+            selected = selectCandidates(stored, applyAll, ids);
+        } catch (IllegalArgumentException e) {
+            return ToolResult.error(ERR_INVALID_CANDIDATE_ID, e.getMessage());
         }
 
         for (CorrelationCandidate c : selected) {
@@ -126,6 +113,24 @@ public final class ApplyCorrelationHandler {
         int applied = applier.apply(selected);
 
         return ToolResult.ok(format(applied, selected));
+    }
+
+    public static List<CorrelationCandidate> selectCandidates(
+            List<CorrelationCandidate> stored, boolean applyAll, Object rawIds) {
+        if (applyAll) {
+            return new ArrayList<>(stored);
+        }
+        Set<Integer> indices = new LinkedHashSet<>();
+        for (String id : stringList(rawIds)) {
+            int index = parseIndex(id);
+            if (index < 1 || index > stored.size()) {
+                throw new IllegalArgumentException("'" + id
+                        + "' is not a valid candidate id. Call find_correlation_candidates again "
+                        + "to get current ids (1-" + stored.size() + ").");
+            }
+            indices.add(index);
+        }
+        return indices.stream().map(i -> stored.get(i - 1)).toList();
     }
 
     private static String format(int applied, List<CorrelationCandidate> selected) {

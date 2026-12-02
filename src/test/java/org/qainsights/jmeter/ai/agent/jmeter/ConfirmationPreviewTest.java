@@ -248,11 +248,25 @@ class ConfirmationPreviewTest {
 
     @Test
     void correlationCountsSelectedCandidates() {
-        Preview p = preview.describe("apply_correlation",
-                args("candidate_ids", List.of("c1", "c2", "c3")), wrapperRoot);
-        assertEquals("Apply correlation to 3 candidates?", p.summary());
-        assertEquals("3 selected", rowValue(p, "Candidates"));
-        assertEquals(ConfirmationPreview.Level.INFO, p.level());
+        var candidate = new org.qainsights.jmeter.ai.correlation.CorrelationCandidate();
+        candidate.setParameterName("notTheVariable");
+        candidate.setVariableName(" ");
+        var store = org.qainsights.jmeter.ai.agent.correlation.CorrelationCandidateStore.get();
+        org.qainsights.jmeter.ai.agent.correlation.CorrelationCandidateStore.set(List.of(candidate));
+        try {
+            Preview p = preview.describe("apply_correlation",
+                    args("candidate_ids", List.of("1", "01")), wrapperRoot);
+            assertEquals("Apply correlation to 1 candidate?", p.summary());
+            assertEquals("1 selected", rowValue(p, "Candidates"));
+            assertEquals("${?} (source → 0 targets)", rowValue(p, "Variables"));
+            assertEquals(ConfirmationPreview.Level.INFO, p.level());
+            Preview invalid = preview.describe("apply_correlation",
+                    args("candidate_ids", List.of("1", "2")), wrapperRoot);
+            assertEquals(ConfirmationPreview.Level.WARN, invalid.level());
+            assertEquals("invalid selection", rowValue(invalid, "Candidates"));
+        } finally {
+            org.qainsights.jmeter.ai.agent.correlation.CorrelationCandidateStore.set(store);
+        }
     }
 
     @Test

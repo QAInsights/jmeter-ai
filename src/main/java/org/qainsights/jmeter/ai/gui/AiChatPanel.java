@@ -213,6 +213,9 @@ public class AiChatPanel
     }
 
     private BooleanSupplier lastAgentUndo;
+    private Runnable releaseAgentBackup;
+    private QuietButton agentUndoButton;
+    private long agentUndoScope;
 
     private LastCommandType lastCommandType =
             org.qainsights.jmeter.ai.param.ParameterPlacement.hasUndo()
@@ -612,12 +615,7 @@ public class AiChatPanel
                             undoRedoDispatcher.undoLastParameterize();
                             break;
                         case AGENT:
-                            if (lastAgentUndo != null) {
-                                BooleanSupplier undo = lastAgentUndo;
-                                lastAgentUndo = null;
-                                lastCommandType = LastCommandType.NONE;
-                                undo.getAsBoolean();
-                            }
+                            undoAgentChanges();
                             break;
                         case LINT:
                             undoLastRename();
@@ -662,6 +660,9 @@ public class AiChatPanel
                             break;
                         case PARAMETERIZE:
                             appendMessageToChat("Redo isn't available for Parameterize. Open the dialog again instead.");
+                            break;
+                        case AGENT:
+                            appendMessageToChat("Redo isn't available for agent changes.");
                             break;
                         case LINT:
                             redoLastUndo();
@@ -1130,6 +1131,10 @@ public class AiChatPanel
 
     @Override
     public void onUserSubmission(String displayMessage) {
+        agentUndoScope++;
+        if (displayMessage == null) {
+            releaseAgentUndo(false);
+        }
         lastSubmittedPrompt = displayMessage;
         retryPrompt = null;
         transcript.setRetryHandler(null);
@@ -1458,6 +1463,8 @@ public class AiChatPanel
 
     @Override
     public void removeNotify() {
+        agentUndoScope++;
+        releaseAgentUndo(false);
         if (starterTree != null) {
             starterTree.removeTreeSelectionListener(starterSelectionListener);
             starterTree.removePropertyChangeListener("model", starterTreeModelListener);
@@ -1747,7 +1754,7 @@ public class AiChatPanel
         Telemetry.record(TelemetryFeature.OUTCOME_CANCELLED);
         streamGeneration.incrementAndGet();
         currentCancelHandle.run();
-        String partial = transcript.abandonStream();
+        String partial = transcript.abandonStream(true);
         firstTokenReceived = false;
         if (conversationTracker.history().size() == requestHistorySize) {
             addToConversationHistory(partial.isBlank() ? STOPPED_REPLY : partial);
@@ -1849,7 +1856,7 @@ public class AiChatPanel
             }
             firstTokenReceived = false;
             hideStopButton();
-            String partial = transcript.abandonStream();
+            String partial = transcript.abandonStream(false);
             if (!partial.isBlank() && conversationTracker.lastTurnIsUser()) {
                 addToConversationHistory(partial);
             }
@@ -2139,10 +2146,51 @@ public class AiChatPanel
     }
 
     @Override
-    public void appendAgentUndoFooter(String summary, BooleanSupplier undoAction) {
+    public BooleanSupplier beginAgentUndoScope() {
+        releaseAgentUndo(false);
+        long scope = ++agentUndoScope;
+        return () -> agentUndoScope == scope;
+    }
+
+    @Override
+    public void appendAgentUndoFooter(String summary, BooleanSupplier undoAction, Runnable releaseBackup) {
+        releaseAgentUndo(false);
         lastAgentUndo = undoAction;
+        releaseAgentBackup = releaseBackup;
         lastCommandType = LastCommandType.AGENT;
-        runOnEdt(() -> transcript.addAgentUndoFooter(summary, undoAction));
+        agentUndoButton = transcript.addAgentUndoFooter(summary, this::undoAgentChanges);
+    }
+
+    private void undoAgentChanges() {
+        BooleanSupplier undo = lastAgentUndo;
+        if (undo == null || !messageField.isEnabled()) {
+            return;
+        }
+        Runnable backup = releaseAgentBackup;
+        lastAgentUndo = null;
+        boolean undone = undo.getAsBoolean();
+        if (backup != releaseAgentBackup) {
+            return;
+        }
+        if (undone) {
+            releaseAgentUndo(true);
+        } else if (lastAgentUndo == null && releaseAgentBackup != null) {
+            lastAgentUndo = undo;
+        }
+    }
+
+    private void releaseAgentUndo(boolean undone) {
+        lastAgentUndo = null;
+        if (agentUndoButton != null) {
+            agentUndoButton.setEnabled(false);
+            agentUndoButton.setText(undone ? "Undone" : "Undo unavailable");
+            agentUndoButton = null;
+        }
+        Runnable release = releaseAgentBackup;
+        releaseAgentBackup = null;
+        if (release != null) {
+            release.run();
+        }
     }
 
     /**
@@ -2287,7 +2335,7 @@ public class AiChatPanel
                 addToConversationHistory(org.qainsights.jmeter.ai.service.HistoryWindow.FAILED_REPLY);
             }
             removeLoadingIndicator();
-            transcript.abandonStream();
+            transcript.abandonStream(false);
             transcript.addSystemMessage(userMessage, ThemeColors.error());
             boolean showedFreeConnect = false;
             for (Throwable cause = e; cause != null; cause = cause.getCause()) {

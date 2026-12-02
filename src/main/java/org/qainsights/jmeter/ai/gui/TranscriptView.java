@@ -231,16 +231,12 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         }
     }
 
-    /**
-     * Ends a stream the user stopped: the card keeps its partial text and the
-     * next reply gets a card of its own. Returns the partial text.
-     */
-    String abandonStream() {
-        finishActivityIfRunning();
-        finishReasoningIfRunning();
+    /** Keeps partial text after interruption and gives the next reply its own card. */
+    String abandonStream(boolean stoppedByUser) {
         if (activityGroup != null && activityGroup.isRunning()) {
-            activityGroup.finish(true);
+            activityGroup.finish(stoppedByUser);
         }
+        finishReasoningIfRunning();
         if (streamingCard == null) {
             return "";
         }
@@ -326,10 +322,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         relayout(offer);
     }
 
-    void addAgentUndoFooter(String summary, BooleanSupplier undoAction) {
-        if (undoAction == null) {
-            return;
-        }
+    QuietButton addAgentUndoFooter(String summary, Runnable undoAction) {
         dismissWelcome();
         JPanel footer = new JPanel(new java.awt.BorderLayout(UiTokens.SPACE_2, 0));
         footer.setOpaque(true);
@@ -348,16 +341,12 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         footer.add(summaryLabel, java.awt.BorderLayout.CENTER);
 
         QuietButton undoBtn = new QuietButton("Undo changes", QuietButton.Kind.OUTLINED).compact();
-        undoBtn.addActionListener(e -> {
-            if (undoAction.getAsBoolean()) {
-                undoBtn.setEnabled(false);
-                undoBtn.setText("Undone");
-            }
-        });
+        undoBtn.addActionListener(e -> undoAction.run());
         footer.add(undoBtn, java.awt.BorderLayout.EAST);
 
         insertBeforeGlue(footer);
         relayout(footer);
+        return undoBtn;
     }
 
     private void finishActivityIfRunning() {

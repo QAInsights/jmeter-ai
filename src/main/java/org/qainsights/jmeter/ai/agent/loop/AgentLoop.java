@@ -222,8 +222,8 @@ public final class AgentLoop {
                     return AgentResult.exhausted(turn.getText(), iterations);
                 }
                 ToolOutcome outcome = ToolOutcome.from(call, result);
-                sink.accept("\u2190 " + (outcome.isError() ? outcome.getContent()
-                        : truncate(outcome.getContent())));
+                String activityResult = AgentActivityFormatter.formatResult(call, outcome);
+                sink.accept("\u2190 " + (outcome.isError() ? activityResult : truncate(activityResult)));
                 if (!outcome.isError() && isPlanEditingTool(outcome.getName())) {
                     planChanged = true;
                 }
@@ -250,7 +250,7 @@ public final class AgentLoop {
     }
 
     public static boolean isPlanEditingTool(String name) {
-        return PLAN_EDITING_TOOLS.contains(name);
+        return name != null && PLAN_EDITING_TOOLS.contains(name);
     }
 
     private boolean stopped() {

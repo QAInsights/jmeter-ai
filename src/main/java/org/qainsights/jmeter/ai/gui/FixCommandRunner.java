@@ -336,7 +336,7 @@ final class FixCommandRunner {
         return false;
     }
 
-    private static String currentPlanTreeHash() {
+    static String currentPlanTreeHash() {
         org.apache.jmeter.gui.GuiPackage gui = org.apache.jmeter.gui.GuiPackage.getInstance();
         if (gui == null || gui.getTreeModel() == null) {
             return null;

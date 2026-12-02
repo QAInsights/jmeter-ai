@@ -228,11 +228,18 @@ public final class ConfirmationPreview {
 
     private Preview describeCorrelation(Map<String, Object> args) {
         boolean applyAll = Boolean.TRUE.equals(args.get("apply_all"));
-        Object ids = args.get("candidate_ids");
-        int count = ids instanceof List ? ((List<?>) ids).size() : 0;
+        List<CorrelationCandidate> matched;
+        try {
+            matched = ApplyCorrelationHandler.selectCandidates(
+                    CorrelationCandidateStore.get(), applyAll, args.get("candidate_ids"));
+        } catch (IllegalArgumentException e) {
+            return new Preview("Correlation selection is invalid",
+                    List.of(new Row("Candidates", "invalid selection")),
+                    "No candidates will be applied. Select valid candidate IDs.", Level.WARN);
+        }
+        int count = matched.size();
         List<Row> rows = new ArrayList<>();
         rows.add(new Row("Candidates", applyAll ? "all pending" : count + " selected"));
-        List<CorrelationCandidate> matched = resolveCorrelationCandidates(applyAll, ids);
         if (!matched.isEmpty()) {
             rows.add(new Row("Variables", formatCorrelationCandidates(matched)));
         }
@@ -242,34 +249,6 @@ public final class ConfirmationPreview {
                 "Creates extractors and rewrites matching values to ${...} references.", Level.INFO);
     }
 
-    private static List<CorrelationCandidate> resolveCorrelationCandidates(boolean applyAll, Object ids) {
-        List<CorrelationCandidate> stored = CorrelationCandidateStore.get();
-        if (stored == null || stored.isEmpty()) {
-            return List.of();
-        }
-        if (applyAll) {
-            return stored;
-        }
-        if (!(ids instanceof List<?> idList)) {
-            return List.of();
-        }
-        List<CorrelationCandidate> matched = new ArrayList<>();
-        for (Object rawId : idList) {
-            if (rawId == null) {
-                continue;
-            }
-            try {
-                int idx = Integer.parseInt(String.valueOf(rawId).trim()) - 1;
-                if (idx >= 0 && idx < stored.size()) {
-                    matched.add(stored.get(idx));
-                }
-            } catch (NumberFormatException ignored) {
-                // Non-numeric id (e.g. unit test placeholder); skip gracefully.
-            }
-        }
-        return matched;
-    }
-
     private static String formatCorrelationCandidates(List<CorrelationCandidate> candidates) {
         List<String> parts = new ArrayList<>();
         int shown = Math.min(candidates.size(), MAX_CHILD_NAMES);
@@ -277,7 +256,7 @@ public final class ConfirmationPreview {
             CorrelationCandidate c = candidates.get(i);
             String varName = c.getVariableName() != null && !c.getVariableName().isBlank()
                     ? c.getVariableName()
-                    : orUnknown(c.getParameterName());
+                    : "?";
             String source = c.getSourceSamplerName() != null && !c.getSourceSamplerName().isBlank()
                     ? c.getSourceSamplerName()
                     : "source";

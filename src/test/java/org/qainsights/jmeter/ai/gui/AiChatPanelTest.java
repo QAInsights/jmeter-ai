@@ -43,6 +43,40 @@ import static org.mockito.Mockito.mockStatic;
 class AiChatPanelTest {
 
     @Test
+    void agentUndoButtonAndShortcutShareOneActionAndReleaseBackups() throws Exception {
+        callOnEdtWithPanelConfig(() -> {
+            AiChatPanel panel = new AiChatPanel();
+            var attempts = new java.util.concurrent.atomic.AtomicInteger();
+            var releases = new java.util.concurrent.atomic.AtomicInteger();
+            var oldScope = panel.beginAgentUndoScope();
+            panel.appendAgentUndoFooter("Changed a sampler", () -> attempts.incrementAndGet() == 2,
+                    releases::incrementAndGet);
+            var button = findButtonByText(panel, "Undo changes");
+            button.doClick();
+            assertTrue(button.isEnabled());
+            var transcript = findComponent(panel, TranscriptView.class);
+            transcript.getActionMap().get("undoAction").actionPerformed(null);
+            assertFalse(button.isEnabled());
+            assertEquals("Undone", button.getText());
+            button.doClick();
+            assertEquals(2, attempts.get());
+            assertEquals(1, releases.get());
+
+            panel.appendAgentUndoFooter("Changed another sampler", () -> true, releases::incrementAndGet);
+            var oldButton = findButtonByText(panel, "Undo changes");
+            var newScope = panel.beginAgentUndoScope();
+            assertFalse(oldScope.getAsBoolean());
+            assertFalse(oldButton.isEnabled());
+            assertEquals(2, releases.get());
+            panel.appendAgentUndoFooter("Changed a thread group", () -> true, releases::incrementAndGet);
+            panel.startNewConversation();
+            assertFalse(newScope.getAsBoolean());
+            assertEquals(3, releases.get());
+            return null;
+        });
+    }
+
+    @Test
     void autoSetupOnlyForInteractiveUnconfiguredWelcomeOncePerProcess() {
         java.util.concurrent.atomic.AtomicBoolean opened = new java.util.concurrent.atomic.AtomicBoolean();
         assertFalse(AiChatPanel.shouldAutoOpenProviderSetup(true, true, true, true, opened));

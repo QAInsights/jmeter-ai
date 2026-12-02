@@ -149,7 +149,12 @@ public interface CommandCallback {
     default void offerMakeItPass() {
     }
 
-    default void appendAgentUndoFooter(String summary, BooleanSupplier undoAction) {
+    default BooleanSupplier beginAgentUndoScope() {
+        return () -> true;
+    }
+
+    default void appendAgentUndoFooter(String summary, BooleanSupplier undoAction, Runnable releaseBackup) {
+        releaseBackup.run();
     }
 
     void appendErrorMessageToChat(String context, Exception e);
