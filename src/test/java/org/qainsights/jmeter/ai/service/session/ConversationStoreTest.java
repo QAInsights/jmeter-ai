@@ -45,6 +45,16 @@ class ConversationStoreTest {
     }
 
     @Test
+    void loadsLegacyTurnsWithoutRoleFields() throws Exception {
+        Files.createDirectories(sessionsDir());
+        Files.writeString(sessionsDir().resolve("legacy.json"), """
+                {"id":"legacy","turns":[{"text":"question"},{"text":"reply"}]}
+                """);
+        var session = new ConversationStore(sessionsDir()).load("legacy").orElseThrow();
+        assertEquals(List.of("user", "assistant"), session.turns().stream().map(ConversationSession.Turn::role).toList());
+    }
+
+    @Test
     void emptySessionIsNotSaved() {
         ConversationStore store = new ConversationStore(sessionsDir());
         store.save(ConversationSession.fromHistory("empty", 0L, "", List.of(), List.of(), List.of()));

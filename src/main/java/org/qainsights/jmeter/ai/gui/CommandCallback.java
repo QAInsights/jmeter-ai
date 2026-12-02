@@ -83,6 +83,13 @@ public interface CommandCallback {
 
     List<String> getConversationHistory();
 
+    default List<String> getPriorProviderHistory() {
+        List<String> history = getConversationHistory();
+        return history.isEmpty() ? List.of() : history.subList(0, history.size() - 1);
+    }
+
+    void addUserToConversationHistory(String entry);
+
     void addToConversationHistory(String entry);
 
     // --- Service resolution ---

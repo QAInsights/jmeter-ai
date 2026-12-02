@@ -21,7 +21,6 @@ import org.qainsights.jmeter.ai.cli.CliProviderException;
 import org.qainsights.jmeter.ai.service.AiService;
 import org.qainsights.jmeter.ai.utils.AiConfig;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
@@ -93,7 +92,7 @@ class CommandDispatcherAgentModeTest {
         aiConfigMockedStatic.when(() -> AiConfig.getProperty(JMeterAgent.ENABLED_KEY, "true")).thenReturn("true");
         when(cb.isAgentModeSelected()).thenReturn(true);
         when(cb.getSelectedModel()).thenReturn("openai:gpt-4o");
-        when(cb.getConversationHistory()).thenReturn(new ArrayList<>(List.of(MESSAGE)));
+        when(cb.getPriorProviderHistory()).thenReturn(List.of());
         lenient().when(cb.resolveAttachmentMarkers(anyList())).thenAnswer(inv -> inv.getArgument(0));
         when(cb.resolveAiService("openai:gpt-4o")).thenReturn(service);
     }

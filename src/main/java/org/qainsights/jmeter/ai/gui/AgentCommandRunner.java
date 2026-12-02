@@ -2,8 +2,6 @@ package org.qainsights.jmeter.ai.gui;
 
 import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
 import org.qainsights.jmeter.ai.telemetry.Telemetry;
-import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.ExecutionException;
 import java.util.function.Function;
@@ -101,10 +99,8 @@ final class AgentCommandRunner {
 
         // The current message was just appended as the last entry; everything before
         // it is prior conversation context to seed the agent with multi-turn memory.
-        List<String> history = cb.getConversationHistory();
-        List<String> priorTurns = history.size() > 1
-                ? cb.resolveAttachmentMarkers(new ArrayList<>(history.subList(0, history.size() - 1)))
-                : Collections.<String>emptyList();
+        List<String> history = cb.getPriorProviderHistory();
+        List<String> priorTurns = history.isEmpty() ? List.of() : cb.resolveAttachmentMarkers(history);
 
         boolean streamFinalText = AiConfig.isStreamingEnabled();
         String selectedModel = cb.getSelectedModel();

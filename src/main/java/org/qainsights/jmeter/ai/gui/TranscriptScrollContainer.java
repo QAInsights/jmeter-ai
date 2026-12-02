@@ -73,6 +73,11 @@ final class TranscriptScrollContainer extends JPanel {
         });
     }
 
+    @Override
+    public boolean isOptimizedDrawingEnabled() {
+        return false;
+    }
+
     void scrollToBottom() {
         ChatScroller.scrollToBottomIfPinned(scrollPane, true);
         updateJumpVisibility();

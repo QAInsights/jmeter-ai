@@ -110,7 +110,7 @@ class CommandDispatcherStreamingTest {
                 "Check @[Login API | HTTP Request | Test Plan]");
 
         verify(cb).appendUserMessage("You: Check @Login API");
-        verify(cb).addToConversationHistory("Check @[Login API | HTTP Request | Test Plan]");
+        verify(cb).addUserToConversationHistory("Check @[Login API | HTTP Request | Test Plan]");
         verify(cb).getAiStreamResponse(eq("Check @[Login API | HTTP Request | Test Plan]"), any(), any(), any());
     }
 
@@ -122,7 +122,7 @@ class CommandDispatcherStreamingTest {
 
         commandDispatcher.dispatch(message);
 
-        verify(cb).addToConversationHistory(message);
+        verify(cb).addUserToConversationHistory(message);
     }
 
     @Test
@@ -266,7 +266,8 @@ class CommandDispatcherStreamingTest {
 
         // Only the user message should be in history (added by dispatch before streaming)
         // The AI response should NOT be added since onError doesn't call addToConversationHistory
-        verify(cb, times(1)).addToConversationHistory(anyString());
+        verify(cb).addUserToConversationHistory(message);
+        verify(cb, never()).addToConversationHistory(anyString());
     }
 
     // ==================== Streaming vs Non-Streaming ====================

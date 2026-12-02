@@ -393,7 +393,7 @@ class AiChatPanelTest {
     void testConversationHistory() {
         AiChatPanel panel = new AiChatPanel();
         
-        panel.addToConversationHistory("User: hello");
+        panel.addUserToConversationHistory("User: hello");
         panel.addToConversationHistory("AI: hi");
 
         assertEquals(2, panel.getConversationHistory().size());
@@ -441,7 +441,7 @@ class AiChatPanelTest {
     void recentChatDoesNotReplaceActiveOrBusyConversation() throws Exception {
         AiChatPanel panel = new AiChatPanel();
         javax.swing.SwingUtilities.invokeAndWait(() -> {
-            panel.addToConversationHistory("original question");
+            panel.addUserToConversationHistory("original question");
             var stale = panel.buildSession();
             panel.addToConversationHistory("completed response");
             panel.restoreSession(stale);
@@ -462,7 +462,7 @@ class AiChatPanelTest {
     @Test
     void turnsAreAutosavedToSessionFile() throws Exception {
         AiChatPanel panel = new AiChatPanel();
-        panel.addToConversationHistory("hello");
+        panel.addUserToConversationHistory("hello");
         panel.addToConversationHistory("hi there");
 
         java.nio.file.Path sessionFile = tempDir.resolve("sessions")
@@ -476,7 +476,7 @@ class AiChatPanelTest {
     @Test
     void newConversationArchivesOldSessionAndStartsFresh() throws Exception {
         AiChatPanel panel = new AiChatPanel();
-        panel.addToConversationHistory("old turn");
+        panel.addUserToConversationHistory("old turn");
         String oldId = panel.currentSessionId();
 
         panel.startNewConversation();
@@ -498,7 +498,7 @@ class AiChatPanelTest {
         first.attachmentRegistry().register("jmeter.log", "ERROR boom",
                 org.qainsights.jmeter.ai.service.attach.FileContentPreparer.Mode.SMART);
         first.attachmentRegistry().consumePending();
-        first.addToConversationHistory("check this [file:f1]");
+        first.addUserToConversationHistory("check this [file:f1]");
         first.addToConversationHistory("looks bad");
         String sessionId = first.currentSessionId();
 
@@ -513,6 +513,34 @@ class AiChatPanelTest {
         String resolved = restored.resolveAttachmentMarkers(
                 java.util.List.of("check this [file:f1]")).get(0);
         assertTrue(resolved.contains("ERROR boom"));
+    }
+
+    @Test
+    void reopensChatWithAnUnpairedLoadCommandWithoutFlippingFollowingRoles() throws Exception {
+        AiChatPanel panel = new AiChatPanel();
+        panel.runCommand("@load");
+        flushEdt();
+        flushEdt();
+        String sessionId = panel.currentSessionId();
+        var store = new org.qainsights.jmeter.ai.service.session.ConversationStore(tempDir.resolve("sessions"));
+        var transcript = (TranscriptView) panelField(panel, "transcript");
+        SwingUtilities.invokeAndWait(() -> {
+            panel.addUserToConversationHistory("Explain the test plan");
+            panel.addToConversationHistory("I cannot read the test plan");
+            panel.addUserToConversationHistory("What can I provide?");
+            panel.addToConversationHistory("Please share the sampler settings");
+            panel.startNewConversation();
+            var saved = store.load(sessionId).orElseThrow();
+            assertEquals(java.util.List.of("user", "user", "assistant", "user", "assistant"),
+                    saved.turns().stream().map(turn -> turn.role()).toList());
+            panel.restoreSession(saved);
+            assertEquals("@load", transcript.getCard(0).getText());
+            assertEquals(MessageCard.Role.USER, transcript.getCard(1).getRole());
+            assertEquals("Explain the test plan", transcript.getCard(1).getText());
+            assertEquals(MessageCard.Role.ASSISTANT, transcript.getCard(2).getRole());
+            assertEquals("I cannot read the test plan", transcript.getCard(2).getText());
+            assertEquals(saved.turns(), panel.buildSession().turns());
+        });
     }
 
     @Test
@@ -536,7 +564,7 @@ class AiChatPanelTest {
     @Test
     void restoreIsSkippedWhenPropertyOff() {
         AiChatPanel first = new AiChatPanel();
-        first.addToConversationHistory("turn");
+        first.addUserToConversationHistory("turn");
 
         AiChatPanel second = new AiChatPanel();
         assertTrue(second.getConversationHistory().isEmpty());
@@ -734,7 +762,7 @@ class AiChatPanelTest {
 
     private void verifyContextStatsReset() {
         AiChatPanel panel = new AiChatPanel();
-        panel.addToConversationHistory("hello");
+        panel.addUserToConversationHistory("hello");
         ContextStatsLabel label = findContextStatsLabel(panel);
         assertNotNull(label);
         assertTrue(label.getText().startsWith("ctx ~"), "estimate shows after a user turn: " + label.getText());
@@ -843,7 +871,7 @@ class AiChatPanelTest {
         AiChatPanel panel = new AiChatPanel();
         panel.attachmentRegistry().register("a.txt", "body",
                 org.qainsights.jmeter.ai.service.attach.FileContentPreparer.Mode.RAW);
-        panel.addToConversationHistory("hello");
+        panel.addUserToConversationHistory("hello");
 
         org.qainsights.jmeter.ai.service.session.ConversationSession session = panel.buildSession();
         assertEquals(panel.currentSessionId(), session.id());
@@ -858,7 +886,7 @@ class AiChatPanelTest {
     @Test
     void stopDropsLateStreamCallbacksAndKeepsHistoryAlternating() {
         AiChatPanel panel = new AiChatPanel();
-        panel.addToConversationHistory("question");
+        panel.addUserToConversationHistory("question");
         java.util.concurrent.atomic.AtomicBoolean cancelled = new java.util.concurrent.atomic.AtomicBoolean();
         panel.setCancelHandle(() -> cancelled.set(true));
         java.util.List<Object> delivered = new java.util.ArrayList<>();
@@ -894,8 +922,8 @@ class AiChatPanelTest {
     @Test
     void stopAddsAReplyOnlyWhenTheRunningRequestHasNone() {
         AiChatPanel panel = new AiChatPanel();
-        panel.addToConversationHistory("add a thread group");
-        panel.addToConversationHistory("question");
+        panel.addUserToConversationHistory("add a thread group");
+        panel.addUserToConversationHistory("question");
         panel.beginStream();
         panel.setCancelHandle(() -> { });
         panel.stopCurrentResponse();
@@ -907,7 +935,7 @@ class AiChatPanelTest {
     @Test
     void completionQueuedBeforeStopIsDroppedOnTheEdt() throws Exception {
         AiChatPanel panel = new AiChatPanel();
-        panel.addToConversationHistory("question");
+        panel.addUserToConversationHistory("question");
         panel.beginStream();
         panel.setCancelHandle(() -> { });
         javax.swing.SwingUtilities.invokeAndWait(() -> panel.appendStreamToken("partial"));
@@ -937,7 +965,7 @@ class AiChatPanelTest {
     @Test
     void failedRequestSavesAPlaceholderReplySoRolesKeepAlternating() throws Exception {
         AiChatPanel panel = new AiChatPanel();
-        panel.addToConversationHistory("question");
+        panel.addUserToConversationHistory("question");
 
         panel.onWorkerError("failed", new Exception("boom"), "Could not reach the provider");
         javax.swing.SwingUtilities.invokeAndWait(() -> { });
@@ -949,7 +977,7 @@ class AiChatPanelTest {
     @Test
     void errorWithNoPendingUserTurnAddsNothing() throws Exception {
         AiChatPanel panel = new AiChatPanel();
-        panel.addToConversationHistory("question");
+        panel.addUserToConversationHistory("question");
         panel.addToConversationHistory("answer");
 
         panel.onWorkerError("failed", new Exception("boom"), "Could not reach the provider");
@@ -961,7 +989,7 @@ class AiChatPanelTest {
     @Test
     void streamFailureKeepsThePartialReplyInsteadOfThePlaceholder() throws Exception {
         AiChatPanel panel = new AiChatPanel();
-        panel.addToConversationHistory("question");
+        panel.addUserToConversationHistory("question");
         panel.beginStream();
         javax.swing.SwingUtilities.invokeAndWait(() -> panel.appendStreamToken("Partial answer"));
 
@@ -975,14 +1003,14 @@ class AiChatPanelTest {
     @Test
     void newConversationStopsTheRunningStreamSoItsLateFailureStaysOut() throws Exception {
         AiChatPanel panel = new AiChatPanel();
-        panel.addToConversationHistory("question A");
+        panel.addUserToConversationHistory("question A");
         int generation = panel.beginStream();
         panel.setCancelHandle(() -> { });
         java.util.function.Consumer<Exception> errors = panel.ifStreamCurrent(generation,
                 e -> panel.onStreamError("failed", e, "Provider timed out"));
 
         javax.swing.SwingUtilities.invokeAndWait(panel::startNewConversation);
-        panel.addToConversationHistory("question B");
+        panel.addUserToConversationHistory("question B");
         errors.accept(new Exception("timeout"));
         javax.swing.SwingUtilities.invokeAndWait(() -> { });
 

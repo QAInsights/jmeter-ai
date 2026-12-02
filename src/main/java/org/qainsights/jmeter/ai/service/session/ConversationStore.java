@@ -214,7 +214,7 @@ public final class ConversationStore {
         List<ConversationSession.Turn> turns = new ArrayList<>();
         for (JsonNode node : root.path("turns")) {
             turns.add(new ConversationSession.Turn(
-                    node.path("role").asText("user"),
+                    node.path("role").asText(turns.size() % 2 == 0 ? "user" : "assistant"),
                     node.path("text").asText(""),
                     node.path("ts").asLong(0L)));
         }

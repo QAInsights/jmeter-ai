@@ -198,7 +198,7 @@ public class CommandDispatcher {
         log.info("Sending user message: {}", modelMessage);
         cb.onUserSubmission(displayMessage);
         cb.appendUserMessage("You: " + displayMessage);
-        cb.addToConversationHistory(modelMessage);
+        cb.addUserToConversationHistory(modelMessage);
         cb.appendLoadingIndicator();
     }
 

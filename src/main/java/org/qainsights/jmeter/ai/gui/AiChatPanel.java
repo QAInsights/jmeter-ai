@@ -1837,7 +1837,7 @@ public class AiChatPanel
             firstTokenReceived = false;
             hideStopButton();
             String partial = transcript.abandonStream();
-            if (!partial.isBlank() && conversationTracker.history().size() % 2 == 1) {
+            if (!partial.isBlank() && conversationTracker.lastTurnIsUser()) {
                 addToConversationHistory(partial);
             }
             onWorkerError(logMessage, e, userMessage);
@@ -1860,7 +1860,7 @@ public class AiChatPanel
         java.util.function.Consumer<String> reasoning = this::appendReasoningToken;
         Runnable cancelHandle = router.generateStreamResponse(
             selectedModel,
-            conversationTracker.historyCopy(),
+            conversationTracker.providerHistory(false),
             ifStreamCurrent(generation, tokenConsumer),
             ifStreamCurrent(generation, reasoning),
             runIfStreamCurrent(generation, () -> {
@@ -1949,8 +1949,22 @@ public class AiChatPanel
     }
 
     @Override
+    public List<String> getPriorProviderHistory() {
+        return conversationTracker.providerHistory(true);
+    }
+
+    @Override
+    public void addUserToConversationHistory(String entry) {
+        addConversationTurn("user", entry);
+    }
+
+    @Override
     public void addToConversationHistory(String entry) {
-        conversationTracker.addTurn(entry, modelSelectorPanel.getSelectedModel(), attachmentRegistry.all());
+        addConversationTurn("assistant", entry);
+    }
+
+    private void addConversationTurn(String role, String entry) {
+        conversationTracker.addTurn(role, entry, modelSelectorPanel.getSelectedModel(), attachmentRegistry.all());
         refreshContextStats();
     }
 
@@ -2002,7 +2016,7 @@ public class AiChatPanel
         log.info("Getting AI response for message: {}", message);
         String response = router.getAiResponse(
             model,
-            conversationTracker.historyCopy()
+            conversationTracker.providerHistory(false)
         );
         nonStreamFreeResponse.set(freeService);
         return response;
@@ -2248,7 +2262,7 @@ public class AiChatPanel
             log.warn("{}: {}", logMessage, cliProviderException.getMessage());
         }
         runOnEdt(() -> {
-            if (conversationTracker.history().size() % 2 == 1) {
+            if (conversationTracker.lastTurnIsUser()) {
                 addToConversationHistory(org.qainsights.jmeter.ai.service.HistoryWindow.FAILED_REPLY);
             }
             removeLoadingIndicator();
