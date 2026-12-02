@@ -222,7 +222,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
     void completeStream(String fullMarkdown) {
         finishReasoningIfRunning();
         if (streamingCard != null) {
-            streamingCard.setMarkdownContent(fullMarkdown);
+            streamingCard.finishStreamingText(fullMarkdown);
             relayout(streamingCard);
             attachRetryToLatestAssistant(streamingCard);
             streamingCard = null;
@@ -241,7 +241,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
             return "";
         }
         String partial = streamingCard.getText();
-        streamingCard.setMarkdownContent(partial);
+        streamingCard.finishStreamingText(partial);
         relayout(streamingCard);
         attachRetryToLatestAssistant(streamingCard);
         streamingCard = null;

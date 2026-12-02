@@ -88,6 +88,21 @@ final class TranscriptScrollContainer extends JPanel {
         updateJumpVisibility();
     }
 
+    void scrollSelectionDrag(Component source, Point point) {
+        var viewport = scrollPane.getViewport();
+        int y = SwingUtilities.convertPoint(source, point, viewport).y;
+        int distance = y < 0 ? y : Math.max(0, y - viewport.getHeight() + 1);
+        JScrollBar bar = scrollPane.getVerticalScrollBar();
+        int target = Math.max(bar.getMinimum(),
+                Math.min(bar.getMaximum() - bar.getVisibleAmount(), bar.getValue() + distance));
+        if (target != bar.getValue()) {
+            following = false;
+            bar.setValue(target);
+            following = ChatScroller.isPinnedToBottom(scrollPane);
+            updateJumpVisibility();
+        }
+    }
+
     private void scrollRangeChanged(JScrollBar bar) {
         boolean geometryChanged = bar.getVisibleAmount() != previousExtent || bar.getMaximum() != previousMaximum;
         boolean positionChanged = bar.getValue() != previousValue;

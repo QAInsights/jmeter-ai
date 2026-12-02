@@ -1,5 +1,6 @@
 package org.qainsights.jmeter.ai.gui;
 
+import java.awt.BorderLayout;
 import java.awt.Font;
 import java.awt.GraphicsEnvironment;
 import java.awt.Point;
@@ -16,6 +17,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.JFrame;
 import javax.swing.JScrollPane;
+import javax.swing.JTextPane;
 import javax.swing.SwingUtilities;
 import org.junit.jupiter.api.Test;
 
@@ -23,6 +25,102 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 class TranscriptScrollContainerTest {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void draggingAcrossTheViewportEdgeSelectsAndScrollsTheNestedMessagePane(boolean streaming) throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        JFrame frame = new JFrame();
+        TranscriptView transcript = new TranscriptView(new Font(Font.DIALOG, Font.PLAIN, 14));
+        JScrollPane scrollPane = new JScrollPane(transcript);
+        TranscriptScrollContainer container = new TranscriptScrollContainer(scrollPane);
+        var bar = scrollPane.getVerticalScrollBar();
+        var viewport = scrollPane.getViewport();
+        var body = new AtomicReference<JTextPane>();
+        var start = new AtomicReference<Point>();
+        var above = new AtomicReference<Point>();
+        var initial = new java.util.concurrent.atomic.AtomicInteger();
+        String reply = "Check these assertions for the sampler under test.\n".repeat(100);
+        Robot robot = new Robot();
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                var spacer = new javax.swing.JPanel();
+                spacer.setPreferredSize(new java.awt.Dimension(1, 70));
+                frame.add(spacer, BorderLayout.NORTH);
+                frame.add(container, BorderLayout.CENTER);
+                frame.setBounds(25, 25, 600, 360);
+                frame.setVisible(true);
+                transcript.addUserMessage("Show me a checklist");
+                if (streaming) {
+                    transcript.appendStreamToken(reply);
+                } else {
+                    transcript.addAssistantMessage(reply);
+                }
+            });
+            robot.waitForIdle();
+            SwingUtilities.invokeAndWait(() -> {
+                assertTrue(ChatScroller.isPinnedToBottom(scrollPane));
+                initial.set(bar.getValue());
+                assertTrue(initial.get() > 0);
+                MessageCard card = transcript.getCard(1);
+                body.set((JTextPane) ((BorderLayout) card.getLayout()).getLayoutComponent(BorderLayout.CENTER));
+                Point top = viewport.getLocationOnScreen();
+                start.set(new Point(top.x + 100, top.y + 65));
+                above.set(new Point(top.x + 100, top.y - 35));
+                Point inPane = new Point(start.get());
+                SwingUtilities.convertPointFromScreen(inPane, body.get());
+                assertTrue(body.get().getVisibleRect().contains(inPane));
+            });
+            robot.mouseMove(start.get().x, start.get().y);
+            robot.mousePress(MouseEvent.BUTTON1_DOWN_MASK);
+            try {
+                robot.mouseMove(above.get().x, above.get().y);
+                robot.waitForIdle();
+                CountDownLatch continuedScrolling = new CountDownLatch(1);
+                SwingUtilities.invokeAndWait(() -> {
+                    assertNotNull(body.get().getSelectedText(), "The drag should select real message text");
+                    assertTrue(bar.getValue() < initial.get(), "Selection did not scroll up");
+                    assertTrue(container.jumpButton().isVisible(), "Selection did not unpin from live output");
+                    int afterDrag = bar.getValue();
+                    bar.addAdjustmentListener(event -> {
+                        if (event.getValue() < afterDrag) {
+                            continuedScrolling.countDown();
+                        }
+                    });
+                });
+                assertTrue(continuedScrolling.await(5, TimeUnit.SECONDS),
+                        "Holding the drag above the viewport should keep scrolling without another mouse move");
+            } finally {
+                robot.mouseRelease(MouseEvent.BUTTON1_DOWN_MASK);
+            }
+            if (streaming) {
+                var selection = new AtomicReference<String>();
+                var position = new java.util.concurrent.atomic.AtomicInteger();
+                robot.waitForIdle();
+                SwingUtilities.invokeAndWait(() -> {
+                    selection.set(body.get().getSelectedText());
+                    assertNotNull(selection.get());
+                    position.set(bar.getValue());
+                    transcript.appendStreamToken("Final **check**.\n");
+                });
+                robot.waitForIdle();
+                SwingUtilities.invokeAndWait(() -> {
+                    assertEquals(position.get(), bar.getValue());
+                    assertTrue(container.jumpButton().isVisible());
+                    assertEquals(selection.get(), body.get().getSelectedText());
+                    transcript.completeStream(reply + "Final **check**.\n");
+                    assertEquals(selection.get(), body.get().getSelectedText());
+                    body.get().setCaretPosition(body.get().getSelectionEnd());
+                });
+                SwingUtilities.invokeAndWait(() -> {
+                    assertTrue(body.get().getText().contains("Final check."));
+                    assertFalse(body.get().getText().contains("**check**"));
+                });
+            }
+        } finally {
+            SwingUtilities.invokeAndWait(frame::dispose);
+        }
+    }
+
     @Test
     void pinnedFollowUpAndFastReplyStayAtBottomAcrossLayoutChanges() throws Exception {
         assumeFalse(GraphicsEnvironment.isHeadless());
