@@ -2,8 +2,10 @@ package org.qainsights.jmeter.ai.gui;
 
 import com.openai.core.http.Headers;
 import com.openai.errors.RateLimitException;
+import com.openai.errors.UnauthorizedException;
 import com.openai.models.ErrorObject;
 import org.apache.jmeter.samplers.SampleResult;
+import org.apache.jmeter.gui.action.ActionNames;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -16,13 +18,18 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.qainsights.jmeter.ai.agent.AgentRunListeners;
 import org.qainsights.jmeter.ai.agent.JMeterAgent;
 import org.qainsights.jmeter.ai.agent.jmeter.TestRunSummary;
+import org.qainsights.jmeter.ai.agent.jmeter.TestRunController;
 import org.qainsights.jmeter.ai.agent.loop.AgentLoop;
+import org.qainsights.jmeter.ai.agent.loop.AssistantTurn;
+import org.qainsights.jmeter.ai.agent.loop.ToolOutcome;
 import org.qainsights.jmeter.ai.cli.CliProviderException;
 import org.qainsights.jmeter.ai.service.AiService;
 import org.qainsights.jmeter.ai.utils.AiConfig;
 
-import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 
@@ -32,7 +39,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -93,7 +102,7 @@ class CommandDispatcherAgentModeTest {
         aiConfigMockedStatic.when(() -> AiConfig.getProperty(JMeterAgent.ENABLED_KEY, "true")).thenReturn("true");
         when(cb.isAgentModeSelected()).thenReturn(true);
         when(cb.getSelectedModel()).thenReturn("openai:gpt-4o");
-        when(cb.getConversationHistory()).thenReturn(new ArrayList<>(List.of(MESSAGE)));
+        when(cb.getPriorProviderHistory()).thenReturn(List.of());
         lenient().when(cb.resolveAttachmentMarkers(anyList())).thenAnswer(inv -> inv.getArgument(0));
         when(cb.resolveAiService("openai:gpt-4o")).thenReturn(service);
     }
@@ -111,11 +120,13 @@ class CommandDispatcherAgentModeTest {
     }
 
     private void agentRunReturns(AgentLoop.AgentResult result) {
-        when(agent.run(eq(MESSAGE), eq(MESSAGE), anyList(), any(AgentRunListeners.class))).thenReturn(result);
+        when(agent.run(eq(MESSAGE), eq(MESSAGE), anyList(), any(AgentRunListeners.class),
+                any(java.util.function.BooleanSupplier.class))).thenReturn(result);
     }
 
     private void agentRunThrows(RuntimeException error) {
-        when(agent.run(eq(MESSAGE), eq(MESSAGE), anyList(), any(AgentRunListeners.class))).thenThrow(error);
+        when(agent.run(eq(MESSAGE), eq(MESSAGE), anyList(), any(AgentRunListeners.class),
+                any(java.util.function.BooleanSupplier.class))).thenThrow(error);
     }
 
     private static AgentLoop.AgentResult result(boolean completed, String finalText) {
@@ -123,6 +134,54 @@ class CommandDispatcherAgentModeTest {
         when(result.isCompleted()).thenReturn(completed);
         when(result.getFinalText()).thenReturn(finalText);
         return result;
+    }
+
+    @Test
+    void reportsSuccessfulEditsWhenNoBackupWasCreated() {
+        agentResolvesTo(agent);
+        when(agent.run(eq(MESSAGE), eq(MESSAGE), anyList(), any(AgentRunListeners.class),
+                any(java.util.function.BooleanSupplier.class))).thenAnswer(invocation -> {
+            var listeners = invocation.getArgument(3, AgentRunListeners.class);
+            var add = new AssistantTurn.ToolCall("1", "add_element", Map.of());
+            listeners.toolCallStarted().accept(add);
+            listeners.toolCompleted().accept(add, new ToolOutcome("1", "add_element", "Added a thread group.", false));
+            return result(true, "Done");
+        });
+        commandDispatcher.dispatch(MESSAGE);
+        verify(cb, timeout(WORKER_TIMEOUT_MS)).appendMessageToChat(
+                "The agent changed the test plan, but a backup could not be created. Undo is unavailable for this run.");
+        verify(cb, never()).appendAgentUndoFooter(anyString(), any(), any());
+    }
+
+    @Test
+    void cancellationReachesTheSameGuiTestControllerUsedByTheAgent() throws Exception {
+        lenient().when(cb.isAgentModeSelected()).thenReturn(true);
+        TestRunController controller = mock(TestRunController.class);
+        var workerController = new AtomicReference<TestRunController>();
+        CountDownLatch starting = new CountDownLatch(1);
+        CountDownLatch interruptReceived = new CountDownLatch(1);
+        when(agent.run(eq(MESSAGE), eq(MESSAGE), anyList(), any(AgentRunListeners.class),
+                any(java.util.function.BooleanSupplier.class))).thenAnswer(invocation -> {
+            var listeners = invocation.getArgument(3, AgentRunListeners.class);
+            workerController.set(listeners.testRunController());
+            starting.countDown();
+            try {
+                new CountDownLatch(1).await(WORKER_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+            } catch (InterruptedException expected) {
+                interruptReceived.countDown();
+            }
+            listeners.testRunController().dispatch(ActionNames.ACTION_START);
+            return result(true, "Done");
+        });
+        new AgentCommandRunner(cb, new TreeActivityGlowController(), ignored -> agent, controller).run(MESSAGE);
+        assertTrue(starting.await(WORKER_TIMEOUT_MS, TimeUnit.MILLISECONDS));
+        assertSame(controller, workerController.get());
+        var cancelHandle = ArgumentCaptor.forClass(Runnable.class);
+        verify(cb).setCancelHandle(cancelHandle.capture());
+        cancelHandle.getValue().run();
+        assertTrue(interruptReceived.await(WORKER_TIMEOUT_MS, TimeUnit.MILLISECONDS));
+        verify(controller).stopOwnedRun();
+        verify(controller, timeout(WORKER_TIMEOUT_MS)).dispatch(ActionNames.ACTION_START);
     }
 
     private static TestRunSummary summary(boolean failed) {
@@ -154,7 +213,7 @@ class CommandDispatcherAgentModeTest {
         verify(cb).setInputEnabled(false);
         verify(cb).removeLoadingIndicator();
         verify(cb, never()).getAiStreamResponse(any(), any(), any(), any());
-        verify(cb, never()).getAiResponse(anyString());
+        verify(cb, never()).getAiResponse(anyString(), anyString());
     }
 
     @Test
@@ -180,7 +239,8 @@ class CommandDispatcherAgentModeTest {
     @Test
     void laterPassingSummaryClearsTheMakeItPassOffer() {
         agentResolvesTo(agent);
-        when(agent.run(eq(MESSAGE), eq(MESSAGE), anyList(), any(AgentRunListeners.class)))
+        when(agent.run(eq(MESSAGE), eq(MESSAGE), anyList(), any(AgentRunListeners.class),
+                any(java.util.function.BooleanSupplier.class)))
                 .thenAnswer(invocation -> {
                     AgentRunListeners listeners = invocation.getArgument(3);
                     listeners.testResults().accept(summary(true));
@@ -205,7 +265,7 @@ class CommandDispatcherAgentModeTest {
 
         assertTrue(response.startsWith("Agent mode currently supports"), response);
         assertTrue(response.contains("Select one of those and retry."), response);
-        verify(cb, never()).getAiResponse(anyString());
+        verify(cb, never()).getAiResponse(anyString(), anyString());
     }
 
     // ==================== Step limit ====================
@@ -239,10 +299,11 @@ class CommandDispatcherAgentModeTest {
 
         commandDispatcher.dispatch(MESSAGE);
 
-        assertEquals("Error: codex CLI is not signed in", awaitWorkerSuccess());
-        verify(cb, never()).getAiResponse(anyString());
+        verify(cb, timeout(WORKER_TIMEOUT_MS)).onWorkerError(eq("Error running the agent"), any(),
+                eq("Error: codex CLI is not signed in"), eq("openai:gpt-4o"));
+        verify(cb, never()).getAiResponse(anyString(), anyString());
         verify(cb, never()).appendToolActivity(anyString());
-        verify(cb, never()).onWorkerError(anyString(), any(), anyString());
+        verify(cb, never()).onWorkerSuccess(anyString());
     }
 
     // ==================== Rate limit ====================
@@ -253,59 +314,82 @@ class CommandDispatcherAgentModeTest {
         agentRunThrows(new RuntimeException("agent failed", openAi429("Token quota exceeded")));
 
         commandDispatcher.dispatch(MESSAGE);
-        String response = awaitWorkerSuccess();
+        ArgumentCaptor<String> guidance = ArgumentCaptor.forClass(String.class);
+        verify(cb, timeout(WORKER_TIMEOUT_MS)).onWorkerError(eq("Error running the agent"), any(),
+                guidance.capture(), eq("openai:gpt-4o"));
+        String response = guidance.getValue();
 
         assertTrue(response.startsWith("Error: Rate limit or token quota exceeded (HTTP 429): Token quota exceeded."),
                 response);
         assertTrue(response.contains("jmeter.ai.agent.max.tokens"), response);
-        verify(cb, never()).getAiResponse(anyString());
+        verify(cb, never()).getAiResponse(anyString(), anyString());
         verify(cb, never()).appendToolActivity(anyString());
     }
 
     // ==================== Generic failure -> plain chat fallback ====================
 
     @Test
+    void unauthorizedAgentRequestUsesSharedRecoveryEvenWithStreamingEnabled() {
+        aiConfigMockedStatic.when(AiConfig::isStreamingEnabled).thenReturn(true);
+        agentResolvesTo(agent);
+        UnauthorizedException failure = UnauthorizedException.builder().headers(Headers.builder().build())
+                .error(ErrorObject.builder().message("Invalid key").code("").param("").type("").build())
+                .build();
+        agentRunThrows(failure);
+
+        commandDispatcher.dispatch(MESSAGE);
+
+        verify(cb, timeout(WORKER_TIMEOUT_MS)).onWorkerError(eq("Error running the agent"),
+                argThat(error -> error.getCause() == failure),
+                startsWith("Error: Authentication failed (HTTP 401)"), eq("openai:gpt-4o"));
+        verify(cb, never()).getAiResponse(anyString(), anyString());
+        verify(cb, never()).appendStreamToken(anyString());
+        verify(cb, never()).onStreamComplete(anyString());
+        verify(cb, never()).onWorkerSuccess(anyString());
+    }
+
+    @Test
     void genericFailureFallsBackToPlainChatAnswer() {
         agentResolvesTo(agent);
         agentRunThrows(new IllegalStateException("tool registry broken"));
-        when(cb.getAiResponse(MESSAGE)).thenReturn("Plain answer");
+        when(cb.getAiResponse(MESSAGE, "openai:gpt-4o")).thenReturn("Plain answer");
 
         commandDispatcher.dispatch(MESSAGE);
 
         assertEquals("Plain answer", awaitWorkerSuccess());
         verify(cb, timeout(WORKER_TIMEOUT_MS)).appendToolActivity(
                 "[Agent error: tool registry broken - falling back to a plain answer.]");
-        verify(cb, never()).onWorkerError(anyString(), any(), anyString());
+        verify(cb, never()).onWorkerError(anyString(), any(), anyString(), anyString());
     }
 
     @Test
     void fallbackFailureIsReportedAsWorkerError() {
         agentResolvesTo(agent);
         agentRunThrows(new IllegalStateException("tool registry broken"));
-        when(cb.getAiResponse(MESSAGE)).thenThrow(new IllegalStateException("chat also failed"));
+        when(cb.getAiResponse(MESSAGE, "openai:gpt-4o")).thenThrow(new IllegalStateException("chat also failed"));
 
         commandDispatcher.dispatch(MESSAGE);
 
         verify(cb, timeout(WORKER_TIMEOUT_MS)).onWorkerError(eq("Error running the agent"), any(),
                 eq("Error: Sorry, I encountered an error while running the agent. Provider said: chat also failed.\n\n"
-                        + "Full details are in jmeter.log."));
+                        + "Full details are in jmeter.log."), eq("openai:gpt-4o"));
         verify(cb, never()).onWorkerSuccess(anyString());
     }
 
     // ==================== Streaming final text ====================
 
     @Test
-    void streamingEnabledReplaysErrorMessageAsTokensThenCompletes() {
+    void streamingEnabledReplaysSuccessfulAnswerAsTokensThenCompletes() {
         aiConfigMockedStatic.when(AiConfig::isStreamingEnabled).thenReturn(true);
         agentResolvesTo(agent);
-        agentRunThrows(new CliProviderException("claude CLI missing"));
+        agentRunReturns(result(true, "The command finished"));
 
         commandDispatcher.dispatch(MESSAGE);
 
-        verify(cb, timeout(WORKER_TIMEOUT_MS)).onStreamComplete("Error: claude CLI missing");
-        verify(cb, timeout(WORKER_TIMEOUT_MS)).appendStreamToken("Error: ");
-        verify(cb, timeout(WORKER_TIMEOUT_MS)).appendStreamToken("missing");
+        verify(cb, timeout(WORKER_TIMEOUT_MS)).onStreamComplete("The command finished");
+        verify(cb, timeout(WORKER_TIMEOUT_MS)).appendStreamToken("The ");
+        verify(cb, timeout(WORKER_TIMEOUT_MS)).appendStreamToken("finished");
         verify(cb, never()).onWorkerSuccess(anyString());
-        verify(cb, never()).getAiResponse(anyString());
+        verify(cb, never()).getAiResponse(anyString(), anyString());
     }
 }

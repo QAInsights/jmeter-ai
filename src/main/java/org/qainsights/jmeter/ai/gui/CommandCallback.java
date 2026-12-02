@@ -23,6 +23,12 @@ public interface CommandCallback {
 
     void appendUserMessage(String message);
 
+    default void onUserSubmission(String displayMessage) {
+    }
+
+    default void onRetryableChat(String displayMessage, String modelMessage) {
+    }
+
     void appendLoadingIndicator();
 
     void removeLoadingIndicator();
@@ -46,6 +52,10 @@ public interface CommandCallback {
     void onStreamComplete(String fullResponse);
 
     void onStreamError(String logMessage, Exception e, String userMessage);
+
+    default void onStreamError(String logMessage, Exception e, String userMessage, String failedModel) {
+        onStreamError(logMessage, e, userMessage);
+    }
 
     Runnable getAiStreamResponse(String message, java.util.function.Consumer<String> tokenConsumer, Runnable onComplete, java.util.function.Consumer<Exception> onError);
 
@@ -77,11 +87,22 @@ public interface CommandCallback {
 
     List<String> getConversationHistory();
 
+    default List<String> getPriorProviderHistory() {
+        List<String> history = getConversationHistory();
+        return history.isEmpty() ? List.of() : history.subList(0, history.size() - 1);
+    }
+
+    default String getAgentUndoReminder() {
+        return "";
+    }
+
+    void addUserToConversationHistory(String entry);
+
     void addToConversationHistory(String entry);
 
     // --- Service resolution ---
 
-    String getAiResponse(String message);
+    String getAiResponse(String message, String model);
 
     AiService resolveAiService(String selectedModel);
 
@@ -132,6 +153,23 @@ public interface CommandCallback {
     default void offerMakeItPass() {
     }
 
+    /**
+     * Opens an agent-undo scope. Implementations that display an undo footer must override this
+     * and invalidate all earlier scope predicates when a new scope starts.
+     */
+    default BooleanSupplier beginAgentUndoScope() {
+        return () -> true;
+    }
+
+    /**
+     * Offers undo and takes ownership of the backup. Run {@code releaseBackup} exactly once
+     * on successful undo, when the footer is discarded or superseded, or immediately if no
+     * footer is offered. An unsuccessful undo leaves the backup available for retry.
+     */
+    default void appendAgentUndoFooter(String summary, BooleanSupplier undoAction, Runnable releaseBackup) {
+        releaseBackup.run();
+    }
+
     void appendErrorMessageToChat(String context, Exception e);
 
     // --- Worker callbacks ---
@@ -139,4 +177,8 @@ public interface CommandCallback {
     void onWorkerSuccess(String response);
 
     void onWorkerError(String logMessage, Exception e, String userMessage);
+
+    default void onWorkerError(String logMessage, Exception e, String userMessage, String failedModel) {
+        onWorkerError(logMessage, e, userMessage);
+    }
 }

@@ -21,7 +21,7 @@ class StopButton extends JButton {
     private static final int SIZE = 32;
 
     StopButton(Runnable onStop) {
-        setToolTipText("Stop the current response");
+        setToolTipText("Stop the current response (Esc)");
         getAccessibleContext().setAccessibleName("Stop the current response");
         setContentAreaFilled(false);
         setBorderPainted(false);

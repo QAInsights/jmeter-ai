@@ -21,6 +21,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -74,6 +76,40 @@ class TelemetryClientTest {
         client(clockAt("2026-01-05")).tick();
         assertTrue(sent.isEmpty());
         assertNull(state.getLastPingDay());
+    }
+
+    @Test
+    void stoppingAnInProgressTickPreventsSendAndDiscardsStoredCounts() throws Exception {
+        state.setPendingFeatures(Map.of("chat_message", 3));
+        state.save();
+        CountDownLatch tickStarted = new CountDownLatch(1);
+        CountDownLatch resumeTick = new CountDownLatch(1);
+        TelemetryConfig config = new TelemetryConfig(key -> null) {
+            @Override
+            public boolean isEnabled() {
+                tickStarted.countDown();
+                try {
+                    return resumeTick.await(5, TimeUnit.SECONDS);
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                    return false;
+                }
+            }
+        };
+        TelemetryClient client = new TelemetryClient(config, state, counters, tokenCounters, sent::add,
+                clockAt("2026-01-05"));
+        Thread tick = new Thread(client::tick);
+        tick.start();
+        try {
+            assertTrue(tickStarted.await(5, TimeUnit.SECONDS));
+            client.stopAndDiscardPending();
+        } finally {
+            resumeTick.countDown();
+            tick.join(5000);
+        }
+        assertFalse(tick.isAlive());
+        assertTrue(sent.isEmpty());
+        assertTrue(TelemetryState.load(dir).getPendingFeatures().isEmpty());
     }
 
     @Test

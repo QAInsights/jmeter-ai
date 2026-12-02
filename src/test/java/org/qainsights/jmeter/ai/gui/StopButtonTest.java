@@ -16,7 +16,7 @@ class StopButtonTest {
     @Test
     void configuredAsCircleButton() {
         StopButton button = new StopButton(() -> {});
-        assertEquals("Stop the current response", button.getToolTipText());
+        assertEquals("Stop the current response (Esc)", button.getToolTipText());
         assertFalse(button.isContentAreaFilled(), "the disc must be painted by paintComponent");
         assertFalse(button.isBorderPainted());
         assertEquals(32, button.getPreferredSize().width);

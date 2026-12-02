@@ -36,7 +36,7 @@ final class FixReportDialog extends JDialog {
 
     private final File reportFile;
     private final Consumer<String> reportFallback;
-    private final JTextPane reportPane = new JTextPane();
+    private final JTextPane reportPane = MarkdownLinkSupport.createPane();
     private final JButton copyButton = new JButton("Copy");
     private final String markdown;
 

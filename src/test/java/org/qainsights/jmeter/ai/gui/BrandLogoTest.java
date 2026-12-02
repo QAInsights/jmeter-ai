@@ -24,7 +24,7 @@ class BrandLogoTest {
 
     private static final List<String> LOGOS = List.of(
             "anthropic", "openai", "gemini", "deepseek", "grok", "meta",
-            "ollama", "openrouter", "opencode", "apple", "gemma", "typesafe", "github", "gitlab");
+            "ollama", "openrouter", "opencode", "apple", "gemma", "typesafe", "github", "gitlab", "featherwand");
 
     @Test
     void everyLogoRendersAtCommonSizesWithLightAndDarkForegrounds() {
@@ -88,6 +88,7 @@ class BrandLogoTest {
         assertEquals("opencode", BrandLogo.logoFor(ProviderSetupOption.OPENCODE));
         assertEquals("ollama", BrandLogo.logoFor(ProviderSetupOption.OLLAMA));
         assertEquals("apple", BrandLogo.logoFor(ProviderSetupOption.APPLE_ON_DEVICE));
+        assertEquals("featherwand", BrandLogo.logoFor(ProviderSetupOption.FREE));
         assertNull(BrandLogo.logoFor(null));
 
         assertEquals("typesafe", BrandLogo.logoForBackend("typesafe"));

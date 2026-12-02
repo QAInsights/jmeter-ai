@@ -68,7 +68,7 @@ final class WelcomePanel extends JPanel {
             body.add(Box.createVerticalStrut(UiTokens.SPACE_3));
         }
 
-        content = new JTextPane();
+        content = MarkdownLinkSupport.createPane();
         content.setEditable(false);
         content.setOpaque(false);
         content.setCaretColor(new Color(0, 0, 0, 0));

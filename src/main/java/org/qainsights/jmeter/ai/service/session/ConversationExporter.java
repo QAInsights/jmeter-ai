@@ -60,7 +60,7 @@ public final class ConversationExporter {
         if (session.createdAt() > 0) {
             out.append("- Started: ").append(STAMP.format(Instant.ofEpochMilli(session.createdAt()))).append("\n");
         }
-        for (ConversationSession.Turn turn : session.turns()) {
+        for (ConversationSession.Turn turn : session.displayTurns()) {
             out.append("\n## ").append("user".equals(turn.role()) ? "You" : "Feather Wand");
             if (turn.timestamp() > 0) {
                 out.append(" — ").append(STAMP.format(Instant.ofEpochMilli(turn.timestamp())));
@@ -85,7 +85,7 @@ public final class ConversationExporter {
         if (!session.model().isEmpty()) {
             out.append("<p>Model: <code>").append(escape(session.model())).append("</code></p>\n");
         }
-        for (ConversationSession.Turn turn : session.turns()) {
+        for (ConversationSession.Turn turn : session.displayTurns()) {
             boolean user = "user".equals(turn.role());
             out.append("<div class=\"turn ").append(user ? "user" : "assistant").append("\">")
                     .append("<div class=\"who\">").append(user ? "You" : "Feather Wand");

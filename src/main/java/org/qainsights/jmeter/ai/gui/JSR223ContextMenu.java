@@ -1,13 +1,16 @@
 package org.qainsights.jmeter.ai.gui;
 
 import org.fife.ui.rsyntaxtextarea.RSyntaxTextArea;
+import org.fife.ui.rtextarea.RTextAreaEditorKit;
 import org.qainsights.jmeter.ai.service.AiService;
 import org.qainsights.jmeter.ai.service.CodeRefactorer;
 import org.qainsights.jmeter.ai.service.GroovyCodeFormatter;
 import org.qainsights.jmeter.ai.telemetry.Telemetry;
 import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
 import org.qainsights.jmeter.ai.utils.AiConfig;
+import org.qainsights.jmeter.ai.utils.Constants;
 import java.awt.event.ActionEvent;
+import java.util.function.Supplier;
 import org.apache.jmeter.gui.action.ActionNames;
 import org.apache.jmeter.gui.action.ActionRouter;
 import org.slf4j.Logger;
@@ -24,6 +27,7 @@ public class JSR223ContextMenu {
     private static final Logger log = LoggerFactory.getLogger(JSR223ContextMenu.class);
     private static boolean initialized = false;
     private static AiService sharedAiService;
+    private static String sharedModel;
     private final AiService aiService;
 
     public JSR223ContextMenu(AiService aiService) {
@@ -56,6 +60,11 @@ public class JSR223ContextMenu {
         }).start();
     }
 
+    public static synchronized void updateService(AiService aiService, String model) {
+        sharedAiService = aiService;
+        sharedModel = model;
+    }
+
     /**
      * Setup context menus for all JSR223 components.
      * This will be called periodically to catch newly created components.
@@ -64,7 +73,7 @@ public class JSR223ContextMenu {
         // Find all JSR223 script editors and add context menus
         RSyntaxTextArea scriptEditor = CodeCommandHandler.findJSR223ScriptEditor();
         if (scriptEditor != null) {
-            addContextMenu(scriptEditor, aiService);
+            addContextMenu(scriptEditor, () -> sharedAiService, () -> sharedModel);
         }
 
         // We're removing the timer-based polling because it can interfere with typing
@@ -77,25 +86,20 @@ public class JSR223ContextMenu {
         // polling.
     }
 
-    /**
-     * Checks if AI refactoring is enabled based on JMeter properties and available
-     * service
-     * 
-     * @return true if refactoring is enabled, false otherwise
-     */
     private static boolean isAiRefactoringEnabled() {
         // Check if AI refactoring is explicitly disabled
         String enableRefactoring = AiConfig.getProperty("jmeter.ai.refactoring.enabled", "true");
         return Boolean.parseBoolean(enableRefactoring);
     }
 
-    /**
-     * Adds a context menu to the specified RSyntaxTextArea.
-     * 
-     * @param textArea  The text area to add the context menu to
-     * @param aiService The AI service to use for refactoring
-     */
     static void addContextMenu(RSyntaxTextArea textArea, AiService aiService) {
+        addContextMenu(textArea, () -> aiService, () -> null);
+    }
+
+    static void addContextMenu(
+            RSyntaxTextArea textArea,
+            Supplier<AiService> serviceSupplier,
+            Supplier<String> modelSupplier) {
         // Check if the text area already has a context menu
         if (textArea.getClientProperty("contextMenuAdded") != null) {
             return;
@@ -109,7 +113,6 @@ public class JSR223ContextMenu {
             return;
         }
 
-        CodeRefactorer refactorer = aiService == null ? null : new CodeRefactorer(aiService);
         JPopupMenu popupMenu = textArea.getPopupMenu();
         final boolean usingExistingPopupMenu = popupMenu != null;
         final JMenuItem[] cutItem = new JMenuItem[1];
@@ -146,8 +149,9 @@ public class JSR223ContextMenu {
         JMenuItem aiHelpItem = new JMenuItem("Refactor Code");
         aiHelpItem.addActionListener(e -> {
             Telemetry.record(TelemetryFeature.JSR223_REFACTOR);
-            if (refactorer != null) {
-                refactorer.refactorSelectedCode(textArea);
+            AiService active = serviceSupplier.get();
+            if (active != null) {
+                new CodeRefactorer(active, modelSupplier.get()).refactorSelectedCodeAsync(textArea);
             }
         });
         popupMenu.add(aiHelpItem);
@@ -156,8 +160,9 @@ public class JSR223ContextMenu {
         JMenuItem aiTryCatchFinallyItem = new JMenuItem("Try, Catch, Finally");
         aiTryCatchFinallyItem.addActionListener(e -> {
             Telemetry.record(TelemetryFeature.JSR223_TRYCATCH);
-            if (refactorer != null) {
-                refactorer.refactorTryCatchFinally(textArea);
+            AiService active = serviceSupplier.get();
+            if (active != null) {
+                new CodeRefactorer(active, modelSupplier.get()).refactorTryCatchFinallyAsync(textArea);
             }
         });
         popupMenu.add(aiTryCatchFinallyItem);
@@ -202,7 +207,11 @@ public class JSR223ContextMenu {
             @Override
             public void popupMenuWillBecomeVisible(PopupMenuEvent e) {
                 boolean hasSelection = textArea.getSelectedText() != null && !textArea.getSelectedText().isEmpty();
-                boolean aiActionsEnabled = hasSelection && refactorer != null;
+                AiService active = serviceSupplier.get();
+                boolean aiActionsEnabled = hasSelection && active != null;
+                String disabledReason = active == null
+                        ? "Connect an AI provider in Feather Wand to enable"
+                        : (!hasSelection ? "Select code in the editor to enable" : null);
 
                 if (cutItem[0] != null) {
                     cutItem[0].setEnabled(hasSelection);
@@ -211,7 +220,9 @@ public class JSR223ContextMenu {
                     copyItem[0].setEnabled(hasSelection);
                 }
                 aiHelpItem.setEnabled(aiActionsEnabled);
+                aiHelpItem.setToolTipText(disabledReason);
                 aiTryCatchFinallyItem.setEnabled(aiActionsEnabled);
+                aiTryCatchFinallyItem.setToolTipText(disabledReason);
             }
 
             @Override
@@ -223,6 +234,11 @@ public class JSR223ContextMenu {
             }
         });
         textArea.setPopupMenu(popupMenu);
+
+        // RSyntaxTextArea groups replacements in its own undo history, not JMeter's Swing history.
+        InputMap editorKeys = textArea.getInputMap();
+        editorKeys.put(Constants.UNDO_KEY_STROKE, RTextAreaEditorKit.rtaUndoAction);
+        editorKeys.put(Constants.REDO_KEY_STROKE, RTextAreaEditorKit.rtaRedoAction);
 
         // Mark the text area as having a context menu
         textArea.putClientProperty("contextMenuAdded", Boolean.TRUE);
@@ -242,7 +258,7 @@ public class JSR223ContextMenu {
 
         RSyntaxTextArea scriptEditor = CodeCommandHandler.findJSR223ScriptEditor();
         if (scriptEditor != null) {
-            addContextMenu(scriptEditor, sharedAiService);
+            addContextMenu(scriptEditor, () -> sharedAiService, () -> sharedModel);
         }
     }
 }

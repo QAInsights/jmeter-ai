@@ -11,7 +11,6 @@ import org.apache.jmeter.protocol.http.sampler.HTTPSamplerBase;
 import org.apache.jmeter.samplers.*;
 import org.apache.jmeter.testelement.AbstractTestElement;
 import org.apache.jmeter.testelement.TestElement;
-import org.apache.jmeter.testelement.TestStateListener;
 import org.apache.jmeter.threads.ThreadGroup;
 import org.apache.jorphan.collections.HashTree;
 import org.apache.jorphan.collections.ListedHashTree;
@@ -22,18 +21,23 @@ import org.slf4j.LoggerFactory;
 import javax.swing.tree.TreeNode;
 import javax.xml.stream.*;
 import java.io.*;
+import java.net.MalformedURLException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.*;
-import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class CorrelationEngine {
 
     private static final Logger log = LoggerFactory.getLogger(CorrelationEngine.class);
+    private static final ReentrantLock REPLAY_LOCK = new ReentrantLock();
 
     private final CorrelationConfig config = new CorrelationConfig();
 
@@ -41,6 +45,17 @@ public class CorrelationEngine {
     private int resultsCaptured;
     private int candidatesFound;
     private int reusedFound;
+    private volatile boolean cancelled;
+
+    public synchronized void cancel() {
+        cancelled = true;
+    }
+
+    private void checkCancelled() {
+        if (cancelled || Thread.currentThread().isInterrupted()) {
+            throw new CancellationException();
+        }
+    }
 
     public int getSamplersFound() { return samplersFound; }
     public int getResultsCaptured() { return resultsCaptured; }
@@ -70,6 +85,7 @@ public class CorrelationEngine {
         crossReference(candidates, samplers);
         List<CorrelationCandidate> reused = new ArrayList<>();
         for (CorrelationCandidate c : candidates) {
+            checkCancelled();
             if (c.getUsageCount() > 0) { generatePattern(c); reused.add(c); }
         }
         reusedFound = reused.size();
@@ -77,11 +93,13 @@ public class CorrelationEngine {
     }
 
     private List<AbstractSampler> collectSamplers() {
+        checkCancelled();
         List<AbstractSampler> samplers = new ArrayList<>();
         JMeterTreeModel model = GuiPackage.getInstance().getTreeModel();
         JMeterTreeNode root = (JMeterTreeNode) model.getRoot();
         Enumeration<TreeNode> nodes = root.depthFirstEnumeration();
         while (nodes.hasMoreElements()) {
+            checkCancelled();
             JMeterTreeNode node = (JMeterTreeNode) nodes.nextElement();
             if (node.getTestElement() instanceof AbstractSampler) {
                 samplers.add((AbstractSampler) node.getTestElement());
@@ -91,45 +109,110 @@ public class CorrelationEngine {
     }
 
     private List<SampleResult> replayTestPlan() throws Exception {
+        checkCancelled();
+        if (!REPLAY_LOCK.tryLock()) {
+            throw new IllegalStateException("A previous correlation replay is still running or stopping.");
+        }
+        try {
+            return replayUnderLock();
+        } finally {
+            REPLAY_LOCK.unlock();
+        }
+    }
+
+    private List<SampleResult> replayUnderLock() throws Exception {
         GuiPackage guiPackage = GuiPackage.getInstance();
         HashTree testPlanTree = guiPackage.getTreeModel().getTestPlan();
         ListedHashTree clonedTree = (ListedHashTree) testPlanTree.clone();
         HashTree execTree = JMeter.convertSubTree(clonedTree, true);
         TestPlanRunner.forceSingleIteration(execTree);
-        CountDownLatch done = new CountDownLatch(1);
+        checkCancelled();
         Collector.prepare();
-        Ender.prepare(done);
         for (Object key : execTree.list()) {
             HashTree sub = execTree.getTree(key);
             if (sub == null) continue;
             sub.add(new Collector());
-            sub.add(new Ender());
         }
-        StandardJMeterEngine engine = new StandardJMeterEngine();
+        StandardJMeterEngine engine = new StandardJMeterEngine() {
+            @Override
+            public void run() {
+                if (!cancelled) {
+                    super.run();
+                }
+            }
+        };
         engine.configure(execTree);
-        engine.run();
-        done.await(300, TimeUnit.SECONDS);
+        synchronized (this) {
+            checkCancelled();
+            engine.runTest();
+        }
+        awaitReplay(engine);
+        checkCancelled();
         return Collector.getResults();
     }
 
+    private void awaitReplay(StandardJMeterEngine engine) throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(300);
+        long nextStop = System.nanoTime();
+        boolean interrupted = false;
+        boolean timedOut = false;
+        try {
+            while (true) {
+                long now = System.nanoTime();
+                timedOut |= now - deadline >= 0;
+                if ((cancelled || interrupted || timedOut) && now - nextStop >= 0) {
+                    engine.stopTest(true);
+                    nextStop = now + TimeUnit.SECONDS.toNanos(1);
+                }
+                try {
+                    engine.awaitTermination(Duration.ofMillis(100));
+                    break;
+                } catch (TimeoutException waiting) {
+                    // Stop can race JMeter startup, so retry until the engine exits.
+                } catch (InterruptedException stopRequested) {
+                    interrupted = true;
+                    cancel();
+                }
+            }
+            if (timedOut && !cancelled) {
+                throw new TimeoutException("Correlation replay exceeded 300 seconds.");
+            }
+        } finally {
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+
     List<SampleResult> parseJtl(Path jtlPath) throws Exception {
+        checkCancelled();
         byte[] bytes = Files.readAllBytes(jtlPath);
+        checkCancelled();
         String content = new String(bytes, StandardCharsets.UTF_8).trim();
         if (content.isEmpty()) throw new IOException("JTL file is empty");
         if (!content.startsWith("<?xml") && !content.startsWith("<testResults")) {
             throw new IOException("JTL file is not XML. CSV JTL files are not supported.");
         }
-        List<SampleResult> results = new ArrayList<>();
         XMLInputFactory factory = XMLInputFactory.newInstance();
         factory.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false);
         factory.setProperty(XMLInputFactory.SUPPORT_DTD, false);
         XMLStreamReader reader = factory.createXMLStreamReader(new ByteArrayInputStream(bytes));
+        try {
+            return readJtlResults(reader);
+        } finally {
+            reader.close();
+        }
+    }
+
+    private List<SampleResult> readJtlResults(XMLStreamReader reader) throws XMLStreamException, MalformedURLException {
+        List<SampleResult> results = new ArrayList<>();
         String label = null, responseHeaders = "", requestHeaders = "", responseData = "", requestData = "", url = "";
         long timestamp = 0;
         String currentElement = null;
         StringBuilder textBuf = new StringBuilder();
         int depth = 0;
         while (reader.hasNext()) {
+            checkCancelled();
             switch (reader.next()) {
                 case XMLStreamConstants.START_ELEMENT:
                     String name = reader.getLocalName();
@@ -179,7 +262,7 @@ public class CorrelationEngine {
                     break;
             }
         }
-        reader.close();
+        checkCancelled();
         results.sort(Comparator.comparingLong(SampleResult::getTimeStamp));
         return results;
     }
@@ -195,6 +278,7 @@ public class CorrelationEngine {
         List<CorrelationCandidate> candidates = new ArrayList<>();
         Set<String> seen = new HashSet<>();
         for (int i = 0; i < results.size(); i++) {
+            checkCancelled();
             SampleResult result = results.get(i);
             String body = result.getResponseDataAsString();
             String respHeaders = result.getResponseHeaders();
@@ -205,6 +289,7 @@ public class CorrelationEngine {
             if (respHeaders != null) {
                 Matcher cm = Pattern.compile("(?i)^Set-Cookie:\\s*([^=]+)=([^;]+)", Pattern.MULTILINE).matcher(respHeaders);
                 while (cm.find()) {
+                    checkCancelled();
                     String n = cm.group(1).trim(), v = cm.group(2).trim();
                     if (config.getKnownTokens().contains(n.toLowerCase(Locale.ROOT)) && ok(v)) {
                         String key = idx + "|" + n.toLowerCase(Locale.ROOT) + "|Response Header: Set-Cookie";
@@ -222,8 +307,10 @@ public class CorrelationEngine {
                         {"<input[^>]*name=[\"']" + qt + "[\"'][^>]*value=[\"']([^\"']+)[\"']", "Response Body (hidden input)"}
                     };
                     for (String[] pp : patterns) {
+                        checkCancelled();
                         Matcher m = Pattern.compile(pp[0], Pattern.CASE_INSENSITIVE).matcher(body);
                         while (m.find()) {
+                            checkCancelled();
                             String v = m.group(1);
                             String key = idx + "|" + token + "|" + pp[1];
                             if (ok(v) && seen.add(key))
@@ -232,8 +319,10 @@ public class CorrelationEngine {
                     }
                 }
                 for (CorrelationConfig.CustomPattern cp : config.getCustomPatterns()) {
+                    checkCancelled();
                     Matcher m = cp.getPattern().matcher(body);
                     while (m.find()) {
+                        checkCancelled();
                         String v = m.group();
                         String key = idx + "|" + cp.getName().toLowerCase(Locale.ROOT) + "|Response Body (custom)";
                         if (ok(v) && seen.add(key))
@@ -264,6 +353,7 @@ public class CorrelationEngine {
     void crossReference(List<CorrelationCandidate> candidates, List<AbstractSampler> samplers) {
         for (CorrelationCandidate c : candidates) {
             for (int i = c.getSourceSamplerIndex() + 1; i < samplers.size(); i++) {
+                checkCancelled();
                 AbstractSampler s = samplers.get(i);
                 boolean found = false;
                 if (s instanceof HTTPSamplerBase) {
@@ -339,12 +429,4 @@ public class CorrelationEngine {
         @Override public void sampleStopped(SampleEvent e) {}
     }
 
-    public static class Ender extends AbstractTestElement implements TestStateListener {
-        private static volatile CountDownLatch latch;
-        public static void prepare(CountDownLatch l) { latch = l; }
-        @Override public void testEnded() { if (latch != null) latch.countDown(); }
-        @Override public void testEnded(String host) { testEnded(); }
-        @Override public void testStarted() {}
-        @Override public void testStarted(String host) {}
-    }
 }

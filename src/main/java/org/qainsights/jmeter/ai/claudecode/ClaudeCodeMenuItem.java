@@ -140,21 +140,21 @@ public class ClaudeCodeMenuItem extends JMenuItem implements ActionListener {
 
         if (currentPanel != null && splitPane != null && splitPane.isShowing()) {
             SidePanelDock.undock(splitPane);
-            // Stop the Claude process when hiding
-            currentPanel.stopClaudeCode();
             splitPane = null;
-            currentPanel = null;
-            log.info("Claude Code panel hidden");
+            log.info("Claude Code panel hidden (session preserved)");
         } else {
-            // Panel is not shown — create and show it
+            // Panel is not shown — create or re-dock the existing session
             if (currentPanel == null) {
                 currentPanel = new ClaudeCodePanel();
+                ClaudeCodePanel panelRef = currentPanel;
+                Runtime.getRuntime().addShutdownHook(new Thread(panelRef::stopForShutdown, "feather-wand-cli-shutdown"));
                 log.info("Created new Claude Code panel");
             }
 
             Container contentPane = mainFrame.getContentPane();
             splitPane = SidePanelDock.dock(contentPane, currentPanel, 0.65, mainFrame.getWidth());
             if (splitPane != null) {
+                currentPanel.focusTerminal();
                 log.info("Claude Code panel displayed");
             }
         }

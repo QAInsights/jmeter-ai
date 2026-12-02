@@ -102,8 +102,13 @@ final class TableBlockRenderer {
             }
         }
 
+        var scroll = new HorizontalBlockScrollPane(grid);
+        scroll.setBorder(BorderFactory.createEmptyBorder());
+        scroll.setOpaque(false);
+        scroll.getViewport().setOpaque(false);
+
         SimpleAttributeSet componentStyle = new SimpleAttributeSet();
-        StyleConstants.setComponent(componentStyle, grid);
+        StyleConstants.setComponent(componentStyle, scroll);
         doc.insertString(doc.getLength(), " ", componentStyle);
         doc.insertString(doc.getLength(), "\n", null);
     }

@@ -2,6 +2,7 @@ package org.qainsights.jmeter.ai.agent.jmeter;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.apache.jmeter.config.ConfigTestElement;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
@@ -29,6 +30,17 @@ class SwingToolConfirmationGateTest {
         wrapperRoot.add(testPlan);
         testPlan.add(threadGroup);
         return wrapperRoot;
+    }
+
+    @Test
+    void cancellationBeforeTheEdtTaskRunsSkipsTheDialog() {
+        var cancelled = new AtomicBoolean();
+        var gate = new SwingToolConfirmationGate(task -> {
+            cancelled.set(true);
+            task.run();
+        }, preview -> fail("A stopped agent should not show a confirmation dialog"));
+
+        assertFalse(gate.confirm("delete_element", Map.of(), cancelled::get));
     }
 
     @Test
@@ -145,7 +157,15 @@ class SwingToolConfirmationGateTest {
                 .filter(l -> textOf(l).contains("cannot be undone"))
                 .findFirst()
                 .orElseThrow();
-        assertEquals(new java.awt.Color(0xB0, 0x48, 0x3E), note.getForeground());
+        assertEquals(org.qainsights.jmeter.ai.gui.theme.ThemeColors.error(), note.getForeground());
+    }
+
+    @Test
+    void defaultOption_focusesDenyForWarnAndDanger() {
+        Object[] options = {"Allow", "Deny"};
+        assertEquals("Deny", SwingToolConfirmationGate.defaultOptionFor(ConfirmationPreview.Level.DANGER, options));
+        assertEquals("Deny", SwingToolConfirmationGate.defaultOptionFor(ConfirmationPreview.Level.WARN, options));
+        assertEquals("Allow", SwingToolConfirmationGate.defaultOptionFor(ConfirmationPreview.Level.INFO, options));
     }
 
     private static String textOf(javax.swing.JComponent c) {
