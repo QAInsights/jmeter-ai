@@ -11,9 +11,13 @@ import org.apache.jmeter.gui.GuiPackage;
 import org.apache.jmeter.gui.action.ActionNames;
 import org.apache.jmeter.gui.action.ActionRouter;
 import org.apache.jmeter.gui.action.Start;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /** Tracks the exact local engine launched by one agent run. */
 public final class OwnedGuiTestRun implements TestRunController {
+    private static final Logger log = LoggerFactory.getLogger(OwnedGuiTestRun.class);
+
     private final BooleanSupplier guiAvailable;
     private final BooleanSupplier running;
     private final Supplier<StandardJMeterEngine> currentEngine;
@@ -89,9 +93,18 @@ public final class OwnedGuiTestRun implements TestRunController {
         // The global engine can also point at a private validation run.
         try {
             var start = ActionRouter.getInstance().getAction(ActionNames.ACTION_START, Start.class);
+            if (start == null) {
+                log.warn("Cannot track the local JMeter engine: the Start action is unavailable.");
+                return null;
+            }
             var engine = Start.class.getDeclaredField("engine");
-            return engine.trySetAccessible() ? (StandardJMeterEngine) engine.get(start) : null;
+            if (!engine.trySetAccessible()) {
+                log.warn("Cannot track the local JMeter engine: the Start action's engine field is inaccessible.");
+                return null;
+            }
+            return (StandardJMeterEngine) engine.get(start);
         } catch (ReflectiveOperationException | RuntimeException e) {
+            log.warn("Cannot track the local JMeter engine.", e);
             return null;
         }
     }

@@ -157,12 +157,13 @@ class CommandDispatcherAgentModeTest {
     void cancellationReachesTheSameGuiTestControllerUsedByTheAgent() throws Exception {
         lenient().when(cb.isAgentModeSelected()).thenReturn(true);
         TestRunController controller = mock(TestRunController.class);
+        var workerController = new AtomicReference<TestRunController>();
         CountDownLatch starting = new CountDownLatch(1);
         CountDownLatch interruptReceived = new CountDownLatch(1);
         when(agent.run(eq(MESSAGE), eq(MESSAGE), anyList(), any(AgentRunListeners.class),
                 any(java.util.function.BooleanSupplier.class))).thenAnswer(invocation -> {
             var listeners = invocation.getArgument(3, AgentRunListeners.class);
-            assertSame(controller, listeners.testRunController());
+            workerController.set(listeners.testRunController());
             starting.countDown();
             try {
                 new CountDownLatch(1).await(WORKER_TIMEOUT_MS, TimeUnit.MILLISECONDS);
@@ -174,6 +175,7 @@ class CommandDispatcherAgentModeTest {
         });
         new AgentCommandRunner(cb, new TreeActivityGlowController(), ignored -> agent, controller).run(MESSAGE);
         assertTrue(starting.await(WORKER_TIMEOUT_MS, TimeUnit.MILLISECONDS));
+        assertSame(controller, workerController.get());
         var cancelHandle = ArgumentCaptor.forClass(Runnable.class);
         verify(cb).setCancelHandle(cancelHandle.capture());
         cancelHandle.getValue().run();

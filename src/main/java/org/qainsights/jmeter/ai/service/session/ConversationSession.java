@@ -19,6 +19,12 @@ public final class ConversationSession {
 
     /** One turn of the conversation. Role is {@code "user"} or {@code "assistant"}. */
     public record Turn(String role, String text, long timestamp, UndoMarker undoMarker) {
+        public Turn {
+            if (undoMarker == null) {
+                undoMarker = UndoMarker.NONE;
+            }
+        }
+
         public Turn(String role, String text, long timestamp) {
             this(role, text, timestamp, UndoMarker.NONE);
         }
