@@ -1,9 +1,12 @@
 package org.qainsights.jmeter.ai.gui;
 
 import java.awt.Point;
+import java.awt.BorderLayout;
+import java.awt.event.MouseEvent;
 import java.awt.geom.Rectangle2D;
 import javax.swing.JTextPane;
 import javax.swing.SwingUtilities;
+import javax.swing.ToolTipManager;
 import javax.swing.text.Element;
 import javax.swing.text.StyledDocument;
 import org.junit.jupiter.api.Test;
@@ -92,6 +95,34 @@ class MarkdownLinkSupportTest {
                 throw new AssertionError(ex);
             }
         });
+    }
+
+    @Test
+    void chatMarkdownTooltipIsAvailableOnFirstHoverAndOnlyOverLinks() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            try {
+                var card = new MessageCard(MessageCard.Role.ASSISTANT, null, new MessageProcessor());
+                card.setMarkdownContent("[Docs](https://example.com) plain [Guide](https://example.org)");
+                JTextPane pane = (JTextPane) ((BorderLayout) card.getLayout())
+                        .getLayoutComponent(BorderLayout.CENTER);
+                pane.setSize(400, 100);
+
+                assertTrue(java.util.Arrays.asList(pane.getMouseListeners())
+                        .contains(ToolTipManager.sharedInstance()));
+                assertEquals("https://example.com", pane.getToolTipText(mouseOverCharacter(pane, 0)));
+                assertNull(pane.getToolTipText(mouseOverCharacter(pane, 5)));
+                assertEquals("https://example.org", pane.getToolTipText(mouseOverCharacter(pane, 11)));
+            } catch (javax.swing.text.BadLocationException ex) {
+                throw new AssertionError(ex);
+            }
+        });
+    }
+
+    private static MouseEvent mouseOverCharacter(JTextPane pane, int offset)
+            throws javax.swing.text.BadLocationException {
+        var position = pane.modelToView2D(offset);
+        return new MouseEvent(pane, MouseEvent.MOUSE_MOVED, 0, 0,
+                (int) position.getX(), (int) position.getCenterY(), 0, false);
     }
 
     @Test

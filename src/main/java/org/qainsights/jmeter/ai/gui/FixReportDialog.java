@@ -36,7 +36,7 @@ final class FixReportDialog extends JDialog {
 
     private final File reportFile;
     private final Consumer<String> reportFallback;
-    private final JTextPane reportPane = new JTextPane();
+    private final JTextPane reportPane = MarkdownLinkSupport.createPane();
     private final JButton copyButton = new JButton("Copy");
     private final String markdown;
 
@@ -74,7 +74,6 @@ final class FixReportDialog extends JDialog {
                 UiTokens.SPACE_4, UiTokens.SPACE_4, UiTokens.SPACE_3, UiTokens.SPACE_4));
 
         reportPane.setEditable(false);
-        MarkdownLinkSupport.install(reportPane);
         reportPane.setBackground(ThemeColors.canvas());
         reportPane.setForeground(ThemeColors.foreground());
         reportPane.setCaretColor(reportPane.getBackground());

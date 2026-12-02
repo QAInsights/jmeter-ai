@@ -8,9 +8,9 @@ import java.awt.event.MouseEvent;
 import java.awt.geom.Rectangle2D;
 import java.io.IOException;
 import java.net.URI;
-import java.util.function.Consumer;
 import javax.swing.JTextPane;
 import javax.swing.SwingUtilities;
+import javax.swing.ToolTipManager;
 import javax.swing.text.AttributeSet;
 import javax.swing.text.BadLocationException;
 import javax.swing.text.Element;
@@ -31,11 +31,14 @@ final class MarkdownLinkSupport {
     private MarkdownLinkSupport() {
     }
 
-    static void install(JTextPane pane) {
-        install(pane, MarkdownLinkSupport::openUrl);
-    }
-
-    static void install(JTextPane pane, Consumer<String> urlOpener) {
+    static JTextPane createPane() {
+        JTextPane pane = new JTextPane() {
+            @Override
+            public String getToolTipText(MouseEvent event) {
+                return urlAt(this, event.getPoint());
+            }
+        };
+        ToolTipManager.sharedInstance().registerComponent(pane);
         MouseAdapter handler = new MouseAdapter() {
             @Override
             public void mouseMoved(MouseEvent event) {
@@ -43,13 +46,11 @@ final class MarkdownLinkSupport {
                 pane.setCursor(url != null
                         ? Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
                         : Cursor.getDefaultCursor());
-                pane.setToolTipText(url);
             }
 
             @Override
             public void mouseExited(MouseEvent event) {
                 pane.setCursor(Cursor.getDefaultCursor());
-                pane.setToolTipText(null);
             }
 
             @Override
@@ -59,12 +60,13 @@ final class MarkdownLinkSupport {
                 }
                 String url = urlAt(pane, event.getPoint());
                 if (url != null) {
-                    urlOpener.accept(url);
+                    openUrl(url);
                 }
             }
         };
         pane.addMouseListener(handler);
         pane.addMouseMotionListener(handler);
+        return pane;
     }
 
     static String urlAt(JTextPane pane, Point point) {

@@ -98,13 +98,12 @@ class MessageCard extends JPanel {
         top.add(chipsPanel);
         add(top, BorderLayout.NORTH);
 
-        body = new JTextPane();
+        body = MarkdownLinkSupport.createPane();
         body.setEditable(false);
         body.setOpaque(false);
         if (font != null) {
             body.setFont(font);
         }
-        MarkdownLinkSupport.install(body);
         add(body, BorderLayout.CENTER);
     }
 

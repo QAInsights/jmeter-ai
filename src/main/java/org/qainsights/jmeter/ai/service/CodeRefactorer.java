@@ -129,7 +129,7 @@ public class CodeRefactorer {
                 try {
                     String refactoredCode = get();
                     if (refactoredCode != null) {
-                        applyAtomicReplacement(textArea, refactoredCode, selectionStart, selectionEnd);
+                        textArea.replaceRange(refactoredCode, selectionStart, selectionEnd);
                     }
                 } catch (Exception ex) {
                     Throwable cause = ex instanceof java.util.concurrent.ExecutionException && ex.getCause() != null
@@ -143,16 +143,6 @@ public class CodeRefactorer {
                 }
             }
         }.execute();
-    }
-
-    private static void applyAtomicReplacement(
-            RSyntaxTextArea textArea, String refactoredCode, int start, int end) {
-        textArea.beginAtomicEdit();
-        try {
-            textArea.replaceRange(refactoredCode, start, end);
-        } finally {
-            textArea.endAtomicEdit();
-        }
     }
 
     private static JMeterTreeNode currentNode() {
