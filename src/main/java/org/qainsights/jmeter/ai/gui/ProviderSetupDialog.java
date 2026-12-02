@@ -99,6 +99,7 @@ final class ProviderSetupDialog extends JDialog {
             "Saved key. Paste a replacement.";
 
     private final Consumer<ProviderSetupOption> onSaved;
+    private Runnable onKeyRemoved = () -> { };
     private final ProviderConnectionTester connectionTester;
     private final Path propertiesPath;
     private final Runnable testCompletionCallback;
@@ -251,6 +252,11 @@ final class ProviderSetupDialog extends JDialog {
         content.add(buildBody(), BorderLayout.CENTER);
         content.add(buildFooter(), BorderLayout.SOUTH);
         setContentPane(content);
+        getRootPane().registerKeyboardAction(
+                e -> dispose(),
+                javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ESCAPE, 0),
+                javax.swing.JComponent.WHEN_IN_FOCUSED_WINDOW);
+        getRootPane().setDefaultButton(saveButton);
 
         providerRows.setLayout(new BoxLayout(providerRows, BoxLayout.Y_AXIS));
         routingRows.setLayout(new BoxLayout(routingRows, BoxLayout.Y_AXIS));
@@ -1238,7 +1244,11 @@ final class ProviderSetupDialog extends JDialog {
                 UiTokens.SPACE_2, UiTokens.SPACE_3));
         show.setForeground(ThemeColors.secondaryText());
         char echoChar = keyField.getEchoChar();
-        show.addActionListener(e -> keyField.setEchoChar(show.isSelected() ? (char) 0 : echoChar));
+        show.addActionListener(e -> {
+            boolean visible = show.isSelected();
+            keyField.setEchoChar(visible ? (char) 0 : echoChar);
+            show.setText(visible ? "Hide" : "Show");
+        });
         JPanel inputLine = new JPanel(new BorderLayout(UiTokens.SPACE_2, 0));
         inputLine.setOpaque(false);
         inputLine.add(keyField, BorderLayout.CENTER);
@@ -1274,9 +1284,63 @@ final class ProviderSetupDialog extends JDialog {
             getKey.addActionListener(e -> openLink(option.consoleUrl()));
             links.add(getKey);
         }
+        if (ProviderStatus.isApiKeyConfigured(option.keyProperty())) {
+            if (links.getComponentCount() > 0) {
+                links.add(Box.createHorizontalStrut(UiTokens.SPACE_4));
+            }
+            JButton removeKey = new JButton("Remove key");
+            removeKey.setBorderPainted(false);
+            removeKey.setContentAreaFilled(false);
+            removeKey.setFocusPainted(false);
+            removeKey.setMargin(new Insets(0, 0, 0, 0));
+            removeKey.setForeground(ThemeColors.error());
+            removeKey.setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
+            removeKey.addActionListener(e -> removeConfiguredKey(option));
+            links.add(removeKey);
+        }
         fields.add(links, BorderLayout.SOUTH);
         fields.setMaximumSize(new Dimension(Integer.MAX_VALUE, fields.getPreferredSize().height));
         return fields;
+    }
+
+    private void removeConfiguredKey(ProviderSetupOption option) {
+        int choice = javax.swing.JOptionPane.showConfirmDialog(
+                this,
+                "Remove the saved API key for " + option.displayName() + "?",
+                "Remove key",
+                javax.swing.JOptionPane.YES_NO_OPTION,
+                javax.swing.JOptionPane.WARNING_MESSAGE);
+        if (choice != javax.swing.JOptionPane.YES_OPTION) {
+            return;
+        }
+        persistKeyRemoval(option);
+    }
+
+    void setOnKeyRemoved(Runnable onKeyRemoved) {
+        this.onKeyRemoved = onKeyRemoved;
+    }
+
+    void persistKeyRemoval(ProviderSetupOption option) {
+        var properties = org.apache.jmeter.util.JMeterUtils.getJMeterProperties();
+        Object previous = properties.get(option.keyProperty());
+        try {
+            LinkedHashMap<String, String> cleared = new LinkedHashMap<>();
+            cleared.put(option.keyProperty(), "");
+            UserPropertiesWriter.apply(propertiesPath, cleared);
+            for (ProviderRow row : rows) {
+                row.setConfigured(isConfigured(row.option()));
+            }
+            selectOption(option);
+            setStatus("Removed saved key for " + option.displayName() + ".", ThemeColors.info());
+            onKeyRemoved.run();
+        } catch (IOException e) {
+            if (previous == null) {
+                properties.remove(option.keyProperty());
+            } else {
+                properties.put(option.keyProperty(), previous);
+            }
+            setStatus("Could not remove key: " + e.getMessage(), ThemeColors.error());
+        }
     }
 
     private JPanel buildOllamaFields() {
@@ -1368,7 +1432,8 @@ final class ProviderSetupDialog extends JDialog {
         if (savedKeyUsed) {
             key = AiConfig.getProperty(selectedOption.keyProperty(), "");
         }
-        if ((selectedOption.requiresKey() || keyedSmartBackend) && (key == null || key.isBlank())) {
+        if ((keyedSmartBackend || (selectedOption.requiresKey() && !hasGatewayCredentials(selectedOption)))
+                && (key == null || key.isBlank())) {
             setStatus("Paste an API key before testing the connection.", ThemeColors.error());
             return;
         }
@@ -1606,7 +1671,7 @@ final class ProviderSetupDialog extends JDialog {
                         && ProviderStatus.isApiKeyConfigured(option.keyProperty())
                         && key.equals(AiConfig.getProperty(option.keyProperty(), ""));
             }
-            return key.equals(readKey());
+            return key.equals(readKey()) && (!key.isBlank() || hasGatewayCredentials(option));
         }
         try {
             ProviderConnectionTester.OllamaEndpoint endpoint =
@@ -1751,7 +1816,7 @@ final class ProviderSetupDialog extends JDialog {
         } else if (selectedOption.requiresKey()) {
             String key = readKey();
             if (key.isBlank()
-                    && !ProviderStatus.isApiKeyConfigured(selectedOption.keyProperty())) {
+                    && !isConfigured(selectedOption)) {
                 setStatus("Paste an API key before saving.", ThemeColors.error());
                 return;
             }
@@ -2048,7 +2113,7 @@ final class ProviderSetupDialog extends JDialog {
             return Boolean.parseBoolean(AiConfig.getProperty(OpenCodeCliProvider.ENABLED_KEY, "false"));
         }
         if (option.requiresKey()) {
-            return ProviderStatus.isApiKeyConfigured(option.keyProperty());
+            return ProviderStatus.isApiKeyConfigured(option.keyProperty()) || hasGatewayCredentials(option);
         }
         if (option == ProviderSetupOption.SMART_ROUTING) {
             String backend = AgentJudgmentConfig.provider();
@@ -2076,7 +2141,16 @@ final class ProviderSetupDialog extends JDialog {
     }
 
     static String keyPlaceholder(ProviderSetupOption option) {
-        return isConfigured(option) ? SAVED_KEY_PLACEHOLDER : "Paste your API key";
+        return ProviderStatus.isApiKeyConfigured(option.keyProperty()) ? SAVED_KEY_PLACEHOLDER
+                : hasGatewayCredentials(option) ? "Gateway credentials configured" : "Paste your API key";
+    }
+
+    private static boolean hasGatewayCredentials(ProviderSetupOption option) {
+        return switch (option) {
+            case ANTHROPIC -> org.qainsights.jmeter.ai.utils.GatewayConfig.hasAnthropicGatewayCredentials();
+            case OPENAI -> org.qainsights.jmeter.ai.utils.GatewayConfig.hasOpenAiGatewayCredentials();
+            default -> false;
+        };
     }
 
     private void copySettings() {

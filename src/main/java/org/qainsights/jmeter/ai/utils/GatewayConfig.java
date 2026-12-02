@@ -2,6 +2,7 @@ package org.qainsights.jmeter.ai.utils;
 
 import com.anthropic.client.okhttp.AnthropicOkHttpClient;
 import com.openai.client.okhttp.OpenAIOkHttpClient;
+import org.qainsights.jmeter.ai.service.ProviderStatus;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -190,6 +191,14 @@ public final class GatewayConfig {
         builder.maxRetries(openAiMaxRetries());
         openAiHeaders().forEach(builder::putHeader);
         return builder;
+    }
+
+    public static AnthropicOkHttpClient.Builder anthropicClientBuilder() {
+        AnthropicOkHttpClient.Builder builder = AnthropicOkHttpClient.builder();
+        if (!hasAnthropicGatewayCredentials() || ProviderStatus.isApiKeyConfigured("anthropic.api.key")) {
+            builder.apiKey(AiConfig.getProperty("anthropic.api.key", "YOUR_API_KEY"));
+        }
+        return apply(builder);
     }
 
     public static AnthropicOkHttpClient.Builder apply(AnthropicOkHttpClient.Builder builder) {

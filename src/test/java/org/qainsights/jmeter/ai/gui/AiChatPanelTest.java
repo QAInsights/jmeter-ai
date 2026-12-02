@@ -236,8 +236,8 @@ class AiChatPanelTest {
         config.when(() -> AiConfig.getProperty(anyString(), anyString())).thenAnswer(invocation -> {
             String key = invocation.getArgument(0);
             String defaultValue = invocation.getArgument(1);
-            if (key.equals("jmeter.ai.service.type")) return "openai";
-            if (key.equals("openai.api.key")) return "test-key";
+            if (key.equals("jmeter.ai.service.type")) return freeOnly ? "" : "openai";
+            if (key.equals("openai.api.key")) return freeOnly ? "" : "test-key";
             if (key.equals("openai.default.model")) return "gpt-4o";
             if (key.equals(ConversationStore.RESTORE_PROPERTY)) return String.valueOf(restoreSessions);
             return defaultValue;
@@ -272,6 +272,7 @@ class AiChatPanelTest {
     }
 
     private boolean restoreSessions;
+    private boolean freeOnly;
 
     private void onEdtWithPanelConfig(Executable action) throws Exception {
         callOnEdtWithPanelConfig(() -> {
@@ -288,6 +289,54 @@ class AiChatPanelTest {
         });
         SwingUtilities.invokeAndWait(task);
         return task.get();
+    }
+
+    @Test
+    void freeIsSelectedBeforeFirstRunStartersAppear() throws Exception {
+        freeOnly = true;
+        onEdtWithPanelConfig(() -> {
+            AiChatPanel panel = new AiChatPanel();
+            assertEquals(org.qainsights.jmeter.ai.service.StarterAiService.MODEL_ID, panel.getSelectedModel());
+            assertTrue(((ChatStartersPanel) panelField(panel, "starterSuggestions")).isVisible());
+            assertTrue(ModelSelectorPreferences.load().recents().isEmpty());
+        });
+    }
+
+    @Test
+    void switchingModelsRefreshesFreeStarterVisibility() throws Exception {
+        freeOnly = true;
+        onEdtWithPanelConfig(() -> {
+            AiChatPanel panel = new AiChatPanel();
+            var selector = (ModelSelectorPanel) panelField(panel, "modelSelectorPanel");
+            var starters = (ChatStartersPanel) panelField(panel, "starterSuggestions");
+            String free = panel.getSelectedModel();
+            assertTrue(starters.isVisible());
+
+            selector.select("openai:gpt-4o");
+            assertFalse(starters.isVisible());
+            selector.select(free);
+            assertTrue(starters.isVisible());
+        });
+    }
+
+    @Test
+    void providerSelectionOverridesRecentModelAndRecordsUse() throws Exception {
+        onEdtWithPanelConfig(() -> {
+            ModelSelectorPreferences.load().recordUse("claude-opus-4-8");
+            AiChatPanel panel = new AiChatPanel();
+            var selector = (ModelSelectorPanel) panelField(panel, "modelSelectorPanel");
+            List<String> models = List.of("claude-opus-4-8", "openai:gpt-4o");
+            selector.setModels(models, models.get(1));
+            assertEquals(models.get(0), panel.getSelectedModel());
+
+            panel.reloadProvidersAfterSave(ProviderSetupOption.OPENAI);
+            var selectProvider = AiChatPanel.class.getDeclaredMethod("selectFirstModelForPendingProvider", List.class);
+            selectProvider.setAccessible(true);
+            selectProvider.invoke(panel, models);
+
+            assertEquals(models.get(1), panel.getSelectedModel());
+            assertEquals(List.of(models.get(1), models.get(0)), ModelSelectorPreferences.load().recents());
+        });
     }
 
     @Test
@@ -401,7 +450,7 @@ class AiChatPanelTest {
 
     @Test
     void testConstructorAndBasicMethods() throws Exception {
-        javax.swing.SwingUtilities.invokeAndWait(() -> {
+        onEdtWithPanelConfig(() -> {
             AiChatPanel panel = new AiChatPanel();
 
             assertNotNull(panel);

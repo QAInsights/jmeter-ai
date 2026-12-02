@@ -41,6 +41,26 @@ class ProviderConnectionTesterTest {
     }
 
     @Test
+    void configuredGatewayAuthorizationReplacesTheVendorHeader() {
+        properties.put("openai.extra.headers", "authorization=Bearer gateway");
+        var captured = new AtomicReference<HttpRequest>();
+        tester(captured, 200, "{\"data\":[]}").test(ProviderSetupOption.OPENAI, "vendor-key");
+
+        assertEquals(java.util.List.of("Bearer gateway"), captured.get().headers().allValues("Authorization"));
+    }
+
+    @Test
+    void configuredGatewayVersionReplacesTheAnthropicDefault() {
+        properties.put("anthropic.base.url", "https://gateway.example");
+        properties.put("anthropic.extra.headers", "Anthropic-Version=2024-01-01;x-api-key=gateway");
+        var captured = new AtomicReference<HttpRequest>();
+        tester(captured, 200, "{\"data\":[]}").test(ProviderSetupOption.ANTHROPIC, "");
+
+        assertEquals(java.util.List.of("2024-01-01"), captured.get().headers().allValues("anthropic-version"));
+        assertEquals(java.util.List.of("gateway"), captured.get().headers().allValues("x-api-key"));
+    }
+
+    @Test
     void providerListHintsAreConciseAndDescriptionsRemainDetailed() {
         for (ProviderSetupOption option : java.util.List.of(
                 ProviderSetupOption.ANTHROPIC,

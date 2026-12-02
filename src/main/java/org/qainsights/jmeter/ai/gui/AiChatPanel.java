@@ -271,10 +271,14 @@ public class AiChatPanel
         modelSelectorPanel = new ModelSelectorPanel(
                 ModelSelectorPreferences.load(), ModelCapabilityCatalog.getInstance());
         modelSelectorPanel.setSelectionListener(this::onModelSelected);
+        modelSelectorPanel.setConnectProviderAction(this::openProviderSetup);
         modelSelectorPanel.setCliProviders(enabledCliProviders());
         loadModelsInBackground();
         add(createChatPanel(largerFont), BorderLayout.CENTER);
         add(createBottomPanel(largerFont), BorderLayout.SOUTH);
+        if (!providerStatus().isReady() && starterService != null) {
+            modelSelectorPanel.setModels(List.of(StarterAiService.MODEL_ID), StarterAiService.MODEL_ID);
+        }
 
         // Display welcome message (skipped when a previous session is restored)
         if (!restoreLastSessionIfEnabled()) {
@@ -305,9 +309,13 @@ public class AiChatPanel
                 && alreadyOpened.compareAndSet(false, true);
     }
 
+    private boolean canChatNow() {
+        return providerStatus().isReady() || starterService != null;
+    }
+
     private void maybeAutoOpenProviderSetup() {
         SwingUtilities.invokeLater(() -> {
-            if (shouldAutoOpenProviderSetup(providerStatus().isReady(), transcript.isWelcomeShowing(),
+            if (shouldAutoOpenProviderSetup(canChatNow(), transcript.isWelcomeShowing(),
                     isShowing() && !GraphicsEnvironment.isHeadless() && GuiPackage.getInstance() != null,
                     modelsDiscovered, SETUP_AUTO_OPENED)) {
                 Telemetry.record(TelemetryFeature.SETUP_AUTO_OPEN);
@@ -511,7 +519,7 @@ public class AiChatPanel
      */
     private void onModelSelected(String selectedModel) {
         log.info("Model selected: {}", selectedModel);
-        if (interactionModeSelector != null && selectedModel != null) {
+        if (interactionModeSelector != null) {
             interactionModeSelector.setModelSupportsAgent(
                     supportsAgent(selectedModel));
         }
@@ -526,6 +534,7 @@ public class AiChatPanel
         }
         reasoningControls.updateForModel(selectedModel);
         refreshContextStats();
+        refreshStarterSuggestion();
         if (resolved != null && selectedModel != null && selectedModel.startsWith("ollama:")) {
             // Probe the local model's real capabilities in the background
             // and refresh the controls when the answer arrives.
@@ -1288,6 +1297,7 @@ public class AiChatPanel
                     }
                     selectFirstModelForPendingProvider(models);
                     refreshWelcomeIfReady();
+                    refreshStarterSuggestion();
                 } catch (Exception e) {
                     log.error("Failed to load models", e);
                 } finally {
@@ -1351,6 +1361,10 @@ public class AiChatPanel
                 this::reloadProvidersAfterSave,
                 ollamaDetected,
                 initialOption);
+        dialog.setOnKeyRemoved(() -> {
+            pendingProviderSelection = null;
+            reloadProviders(modelSelectorPanel.getSelectedModel());
+        });
         dialog.setVisible(true);
     }
 
@@ -1364,7 +1378,7 @@ public class AiChatPanel
         }
         for (String model : models) {
             if (modelBelongsToProvider(model, pendingProviderSelection)) {
-                modelSelectorPanel.applyIfAvailable(model);
+                modelSelectorPanel.select(model);
                 pendingProviderSelection = null;
                 return;
             }
@@ -1518,7 +1532,9 @@ public class AiChatPanel
 
     private void refreshStarterSuggestion() {
         if (starterSuggestions != null) {
-            starterSuggestions.setSuggestions(transcript.isWelcomeShowing() && providerStatus().isReady()
+            starterSuggestions.setSuggestions(transcript.isWelcomeShowing()
+                            && (providerStatus().isReady() || (starterService != null
+                            && StarterAiService.MODEL_ID.equals(modelSelectorPanel.getSelectedModel())))
                             ? currentStarterSuggestions() : List.of(),
                     this::useStarterSuggestion);
         }

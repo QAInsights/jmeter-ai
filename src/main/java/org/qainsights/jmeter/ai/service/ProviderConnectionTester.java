@@ -281,18 +281,41 @@ public final class ProviderConnectionTester {
                 .timeout(TIMEOUT)
                 .GET();
         if (option == ProviderSetupOption.ANTHROPIC) {
-            builder.header("x-api-key", key == null ? "" : key)
-                    .header("anthropic-version", "2023-06-01");
+            if ((key != null && !key.isBlank()) || !GatewayConfig.hasAnthropicGatewayCredentials()) {
+                builder.header("x-api-key", key == null ? "" : key);
+            }
+            builder.header("anthropic-version", "2023-06-01");
+            applyExtraHeaders(builder, GatewayConfig.anthropicHeaders());
         } else if (option == ProviderSetupOption.GEMINI) {
             builder.header("x-goog-api-key", key == null ? "" : key);
         } else if (option.requiresKey()) {
-            builder.header("Authorization", "Bearer " + (key == null ? "" : key));
+            if (option != ProviderSetupOption.OPENAI
+                    || (key != null && !key.isBlank())
+                    || !GatewayConfig.hasOpenAiGatewayCredentials()) {
+                builder.header("Authorization", "Bearer " + (key == null ? "" : key));
+            }
+            if (option == ProviderSetupOption.OPENAI) {
+                applyExtraHeaders(builder, GatewayConfig.openAiHeaders());
+            }
         }
         if (option == ProviderSetupOption.OPENROUTER) {
             builder.header(OpenRouterAiService.REFERER_HEADER, OpenRouterAiService.REFERER_VALUE)
                     .header(OpenRouterAiService.TITLE_HEADER, OpenRouterAiService.TITLE_VALUE);
         }
         return builder.build();
+    }
+
+    private static void applyExtraHeaders(HttpRequest.Builder builder, java.util.Map<String, String> headers) {
+        if (headers == null || headers.isEmpty()) {
+            return;
+        }
+        for (java.util.Map.Entry<String, String> entry : headers.entrySet()) {
+            String name = entry.getKey();
+            String value = entry.getValue();
+            if (name != null && !name.isBlank() && value != null) {
+                builder.setHeader(name.trim(), value);
+            }
+        }
     }
 
     private static Result parseSuccess(ProviderSetupOption option, String body, int code) {

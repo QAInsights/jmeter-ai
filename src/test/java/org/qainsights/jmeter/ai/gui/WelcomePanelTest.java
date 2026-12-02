@@ -73,7 +73,7 @@ class WelcomePanelTest {
             assertTrue(welcome.getPreferredSize().height > wideHeight);
             assertNotNull(welcome.connectButton());
             JPanel body = (JPanel) welcome.getComponent(0);
-            assertTrue(body.getComponent(2) instanceof WelcomeBenchmarkCard);
+            assertTrue(body.getComponent(body.getComponentCount() - 1) instanceof WelcomeBenchmarkCard);
             assertTrue(findTextPane(welcome).getText().contains("Setup instructions."));
             JButton link = findButton(welcome, "Explore P95 Bench");
             assertNotNull(link);
