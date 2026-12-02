@@ -227,11 +227,16 @@ public final class ConfirmationPreview {
     // --- apply_correlation ---------------------------------------------------
 
     private Preview describeCorrelation(Map<String, Object> args) {
+        List<CorrelationCandidate> stored = CorrelationCandidateStore.get();
+        if (stored.isEmpty()) {
+            return new Preview("No correlation candidates are available",
+                    List.of(new Row("Candidates", "none available")),
+                    "Deny this request and ask the agent to scan for correlation candidates first.", Level.WARN);
+        }
         boolean applyAll = Boolean.TRUE.equals(args.get("apply_all"));
         List<CorrelationCandidate> matched;
         try {
-            matched = ApplyCorrelationHandler.selectCandidates(
-                    CorrelationCandidateStore.get(), applyAll, args.get("candidate_ids"));
+            matched = ApplyCorrelationHandler.selectCandidates(stored, applyAll, args.get("candidate_ids"));
         } catch (IllegalArgumentException e) {
             return new Preview("Correlation selection is invalid",
                     List.of(new Row("Candidates", "invalid selection")),

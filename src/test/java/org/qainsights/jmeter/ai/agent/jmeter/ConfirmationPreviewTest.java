@@ -12,9 +12,11 @@ import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.qainsights.jmeter.ai.agent.correlation.CorrelationCandidateStore;
 import org.qainsights.jmeter.ai.agent.jmeter.ConfirmationPreview.Preview;
 import org.qainsights.jmeter.ai.agent.jmeter.ConfirmationPreview.Row;
 import org.qainsights.jmeter.ai.agent.tool.handlers.ImportPlanContentHandler;
+import org.qainsights.jmeter.ai.correlation.CorrelationCandidate;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -273,10 +275,33 @@ class ConfirmationPreviewTest {
     }
 
     @Test
+    void correlationWithNoCandidatesAsksForAScanWithoutShowingARange() {
+        var previous = CorrelationCandidateStore.get();
+        CorrelationCandidateStore.set(List.of());
+        try {
+            for (var selection : List.of(args("candidate_ids", List.of("1")), args("apply_all", true))) {
+                Preview p = preview.describe("apply_correlation", selection, wrapperRoot);
+                assertEquals(ConfirmationPreview.Level.WARN, p.level());
+                assertEquals("No correlation candidates are available", p.summary());
+                assertTrue(p.note().contains("ask the agent to scan for correlation candidates first"));
+                assertFalse(p.note().contains("1-0"));
+            }
+        } finally {
+            CorrelationCandidateStore.set(previous);
+        }
+    }
+
+    @Test
     void correlationApplyAll() {
-        Preview p = preview.describe("apply_correlation", args("apply_all", true), wrapperRoot);
-        assertEquals("Apply correlation to all pending candidates?", p.summary());
-        assertEquals("all pending", rowValue(p, "Candidates"));
+        var previous = CorrelationCandidateStore.get();
+        CorrelationCandidateStore.set(List.of(new CorrelationCandidate()));
+        try {
+            Preview p = preview.describe("apply_correlation", args("apply_all", true), wrapperRoot);
+            assertEquals("Apply correlation to all pending candidates?", p.summary());
+            assertEquals("all pending", rowValue(p, "Candidates"));
+        } finally {
+            CorrelationCandidateStore.set(previous);
+        }
     }
 
     // --- fallback / edge cases -------------------------------------------------
