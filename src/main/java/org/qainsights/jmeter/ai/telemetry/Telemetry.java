@@ -23,6 +23,7 @@ public final class Telemetry {
     private static volatile TelemetryCounters counters;
     private static volatile TelemetryTokenCounters tokenCounters;
     private static volatile TelemetryState state;
+    private static volatile ScheduledExecutorService scheduler;
     private static volatile String lastSelectedModel;
     private static final Pattern KEY = Pattern.compile("[a-z0-9_]{1,40}");
     private static final Set<String> SETUP_OPTIONS = Set.of(
@@ -88,12 +89,13 @@ public final class Telemetry {
             TelemetryClient client = new TelemetryClient(config, loaded, loadedCounters, loadedTokenCounters,
                     new HttpTelemetrySender(config.endpoint(), TelemetryClient.pluginVersion()));
 
-            ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
+            ScheduledExecutorService exec = Executors.newSingleThreadScheduledExecutor(r -> {
                 Thread t = new Thread(r, "feather-wand-telemetry");
                 t.setDaemon(true);
                 return t;
             });
-            scheduler.scheduleWithFixedDelay(client::tick, 30, TimeUnit.HOURS.toSeconds(1), TimeUnit.SECONDS);
+            scheduler = exec;
+            exec.scheduleWithFixedDelay(client::tick, 30, TimeUnit.HOURS.toSeconds(1), TimeUnit.SECONDS);
 
             Runtime.getRuntime().addShutdownHook(new Thread(() -> {
                 try {
@@ -114,6 +116,23 @@ public final class Telemetry {
             }, "feather-wand-telemetry-shutdown"));
         } catch (Throwable t) {
             log.debug("Telemetry failed to start", t);
+        }
+    }
+
+    /** Live-toggles telemetry on or off for the current JMeter session. */
+    public static void setEnabled(boolean enabled) {
+        if (!enabled) {
+            ScheduledExecutorService exec = scheduler;
+            scheduler = null;
+            if (exec != null) {
+                exec.shutdownNow();
+            }
+            counters = null;
+            tokenCounters = null;
+            state = null;
+            STARTED.set(false);
+        } else {
+            start();
         }
     }
 

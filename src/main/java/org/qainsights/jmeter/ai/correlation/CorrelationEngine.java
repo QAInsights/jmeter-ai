@@ -41,6 +41,19 @@ public class CorrelationEngine {
     private int resultsCaptured;
     private int candidatesFound;
     private int reusedFound;
+    private volatile StandardJMeterEngine activeEngine;
+    private volatile CountDownLatch activeLatch;
+
+    public void cancel() {
+        StandardJMeterEngine engine = activeEngine;
+        if (engine != null) {
+            engine.stopTest(true);
+        }
+        CountDownLatch latch = activeLatch;
+        if (latch != null) {
+            latch.countDown();
+        }
+    }
 
     public int getSamplersFound() { return samplersFound; }
     public int getResultsCaptured() { return resultsCaptured; }
@@ -106,10 +119,17 @@ public class CorrelationEngine {
             sub.add(new Ender());
         }
         StandardJMeterEngine engine = new StandardJMeterEngine();
-        engine.configure(execTree);
-        engine.run();
-        done.await(300, TimeUnit.SECONDS);
-        return Collector.getResults();
+        activeEngine = engine;
+        activeLatch = done;
+        try {
+            engine.configure(execTree);
+            engine.run();
+            done.await(300, TimeUnit.SECONDS);
+            return Collector.getResults();
+        } finally {
+            activeEngine = null;
+            activeLatch = null;
+        }
     }
 
     List<SampleResult> parseJtl(Path jtlPath) throws Exception {

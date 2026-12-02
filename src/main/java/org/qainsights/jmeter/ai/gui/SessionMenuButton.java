@@ -3,8 +3,10 @@ package org.qainsights.jmeter.ai.gui;
 import java.awt.Component;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
 import java.util.function.Supplier;
 
+import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JFileChooser;
 import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
@@ -15,7 +17,9 @@ import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 import org.qainsights.jmeter.ai.service.session.ConversationExporter;
 import org.qainsights.jmeter.ai.service.session.ConversationSession;
 import org.qainsights.jmeter.ai.telemetry.Telemetry;
+import org.qainsights.jmeter.ai.telemetry.TelemetryConfig;
 import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
+import org.qainsights.jmeter.ai.utils.UserPropertiesWriter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -55,7 +59,29 @@ class SessionMenuButton extends QuietButton {
         menu.addSeparator();
         menu.add(exportItem("Export chat as Markdown…", ConversationExporter.Format.MARKDOWN));
         menu.add(exportItem("Export chat as HTML…", ConversationExporter.Format.HTML));
+        menu.addSeparator();
+        menu.add(telemetryToggleItem());
         addActionListener(e -> menu.show(this, 0, getHeight()));
+    }
+
+    private JCheckBoxMenuItem telemetryToggleItem() {
+        JCheckBoxMenuItem item = new JCheckBoxMenuItem(
+                "Send anonymous usage telemetry", new TelemetryConfig().isEnabled());
+        item.setToolTipText(
+                "Anonymous daily usage counts only — never prompts, API keys, or test plans. Saved to user.properties.");
+        item.addActionListener(e -> applyTelemetryPreference(item.isSelected()));
+        return item;
+    }
+
+    private void applyTelemetryPreference(boolean enabled) {
+        LinkedHashMap<String, String> values = new LinkedHashMap<>();
+        values.put(TelemetryConfig.ENABLED_PROPERTY, String.valueOf(enabled));
+        try {
+            UserPropertiesWriter.apply(UserPropertiesWriter.resolve(), values);
+        } catch (IOException ex) {
+            log.warn("Could not persist telemetry preference to user.properties", ex);
+        }
+        Telemetry.setEnabled(enabled);
     }
 
     private JMenuItem exportItem(String label, ConversationExporter.Format format) {

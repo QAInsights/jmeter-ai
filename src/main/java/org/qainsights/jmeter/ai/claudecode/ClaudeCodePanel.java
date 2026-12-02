@@ -8,6 +8,8 @@ import com.pty4j.PtyProcessBuilder;
 import org.apache.jmeter.gui.GuiPackage;
 import org.apache.jmeter.save.SaveService;
 import org.apache.jorphan.collections.HashTree;
+import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
+import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 import org.qainsights.jmeter.ai.terminal.DisabledTtyConnector;
 import org.qainsights.jmeter.ai.utils.AiConfig;
 import org.qainsights.jmeter.ai.telemetry.Telemetry;
@@ -21,7 +23,9 @@ import java.awt.*;
 import java.io.File;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
+import java.nio.file.StandardOpenOption;
 import java.util.*;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
@@ -40,14 +44,6 @@ import java.util.concurrent.atomic.AtomicReference;
 public class ClaudeCodePanel extends JPanel {
     private static final Logger log = LoggerFactory.getLogger(ClaudeCodePanel.class);
 
-    private static final Color HEADER_BG_COLOR = new Color(40, 40, 40);
-    private static final Color HEADER_FG_COLOR = new Color(220, 220, 220);
-    private static final Color BUTTON_BG = new Color(55, 55, 55);
-    private static final Color BUTTON_FG = new Color(200, 200, 200);
-    private static final Color STATUS_RUNNING = new Color(152, 195, 121);
-    private static final Color STATUS_STOPPED = new Color(224, 108, 117);
-    private static final Font HEADER_FONT = new Font(Font.SANS_SERIF, Font.BOLD, 13);
-
     private JediTermWidget terminalWidget;
     private JLabel statusLabel;
     private PtyProcess ptyProcess;
@@ -57,6 +53,7 @@ public class ClaudeCodePanel extends JPanel {
     private long lastKnownModified;
     private JMeterActionBridge actionBridge;
     private File claudeMdFile;
+    private boolean claudeMdCreatedBySession;
 
 
     private JComboBox<AiCliAdapter> cliComboBox;
@@ -65,6 +62,7 @@ public class ClaudeCodePanel extends JPanel {
 
     public ClaudeCodePanel() {
         setLayout(new BorderLayout());
+        setBackground(ThemeColors.canvas());
         setPreferredSize(new Dimension(600, 600));
         setMinimumSize(new Dimension(400, 300));
 
@@ -82,13 +80,13 @@ public class ClaudeCodePanel extends JPanel {
                             + "Install Claude Code, OpenAI Codex, OpenCode, Copilot, Antigravity, or Grok CLI "
                             + "and ensure it is on your PATH.</center></html>",
                     SwingConstants.CENTER);
-            noCliLabel.setForeground(HEADER_FG_COLOR);
-            noCliLabel.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 14));
+            noCliLabel.setForeground(ThemeColors.foreground());
+            noCliLabel.setFont(UiTokens.body(noCliLabel.getFont()));
             add(noCliLabel, BorderLayout.CENTER);
 
             if (statusLabel != null) {
                 statusLabel.setText("● Not Found");
-                statusLabel.setForeground(STATUS_STOPPED);
+                statusLabel.setForeground(ThemeColors.error());
             }
         } else {
             // Terminal widget
@@ -97,6 +95,12 @@ public class ClaudeCodePanel extends JPanel {
 
             // Start Claude Code in the terminal
             startClaudeCode();
+        }
+    }
+
+    public void focusTerminal() {
+        if (terminalWidget != null) {
+            SwingUtilities.invokeLater(() -> terminalWidget.getComponent().requestFocusInWindow());
         }
     }
 
@@ -130,9 +134,9 @@ public class ClaudeCodePanel extends JPanel {
      */
     private JPanel createHeaderPanel() {
         JPanel header = new JPanel(new BorderLayout());
-        header.setBackground(HEADER_BG_COLOR);
+        header.setBackground(ThemeColors.surface());
         header.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(0, 0, 1, 0, new Color(60, 60, 60)),
+                BorderFactory.createMatteBorder(0, 0, 1, 0, ThemeColors.separator()),
                 BorderFactory.createEmptyBorder(8, 12, 8, 12)));
 
         // Left: title + status
@@ -146,16 +150,15 @@ public class ClaudeCodePanel extends JPanel {
 
         if (availableClis == null || availableClis.isEmpty()) {
             JLabel titleLabel = new JLabel("AI CLI Terminal");
-            titleLabel.setFont(HEADER_FONT);
-            titleLabel.setForeground(HEADER_FG_COLOR);
+            titleLabel.setFont(UiTokens.heading(titleLabel.getFont()));
+            titleLabel.setForeground(ThemeColors.foreground());
             leftPanel.add(titleLabel);
         } else {
             cliComboBox = new JComboBox<>(availableClis.toArray(new AiCliAdapter[0]));
             if (selectedCli != null) {
                 cliComboBox.setSelectedItem(selectedCli);
             }
-            cliComboBox.setFont(HEADER_FONT);
-            cliComboBox.setFocusable(false);
+            cliComboBox.setFont(UiTokens.heading(cliComboBox.getFont()));
             cliComboBox.addActionListener(e -> {
                 AiCliAdapter newSelected = (AiCliAdapter) cliComboBox.getSelectedItem();
                 if (newSelected != null && !newSelected.equals(selectedCli)) {
@@ -167,8 +170,8 @@ public class ClaudeCodePanel extends JPanel {
         }
 
         statusLabel = new JLabel("\u25CF Starting...");
-        statusLabel.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 11));
-        statusLabel.setForeground(new Color(200, 180, 50));
+        statusLabel.setFont(UiTokens.caption(statusLabel.getFont()));
+        statusLabel.setForeground(ThemeColors.warning());
         leftPanel.add(statusLabel);
 
         header.add(leftPanel, BorderLayout.WEST);
@@ -181,15 +184,15 @@ public class ClaudeCodePanel extends JPanel {
         reloadBtn.addActionListener(e -> reloadTestPlan());
         buttonPanel.add(reloadBtn);
 
-        JButton refreshBtn = createHeaderButton("\u21BB Context", "Send test plan context to Claude Code");
+        JButton refreshBtn = createHeaderButton("\u21BB Context", "Send test plan context to AI CLI");
         refreshBtn.addActionListener(e -> sendTestPlanContext());
         buttonPanel.add(refreshBtn);
 
-        JButton restartBtn = createHeaderButton("\u25B6 Restart", "Restart Claude Code");
+        JButton restartBtn = createHeaderButton("\u25B6 Restart", "Restart AI CLI");
         restartBtn.addActionListener(e -> restartClaudeCode());
         buttonPanel.add(restartBtn);
 
-        JButton stopBtn = createHeaderButton("\u25A0 Stop", "Stop Claude Code");
+        JButton stopBtn = createHeaderButton("\u25A0 Stop", "Stop AI CLI");
         stopBtn.addActionListener(e -> stopClaudeCode());
         buttonPanel.add(stopBtn);
 
@@ -204,14 +207,14 @@ public class ClaudeCodePanel extends JPanel {
     private JButton createHeaderButton(String text, String tooltip) {
         JButton button = new JButton(text);
         button.setToolTipText(tooltip);
-        button.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 11));
-        button.setBackground(BUTTON_BG);
-        button.setForeground(BUTTON_FG);
+        button.setFont(UiTokens.caption(button.getFont()));
+        button.setBackground(ThemeColors.elevatedSurface());
+        button.setForeground(ThemeColors.foreground());
         button.setFocusPainted(false);
         button.setContentAreaFilled(false);
         button.setOpaque(true);
         button.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(new Color(70, 70, 70), 1, true),
+                BorderFactory.createLineBorder(ThemeColors.separator(), 1, true),
                 BorderFactory.createEmptyBorder(3, 8, 3, 8)));
         button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         return button;
@@ -255,15 +258,21 @@ public class ClaudeCodePanel extends JPanel {
                         String testPlanContext = TestPlanSerializer.serializeTestPlan();
                         String systemPrompt = buildSystemPrompt(testPlanContext, testPlanFilePath);
 
-                        // Write system prompt as CLAUDE.md to avoid command-line argument
-                        // parsing issues on Windows (long args with special chars get mangled
-                        // by PtyProcessBuilder, causing stray text to be sent as user input)
+                        // Write system prompt as CLAUDE.md only when no existing CLAUDE.md
+                        // is present, so user/repo instructions are never overwritten or deleted.
+                        claudeMdCreatedBySession = false;
                         if (testPlanDir != null) {
+                            File candidate = new File(testPlanDir, "CLAUDE.md");
                             try {
-                                claudeMdFile = new File(testPlanDir, "CLAUDE.md");
-                                Files.write(claudeMdFile.toPath(),
-                                        systemPrompt.getBytes(StandardCharsets.UTF_8));
-                                log.info("Wrote CLAUDE.md to: {}", claudeMdFile.getAbsolutePath());
+                                Files.write(candidate.toPath(),
+                                        systemPrompt.getBytes(StandardCharsets.UTF_8),
+                                        StandardOpenOption.CREATE_NEW);
+                                claudeMdFile = candidate;
+                                claudeMdCreatedBySession = true;
+                                log.info("Wrote session CLAUDE.md to: {}", claudeMdFile.getAbsolutePath());
+                            } catch (FileAlreadyExistsException exists) {
+                                claudeMdFile = null;
+                                log.info("Preserving existing CLAUDE.md at: {}", candidate.getAbsolutePath());
                             } catch (Exception e) {
                                 log.warn("Could not write CLAUDE.md", e);
                                 claudeMdFile = null;
@@ -314,7 +323,8 @@ public class ClaudeCodePanel extends JPanel {
 
                             statusLabel.setText("\u25CF Running");
                             statusLabel.setToolTipText(null);
-                            statusLabel.setForeground(STATUS_RUNNING);
+                            statusLabel.setForeground(ThemeColors.success());
+                            terminalWidget.getComponent().requestFocusInWindow();
                         });
 
                         // Start file watcher to detect .jmx modifications
@@ -333,7 +343,7 @@ public class ClaudeCodePanel extends JPanel {
 
                         SwingUtilities.invokeLater(() -> {
                             statusLabel.setText("\u25CF Exited (" + exitCode + ")");
-                            statusLabel.setForeground(STATUS_STOPPED);
+                            statusLabel.setForeground(ThemeColors.error());
                         });
                     } else {
                         String enableKey = selectedCli != null && !selectedCli.enablementProperty().isEmpty()
@@ -348,7 +358,7 @@ public class ClaudeCodePanel extends JPanel {
                             statusLabel.setToolTipText(
                                     "CLI unavailable. Set " + enableKey + "=true "
                                             + "in user.properties (or jmeter.properties), install the CLI on PATH, and restart JMeter.");
-                            statusLabel.setForeground(STATUS_STOPPED);
+                            statusLabel.setForeground(ThemeColors.error());
                         });
                     }
 
@@ -356,7 +366,7 @@ public class ClaudeCodePanel extends JPanel {
                     log.error("Failed to start Claude Code via PTY", e);
                     SwingUtilities.invokeLater(() -> {
                         statusLabel.setText("\u25CF Error");
-                        statusLabel.setForeground(STATUS_STOPPED);
+                        statusLabel.setForeground(ThemeColors.error());
                     });
                 }
                 return null;
@@ -536,22 +546,23 @@ public class ClaudeCodePanel extends JPanel {
             ptyProcess.destroyForcibly();
             SwingUtilities.invokeLater(() -> {
                 statusLabel.setText("\u25CF Stopped");
-                statusLabel.setForeground(STATUS_STOPPED);
+                statusLabel.setForeground(ThemeColors.error());
             });
         }
     }
 
     /**
-     * Deletes the CLAUDE.md file created for this session.
+     * Deletes the CLAUDE.md file created for this session (never a pre-existing user file).
      */
     private void cleanupClaudeMd() {
-        if (claudeMdFile != null) {
+        if (claudeMdCreatedBySession && claudeMdFile != null) {
             if (claudeMdFile.exists()) {
                 claudeMdFile.delete();
-                log.info("Cleaned up CLAUDE.md: {}", claudeMdFile.getAbsolutePath());
+                log.info("Cleaned up session CLAUDE.md: {}", claudeMdFile.getAbsolutePath());
             }
-            claudeMdFile = null;
         }
+        claudeMdFile = null;
+        claudeMdCreatedBySession = false;
     }
 
     /**

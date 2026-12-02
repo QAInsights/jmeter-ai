@@ -80,6 +80,7 @@ final class WelcomePanel extends JPanel {
         content.setBorder(BorderFactory.createEmptyBorder());
         content.setAlignmentX(Component.LEFT_ALIGNMENT);
         content.putClientProperty("html.disable", Boolean.TRUE);
+        MarkdownLinkSupport.install(content);
         content.addComponentListener(new ComponentAdapter() {
             @Override
             public void componentResized(ComponentEvent event) {

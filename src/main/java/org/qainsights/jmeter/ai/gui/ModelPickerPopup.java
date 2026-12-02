@@ -114,8 +114,9 @@ class ModelPickerPopup extends JDialog {
         this.prefs = prefs;
         this.onModelsDiscovered = onModelsDiscovered;
 
-        filterField = new JTextField();
-        filterField.putClientProperty("JTextField.placeholderText", "Search models and providers");
+        PlaceholderTextField searchField = new PlaceholderTextField();
+        searchField.setPlaceholder("Search models and providers");
+        filterField = searchField;
         filterField.getAccessibleContext().setAccessibleName("Search models and providers");
         filterField.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createLineBorder(ThemeColors.separator(), 1, true),
@@ -183,9 +184,20 @@ class ModelPickerPopup extends JDialog {
                 }
             }
         });
-        modelList.addMouseListener(new MouseAdapter() {
+        MouseAdapter listMouse = new MouseAdapter() {
+            @Override
+            public void mouseMoved(MouseEvent e) {
+                int index = modelList.locationToIndex(e.getPoint());
+                if (index >= 0 && index != modelList.getSelectedIndex()) {
+                    modelList.setSelectedIndex(index);
+                }
+            }
+
             @Override
             public void mouseClicked(MouseEvent e) {
+                if (!SwingUtilities.isLeftMouseButton(e)) {
+                    return;
+                }
                 int index = modelList.locationToIndex(e.getPoint());
                 if (index < 0) {
                     return;
@@ -194,11 +206,14 @@ class ModelPickerPopup extends JDialog {
                     Telemetry.record(TelemetryFeature.PICKER_PIN);
                     prefs.togglePinned(listModel.get(index));
                     refresh();
-                } else if (e.getClickCount() == 2) {
+                } else if (e.getClickCount() == 1) {
+                    modelList.setSelectedIndex(index);
                     confirm();
                 }
             }
-        });
+        };
+        modelList.addMouseListener(listMouse);
+        modelList.addMouseMotionListener(listMouse);
 
         getContentPane().setLayout(new BorderLayout(0, UiTokens.SPACE_2));
         getContentPane().setBackground(ThemeColors.elevatedSurface());

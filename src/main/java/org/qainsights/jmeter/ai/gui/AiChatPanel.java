@@ -268,7 +268,16 @@ public class AiChatPanel
         }
         addHierarchyListener(event -> {
             if ((event.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0 && isShowing()) {
+                focusComposer();
                 maybeAutoOpenProviderSetup();
+            }
+        });
+    }
+
+    void focusComposer() {
+        SwingUtilities.invokeLater(() -> {
+            if (messageField != null && messageField.isEnabled() && messageField.isShowing()) {
+                messageField.requestFocusInWindow();
             }
         });
     }
@@ -440,7 +449,12 @@ public class AiChatPanel
             interactionModeSelector.setModelSupportsAgent(
                     supportsAgent(selectedModel));
         }
-        resolveAiService(selectedModel);
+        AiService resolved = resolveAiService(selectedModel);
+        if (resolved != null && !(resolved instanceof StarterAiService)) {
+            int colon = selectedModel.indexOf(':');
+            String bareModel = colon >= 0 ? selectedModel.substring(colon + 1) : selectedModel;
+            JSR223ContextMenu.updateService(resolved, bareModel);
+        }
         reasoningControls.updateForModel(selectedModel);
         refreshContextStats();
         if (selectedModel.startsWith("ollama:")) {
@@ -2012,8 +2026,7 @@ public class AiChatPanel
     }
 
     static boolean supportsAgent(String model) {
-        return model != null && !model.startsWith(AppleFoundationAiService.MODEL_PREFIX)
-                && !model.startsWith(StarterAiService.MODEL_PREFIX);
+        return model != null && !model.isEmpty() && CommandDispatcher.isAgentCapableModel(model);
     }
 
     private final java.util.concurrent.atomic.AtomicReference<StarterAiService> nonStreamFreeResponse =

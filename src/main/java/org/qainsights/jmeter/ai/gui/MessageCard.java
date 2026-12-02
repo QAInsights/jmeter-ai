@@ -104,6 +104,7 @@ class MessageCard extends JPanel {
         if (font != null) {
             body.setFont(font);
         }
+        MarkdownLinkSupport.install(body);
         add(body, BorderLayout.CENTER);
     }
 

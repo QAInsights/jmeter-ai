@@ -29,7 +29,7 @@ public class CorrelationReviewDialog extends JDialog {
     private JLabel timerLabel;
     private JButton correlateBtn;
     private JButton loadJtlBtn;
-    private JButton saveJtlBtn;
+    private JButton cancelBtn;
     private JButton selectAllBtn;
     private JButton deselectAllBtn;
     private JButton applyBtn;
@@ -38,6 +38,7 @@ public class CorrelationReviewDialog extends JDialog {
     private long startTime;
     private boolean timeoutWarned;
     private CorrelationEngine lastEngine;
+    private SwingWorker<List<CorrelationCandidate>, Void> activeWorker;
 
     public CorrelationReviewDialog(Frame owner) {
         super(owner, "Correlation Studio", false);
@@ -48,8 +49,8 @@ public class CorrelationReviewDialog extends JDialog {
         JPanel top = new JPanel(new FlowLayout(FlowLayout.LEFT));
         correlateBtn = new JButton("Run & Correlate");
         loadJtlBtn = new JButton("Load JTL");
-        saveJtlBtn = new JButton("Save JTL");
-        saveJtlBtn.setVisible(false);
+        cancelBtn = new JButton("Stop");
+        cancelBtn.setVisible(false);
         progressBar = new JProgressBar();
         progressBar.setIndeterminate(false);
         progressBar.setVisible(false);
@@ -60,11 +61,11 @@ public class CorrelationReviewDialog extends JDialog {
 
         correlateBtn.addActionListener(e -> runCorrelation());
         loadJtlBtn.addActionListener(e -> loadJtl());
-        saveJtlBtn.addActionListener(e -> saveJtl());
+        cancelBtn.addActionListener(e -> cancelActiveRun());
 
         top.add(correlateBtn);
         top.add(loadJtlBtn);
-        top.add(saveJtlBtn);
+        top.add(cancelBtn);
         top.add(progressBar);
         top.add(timerLabel);
         add(top, BorderLayout.NORTH);
@@ -100,6 +101,27 @@ public class CorrelationReviewDialog extends JDialog {
         rowMenu.add(rejectItem);
         rowMenu.add(goToItem);
         table.setComponentPopupMenu(rowMenu);
+        table.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override
+            public void mousePressed(java.awt.event.MouseEvent e) {
+                selectRowAtPopup(e);
+            }
+
+            @Override
+            public void mouseReleased(java.awt.event.MouseEvent e) {
+                selectRowAtPopup(e);
+            }
+
+            private void selectRowAtPopup(java.awt.event.MouseEvent e) {
+                if (e.isPopupTrigger()) {
+                    int row = table.rowAtPoint(e.getPoint());
+                    if (row >= 0 && row < table.getRowCount()) {
+                        table.setRowSelectionInterval(row, row);
+                    }
+                }
+            }
+        });
+        tableModel.addTableModelListener(e -> updateActionStates());
 
         add(new JScrollPane(table), BorderLayout.CENTER);
 
@@ -130,13 +152,27 @@ public class CorrelationReviewDialog extends JDialog {
         buttons.add(applyBtn);
         bottom.add(buttons, BorderLayout.EAST);
         add(bottom, BorderLayout.SOUTH);
-        getRootPane().setDefaultButton(applyBtn);
+        updateActionStates();
+        getRootPane().registerKeyboardAction(e -> dispose(),
+                KeyStroke.getKeyStroke("ESCAPE"), JComponent.WHEN_IN_FOCUSED_WINDOW);
+    }
+
+    private void cancelActiveRun() {
+        if (lastEngine != null) {
+            lastEngine.cancel();
+        }
+        if (activeWorker != null) {
+            activeWorker.cancel(true);
+            activeWorker = null;
+        }
+        stopTimer();
+        statusLabel.setText(" Correlation stopped.");
     }
 
     private void runCorrelation() {
         Telemetry.record(TelemetryFeature.CORRELATION_RUN);
         startTimer();
-        new SwingWorker<List<CorrelationCandidate>, Void>() {
+        SwingWorker<List<CorrelationCandidate>, Void> worker = new SwingWorker<>() {
             @Override
             protected List<CorrelationCandidate> doInBackground() throws Exception {
                 lastEngine = new CorrelationEngine();
@@ -145,18 +181,26 @@ public class CorrelationReviewDialog extends JDialog {
 
             @Override
             protected void done() {
+                if (activeWorker == this) {
+                    activeWorker = null;
+                }
                 stopTimer();
+                if (isCancelled()) {
+                    return;
+                }
                 try {
-                    List<CorrelationCandidate> result = get();
-                    updateResults(result);
-                    if (!result.isEmpty()) saveJtlBtn.setVisible(true);
+                    updateResults(get());
+                } catch (java.util.concurrent.CancellationException ignored) {
+                    statusLabel.setText(" Correlation stopped.");
                 } catch (Exception ex) {
                     log.error("Correlation failed", ex);
                     JOptionPane.showMessageDialog(CorrelationReviewDialog.this,
                             "Correlation failed: " + ex.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
                 }
             }
-        }.execute();
+        };
+        activeWorker = worker;
+        worker.execute();
     }
 
     private void loadJtl() {
@@ -165,7 +209,7 @@ public class CorrelationReviewDialog extends JDialog {
         if (chooser.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) return;
         File file = chooser.getSelectedFile();
         startTimer();
-        new SwingWorker<List<CorrelationCandidate>, Void>() {
+        SwingWorker<List<CorrelationCandidate>, Void> worker = new SwingWorker<>() {
             @Override
             protected List<CorrelationCandidate> doInBackground() throws Exception {
                 lastEngine = new CorrelationEngine();
@@ -174,36 +218,45 @@ public class CorrelationReviewDialog extends JDialog {
 
             @Override
             protected void done() {
+                if (activeWorker == this) {
+                    activeWorker = null;
+                }
                 stopTimer();
+                if (isCancelled()) {
+                    return;
+                }
                 try {
                     updateResults(get());
+                } catch (java.util.concurrent.CancellationException ignored) {
+                    statusLabel.setText(" Correlation stopped.");
                 } catch (Exception ex) {
                     log.error("JTL correlation failed", ex);
                     JOptionPane.showMessageDialog(CorrelationReviewDialog.this,
                             "Failed to process JTL: " + ex.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
                 }
             }
-        }.execute();
-    }
-
-    private void saveJtl() {
-        JFileChooser chooser = new JFileChooser();
-        chooser.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("JTL Files (*.jtl)", "jtl"));
-        chooser.setSelectedFile(new File("correlation-results.jtl"));
-        if (chooser.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) return;
-        JOptionPane.showMessageDialog(this,
-                "To save the JTL, run your test plan in JMeter with a 'View Results Tree'\n" +
-                        "listener configured to save XML format, or use command-line:\n" +
-                        "jmeter -n -t test.jmx -l results.jtl",
-                "Save JTL", JOptionPane.INFORMATION_MESSAGE);
+        };
+        activeWorker = worker;
+        worker.execute();
     }
 
     private void updateResults(List<CorrelationCandidate> newCandidates) {
         this.candidates = newCandidates;
         tableModel.setData(newCandidates);
+        updateActionStates();
         statusLabel.setText(newCandidates.isEmpty()
                 ? " No dynamic values found. Try a longer test, or adjust correlation patterns in your JMeter properties."
                 : " " + newCandidates.size() + " candidates found. Review and approve, then click 'Apply Approved'.");
+    }
+
+    private void updateActionStates() {
+        long approved = candidates.stream()
+                .filter(c -> c.getStatus() == CorrelationCandidate.Status.APPROVED)
+                .count();
+        selectAllBtn.setEnabled(!candidates.isEmpty());
+        deselectAllBtn.setEnabled(approved > 0);
+        applyBtn.setEnabled(approved > 0);
+        applyBtn.setText(approved > 0 ? "Apply Approved (" + approved + ")" : "Apply Approved");
     }
 
     private void startTimer() {
@@ -239,7 +292,7 @@ public class CorrelationReviewDialog extends JDialog {
     private void setRunning(boolean running) {
         correlateBtn.setEnabled(!running);
         loadJtlBtn.setEnabled(!running);
-        saveJtlBtn.setEnabled(!running);
+        cancelBtn.setVisible(running);
         progressBar.setIndeterminate(running);
         progressBar.setVisible(running);
     }

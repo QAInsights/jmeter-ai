@@ -1,0 +1,146 @@
+package org.qainsights.jmeter.ai.gui;
+
+import java.awt.Cursor;
+import java.awt.Desktop;
+import java.awt.Point;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.awt.geom.Rectangle2D;
+import java.io.IOException;
+import java.net.URI;
+import java.util.function.Consumer;
+import javax.swing.JTextPane;
+import javax.swing.SwingUtilities;
+import javax.swing.text.AttributeSet;
+import javax.swing.text.BadLocationException;
+import javax.swing.text.Element;
+import javax.swing.text.StyledDocument;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * Makes styled markdown links inside read-only {@link JTextPane} views
+ * interactive: shows a hand cursor and URL tooltip on hover, and opens
+ * {@code http://} / {@code https://} URLs on click.
+ */
+final class MarkdownLinkSupport {
+
+    private static final Logger log = LoggerFactory.getLogger(MarkdownLinkSupport.class);
+
+    private MarkdownLinkSupport() {
+    }
+
+    static void install(JTextPane pane) {
+        install(pane, MarkdownLinkSupport::openUrl);
+    }
+
+    static void install(JTextPane pane, Consumer<String> urlOpener) {
+        MouseAdapter handler = new MouseAdapter() {
+            @Override
+            public void mouseMoved(MouseEvent event) {
+                String url = urlAt(pane, event.getPoint());
+                pane.setCursor(url != null
+                        ? Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
+                        : Cursor.getDefaultCursor());
+                pane.setToolTipText(url);
+            }
+
+            @Override
+            public void mouseExited(MouseEvent event) {
+                pane.setCursor(Cursor.getDefaultCursor());
+                pane.setToolTipText(null);
+            }
+
+            @Override
+            public void mouseClicked(MouseEvent event) {
+                if (!SwingUtilities.isLeftMouseButton(event) || event.getClickCount() != 1) {
+                    return;
+                }
+                String url = urlAt(pane, event.getPoint());
+                if (url != null) {
+                    urlOpener.accept(url);
+                }
+            }
+        };
+        pane.addMouseListener(handler);
+        pane.addMouseMotionListener(handler);
+    }
+
+    static String urlAt(JTextPane pane, Point point) {
+        if (pane == null || point == null) {
+            return null;
+        }
+        StyledDocument doc = pane.getStyledDocument();
+        if (doc == null || doc.getLength() == 0) {
+            return null;
+        }
+        int offset = pane.viewToModel2D(point);
+        if (offset < 0 || offset >= doc.getLength()) {
+            return null;
+        }
+        if (!isPointOnCharacter(pane, offset, point)) {
+            return null;
+        }
+        Element element = doc.getCharacterElement(offset);
+        AttributeSet attrs = element.getAttributes();
+        Object raw = attrs.getAttribute(MarkdownRenderer.LINK_URL_ATTRIBUTE);
+        if (raw instanceof String url && isWebUrl(url)) {
+            return url;
+        }
+        return null;
+    }
+
+    private static boolean isPointOnCharacter(JTextPane pane, int offset, Point point) {
+        try {
+            Rectangle2D start = pane.modelToView2D(offset);
+            Rectangle2D end = pane.modelToView2D(offset + 1);
+            if (start == null) {
+                return false;
+            }
+            if (point.y < start.getY() || point.y > start.getMaxY()) {
+                return false;
+            }
+            double rightEdge = (end != null && Math.abs(end.getY() - start.getY()) < 2.0)
+                    ? Math.max(start.getMaxX(), end.getX())
+                    : start.getMaxX() + 12.0;
+            return point.x >= start.getX() - 2.0 && point.x <= rightEdge + 2.0;
+        } catch (BadLocationException e) {
+            return false;
+        }
+    }
+
+    static boolean isWebUrl(String url) {
+        if (url == null) {
+            return false;
+        }
+        String trimmed = url.trim();
+        return trimmed.startsWith("http://") || trimmed.startsWith("https://");
+    }
+
+    static void openUrl(String url) {
+        try {
+            URI uri = new URI(url.trim());
+            boolean linux = "Linux".equals(System.getProperty("os.name"));
+            if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
+                try {
+                    Desktop.getDesktop().browse(uri);
+                    return;
+                } catch (IOException | UnsupportedOperationException e) {
+                    if (!linux) {
+                        throw e;
+                    }
+                    log.debug("Desktop browsing failed for markdown link, trying xdg-open", e);
+                }
+            }
+            if (!linux) {
+                throw new UnsupportedOperationException("Desktop browsing is unavailable");
+            }
+            new ProcessBuilder("xdg-open", uri.toASCIIString())
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                    .redirectError(ProcessBuilder.Redirect.DISCARD)
+                    .start();
+        } catch (Exception e) {
+            log.error("Failed to open markdown link", e);
+        }
+    }
+}
