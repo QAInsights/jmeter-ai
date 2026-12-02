@@ -33,6 +33,23 @@ class AgentActivityFormatterTest {
     }
 
     @Test
+    void usesGuiLabelsForAddElementClassNamesAndResults() {
+        var call = new AssistantTurn.ToolCall("1", "add_element", Map.of(
+                "element_type", "HTTPSamplerProxy", "name", "Login", "parent_id", "Test Plan/API/v2"));
+        String httpRequest = org.apache.jmeter.util.JMeterUtils.getResString("web_testing_title", "HTTP Request");
+        assertEquals("→ Add " + httpRequest + " 'Login' under Test Plan/API/v2",
+                AgentActivityFormatter.formatCall(call));
+        assertEquals("Added " + httpRequest + " 'Login' under 'Test Plan/API/v2'.",
+                AgentActivityFormatter.formatResult(call, new ToolOutcome("1", "add_element",
+                        "Added HTTPSamplerProxy 'Login' under 'Test Plan/API/v2'.", false)));
+        assertEquals("→ Add " + org.apache.jmeter.util.JMeterUtils.getResString("threadgroup", "Thread Group"),
+                AgentActivityFormatter.formatCall(new AssistantTurn.ToolCall("2", "add_element",
+                        Map.of("test_class", "org.apache.jmeter.threads.ThreadGroup"))));
+        assertEquals("→ Add CustomSampler", AgentActivityFormatter.formatCall(
+                new AssistantTurn.ToolCall("3", "add_element", Map.of("element_type", "CustomSampler"))));
+    }
+
+    @Test
     void humanizesUnknownToolsCleanly() {
         String formatted = AgentActivityFormatter.formatCall(new AssistantTurn.ToolCall(
                 "5", "custom_check_tool", Map.of("element_id", "Test Plan/Sampler")));

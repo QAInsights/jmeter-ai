@@ -77,6 +77,30 @@ class AiChatPanelTest {
     }
 
     @Test
+    void nextAgentRequestReceivesTheUndoEventOnlyAfterSuccessfulRestore() throws Exception {
+        callOnEdtWithPanelConfig(() -> {
+            AiChatPanel panel = new AiChatPanel();
+            panel.addUserToConversationHistory("Rename Group C");
+            panel.addToConversationHistory("Renamed it.");
+            var attempts = new java.util.concurrent.atomic.AtomicInteger();
+            panel.appendAgentUndoFooter("Changed a thread group", () -> attempts.incrementAndGet() == 2, () -> {});
+            var button = findButtonByText(panel, "Undo changes");
+            button.doClick();
+            assertEquals(java.util.List.of("Rename Group C", "Renamed it."), panel.getConversationHistory());
+
+            button.doClick();
+            panel.addUserToConversationHistory("What is the thread count of Group A?");
+            var history = panel.getPriorProviderHistory();
+            assertEquals(2, history.size());
+            assertEquals("Rename Group C", history.get(0));
+            assertTrue(history.get(1).startsWith("Renamed it."));
+            assertTrue(history.get(1).contains("The user undid the previous agent changes."));
+            assertTrue(history.get(1).contains("Do not reapply those changes unless the user asks."));
+            return null;
+        });
+    }
+
+    @Test
     void autoSetupOnlyForInteractiveUnconfiguredWelcomeOncePerProcess() {
         java.util.concurrent.atomic.AtomicBoolean opened = new java.util.concurrent.atomic.AtomicBoolean();
         assertFalse(AiChatPanel.shouldAutoOpenProviderSetup(true, true, true, true, opened));

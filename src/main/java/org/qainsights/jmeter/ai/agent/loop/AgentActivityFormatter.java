@@ -2,6 +2,9 @@ package org.qainsights.jmeter.ai.agent.loop;
 
 import java.util.Map;
 import java.util.Objects;
+
+import org.apache.jmeter.util.JMeterUtils;
+import org.qainsights.jmeter.ai.agent.schema.SchemaGrounding;
 import org.qainsights.jmeter.ai.utils.SafeText;
 
 /**
@@ -9,6 +12,7 @@ import org.qainsights.jmeter.ai.utils.SafeText;
  * instead of dumping raw Java {@code Map.toString()} representations.
  */
 final class AgentActivityFormatter {
+    private static final SchemaGrounding SCHEMA = new SchemaGrounding();
 
     private AgentActivityFormatter() {
     }
@@ -40,7 +44,7 @@ final class AgentActivityFormatter {
     }
 
     private static String formatAdd(Map<String, Object> args) {
-        String type = shortString(args.get("element_type"));
+        String type = shortString(displayElementType(elementType(args)));
         String label = shortString(args.get("name"));
         String parent = shortString(args.get("parent_id"));
         StringBuilder sb = new StringBuilder("\u2192 Add ");
@@ -77,7 +81,55 @@ final class AgentActivityFormatter {
                 && SafeText.isSensitiveFieldName(propertyName(args))) {
             return outcome.isError() ? "Sensitive property not updated." : "Sensitive property updated.";
         }
-        return SafeText.redactSensitiveValues(SafeText.redactUrls(outcome.getContent()));
+        String content = outcome.getContent();
+        if ("add_element".equals(call.getName()) && !outcome.isError() && args != null) {
+            String type = elementType(args);
+            if (!type.isEmpty() && content.startsWith("Added " + type + " ")) {
+                content = "Added " + displayElementType(type) + content.substring("Added ".length() + type.length());
+            }
+        }
+        return SafeText.redactSensitiveValues(SafeText.redactUrls(content));
+    }
+
+    private static String elementType(Map<String, Object> args) {
+        return Objects.toString(args.get("element_type"), Objects.toString(args.get("test_class"), "")).trim();
+    }
+
+    private static String displayElementType(String type) {
+        int separator = type.lastIndexOf('.');
+        SchemaGrounding.ElementType element = SCHEMA.get(type.substring(separator + 1));
+        if (element == null) {
+            return type;
+        }
+        String label = switch (element.getType()) {
+            case "HTTPSamplerProxy" -> JMeterUtils.getResString("web_testing_title", "HTTP Request");
+            case "ThreadGroup" -> JMeterUtils.getResString("threadgroup", "Thread Group");
+            case "GenericController" -> JMeterUtils.getResString("logic_controller_title", "Simple Controller");
+            case "ConfigTestElement" -> JMeterUtils.getResString("url_config_title", "HTTP Request Defaults");
+            case "Arguments" -> JMeterUtils.getResString("user_defined_variables", "User Defined Variables");
+            case "ResponseAssertion" -> JMeterUtils.getResString("assertion_title", "Response Assertion");
+            case "JSONPathAssertion" -> JMeterUtils.getResString("json_assertion_title", "JSON Assertion");
+            case "JSONPostProcessor" -> JMeterUtils.getResString("json_post_processor_title", "JSON Extractor");
+            case "RegexExtractor" -> JMeterUtils.getResString("regex_extractor_title", "Regular Expression Extractor");
+            case "HtmlExtractor" -> JMeterUtils.getResString("html_extractor_title", "CSS Selector Extractor");
+            case "HeaderManager" -> JMeterUtils.getResString("header_manager_title", "HTTP Header Manager");
+            case "CookieManager" -> JMeterUtils.getResString("cookie_manager_title", "HTTP Cookie Manager");
+            case "CacheManager" -> JMeterUtils.getResString("cache_manager_title", "HTTP Cache Manager");
+            case "AuthManager" -> JMeterUtils.getResString("auth_manager_title", "HTTP Authorization Manager");
+            case "JDBCSampler" -> "JDBC Request";
+            case "FTPSampler" -> JMeterUtils.getResString("ftp_testing_title", "FTP Request");
+            case "JavaSampler" -> JMeterUtils.getResString("java_request", "Java Request");
+            case "SystemSampler" -> JMeterUtils.getResString("system_sampler_title", "OS Process Sampler");
+            case "CSVDataSet" -> "CSV Data Set Config";
+            case "RunTime" -> JMeterUtils.getResString("runtime_controller_title", "Runtime Controller");
+            case "OnceOnlyController" -> JMeterUtils.getResString("once_only_controller_title", "Once Only Controller");
+            case "ForeachController" -> JMeterUtils.getResString("foreach_controller_title", "ForEach Controller");
+            case "InterleaveControl" -> JMeterUtils.getResString("interleave_control_title", "Interleave Controller");
+            case "CounterConfig" -> JMeterUtils.getResString("counter_config_title", "Counter");
+            case "RandomVariableConfig" -> "Random Variable";
+            default -> element.getType().replaceAll("(?<=[a-z0-9])(?=[A-Z])", " ");
+        };
+        return label;
     }
 
     private static String propertyName(Map<String, Object> args) {

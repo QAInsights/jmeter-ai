@@ -2,8 +2,11 @@ package org.qainsights.jmeter.ai.gui;
 
 import java.awt.BorderLayout;
 import java.awt.Component;
+import java.awt.EventQueue;
 import java.awt.FlowLayout;
 import java.awt.Point;
+import java.awt.event.KeyEvent;
+import java.awt.event.MouseWheelEvent;
 import javax.swing.BorderFactory;
 import javax.swing.JPanel;
 import javax.swing.JScrollBar;
@@ -89,7 +92,7 @@ final class TranscriptScrollContainer extends JPanel {
         boolean positionChanged = bar.getValue() != previousValue;
         rememberScrollRange(bar);
         boolean atBottom = ChatScroller.isPinnedToBottom(scrollPane);
-        if (!geometryChanged && positionChanged) {
+        if (!geometryChanged && positionChanged && isScrollInput(bar)) {
             following = atBottom;
         }
         if (following && !atBottom && !bar.getValueIsAdjusting() && !followQueued) {
@@ -100,6 +103,18 @@ final class TranscriptScrollContainer extends JPanel {
             });
         }
         updateJumpVisibility();
+    }
+
+    private boolean isScrollInput(JScrollBar bar) {
+        // The scroll pane mirrors viewport moves (including layout and caret requests) to the bar.
+        // A bar-driven scroll changes the model before its new position reaches the viewport.
+        if (bar.getValueIsAdjusting() || bar.getValue() != scrollPane.getViewport().getViewPosition().y) {
+            return true;
+        }
+        var event = EventQueue.getCurrentEvent();
+        return (event instanceof KeyEvent || event instanceof MouseWheelEvent)
+                && event.getSource() instanceof Component source
+                && SwingUtilities.isDescendingFrom(source, scrollPane);
     }
 
     private void rememberScrollRange(JScrollBar bar) {

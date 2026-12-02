@@ -2174,6 +2174,8 @@ public class AiChatPanel
         }
         if (undone) {
             releaseAgentUndo(true);
+            addToConversationHistory("[The user undid the previous agent changes. The plan was restored to its "
+                    + "pre-run state. Do not reapply those changes unless the user asks.]");
         } else if (lastAgentUndo == null && releaseAgentBackup != null) {
             lastAgentUndo = undo;
         }

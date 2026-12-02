@@ -5,7 +5,7 @@ import java.awt.GraphicsEnvironment;
 import java.awt.Point;
 import java.awt.Rectangle;
 import java.awt.Robot;
-import java.awt.event.ActionEvent;
+import java.awt.event.KeyEvent;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.JFrame;
 import javax.swing.JScrollPane;
@@ -62,6 +62,51 @@ class TranscriptScrollContainerTest {
     }
 
     @Test
+    void pinnedAgentFollowUpKeepsReplyAndUndoFooterInView() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        JFrame frame = new JFrame();
+        TranscriptView transcript = new TranscriptView(new Font(Font.DIALOG, Font.PLAIN, 14));
+        JScrollPane scrollPane = new JScrollPane(transcript);
+        TranscriptScrollContainer container = new TranscriptScrollContainer(scrollPane);
+        var footer = new AtomicReference<QuietButton>();
+        Robot robot = new Robot();
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                frame.setContentPane(container);
+                frame.setBounds(25, 25, 600, 320);
+                frame.setVisible(true);
+                transcript.addUserMessage("Show me the plan");
+                transcript.addAssistantMessage("Here are the samplers.\n\n".repeat(25));
+            });
+            robot.waitForIdle();
+            SwingUtilities.invokeAndWait(() -> {
+                assertTrue(ChatScroller.isPinnedToBottom(scrollPane));
+                transcript.addUserMessage("Update Group A");
+                for (int i = 0; i < 24; i++) {
+                    transcript.addToolActivity("→ Inspect Group A");
+                }
+            });
+            robot.waitForIdle();
+            SwingUtilities.invokeAndWait(() -> {
+                transcript.scrollRectToVisible(new Rectangle(0, 0, 1, 1));
+                transcript.appendStreamToken("Updated Group A.");
+                transcript.completeStream("Updated Group A.");
+                footer.set(transcript.addAgentUndoFooter("Plan changes: 1 modified", () -> {}));
+            });
+            robot.waitForIdle();
+            SwingUtilities.invokeAndWait(() -> {
+                assertTrue(ChatScroller.isPinnedToBottom(scrollPane));
+                assertFalse(container.jumpButton().isVisible());
+                var reply = transcript.getCard(3);
+                assertEquals(reply.getSize(), reply.getVisibleRect().getSize());
+                assertEquals(footer.get().getSize(), footer.get().getVisibleRect().getSize());
+            });
+        } finally {
+            SwingUtilities.invokeAndWait(frame::dispose);
+        }
+    }
+
+    @Test
     void liveTokensPreserveUserScrollUntilLatestOrKeyboardEnd() throws Exception {
         assumeFalse(GraphicsEnvironment.isHeadless());
         JFrame frame = new JFrame();
@@ -71,15 +116,17 @@ class TranscriptScrollContainerTest {
         var bar = scrollPane.getVerticalScrollBar();
         var pill = container.jumpButton();
         String line = "Check the sampler assertions and expected response.\n";
+        Robot robot = new Robot();
         try {
             SwingUtilities.invokeAndWait(() -> {
                 frame.setContentPane(container);
                 frame.setBounds(25, 25, 600, 320);
                 frame.setVisible(true);
+                scrollPane.requestFocusInWindow();
                 transcript.addUserMessage("Show me a checklist");
                 transcript.appendStreamToken(line.repeat(50));
             });
-            new Robot().waitForIdle();
+            robot.waitForIdle();
 
             SwingUtilities.invokeAndWait(() -> {
                 assertTrue(ChatScroller.isPinnedToBottom(scrollPane));
@@ -101,19 +148,30 @@ class TranscriptScrollContainerTest {
                 assertFalse(pill.isVisible());
                 transcript.appendStreamToken(line.repeat(6));
             });
+            robot.waitForIdle();
             SwingUtilities.invokeAndWait(() -> {
                 assertTrue(ChatScroller.isPinnedToBottom(scrollPane));
-                scrollPane.getActionMap().get("unitScrollUp").actionPerformed(
-                        new ActionEvent(scrollPane, ActionEvent.ACTION_PERFORMED, "up"));
+            });
+            robot.keyPress(KeyEvent.VK_UP);
+            robot.keyRelease(KeyEvent.VK_UP);
+            robot.waitForIdle();
+            SwingUtilities.invokeAndWait(() -> {
                 assertTrue(pill.isVisible());
                 transcript.appendStreamToken(line.repeat(6));
             });
             SwingUtilities.invokeAndWait(() -> {
                 assertTrue(pill.isVisible());
-                scrollPane.getActionMap().get("scrollEnd").actionPerformed(
-                        new ActionEvent(scrollPane, ActionEvent.ACTION_PERFORMED, "end"));
+            });
+            robot.keyPress(KeyEvent.VK_CONTROL);
+            robot.keyPress(KeyEvent.VK_END);
+            robot.keyRelease(KeyEvent.VK_END);
+            robot.keyRelease(KeyEvent.VK_CONTROL);
+            robot.waitForIdle();
+            SwingUtilities.invokeAndWait(() -> {
+                assertTrue(ChatScroller.isPinnedToBottom(scrollPane));
                 transcript.appendStreamToken(line.repeat(6));
             });
+            robot.waitForIdle();
             SwingUtilities.invokeAndWait(() -> {
                 assertTrue(ChatScroller.isPinnedToBottom(scrollPane));
                 assertFalse(pill.isVisible());

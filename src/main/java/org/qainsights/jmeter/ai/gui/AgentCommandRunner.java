@@ -115,7 +115,7 @@ final class AgentCommandRunner {
             return null;
         }
         try {
-            return org.qainsights.jmeter.ai.fix.PlanDiff.snapshot(gui.getTreeModel().getTestPlan());
+            return org.qainsights.jmeter.ai.fix.PlanDiff.snapshotWithNodeIdentity(gui.getTreeModel().getTestPlan());
         } catch (Exception e) {
             log.debug("Could not snapshot test plan before agent run", e);
             return null;
