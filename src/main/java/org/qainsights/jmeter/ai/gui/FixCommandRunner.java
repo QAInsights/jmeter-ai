@@ -41,16 +41,28 @@ final class FixCommandRunner {
     private final CommandCallback cb;
     private final Function<AiService, JMeterAgent> agentFactory;
     private final TestRunController testRunController;
+    private final TreeActivityGlowController glowController;
 
     FixCommandRunner(CommandCallback cb, Function<AiService, JMeterAgent> agentFactory) {
-        this(cb, agentFactory, TestRunController.live());
+        this(cb, agentFactory, TestRunController.live(), null);
+    }
+
+    FixCommandRunner(CommandCallback cb, Function<AiService, JMeterAgent> agentFactory,
+                     TreeActivityGlowController glowController) {
+        this(cb, agentFactory, TestRunController.live(), glowController);
     }
 
     FixCommandRunner(CommandCallback cb, Function<AiService, JMeterAgent> agentFactory,
                      TestRunController testRunController) {
+        this(cb, agentFactory, testRunController, null);
+    }
+
+    FixCommandRunner(CommandCallback cb, Function<AiService, JMeterAgent> agentFactory,
+                     TestRunController testRunController, TreeActivityGlowController glowController) {
         this.cb = cb;
         this.agentFactory = agentFactory;
         this.testRunController = testRunController;
+        this.glowController = glowController;
     }
 
     void run() {
@@ -116,12 +128,20 @@ final class FixCommandRunner {
                 FixLoop loop = new FixLoop(testRunner, backups,
                         PlanCensus::live,
                         message -> agent.runRestricted(message, registry, "",
-                                new AgentRunListeners(this::publish, null, null, null, null), cancelled::get),
+                                new AgentRunListeners(this::publish,
+                                        glowController == null ? null
+                                                : call -> glowController.onToolCallStarted(
+                                                        AgentCommandRunner.elementIdOf(call)),
+                                        null, null, null),
+                                cancelled::get),
                         cancelled::get);
                 try {
                     return loop.run(request, this::publish);
                 } finally {
                     workerThread.set(null);
+                    if (glowController != null) {
+                        glowController.onRunFinished();
+                    }
                 }
             }
 

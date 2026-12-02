@@ -111,11 +111,13 @@ class CommandDispatcherAgentModeTest {
     }
 
     private void agentRunReturns(AgentLoop.AgentResult result) {
-        when(agent.run(eq(MESSAGE), eq(MESSAGE), anyList(), any(AgentRunListeners.class))).thenReturn(result);
+        when(agent.run(eq(MESSAGE), eq(MESSAGE), anyList(), any(AgentRunListeners.class),
+                any(java.util.function.BooleanSupplier.class))).thenReturn(result);
     }
 
     private void agentRunThrows(RuntimeException error) {
-        when(agent.run(eq(MESSAGE), eq(MESSAGE), anyList(), any(AgentRunListeners.class))).thenThrow(error);
+        when(agent.run(eq(MESSAGE), eq(MESSAGE), anyList(), any(AgentRunListeners.class),
+                any(java.util.function.BooleanSupplier.class))).thenThrow(error);
     }
 
     private static AgentLoop.AgentResult result(boolean completed, String finalText) {
@@ -180,7 +182,8 @@ class CommandDispatcherAgentModeTest {
     @Test
     void laterPassingSummaryClearsTheMakeItPassOffer() {
         agentResolvesTo(agent);
-        when(agent.run(eq(MESSAGE), eq(MESSAGE), anyList(), any(AgentRunListeners.class)))
+        when(agent.run(eq(MESSAGE), eq(MESSAGE), anyList(), any(AgentRunListeners.class),
+                any(java.util.function.BooleanSupplier.class)))
                 .thenAnswer(invocation -> {
                     AgentRunListeners listeners = invocation.getArgument(3);
                     listeners.testResults().accept(summary(true));

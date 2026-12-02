@@ -213,7 +213,7 @@ public final class AgentLoop {
                     return AgentResult.exhausted(turn.getText(), iterations);
                 }
                 toolSink.accept(call);
-                sink.accept("\u2192 " + call.getName() + " " + call.getArguments());
+                sink.accept(AgentActivityFormatter.formatCall(call));
                 ToolResult result = executor.execute(call.getName(), call.getArguments());
                 if (ToolExecutor.ERR_DECLINED.equals(result.getErrorCode())) {
                     userDeclinedTool = true;
@@ -249,7 +249,7 @@ public final class AgentLoop {
         }
     }
 
-    private static boolean isPlanEditingTool(String name) {
+    public static boolean isPlanEditingTool(String name) {
         return PLAN_EDITING_TOOLS.contains(name);
     }
 

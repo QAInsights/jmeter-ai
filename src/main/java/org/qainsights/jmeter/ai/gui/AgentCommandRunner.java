@@ -89,9 +89,57 @@ final class AgentCommandRunner {
      * argument (e.g. {@code run_test}, {@code save_plan}) pass {@code null}, which
      * the controller resolves to the Test Plan node as a generic activity cue.
      */
-    private static String elementIdOf(AssistantTurn.ToolCall call) {
-        Object id = call.getArguments().get("element_id");
-        return id == null ? null : String.valueOf(id);
+    static String elementIdOf(AssistantTurn.ToolCall call) {
+        java.util.Map<String, Object> args = call.getArguments();
+        if (args == null) {
+            return null;
+        }
+        for (String key : List.of("element_id", "parent_id", "new_parent_id")) {
+            Object id = args.get(key);
+            if (id != null && !String.valueOf(id).isBlank()) {
+                return String.valueOf(id);
+            }
+        }
+        return null;
+    }
+
+    private static java.util.Map<String, org.qainsights.jmeter.ai.fix.PlanDiff.ElementSnapshot> captureTreeSnapshot() {
+        org.apache.jmeter.gui.GuiPackage gui = org.apache.jmeter.gui.GuiPackage.getInstance();
+        if (gui == null || gui.getTreeModel() == null) {
+            return null;
+        }
+        try {
+            return org.qainsights.jmeter.ai.fix.PlanDiff.snapshot(gui.getTreeModel().getTestPlan());
+        } catch (Exception e) {
+            log.debug("Could not snapshot test plan before agent run", e);
+            return null;
+        }
+    }
+
+    private static java.io.File capturePlanBackup(org.qainsights.jmeter.ai.fix.PlanBackup backups) {
+        if (org.apache.jmeter.gui.GuiPackage.getInstance() == null) {
+            return null;
+        }
+        try {
+            return backups.backup();
+        } catch (Exception e) {
+            log.debug("Could not create pre-agent plan backup", e);
+            return null;
+        }
+    }
+
+    private static String formatDiffSummary(org.qainsights.jmeter.ai.fix.PlanDiff diff) {
+        List<String> parts = new ArrayList<>();
+        if (!diff.added().isEmpty()) {
+            parts.add(diff.added().size() + " added");
+        }
+        if (!diff.modified().isEmpty()) {
+            parts.add(diff.modified().size() + " modified");
+        }
+        if (!diff.removed().isEmpty()) {
+            parts.add(diff.removed().size() + " removed");
+        }
+        return "Plan changes: " + String.join(" \u00B7 ", parts);
     }
 
     void run(String message) {
@@ -110,6 +158,11 @@ final class AgentCommandRunner {
         boolean streamFinalText = AiConfig.isStreamingEnabled();
         String selectedModel = cb.getSelectedModel();
         java.util.concurrent.atomic.AtomicBoolean offeredFix = new java.util.concurrent.atomic.AtomicBoolean();
+        java.util.concurrent.atomic.AtomicBoolean cancelled = new java.util.concurrent.atomic.AtomicBoolean();
+        java.util.concurrent.atomic.AtomicBoolean mutatedPlan = new java.util.concurrent.atomic.AtomicBoolean();
+        org.qainsights.jmeter.ai.fix.PlanBackup backups = new org.qainsights.jmeter.ai.fix.PlanBackup();
+        java.io.File backupFile = capturePlanBackup(backups);
+        java.util.Map<String, org.qainsights.jmeter.ai.fix.PlanDiff.ElementSnapshot> beforeSnapshot = captureTreeSnapshot();
 
         SwingWorker<String, AgentChunk> worker = new SwingWorker<>() {
             @Override
@@ -128,11 +181,17 @@ final class AgentCommandRunner {
                         result = agent.run(resolvedMessage, message, priorTurns,
                                 new AgentRunListeners(
                                         line -> publish(AgentChunk.progress(line)),
-                                        call -> glowController.onToolCallStarted(elementIdOf(call)),
+                                        call -> {
+                                            if (AgentLoop.isPlanEditingTool(call.getName())) {
+                                                mutatedPlan.set(true);
+                                            }
+                                            glowController.onToolCallStarted(elementIdOf(call));
+                                        },
                                         reasoning -> cb.appendReasoningToken(reasoning),
                                         notice -> cb.appendJevRoute(notice, selectedModel),
                                         triage -> cb.appendJevTriage(triage, selectedModel),
-                                        summary -> offeredFix.set(summary.getFailureCount() > 0)));
+                                        summary -> offeredFix.set(summary.getFailureCount() > 0)),
+                                cancelled::get);
                     } finally {
                         glowController.onRunFinished();
                     }
@@ -153,7 +212,7 @@ final class AgentCommandRunner {
                     log.warn("Agent run aborted: {}", cliError.getMessage());
                     return finish("Error: " + cliError.getMessage());
                 } catch (RuntimeException agentError) {
-                    if (isCancelled()) {
+                    if (isCancelled() || cancelled.get()) {
                         return "";
                     }
                     if (RateLimitErrors.isRateLimited(agentError)) {
@@ -170,6 +229,13 @@ final class AgentCommandRunner {
                         log.warn("Agent run aborted by provider configuration error: {}",
                                 agentError.getMessage());
                         return finish(ProviderErrors.describe(agentError, "running the agent", true, provider));
+                    }
+                    if (mutatedPlan.get()) {
+                        Telemetry.record(TelemetryFeature.OUTCOME_ERROR);
+                        Telemetry.recordError(agentError);
+                        log.error("Agent loop failed after modifying test plan; skipping plain-chat fallback", agentError);
+                        return finish("Error: The agent stopped after modifying the test plan ("
+                                + agentError.getMessage() + "). Use Undo changes below to restore the previous plan.");
                     }
                     Telemetry.record(TelemetryFeature.OUTCOME_FALLBACK);
                     Telemetry.recordError(agentError);
@@ -227,6 +293,7 @@ final class AgentCommandRunner {
                     if (offeredFix.get()) {
                         cb.offerMakeItPass();
                     }
+                    attachUndoFooterIfChanged(backups, backupFile, beforeSnapshot, mutatedPlan.get());
                 } catch (InterruptedException | ExecutionException e) {
                     Telemetry.record(TelemetryFeature.OUTCOME_ERROR);
                     cb.onWorkerError("Error running the agent", e,
@@ -235,8 +302,52 @@ final class AgentCommandRunner {
                 }
             }
         };
-        cb.setCancelHandle(() -> worker.cancel(true));
+        cb.setCancelHandle(() -> {
+            cancelled.set(true);
+            org.qainsights.jmeter.ai.agent.jmeter.TestPlanRunner.stopActive(true);
+            worker.cancel(true);
+            attachUndoFooterIfChanged(backups, backupFile, beforeSnapshot, mutatedPlan.get());
+        });
         cb.showStopButton();
         worker.execute();
+    }
+
+    private void attachUndoFooterIfChanged(
+            org.qainsights.jmeter.ai.fix.PlanBackup backups,
+            java.io.File backupFile,
+            java.util.Map<String, org.qainsights.jmeter.ai.fix.PlanDiff.ElementSnapshot> beforeSnapshot,
+            boolean mutatedPlan) {
+        if (backupFile == null) {
+            return;
+        }
+        java.util.Map<String, org.qainsights.jmeter.ai.fix.PlanDiff.ElementSnapshot> afterSnapshot = captureTreeSnapshot();
+        if (beforeSnapshot != null && afterSnapshot != null) {
+            org.qainsights.jmeter.ai.fix.PlanDiff diff =
+                    org.qainsights.jmeter.ai.fix.PlanDiff.between(beforeSnapshot, afterSnapshot);
+            if (!diff.added().isEmpty() || !diff.removed().isEmpty() || !diff.modified().isEmpty()) {
+                cb.appendAgentUndoFooter(formatDiffSummary(diff), () -> restoreBackup(backups, backupFile));
+                return;
+            }
+        } else if (mutatedPlan) {
+            cb.appendAgentUndoFooter("Test plan modified by agent", () -> restoreBackup(backups, backupFile));
+            return;
+        }
+        backups.unpin(backupFile);
+    }
+
+    private boolean restoreBackup(org.qainsights.jmeter.ai.fix.PlanBackup backups, java.io.File backupFile) {
+        if (!backupFile.isFile()) {
+            cb.appendMessageToChat("The pre-agent plan backup is no longer available.");
+            return false;
+        }
+        try {
+            backups.restoreAndCheckSavedFileChanged(backupFile);
+            backups.unpin(backupFile);
+            cb.appendMessageToChat("Restored the test plan to its state before the agent run.");
+            return true;
+        } catch (Exception e) {
+            cb.appendErrorMessageToChat("Could not undo agent changes", e);
+            return false;
+        }
     }
 }

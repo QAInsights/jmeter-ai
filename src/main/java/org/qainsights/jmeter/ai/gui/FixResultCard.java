@@ -99,8 +99,11 @@ final class FixResultCard extends JPanel {
             if (summary == null || summary.isBlank()) {
                 continue;
             }
-            String cleaned = summary.trim();
-            content.add(label(cleaned.length() > 500 ? cleaned.substring(0, 500) : cleaned));
+            String cleaned = stripNeedsUserLines(summary).trim();
+            if (cleaned.isEmpty()) {
+                continue;
+            }
+            content.add(label(cleaned.length() > 500 ? cleaned.substring(0, 500) + "…" : cleaned));
         }
         for (String needsUser : needsUserLines(result.agentSummaries())) {
             content.add(label(needsUser));
@@ -114,28 +117,51 @@ final class FixResultCard extends JPanel {
         }
         add(content, BorderLayout.CENTER);
         actions.setOpaque(false);
-        JButton keep = new JButton("Keep");
+        actions.setLayout(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, UiTokens.SPACE_2, 0));
+        JLabel resolutionLabel = new JLabel();
+        resolutionLabel.setFont(UiTokens.caption(resolutionLabel.getFont()));
+        resolutionLabel.setForeground(ThemeColors.secondaryText());
+        resolutionLabel.setVisible(false);
+
+        JButton keep = new QuietButton("Keep", QuietButton.Kind.PRIMARY).compact();
+        JButton undoButton = new QuietButton("Undo all", QuietButton.Kind.OUTLINED).compact();
+        JButton save = result.hasUndoableChanges()
+                ? new QuietButton("Save as", QuietButton.Kind.OUTLINED).compact()
+                : null;
+
         keep.addActionListener(event -> {
             keepAction.run();
-            actions.setVisible(false);
+            keep.setVisible(false);
+            undoButton.setVisible(false);
+            resolutionLabel.setText("Kept");
+            resolutionLabel.setVisible(true);
+            actions.revalidate();
+            actions.repaint();
         });
-        JButton undoButton = new JButton("Undo all");
         undoButton.addActionListener(event -> {
             if (undo.getAsBoolean()) {
-                actions.setVisible(false);
+                keep.setVisible(false);
+                undoButton.setVisible(false);
+                if (save != null) {
+                    save.setVisible(false);
+                }
+                resolutionLabel.setText("Undone");
+                resolutionLabel.setVisible(true);
+                actions.revalidate();
+                actions.repaint();
             }
         });
+        actions.add(resolutionLabel);
         actions.add(keep);
         if (result.reportFile() != null) {
-            JButton report = new JButton("Open report");
+            JButton report = new QuietButton("Open report", QuietButton.Kind.OUTLINED).compact();
             report.addActionListener(event -> {
                 FixReportDialog dialog = new FixReportDialog(result.reportFile(), reportFallback);
                 dialog.setVisible(true);
             });
             actions.add(report);
         }
-        if (result.hasUndoableChanges()) {
-            JButton save = new JButton("Save as");
+        if (save != null) {
             save.addActionListener(event -> saveAs.run());
             actions.add(undoButton);
             actions.add(save);
@@ -157,6 +183,19 @@ final class FixResultCard extends JPanel {
 
     private static String escape(String text) {
         return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+    }
+
+    private static String stripNeedsUserLines(String summary) {
+        StringBuilder sb = new StringBuilder();
+        for (String line : summary.split("\\R")) {
+            if (!line.startsWith("NEEDS USER:")) {
+                if (sb.length() > 0) {
+                    sb.append('\n');
+                }
+                sb.append(line);
+            }
+        }
+        return sb.toString();
     }
 
     private static List<String> needsUserLines(List<String> summaries) {

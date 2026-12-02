@@ -7,12 +7,14 @@ import java.util.List;
 import java.util.Map;
 
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
+import org.qainsights.jmeter.ai.agent.correlation.CorrelationCandidateStore;
 import org.qainsights.jmeter.ai.agent.tool.handlers.ApplyCorrelationHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.DeleteElementHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.ImportPlanContentHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.MoveElementHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.OpenPlanHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.ParameterizeValuesHandler;
+import org.qainsights.jmeter.ai.correlation.CorrelationCandidate;
 import org.qainsights.jmeter.ai.param.ParameterPlacement;
 import org.apache.jmeter.services.FileServer;
 import java.nio.file.Path;
@@ -230,10 +232,63 @@ public final class ConfirmationPreview {
         int count = ids instanceof List ? ((List<?>) ids).size() : 0;
         List<Row> rows = new ArrayList<>();
         rows.add(new Row("Candidates", applyAll ? "all pending" : count + " selected"));
+        List<CorrelationCandidate> matched = resolveCorrelationCandidates(applyAll, ids);
+        if (!matched.isEmpty()) {
+            rows.add(new Row("Variables", formatCorrelationCandidates(matched)));
+        }
         return new Preview(applyAll
                 ? "Apply correlation to all pending candidates?"
                 : "Apply correlation to " + count + " candidate" + (count == 1 ? "" : "s") + "?", rows,
                 "Creates extractors and rewrites matching values to ${...} references.", Level.INFO);
+    }
+
+    private static List<CorrelationCandidate> resolveCorrelationCandidates(boolean applyAll, Object ids) {
+        List<CorrelationCandidate> stored = CorrelationCandidateStore.get();
+        if (stored == null || stored.isEmpty()) {
+            return List.of();
+        }
+        if (applyAll) {
+            return stored;
+        }
+        if (!(ids instanceof List<?> idList)) {
+            return List.of();
+        }
+        List<CorrelationCandidate> matched = new ArrayList<>();
+        for (Object rawId : idList) {
+            if (rawId == null) {
+                continue;
+            }
+            try {
+                int idx = Integer.parseInt(String.valueOf(rawId).trim()) - 1;
+                if (idx >= 0 && idx < stored.size()) {
+                    matched.add(stored.get(idx));
+                }
+            } catch (NumberFormatException ignored) {
+                // Non-numeric id (e.g. unit test placeholder); skip gracefully.
+            }
+        }
+        return matched;
+    }
+
+    private static String formatCorrelationCandidates(List<CorrelationCandidate> candidates) {
+        List<String> parts = new ArrayList<>();
+        int shown = Math.min(candidates.size(), MAX_CHILD_NAMES);
+        for (int i = 0; i < shown; i++) {
+            CorrelationCandidate c = candidates.get(i);
+            String varName = c.getVariableName() != null && !c.getVariableName().isBlank()
+                    ? c.getVariableName()
+                    : orUnknown(c.getParameterName());
+            String source = c.getSourceSamplerName() != null && !c.getSourceSamplerName().isBlank()
+                    ? c.getSourceSamplerName()
+                    : "source";
+            int usages = c.getUsageCount();
+            parts.add("${" + varName + "} (" + source + " → " + usages
+                    + (usages == 1 ? " target)" : " targets)"));
+        }
+        String joined = String.join(", ", parts);
+        return candidates.size() > MAX_CHILD_NAMES
+                ? joined + " … +" + (candidates.size() - MAX_CHILD_NAMES) + " more"
+                : joined;
     }
 
     // --- fallback ------------------------------------------------------------

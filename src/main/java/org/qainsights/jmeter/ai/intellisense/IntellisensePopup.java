@@ -10,9 +10,13 @@ import org.qainsights.jmeter.ai.gui.theme.UiTokens;
  * Popup panel for displaying intellisense suggestions below the input box.
  */
 public class IntellisensePopup {
+    static final String DEFAULT_FOOTER_HINT = "↑↓ navigate · Enter/Tab insert · Esc close";
+    private static final int MAX_VISIBLE_ROWS = 7;
+
     private final JPopupMenu popupMenu;
     protected final JList<String> suggestionList; // Changed to protected for testing
     protected final JScrollPane scrollPane;
+    private final JLabel footerLabel;
 
     /**
      * Supplies the one-line description shown under a suggestion. Defaults to
@@ -45,6 +49,20 @@ public class IntellisensePopup {
                         org.qainsights.jmeter.ai.gui.theme.ThemeColors.separator()),
                 BorderFactory.createEmptyBorder(4, 4, 4, 4)));
         popupMenu.add(scrollPane);
+
+        footerLabel = new JLabel(DEFAULT_FOOTER_HINT);
+        footerLabel.setFont(footerLabel.getFont().deriveFont(Font.PLAIN, 10.5f));
+        footerLabel.setForeground(org.qainsights.jmeter.ai.gui.theme.ThemeColors.secondaryText());
+        footerLabel.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(1, 0, 0, 0,
+                        org.qainsights.jmeter.ai.gui.theme.ThemeColors.separator()),
+                BorderFactory.createEmptyBorder(4, 10, 2, 10)));
+        popupMenu.add(footerLabel);
+    }
+
+    /** Updates the compact keyboard hint footer shown under the suggestion list. */
+    public void setFooterHint(String hint) {
+        footerLabel.setText(hint == null || hint.isBlank() ? DEFAULT_FOOTER_HINT : hint);
     }
 
     /** Overrides how descriptions under suggestions are resolved (e.g. prompt previews). */
@@ -101,7 +119,7 @@ public class IntellisensePopup {
     private void prepare(List<String> suggestions) {
         suggestionList.setListData(suggestions.toArray(new String[0]));
         suggestionList.setSelectedIndex(0);
-        suggestionList.setVisibleRowCount(Math.min(5, suggestions.size()));
+        suggestionList.setVisibleRowCount(Math.min(MAX_VISIBLE_ROWS, suggestions.size()));
     }
 
     /**

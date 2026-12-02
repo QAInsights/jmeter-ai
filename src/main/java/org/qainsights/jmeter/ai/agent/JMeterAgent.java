@@ -427,6 +427,12 @@ public final class JMeterAgent {
 
     public AgentLoop.AgentResult run(String userMessage, String routingMessage,
                                       List<String> priorConversationTurns, AgentRunListeners listeners) {
+        return run(userMessage, routingMessage, priorConversationTurns, listeners, null);
+    }
+
+    public AgentLoop.AgentResult run(String userMessage, String routingMessage,
+                                      List<String> priorConversationTurns, AgentRunListeners listeners,
+                                      BooleanSupplier stopRequested) {
         AgentRunListeners sinks = AgentRunListeners.orEmpty(listeners);
         ToolRegistry fullRegistry = AgentToolRegistry.createDefault(sinks.triageNotice(), sinks.testResults());
         AgentRequestRouter.Decision decision = route(routingMessage);
@@ -440,7 +446,7 @@ public final class JMeterAgent {
             sinks.routingNotice().accept(new AgentRequestRouter.Notice(decision, toolNames, fullRegistry.size()));
         }
         maybeWarnAboutUndoHistory(sinks.progress());
-        return runShared(userMessage, priorConversationTurns, sinks, registry, expander, "", null);
+        return runShared(userMessage, priorConversationTurns, sinks, registry, expander, "", stopRequested);
     }
 
     /** Runs one agent loop using only the supplied tools and no Jev routing. */

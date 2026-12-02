@@ -203,7 +203,10 @@ public class AiChatPanel
         SLA,
         LOAD,
         PARAMETERIZE,
+        AGENT,
     }
+
+    private BooleanSupplier lastAgentUndo;
 
     private LastCommandType lastCommandType =
             org.qainsights.jmeter.ai.param.ParameterPlacement.hasUndo()
@@ -529,6 +532,14 @@ public class AiChatPanel
                             break;
                         case PARAMETERIZE:
                             undoRedoDispatcher.undoLastParameterize();
+                            break;
+                        case AGENT:
+                            if (lastAgentUndo != null) {
+                                BooleanSupplier undo = lastAgentUndo;
+                                lastAgentUndo = null;
+                                lastCommandType = LastCommandType.NONE;
+                                undo.getAsBoolean();
+                            }
                             break;
                         case LINT:
                             undoLastRename();
@@ -1919,6 +1930,13 @@ public class AiChatPanel
     @Override
     public void offerMakeItPass() {
         runOnEdt(() -> transcript.addMakeItPassOffer(() -> commandDispatcher.dispatch("@fix")));
+    }
+
+    @Override
+    public void appendAgentUndoFooter(String summary, BooleanSupplier undoAction) {
+        lastAgentUndo = undoAction;
+        lastCommandType = LastCommandType.AGENT;
+        runOnEdt(() -> transcript.addAgentUndoFooter(summary, undoAction));
     }
 
     /**

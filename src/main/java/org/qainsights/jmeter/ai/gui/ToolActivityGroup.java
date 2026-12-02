@@ -30,9 +30,13 @@ class ToolActivityGroup extends JPanel {
     private final JPanel bodyWrapper;
     private final Timer spinnerTimer;
 
+    private static final int MAX_LIVE_BODY_HEIGHT = 180;
+
     private int spinnerFrame = 0;
     private int lineCount = 0;
+    private int toolCallCount = 0;
     private boolean running = true;
+    private boolean stopped = false;
     private boolean collapsed = false;
 
     ToolActivityGroup() {
@@ -63,15 +67,30 @@ class ToolActivityGroup extends JPanel {
         bodyArea.setEditable(false);
         bodyArea.setOpaque(false);
         bodyArea.setLineWrap(true);
-        bodyArea.setWrapStyleWord(false);
+        bodyArea.setWrapStyleWord(true);
         bodyArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 11));
         bodyArea.setForeground(ThemeColors.secondaryText());
         bodyArea.setBorder(BorderFactory.createEmptyBorder(
                 0, UiTokens.SPACE_4, UiTokens.SPACE_3, UiTokens.SPACE_3));
 
+        javax.swing.JScrollPane bodyScroll = new javax.swing.JScrollPane(
+                bodyArea,
+                javax.swing.ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED,
+                javax.swing.ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER) {
+            @Override
+            public java.awt.Dimension getPreferredSize() {
+                java.awt.Dimension pref = super.getPreferredSize();
+                int cap = running ? MAX_LIVE_BODY_HEIGHT : Integer.MAX_VALUE;
+                return new java.awt.Dimension(pref.width, Math.min(pref.height, cap));
+            }
+        };
+        bodyScroll.setBorder(BorderFactory.createEmptyBorder());
+        bodyScroll.setOpaque(false);
+        bodyScroll.getViewport().setOpaque(false);
+
         bodyWrapper = new JPanel(new BorderLayout());
         bodyWrapper.setOpaque(false);
-        bodyWrapper.add(bodyArea, BorderLayout.CENTER);
+        bodyWrapper.add(bodyScroll, BorderLayout.CENTER);
         add(bodyWrapper, BorderLayout.CENTER);
 
         spinnerTimer = new Timer(SPINNER_DELAY_MS, e -> {
@@ -85,6 +104,9 @@ class ToolActivityGroup extends JPanel {
     /** Appends one tool-activity line to the group body. */
     void addLine(String line) {
         lineCount++;
+        if (line != null && line.startsWith("\u2192")) {
+            toolCallCount++;
+        }
         if (bodyArea.getDocument().getLength() > 0) {
             bodyArea.append("\n");
         }
@@ -98,10 +120,15 @@ class ToolActivityGroup extends JPanel {
      * header, and auto-collapses the body to keep the transcript tidy.
      */
     void finish() {
+        finish(false);
+    }
+
+    void finish(boolean cancelledByUser) {
         if (!running) {
             return;
         }
         running = false;
+        stopped = cancelledByUser;
         spinnerTimer.stop();
         setCollapsed(true);
     }
@@ -166,16 +193,22 @@ class ToolActivityGroup extends JPanel {
 
     private void updateHeader() {
         String chevron = collapsed ? "▸ " : "▾ ";
+        int displayCount = toolCallCount > 0 ? toolCallCount : lineCount;
         headerLabel.setForeground(running ? ThemeColors.accent() : ThemeColors.secondaryText());
         if (running) {
             headerLabel.setText(
                 chevron + SPINNER_FRAMES[spinnerFrame] + " Agent activity"
-                    + (lineCount > 0 ? " (" + lineCount + ")" : "")
+                    + (displayCount > 0 ? " (" + displayCount + ")" : "")
+            );
+        } else if (stopped) {
+            headerLabel.setText(
+                chevron + "⚙ Agent activity - stopped after " + displayCount
+                    + (displayCount == 1 ? " tool call" : " tool calls")
             );
         } else {
             headerLabel.setText(
-                chevron + "⚙ Agent activity - " + lineCount
-                    + (lineCount == 1 ? " tool call" : " tool calls")
+                chevron + "⚙ Agent activity - " + displayCount
+                    + (displayCount == 1 ? " tool call" : " tool calls")
             );
         }
     }

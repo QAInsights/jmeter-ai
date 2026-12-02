@@ -191,6 +191,9 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
      */
     String abandonStream() {
         finishReasoningIfRunning();
+        if (activityGroup != null && activityGroup.isRunning()) {
+            activityGroup.finish(true);
+        }
         if (streamingCard == null) {
             return "";
         }
@@ -273,6 +276,40 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         offer.add(button);
         insertBeforeGlue(offer);
         relayout(offer);
+    }
+
+    void addAgentUndoFooter(String summary, BooleanSupplier undoAction) {
+        if (undoAction == null) {
+            return;
+        }
+        dismissWelcome();
+        JPanel footer = new JPanel(new java.awt.BorderLayout(UiTokens.SPACE_2, 0));
+        footer.setOpaque(true);
+        footer.setBackground(ThemeColors.accentSoft());
+        footer.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 3, 0, 0, ThemeColors.accent()),
+                BorderFactory.createEmptyBorder(
+                        UiTokens.SPACE_2, UiTokens.SPACE_3,
+                        UiTokens.SPACE_2, UiTokens.SPACE_3)));
+        footer.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        javax.swing.JLabel summaryLabel = new javax.swing.JLabel(
+                summary == null || summary.isBlank() ? "Test plan updated" : summary);
+        summaryLabel.setFont(UiTokens.caption(summaryLabel.getFont()));
+        summaryLabel.setForeground(ThemeColors.foreground());
+        footer.add(summaryLabel, java.awt.BorderLayout.CENTER);
+
+        QuietButton undoBtn = new QuietButton("Undo changes", QuietButton.Kind.OUTLINED).compact();
+        undoBtn.addActionListener(e -> {
+            if (undoAction.getAsBoolean()) {
+                undoBtn.setEnabled(false);
+                undoBtn.setText("Undone");
+            }
+        });
+        footer.add(undoBtn, java.awt.BorderLayout.EAST);
+
+        insertBeforeGlue(footer);
+        relayout(footer);
     }
 
     private void finishActivityIfRunning() {

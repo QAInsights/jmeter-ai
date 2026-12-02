@@ -436,8 +436,10 @@ public class InputBoxIntellisense {
             List<String> suggestions;
             if (query != null) {
                 suggestions = promptSuggestions(query);
+                intellisensePopup.setFooterHint("↑↓ navigate · Enter insert · F2 edit · Del delete · Esc close");
             } else {
                 exitPromptMode();
+                intellisensePopup.setFooterHint(IntellisensePopup.DEFAULT_FOOTER_HINT);
                 String prefix = text.substring(atIdx, caret);
                 suggestions = mixedSuggestions(prefix);
             }

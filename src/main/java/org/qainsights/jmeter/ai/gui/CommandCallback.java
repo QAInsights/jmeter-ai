@@ -132,6 +132,9 @@ public interface CommandCallback {
     default void offerMakeItPass() {
     }
 
+    default void appendAgentUndoFooter(String summary, BooleanSupplier undoAction) {
+    }
+
     void appendErrorMessageToChat(String context, Exception e);
 
     // --- Worker callbacks ---
