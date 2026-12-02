@@ -158,6 +158,15 @@ class ModelPickerPopup extends JDialog {
             public boolean getScrollableTracksViewportWidth() {
                 return true;
             }
+
+            @Override
+            protected void processMouseEvent(MouseEvent e) {
+                if (e.getID() == MouseEvent.MOUSE_PRESSED && modelIndexAt(this, e.getPoint()) < 0) {
+                    e.consume();
+                    return;
+                }
+                super.processMouseEvent(e);
+            }
         };
         modelList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         modelList.setSelectionBackground(ThemeColors.selectedBackground());
@@ -189,7 +198,9 @@ class ModelPickerPopup extends JDialog {
             @Override
             public void mouseMoved(MouseEvent e) {
                 int index = modelIndexAt(modelList, e.getPoint());
-                if (index >= 0 && index != modelList.getSelectedIndex()) {
+                if (index < 0) {
+                    modelList.clearSelection();
+                } else if (index != modelList.getSelectedIndex()) {
                     modelList.setSelectedIndex(index);
                 }
             }
