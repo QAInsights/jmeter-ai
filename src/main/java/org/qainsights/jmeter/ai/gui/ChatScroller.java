@@ -14,12 +14,6 @@ import javax.swing.SwingUtilities;
  */
 public final class ChatScroller {
 
-    /**
-     * Distance from the bottom (in pixels) within which the view is still
-     * considered "pinned". Roughly a couple of text lines.
-     */
-    static final int BOTTOM_TOLERANCE_PX = 48;
-
     private ChatScroller() {
     }
 
@@ -38,20 +32,13 @@ public final class ChatScroller {
     }
 
     /**
-     * Returns true when the scroll pane's view is at (or within tolerance of)
-     * the bottom - i.e. new content should be auto-scrolled into view.
+     * Returns true when the scroll pane's view is at the bottom, where
+     * new content should be auto-scrolled into view.
      * A missing scroll pane counts as pinned so content is always revealed.
      */
     public static boolean isPinnedToBottom(JScrollPane scrollPane) {
-        if (scrollPane == null) {
-            return true;
-        }
-        JScrollBar bar = scrollPane.getVerticalScrollBar();
-        if (bar == null) {
-            return true;
-        }
-        int currentBottom = bar.getValue() + bar.getModel().getExtent();
-        return bar.getMaximum() - currentBottom <= BOTTOM_TOLERANCE_PX;
+        JScrollBar bar = scrollPane == null ? null : scrollPane.getVerticalScrollBar();
+        return bar == null || bar.getValue() + bar.getVisibleAmount() == bar.getMaximum();
     }
 
     /**

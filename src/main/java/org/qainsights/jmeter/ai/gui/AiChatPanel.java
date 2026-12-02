@@ -1798,10 +1798,7 @@ public class AiChatPanel
                 removeLoadingIndicator();
                 firstTokenReceived = true;
             }
-            JScrollPane scrollPane = ChatScroller.scrollPaneOf(transcript);
-            boolean wasPinned = ChatScroller.isPinnedToBottom(scrollPane);
             transcript.appendStreamToken(token);
-            ChatScroller.scrollToBottomIfPinned(scrollPane, wasPinned);
         });
     }
 
@@ -1813,15 +1810,9 @@ public class AiChatPanel
                 return;
             }
             playResponseChime();
-            // Capture the pinned state before the re-render changes the
-            // transcript height (and with it the scrollbar maximum).
-            JScrollPane scrollPane = ChatScroller.scrollPaneOf(transcript);
-            boolean wasPinned = ChatScroller.isPinnedToBottom(scrollPane);
-            transcript.finishReasoning();
             // Re-render the streamed card with full markdown so code blocks
             // get their styled panel with the Copy button.
             transcript.completeStream(fullResponse);
-            ChatScroller.scrollToBottomIfPinned(scrollPane, wasPinned);
             firstTokenReceived = false;
             hideStopButton();
             setInputEnabled(true);
@@ -1896,10 +1887,7 @@ public class AiChatPanel
                 removeLoadingIndicator();
                 firstTokenReceived = true;
             }
-            JScrollPane scrollPane = ChatScroller.scrollPaneOf(transcript);
-            boolean wasPinned = ChatScroller.isPinnedToBottom(scrollPane);
             transcript.appendReasoningToken(token);
-            ChatScroller.scrollToBottomIfPinned(scrollPane, wasPinned);
         });
     }
 

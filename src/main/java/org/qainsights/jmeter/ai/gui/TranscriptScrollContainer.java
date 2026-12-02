@@ -89,8 +89,7 @@ final class TranscriptScrollContainer extends JPanel {
             jumpButton.setVisible(false);
             return;
         }
-        boolean scrollable = bar.getMaximum() > bar.getVisibleAmount() + ChatScroller.BOTTOM_TOLERANCE_PX;
-        boolean shouldShow = scrollable && !ChatScroller.isPinnedToBottom(scrollPane);
+        boolean shouldShow = !ChatScroller.isPinnedToBottom(scrollPane);
         if (jumpButton.isVisible() != shouldShow) {
             jumpButton.setVisible(shouldShow);
             revalidate();

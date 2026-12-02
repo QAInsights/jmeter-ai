@@ -8,6 +8,7 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JTextArea;
 import javax.swing.Timer;
+import javax.swing.text.DefaultCaret;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 
@@ -60,6 +61,7 @@ class ThinkingCard extends JPanel {
 
         bodyArea = new JTextArea();
         bodyArea.setEditable(false);
+        ((DefaultCaret) bodyArea.getCaret()).setUpdatePolicy(DefaultCaret.NEVER_UPDATE);
         bodyArea.setOpaque(false);
         bodyArea.setLineWrap(true);
         bodyArea.setWrapStyleWord(true);

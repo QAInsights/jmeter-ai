@@ -226,6 +226,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
     /** Re-renders the streaming card with fully processed markdown. */
     void completeStream(String fullMarkdown) {
         boolean wasPinned = isPinned();
+        finishReasoningIfRunning();
         if (streamingCard != null) {
             streamingCard.setMarkdownContent(fullMarkdown);
             relayout(streamingCard);
@@ -588,8 +589,12 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         if (scrollPane != null) {
             javax.swing.JScrollBar bar = scrollPane.getVerticalScrollBar();
             int position = bar.getValue();
-            javax.swing.SwingUtilities.invokeLater(() ->
-                    ChatScroller.scrollToBottomIfPinned(scrollPane, bar.getValue() >= position));
+            javax.swing.SwingUtilities.invokeLater(() -> {
+                if (bar.getValue() == position && !bar.getValueIsAdjusting()) {
+                    scrollPane.validate();
+                    ChatScroller.scrollToBottomIfPinned(scrollPane, true);
+                }
+            });
         }
     }
 

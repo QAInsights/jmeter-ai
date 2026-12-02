@@ -5,6 +5,7 @@ import java.awt.GraphicsEnvironment;
 import java.awt.Point;
 import java.awt.Rectangle;
 import java.awt.Robot;
+import java.awt.event.ActionEvent;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.JFrame;
 import javax.swing.JScrollPane;
@@ -15,6 +16,68 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 class TranscriptScrollContainerTest {
+    @Test
+    void liveTokensPreserveUserScrollUntilLatestOrKeyboardEnd() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        JFrame frame = new JFrame();
+        TranscriptView transcript = new TranscriptView(new Font(Font.DIALOG, Font.PLAIN, 14));
+        JScrollPane scrollPane = new JScrollPane(transcript);
+        TranscriptScrollContainer container = new TranscriptScrollContainer(scrollPane);
+        var bar = scrollPane.getVerticalScrollBar();
+        var pill = container.jumpButton();
+        String line = "Check the sampler assertions and expected response.\n";
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                frame.setContentPane(container);
+                frame.setBounds(25, 25, 600, 320);
+                frame.setVisible(true);
+                transcript.addUserMessage("Show me a checklist");
+                transcript.appendStreamToken(line.repeat(50));
+            });
+            new Robot().waitForIdle();
+
+            SwingUtilities.invokeAndWait(() -> {
+                assertTrue(ChatScroller.isPinnedToBottom(scrollPane));
+                transcript.appendStreamToken(line.repeat(4));
+                // A scrollbar drag can begin before the token's deferred scroll runs.
+                bar.setValueIsAdjusting(true);
+                bar.setValue(10);
+            });
+            SwingUtilities.invokeAndWait(() -> {
+                assertEquals(10, bar.getValue());
+                assertTrue(pill.isVisible());
+                bar.setValueIsAdjusting(false);
+                transcript.appendStreamToken(line.repeat(8));
+            });
+            SwingUtilities.invokeAndWait(() -> {
+                assertEquals(10, bar.getValue());
+                assertTrue(pill.isVisible());
+                pill.doClick();
+                assertFalse(pill.isVisible());
+                transcript.appendStreamToken(line.repeat(6));
+            });
+            SwingUtilities.invokeAndWait(() -> {
+                assertTrue(ChatScroller.isPinnedToBottom(scrollPane));
+                scrollPane.getActionMap().get("unitScrollUp").actionPerformed(
+                        new ActionEvent(scrollPane, ActionEvent.ACTION_PERFORMED, "up"));
+                assertTrue(pill.isVisible());
+                transcript.appendStreamToken(line.repeat(6));
+            });
+            SwingUtilities.invokeAndWait(() -> {
+                assertTrue(pill.isVisible());
+                scrollPane.getActionMap().get("scrollEnd").actionPerformed(
+                        new ActionEvent(scrollPane, ActionEvent.ACTION_PERFORMED, "end"));
+                transcript.appendStreamToken(line.repeat(6));
+            });
+            SwingUtilities.invokeAndWait(() -> {
+                assertTrue(ChatScroller.isPinnedToBottom(scrollPane));
+                assertFalse(pill.isVisible());
+            });
+        } finally {
+            SwingUtilities.invokeAndWait(frame::dispose);
+        }
+    }
+
     @Test
     void latestRemainsPaintedAfterTheViewportRepaints() throws Exception {
         assumeFalse(GraphicsEnvironment.isHeadless());

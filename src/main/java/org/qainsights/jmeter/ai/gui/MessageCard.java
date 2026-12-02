@@ -15,6 +15,7 @@ import javax.swing.JPanel;
 import javax.swing.JTextPane;
 import javax.swing.Timer;
 import javax.swing.text.BadLocationException;
+import javax.swing.text.DefaultCaret;
 import javax.swing.text.SimpleAttributeSet;
 import javax.swing.text.Style;
 import javax.swing.text.StyleConstants;
@@ -106,6 +107,7 @@ class MessageCard extends JPanel {
 
         body = MarkdownLinkSupport.createPane();
         body.setEditable(false);
+        ((DefaultCaret) body.getCaret()).setUpdatePolicy(DefaultCaret.NEVER_UPDATE);
         body.setOpaque(false);
         if (font != null) {
             body.setFont(font);
