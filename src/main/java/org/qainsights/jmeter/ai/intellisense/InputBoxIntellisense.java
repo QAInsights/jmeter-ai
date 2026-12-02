@@ -2,6 +2,7 @@ package org.qainsights.jmeter.ai.intellisense;
 
 import java.awt.Component;
 import java.awt.Container;
+import java.awt.Font;
 import java.awt.Point;
 import java.awt.event.InputMethodEvent;
 import java.awt.event.InputMethodListener;
@@ -501,8 +502,12 @@ public class InputBoxIntellisense {
      * the arrow keys and further typing).
      */
     private void showAt(List<String> suggestions) {
-        Point topLeft = SwingUtilities.convertPoint(anchorFor(textArea), 0, 0, textArea);
+        Point topLeft = dockPoint();
         intellisensePopup.showAbove(textArea, topLeft.x, topLeft.y, suggestions);
+    }
+
+    private Point dockPoint() {
+        return SwingUtilities.convertPoint(anchorFor(textArea), 0, 0, textArea);
     }
 
     /**
@@ -517,6 +522,13 @@ public class InputBoxIntellisense {
 
     public void refreshTheme() {
         intellisensePopup.applyTheme();
+    }
+
+    public void applyZoom(Font font, float scale) {
+        intellisensePopup.applyZoom(font, scale);
+        if (intellisensePopup.isVisible() && textArea.isShowing()) {
+            intellisensePopup.resizeAbove(textArea, dockPoint());
+        }
     }
 
     /** The suggestion popup (package-private for tests). */

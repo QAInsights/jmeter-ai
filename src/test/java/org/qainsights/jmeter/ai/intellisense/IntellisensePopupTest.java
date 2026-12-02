@@ -2,10 +2,20 @@ package org.qainsights.jmeter.ai.intellisense;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeEach;
+import java.awt.BorderLayout;
+import java.awt.Font;
+import java.awt.GraphicsEnvironment;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.util.Arrays;
 import java.util.List;
+import javax.swing.JFrame;
+import javax.swing.JLabel;
+import javax.swing.JPopupMenu;
+import javax.swing.JTextField;
+import javax.swing.SwingUtilities;
+import org.qainsights.jmeter.ai.gui.theme.UiTokens;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
@@ -34,6 +44,55 @@ public class IntellisensePopupTest {
         assertEquals(org.qainsights.jmeter.ai.gui.theme.ThemeColors.selectedBackground(),
                 popup.suggestionList.getSelectionBackground());
         assertEquals(org.qainsights.jmeter.ai.gui.theme.ThemeColors.elevatedSurface(), container.getBackground());
+    }
+
+    @Test
+    void zoomResizesAndRedocksAnOpenPopupWithoutLosingSelection() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        SwingUtilities.invokeAndWait(() -> {
+            JFrame frame = new JFrame();
+            JTextField composer = new JTextField();
+            InputBoxIntellisense intellisense = new InputBoxIntellisense(composer);
+            IntellisensePopup open = intellisense.popup();
+            try {
+                frame.add(composer, BorderLayout.SOUTH);
+                frame.setBounds(100, 150, 540, 300);
+                frame.setVisible(true);
+                Font base = composer.getFont();
+                intellisense.applyZoom(base, 1f);
+                open.showAbove(composer, 0, 0, List.of("@code", "@lint"));
+                open.setSelectedIndex(1);
+                JPopupMenu menu = (JPopupMenu) open.scrollPane.getParent();
+                JLabel footer = (JLabel) menu.getComponent(1);
+                int originalHeight = menu.getPreferredSize().height;
+                Font zoomed = base.deriveFont(base.getSize2D() * 1.5f);
+
+                intellisense.applyZoom(zoomed, 1.5f);
+
+                assertTrue(open.isVisible());
+                assertEquals("@lint", open.getSelectedValue());
+                assertEquals(zoomed, open.suggestionList.getFont());
+                assertEquals(Math.round(UiTokens.SUGGESTION_ROW_HEIGHT * 1.5f),
+                        open.suggestionList.getFixedCellHeight());
+                JLabel row = (JLabel) open.suggestionList.getCellRenderer()
+                        .getListCellRendererComponent(open.suggestionList, "@lint", 1, true, false);
+                assertEquals(zoomed, row.getFont());
+                assertTrue(row.getText().contains("font-size:14px"));
+                assertEquals(15.75f, footer.getFont().getSize2D());
+                assertEquals(composer.getWidth(), menu.getPreferredSize().width);
+                assertTrue(menu.getPreferredSize().height > originalHeight);
+                assertEquals(composer.getLocationOnScreen().y,
+                        menu.getLocationOnScreen().y + menu.getPreferredSize().height);
+
+                intellisense.applyZoom(base, 1f);
+
+                assertEquals(originalHeight, menu.getPreferredSize().height);
+                assertEquals("@lint", open.getSelectedValue());
+            } finally {
+                open.hide();
+                frame.dispose();
+            }
+        });
     }
 
     @Test

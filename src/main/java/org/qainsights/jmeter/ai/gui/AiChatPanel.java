@@ -791,6 +791,7 @@ public class AiChatPanel
         });
         
         intellisense = new InputBoxIntellisense(messageField);
+        intellisense.applyZoom(font, JMeterUIDefaults.INSTANCE.getScale());
         intellisense.setPromptLibrary(promptLibrary());
         intellisense.setSubmitAction(this::sendMessage);
         JMeterElementIntellisenseProvider elementProvider = JMeterElementIntellisenseProvider.live();
@@ -2124,6 +2125,7 @@ public class AiChatPanel
         float newMessageSize = baseMessageFontSize * scale;
         Font newMessageFont = currentMessageFont.deriveFont(newMessageSize);
         messageField.setFont(newMessageFont);
+        intellisense.applyZoom(newMessageFont, scale);
     }
 
     /**

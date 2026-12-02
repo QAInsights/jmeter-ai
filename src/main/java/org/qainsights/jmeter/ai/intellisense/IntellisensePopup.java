@@ -13,11 +13,13 @@ public class IntellisensePopup {
     static final String DEFAULT_FOOTER_HINT = "↑↓ navigate · Enter insert/run · Tab insert · Esc close";
     static final String PROMPT_FOOTER_HINT = "↑↓ navigate · Enter/Tab insert · F2 edit · Del delete · Esc close";
     private static final int MAX_VISIBLE_ROWS = 7;
+    private static final float FOOTER_FONT_SIZE = 10.5f;
 
     private final JPopupMenu popupMenu;
     protected final JList<String> suggestionList; // Changed to protected for testing
     protected final JScrollPane scrollPane;
     private final JLabel footerLabel;
+    private final SuggestionCellRenderer renderer;
 
     /**
      * Supplies the one-line description shown under a suggestion. Defaults to
@@ -35,7 +37,7 @@ public class IntellisensePopup {
         suggestionList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         suggestionList.setFocusable(false);
         suggestionList.setFixedCellHeight(UiTokens.SUGGESTION_ROW_HEIGHT);
-        SuggestionCellRenderer renderer = new SuggestionCellRenderer(() -> descriptionLookup);
+        renderer = new SuggestionCellRenderer(() -> descriptionLookup);
         renderer.setIndexedDescriptionLookupSupplier(() -> indexedDescriptionLookup);
         suggestionList.setCellRenderer(renderer);
         scrollPane = new JScrollPane(suggestionList);
@@ -43,7 +45,7 @@ public class IntellisensePopup {
         popupMenu.add(scrollPane);
 
         footerLabel = new JLabel();
-        footerLabel.setFont(footerLabel.getFont().deriveFont(Font.PLAIN, 10.5f));
+        footerLabel.setFont(footerLabel.getFont().deriveFont(Font.PLAIN, FOOTER_FONT_SIZE));
         popupMenu.add(footerLabel);
         setFooterHint(DEFAULT_FOOTER_HINT);
         applyTheme();
@@ -80,6 +82,23 @@ public class IntellisensePopup {
         Dimension size = sizePopup(parent.getWidth());
         popupMenu.show(parent, x, aboveY(y, size.height));
         parent.requestFocusInWindow();
+    }
+
+    void applyZoom(Font font, float scale) {
+        renderer.descriptionFontSize = Math.max(1, Math.round(9 * scale));
+        suggestionList.setFont(font);
+        suggestionList.setFixedCellHeight(Math.max(1, Math.round(UiTokens.SUGGESTION_ROW_HEIGHT * scale)));
+        footerLabel.setFont(font.deriveFont(Font.PLAIN, FOOTER_FONT_SIZE * scale));
+        suggestionList.repaint();
+    }
+
+    void resizeAbove(Component parent, Point dock) {
+        Point origin = parent.getLocationOnScreen();
+        Dimension size = sizePopup(parent.getWidth());
+        popupMenu.setLocation(origin.x + dock.x, origin.y + aboveY(dock.y, size.height));
+        if (suggestionList.getSelectedIndex() >= 0) {
+            suggestionList.ensureIndexIsVisible(suggestionList.getSelectedIndex());
+        }
     }
 
     void applyTheme() {
@@ -203,6 +222,7 @@ public class IntellisensePopup {
      */
     static class SuggestionCellRenderer extends DefaultListCellRenderer {
         private final java.util.function.Supplier<java.util.function.Function<String, String>> descriptionLookup;
+        private int descriptionFontSize = 9;
         private java.util.function.Supplier<java.util.function.BiFunction<String, Integer, String>>
                 indexedDescriptionLookupSupplier = () -> null;
 
@@ -252,7 +272,7 @@ public class IntellisensePopup {
                         + "</span></b><br>"
                         + "<span style='color:rgb(" + secondary.getRed() + ","
                         + secondary.getGreen() + "," + secondary.getBlue()
-                        + ");font-size:9px;'>" + escapeHtml(description) + "</span></html>");
+                        + ");font-size:" + descriptionFontSize + "px;'>" + escapeHtml(description) + "</span></html>");
                 label.setBorder(BorderFactory.createEmptyBorder(5, 12, 5, 12));
             }
             label.setOpaque(true);
