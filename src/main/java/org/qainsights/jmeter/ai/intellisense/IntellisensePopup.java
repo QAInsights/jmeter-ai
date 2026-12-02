@@ -79,8 +79,7 @@ public class IntellisensePopup {
     public void showAbove(Component parent, int x, int y, List<String> suggestions) {
         applyTheme();
         prepare(suggestions);
-        Dimension size = sizePopup(parent.getWidth());
-        popupMenu.show(parent, x, aboveY(y, size.height));
+        positionAbove(parent, x, y);
         parent.requestFocusInWindow();
     }
 
@@ -93,12 +92,15 @@ public class IntellisensePopup {
     }
 
     void resizeAbove(Component parent, Point dock) {
-        Point origin = parent.getLocationOnScreen();
-        Dimension size = sizePopup(parent.getWidth());
-        popupMenu.setLocation(origin.x + dock.x, origin.y + aboveY(dock.y, size.height));
+        positionAbove(parent, dock.x, dock.y);
         if (suggestionList.getSelectedIndex() >= 0) {
             suggestionList.ensureIndexIsVisible(suggestionList.getSelectedIndex());
         }
+    }
+
+    private void positionAbove(Component parent, int x, int y) {
+        Dimension size = sizePopup(parent.getWidth());
+        popupMenu.show(parent, x, aboveY(y, size.height));
     }
 
     void applyTheme() {
