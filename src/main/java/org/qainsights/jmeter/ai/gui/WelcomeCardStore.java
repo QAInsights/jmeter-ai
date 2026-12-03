@@ -16,8 +16,11 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 import org.qainsights.jmeter.ai.telemetry.TelemetryClient;
 import org.qainsights.jmeter.ai.utils.AiConfig;
@@ -45,6 +48,7 @@ final class WelcomeCardStore {
     private final HttpClient client;
     private final Clock clock;
     private final String pluginVersion;
+    private final Map<String, CompletableFuture<List<WelcomeCardSpec>>> inFlight = new HashMap<>();
 
     WelcomeCardStore() {
         this(defaultDir(), defaultHttpClient(), Clock.systemUTC(), TelemetryClient.pluginVersion());
@@ -73,16 +77,38 @@ final class WelcomeCardStore {
     boolean refreshAsync(Consumer<List<WelcomeCardSpec>> onUpdate) {
         String source = sourceUrl();
         if (!isRemoteEnabled() || !WelcomeCardSpec.isSafeHttpsUrl(source)
-                || isDefaultUrlInTestJvm(source) || isCacheFresh(source)) {
+                || isDefaultUrlInTestJvm(source)) {
             return false;
         }
-        Thread thread = new Thread(() -> {
-            Optional<List<WelcomeCardSpec>> fetched = fetchAndCache(source);
-            onUpdate.accept(fetched.orElseGet(this::currentCards));
-        }, "feather-wand-welcome-cards");
-        thread.setDaemon(true);
-        thread.start();
-        return true;
+        synchronized (inFlight) {
+            var pending = inFlight.get(source);
+            if (pending != null) {
+                pending.thenAccept(onUpdate);
+                return true;
+            }
+            if (isCacheFresh(source)) {
+                return false;
+            }
+            var result = new CompletableFuture<List<WelcomeCardSpec>>();
+            result.thenAccept(onUpdate);
+            inFlight.put(source, result);
+            Thread thread = new Thread(() -> completeRefresh(source, result), "feather-wand-welcome-cards");
+            thread.setDaemon(true);
+            thread.start();
+            return true;
+        }
+    }
+
+    private void completeRefresh(String source, CompletableFuture<List<WelcomeCardSpec>> result) {
+        List<WelcomeCardSpec> cards;
+        try {
+            cards = fetchAndCache(source).orElseGet(this::currentCards);
+        } finally {
+            synchronized (inFlight) {
+                inFlight.remove(source);
+            }
+        }
+        result.complete(cards);
     }
 
     Optional<List<WelcomeCardSpec>> fetchAndCache() {

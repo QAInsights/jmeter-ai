@@ -11,7 +11,9 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Properties;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.apache.jmeter.util.JMeterUtils;
 import org.junit.jupiter.api.AfterEach;
@@ -173,6 +175,47 @@ class WelcomeCardStoreTest {
         assertTrue(storeAt("2026-12-03T12:00:01Z", "4.0.3").refreshAsync(update::complete));
         assertEquals("new", update.get(5, TimeUnit.SECONDS).get(0).id());
         assertEquals("new", storeAt("2026-12-03T12:00:01Z", "4.0.3").currentCards().get(0).id());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void overlappingRefreshesShareOneFetchAndPublishTheCachedCards() throws Exception {
+        props.setProperty(WelcomeCardStore.URL_PROPERTY, SOURCE);
+        client = mock(HttpClient.class);
+        var requestStarted = new CountDownLatch(1);
+        var releaseResponse = new CountDownLatch(1);
+        var requests = new AtomicInteger();
+        when(client.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class))).thenAnswer(call -> {
+            int request = requests.incrementAndGet();
+            requestStarted.countDown();
+            if (!releaseResponse.await(5, TimeUnit.SECONDS)) {
+                throw new java.io.IOException("Timed out waiting to release the response");
+            }
+            HttpResponse<String> response = mock(HttpResponse.class);
+            when(response.statusCode()).thenReturn(200);
+            when(response.body()).thenReturn(cards("response_" + request, null));
+            return response;
+        });
+        var store = storeAt(NOW, "4.0.3");
+        var first = new CompletableFuture<List<WelcomeCardSpec>>();
+        var second = new CompletableFuture<List<WelcomeCardSpec>>();
+        var latest = new CompletableFuture<List<WelcomeCardSpec>>();
+        try {
+            assertTrue(store.refreshAsync(first::complete));
+            assertTrue(requestStarted.await(5, TimeUnit.SECONDS));
+            assertTrue(store.refreshAsync(second::complete));
+            assertTrue(store.refreshAsync(latest::complete));
+        } finally {
+            releaseResponse.countDown();
+        }
+
+        var visible = latest.get(5, TimeUnit.SECONDS);
+        assertEquals("response_1", visible.get(0).id());
+        assertEquals(visible, first.get(5, TimeUnit.SECONDS));
+        assertEquals(visible, second.get(5, TimeUnit.SECONDS));
+        assertEquals(visible, storeAt(NOW, "4.0.3").currentCards());
+        assertFalse(store.refreshAsync(latest::complete));
+        verify(client).send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
     }
 
     @Test

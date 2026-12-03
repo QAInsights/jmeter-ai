@@ -1438,9 +1438,9 @@ public class AiChatPanel
         log.info("Displaying welcome message");
         long generation = ++welcomeGeneration;
         recordedWelcomeImpressions.clear();
-        activeWelcomeCards = welcomeCardStore.currentCards();
         welcomeRefreshPending = welcomeCardStore.refreshAsync(updated ->
                 SwingUtilities.invokeLater(() -> applyRemoteWelcomeCards(generation, updated)));
+        activeWelcomeCards = welcomeCardStore.currentCards();
         showWelcomeForCurrentConfig();
         if (!providerStatus().isReady()) {
             probeOllamaAvailability();
