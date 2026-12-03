@@ -15,6 +15,7 @@ import javax.swing.JTextArea;
 import javax.swing.Timer;
 import javax.swing.UIManager;
 import javax.swing.text.BadLocationException;
+import javax.swing.text.Caret;
 import javax.swing.text.SimpleAttributeSet;
 import javax.swing.text.StyleConstants;
 import javax.swing.text.StyledDocument;
@@ -126,7 +127,7 @@ final class CodeBlockRenderer {
 
     /** Read-only monospaced code body sized to the current UI font. */
     private static Component createCodeArea(String code, Color codeBg) {
-        JTextArea codeArea = new JTextArea(code.trim()); // Trim to remove extra lines
+        JTextArea codeArea = new CodeTextArea(code.trim()); // Trim to remove extra lines
         Font base = UIManager.getFont("TextField.font");
         float size = base != null ? base.getSize2D() : 12f;
         codeArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, Math.round(size)));
@@ -141,5 +142,25 @@ final class CodeBlockRenderer {
         scroll.setBackground(codeBg);
         scroll.getViewport().setBackground(codeBg);
         return scroll;
+    }
+
+    private static final class CodeTextArea extends JTextArea {
+        private CodeTextArea(String code) {
+            super(code);
+        }
+
+        @Override
+        public void updateUI() {
+            Caret caret = getCaret();
+            int dot = caret == null ? 0 : caret.getDot();
+            int mark = caret == null ? 0 : caret.getMark();
+            boolean selectionVisible = caret != null && caret.isSelectionVisible();
+            super.updateUI();
+            if (caret != null && getCaret() != null) {
+                getCaret().setDot(mark);
+                getCaret().moveDot(dot);
+                getCaret().setSelectionVisible(selectionVisible);
+            }
+        }
     }
 }

@@ -1,5 +1,9 @@
 package org.qainsights.jmeter.ai.gui;
 
+import com.github.weisj.darklaf.DarkLaf;
+import com.github.weisj.darklaf.LafManager;
+import com.github.weisj.darklaf.theme.DarculaTheme;
+import com.github.weisj.darklaf.theme.IntelliJTheme;
 import java.awt.GraphicsEnvironment;
 import java.awt.Insets;
 import java.awt.Robot;
@@ -21,6 +25,7 @@ import javax.swing.KeyStroke;
 import javax.swing.JTextArea;
 import javax.swing.JTextPane;
 import javax.swing.SwingUtilities;
+import javax.swing.UIManager;
 
 import com.openai.core.JsonValue;
 import com.openai.core.ObjectMappers;
@@ -30,6 +35,7 @@ import com.openai.models.ErrorObject;
 import com.openai.models.chat.completions.ChatCompletion;
 import com.openai.models.chat.completions.ChatCompletionCreateParams;
 import org.apache.jmeter.gui.GuiPackage;
+import org.apache.jorphan.gui.JFactory;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -1155,6 +1161,66 @@ class AiChatPanelTest {
 
         assertEquals(java.util.List.of("add a thread group", "question", AiChatPanel.STOPPED_REPLY),
                 panel.getConversationHistory());
+    }
+
+    @Test
+    void changingJMeterLookAndFeelPreservesAnUnfocusedCodeSelection() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        var previousLaf = UIManager.getLookAndFeel();
+        var previousTheme = LafManager.getTheme();
+        var panel = new AtomicReference<AiChatPanel>();
+        var frame = new AtomicReference<JFrame>();
+        var card = new AtomicReference<MessageCard>();
+        var originalArea = new AtomicReference<JTextArea>();
+        String code = "first line of the code block\nsecond line of the code block\nthird line of the code block";
+        try {
+            onEdtWithPanelConfig(() -> {
+                LafManager.setTheme(new DarculaTheme());
+                JFactory.refreshUI(DarkLaf.class.getName());
+                panel.set(new AiChatPanel());
+                TranscriptView transcript = findComponent(panel.get(), TranscriptView.class);
+                transcript.addAssistantMessage("```text\n" + code + "\n```");
+                card.set(transcript.getCard(0));
+                frame.set(new JFrame());
+                frame.get().add(panel.get());
+                frame.get().setSize(800, 600);
+                frame.get().setVisible(true);
+            });
+            onEdtWithPanelConfig(() -> {
+                JTextArea oldArea = findComponent(card.get(), JTextArea.class);
+                assertNotNull(oldArea);
+                originalArea.set(oldArea);
+                oldArea.select(12, 75);
+                assertFalse(oldArea.isFocusOwner());
+                assertEquals(code.substring(12, 75), oldArea.getSelectedText());
+
+                LafManager.setTheme(new IntelliJTheme());
+                JFactory.refreshUI(DarkLaf.class.getName());
+                assertInstanceOf(IntelliJTheme.class, LafManager.getInstalledTheme());
+                assertEquals(75, oldArea.getCaret().getDot(),
+                        "JMeter's component-tree refresh must retain the range before the transcript rebuild");
+                assertEquals(12, oldArea.getCaret().getMark());
+            });
+            onEdtWithPanelConfig(() -> {
+                JTextArea newArea = findComponent(card.get(), JTextArea.class);
+                assertNotNull(newArea);
+                assertNotSame(originalArea.get(), newArea);
+                assertEquals(75, newArea.getCaret().getDot());
+                assertEquals(12, newArea.getCaret().getMark());
+                assertEquals(code.substring(12, 75), newArea.getSelectedText());
+            });
+        } finally {
+            onEdtWithPanelConfig(() -> {
+                if (panel.get() != null) {
+                    panel.get().cleanup();
+                }
+                if (frame.get() != null) {
+                    frame.get().dispose();
+                }
+                LafManager.setTheme(previousTheme);
+                UIManager.setLookAndFeel(previousLaf);
+            });
+        }
     }
 
     @Test
