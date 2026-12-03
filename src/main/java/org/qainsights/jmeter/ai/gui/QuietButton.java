@@ -9,6 +9,8 @@ import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Insets;
 import java.awt.RenderingHints;
+import java.awt.event.FocusAdapter;
+import java.awt.event.FocusEvent;
 import javax.swing.BorderFactory;
 import javax.swing.ButtonModel;
 import javax.swing.JButton;
@@ -30,6 +32,7 @@ class QuietButton extends JButton {
     private boolean bodyFont;
     private boolean iconOnly;
     private int iconButtonSize = UiTokens.ICON_BUTTON_SIZE;
+    private boolean keyboardFocus;
 
     QuietButton(String text) {
         this(text, Kind.GHOST);
@@ -39,6 +42,20 @@ class QuietButton extends JButton {
         super(text);
         this.kind = kind == null ? Kind.GHOST : kind;
         configure();
+        // Focus-visible semantics: mouse clicks must not leave a ring behind.
+        addFocusListener(new FocusAdapter() {
+            @Override
+            public void focusGained(FocusEvent event) {
+                keyboardFocus = isKeyboardCause(event.getCause());
+                repaint();
+            }
+
+            @Override
+            public void focusLost(FocusEvent event) {
+                keyboardFocus = false;
+                repaint();
+            }
+        });
     }
 
     QuietButton compact() {
@@ -70,6 +87,10 @@ class QuietButton extends JButton {
 
     Kind kind() {
         return kind;
+    }
+
+    boolean keyboardFocus() {
+        return keyboardFocus;
     }
 
     @Override
@@ -112,7 +133,7 @@ class QuietButton extends JButton {
                 g2.setStroke(new BasicStroke(1f));
                 g2.drawRoundRect(inset, inset, Math.max(0, width - 1), Math.max(0, height - 1), arc, arc);
             }
-            if (isFocusOwner()) {
+            if (isFocusOwner() && keyboardFocus) {
                 g2.setColor(ThemeColors.focusRing());
                 g2.setStroke(new BasicStroke(1.6f));
                 g2.drawRoundRect(inset, inset, Math.max(0, width - 1), Math.max(0, height - 1), arc, arc);
@@ -152,6 +173,14 @@ class QuietButton extends JButton {
                 ? UiTokens.body(resolved)
                 : compact ? UiTokens.caption(resolved) : UiTokens.label(resolved));
         setForeground(foregroundFor());
+    }
+
+    private static boolean isKeyboardCause(FocusEvent.Cause cause) {
+        return cause == FocusEvent.Cause.TRAVERSAL
+                || cause == FocusEvent.Cause.TRAVERSAL_UP
+                || cause == FocusEvent.Cause.TRAVERSAL_DOWN
+                || cause == FocusEvent.Cause.TRAVERSAL_FORWARD
+                || cause == FocusEvent.Cause.TRAVERSAL_BACKWARD;
     }
 
     private Color fillFor(ButtonModel model) {

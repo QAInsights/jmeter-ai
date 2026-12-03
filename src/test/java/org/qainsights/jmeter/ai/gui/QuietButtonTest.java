@@ -94,6 +94,36 @@ class QuietButtonTest {
         assertTrue(hasVisiblePixels(hover));
     }
 
+    @Test
+    void focusRingArmsOnlyForKeyboardFocus() {
+        var button = new QuietButton("Explore P95 Bench") {
+            void simulate(java.awt.event.FocusEvent event) {
+                processFocusEvent(event);
+            }
+        };
+        assertFalse(button.keyboardFocus());
+
+        button.simulate(new java.awt.event.FocusEvent(button,
+                java.awt.event.FocusEvent.FOCUS_GAINED, false, null,
+                java.awt.event.FocusEvent.Cause.MOUSE_EVENT));
+        assertFalse(button.keyboardFocus());
+
+        button.simulate(new java.awt.event.FocusEvent(button,
+                java.awt.event.FocusEvent.FOCUS_GAINED, false, null,
+                java.awt.event.FocusEvent.Cause.TRAVERSAL_FORWARD));
+        assertTrue(button.keyboardFocus());
+
+        button.simulate(new java.awt.event.FocusEvent(button,
+                java.awt.event.FocusEvent.FOCUS_LOST, false, null,
+                java.awt.event.FocusEvent.Cause.MOUSE_EVENT));
+        assertFalse(button.keyboardFocus());
+
+        button.simulate(new java.awt.event.FocusEvent(button,
+                java.awt.event.FocusEvent.FOCUS_GAINED, false, null,
+                java.awt.event.FocusEvent.Cause.TRAVERSAL_BACKWARD));
+        assertTrue(button.keyboardFocus());
+    }
+
     private static boolean hasVisiblePixels(BufferedImage image) {
         for (int x = 0; x < image.getWidth(); x++) {
             for (int y = 0; y < image.getHeight(); y++) {
