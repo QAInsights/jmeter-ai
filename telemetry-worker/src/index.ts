@@ -2,6 +2,7 @@ import { posthogEvents, sendToPostHog, type PostHogEvent } from "./posthog";
 import { FEATHER_WAND_ICON } from "./brand";
 import { TEST_INSTALLS, TEST_ONLY_FEATURES } from "./test-installs";
 import { handleStarter, starterStats, type StarterEnv } from "./starter";
+import { handleWelcome } from "./welcome";
 
 export interface Env extends StarterEnv {
 	DB: D1Database;
@@ -847,7 +848,28 @@ function statsPage(s: Record<string, unknown>): string {
 		feature.startsWith("msg_") || feature.startsWith("agentrun_")
 		|| feature.startsWith("agent_steps_") || feature.startsWith("setup_")
 		|| feature === "welcome_no_provider" || feature.startsWith("decide_")
-		|| feature.startsWith("picker_") || feature.startsWith("fix_") || feature.startsWith("load_");
+		|| feature.startsWith("picker_") || feature.startsWith("fix_") || feature.startsWith("load_")
+		|| feature.startsWith("wcard_imp_") || feature.startsWith("wcard_clk_");
+	const welcomeCardMetrics = new Map<string, { imp: number; clk: number; impInstalls: number; clkInstalls: number }>();
+	for (const r of features) {
+		const f = name(r);
+		if (f.startsWith("wcard_imp_")) {
+			const id = f.slice("wcard_imp_".length);
+			const m = welcomeCardMetrics.get(id) ?? { imp: 0, clk: 0, impInstalls: 0, clkInstalls: 0 };
+			m.imp += Number(r.total);
+			m.impInstalls += Number(r.installs);
+			welcomeCardMetrics.set(id, m);
+		} else if (f.startsWith("wcard_clk_")) {
+			const id = f.slice("wcard_clk_".length);
+			const m = welcomeCardMetrics.get(id) ?? { imp: 0, clk: 0, impInstalls: 0, clkInstalls: 0 };
+			m.clk += Number(r.total);
+			m.clkInstalls += Number(r.installs);
+			welcomeCardMetrics.set(id, m);
+		}
+	}
+	const welcomeCardRows = [...welcomeCardMetrics.entries()]
+		.sort((a, b) => b[1].imp - a[1].imp || b[1].clk - a[1].clk)
+		.map(([id, m]) => [id, m.imp, m.clk, pct(m.clk, m.imp), m.impInstalls || m.clkInstalls]);
 	const usage = features.filter(r => !errors.includes(r) && !outcomes.includes(r)
 		&& !tools.includes(r) && !toolFailures.includes(r) && !judgment.includes(r)
 		&& !isSpecialized(name(r)));
@@ -943,7 +965,8 @@ ${table("Token usage reported by plugins (30d)", ["Metric", "Value"], [
 ${table("Feature usage (30d)", usageHead("Feature"), usageRows(usage))}
 ${table("Chat messages by provider (30d)", usageHead("Provider"), usageRows(chatProviders, "msg_"))}
 ${table("Make it pass (30d)", usageHead("Event"), usageRows(fixUsage, "fix_"))}
-${table("Workload Designer (30d)", usageHead("Event"), usageRows(loadUsage, "load_"))}`)}
+${table("Workload Designer (30d)", usageHead("Event"), usageRows(loadUsage, "load_"))}
+${table("Welcome cards (30d)", ["Card", "Impressions", "Clicks", "CTR", "Installs"], welcomeCardRows)}`)}
 ${group("agent", "Agent", "Agent runs, tool calls and the routing decisions behind them.", `
 ${table("Agent runs by provider (30d)", usageHead("Provider"), usageRows(agentProviders, "agentrun_"))}
 ${table("Agent run size (30d)", usageHead("Size"), usageRows(agentSizes, "agent_steps_"))}
@@ -965,6 +988,9 @@ export default {
 		const url = new URL(request.url);
 		if (url.pathname === "/v1/starter/chat/completions" && request.method === "POST") {
 			return handleStarter(request, env, ctx, UUID_RE);
+		}
+		if (url.pathname === "/v1/welcome" && request.method === "GET") {
+			return handleWelcome(request);
 		}
 		if (url.pathname === "/v1/ping" && request.method === "POST") {
 			return handlePing(request, env, ctx);

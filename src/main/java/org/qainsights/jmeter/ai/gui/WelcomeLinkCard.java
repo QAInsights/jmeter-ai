@@ -31,8 +31,8 @@ final class WelcomeLinkCard extends JPanel {
     WelcomeLinkCard(Icon badge, String titleText, String descriptionText,
                     String linkText, Runnable open) {
         super(new BorderLayout(UiTokens.SPACE_3, 0));
-        title = new JLabel("<html>" + titleText + "</html>");
-        description = new JLabel("<html>" + descriptionText + "</html>");
+        title = new JLabel("<html>" + WelcomeCardSpec.escapeHtml(titleText) + "</html>");
+        description = new JLabel("<html>" + WelcomeCardSpec.escapeHtml(descriptionText) + "</html>");
         link = new QuietButton(linkText);
         icon = new JLabel(badge, SwingConstants.CENTER) {
             @Override

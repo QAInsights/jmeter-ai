@@ -101,6 +101,31 @@ final class ActionIcons {
         });
     }
 
+    static Icon welcomeIcon(String name, int size) {
+        if (name == null) {
+            return announcement(size);
+        }
+        return switch (name) {
+            case "benchmark" -> benchmark(size);
+            case "feedback" -> feedback(size);
+            case "docs" -> copy(size);
+            default -> announcement(size);
+        };
+    }
+
+    static Icon announcement(int size) {
+        return icon(size, (g2, x, y, s) -> {
+            int cx = x + s / 2;
+            int cy = y + s / 2;
+            int r = Math.max(3, Math.round(s * 0.32f));
+            g2.drawLine(cx, cy - r, cx, cy + r);
+            g2.drawLine(cx - r, cy, cx + r, cy);
+            int d = Math.max(2, Math.round(r * 0.65f));
+            g2.drawLine(cx - d, cy - d, cx + d, cy + d);
+            g2.drawLine(cx - d, cy + d, cx + d, cy - d);
+        });
+    }
+
     static Icon externalLink(int size) {
         return icon(size, (g2, x, y, s) -> {
             g2.drawLine(x + 2, y + s - 2, x + s - 2, y + 2);

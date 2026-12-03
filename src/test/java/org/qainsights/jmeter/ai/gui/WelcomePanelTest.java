@@ -117,6 +117,26 @@ class WelcomePanelTest {
     }
 
     @Test
+    void remoteCardsRenderEscapedCopyAndInvokeClickCallback() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            java.util.concurrent.atomic.AtomicReference<WelcomeCardSpec> clicked =
+                    new java.util.concurrent.atomic.AtomicReference<>();
+            WelcomeCardSpec card = new WelcomeCardSpec(
+                    "release_notes", "announcement",
+                    "New <script> & release", "Try <b>remote</b> cards.",
+                    new WelcomeCardSpec.Action("Learn more", "https://jmeter.ai/"));
+            WelcomePanel welcome = new WelcomePanel("# Welcome\n\nReady.",
+                    new Font(Font.DIALOG, Font.PLAIN, 13),
+                    null, java.util.List.of(card), clicked::set);
+            JButton link = findButton(welcome, "Learn more");
+            assertNotNull(link);
+            link.doClick(0);
+            assertEquals(card, clicked.get());
+            assertEquals("New &lt;script&gt; &amp; release", WelcomeCardSpec.escapeHtml(card.title()));
+        });
+    }
+
+    @Test
     void connectButtonUsesCompactSpacingAndCaretIsInvisible() {
         WelcomePanel panel = new WelcomePanel(
                 "# Welcome\n\nClick **Connect a provider** below to continue.",

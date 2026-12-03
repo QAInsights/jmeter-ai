@@ -180,6 +180,9 @@ public class AiChatPanel
     private String restoredSessionModel;
     private String lastShownWelcome;
     private boolean lastWelcomeHasConnectButton;
+    private final WelcomeCardStore welcomeCardStore = new WelcomeCardStore();
+    private List<WelcomeCardSpec> activeWelcomeCards;
+    private final java.util.Set<String> recordedWelcomeImpressions = new java.util.HashSet<>();
     private boolean ollamaDetected;
     private volatile boolean cliProviderReady;
     private volatile boolean modelsDiscovered;
@@ -1013,12 +1016,12 @@ public class AiChatPanel
         openLink(Constants.TESTIMONIAL_LINK, "testimonial");
     }
 
-    private void openBenchmarkLink() {
-        openLink(Constants.P95_BENCH_LINK, "P95 Bench");
-    }
-
-    private void openFeedbackLink() {
-        openLink(Constants.FEEDBACK_LINK, "feedback");
+    private void openWelcomeCard(WelcomeCardSpec card) {
+        if (card == null) {
+            return;
+        }
+        Telemetry.recordWelcomeCardClick(card.id());
+        openLink(card.action().url(), card.id());
     }
 
     private void handleComposerTokenClick(ComposerToken token) {
@@ -1423,9 +1426,38 @@ public class AiChatPanel
      */
     private void displayWelcomeMessage() {
         log.info("Displaying welcome message");
+        recordedWelcomeImpressions.clear();
+        activeWelcomeCards = welcomeCardStore.currentCards();
         showWelcomeForCurrentConfig();
+        welcomeCardStore.refreshAsync(updated -> SwingUtilities.invokeLater(() -> applyRemoteWelcomeCards(updated)));
         if (!providerStatus().isReady()) {
             probeOllamaAvailability();
+        }
+    }
+
+    private void applyRemoteWelcomeCards(List<WelcomeCardSpec> updated) {
+        activeWelcomeCards = updated;
+        if (!transcript.isWelcomeShowing()) {
+            return;
+        }
+        boolean showConnect = !providerStatus().isReady();
+        String welcome = showConnect && StarterAiService.isEnabled() ? WelcomeMessages.freeWelcome()
+                : WelcomeMessages.forCurrentConfig(ollamaDetected, cliProviderReady);
+        transcript.showWelcome(welcome, showConnect ? this::openProviderSetup : null,
+                activeWelcomeCards, this::openWelcomeCard);
+        recordWelcomeImpressions(activeWelcomeCards);
+        lastShownWelcome = welcome;
+        lastWelcomeHasConnectButton = showConnect;
+    }
+
+    private void recordWelcomeImpressions(List<WelcomeCardSpec> cards) {
+        if (cards == null) {
+            return;
+        }
+        for (WelcomeCardSpec card : cards) {
+            if (recordedWelcomeImpressions.add(card.id())) {
+                Telemetry.recordWelcomeCardImpression(card.id());
+            }
         }
     }
 
@@ -1447,7 +1479,8 @@ public class AiChatPanel
                 Telemetry.record(TelemetryFeature.WELCOME_NO_PROVIDER);
             }
             transcript.showWelcome(welcome, showConnect ? this::openProviderSetup : null,
-                    this::openBenchmarkLink, this::openFeedbackLink);
+                    currentWelcomeCards(), this::openWelcomeCard);
+            recordWelcomeImpressions(currentWelcomeCards());
             refreshStarterSuggestion();
             WelcomeMessages.onShown(welcome);
             lastShownWelcome = welcome;
@@ -1463,11 +1496,19 @@ public class AiChatPanel
             Telemetry.record(TelemetryFeature.WELCOME_NO_PROVIDER);
         }
         transcript.showWelcome(welcome, showConnect ? this::openProviderSetup : null,
-                this::openBenchmarkLink, this::openFeedbackLink);
+                currentWelcomeCards(), this::openWelcomeCard);
+        recordWelcomeImpressions(currentWelcomeCards());
         refreshStarterSuggestion();
         WelcomeMessages.onShown(welcome);
         lastShownWelcome = welcome;
         lastWelcomeHasConnectButton = showConnect;
+    }
+
+    private List<WelcomeCardSpec> currentWelcomeCards() {
+        if (activeWelcomeCards == null) {
+            activeWelcomeCards = welcomeCardStore.currentCards();
+        }
+        return activeWelcomeCards;
     }
 
     @Override

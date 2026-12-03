@@ -77,6 +77,15 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         firePropertyChange("welcomeShowing", false, true);
     }
 
+    void showWelcome(String markdown, Runnable connect,
+                     List<WelcomeCardSpec> cards, Consumer<WelcomeCardSpec> onCardClick) {
+        dismissWelcome();
+        welcomePanel = new WelcomePanel(markdown, baseFont, connect, cards, onCardClick);
+        welcomePanel.setAlignmentX(Component.LEFT_ALIGNMENT);
+        insertBeforeGlue(welcomePanel);
+        firePropertyChange("welcomeShowing", false, true);
+    }
+
     boolean isWelcomeShowing() {
         return welcomePanel != null;
     }

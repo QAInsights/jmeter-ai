@@ -11,6 +11,9 @@ import java.awt.Rectangle;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
 import java.awt.geom.Rectangle2D;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Consumer;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
@@ -33,16 +36,15 @@ final class WelcomePanel extends JPanel {
     private final JTextPane content;
     private final JLabel heading;
     private final QuietButton connectButton;
-    private final WelcomeLinkCard benchmarkCard;
-    private final WelcomeLinkCard feedbackCard;
+    private final List<WelcomeLinkCard> cards = new ArrayList<>();
     private final boolean compactSetup;
 
     WelcomePanel(String markdown, Font font) {
-        this(markdown, font, null);
+        this(markdown, font, null, List.of(), null);
     }
 
     WelcomePanel(String markdown, Font font, Runnable connect) {
-        this(markdown, font, connect, null);
+        this(markdown, font, connect, List.of(), null);
     }
 
     WelcomePanel(String markdown, Font font, Runnable connect, Runnable openBenchmark) {
@@ -51,19 +53,29 @@ final class WelcomePanel extends JPanel {
 
     WelcomePanel(String markdown, Font font, Runnable connect, Runnable openBenchmark,
                  Runnable openFeedback) {
+        this(markdown, font, connect, legacySpecs(openBenchmark, openFeedback),
+                card -> {
+                    if ("p95_bench".equals(card.id()) && openBenchmark != null) {
+                        openBenchmark.run();
+                    } else if ("feedback".equals(card.id()) && openFeedback != null) {
+                        openFeedback.run();
+                    }
+                });
+    }
+
+    WelcomePanel(String markdown, Font font, Runnable connect,
+                 List<WelcomeCardSpec> cardSpecs, Consumer<WelcomeCardSpec> onCardClick) {
         super(new GridBagLayout());
         this.markdown = markdown == null ? "" : markdown;
         compactSetup = connect != null;
-        benchmarkCard = openBenchmark == null ? null : new WelcomeLinkCard(
-                ActionIcons.benchmark(18),
-                "Which LLM should you use for JMeter?",
-                "Compare models on JMeter tasks by quality, speed, and cost.",
-                "Explore P95 Bench", openBenchmark);
-        feedbackCard = openFeedback == null ? null : new WelcomeLinkCard(
-                ActionIcons.feedback(18),
-                "Help shape Feather Wand",
-                "Tell us what works, what is missing, and what to fix next.",
-                "Share feedback", openFeedback);
+        if (cardSpecs != null && onCardClick != null) {
+            for (WelcomeCardSpec spec : cardSpecs) {
+                cards.add(new WelcomeLinkCard(
+                        ActionIcons.welcomeIcon(spec.icon(), 18),
+                        spec.title(), spec.description(), spec.action().label(),
+                        () -> onCardClick.accept(spec)));
+            }
+        }
         setOpaque(false);
         setBorder(BorderFactory.createEmptyBorder(
                 UiTokens.SPACE_6, UiTokens.SPACE_4, UiTokens.SPACE_6, UiTokens.SPACE_4));
@@ -72,7 +84,7 @@ final class WelcomePanel extends JPanel {
         body.setOpaque(false);
 
         String firstLine = this.markdown.lines().findFirst().orElse("");
-        heading = (benchmarkCard != null || feedbackCard != null) && firstLine.startsWith("# ")
+        heading = !cards.isEmpty() && firstLine.startsWith("# ")
                 ? new JLabel(firstLine.substring(2)) : null;
         String contentMarkdown = heading == null ? this.markdown
                 : this.markdown.substring(firstLine.length()).stripLeading();
@@ -113,14 +125,9 @@ final class WelcomePanel extends JPanel {
         } else {
             connectButton = null;
         }
-        if (benchmarkCard != null) {
-            body.add(Box.createVerticalStrut(UiTokens.SPACE_5));
-            body.add(benchmarkCard);
-        }
-        if (feedbackCard != null) {
-            body.add(Box.createVerticalStrut(
-                    benchmarkCard != null ? UiTokens.SPACE_3 : UiTokens.SPACE_5));
-            body.add(feedbackCard);
+        for (int i = 0; i < cards.size(); i++) {
+            body.add(Box.createVerticalStrut(i == 0 ? UiTokens.SPACE_5 : UiTokens.SPACE_3));
+            body.add(cards.get(i));
         }
 
         GridBagConstraints constraints = new GridBagConstraints();
@@ -165,11 +172,8 @@ final class WelcomePanel extends JPanel {
             if (heading != null) {
                 heading.setFont(UiTokens.title(font));
             }
-            if (benchmarkCard != null) {
-                benchmarkCard.applyFont(font);
-            }
-            if (feedbackCard != null) {
-                feedbackCard.applyFont(font);
+            for (WelcomeLinkCard card : cards) {
+                card.applyFont(font);
             }
             revalidate();
         }
@@ -185,11 +189,8 @@ final class WelcomePanel extends JPanel {
         if (style != null) {
             StyleConstants.setForeground(style, ThemeColors.foreground());
         }
-        if (benchmarkCard != null) {
-            benchmarkCard.applyTheme();
-        }
-        if (feedbackCard != null) {
-            feedbackCard.applyTheme();
+        for (WelcomeLinkCard card : cards) {
+            card.applyTheme();
         }
         repaint();
     }
@@ -221,19 +222,28 @@ final class WelcomePanel extends JPanel {
                     rootView.getPreferredSpan(javax.swing.text.View.Y_AXIS));
         }
         int measuredContentHeight = measuredHeight + contentInsets.top + contentInsets.bottom;
-        int height = compactSetup || benchmarkCard != null || feedbackCard != null
+        int height = compactSetup || !cards.isEmpty()
                 ? Math.max(1, measuredContentHeight)
                 : Math.max(UiTokens.WELCOME_MIN_HEIGHT, measuredContentHeight + UiTokens.SPACE_8);
         content.setPreferredSize(new Dimension(resolvedWidth, height));
         content.setMinimumSize(new Dimension(0, height));
         content.setMaximumSize(new Dimension(Integer.MAX_VALUE, height));
-        if (benchmarkCard != null) {
-            benchmarkCard.updateContentWidth(resolvedWidth);
-        }
-        if (feedbackCard != null) {
-            feedbackCard.updateContentWidth(resolvedWidth);
+        for (WelcomeLinkCard card : cards) {
+            card.updateContentWidth(resolvedWidth);
         }
         ((BoxLayout) body.getLayout()).invalidateLayout(body);
+    }
+
+    private static List<WelcomeCardSpec> legacySpecs(Runnable openBenchmark, Runnable openFeedback) {
+        List<WelcomeCardSpec> defaults = WelcomeCardSpec.defaults();
+        List<WelcomeCardSpec> selected = new ArrayList<>();
+        if (openBenchmark != null && !defaults.isEmpty()) {
+            selected.add(defaults.get(0));
+        }
+        if (openFeedback != null && defaults.size() > 1) {
+            selected.add(defaults.get(1));
+        }
+        return selected;
     }
 
     private void render(String contentMarkdown) {
