@@ -440,6 +440,16 @@ async function gatherStats(env: Env): Promise<Record<string, unknown>> {
 		 FROM feature_counts WHERE day >= ? AND feature IN ('chat_message', 'agent_run') AND ${REAL}`
 	).bind(mauSince).first<{ total: number; installs: number }>();
 
+	const welcomeCards = (await env.DB.prepare(
+		`SELECT substr(feature, 11) AS id,
+			SUM(CASE WHEN substr(feature, 1, 10) = 'wcard_imp_' THEN count ELSE 0 END) AS impressions,
+			SUM(CASE WHEN substr(feature, 1, 10) = 'wcard_clk_' THEN count ELSE 0 END) AS clicks,
+			COUNT(DISTINCT install_id) AS installs
+		 FROM feature_counts
+		 WHERE day >= ? AND substr(feature, 1, 10) IN ('wcard_imp_', 'wcard_clk_') AND ${REAL}
+		 GROUP BY substr(feature, 11) ORDER BY impressions DESC, clicks DESC`
+	).bind(mauSince).all<{ id: string; impressions: number; clicks: number; installs: number }>()).results;
+
 	const tokenUsage = await env.DB.prepare(
 		`SELECT COALESCE(SUM(input_tokens), 0) AS inputTokens,
 		        COALESCE(SUM(output_tokens), 0) AS outputTokens,
@@ -475,6 +485,7 @@ async function gatherStats(env: Env): Promise<Record<string, unknown>> {
 			model: models,
 		},
 		features,
+		welcomeCards,
 	};
 }
 
@@ -850,26 +861,8 @@ function statsPage(s: Record<string, unknown>): string {
 		|| feature === "welcome_no_provider" || feature.startsWith("decide_")
 		|| feature.startsWith("picker_") || feature.startsWith("fix_") || feature.startsWith("load_")
 		|| feature.startsWith("wcard_imp_") || feature.startsWith("wcard_clk_");
-	const welcomeCardMetrics = new Map<string, { imp: number; clk: number; impInstalls: number; clkInstalls: number }>();
-	for (const r of features) {
-		const f = name(r);
-		if (f.startsWith("wcard_imp_")) {
-			const id = f.slice("wcard_imp_".length);
-			const m = welcomeCardMetrics.get(id) ?? { imp: 0, clk: 0, impInstalls: 0, clkInstalls: 0 };
-			m.imp += Number(r.total);
-			m.impInstalls += Number(r.installs);
-			welcomeCardMetrics.set(id, m);
-		} else if (f.startsWith("wcard_clk_")) {
-			const id = f.slice("wcard_clk_".length);
-			const m = welcomeCardMetrics.get(id) ?? { imp: 0, clk: 0, impInstalls: 0, clkInstalls: 0 };
-			m.clk += Number(r.total);
-			m.clkInstalls += Number(r.installs);
-			welcomeCardMetrics.set(id, m);
-		}
-	}
-	const welcomeCardRows = [...welcomeCardMetrics.entries()]
-		.sort((a, b) => b[1].imp - a[1].imp || b[1].clk - a[1].clk)
-		.map(([id, m]) => [id, m.imp, m.clk, pct(m.clk, m.imp), m.impInstalls || m.clkInstalls]);
+	const welcomeCardRows = (s.welcomeCards as { id: string; impressions: number; clicks: number; installs: number }[])
+		.map(({ id, impressions, clicks, installs }) => [id, impressions, clicks, pct(clicks, impressions), installs]);
 	const usage = features.filter(r => !errors.includes(r) && !outcomes.includes(r)
 		&& !tools.includes(r) && !toolFailures.includes(r) && !judgment.includes(r)
 		&& !isSpecialized(name(r)));
@@ -966,7 +959,7 @@ ${table("Feature usage (30d)", usageHead("Feature"), usageRows(usage))}
 ${table("Chat messages by provider (30d)", usageHead("Provider"), usageRows(chatProviders, "msg_"))}
 ${table("Make it pass (30d)", usageHead("Event"), usageRows(fixUsage, "fix_"))}
 ${table("Workload Designer (30d)", usageHead("Event"), usageRows(loadUsage, "load_"))}
-${table("Welcome cards (30d)", ["Card", "Impressions", "Clicks", "CTR", "Installs"], welcomeCardRows)}`)}
+${table("Welcome cards (30d)", ["Card", "Impressions", "Clicks", "CTR", "Installs with views or clicks"], welcomeCardRows)}`)}
 ${group("agent", "Agent", "Agent runs, tool calls and the routing decisions behind them.", `
 ${table("Agent runs by provider (30d)", usageHead("Provider"), usageRows(agentProviders, "agentrun_"))}
 ${table("Agent run size (30d)", usageHead("Size"), usageRows(agentSizes, "agent_steps_"))}

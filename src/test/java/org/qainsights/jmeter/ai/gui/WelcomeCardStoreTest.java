@@ -1,10 +1,8 @@
 package org.qainsights.jmeter.ai.gui;
 
-import com.sun.net.httpserver.HttpServer;
-import java.io.OutputStream;
-import java.net.InetSocketAddress;
 import java.net.http.HttpClient;
-import java.nio.charset.StandardCharsets;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
@@ -12,6 +10,8 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.Properties;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import org.apache.jmeter.util.JMeterUtils;
 import org.junit.jupiter.api.AfterEach;
@@ -20,7 +20,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
 
 class WelcomeCardStoreTest {
 
@@ -29,7 +32,9 @@ class WelcomeCardStoreTest {
     @TempDir
     Path tempDir;
 
-    private HttpServer server;
+    private static final String SOURCE = "https://welcome.test/v1/welcome";
+    private static final String NOW = "2026-12-03T00:00:00Z";
+    private HttpClient client;
 
     @BeforeAll
     static void initJMeter() {
@@ -41,9 +46,6 @@ class WelcomeCardStoreTest {
 
     @AfterEach
     void tearDown() {
-        if (server != null) {
-            server.stop(0);
-        }
         props.remove(WelcomeCardStore.ENABLED_PROPERTY);
         props.remove(WelcomeCardStore.URL_PROPERTY);
     }
@@ -82,6 +84,23 @@ class WelcomeCardStoreTest {
                       "url": "javascript:alert(1)"
                     },
                     {
+                      "id": "cleartext",
+                      "icon": "docs",
+                      "title": "Bad",
+                      "description": "Unsafe scheme",
+                      "cta": "Click",
+                      "url": "http://jmeter.ai/changelog"
+                    },
+                    {
+                      "id": "bad_expiry",
+                      "icon": "docs",
+                      "title": "Bad",
+                      "description": "Invalid expiry",
+                      "cta": "Click",
+                      "url": "https://jmeter.ai/changelog",
+                      "expiresAt": "2026-12-04"
+                    },
+                    {
                       "id": "expired_card",
                       "icon": "feedback",
                       "title": "Old",
@@ -93,10 +112,10 @@ class WelcomeCardStoreTest {
                   ]
                 }
                 """;
-        startServer(200, body, receivedQuery);
+        stubResponse(200, body, receivedQuery);
 
         WelcomeCardStore store = new WelcomeCardStore(
-                tempDir, HttpClient.newHttpClient(), fixedClock("2026-12-03T00:00:00Z"), "4.0.3");
+                tempDir, client, fixedClock(NOW), "4.0.3");
         Optional<List<WelcomeCardSpec>> fetched = store.fetchAndCache();
 
         assertTrue(fetched.isPresent());
@@ -113,38 +132,79 @@ class WelcomeCardStoreTest {
 
     @Test
     void respectsOptOutProperty() throws Exception {
-        startServer(200, "{\"version\":1,\"cards\":[]}", new AtomicReference<>());
-        props.setProperty(WelcomeCardStore.ENABLED_PROPERTY, "false");
+        stubResponse(200, cards("cached", null), new AtomicReference<>());
+        WelcomeCardStore store = storeAt(NOW, "4.0.3");
+        assertTrue(store.fetchAndCache().isPresent());
+        assertEquals("cached", store.currentCards().get(0).id());
 
-        WelcomeCardStore store = new WelcomeCardStore(
-                tempDir, HttpClient.newHttpClient(), fixedClock("2026-12-03T00:00:00Z"), "4.0.3");
+        props.setProperty(WelcomeCardStore.ENABLED_PROPERTY, "false");
+        assertTrue(store.fetchAndCache().isEmpty());
+        assertEquals(WelcomeCardSpec.defaults(), storeAt(NOW, "4.0.3").currentCards());
+    }
+
+    @Test
+    void failsSilentlyOnServerErrorAndKeepsDefaults() throws Exception {
+        stubResponse(500, "internal error", new AtomicReference<>());
+        WelcomeCardStore store = storeAt(NOW, "4.0.3");
         assertTrue(store.fetchAndCache().isEmpty());
         assertEquals(2, store.currentCards().size());
     }
 
     @Test
-    void failsSilentlyOnServerErrorAndKeepsDefaults() throws Exception {
-        startServer(500, "internal error", new AtomicReference<>());
-        WelcomeCardStore store = new WelcomeCardStore(
-                tempDir, HttpClient.newHttpClient(), fixedClock("2026-12-03T00:00:00Z"), "4.0.3");
-        assertTrue(store.fetchAndCache().isEmpty());
-        assertEquals(2, store.currentCards().size());
+    void cachedExpiryIsRecheckedAndCacheIsScopedToVersionAndEndpoint() throws Exception {
+        stubResponse(200, cards("release", "2026-12-03T02:00:00Z"), new AtomicReference<>());
+        var store = storeAt(NOW, "4.0.3");
+        assertTrue(store.fetchAndCache().isPresent());
+        assertEquals("release", storeAt("2026-12-03T01:00:00Z", "4.0.3").currentCards().get(0).id());
+        assertTrue(storeAt("2026-12-03T02:00:00Z", "4.0.3").currentCards().isEmpty());
+        assertEquals(WelcomeCardSpec.defaults(), storeAt(NOW, "5.0.0").currentCards());
+        props.setProperty(WelcomeCardStore.URL_PROPERTY, SOURCE + "?feed=other");
+        assertEquals(WelcomeCardSpec.defaults(), store.currentCards());
     }
 
-    private void startServer(int status, String body, AtomicReference<String> queryCapture) throws Exception {
-        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        server.createContext("/v1/welcome", exchange -> {
-            queryCapture.set(exchange.getRequestURI().getQuery());
-            byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
-            exchange.getResponseHeaders().add("Content-Type", "application/json");
-            exchange.sendResponseHeaders(status, bytes.length);
-            try (OutputStream out = exchange.getResponseBody()) {
-                out.write(bytes);
-            }
+    @Test
+    void asyncRefreshSkipsFreshCacheAndPublishesAfterTtl() throws Exception {
+        stubResponse(200, cards("old", null), new AtomicReference<>());
+        assertTrue(storeAt(NOW, "4.0.3").fetchAndCache().isPresent());
+        stubResponse(200, cards("new", null), new AtomicReference<>());
+        var update = new CompletableFuture<List<WelcomeCardSpec>>();
+        assertFalse(storeAt("2026-12-03T11:59:59Z", "4.0.3").refreshAsync(update::complete));
+        verifyNoInteractions(client);
+        assertTrue(storeAt("2026-12-03T12:00:01Z", "4.0.3").refreshAsync(update::complete));
+        assertEquals("new", update.get(5, TimeUnit.SECONDS).get(0).id());
+        assertEquals("new", storeAt("2026-12-03T12:00:01Z", "4.0.3").currentCards().get(0).id());
+    }
+
+    @Test
+    void rejectsCleartextFeedBeforeSendingARequest() {
+        props.setProperty(WelcomeCardStore.URL_PROPERTY, "http://welcome.test/v1/welcome");
+        client = mock(HttpClient.class);
+        assertTrue(storeAt(NOW, "4.0.3").fetchAndCache().isEmpty());
+        verifyNoInteractions(client);
+    }
+
+    private WelcomeCardStore storeAt(String iso, String version) {
+        return new WelcomeCardStore(tempDir, client, fixedClock(iso), version);
+    }
+
+    private static String cards(String id, String expiresAt) {
+        return """
+                {"version":1,"cards":[{"id":"%s","title":"Release","description":"Notes",
+                "cta":"Open","url":"https://jmeter.ai/"%s}]}
+                """.formatted(id, expiresAt == null ? "" : ",\"expiresAt\":\"" + expiresAt + "\"");
+    }
+
+    @SuppressWarnings("unchecked")
+    private void stubResponse(int status, String body, AtomicReference<String> queryCapture) throws Exception {
+        client = mock(HttpClient.class);
+        HttpResponse<String> response = mock(HttpResponse.class);
+        when(response.statusCode()).thenReturn(status);
+        when(response.body()).thenReturn(body);
+        when(client.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class))).thenAnswer(call -> {
+            queryCapture.set(call.<HttpRequest>getArgument(0).uri().getQuery());
+            return response;
         });
-        server.start();
-        props.setProperty(WelcomeCardStore.URL_PROPERTY,
-                "http://127.0.0.1:" + server.getAddress().getPort() + "/v1/welcome");
+        props.setProperty(WelcomeCardStore.URL_PROPERTY, SOURCE);
     }
 
     private static Clock fixedClock(String iso) {

@@ -58,33 +58,44 @@ final class WelcomeCardStore {
     }
 
     List<WelcomeCardSpec> currentCards() {
-        return readCache()
+        if (!isRemoteEnabled()) {
+            return WelcomeCardSpec.defaults();
+        }
+        return currentCards(sourceUrl());
+    }
+
+    private List<WelcomeCardSpec> currentCards(String source) {
+        return readCache(source)
                 .map(cached -> WelcomeCardSpec.sanitizeAll(cached.cards, MAX_CARDS, clock.instant()))
                 .orElseGet(WelcomeCardSpec::defaults);
     }
 
-    void refreshAsync(Consumer<List<WelcomeCardSpec>> onUpdate) {
-        if (!isRemoteEnabled() || isDefaultUrlInTestJvm() || isCacheFresh()) {
-            return;
+    boolean refreshAsync(Consumer<List<WelcomeCardSpec>> onUpdate) {
+        String source = sourceUrl();
+        if (!isRemoteEnabled() || !WelcomeCardSpec.isSafeHttpsUrl(source)
+                || isDefaultUrlInTestJvm(source) || isCacheFresh(source)) {
+            return false;
         }
         Thread thread = new Thread(() -> {
-            List<WelcomeCardSpec> before = currentCards();
-            Optional<List<WelcomeCardSpec>> fetched = fetchAndCache();
-            if (fetched.isPresent() && !fetched.get().equals(before) && onUpdate != null) {
-                onUpdate.accept(fetched.get());
-            }
+            Optional<List<WelcomeCardSpec>> fetched = fetchAndCache(source);
+            onUpdate.accept(fetched.orElseGet(this::currentCards));
         }, "feather-wand-welcome-cards");
         thread.setDaemon(true);
         thread.start();
+        return true;
     }
 
     Optional<List<WelcomeCardSpec>> fetchAndCache() {
-        if (!isRemoteEnabled()) {
+        return fetchAndCache(sourceUrl());
+    }
+
+    private synchronized Optional<List<WelcomeCardSpec>> fetchAndCache(String source) {
+        if (!isRemoteEnabled() || !source.equals(sourceUrl()) || !WelcomeCardSpec.isSafeHttpsUrl(source)) {
             return Optional.empty();
         }
         try {
             HttpRequest request = HttpRequest.newBuilder()
-                    .uri(requestUri())
+                    .uri(requestUri(source))
                     .timeout(TIMEOUT)
                     .header("Accept", "application/json")
                     .header("User-Agent", "FeatherWand/" + pluginVersion)
@@ -99,9 +110,15 @@ final class WelcomeCardStore {
                 return Optional.empty();
             }
             List<WelcomeCardSpec> cards = WelcomeCardSpec.sanitizeAll(payload.cards, MAX_CARDS, clock.instant());
-            writeCache(cards);
+            if (!isRemoteEnabled() || !source.equals(sourceUrl())) {
+                return Optional.empty();
+            }
+            writeCache(source, cards);
             return Optional.of(cards);
-        } catch (Throwable t) {
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return Optional.empty();
+        } catch (Exception t) {
             log.debug("Remote welcome card fetch failed; keeping local cards", t);
             return Optional.empty();
         }
@@ -111,20 +128,28 @@ final class WelcomeCardStore {
         return Boolean.parseBoolean(AiConfig.getProperty(ENABLED_PROPERTY, "true"));
     }
 
-    private boolean isDefaultUrlInTestJvm() {
-        if (!DEFAULT_URL.equals(AiConfig.getProperty(URL_PROPERTY, DEFAULT_URL).trim())) {
+    private static boolean isDefaultUrlInTestJvm(String source) {
+        if (!DEFAULT_URL.equals(source)) {
             return false;
         }
         try {
-            Class.forName("org.junit.platform.launcher.core.LauncherFactory", false, getClass().getClassLoader());
+            Class.forName("org.junit.platform.launcher.core.LauncherFactory", false,
+                    WelcomeCardStore.class.getClassLoader());
             return true;
         } catch (ClassNotFoundException | LinkageError e) {
             return false;
         }
     }
 
-    private URI requestUri() {
-        String base = AiConfig.getProperty(URL_PROPERTY, DEFAULT_URL).trim();
+    private static String sourceUrl() {
+        return AiConfig.getProperty(URL_PROPERTY, DEFAULT_URL).trim();
+    }
+
+    private URI requestUri(String base) {
+        int fragment = base.indexOf('#');
+        if (fragment >= 0) {
+            base = base.substring(0, fragment);
+        }
         if (pluginVersion.isBlank()) {
             return URI.create(base);
         }
@@ -132,32 +157,36 @@ final class WelcomeCardStore {
         return URI.create(base + sep + "version=" + URLEncoder.encode(pluginVersion, StandardCharsets.UTF_8));
     }
 
-    private boolean isCacheFresh() {
-        return readCache()
+    private boolean isCacheFresh(String source) {
+        return readCache(source)
                 .map(cached -> clock.millis() - cached.fetchedAtEpochMs < CACHE_TTL.toMillis())
                 .orElse(false);
     }
 
-    private Optional<CachedPayload> readCache() {
-        if (!Files.isRegularFile(cacheFile)) {
+    private Optional<CachedPayload> readCache(String source) {
+        if (!WelcomeCardSpec.isSafeHttpsUrl(source) || !Files.isRegularFile(cacheFile)) {
             return Optional.empty();
         }
         try {
             CachedPayload cached = MAPPER.readValue(cacheFile.toFile(), CachedPayload.class);
-            return cached != null && cached.cards != null ? Optional.of(cached) : Optional.empty();
+            return cached != null && cached.cards != null && source.equals(cached.source)
+                    && pluginVersion.equals(cached.pluginVersion) ? Optional.of(cached) : Optional.empty();
         } catch (Exception e) {
             log.debug("Welcome card cache unreadable; using defaults", e);
             return Optional.empty();
         }
     }
 
-    private void writeCache(List<WelcomeCardSpec> cards) {
+    private void writeCache(String source, List<WelcomeCardSpec> cards) {
+        Path tmp = null;
         try {
             Files.createDirectories(cacheFile.getParent());
             CachedPayload cached = new CachedPayload();
             cached.fetchedAtEpochMs = clock.millis();
+            cached.source = source;
+            cached.pluginVersion = pluginVersion;
             cached.cards = cards.stream().map(WelcomeCardSpec.RawCard::fromSpec).toList();
-            Path tmp = cacheFile.resolveSibling(FILE_NAME + ".tmp");
+            tmp = Files.createTempFile(cacheFile.getParent(), FILE_NAME, ".tmp");
             MAPPER.writeValue(tmp.toFile(), cached);
             try {
                 Files.move(tmp, cacheFile, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
@@ -166,6 +195,14 @@ final class WelcomeCardStore {
             }
         } catch (IOException e) {
             log.debug("Failed to persist welcome card cache", e);
+        } finally {
+            if (tmp != null) {
+                try {
+                    Files.deleteIfExists(tmp);
+                } catch (IOException e) {
+                    log.debug("Failed to remove welcome card cache temporary file", e);
+                }
+            }
         }
     }
 
@@ -189,6 +226,8 @@ final class WelcomeCardStore {
     @JsonIgnoreProperties(ignoreUnknown = true)
     static final class CachedPayload {
         public long fetchedAtEpochMs;
+        public String source;
+        public String pluginVersion;
         public List<WelcomeCardSpec.RawCard> cards;
     }
 }

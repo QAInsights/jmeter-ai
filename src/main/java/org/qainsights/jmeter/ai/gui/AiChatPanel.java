@@ -180,7 +180,10 @@ public class AiChatPanel
     private String restoredSessionModel;
     private String lastShownWelcome;
     private boolean lastWelcomeHasConnectButton;
-    private final WelcomeCardStore welcomeCardStore = new WelcomeCardStore();
+    private final WelcomeCardStore welcomeCardStore;
+    private final java.util.function.Consumer<String> welcomeImpression;
+    private long welcomeGeneration;
+    private boolean welcomeRefreshPending;
     private List<WelcomeCardSpec> activeWelcomeCards;
     private final java.util.Set<String> recordedWelcomeImpressions = new java.util.HashSet<>();
     private boolean ollamaDetected;
@@ -238,6 +241,12 @@ public class AiChatPanel
      * Constructs a new AiChatPanel.
      */
     public AiChatPanel() {
+        this(new WelcomeCardStore(), Telemetry::recordWelcomeCardImpression);
+    }
+
+    AiChatPanel(WelcomeCardStore welcomeCardStore, java.util.function.Consumer<String> welcomeImpression) {
+        this.welcomeCardStore = welcomeCardStore;
+        this.welcomeImpression = welcomeImpression;
         initProviderServices();
 
         elementInfoProvider = new ElementInfoProvider();
@@ -1020,6 +1029,7 @@ public class AiChatPanel
         if (card == null) {
             return;
         }
+        recordWelcomeImpressions(List.of(card));
         Telemetry.recordWelcomeCardClick(card.id());
         openLink(card.action().url(), card.id());
     }
@@ -1426,28 +1436,33 @@ public class AiChatPanel
      */
     private void displayWelcomeMessage() {
         log.info("Displaying welcome message");
+        long generation = ++welcomeGeneration;
         recordedWelcomeImpressions.clear();
         activeWelcomeCards = welcomeCardStore.currentCards();
+        welcomeRefreshPending = welcomeCardStore.refreshAsync(updated ->
+                SwingUtilities.invokeLater(() -> applyRemoteWelcomeCards(generation, updated)));
         showWelcomeForCurrentConfig();
-        welcomeCardStore.refreshAsync(updated -> SwingUtilities.invokeLater(() -> applyRemoteWelcomeCards(updated)));
         if (!providerStatus().isReady()) {
             probeOllamaAvailability();
         }
     }
 
-    private void applyRemoteWelcomeCards(List<WelcomeCardSpec> updated) {
+    private void applyRemoteWelcomeCards(long generation, List<WelcomeCardSpec> updated) {
+        if (generation != welcomeGeneration) {
+            return;
+        }
+        welcomeRefreshPending = false;
+        boolean changed = !updated.equals(activeWelcomeCards);
         activeWelcomeCards = updated;
         if (!transcript.isWelcomeShowing()) {
             return;
         }
-        boolean showConnect = !providerStatus().isReady();
-        String welcome = showConnect && StarterAiService.isEnabled() ? WelcomeMessages.freeWelcome()
-                : WelcomeMessages.forCurrentConfig(ollamaDetected, cliProviderReady);
-        transcript.showWelcome(welcome, showConnect ? this::openProviderSetup : null,
-                activeWelcomeCards, this::openWelcomeCard);
+        if (changed) {
+            transcript.showWelcome(lastShownWelcome,
+                    lastWelcomeHasConnectButton ? this::openProviderSetup : null,
+                    activeWelcomeCards, this::openWelcomeCard);
+        }
         recordWelcomeImpressions(activeWelcomeCards);
-        lastShownWelcome = welcome;
-        lastWelcomeHasConnectButton = showConnect;
     }
 
     private void recordWelcomeImpressions(List<WelcomeCardSpec> cards) {
@@ -1456,7 +1471,7 @@ public class AiChatPanel
         }
         for (WelcomeCardSpec card : cards) {
             if (recordedWelcomeImpressions.add(card.id())) {
-                Telemetry.recordWelcomeCardImpression(card.id());
+                welcomeImpression.accept(card.id());
             }
         }
     }
@@ -1480,7 +1495,9 @@ public class AiChatPanel
             }
             transcript.showWelcome(welcome, showConnect ? this::openProviderSetup : null,
                     currentWelcomeCards(), this::openWelcomeCard);
-            recordWelcomeImpressions(currentWelcomeCards());
+            if (!welcomeRefreshPending) {
+                recordWelcomeImpressions(currentWelcomeCards());
+            }
             refreshStarterSuggestion();
             WelcomeMessages.onShown(welcome);
             lastShownWelcome = welcome;
@@ -1497,7 +1514,9 @@ public class AiChatPanel
         }
         transcript.showWelcome(welcome, showConnect ? this::openProviderSetup : null,
                 currentWelcomeCards(), this::openWelcomeCard);
-        recordWelcomeImpressions(currentWelcomeCards());
+        if (!welcomeRefreshPending) {
+            recordWelcomeImpressions(currentWelcomeCards());
+        }
         refreshStarterSuggestion();
         WelcomeMessages.onShown(welcome);
         lastShownWelcome = welcome;

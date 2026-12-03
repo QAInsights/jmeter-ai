@@ -3,6 +3,7 @@ package org.qainsights.jmeter.ai.gui;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import java.net.URI;
 import java.time.Instant;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -11,7 +12,8 @@ import java.util.Set;
 import org.qainsights.jmeter.ai.utils.Constants;
 
 /** Immutable descriptor for a welcome panel link card. */
-record WelcomeCardSpec(String id, String icon, String title, String description, Action action) {
+record WelcomeCardSpec(String id, String icon, String title, String description, Action action,
+                       String expiresAt) {
 
     static final int MAX_ID_LENGTH = 28;
     private static final int MAX_TITLE_LENGTH = 120;
@@ -29,17 +31,18 @@ record WelcomeCardSpec(String id, String icon, String title, String description,
                         "benchmark",
                         "Which LLM should you use for JMeter?",
                         "Compare models on JMeter tasks by quality, speed, and cost.",
-                        new Action("Explore P95 Bench", Constants.P95_BENCH_LINK)),
+                        new Action("Explore P95 Bench", Constants.P95_BENCH_LINK), null),
                 new WelcomeCardSpec(
                         "feedback",
                         "feedback",
                         "Help shape Feather Wand",
                         "Tell us what works, what is missing, and what to fix next.",
-                        new Action("Share feedback", Constants.FEEDBACK_LINK)));
+                        new Action("Share feedback", Constants.FEEDBACK_LINK), null));
     }
 
     static Optional<WelcomeCardSpec> sanitize(String rawId, String rawIcon, String rawTitle,
-                                              String rawDescription, String rawCta, String rawUrl) {
+                                              String rawDescription, String rawCta, String rawUrl,
+                                              String expiresAt) {
         String id = normalizeId(rawId);
         String title = boundedText(rawTitle, MAX_TITLE_LENGTH);
         String description = boundedText(rawDescription, MAX_DESCRIPTION_LENGTH);
@@ -49,7 +52,7 @@ record WelcomeCardSpec(String id, String icon, String title, String description,
             return Optional.empty();
         }
         String icon = normalizeIcon(rawIcon);
-        return Optional.of(new WelcomeCardSpec(id, icon, title, description, new Action(cta, url)));
+        return Optional.of(new WelcomeCardSpec(id, icon, title, description, new Action(cta, url), expiresAt));
     }
 
     static String normalizeId(String raw) {
@@ -116,19 +119,20 @@ record WelcomeCardSpec(String id, String icon, String title, String description,
             if (result.size() >= maxCards || raw == null || isExpired(raw.expiresAt, now)) {
                 continue;
             }
-            sanitize(raw.id, raw.icon, raw.title, raw.description, raw.cta, raw.url).ifPresent(result::add);
+            sanitize(raw.id, raw.icon, raw.title, raw.description, raw.cta, raw.url, raw.expiresAt)
+                    .ifPresent(result::add);
         }
         return List.copyOf(result);
     }
 
     private static boolean isExpired(String expiresAt, Instant now) {
-        if (expiresAt == null || expiresAt.isBlank()) {
+        if (expiresAt == null) {
             return false;
         }
         try {
             return !now.isBefore(Instant.parse(expiresAt.trim()));
-        } catch (Exception e) {
-            return false;
+        } catch (DateTimeParseException e) {
+            return true;
         }
     }
 
@@ -150,6 +154,7 @@ record WelcomeCardSpec(String id, String icon, String title, String description,
             raw.description = spec.description();
             raw.cta = spec.action().label();
             raw.url = spec.action().url();
+            raw.expiresAt = spec.expiresAt();
             return raw;
         }
     }

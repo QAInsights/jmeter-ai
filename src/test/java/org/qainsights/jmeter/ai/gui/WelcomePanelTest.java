@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class WelcomePanelTest {
@@ -124,16 +125,34 @@ class WelcomePanelTest {
             WelcomeCardSpec card = new WelcomeCardSpec(
                     "release_notes", "announcement",
                     "New <script> & release", "Try <b>remote</b> cards.",
-                    new WelcomeCardSpec.Action("Learn more", "https://jmeter.ai/"));
+                    new WelcomeCardSpec.Action("<html><b>Learn more</b>", "https://jmeter.ai/"), null);
             WelcomePanel welcome = new WelcomePanel("# Welcome\n\nReady.",
                     new Font(Font.DIALOG, Font.PLAIN, 13),
                     null, java.util.List.of(card), clicked::set);
-            JButton link = findButton(welcome, "Learn more");
+            JButton link = findButton(welcome, card.action().label());
             assertNotNull(link);
+            assertNull(link.getClientProperty(javax.swing.plaf.basic.BasicHTML.propertyKey));
+            assertNotNull(findLabel(welcome, "<html>New &lt;script&gt; &amp; release</html>"));
+            assertNotNull(findLabel(welcome, "<html>Try &lt;b&gt;remote&lt;/b&gt; cards.</html>"));
             link.doClick(0);
             assertEquals(card, clicked.get());
             assertEquals("New &lt;script&gt; &amp; release", WelcomeCardSpec.escapeHtml(card.title()));
         });
+    }
+
+    private static javax.swing.JLabel findLabel(java.awt.Container root, String text) {
+        for (java.awt.Component child : root.getComponents()) {
+            if (child instanceof javax.swing.JLabel label && text.equals(label.getText())) {
+                return label;
+            }
+            if (child instanceof java.awt.Container container) {
+                javax.swing.JLabel found = findLabel(container, text);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
     }
 
     @Test
