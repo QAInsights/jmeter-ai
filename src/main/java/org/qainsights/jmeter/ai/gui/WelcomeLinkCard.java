@@ -11,6 +11,7 @@ import java.awt.RenderingHints;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
+import javax.swing.Icon;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.SwingConstants;
@@ -19,23 +20,27 @@ import javax.swing.text.View;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 
-final class WelcomeBenchmarkCard extends JPanel {
+final class WelcomeLinkCard extends JPanel {
 
-    private final JLabel title = new JLabel("<html>Which LLM should you use for JMeter?</html>");
-    private final JLabel description =
-            new JLabel("<html>Compare models on JMeter tasks by quality, speed, and cost.</html>");
-    private final QuietButton link = new QuietButton("Explore P95 Bench");
+    private final JLabel title;
+    private final JLabel description;
+    private final QuietButton link;
     private final JPanel copy = new JPanel();
-    private final JLabel icon = new JLabel(ActionIcons.benchmark(18), SwingConstants.CENTER) {
-        @Override
-        protected void paintComponent(Graphics graphics) {
-            paintSurface(graphics, getWidth(), getHeight(), true);
-            super.paintComponent(graphics);
-        }
-    };
+    private final JLabel icon;
 
-    WelcomeBenchmarkCard(Runnable openBenchmark) {
+    WelcomeLinkCard(Icon badge, String titleText, String descriptionText,
+                    String linkText, Runnable open) {
         super(new BorderLayout(UiTokens.SPACE_3, 0));
+        title = new JLabel("<html>" + titleText + "</html>");
+        description = new JLabel("<html>" + descriptionText + "</html>");
+        link = new QuietButton(linkText);
+        icon = new JLabel(badge, SwingConstants.CENTER) {
+            @Override
+            protected void paintComponent(Graphics graphics) {
+                paintSurface(graphics, getWidth(), getHeight(), true);
+                super.paintComponent(graphics);
+            }
+        };
         setOpaque(false);
         setAlignmentX(Component.LEFT_ALIGNMENT);
         setBorder(BorderFactory.createEmptyBorder(
@@ -58,7 +63,7 @@ final class WelcomeBenchmarkCard extends JPanel {
         copy.add(Box.createVerticalStrut(UiTokens.SPACE_1));
         link.setHorizontalTextPosition(SwingConstants.LEADING);
         link.setIcon(ActionIcons.externalLink(10));
-        link.addActionListener(event -> openBenchmark.run());
+        link.addActionListener(event -> open.run());
         copy.add(link);
         add(copy, BorderLayout.CENTER);
         applyTheme();

@@ -1017,6 +1017,10 @@ public class AiChatPanel
         openLink(Constants.P95_BENCH_LINK, "P95 Bench");
     }
 
+    private void openFeedbackLink() {
+        openLink(Constants.FEEDBACK_LINK, "feedback");
+    }
+
     private void handleComposerTokenClick(ComposerToken token) {
         if (token.kind() == ComposerToken.Kind.ELEMENT) {
             JMeterElementNavigator.selectLive(token.element());
@@ -1442,7 +1446,8 @@ public class AiChatPanel
             if (showConnect) {
                 Telemetry.record(TelemetryFeature.WELCOME_NO_PROVIDER);
             }
-            transcript.showWelcome(welcome, showConnect ? this::openProviderSetup : null, this::openBenchmarkLink);
+            transcript.showWelcome(welcome, showConnect ? this::openProviderSetup : null,
+                    this::openBenchmarkLink, this::openFeedbackLink);
             refreshStarterSuggestion();
             WelcomeMessages.onShown(welcome);
             lastShownWelcome = welcome;
@@ -1457,7 +1462,8 @@ public class AiChatPanel
         if (showConnect) {
             Telemetry.record(TelemetryFeature.WELCOME_NO_PROVIDER);
         }
-        transcript.showWelcome(welcome, showConnect ? this::openProviderSetup : null, this::openBenchmarkLink);
+        transcript.showWelcome(welcome, showConnect ? this::openProviderSetup : null,
+                this::openBenchmarkLink, this::openFeedbackLink);
         refreshStarterSuggestion();
         WelcomeMessages.onShown(welcome);
         lastShownWelcome = welcome;

@@ -6,6 +6,7 @@ import java.awt.Component;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
+import java.awt.geom.Path2D;
 import javax.swing.Icon;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 
@@ -73,6 +74,30 @@ final class ActionIcons {
             g2.drawLine(x + 6, y + s - 5, x + 6, y + s / 2 + 2);
             g2.drawLine(x + s / 2 + 1, y + s - 5, x + s / 2 + 1, y + s / 2 - 1);
             g2.drawLine(x + s - 3, y + s - 5, x + s - 3, y + 3);
+        });
+    }
+
+    static Icon feedback(int size) {
+        return icon(size, (g2, x, y, s) -> {
+            int inset = Math.max(2, Math.round(s * 0.14f));
+            int arc = Math.max(2, Math.round(s * 0.16f));
+            int tail = Math.max(2, Math.round(s * 0.24f));
+            int left = x + inset;
+            int top = y + inset;
+            int right = x + s - inset;
+            int bottom = y + s - inset - tail;
+            Path2D bubble = new Path2D.Float();
+            bubble.moveTo(left + arc, top);
+            bubble.lineTo(right - arc, top);
+            bubble.quadTo(right, top, right, top + arc);
+            bubble.lineTo(right, bottom - arc);
+            bubble.quadTo(right, bottom, right - arc, bottom);
+            bubble.lineTo(left + tail, bottom);
+            bubble.lineTo(left, bottom + tail);
+            bubble.lineTo(left, top + arc);
+            bubble.quadTo(left, top, left + arc, top);
+            bubble.closePath();
+            g2.draw(bubble);
         });
     }
 

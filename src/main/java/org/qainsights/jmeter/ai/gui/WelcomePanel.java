@@ -33,7 +33,8 @@ final class WelcomePanel extends JPanel {
     private final JTextPane content;
     private final JLabel heading;
     private final QuietButton connectButton;
-    private final WelcomeBenchmarkCard benchmarkCard;
+    private final WelcomeLinkCard benchmarkCard;
+    private final WelcomeLinkCard feedbackCard;
     private final boolean compactSetup;
 
     WelcomePanel(String markdown, Font font) {
@@ -45,10 +46,24 @@ final class WelcomePanel extends JPanel {
     }
 
     WelcomePanel(String markdown, Font font, Runnable connect, Runnable openBenchmark) {
+        this(markdown, font, connect, openBenchmark, null);
+    }
+
+    WelcomePanel(String markdown, Font font, Runnable connect, Runnable openBenchmark,
+                 Runnable openFeedback) {
         super(new GridBagLayout());
         this.markdown = markdown == null ? "" : markdown;
         compactSetup = connect != null;
-        benchmarkCard = openBenchmark == null ? null : new WelcomeBenchmarkCard(openBenchmark);
+        benchmarkCard = openBenchmark == null ? null : new WelcomeLinkCard(
+                ActionIcons.benchmark(18),
+                "Which LLM should you use for JMeter?",
+                "Compare models on JMeter tasks by quality, speed, and cost.",
+                "Explore P95 Bench", openBenchmark);
+        feedbackCard = openFeedback == null ? null : new WelcomeLinkCard(
+                ActionIcons.feedback(18),
+                "Help shape Feather Wand",
+                "Tell us what works, what is missing, and what to fix next.",
+                "Share feedback", openFeedback);
         setOpaque(false);
         setBorder(BorderFactory.createEmptyBorder(
                 UiTokens.SPACE_6, UiTokens.SPACE_4, UiTokens.SPACE_6, UiTokens.SPACE_4));
@@ -57,7 +72,7 @@ final class WelcomePanel extends JPanel {
         body.setOpaque(false);
 
         String firstLine = this.markdown.lines().findFirst().orElse("");
-        heading = benchmarkCard != null && firstLine.startsWith("# ")
+        heading = (benchmarkCard != null || feedbackCard != null) && firstLine.startsWith("# ")
                 ? new JLabel(firstLine.substring(2)) : null;
         String contentMarkdown = heading == null ? this.markdown
                 : this.markdown.substring(firstLine.length()).stripLeading();
@@ -101,6 +116,11 @@ final class WelcomePanel extends JPanel {
         if (benchmarkCard != null) {
             body.add(Box.createVerticalStrut(UiTokens.SPACE_5));
             body.add(benchmarkCard);
+        }
+        if (feedbackCard != null) {
+            body.add(Box.createVerticalStrut(
+                    benchmarkCard != null ? UiTokens.SPACE_3 : UiTokens.SPACE_5));
+            body.add(feedbackCard);
         }
 
         GridBagConstraints constraints = new GridBagConstraints();
@@ -148,6 +168,9 @@ final class WelcomePanel extends JPanel {
             if (benchmarkCard != null) {
                 benchmarkCard.applyFont(font);
             }
+            if (feedbackCard != null) {
+                feedbackCard.applyFont(font);
+            }
             revalidate();
         }
     }
@@ -164,6 +187,9 @@ final class WelcomePanel extends JPanel {
         }
         if (benchmarkCard != null) {
             benchmarkCard.applyTheme();
+        }
+        if (feedbackCard != null) {
+            feedbackCard.applyTheme();
         }
         repaint();
     }
@@ -195,7 +221,7 @@ final class WelcomePanel extends JPanel {
                     rootView.getPreferredSpan(javax.swing.text.View.Y_AXIS));
         }
         int measuredContentHeight = measuredHeight + contentInsets.top + contentInsets.bottom;
-        int height = compactSetup || benchmarkCard != null
+        int height = compactSetup || benchmarkCard != null || feedbackCard != null
                 ? Math.max(1, measuredContentHeight)
                 : Math.max(UiTokens.WELCOME_MIN_HEIGHT, measuredContentHeight + UiTokens.SPACE_8);
         content.setPreferredSize(new Dimension(resolvedWidth, height));
@@ -203,6 +229,9 @@ final class WelcomePanel extends JPanel {
         content.setMaximumSize(new Dimension(Integer.MAX_VALUE, height));
         if (benchmarkCard != null) {
             benchmarkCard.updateContentWidth(resolvedWidth);
+        }
+        if (feedbackCard != null) {
+            feedbackCard.updateContentWidth(resolvedWidth);
         }
         ((BoxLayout) body.getLayout()).invalidateLayout(body);
     }

@@ -73,13 +73,47 @@ class WelcomePanelTest {
             assertTrue(welcome.getPreferredSize().height > wideHeight);
             assertNotNull(welcome.connectButton());
             JPanel body = (JPanel) welcome.getComponent(0);
-            assertTrue(body.getComponent(body.getComponentCount() - 1) instanceof WelcomeBenchmarkCard);
+            assertTrue(body.getComponent(body.getComponentCount() - 1) instanceof WelcomeLinkCard);
             assertTrue(findTextPane(welcome).getText().contains("Setup instructions."));
             JButton link = findButton(welcome, "Explore P95 Bench");
             assertNotNull(link);
             link.doClick(0);
             assertEquals(1, opened.get());
         });
+    }
+
+    @Test
+    void feedbackCardStacksBelowBenchmarkAndOpensItsOwnLink() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            AtomicInteger feedback = new AtomicInteger();
+            AtomicInteger benchmark = new AtomicInteger();
+            WelcomePanel welcome = new WelcomePanel("# Welcome\n\nSetup instructions.",
+                    new Font(Font.DIALOG, Font.PLAIN, 13),
+                    () -> { }, benchmark::incrementAndGet, feedback::incrementAndGet);
+            JPanel transcript = new JPanel();
+            transcript.add(welcome);
+            transcript.setSize(520, 500);
+            int wideHeight = welcome.getPreferredSize().height;
+            transcript.setSize(320, 500);
+            assertTrue(welcome.getPreferredSize().height > wideHeight);
+            JPanel body = (JPanel) welcome.getComponent(0);
+            assertTrue(body.getComponent(body.getComponentCount() - 1) instanceof WelcomeLinkCard);
+            JButton link = findButton(welcome, "Share feedback");
+            assertNotNull(link);
+            link.doClick(0);
+            assertEquals(1, feedback.get());
+            assertEquals(0, benchmark.get());
+            assertNotNull(findButton(welcome, "Explore P95 Bench"));
+        });
+    }
+
+    @Test
+    void feedbackCardAloneStillRendersTheWelcomeHeading() {
+        WelcomePanel welcome = new WelcomePanel("# Welcome to Feather Wand\n\nAsk anything.",
+                new Font(Font.DIALOG, Font.PLAIN, 13), null, null, () -> { });
+        JPanel body = (JPanel) welcome.getComponent(0);
+        assertTrue(body.getComponent(0) instanceof javax.swing.JLabel);
+        assertNotNull(findButton(welcome, "Share feedback"));
     }
 
     @Test
