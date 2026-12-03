@@ -1,23 +1,18 @@
-## Feather Wand - JMeter AI Agent v4.0.2
+## Feather Wand - JMeter AI Agent v4.0.3
 
 ### What's new
 
-- **Parameterize this.** A deterministic CSV parameterization workflow with precise, atomic replacements, safe CSV reuse, and undo through Feather Wand chat. (#243)
-- **Parameterize in Agent Mode and MCP.** The same deterministic parameterization is available as an Agent Mode and MCP tool. (#244)
-- **AI sample rows.** The Parameterize dialog can generate private AI sample rows, validated against inferred numeric and boolean types. (#245)
-- **Rich composer.** Links and element mentions render as pills with official vector icons, hover details, and click-to-navigate, in a compact auto-growing shell. (#293)
-- **Composer undo.** Undo and redo route to chat when the text history is empty, and composer drafts are preserved when dispatching menu commands. (#247)
-- **P95 Bench welcome card.** A new welcome card links to P95 Bench and stays visible on new chat, and the composer resizes with the chat panel. (#295)
-- **Header actions.** What's new and testimonial actions in the Feather Wand header, with theme-aware icons. (#291, #292)
-- **OpenAI Responses API.** Agent Mode uses the Responses API for OpenAI reasoning models with follow-up turns; custom gateways stay on chat completions. (#285)
-- **Plan import tool.** The new import_plan_content tool imports JMX plan content, rejects plan fragments, and restores the current plan when imports fail. (#283)
+- **Feedback welcome card.** The welcome screen adds a "Help shape Feather Wand" card beside the P95 Bench card. **Share feedback** opens the Feather Wand feedback form in your browser, in both provider states.
+- **Agentic transparency and control.** Confirmation previews explain empty correlation stores, undo rewrites the agent history so follow-up requests see the restored plan, and transcript selections stay highlighted when streaming completes. (#299)
+- **Zoom-aware IntelliSense.** The `@` suggestion popup scales with JMeter zoom and keeps its placement when the chat panel resizes. (#301)
 
 ### Improvements and fixes
 
-- **Agent completion.** The Agent is told how to finish, save, and set ramp-up, nudged to apply raw JMX plans, and respects declined tool confirmations. (#281, #284)
-- **Element creation.** Agent-added elements are created with JMeter GUI defaults and placement checks, and controller GUI class mappings are corrected for JMeter 5.6.3. (#279, #280)
-- **Agent property tools.** Property list keys and schema aliases are normalized, malformed list edits are rejected, and list callers are pointed to the scalar property updater. (#288)
-- **Telemetry.** Aggregate token usage reporting covers CLI chat and Gemini reasoning tokens, with capped pending totals. (#277)
-- **Browser launch.** Linux tries the browser fallback after a Desktop launch failure. (#295)
+- **Keyboard-only focus ring.** Buttons draw the focus ring only for keyboard focus, so mouse clicks no longer leave an outline around welcome links and other actions.
+- **Shared provider recovery.** Chat and Agent Mode reuse one provider recovery path, and saved chat roles keep the Latest action visible. (#298)
+- **Wave 5 consistency and theming.** Cross-surface theming and dialog polish, code selection survives look-and-feel updates, and chat selections and tree navigation refresh after edits. (#301)
+- **Wave 4 onboarding and model picker.** Calmer onboarding and provider setup, empty model favorites stay hidden, blank space is ignored in picker search, and Anthropic gateway discovery is fixed. (#300)
+- **Wave 2 chat follow and scroll.** The transcript keeps its scroll position and text selection while live output grows, and chat follow resumes through reply layout changes. (#298)
+- **Wave 1 P0 usability.** JSR223 shortcuts use the syntax editor undo history, refactors replace atomically, Markdown hover tips and Correlation Studio row approval shortcuts are fixed, scrollbar height and card metadata ellipsis are preserved, and the Free icon renders. (#297)
 
-[Full comparison with v4.0.1](https://github.com/QAInsights/jmeter-ai/compare/v4.0.1...v4.0.2)
+[Full comparison with v4.0.2](https://github.com/QAInsights/jmeter-ai/compare/v4.0.2...v4.0.3)
