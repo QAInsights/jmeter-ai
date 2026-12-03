@@ -75,6 +75,38 @@ describe("GET /v1/welcome", () => {
 		expect(filterWelcomeCards([card], "4.1.0+build")).toEqual([card]);
 		expect(compareVersions("4.1.0-rc.2", "4.1.0-rc.10")).toBeLessThan(0);
 	});
+
+	it("hides malformed bounds even when the client version is missing or unparseable", () => {
+		const card: WelcomeCard = {
+			id: "release", icon: "docs", title: "Release", description: "Notes",
+			cta: "Open", url: "https://jmeter.ai/", minVersion: "4.1.0",
+		};
+		const candidates = [
+			card,
+			{ ...card, minVersion: "4.1.0-rc_1" },
+			{ ...card, maxVersion: "4.1.0-rc..1" },
+			{ ...card, minVersion: "" },
+			{ ...card, maxVersion: "4.1.0-" },
+		];
+		for (const version of ["4.1.0", "unknown", null]) {
+			expect(filterWelcomeCards(candidates, version)).toEqual([card]);
+		}
+	});
+
+	it("compares large core and numeric prerelease identifiers exactly", () => {
+		const lower = "9007199254740992";
+		const upper = "9007199254740993";
+		const huge = "9".repeat(310);
+		const card: WelcomeCard = {
+			id: "release", icon: "docs", title: "Release", description: "Notes",
+			cta: "Open", url: "https://jmeter.ai/", minVersion: `4.1.${upper}`,
+		};
+		expect(filterWelcomeCards([card], `4.1.${lower}`)).toEqual([]);
+		expect(filterWelcomeCards([card], `4.1.${upper}`)).toEqual([card]);
+		expect(compareVersions(`4.1.0-rc.${upper}`, `4.1.0-rc.${lower}`)).toBeGreaterThan(0);
+		expect(compareVersions(`4.1.${huge}`, `4.1.${huge}`)).toBe(0);
+		expect(compareVersions("04.01.000", "4.1")).toBe(0);
+	});
 });
 
 describe("welcome card telemetry stats", () => {

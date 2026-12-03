@@ -34,21 +34,33 @@ export const WELCOME_CARDS: readonly WelcomeCard[] = [
 	},
 ];
 
-function parseVersion(version: string) {
+interface ParsedVersion {
+	core: string[];
+	pre?: string[];
+}
+
+function parseVersion(version: string): ParsedVersion | null {
 	const match = /^(\d+(?:\.\d+)*)(?:-([\da-z-]+(?:\.[\da-z-]+)*))?(?:\+[\da-z-]+(?:\.[\da-z-]+)*)?$/i
 		.exec(version.trim());
-	return match ? { core: match[1].split(".").map(Number), pre: match[2]?.split(".") } : null;
+	return match ? { core: match[1].split("."), pre: match[2]?.split(".") } : null;
+}
+
+function compareDigits(a: string, b: string): number {
+	const left = a.replace(/^0+/, "");
+	const right = b.replace(/^0+/, "");
+	return left.length - right.length || (left === right ? 0 : left < right ? -1 : 1);
 }
 
 export function compareVersions(a: string, b: string): number | null {
 	const pa = parseVersion(a);
 	const pb = parseVersion(b);
-	if (!pa || !pb) {
-		return null;
-	}
+	return pa && pb ? compareParsedVersions(pa, pb) : null;
+}
+
+function compareParsedVersions(pa: ParsedVersion, pb: ParsedVersion): number {
 	const len = Math.max(pa.core.length, pb.core.length);
 	for (let i = 0; i < len; i++) {
-		const diff = (pa.core[i] ?? 0) - (pb.core[i] ?? 0);
+		const diff = compareDigits(pa.core[i] ?? "0", pb.core[i] ?? "0");
 		if (diff !== 0) {
 			return diff;
 		}
@@ -63,7 +75,7 @@ export function compareVersions(a: string, b: string): number | null {
 		const leftNumeric = /^\d+$/.test(left);
 		const rightNumeric = /^\d+$/.test(right);
 		if (leftNumeric && rightNumeric) {
-			const diff = Number(left) - Number(right);
+			const diff = compareDigits(left, right);
 			if (diff !== 0) return diff;
 		} else if (leftNumeric !== rightNumeric) {
 			return leftNumeric ? -1 : 1;
@@ -88,6 +100,7 @@ export function filterWelcomeCards(
 	pluginVersion: string | null,
 	now: Date = new Date(),
 ): WelcomeCard[] {
+	const version = pluginVersion == null ? null : parseVersion(pluginVersion);
 	return cards.filter(card => {
 		if (card.expiresAt != null) {
 			const expires = expiryMillis(card.expiresAt);
@@ -95,18 +108,16 @@ export function filterWelcomeCards(
 				return false;
 			}
 		}
-		if (pluginVersion) {
-			if (card.minVersion) {
-				const cmp = compareVersions(pluginVersion, card.minVersion);
-				if (cmp !== null && cmp < 0) {
-					return false;
-				}
+		if (card.minVersion != null) {
+			const minimum = parseVersion(card.minVersion);
+			if (!minimum || (version && compareParsedVersions(version, minimum) < 0)) {
+				return false;
 			}
-			if (card.maxVersion) {
-				const cmp = compareVersions(pluginVersion, card.maxVersion);
-				if (cmp !== null && cmp > 0) {
-					return false;
-				}
+		}
+		if (card.maxVersion != null) {
+			const maximum = parseVersion(card.maxVersion);
+			if (!maximum || (version && compareParsedVersions(version, maximum) > 0)) {
+				return false;
 			}
 		}
 		return true;
