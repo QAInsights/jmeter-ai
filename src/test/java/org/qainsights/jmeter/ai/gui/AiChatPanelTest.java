@@ -19,6 +19,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import javax.swing.JComponent;
 import javax.swing.JFrame;
 import javax.swing.KeyStroke;
@@ -56,7 +57,10 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class AiChatPanelTest {
@@ -342,6 +346,33 @@ class AiChatPanelTest {
 
             assertEquals(models.get(1), panel.getSelectedModel());
             assertEquals(List.of(models.get(1), models.get(0)), ModelSelectorPreferences.load().recents());
+        });
+    }
+
+    @Test
+    void welcomeImpressionsWaitForLatestRefreshAndIgnoreSupersededDisplay() throws Exception {
+        var callbacks = new java.util.ArrayList<Consumer<List<WelcomeCardSpec>>>();
+        var impressions = new java.util.ArrayList<String>();
+        var defaults = WelcomeCardSpec.defaults();
+        var current = WelcomeCardSpec.sanitize("latest", "announcement", "Latest", "Notes",
+                "Open latest", "https://jmeter.ai/", null).orElseThrow();
+        var panel = callOnEdtWithPanelConfig(() -> {
+            var store = mock(WelcomeCardStore.class);
+            when(store.currentCards()).thenReturn(defaults);
+            when(store.refreshAsync(any())).thenAnswer(call ->
+                    callbacks.add(call.getArgument(0)));
+            var chat = new AiChatPanel(store, impressions::add);
+            assertNotNull(findButtonByText(chat, defaults.get(0).action().label()));
+            chat.startNewConversation();
+            assertEquals(2, callbacks.size());
+            assertTrue(impressions.isEmpty());
+            return chat;
+        });
+        callbacks.get(1).accept(List.of(current));
+        callbacks.get(0).accept(defaults);
+        SwingUtilities.invokeAndWait(() -> {
+            assertNotNull(findButtonByText(panel, current.action().label()));
+            assertEquals(List.of("latest"), impressions);
         });
     }
 

@@ -241,6 +241,38 @@ public final class Telemetry {
         record(TelemetryFeature.OUTCOME_TOOL_DECLINED);
     }
 
+    /** Counts an impression of a welcome panel card by its normalized id. */
+    public static void recordWelcomeCardImpression(String cardId) {
+        recordKey(welcomeCardImpressionKey(cardId));
+    }
+
+    /** Counts a click on a welcome panel card by its normalized id. */
+    public static void recordWelcomeCardClick(String cardId) {
+        recordKey(welcomeCardClickKey(cardId));
+    }
+
+    static String welcomeCardImpressionKey(String cardId) {
+        return prefixedCardKey("wcard_imp_", cardId);
+    }
+
+    static String welcomeCardClickKey(String cardId) {
+        return prefixedCardKey("wcard_clk_", cardId);
+    }
+
+    private static String prefixedCardKey(String prefix, String cardId) {
+        if (cardId == null || cardId.isBlank()) {
+            return null;
+        }
+        String name = cardId.trim().toLowerCase(Locale.ROOT)
+                .replaceAll("[^a-z0-9_]+", "_")
+                .replaceAll("^_+|_+$", "");
+        if (name.isEmpty()) {
+            return null;
+        }
+        int max = 40 - prefix.length();
+        return prefix + (name.length() > max ? name.substring(0, max) : name);
+    }
+
     /** Swaps in the counters that record calls write to, returning the previous ones. Tests only. */
     static TelemetryCounters swapCountersForTesting(TelemetryCounters replacement) {
         TelemetryCounters previous = counters;

@@ -2,6 +2,7 @@ import { posthogEvents, sendToPostHog, type PostHogEvent } from "./posthog";
 import { FEATHER_WAND_ICON } from "./brand";
 import { TEST_INSTALLS, TEST_ONLY_FEATURES } from "./test-installs";
 import { handleStarter, starterStats, type StarterEnv } from "./starter";
+import { handleWelcome } from "./welcome";
 
 export interface Env extends StarterEnv {
 	DB: D1Database;
@@ -439,6 +440,16 @@ async function gatherStats(env: Env): Promise<Record<string, unknown>> {
 		 FROM feature_counts WHERE day >= ? AND feature IN ('chat_message', 'agent_run') AND ${REAL}`
 	).bind(mauSince).first<{ total: number; installs: number }>();
 
+	const welcomeCards = (await env.DB.prepare(
+		`SELECT substr(feature, 11) AS id,
+			SUM(CASE WHEN substr(feature, 1, 10) = 'wcard_imp_' THEN count ELSE 0 END) AS impressions,
+			SUM(CASE WHEN substr(feature, 1, 10) = 'wcard_clk_' THEN count ELSE 0 END) AS clicks,
+			COUNT(DISTINCT install_id) AS installs
+		 FROM feature_counts
+		 WHERE day >= ? AND substr(feature, 1, 10) IN ('wcard_imp_', 'wcard_clk_') AND ${REAL}
+		 GROUP BY substr(feature, 11) ORDER BY impressions DESC, clicks DESC`
+	).bind(mauSince).all<{ id: string; impressions: number; clicks: number; installs: number }>()).results;
+
 	const tokenUsage = await env.DB.prepare(
 		`SELECT COALESCE(SUM(input_tokens), 0) AS inputTokens,
 		        COALESCE(SUM(output_tokens), 0) AS outputTokens,
@@ -474,6 +485,7 @@ async function gatherStats(env: Env): Promise<Record<string, unknown>> {
 			model: models,
 		},
 		features,
+		welcomeCards,
 	};
 }
 
@@ -847,7 +859,10 @@ function statsPage(s: Record<string, unknown>): string {
 		feature.startsWith("msg_") || feature.startsWith("agentrun_")
 		|| feature.startsWith("agent_steps_") || feature.startsWith("setup_")
 		|| feature === "welcome_no_provider" || feature.startsWith("decide_")
-		|| feature.startsWith("picker_") || feature.startsWith("fix_") || feature.startsWith("load_");
+		|| feature.startsWith("picker_") || feature.startsWith("fix_") || feature.startsWith("load_")
+		|| feature.startsWith("wcard_imp_") || feature.startsWith("wcard_clk_");
+	const welcomeCardRows = (s.welcomeCards as { id: string; impressions: number; clicks: number; installs: number }[])
+		.map(({ id, impressions, clicks, installs }) => [id, impressions, clicks, pct(clicks, impressions), installs]);
 	const usage = features.filter(r => !errors.includes(r) && !outcomes.includes(r)
 		&& !tools.includes(r) && !toolFailures.includes(r) && !judgment.includes(r)
 		&& !isSpecialized(name(r)));
@@ -943,7 +958,8 @@ ${table("Token usage reported by plugins (30d)", ["Metric", "Value"], [
 ${table("Feature usage (30d)", usageHead("Feature"), usageRows(usage))}
 ${table("Chat messages by provider (30d)", usageHead("Provider"), usageRows(chatProviders, "msg_"))}
 ${table("Make it pass (30d)", usageHead("Event"), usageRows(fixUsage, "fix_"))}
-${table("Workload Designer (30d)", usageHead("Event"), usageRows(loadUsage, "load_"))}`)}
+${table("Workload Designer (30d)", usageHead("Event"), usageRows(loadUsage, "load_"))}
+${table("Welcome cards (30d)", ["Card", "Impressions", "Clicks", "CTR", "Installs with views or clicks"], welcomeCardRows)}`)}
 ${group("agent", "Agent", "Agent runs, tool calls and the routing decisions behind them.", `
 ${table("Agent runs by provider (30d)", usageHead("Provider"), usageRows(agentProviders, "agentrun_"))}
 ${table("Agent run size (30d)", usageHead("Size"), usageRows(agentSizes, "agent_steps_"))}
@@ -965,6 +981,9 @@ export default {
 		const url = new URL(request.url);
 		if (url.pathname === "/v1/starter/chat/completions" && request.method === "POST") {
 			return handleStarter(request, env, ctx, UUID_RE);
+		}
+		if (url.pathname === "/v1/welcome" && request.method === "GET") {
+			return handleWelcome(request);
 		}
 		if (url.pathname === "/v1/ping" && request.method === "POST") {
 			return handlePing(request, env, ctx);

@@ -180,6 +180,12 @@ public class AiChatPanel
     private String restoredSessionModel;
     private String lastShownWelcome;
     private boolean lastWelcomeHasConnectButton;
+    private final WelcomeCardStore welcomeCardStore;
+    private final java.util.function.Consumer<String> welcomeImpression;
+    private long welcomeGeneration;
+    private boolean welcomeRefreshPending;
+    private List<WelcomeCardSpec> activeWelcomeCards;
+    private final java.util.Set<String> recordedWelcomeImpressions = new java.util.HashSet<>();
     private boolean ollamaDetected;
     private volatile boolean cliProviderReady;
     private volatile boolean modelsDiscovered;
@@ -235,6 +241,12 @@ public class AiChatPanel
      * Constructs a new AiChatPanel.
      */
     public AiChatPanel() {
+        this(new WelcomeCardStore(), Telemetry::recordWelcomeCardImpression);
+    }
+
+    AiChatPanel(WelcomeCardStore welcomeCardStore, java.util.function.Consumer<String> welcomeImpression) {
+        this.welcomeCardStore = welcomeCardStore;
+        this.welcomeImpression = welcomeImpression;
         initProviderServices();
 
         elementInfoProvider = new ElementInfoProvider();
@@ -1013,12 +1025,13 @@ public class AiChatPanel
         openLink(Constants.TESTIMONIAL_LINK, "testimonial");
     }
 
-    private void openBenchmarkLink() {
-        openLink(Constants.P95_BENCH_LINK, "P95 Bench");
-    }
-
-    private void openFeedbackLink() {
-        openLink(Constants.FEEDBACK_LINK, "feedback");
+    private void openWelcomeCard(WelcomeCardSpec card) {
+        if (card == null) {
+            return;
+        }
+        recordWelcomeImpressions(List.of(card));
+        Telemetry.recordWelcomeCardClick(card.id());
+        openLink(card.action().url(), card.id());
     }
 
     private void handleComposerTokenClick(ComposerToken token) {
@@ -1423,9 +1436,43 @@ public class AiChatPanel
      */
     private void displayWelcomeMessage() {
         log.info("Displaying welcome message");
+        long generation = ++welcomeGeneration;
+        recordedWelcomeImpressions.clear();
+        welcomeRefreshPending = welcomeCardStore.refreshAsync(updated ->
+                SwingUtilities.invokeLater(() -> applyRemoteWelcomeCards(generation, updated)));
+        activeWelcomeCards = welcomeCardStore.currentCards();
         showWelcomeForCurrentConfig();
         if (!providerStatus().isReady()) {
             probeOllamaAvailability();
+        }
+    }
+
+    private void applyRemoteWelcomeCards(long generation, List<WelcomeCardSpec> updated) {
+        if (generation != welcomeGeneration) {
+            return;
+        }
+        welcomeRefreshPending = false;
+        boolean changed = !updated.equals(activeWelcomeCards);
+        activeWelcomeCards = updated;
+        if (!transcript.isWelcomeShowing()) {
+            return;
+        }
+        if (changed) {
+            transcript.showWelcome(lastShownWelcome,
+                    lastWelcomeHasConnectButton ? this::openProviderSetup : null,
+                    activeWelcomeCards, this::openWelcomeCard);
+        }
+        recordWelcomeImpressions(activeWelcomeCards);
+    }
+
+    private void recordWelcomeImpressions(List<WelcomeCardSpec> cards) {
+        if (cards == null) {
+            return;
+        }
+        for (WelcomeCardSpec card : cards) {
+            if (recordedWelcomeImpressions.add(card.id())) {
+                welcomeImpression.accept(card.id());
+            }
         }
     }
 
@@ -1447,7 +1494,10 @@ public class AiChatPanel
                 Telemetry.record(TelemetryFeature.WELCOME_NO_PROVIDER);
             }
             transcript.showWelcome(welcome, showConnect ? this::openProviderSetup : null,
-                    this::openBenchmarkLink, this::openFeedbackLink);
+                    currentWelcomeCards(), this::openWelcomeCard);
+            if (!welcomeRefreshPending) {
+                recordWelcomeImpressions(currentWelcomeCards());
+            }
             refreshStarterSuggestion();
             WelcomeMessages.onShown(welcome);
             lastShownWelcome = welcome;
@@ -1463,11 +1513,21 @@ public class AiChatPanel
             Telemetry.record(TelemetryFeature.WELCOME_NO_PROVIDER);
         }
         transcript.showWelcome(welcome, showConnect ? this::openProviderSetup : null,
-                this::openBenchmarkLink, this::openFeedbackLink);
+                currentWelcomeCards(), this::openWelcomeCard);
+        if (!welcomeRefreshPending) {
+            recordWelcomeImpressions(currentWelcomeCards());
+        }
         refreshStarterSuggestion();
         WelcomeMessages.onShown(welcome);
         lastShownWelcome = welcome;
         lastWelcomeHasConnectButton = showConnect;
+    }
+
+    private List<WelcomeCardSpec> currentWelcomeCards() {
+        if (activeWelcomeCards == null) {
+            activeWelcomeCards = welcomeCardStore.currentCards();
+        }
+        return activeWelcomeCards;
     }
 
     @Override

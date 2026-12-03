@@ -189,6 +189,20 @@ class TelemetryTest {
     }
 
     @Test
+    void welcomeCardImpressionsAndClicksUseNormalizedTelemetryKeys() {
+        Telemetry.recordWelcomeCardImpression("p95_bench");
+        Telemetry.recordWelcomeCardImpression("p95_bench");
+        Telemetry.recordWelcomeCardClick("p95_bench");
+        Telemetry.recordWelcomeCardClick("Release-4.1!");
+        Telemetry.recordWelcomeCardImpression("   ");
+
+        assertEquals(Map.of(
+                "wcard_imp_p95_bench", 2,
+                "wcard_clk_p95_bench", 1,
+                "wcard_clk_release_4_1", 1), counters.snapshot());
+    }
+
+    @Test
     void agentStepBucketsIncludeZeroAndBoundaryValues() {
         for (int value : new int[] {0, 1, 5, 6, 15, 16}) {
             Telemetry.recordAgentSteps(value);
