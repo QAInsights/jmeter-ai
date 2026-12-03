@@ -2,6 +2,8 @@ package org.qainsights.jmeter.ai.gui;
 
 import java.awt.BorderLayout;
 import java.awt.Color;
+import java.awt.Component;
+import java.awt.Container;
 import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
@@ -9,17 +11,22 @@ import java.awt.Font;
 import java.awt.Insets;
 import java.awt.event.MouseEvent;
 import java.awt.event.MouseMotionAdapter;
+import java.util.ArrayList;
+import java.util.List;
 import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
 import javax.swing.ImageIcon;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.JTextArea;
 import javax.swing.JTextPane;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 import javax.swing.text.BadLocationException;
+import javax.swing.text.Caret;
 import javax.swing.text.DefaultCaret;
+import javax.swing.text.Element;
 import javax.swing.text.SimpleAttributeSet;
 import javax.swing.text.Style;
 import javax.swing.text.StyleConstants;
@@ -74,11 +81,13 @@ class MessageCard extends JPanel {
     private java.util.function.Consumer<String> savePromptHandler;
     private java.util.function.Consumer<String> editHandler;
     private Runnable retryHandler;
+    private JButton copyButton;
     private JButton savePromptButton;
     private JButton editButton;
     private JButton retryButton;
     private Timer copyResetTimer;
     private String pendingMarkdown;
+    private boolean markdownRendered;
 
     MessageCard(Role role, Font font, MessageProcessor messageProcessor) {
         super(new BorderLayout());
@@ -88,7 +97,6 @@ class MessageCard extends JPanel {
         // Always non-opaque: the user bubble's rounded background is painted
         // manually in paintComponent (a JPanel background fill is rectangular).
         setOpaque(false);
-        applyTheme();
         setBorder(
             BorderFactory.createCompoundBorder(
                 BorderFactory.createEmptyBorder(
@@ -130,10 +138,9 @@ class MessageCard extends JPanel {
             }
         });
         body.setOpaque(false);
-        if (font != null) {
-            body.setFont(font);
-        }
         add(body, BorderLayout.CENTER);
+        applyFont(font);
+        applyTheme();
     }
 
     /** Registers the attachment lookup used to render file chips for {@code [file:<id>]} markers. */
@@ -250,18 +257,13 @@ class MessageCard extends JPanel {
         senderWrap.add(metaLabel, BorderLayout.CENTER);
         header.add(senderWrap, BorderLayout.CENTER);
 
-        JButton copy = new QuietButton("Copy");
+        JButton copy = copyButton = new QuietButton("Copy");
         copy.setIcon(ActionIcons.copy(12));
         copy.setIconTextGap(UiTokens.SPACE_1);
         copy.setToolTipText("Copy this message");
         copy.setFont(UiTokens.caption(copy.getFont()));
         copy.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        copy.setText("Copied \u2713");
-        java.awt.Dimension copiedSize = copy.getPreferredSize();
-        copy.setText("Copy");
-        copy.setPreferredSize(new java.awt.Dimension(
-                Math.max(copy.getPreferredSize().width, copiedSize.width),
-                Math.max(copy.getPreferredSize().height, copiedSize.height)));
+        sizeCopyButton();
         copyResetTimer = new Timer(2000, ev -> copy.setText("Copy"));
         copyResetTimer.setRepeats(false);
         copy.addActionListener(e -> {
@@ -320,6 +322,18 @@ class MessageCard extends JPanel {
         return header;
     }
 
+    private void sizeCopyButton() {
+        String label = copyButton.getText();
+        copyButton.setPreferredSize(null);
+        copyButton.setText("Copy");
+        Dimension normal = copyButton.getPreferredSize();
+        copyButton.setText("Copied \u2713");
+        Dimension copied = copyButton.getPreferredSize();
+        copyButton.setText(label);
+        copyButton.setPreferredSize(new Dimension(
+                Math.max(normal.width, copied.width), Math.max(normal.height, copied.height)));
+    }
+
     /** The raw (markdown-source) text of this message. */
     String getText() {
         return rawText.toString();
@@ -337,15 +351,17 @@ class MessageCard extends JPanel {
         pendingMarkdown = null;
         rawText.setLength(0);
         rawText.append(markdown);
+        markdownRendered = true;
+        renderMarkdown(markdown);
+    }
+
+    private void renderMarkdown(String markdown) {
         try {
             body.setText("");
             StyledDocument doc = body.getStyledDocument();
             Style defaultStyle = doc.getStyle("default");
             if (defaultStyle != null) {
-                StyleConstants.setForeground(
-                    defaultStyle,
-                    ThemeColors.themeColor("TextPane.foreground", Color.BLACK)
-                );
+                StyleConstants.setForeground(defaultStyle, ThemeColors.foreground());
             }
             messageProcessor.appendMessage(doc, markdown, null, true);
         } catch (BadLocationException e) {
@@ -368,7 +384,43 @@ class MessageCard extends JPanel {
     private void renderPendingMarkdown() {
         if (pendingMarkdown != null && body.getSelectionStart() == body.getSelectionEnd()) {
             setMarkdownContent(pendingMarkdown);
-            setMaximumSize(new Dimension(Integer.MAX_VALUE, getPreferredSize().height));
+            fitRenderedHeight();
+        }
+    }
+
+    private void fitRenderedHeight() {
+        setMaximumSize(new Dimension(Integer.MAX_VALUE, getPreferredSize().height));
+    }
+
+    private record Selection(int dot, int mark, boolean visible) {
+        Selection(Caret caret) {
+            this(caret.getDot(), caret.getMark(), caret.isSelectionVisible());
+        }
+
+        void restore(Caret caret) {
+            caret.setDot(mark);
+            caret.moveDot(dot);
+            caret.setSelectionVisible(visible);
+        }
+    }
+
+    private static List<JTextArea> embeddedTextAreas(StyledDocument doc) {
+        List<JTextArea> areas = new ArrayList<>();
+        for (int offset = 0; offset < doc.getLength();) {
+            Element run = doc.getCharacterElement(offset);
+            collectTextAreas(StyleConstants.getComponent(run.getAttributes()), areas);
+            offset = run.getEndOffset();
+        }
+        return areas;
+    }
+
+    private static void collectTextAreas(Component component, List<JTextArea> areas) {
+        if (component instanceof JTextArea area) {
+            areas.add(area);
+        } else if (component instanceof Container container) {
+            for (Component child : container.getComponents()) {
+                collectTextAreas(child, areas);
+            }
         }
     }
 
@@ -385,6 +437,7 @@ class MessageCard extends JPanel {
 
     /** Shows plain text without markdown parsing (e.g. user messages). */
     void setPlainContent(String text) {
+        markdownRendered = false;
         rawText.setLength(0);
         rawText.append(text);
         java.util.List<String> markerIds =
@@ -437,6 +490,17 @@ class MessageCard extends JPanel {
     void applyFont(Font font) {
         if (font != null) {
             body.setFont(font);
+            if (senderLabel != null) {
+                senderLabel.setFont(UiTokens.label(font));
+            }
+            Font actionFont = UiTokens.caption(font);
+            copyButton.setFont(actionFont);
+            sizeCopyButton();
+            for (JButton action : new JButton[] {savePromptButton, editButton, retryButton}) {
+                if (action != null) {
+                    action.setFont(actionFont);
+                }
+            }
         }
     }
 
@@ -446,8 +510,35 @@ class MessageCard extends JPanel {
             setBackground(ThemeColors.userBubbleBackground());
         }
         applySenderTheme();
+        if (chipsPanel != null) {
+            for (Component chip : chipsPanel.getComponents()) {
+                chip.setForeground(ThemeColors.secondaryText());
+            }
+        }
         if (body != null) {
-            body.setForeground(ThemeColors.foreground());
+            Color fg = ThemeColors.foreground();
+            body.setForeground(fg);
+            StyledDocument doc = body.getStyledDocument();
+            Style defaultStyle = doc.getStyle("default");
+            if (defaultStyle != null) {
+                StyleConstants.setForeground(defaultStyle, fg);
+            }
+            if (markdownRendered && pendingMarkdown == null) {
+                int dot = body.getCaret().getDot();
+                int mark = body.getCaret().getMark();
+                List<Selection> codeSelections = embeddedTextAreas(doc).stream()
+                        .map(area -> new Selection(area.getCaret())).toList();
+                renderMarkdown(rawText.toString());
+                body.getCaret().setDot(Math.min(mark, doc.getLength()));
+                body.getCaret().moveDot(Math.min(dot, doc.getLength()));
+                if (!codeSelections.isEmpty()) {
+                    List<JTextArea> codeAreas = embeddedTextAreas(doc);
+                    for (int i = 0; i < Math.min(codeSelections.size(), codeAreas.size()); i++) {
+                        codeSelections.get(i).restore(codeAreas.get(i).getCaret());
+                    }
+                }
+                fitRenderedHeight();
+            }
         }
         repaint();
     }

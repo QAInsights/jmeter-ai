@@ -2,10 +2,25 @@ package org.qainsights.jmeter.ai.intellisense;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeEach;
+import java.awt.BorderLayout;
+import java.awt.DefaultKeyboardFocusManager;
+import java.awt.Font;
+import java.awt.GraphicsEnvironment;
+import java.awt.Point;
+import java.awt.Rectangle;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.util.Arrays;
 import java.util.List;
+import javax.swing.JFrame;
+import javax.swing.JLabel;
+import javax.swing.JPopupMenu;
+import javax.swing.JScrollPane;
+import javax.swing.JTextArea;
+import javax.swing.JTextField;
+import javax.swing.SwingUtilities;
+import org.qainsights.jmeter.ai.gui.theme.UiTokens;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
@@ -20,6 +35,115 @@ public class IntellisensePopupTest {
         popup = new IntellisensePopup();
     }
     
+    @Test
+    void reapplyingThemeUpdatesPopupColorsWithoutClearingSelection() {
+        popup.suggestionList.setListData(new String[] {"@lint"});
+        popup.setSelectedIndex(0);
+        popup.suggestionList.setSelectionBackground(java.awt.Color.MAGENTA);
+        var container = (javax.swing.JPopupMenu) popup.scrollPane.getParent();
+        container.setBackground(java.awt.Color.MAGENTA);
+
+        popup.applyTheme();
+
+        assertEquals("@lint", popup.getSelectedValue());
+        assertEquals(org.qainsights.jmeter.ai.gui.theme.ThemeColors.selectedBackground(),
+                popup.suggestionList.getSelectionBackground());
+        assertEquals(org.qainsights.jmeter.ai.gui.theme.ThemeColors.elevatedSurface(), container.getBackground());
+    }
+
+    @Test
+    void zoomResizesAndRedocksAnOpenPopupWithoutLosingSelection() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        SwingUtilities.invokeAndWait(() -> {
+            JFrame frame = new JFrame();
+            JTextArea composer = new JTextArea("line\n".repeat(40));
+            JScrollPane scroller = new JScrollPane(composer);
+            InputBoxIntellisense intellisense =
+                    new InputBoxIntellisense(composer, new DefaultKeyboardFocusManager());
+            IntellisensePopup open = intellisense.popup();
+            try {
+                frame.add(scroller, BorderLayout.CENTER);
+                frame.setBounds(100, 260, 540, 300);
+                frame.setVisible(true);
+                Font base = composer.getFont();
+                intellisense.applyZoom(base, 1f);
+                assertFalse(open.isVisible());
+                scroller.getViewport().setViewPosition(new Point(0, 30));
+                assertTrue(scroller.getViewport().getViewPosition().y > 0);
+                Point dock = SwingUtilities.convertPoint(scroller.getViewport(), 0, 0, composer);
+                open.showAbove(composer, dock.x, dock.y, List.of("@code", "@lint"));
+                open.setSelectedIndex(1);
+                JPopupMenu menu = (JPopupMenu) open.scrollPane.getParent();
+                JLabel footer = (JLabel) menu.getComponent(1);
+                int originalHeight = menu.getPreferredSize().height;
+                Font zoomed = base.deriveFont(base.getSize2D() * 1.5f);
+
+                intellisense.applyZoom(zoomed, 1.5f);
+
+                assertTrue(open.isVisible());
+                assertEquals("@lint", open.getSelectedValue());
+                assertEquals(zoomed, open.suggestionList.getFont());
+                assertEquals(Math.round(UiTokens.SUGGESTION_ROW_HEIGHT * 1.5f),
+                        open.suggestionList.getFixedCellHeight());
+                JLabel row = (JLabel) open.suggestionList.getCellRenderer()
+                        .getListCellRendererComponent(open.suggestionList, "@lint", 1, true, false);
+                assertEquals(zoomed, row.getFont());
+                assertTrue(row.getText().contains("font-size:14px"));
+                assertEquals(15.75f, footer.getFont().getSize2D());
+                assertEquals(composer.getWidth(), menu.getPreferredSize().width);
+                assertTrue(menu.getPreferredSize().height > originalHeight);
+                assertEquals(scroller.getViewport().getLocationOnScreen().y,
+                        menu.getLocationOnScreen().y + menu.getPreferredSize().height);
+
+                intellisense.applyZoom(base, 1f);
+
+                assertEquals(originalHeight, menu.getPreferredSize().height);
+                assertEquals("@lint", open.getSelectedValue());
+            } finally {
+                open.hide();
+                frame.dispose();
+            }
+        });
+    }
+
+    @Test
+    void resizeKeepsAnOpenPopupOnScreenNearTheTopEdge() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        SwingUtilities.invokeAndWait(() -> {
+            JFrame frame = new JFrame();
+            JTextField composer = new JTextField();
+            IntellisensePopup open = new IntellisensePopup();
+            try {
+                Rectangle screen = frame.getGraphicsConfiguration().getBounds();
+                frame.setUndecorated(true);
+                frame.add(composer, BorderLayout.SOUTH);
+                frame.setBounds(screen.x + 50, screen.y + 20, 540, 140);
+                frame.setVisible(true);
+                List<String> suggestions = List.of("@code", "@lint");
+                open.showAbove(composer, 0, 0, suggestions);
+                open.setSelectedIndex(1);
+                JPopupMenu menu = (JPopupMenu) open.scrollPane.getParent();
+                assertTrue(menu.getLocationOnScreen().y > screen.y);
+
+                Font base = composer.getFont();
+                open.applyZoom(base.deriveFont(base.getSize2D() * 2f), 2f);
+                open.resizeAbove(composer, new Point());
+
+                assertTrue(composer.getLocationOnScreen().y - menu.getHeight() < screen.y);
+                Point resizedLocation = menu.getLocationOnScreen();
+                assertTrue(screen.contains(new Rectangle(resizedLocation, menu.getSize())));
+                assertEquals("@lint", open.getSelectedValue());
+
+                open.hide();
+                open.showAbove(composer, 0, 0, suggestions);
+                assertEquals(menu.getLocationOnScreen(), resizedLocation);
+            } finally {
+                open.hide();
+                frame.dispose();
+            }
+        });
+    }
+
     @Test
     public void testInitialState() {
         assertFalse(popup.isVisible());

@@ -13,7 +13,7 @@ public final class RecordingConfigDialog extends JDialog {
     private final JTextArea promptArea = new JTextArea(4, 30);
     private final JTextField baseUriField = new JTextField(30);
     private final JComboBox<String> browserCombo = new JComboBox<>(new String[]{"chromium", "firefox"});
-    private final JCheckBox discardChangesCheck = new JCheckBox("Unsaved changes detected. Discard and replace current test plan?", true);
+    private final JCheckBox discardChangesCheck = new JCheckBox("Unsaved changes detected. Discard and replace current test plan?", false);
     
     private SessionConfig resultConfig;
     private boolean confirmed = false;
@@ -73,6 +73,10 @@ public final class RecordingConfigDialog extends JDialog {
         btnPanel.add(cancel);
         btnPanel.add(start);
         getRootPane().setDefaultButton(start);
+        getRootPane().registerKeyboardAction(
+                e -> dispose(),
+                KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ESCAPE, 0),
+                JComponent.WHEN_IN_FOCUSED_WINDOW);
         return btnPanel;
     }
 

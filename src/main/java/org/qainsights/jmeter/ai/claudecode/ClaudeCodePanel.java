@@ -179,17 +179,28 @@ public class ClaudeCodePanel extends JPanel {
         reloadBtn.addActionListener(e -> reloadTestPlan(openPlanFile(), true));
         buttonPanel.add(reloadBtn);
 
-        JButton refreshBtn = createHeaderButton("\u21BB Context", "Send test plan context to AI CLI");
+        String cliName = selectedCli != null ? selectedCli.getName() : "AI CLI";
+        JButton refreshBtn = createHeaderButton("\u21BB Context", "Send test plan context to " + cliName);
         refreshBtn.addActionListener(e -> sendTestPlanContext());
         buttonPanel.add(refreshBtn);
 
-        JButton restartBtn = createHeaderButton("\u25B6 Restart", "Restart AI CLI");
+        JButton restartBtn = createHeaderButton("\u25B6 Restart", "Restart " + cliName);
         restartBtn.addActionListener(e -> restartClaudeCode());
         buttonPanel.add(restartBtn);
 
-        JButton stopBtn = createHeaderButton("\u25A0 Stop", "Stop AI CLI");
+        JButton stopBtn = createHeaderButton("\u25A0 Stop", "Stop " + cliName);
         stopBtn.addActionListener(e -> stopClaudeCode());
         buttonPanel.add(stopBtn);
+
+        if (cliComboBox != null) {
+            cliComboBox.addActionListener(e -> {
+                AiCliAdapter selected = (AiCliAdapter) cliComboBox.getSelectedItem();
+                String active = selected != null ? selected.getName() : "AI CLI";
+                refreshBtn.setToolTipText("Send test plan context to " + active);
+                restartBtn.setToolTipText("Restart " + active);
+                stopBtn.setToolTipText("Stop " + active);
+            });
+        }
 
         return layoutHeader(leftPanel, buttonPanel);
     }

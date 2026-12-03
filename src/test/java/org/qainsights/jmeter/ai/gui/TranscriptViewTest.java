@@ -39,6 +39,19 @@ class TranscriptViewTest {
         return false;
     }
 
+    @Test
+    void refreshThemeUpdatesTheMakeItPassButton() {
+        TranscriptView view = view();
+        view.addMakeItPassOffer(() -> { });
+        QuietButton offer = new ComponentFinder<>(QuietButton.class).findComponentIn(view);
+        assertEquals("Make it pass", offer.getText());
+        offer.setForeground(java.awt.Color.MAGENTA);
+
+        view.refreshTheme();
+
+        assertEquals(org.qainsights.jmeter.ai.gui.theme.ThemeColors.onAccent(), offer.getForeground());
+    }
+
     private TranscriptView view() {
         return new TranscriptView(
             new Font(Font.DIALOG, Font.PLAIN, 13)

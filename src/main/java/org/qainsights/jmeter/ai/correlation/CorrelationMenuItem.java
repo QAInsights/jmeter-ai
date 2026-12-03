@@ -1,5 +1,6 @@
 package org.qainsights.jmeter.ai.correlation;
 
+import org.apache.jmeter.gui.GuiPackage;
 import org.qainsights.jmeter.ai.telemetry.Telemetry;
 import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
 
@@ -18,7 +19,11 @@ public class CorrelationMenuItem extends JMenuItem implements ActionListener {
     @Override
     public void actionPerformed(ActionEvent e) {
         Telemetry.record(TelemetryFeature.CORRELATION_STUDIO_OPEN);
-        Frame frame = (Frame) SwingUtilities.getWindowAncestor(this);
+        GuiPackage gui = GuiPackage.getInstance();
+        Frame frame = gui != null ? gui.getMainFrame() : null;
+        if (frame == null && SwingUtilities.getWindowAncestor(this) instanceof Frame ancestor) {
+            frame = ancestor;
+        }
         CorrelationReviewDialog dialog = new CorrelationReviewDialog(frame);
         dialog.setVisible(true);
     }

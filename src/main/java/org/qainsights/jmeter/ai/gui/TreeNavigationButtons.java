@@ -1,7 +1,11 @@
 package org.qainsights.jmeter.ai.gui;
 
 import javax.swing.JButton;
+import javax.swing.JTree;
 import javax.swing.SwingConstants;
+import javax.swing.SwingUtilities;
+import javax.swing.event.TreeModelEvent;
+import javax.swing.event.TreeModelListener;
 import java.awt.Dimension;
 import java.awt.Insets;
 import java.awt.event.ActionEvent;
@@ -9,6 +13,7 @@ import java.awt.event.ActionListener;
 import javax.swing.tree.TreeNode;
 import javax.swing.tree.TreePath;
 import org.apache.jmeter.gui.GuiPackage;
+import org.apache.jmeter.gui.tree.JMeterTreeListener;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -24,8 +29,8 @@ public class TreeNavigationButtons {
         downButton = new QuietButton("").iconOnly();
         upButton.setIcon(ActionIcons.chevronUp(15));
         downButton.setIcon(ActionIcons.chevronDown(15));
-        configureButton(upButton, "Navigate Up");
-        configureButton(downButton, "Navigate Down");
+        configureButton(upButton, "Select previous element in tree");
+        configureButton(downButton, "Select next element in tree");
         log.info("TreeNavigationButtons initialized");
     }
     
@@ -76,14 +81,48 @@ public class TreeNavigationButtons {
         
         // Add a property change listener to update button state when selection changes
         GuiPackage guiPackage = GuiPackage.getInstance();
-        if (guiPackage != null && guiPackage.getTreeListener() != null) {
-            guiPackage.getTreeListener().getJTree().addTreeSelectionListener(e -> {
+        JTree tree = guiPackage != null && guiPackage.getTreeListener() != null
+                ? guiPackage.getTreeListener().getJTree() : null;
+        if (tree != null) {
+            tree.addTreeSelectionListener(e -> {
                 // Small delay to ensure the current node is updated
                 javax.swing.SwingUtilities.invokeLater(() -> {
                     log.info("Tree selection changed, updating button state");
                     updateUpButtonState();
                 });
             });
+            TreeModelListener modelListener = new TreeModelListener() {
+                @Override
+                public void treeNodesChanged(TreeModelEvent e) {
+                    refresh();
+                }
+
+                @Override
+                public void treeNodesInserted(TreeModelEvent e) {
+                    refresh();
+                }
+
+                @Override
+                public void treeNodesRemoved(TreeModelEvent e) {
+                    refresh();
+                }
+
+                @Override
+                public void treeStructureChanged(TreeModelEvent e) {
+                    refresh();
+                }
+
+                private void refresh() {
+                    if (SwingUtilities.isEventDispatchThread()) {
+                        updateUpButtonState();
+                    } else {
+                        SwingUtilities.invokeLater(TreeNavigationButtons.this::updateUpButtonState);
+                    }
+                }
+            };
+            if (tree.getModel() != null) {
+                tree.getModel().addTreeModelListener(modelListener);
+            }
         } else {
             log.warn("GuiPackage or TreeListener is null, navigation buttons may not work properly");
         }
@@ -171,14 +210,13 @@ public class TreeNavigationButtons {
      */
     private void updateUpButtonState() {
         GuiPackage guiPackage = GuiPackage.getInstance();
-        if (guiPackage == null) {
-            upButton.setEnabled(false);
-            return;
-        }
-        
-        JMeterTreeNode currentNode = guiPackage.getTreeListener().getCurrentNode();
+        JMeterTreeListener listener = guiPackage == null ? null : guiPackage.getTreeListener();
+        JTree tree = listener == null ? null : listener.getJTree();
+        JMeterTreeNode currentNode = tree == null || tree.isSelectionEmpty()
+                ? null : listener.getCurrentNode();
         if (currentNode == null) {
             upButton.setEnabled(false);
+            downButton.setEnabled(false);
             return;
         }
         
@@ -197,6 +235,28 @@ public class TreeNavigationButtons {
             log.info("Enabling up button for node: {}", nodeName);
             upButton.setEnabled(true);
         }
+        downButton.setEnabled(hasNextNode(currentNode));
+    }
+
+    private static boolean hasNextNode(JMeterTreeNode node) {
+        if (node.getChildCount() > 0) {
+            return true;
+        }
+        TreeNode current = node;
+        TreeNode parent = current.getParent();
+        while (parent != null) {
+            for (int i = 0; i < parent.getChildCount(); i++) {
+                if (parent.getChildAt(i) == current) {
+                    if (i < parent.getChildCount() - 1) {
+                        return true;
+                    }
+                    break;
+                }
+            }
+            current = parent;
+            parent = current.getParent();
+        }
+        return false;
     }
 
     public void setDownButtonActionListener() {

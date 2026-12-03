@@ -1,6 +1,24 @@
 package org.qainsights.jmeter.ai.gui;
 
 import org.junit.jupiter.api.Test;
+import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
+import org.qainsights.jmeter.ai.gui.theme.UiTokens;
+
+import java.awt.Color;
+import java.awt.Component;
+import java.awt.Container;
+import java.awt.Dimension;
+import java.awt.Font;
+import java.util.Arrays;
+import java.util.List;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
+import javax.swing.JButton;
+import javax.swing.JLabel;
+import javax.swing.JTextArea;
+import javax.swing.SwingUtilities;
+import javax.swing.UIManager;
+import javax.swing.text.StyleConstants;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -82,6 +100,109 @@ class MessageCardTest {
         card.setMarkdownContent("**bold** text");
         assertTrue(bodyText(card).contains("bold text"));
         assertFalse(bodyText(card).contains("**"));
+    }
+
+    @Test
+    void themeRefreshRecolorsMarkdownAndAttachmentChipsWithoutLosingSelection() throws Exception {
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            Object old = UIManager.put("Panel.background", Color.WHITE);
+            try {
+                MessageCard assistant = card(MessageCard.Role.ASSISTANT);
+                assistant.setMarkdownContent("[example](https://example.com)\n\n```text\ncode\n```");
+                var body = findBody(assistant);
+                body.select(1, 4);
+                var document = body.getStyledDocument();
+                Color oldLink = StyleConstants.getForeground(document.getCharacterElement(0).getAttributes());
+
+                MessageCard user = card(MessageCard.Role.USER);
+                user.setPlainContent("Hello [file:sample]");
+                JLabel chip = descendants(user).filter(JLabel.class::isInstance).map(JLabel.class::cast)
+                        .filter(label -> "[file:sample]".equals(label.getText())).findFirst().orElseThrow();
+
+                UIManager.put("Panel.background", Color.BLACK);
+                assistant.applyTheme();
+                user.applyTheme();
+
+                assertFalse(oldLink.equals(ThemeColors.accent()));
+                assertEquals(ThemeColors.accent(),
+                        StyleConstants.getForeground(document.getCharacterElement(0).getAttributes()));
+                Component code = java.util.stream.IntStream.range(0, document.getLength())
+                        .mapToObj(i -> StyleConstants.getComponent(document.getCharacterElement(i).getAttributes()))
+                        .filter(java.util.Objects::nonNull).findFirst().orElseThrow();
+                assertEquals(ThemeColors.codeBackground(), code.getBackground());
+                assertEquals(ThemeColors.secondaryText(), chip.getForeground());
+                assertEquals("xam", body.getSelectedText());
+            } finally {
+                UIManager.put("Panel.background", old);
+            }
+        });
+    }
+
+    @Test
+    void themeRebuildPreservesEachCodeSelectionAndResizesTheCard() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            Object old = UIManager.put("TextField.font", new Font(Font.DIALOG, Font.PLAIN, 12));
+            try {
+                MessageCard card = card(MessageCard.Role.ASSISTANT);
+                card.setMarkdownContent("```text\nfirst line\nsecond line\nthird line\n```\n\n"
+                        + "```text\nother block\n```");
+                int oldHeight = card.getPreferredSize().height;
+                card.setMaximumSize(new Dimension(Integer.MAX_VALUE, oldHeight));
+                List<JTextArea> before = codeAreas(card);
+                assertEquals(2, before.size());
+                before.get(0).getCaret().setDot(5);
+                before.get(0).getCaret().moveDot(0);
+                before.get(0).getCaret().setSelectionVisible(true);
+                before.get(1).select(6, 11);
+
+                UIManager.put("TextField.font", new Font(Font.DIALOG, Font.PLAIN, 32));
+                card.applyTheme();
+
+                List<JTextArea> after = codeAreas(card);
+                assertEquals("first", after.get(0).getSelectedText());
+                assertEquals(0, after.get(0).getCaret().getDot());
+                assertTrue(after.get(0).getCaret().isSelectionVisible());
+                assertEquals("block", after.get(1).getSelectedText());
+                assertTrue(card.getPreferredSize().height > oldHeight);
+                assertEquals(card.getPreferredSize().height, card.getMaximumSize().height);
+            } finally {
+                UIManager.put("TextField.font", old);
+            }
+        });
+    }
+
+    private static List<JTextArea> codeAreas(MessageCard card) {
+        var doc = findBody(card).getStyledDocument();
+        return IntStream.range(0, doc.getLength())
+                .mapToObj(i -> StyleConstants.getComponent(doc.getCharacterElement(i).getAttributes()))
+                .filter(Container.class::isInstance).distinct().map(Container.class::cast)
+                .flatMap(MessageCardTest::descendants)
+                .filter(JTextArea.class::isInstance).map(JTextArea.class::cast).toList();
+    }
+
+    @Test
+    void zoomScalesCopyAndSavePromptAndKeepsRoomForCopyFeedback() {
+        MessageCard card = card(MessageCard.Role.USER);
+        JButton copy = action(card, "Copy");
+        int initialWidth = copy.getPreferredSize().width;
+        Font zoom = new Font(Font.DIALOG, Font.PLAIN, 24);
+
+        card.applyFont(zoom);
+
+        assertEquals(UiTokens.caption(zoom), copy.getFont());
+        assertEquals(UiTokens.caption(zoom), action(card, "Save prompt").getFont());
+        assertTrue(copy.getPreferredSize().width > initialWidth);
+    }
+
+    private static JButton action(MessageCard card, String text) {
+        return descendants(card).filter(JButton.class::isInstance).map(JButton.class::cast)
+                .filter(button -> text.equals(button.getText())).findFirst().orElseThrow();
+    }
+
+    private static Stream<Component> descendants(Container root) {
+        return Arrays.stream(root.getComponents()).flatMap(child ->
+                child instanceof Container container ? Stream.concat(Stream.of(child), descendants(container))
+                        : Stream.of(child));
     }
 
     @Test

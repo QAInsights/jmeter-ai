@@ -60,6 +60,7 @@ final class ExtractThisDialog extends JDialog {
         JTextField variable = new JTextField(suggestions.get(0).variableName(), 22);
         JCheckBox replace = new JCheckBox();
         boolean[] edited = {false};
+        boolean[] updatingProgrammatically = {false};
 
         ButtonGroup group = new ButtonGroup();
         List<JRadioButton> radios = new ArrayList<>();
@@ -70,8 +71,12 @@ final class ExtractThisDialog extends JDialog {
                     + html(abbreviate(s.describe(), 90)) + "</code></html>");
             radio.addActionListener(e -> {
                 if (!edited[0]) {
-                    variable.setText(s.variableName());
-                    edited[0] = false;
+                    updatingProgrammatically[0] = true;
+                    try {
+                        variable.setText(s.variableName());
+                    } finally {
+                        updatingProgrammatically[0] = false;
+                    }
                 }
             });
             JLabel check = new JLabel("\u2714 returns " + quote(abbreviate(value, 40)));
@@ -106,12 +111,20 @@ final class ExtractThisDialog extends JDialog {
             replace.setToolTipText(String.join(", ", laterUseNames));
             form.add(replace);
         }
-        variable.addKeyListener(new java.awt.event.KeyAdapter() {
-            @Override
-            public void keyTyped(java.awt.event.KeyEvent e) {
-                edited[0] = true;
+        variable.getDocument().addDocumentListener(new DocumentListener() {
+            private void markEdited() {
+                if (!updatingProgrammatically[0]) {
+                    edited[0] = true;
+                }
             }
+            public void insertUpdate(DocumentEvent e) { markEdited(); }
+            public void removeUpdate(DocumentEvent e) { markEdited(); }
+            public void changedUpdate(DocumentEvent e) { markEdited(); }
         });
+        getRootPane().registerKeyboardAction(
+                e -> dispose(),
+                javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ESCAPE, 0),
+                javax.swing.JComponent.WHEN_IN_FOCUSED_WINDOW);
 
         JButton add = new JButton("Add under " + abbreviate(samplerName, 30));
         JButton cancel = new JButton("Cancel");
