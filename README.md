@@ -661,10 +661,11 @@ The redesigned chat panel uses shared spacing, typography, button, and theme tok
 - The lower row keeps attachments, prompt-history navigation, context/cost status, a responsive keyboard hint, and the primary send action together. **Send** swaps to **Stop** while a request is running.
 - `Enter` sends and `Shift+Enter` inserts a newline. IME composition is tracked so Enter can confirm Chinese, Japanese, or Korean input before sending.
 - The composer shows a theme-aware focus ring when active and a restrained animated gradient while the AI is processing.
+- The `@` suggestion popup scales with JMeter zoom and keeps its placement when the chat panel resizes.
 
 ### Searchable model picker
 
-- Search matches the friendly model name, provider name, or raw prefixed id, case-insensitively.
+- Search matches the friendly model name, provider name, or raw prefixed id, case-insensitively. Blank space in the query is ignored, and empty favorite entries stay hidden.
 - Two-line rows show provider plus available models.dev metadata: context window, input/output price per million tokens, vision, and thinking support. Unknown and local models remain usable without metadata.
 - Models are ordered **pinned → recently used → all others**. Pinned order is preserved, recents are most-recent-first and capped at eight, and the remainder is alphabetical by display name.
 - Use the toolbar star or the star zone on any picker row to pin/unpin. Pins, recents, and custom subscription models persist in `~/.jmeter-ai/model-selector.json` and stay synchronized across both star controls.
@@ -674,7 +675,7 @@ The redesigned chat panel uses shared spacing, typography, button, and theme tok
 ### Header and transcript
 
 - The responsive header keeps the new-conversation and overflow/export actions available on narrow panels while de-emphasizing optional identity or recording controls.
-- A dedicated welcome state, tinted user bubbles, flat assistant responses, Markdown/code/table rendering, attachment chips, and consistent light/dark colors improve scanning.
+- A dedicated welcome state, tinted user bubbles, flat assistant responses, Markdown/code/table rendering, attachment chips, and consistent light/dark colors improve scanning. The welcome state stacks two link cards: P95 Bench model comparisons and a **Share feedback** card that opens the Feather Wand feedback form in your browser. Code and chat selections survive look-and-feel changes, and tree navigation refreshes after edits.
 - Every message has **Copy**; user messages also expose **Save prompt** for the reusable prompt library.
 
 ## 🔍 Special Commands
@@ -1069,10 +1070,10 @@ Each tool call and result is streamed to the chat in real time, so you can follo
 
 ### Safety
 
-- **Destructive operations** (`delete_element`, `move_element`, `open_plan`, `import_plan_content`, `apply_correlation` and file-writing `parameterize_values`) show an **Allow/Deny confirmation dialog** before executing - with an impact preview, not just a tool name: deletes list the subtree (child count + names, force flag), moves show from → to, `open_plan` shows the file and warns about unsaved changes, `import_plan_content` shows the content size, correlation lists how many candidates it will touch, and parameterization previews the CSV write. Disable with `jmeter.ai.agent.confirm.destructive=false`.
+- **Destructive operations** (`delete_element`, `move_element`, `open_plan`, `import_plan_content`, `apply_correlation` and file-writing `parameterize_values`) show an **Allow/Deny confirmation dialog** before executing - with an impact preview, not just a tool name: deletes list the subtree (child count + names, force flag), moves show from → to, `open_plan` shows the file and warns about unsaved changes, `import_plan_content` shows the content size, correlation lists how many candidates it will touch and explains empty correlation stores, and parameterization previews the CSV write. Disable with `jmeter.ai.agent.confirm.destructive=false`.
 - **Bounded iterations**: The agent stops after `jmeter.ai.agent.max.iterations` (default 500) even if the task isn't complete.
 - **Graceful degradation**: If the agent loop fails (API error, malformed response, etc.), it falls back to a plain-text answer describing what it attempted.
-- **Undo**: All agent mutations fire the same JMeter tree-model events as GUI actions, so they're undoable with Ctrl+Z when `undo.history.size > 0`.
+- **Undo**: All agent mutations fire the same JMeter tree-model events as GUI actions, so they're undoable with Ctrl+Z when `undo.history.size > 0`. After an undo, the agent history is rewritten so the next request reasons about the restored plan.
 
 ### Examples
 
@@ -1166,7 +1167,7 @@ Then ask the client something like *"Open checkout.jmx in JMeter, add a Response
 
 ## 💨 Streaming AI Responses
 
-All configured AI services that support streaming provide real-time responses. AWS Bedrock uses the ConverseStream API for compatible chat models. Responses appear token-by-token as they are generated.
+All configured AI services that support streaming provide real-time responses. AWS Bedrock uses the ConverseStream API for compatible chat models. Responses appear token-by-token as they are generated. While output grows, the transcript keeps your scroll position and text selection: reading earlier replies stays put, selections remain highlighted when the stream completes, and chat follow resumes through reply layout changes.
 
 | Control | What it does |
 |---------|--------------|
@@ -1551,7 +1552,7 @@ Set `jmeter.ai.telemetry.url` to send pings somewhere else, for example your own
 
 ## 🪲 Report Issues
 
-Found a bug or have an idea? [Open an issue](https://github.com/qainsights/jmeter-ai/issues).
+Found a bug or have an idea? [Open an issue](https://github.com/qainsights/jmeter-ai/issues). For quick thoughts without an issue, the welcome screen's **Share feedback** card opens the [feedback form](https://forms.gle/mtLxtx8Vi8re4R1o8).
 
 ## ⛳️ Roadmap
 
