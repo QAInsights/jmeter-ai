@@ -784,7 +784,7 @@ public class AiChatPanel
     private JPanel createInputPanel(Font font) {
         geminiBorderPanel = new GeminiBorderPanel();
 
-        RichComposerPane input = new RichComposerPane(3, 8, 20);
+        RichComposerPane input = new RichComposerPane(3, 6, 20);
         input.setUndoRedoFallbacks(transcript.getActionMap().get("undoAction"),
                 transcript.getActionMap().get("redoAction"));
         input.setPlaceholder("Ask about your test plan, or type @ for commands & elements");
