@@ -134,6 +134,42 @@ final class ActionIcons {
         });
     }
 
+    static Icon regenerate(int size) {
+        return icon(size, (g2, x, y, s) -> {
+            int inset = Math.max(2, Math.round(s * 0.16f));
+            int d = s - inset * 2;
+            g2.drawArc(x + inset, y + inset, d, d, 45, 290);
+            int ax = x + s - inset;
+            int ay = y + inset + Math.max(2, Math.round(s * 0.18f));
+            g2.drawLine(ax, ay, ax - 3, ay - 2);
+            g2.drawLine(ax, ay, ax + 1, ay - 3);
+        });
+    }
+
+    static Icon thumbUp(int size) {
+        return thumb(size, true);
+    }
+
+    static Icon thumbDown(int size) {
+        return thumb(size, false);
+    }
+
+    private static Icon thumb(int size, boolean up) {
+        return icon(size, (g2, x, y, s) -> {
+            int pad = Math.max(2, Math.round(s * 0.16f));
+            int mid = s / 2;
+            if (up) {
+                g2.drawRect(x + pad, y + mid, Math.max(2, s / 5), s - mid - pad);
+                g2.drawRoundRect(x + pad + Math.max(3, s / 4), y + pad + 1,
+                        s - pad * 2 - Math.max(3, s / 4), s - pad * 2 - 1, 3, 3);
+            } else {
+                g2.drawRect(x + pad, y + pad, Math.max(2, s / 5), s - mid - pad);
+                g2.drawRoundRect(x + pad + Math.max(3, s / 4), y + pad,
+                        s - pad * 2 - Math.max(3, s / 4), s - pad * 2 - 1, 3, 3);
+            }
+        });
+    }
+
     private static Icon chevron(int size, boolean up) {
         return icon(size, (g2, x, y, s) -> {
             int left = x + Math.round(s * 0.2f);

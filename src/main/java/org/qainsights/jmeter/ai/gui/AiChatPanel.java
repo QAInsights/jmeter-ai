@@ -599,6 +599,8 @@ public class AiChatPanel
 
         transcript = new TranscriptView(font);
         transcript.addPropertyChangeListener("welcomeShowing", event -> refreshStarterSuggestion());
+        transcript.setWelcomeUseCaseHandler(this::onWelcomeUseCaseSelected);
+        transcript.setFollowUpHandler(suggestion -> loadPromptIntoComposer(suggestion.prompt()));
         transcript.setEditPromptHandler(this::loadPromptIntoComposer);
         transcript.setAssistantMetadataSupplier(this::currentAssistantMetadata);
         baseChatFontSize = font.getSize2D();
@@ -1201,6 +1203,18 @@ public class AiChatPanel
     static String shortcutHint(String key) {
         boolean mac = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("mac");
         return mac ? "\u2318\u21E7" + key : "Ctrl+Shift+" + key;
+    }
+
+    private void onWelcomeUseCaseSelected(WelcomeUseCaseGrid.UseCase useCase) {
+        if (useCase == null) {
+            return;
+        }
+        Telemetry.record(TelemetryFeature.CHAT_STARTER_PICK);
+        if ("record_flow".equals(useCase.id()) && recordingControl instanceof AbstractButton recordBtn) {
+            recordBtn.doClick();
+            return;
+        }
+        loadPromptIntoComposer(useCase.prompt());
     }
 
     private void loadPromptIntoComposer(String text) {

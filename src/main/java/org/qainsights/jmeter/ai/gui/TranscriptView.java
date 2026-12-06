@@ -49,6 +49,9 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
     private Runnable retryHandler;
     private java.util.function.Supplier<String> assistantMetadataSupplier;
     private WelcomePanel welcomePanel;
+    private Consumer<WelcomeUseCaseGrid.UseCase> welcomeUseCaseHandler;
+    private Consumer<FollowUpChipsPanel.Suggestion> followUpHandler;
+    private FollowUpChipsPanel followUpChipsPanel;
     private javax.swing.JLabel inlineNotice;
 
     TranscriptView(Font baseFont) {
@@ -62,6 +65,18 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
 
     // --- Messages -----------------------------------------------------------
 
+    void setWelcomeUseCaseHandler(Consumer<WelcomeUseCaseGrid.UseCase> handler) {
+        this.welcomeUseCaseHandler = handler;
+    }
+
+    void setFollowUpHandler(Consumer<FollowUpChipsPanel.Suggestion> handler) {
+        this.followUpHandler = handler;
+    }
+
+    FollowUpChipsPanel followUpChipsPanel() {
+        return followUpChipsPanel;
+    }
+
     void showWelcome(String markdown) {
         showWelcome(markdown, null, List.of(), null);
     }
@@ -69,7 +84,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
     void showWelcome(String markdown, Runnable connect,
                      List<WelcomeCardSpec> cards, Consumer<WelcomeCardSpec> onCardClick) {
         dismissWelcome();
-        welcomePanel = new WelcomePanel(markdown, baseFont, connect, cards, onCardClick);
+        welcomePanel = new WelcomePanel(markdown, baseFont, connect, cards, onCardClick, welcomeUseCaseHandler);
         welcomePanel.setAlignmentX(Component.LEFT_ALIGNMENT);
         insertBeforeGlue(welcomePanel);
         firePropertyChange("welcomeShowing", false, true);
@@ -148,6 +163,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
     /** Adds a user message bubble (plain text, no markdown parsing). */
     void addUserMessage(String text) {
         dismissInlineNotice();
+        dismissFollowUpChips();
         finishActivityIfRunning();
         MessageCard card = new MessageCard(
             MessageCard.Role.USER, baseFont, messageProcessor
@@ -174,6 +190,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         card.setMarkdownContent(markdown);
         addCard(card);
         attachRetryToLatestAssistant(card);
+        showFollowUpChips(markdown);
     }
 
     /** Adds a small colored system note (errors, cancellations, status). */
@@ -258,6 +275,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
             relayout(streamingCard);
             attachRetryToLatestAssistant(streamingCard);
             streamingCard = null;
+            showFollowUpChips(fullMarkdown);
         } else if (fullMarkdown != null && !fullMarkdown.isEmpty()) {
             addAssistantMessage(fullMarkdown);
         }
@@ -277,7 +295,33 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         relayout(streamingCard);
         attachRetryToLatestAssistant(streamingCard);
         streamingCard = null;
+        if (!partial.isBlank()) {
+            showFollowUpChips(partial);
+        }
         return partial;
+    }
+
+    private void showFollowUpChips(String replyMarkdown) {
+        dismissFollowUpChips();
+        if (followUpHandler == null || replyMarkdown == null || replyMarkdown.isBlank()) {
+            return;
+        }
+        List<FollowUpChipsPanel.Suggestion> suggestions = FollowUpChipsPanel.suggestFor(replyMarkdown);
+        if (suggestions.isEmpty()) {
+            return;
+        }
+        followUpChipsPanel = new FollowUpChipsPanel(suggestions, baseFont, followUpHandler);
+        insertBeforeGlue(followUpChipsPanel);
+        relayout(followUpChipsPanel);
+    }
+
+    private void dismissFollowUpChips() {
+        if (followUpChipsPanel != null) {
+            remove(followUpChipsPanel);
+            followUpChipsPanel = null;
+            revalidate();
+            repaint();
+        }
     }
 
     // --- Agent tool activity -------------------------------------------------
@@ -477,6 +521,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
             thinkingCard = null;
         }
         streamingCard = null;
+        dismissFollowUpChips();
         dismissWelcome();
         cards.clear();
         routeCards.clear();
@@ -496,6 +541,9 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         if (welcomePanel != null) {
             welcomePanel.applyFont(font);
         }
+        if (followUpChipsPanel != null) {
+            followUpChipsPanel.applyFont(font);
+        }
     }
 
     /** Re-applies theme-derived colors on look-and-feel changes. */
@@ -503,6 +551,8 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         for (Component child : getComponents()) {
             if (child instanceof MessageCard card) {
                 card.applyTheme();
+            } else if (child instanceof FollowUpChipsPanel chips) {
+                chips.applyTheme();
             } else if (child instanceof WelcomePanel welcome) {
                 welcome.applyTheme();
             } else if (child instanceof ToolActivityGroup group) {

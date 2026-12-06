@@ -4,7 +4,6 @@ import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Container;
-import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
@@ -15,14 +14,12 @@ import java.util.ArrayList;
 import java.util.List;
 import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
-import javax.swing.JButton;
 import javax.swing.ImageIcon;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JTextArea;
 import javax.swing.JTextPane;
 import javax.swing.SwingUtilities;
-import javax.swing.Timer;
 import javax.swing.text.BadLocationException;
 import javax.swing.text.Caret;
 import javax.swing.text.DefaultCaret;
@@ -79,14 +76,7 @@ class MessageCard extends JPanel {
     private final MessageProcessor messageProcessor;
     private final JPanel chipsPanel;
     private java.util.function.Function<String, org.qainsights.jmeter.ai.service.attach.Attachment> attachmentLookup;
-    private java.util.function.Consumer<String> savePromptHandler;
-    private java.util.function.Consumer<String> editHandler;
-    private Runnable retryHandler;
-    private JButton copyButton;
-    private JButton savePromptButton;
-    private JButton editButton;
-    private JButton retryButton;
-    private Timer copyResetTimer;
+    private final MessageActionsBar actionsBar;
     private String pendingMarkdown;
     private boolean markdownRendered;
     private final StreamingMarkdownController streamMarkdown =
@@ -142,8 +132,41 @@ class MessageCard extends JPanel {
         });
         body.setOpaque(false);
         add(body, BorderLayout.CENTER);
+        actionsBar = new MessageActionsBar(
+                role,
+                () -> role == Role.USER ? textWithAttachmentNames() : getText(),
+                this::textWithAttachmentNames,
+                this::textForPrompt);
+        add(actionsBar, BorderLayout.SOUTH);
+        installHoverTracking(this);
         applyFont(font);
         applyTheme();
+    }
+
+    private void installHoverTracking(Component target) {
+        java.awt.event.MouseAdapter hover = new java.awt.event.MouseAdapter() {
+            @Override
+            public void mouseEntered(MouseEvent e) {
+                actionsBar.setHovered(true);
+            }
+
+            @Override
+            public void mouseExited(MouseEvent e) {
+                java.awt.Point pt = SwingUtilities.convertPoint(
+                        e.getComponent(), e.getPoint(), MessageCard.this);
+                actionsBar.setHovered(contains(pt));
+            }
+        };
+        target.addMouseListener(hover);
+        if (target instanceof Container container) {
+            for (Component child : container.getComponents()) {
+                installHoverTracking(child);
+            }
+        }
+    }
+
+    MessageActionsBar actionsBar() {
+        return actionsBar;
     }
 
     /** Registers the attachment lookup used to render file chips for {@code [file:<id>]} markers. */
@@ -158,24 +181,15 @@ class MessageCard extends JPanel {
      * names). The button appears once a handler is set.
      */
     void setSavePromptHandler(java.util.function.Consumer<String> handler) {
-        this.savePromptHandler = handler;
-        if (savePromptButton != null) {
-            savePromptButton.setVisible(handler != null);
-        }
+        actionsBar.setSavePromptHandler(handler);
     }
 
     void setEditHandler(java.util.function.Consumer<String> handler) {
-        this.editHandler = handler;
-        if (editButton != null) {
-            editButton.setVisible(handler != null);
-        }
+        actionsBar.setEditHandler(handler);
     }
 
     void setRetryHandler(Runnable handler) {
-        this.retryHandler = handler;
-        if (retryButton != null) {
-            retryButton.setVisible(handler != null);
-        }
+        actionsBar.setRetryHandler(handler);
     }
 
     void setMetadata(String metadata) {
@@ -256,85 +270,13 @@ class MessageCard extends JPanel {
         metaLabel.setMinimumSize(new java.awt.Dimension(0, 0));
         metaLabel.setVisible(false);
         applySenderTheme();
+        if (actionsBar != null) {
+            actionsBar.applyTheme();
+        }
         senderWrap.add(senderLabel, BorderLayout.WEST);
         senderWrap.add(metaLabel, BorderLayout.CENTER);
         header.add(senderWrap, BorderLayout.CENTER);
-
-        JButton copy = copyButton = new QuietButton("Copy");
-        copy.setIcon(ActionIcons.copy(12));
-        copy.setIconTextGap(UiTokens.SPACE_1);
-        copy.setToolTipText("Copy this message");
-        copy.setFont(UiTokens.caption(copy.getFont()));
-        copy.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        sizeCopyButton();
-        copyResetTimer = new Timer(2000, ev -> copy.setText("Copy"));
-        copyResetTimer.setRepeats(false);
-        copy.addActionListener(e -> {
-            String clipboardText = role == Role.USER ? textWithAttachmentNames() : getText();
-            java.awt.Toolkit.getDefaultToolkit()
-                .getSystemClipboard()
-                .setContents(
-                    new java.awt.datatransfer.StringSelection(clipboardText),
-                    null
-                );
-            copy.setText("Copied \u2713");
-            copyResetTimer.restart();
-        });
-
-        JPanel copyWrap = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
-        copyWrap.setOpaque(false);
-        if (role == Role.USER) {
-            editButton = new QuietButton("Edit");
-            editButton.setToolTipText("Load this prompt back into the message box");
-            editButton.setFont(UiTokens.caption(editButton.getFont()));
-            editButton.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-            editButton.setVisible(editHandler != null);
-            editButton.addActionListener(e -> {
-                if (editHandler != null) {
-                    editHandler.accept(textWithAttachmentNames());
-                }
-            });
-            copyWrap.add(editButton);
-
-            savePromptButton = new QuietButton("Save prompt");
-            savePromptButton.setToolTipText("Save this message as a reusable prompt");
-            savePromptButton.setFont(UiTokens.caption(savePromptButton.getFont()));
-            savePromptButton.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-            savePromptButton.setVisible(savePromptHandler != null);
-            savePromptButton.addActionListener(e -> {
-                if (savePromptHandler != null) {
-                    savePromptHandler.accept(textForPrompt());
-                }
-            });
-            copyWrap.add(savePromptButton);
-        } else {
-            retryButton = new QuietButton("Retry");
-            retryButton.setToolTipText("Regenerate the last response");
-            retryButton.setFont(UiTokens.caption(retryButton.getFont()));
-            retryButton.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-            retryButton.setVisible(retryHandler != null);
-            retryButton.addActionListener(e -> {
-                if (retryHandler != null) {
-                    retryHandler.run();
-                }
-            });
-            copyWrap.add(retryButton);
-        }
-        copyWrap.add(copy);
-        header.add(copyWrap, BorderLayout.EAST);
         return header;
-    }
-
-    private void sizeCopyButton() {
-        String label = copyButton.getText();
-        copyButton.setPreferredSize(null);
-        copyButton.setText("Copy");
-        Dimension normal = copyButton.getPreferredSize();
-        copyButton.setText("Copied \u2713");
-        Dimension copied = copyButton.getPreferredSize();
-        copyButton.setText(label);
-        copyButton.setPreferredSize(new Dimension(
-                Math.max(normal.width, copied.width), Math.max(normal.height, copied.height)));
     }
 
     /** The raw (markdown-source) text of this message. */
@@ -349,6 +291,7 @@ class MessageCard extends JPanel {
     @Override
     public void removeNotify() {
         streamMarkdown.stop();
+        actionsBar.stopTimers();
         super.removeNotify();
     }
 
@@ -536,14 +479,7 @@ class MessageCard extends JPanel {
             if (senderLabel != null) {
                 senderLabel.setFont(UiTokens.label(font));
             }
-            Font actionFont = UiTokens.caption(font);
-            copyButton.setFont(actionFont);
-            sizeCopyButton();
-            for (JButton action : new JButton[] {savePromptButton, editButton, retryButton}) {
-                if (action != null) {
-                    action.setFont(actionFont);
-                }
-            }
+            actionsBar.applyFont(font);
         }
     }
 
@@ -553,6 +489,9 @@ class MessageCard extends JPanel {
             setBackground(ThemeColors.userBubbleBackground());
         }
         applySenderTheme();
+        if (actionsBar != null) {
+            actionsBar.applyTheme();
+        }
         if (chipsPanel != null) {
             for (Component chip : chipsPanel.getComponents()) {
                 chip.setForeground(ThemeColors.secondaryText());

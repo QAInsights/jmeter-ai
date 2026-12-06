@@ -37,6 +37,8 @@ final class WelcomePanel extends JPanel {
     private final JLabel heading;
     private final QuietButton connectButton;
     private final JPanel actionRow;
+    private final WelcomeUseCaseGrid useCaseGrid;
+    private final JPanel promoFooter;
     private final List<WelcomeLinkCard> cards = new ArrayList<>();
     private final boolean compactSetup;
 
@@ -66,10 +68,17 @@ final class WelcomePanel extends JPanel {
 
     WelcomePanel(String markdown, Font font, Runnable connect,
                  List<WelcomeCardSpec> cardSpecs, Consumer<WelcomeCardSpec> onCardClick) {
+        this(markdown, font, connect, cardSpecs, onCardClick, null);
+    }
+
+    WelcomePanel(String markdown, Font font, Runnable connect,
+                 List<WelcomeCardSpec> cardSpecs, Consumer<WelcomeCardSpec> onCardClick,
+                 Consumer<WelcomeUseCaseGrid.UseCase> onUseCaseClick) {
         super(new GridBagLayout());
         this.markdown = markdown == null ? "" : markdown;
         compactSetup = connect != null;
-        if (cardSpecs != null && onCardClick != null) {
+        boolean hasPromos = cardSpecs != null && !cardSpecs.isEmpty() && onCardClick != null;
+        if (hasPromos && onUseCaseClick == null) {
             for (WelcomeCardSpec spec : cardSpecs) {
                 cards.add(new WelcomeLinkCard(
                         ActionIcons.welcomeIcon(spec.icon(), 18),
@@ -85,7 +94,7 @@ final class WelcomePanel extends JPanel {
         body.setOpaque(false);
 
         String firstLine = this.markdown.lines().findFirst().orElse("");
-        heading = !cards.isEmpty() && firstLine.startsWith("# ")
+        heading = (!cards.isEmpty() || onUseCaseClick != null) && firstLine.startsWith("# ")
                 ? new JLabel(firstLine.substring(2)) : null;
         String contentMarkdown = heading == null ? this.markdown
                 : this.markdown.substring(firstLine.length()).stripLeading();
@@ -139,9 +148,24 @@ final class WelcomePanel extends JPanel {
             connectButton = null;
             actionRow = null;
         }
-        for (int i = 0; i < cards.size(); i++) {
-            body.add(Box.createVerticalStrut(i == 0 ? UiTokens.SPACE_5 : UiTokens.SPACE_3));
-            body.add(cards.get(i));
+        if (onUseCaseClick != null) {
+            body.add(Box.createVerticalStrut(UiTokens.SPACE_4));
+            useCaseGrid = new WelcomeUseCaseGrid(font, onUseCaseClick);
+            body.add(useCaseGrid);
+            if (hasPromos) {
+                body.add(Box.createVerticalStrut(UiTokens.SPACE_5));
+                promoFooter = buildPromoFooter(cardSpecs, onCardClick, font);
+                body.add(promoFooter);
+            } else {
+                promoFooter = null;
+            }
+        } else {
+            useCaseGrid = null;
+            promoFooter = null;
+            for (int i = 0; i < cards.size(); i++) {
+                body.add(Box.createVerticalStrut(i == 0 ? UiTokens.SPACE_5 : UiTokens.SPACE_3));
+                body.add(cards.get(i));
+            }
         }
 
         GridBagConstraints constraints = new GridBagConstraints();
@@ -180,11 +204,53 @@ final class WelcomePanel extends JPanel {
         return connectButton;
     }
 
+    WelcomeUseCaseGrid useCaseGrid() {
+        return useCaseGrid;
+    }
+
+    JPanel promoFooter() {
+        return promoFooter;
+    }
+
+    private static JPanel buildPromoFooter(
+            List<WelcomeCardSpec> cardSpecs, Consumer<WelcomeCardSpec> onCardClick, Font font) {
+        JPanel footer = new JPanel(new WrapLayout(java.awt.FlowLayout.LEFT, UiTokens.SPACE_2, UiTokens.SPACE_1));
+        footer.setOpaque(false);
+        footer.setAlignmentX(Component.LEFT_ALIGNMENT);
+        footer.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(1, 0, 0, 0, ThemeColors.separator()),
+                BorderFactory.createEmptyBorder(UiTokens.SPACE_2, 0, 0, 0)));
+        for (WelcomeCardSpec spec : cardSpecs) {
+            QuietButton link = new QuietButton("", QuietButton.Kind.GHOST).compact();
+            link.putClientProperty("html.disable", Boolean.TRUE);
+            link.setText(spec.action().label());
+            link.setIcon(ActionIcons.welcomeIcon(spec.icon(), 13));
+            link.setIconTextGap(UiTokens.SPACE_1);
+            link.setToolTipText(spec.title() + " — " + spec.description());
+            if (font != null) {
+                link.setFont(UiTokens.caption(font));
+            }
+            link.setForeground(ThemeColors.secondaryText());
+            link.addActionListener(event -> onCardClick.accept(spec));
+            footer.add(link);
+        }
+        return footer;
+    }
+
     void applyFont(Font font) {
         if (font != null) {
             content.setFont(font);
             if (heading != null) {
                 heading.setFont(UiTokens.title(font));
+            }
+            if (useCaseGrid != null) {
+                useCaseGrid.applyFont(font);
+            }
+            if (promoFooter != null) {
+                Font caption = UiTokens.caption(font);
+                for (Component c : promoFooter.getComponents()) {
+                    c.setFont(caption);
+                }
             }
             for (WelcomeLinkCard card : cards) {
                 card.applyFont(font);
@@ -197,6 +263,17 @@ final class WelcomePanel extends JPanel {
         content.setForeground(ThemeColors.foreground());
         if (heading != null) {
             heading.setForeground(ThemeColors.foreground());
+        }
+        if (useCaseGrid != null) {
+            useCaseGrid.applyTheme();
+        }
+        if (promoFooter != null) {
+            promoFooter.setBorder(BorderFactory.createCompoundBorder(
+                    BorderFactory.createMatteBorder(1, 0, 0, 0, ThemeColors.separator()),
+                    BorderFactory.createEmptyBorder(UiTokens.SPACE_2, 0, 0, 0)));
+            for (Component c : promoFooter.getComponents()) {
+                c.setForeground(ThemeColors.secondaryText());
+            }
         }
         StyledDocument document = content.getStyledDocument();
         Style style = document.getStyle("default");
@@ -237,7 +314,7 @@ final class WelcomePanel extends JPanel {
                     rootView.getPreferredSpan(javax.swing.text.View.Y_AXIS));
         }
         int measuredContentHeight = measuredHeight + contentInsets.top + contentInsets.bottom;
-        int height = compactSetup || !cards.isEmpty()
+        int height = compactSetup || !cards.isEmpty() || useCaseGrid != null
                 ? Math.max(1, measuredContentHeight)
                 : Math.max(UiTokens.WELCOME_MIN_HEIGHT, measuredContentHeight + UiTokens.SPACE_8);
         content.setPreferredSize(new Dimension(resolvedWidth, height));
