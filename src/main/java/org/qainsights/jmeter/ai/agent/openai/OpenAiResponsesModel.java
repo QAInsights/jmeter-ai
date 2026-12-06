@@ -70,12 +70,15 @@ public final class OpenAiResponsesModel implements ChatModel {
             return seed;
         }
         for (int i = 0; i < alternatingTurns.size(); i++) {
-            EasyInputMessage.Role role = i % 2 == 0
-                    ? EasyInputMessage.Role.USER : EasyInputMessage.Role.ASSISTANT;
-            seed.add(ResponseInputItem.ofEasyInputMessage(EasyInputMessage.builder()
-                    .role(role)
-                    .content(alternatingTurns.get(i))
-                    .build()));
+            if (i % 2 == 0) {
+                seed.add(org.qainsights.jmeter.ai.service.MultimodalPayloadSupport
+                        .toResponsesUserItem(alternatingTurns.get(i)));
+            } else {
+                seed.add(ResponseInputItem.ofEasyInputMessage(EasyInputMessage.builder()
+                        .role(EasyInputMessage.Role.ASSISTANT)
+                        .content(alternatingTurns.get(i))
+                        .build()));
+            }
         }
         return seed;
     }
@@ -174,10 +177,7 @@ public final class OpenAiResponsesModel implements ChatModel {
     }
 
     private static ResponseInputItem userMessage(String text) {
-        return ResponseInputItem.ofEasyInputMessage(EasyInputMessage.builder()
-                .role(EasyInputMessage.Role.USER)
-                .content(text)
-                .build());
+        return org.qainsights.jmeter.ai.service.MultimodalPayloadSupport.toResponsesUserItem(text);
     }
 
     @Override

@@ -197,13 +197,16 @@ class AiChatPanelTest {
                 panel.dispatchEvent(new ComponentEvent(panel, ComponentEvent.COMPONENT_RESIZED));
                 assertFalse(composer.isValid());
             });
-            SwingUtilities.invokeAndWait(() -> resizeChatFrame(frame, 400));
             SwingUtilities.invokeAndWait(() -> {
+                resizeChatFrame(frame, 400);
                 frame.validate();
                 ComposerViewport composer = findComponent(frame, ComposerViewport.class);
-                assertTrue(composer.getHeight() <= 200);
+                assertTrue(composer.getHeight() <= 200,
+                        "Expected composer height <= 200 but was " + composer.getHeight()
+                                + " (panelHeight=" + frame.getContentPane().getHeight() + ")");
                 TranscriptView transcript = findComponent(frame, TranscriptView.class);
-                assertTrue(transcript.getVisibleRect().height > 0);
+                assertTrue(transcript.getVisibleRect().height > 0,
+                        "Expected visible transcript height > 0 but was " + transcript.getVisibleRect().height);
             });
         } finally {
             SwingUtilities.invokeAndWait(frame::dispose);

@@ -98,7 +98,7 @@ public final class GatewayConfig {
         return parseModels(AiConfig.getProperty("anthropic.models", ""));
     }
 
-    static Map<String, String> parseHeaders(String raw) {
+    public static Map<String, String> parseHeaders(String raw) {
         Map<String, String> headers = new LinkedHashMap<>();
         if (raw == null || raw.isEmpty()) {
             return headers;

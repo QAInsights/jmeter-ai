@@ -409,8 +409,13 @@ public class AiChatPanel
             }
         }
         for (ConversationSession.AttachmentSnapshot snapshot : session.attachments()) {
-            attachmentRegistry.restore(snapshot.id(), snapshot.fileName(), snapshot.content(),
-                    FileContentPreparer.Mode.parse(snapshot.mode()));
+            if (snapshot.image()) {
+                attachmentRegistry.restoreImage(snapshot.id(), snapshot.fileName(),
+                        snapshot.mimeType(), snapshot.content());
+            } else {
+                attachmentRegistry.restore(snapshot.id(), snapshot.fileName(), snapshot.content(),
+                        FileContentPreparer.Mode.parse(snapshot.mode()));
+            }
         }
         for (ConversationSession.Turn turn : session.displayTurns()) {
             if ("user".equals(turn.role())) {
@@ -729,6 +734,7 @@ public class AiChatPanel
 
         attachmentBar = new AttachmentBar(attachmentRegistry,
                 message -> runOnEdt(() -> transcript.addSystemMessage(message, ThemeColors.warning())));
+        attachmentBar.setSelectedModelSupplier(this::getSelectedModel);
         transcript.setAttachmentLookup(attachmentRegistry::find);
         transcript.setSavePromptHandler(body -> PromptEditDialog
                 .forNew(javax.swing.SwingUtilities.getWindowAncestor(this), promptLibrary(), body)
@@ -778,7 +784,7 @@ public class AiChatPanel
     private JPanel createInputPanel(Font font) {
         geminiBorderPanel = new GeminiBorderPanel();
 
-        RichComposerPane input = new RichComposerPane(1, 6, 20);
+        RichComposerPane input = new RichComposerPane(3, 6, 20);
         input.setUndoRedoFallbacks(transcript.getActionMap().get("undoAction"),
                 transcript.getActionMap().get("redoAction"));
         input.setPlaceholder("Ask about your test plan, or type @ for commands & elements");
@@ -894,7 +900,7 @@ public class AiChatPanel
 
         messageField.setTransferHandler(new AttachmentTransferHandler(
                 messageField.getTransferHandler(), attachmentBar::addFileAsync,
-                pastedText -> input.tokenizePastedLinks()));
+                pastedText -> input.tokenizePastedLinks(), attachmentBar::addImageAsync));
 
         // Options area below the text box keeps model selection and reasoning
         // beside the composer, with input actions and status on the final row.
@@ -1417,6 +1423,8 @@ public class AiChatPanel
             case OLLAMA -> model.startsWith("ollama:");
             case APPLE_ON_DEVICE -> model.startsWith(AppleFoundationAiService.MODEL_PREFIX);
             case OPENCODE -> model.startsWith(OpenCodeCliProvider.MODEL_PREFIX);
+            case CODEX -> model.startsWith(CodexCliProvider.MODEL_PREFIX);
+            case CLAUDE_CODE -> model.startsWith(ClaudeCodeCliProvider.MODEL_PREFIX);
             case SMART_ROUTING -> false;
         };
     }
@@ -1704,6 +1712,9 @@ public class AiChatPanel
     private void sendMessage() {
         String text = composerText().trim();
         String displayText = composerDisplayText().trim();
+        if (attachmentRegistry.hasPendingImages() && !attachmentBar.checkImageSupportedForCurrentModel()) {
+            return;
+        }
         if (attachmentBar.hasAttachments()) {
             String markers = attachmentBar.consumeMarkers();
             text += markers;
@@ -2099,8 +2110,10 @@ public class AiChatPanel
 
     @Override
     public List<String> resolveAttachmentMarkers(List<String> turns) {
+        boolean includeImages = org.qainsights.jmeter.ai.service.attach.ImageAttachmentCodec
+                .supportsImageInput(getSelectedModel());
         return turns.stream()
-                .map(attachmentRegistry::resolveInlineMarkers)
+                .map(turn -> attachmentRegistry.resolveInlineMarkers(turn, includeImages))
                 .collect(java.util.stream.Collectors.toList());
     }
 

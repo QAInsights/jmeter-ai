@@ -91,11 +91,17 @@ public final class ProviderConnectionTester {
     }
 
     public Result test(ProviderSetupOption option, String key, String ollamaHost, int ollamaPort) {
+        return test(option, key, ollamaHost, ollamaPort, null, null);
+    }
+
+    public Result test(ProviderSetupOption option, String key, String ollamaHost, int ollamaPort,
+                       String baseUrlOverride, String extraHeadersOverride) {
         if (option == null) {
             throw new IllegalArgumentException("A provider is required");
         }
         try {
-            HttpRequest request = requestFor(option, key, ollamaHost, ollamaPort);
+            HttpRequest request = requestFor(option, key, ollamaHost, ollamaPort,
+                    baseUrlOverride, extraHeadersOverride);
             Response response = sender.send(request);
             int code = response.statusCode();
             if (option == ProviderSetupOption.GEMINI && code == 400
@@ -251,11 +257,24 @@ public final class ProviderConnectionTester {
     }
 
     private static HttpRequest requestFor(
-            ProviderSetupOption option, String key, String ollamaHost, int ollamaPort) {
+            ProviderSetupOption option, String key, String ollamaHost, int ollamaPort,
+            String baseUrlOverride, String extraHeadersOverride) {
         String url;
         switch (option) {
-            case ANTHROPIC -> url = appendPath(GatewayConfig.anthropicBaseUrl(), "/v1/models");
-            case OPENAI -> url = appendPath(GatewayConfig.openAiBaseUrl(), "/models");
+            case ANTHROPIC -> url = appendPath(
+                    baseUrlOverride == null
+                            ? GatewayConfig.anthropicBaseUrl()
+                            : (baseUrlOverride.isBlank()
+                                    ? GatewayConfig.ANTHROPIC_DEFAULT_BASE_URL
+                                    : baseUrlOverride.trim()),
+                    "/v1/models");
+            case OPENAI -> url = appendPath(
+                    baseUrlOverride == null
+                            ? GatewayConfig.openAiBaseUrl()
+                            : (baseUrlOverride.isBlank()
+                                    ? GatewayConfig.OPENAI_DEFAULT_BASE_URL
+                                    : baseUrlOverride.trim()),
+                    "/models");
             case GEMINI -> url = "https://generativelanguage.googleapis.com/v1beta/models";
             case DEEPSEEK -> url = appendPath(
                     AiConfig.getProperty("deepseek.base.url", "https://api.deepseek.com"), "/models");
@@ -281,21 +300,31 @@ public final class ProviderConnectionTester {
                 .timeout(TIMEOUT)
                 .GET();
         if (option == ProviderSetupOption.ANTHROPIC) {
-            if ((key != null && !key.isBlank()) || !GatewayConfig.hasAnthropicGatewayCredentials()) {
+            java.util.Map<String, String> headers = extraHeadersOverride != null
+                    ? GatewayConfig.parseHeaders(extraHeadersOverride)
+                    : GatewayConfig.anthropicHeaders();
+            boolean hasGatewayCreds = !headers.isEmpty();
+            if ((key != null && !key.isBlank()) || !hasGatewayCreds) {
                 builder.header("x-api-key", key == null ? "" : key);
             }
             builder.header("anthropic-version", "2023-06-01");
-            applyExtraHeaders(builder, GatewayConfig.anthropicHeaders());
+            applyExtraHeaders(builder, headers);
         } else if (option == ProviderSetupOption.GEMINI) {
             builder.header("x-goog-api-key", key == null ? "" : key);
         } else if (option.requiresKey()) {
+            java.util.Map<String, String> headers = option == ProviderSetupOption.OPENAI
+                    ? (extraHeadersOverride != null
+                            ? GatewayConfig.parseHeaders(extraHeadersOverride)
+                            : GatewayConfig.openAiHeaders())
+                    : java.util.Map.of();
+            boolean hasGatewayCreds = option == ProviderSetupOption.OPENAI && !headers.isEmpty();
             if (option != ProviderSetupOption.OPENAI
                     || (key != null && !key.isBlank())
-                    || !GatewayConfig.hasOpenAiGatewayCredentials()) {
+                    || !hasGatewayCreds) {
                 builder.header("Authorization", "Bearer " + (key == null ? "" : key));
             }
             if (option == ProviderSetupOption.OPENAI) {
-                applyExtraHeaders(builder, GatewayConfig.openAiHeaders());
+                applyExtraHeaders(builder, headers);
             }
         }
         if (option == ProviderSetupOption.OPENROUTER) {

@@ -13,6 +13,9 @@ public final class Attachment {
     private final String fileName;
     private final String rawContent;
     private final long sizeBytes;
+    private final boolean image;
+    private final String mimeType;
+    private final String base64Data;
     private FileContentPreparer.Mode mode;
     private String preparedContent;
 
@@ -21,7 +24,53 @@ public final class Attachment {
         this.fileName = fileName == null ? "file" : fileName;
         this.rawContent = rawContent == null ? "" : rawContent;
         this.sizeBytes = this.rawContent.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+        this.image = false;
+        this.mimeType = null;
+        this.base64Data = null;
         setMode(mode);
+    }
+
+    private Attachment(String id, String fileName, String mimeType, String base64Data, long sizeBytes) {
+        this.id = id;
+        this.fileName = fileName == null ? "pasted-image.png" : fileName;
+        this.rawContent = "";
+        this.sizeBytes = sizeBytes;
+        this.image = true;
+        this.mimeType = mimeType == null ? "image/png" : mimeType;
+        this.base64Data = base64Data == null ? "" : base64Data;
+        this.mode = FileContentPreparer.Mode.RAW;
+        this.preparedContent = ImageAttachmentCodec.encodeInlineBlock(this.mimeType, this.fileName, this.base64Data);
+    }
+
+    public static Attachment image(String id, String fileName, String mimeType, byte[] imageBytes) {
+        String encoded = imageBytes == null ? "" : java.util.Base64.getEncoder().encodeToString(imageBytes);
+        long size = imageBytes == null ? 0 : imageBytes.length;
+        return new Attachment(id, fileName, mimeType, encoded, size);
+    }
+
+    public static Attachment imageFromBase64(String id, String fileName, String mimeType, String base64Data) {
+        String safeBase64 = base64Data == null ? "" : base64Data;
+        long size = 0;
+        if (!safeBase64.isEmpty()) {
+            try {
+                size = java.util.Base64.getDecoder().decode(safeBase64).length;
+            } catch (IllegalArgumentException ignored) {
+                size = 0;
+            }
+        }
+        return new Attachment(id, fileName, mimeType, safeBase64, size);
+    }
+
+    public boolean isImage() {
+        return image;
+    }
+
+    public String getMimeType() {
+        return mimeType;
+    }
+
+    public String getBase64Data() {
+        return base64Data;
     }
 
     public String getId() {
@@ -42,6 +91,9 @@ public final class Attachment {
 
     /** Switches the processing mode and re-prepares the content. */
     public void setMode(FileContentPreparer.Mode mode) {
+        if (image) {
+            return;
+        }
         this.mode = mode == null ? FileContentPreparer.defaultMode() : mode;
         this.preparedContent = FileContentPreparer.prepare(fileName, rawContent, this.mode);
     }
@@ -67,6 +119,9 @@ public final class Attachment {
     }
 
     private String modeLabel() {
+        if (image) {
+            return "image";
+        }
         return mode == FileContentPreparer.Mode.RAW ? "raw" : "smart";
     }
 

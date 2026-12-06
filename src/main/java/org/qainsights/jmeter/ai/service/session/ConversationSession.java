@@ -31,15 +31,31 @@ public final class ConversationSession {
     }
 
     /** The attachment data needed to re-register it after a restart. */
-    public record AttachmentSnapshot(String id, String fileName, String mode, String content) {
+    public record AttachmentSnapshot(
+            String id, String fileName, String mode, String content, boolean image, String mimeType) {
+
+        public AttachmentSnapshot(String id, String fileName, String mode, String content) {
+            this(id, fileName, mode, content, false, null);
+        }
 
         static AttachmentSnapshot of(Attachment attachment) {
+            if (attachment.isImage()) {
+                return new AttachmentSnapshot(
+                        attachment.getId(),
+                        attachment.getFileName(),
+                        "image",
+                        attachment.getBase64Data(),
+                        true,
+                        attachment.getMimeType());
+            }
             return new AttachmentSnapshot(
                     attachment.getId(),
                     attachment.getFileName(),
                     attachment.getMode().name().toLowerCase(java.util.Locale.ROOT),
                     // raw content, not prepared: preparation re-runs on restore
-                    attachment.getRawContent());
+                    attachment.getRawContent(),
+                    false,
+                    null);
         }
     }
 

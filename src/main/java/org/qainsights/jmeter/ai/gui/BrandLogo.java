@@ -167,6 +167,8 @@ public final class BrandLogo {
             case META_MUSE -> "meta";
             case OPENROUTER -> "openrouter";
             case OPENCODE -> "opencode";
+            case CODEX -> "openai";
+            case CLAUDE_CODE -> "anthropic";
             case OLLAMA -> "ollama";
             case SMART_ROUTING -> logoForBackend(ProviderSetupDialog.configuredSmartBackend());
             case APPLE_ON_DEVICE -> "apple";

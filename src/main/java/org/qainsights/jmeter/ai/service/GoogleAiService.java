@@ -245,10 +245,7 @@ public class GoogleAiService implements AiService {
                     continue;
                 }
                 String role = (i % 2 == 0) ? "user" : "model";
-                contents.add(Content.builder()
-                        .role(role)
-                        .parts(List.of(Part.builder().text(msg).build()))
-                        .build());
+                contents.add(MultimodalPayloadSupport.toGeminiContent(role, msg));
             }
         }
         return contents;

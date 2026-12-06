@@ -70,8 +70,9 @@ final class ComposerViewport extends JPanel {
     private int boundedHeight(int requestedHeight) {
         int minimum = input.preferredMinimumHeight();
         int available = availableHeight.getAsInt();
-        int maximum = available > 0 ? available - GRIP_HEIGHT : input.preferredViewportHeight();
-        return Math.max(minimum, Math.min(maximum, requestedHeight));
+        int maximum = available > 0 ? Math.max(1, available - GRIP_HEIGHT) : input.preferredViewportHeight();
+        int effectiveMinimum = available > 0 ? Math.min(minimum, maximum) : minimum;
+        return Math.max(effectiveMinimum, Math.min(maximum, requestedHeight));
     }
 
     private void resizeTo(int height) {

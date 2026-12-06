@@ -253,6 +253,9 @@ public class MetaMuseAiService implements AiService {
     }
 
     private static ResponseInputItem inputItem(EasyInputMessage.Role role, String text) {
+        if (role == EasyInputMessage.Role.USER) {
+            return MultimodalPayloadSupport.toResponsesUserItem(text);
+        }
         return ResponseInputItem.ofEasyInputMessage(
                 EasyInputMessage.builder().role(role).content(text).build());
     }

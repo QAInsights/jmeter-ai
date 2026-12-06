@@ -433,7 +433,7 @@ public class OpenRouterAiService implements AiService {
                 continue;
             }
             if (i % 2 == 0) {
-                builder.addUserMessage(message);
+                MultimodalPayloadSupport.addOpenAiUserMessage(builder, message);
             } else {
                 builder.addAssistantMessage(message);
             }

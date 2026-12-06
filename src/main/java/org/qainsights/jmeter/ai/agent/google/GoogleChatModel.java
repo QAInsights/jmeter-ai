@@ -111,14 +111,16 @@ public final class GoogleChatModel implements ChatModel {
         }
         for (int i = 0; i < alternatingTurns.size(); i++) {
             String role = (i % 2 == 0) ? "user" : "model";
-            seed.add(Content.builder().role(role).parts(Part.fromText(alternatingTurns.get(i))).build());
+            seed.add(org.qainsights.jmeter.ai.service.MultimodalPayloadSupport
+                    .toGeminiContent(role, alternatingTurns.get(i)));
         }
         return seed;
     }
 
     @Override
     public AssistantTurn start(String userMessage) {
-        history.add(Content.builder().role("user").parts(Part.fromText(userMessage)).build());
+        history.add(org.qainsights.jmeter.ai.service.MultimodalPayloadSupport
+                .toGeminiContent("user", userMessage));
         return send();
     }
 

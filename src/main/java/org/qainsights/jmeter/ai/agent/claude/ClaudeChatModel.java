@@ -129,18 +129,23 @@ public final class ClaudeChatModel implements ChatModel {
             return seed;
         }
         for (int i = 0; i < alternatingTurns.size(); i++) {
-            MessageParam.Role role = (i % 2 == 0) ? MessageParam.Role.USER : MessageParam.Role.ASSISTANT;
-            seed.add(MessageParam.builder().role(role).content(alternatingTurns.get(i)).build());
+            if (i % 2 == 0) {
+                seed.add(org.qainsights.jmeter.ai.service.MultimodalPayloadSupport
+                        .toAnthropicUserParam(alternatingTurns.get(i)));
+            } else {
+                seed.add(MessageParam.builder()
+                        .role(MessageParam.Role.ASSISTANT)
+                        .content(alternatingTurns.get(i))
+                        .build());
+            }
         }
         return seed;
     }
 
     @Override
     public AssistantTurn start(String userMessage) {
-        history.add(MessageParam.builder()
-                .role(MessageParam.Role.USER)
-                .content(userMessage)
-                .build());
+        history.add(org.qainsights.jmeter.ai.service.MultimodalPayloadSupport
+                .toAnthropicUserParam(userMessage));
         return send();
     }
 

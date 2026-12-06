@@ -64,6 +64,20 @@ public enum ProviderSetupOption {
             null,
             null,
             "https://opencode.ai"),
+    CODEX(
+            "ChatGPT / Codex",
+            "Chat and Agent Mode via Codex CLI",
+            "Use your ChatGPT subscription through the locally installed Codex CLI.",
+            null,
+            null,
+            null),
+    CLAUDE_CODE(
+            "Claude Code",
+            "Chat and Agent Mode via Claude CLI",
+            "Use your Claude subscription through the locally installed Claude Code CLI.",
+            null,
+            null,
+            null),
     OLLAMA(
             "Ollama",
             "Local models, no API key",

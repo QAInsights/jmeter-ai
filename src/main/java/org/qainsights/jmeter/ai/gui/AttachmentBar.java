@@ -3,21 +3,25 @@ package org.qainsights.jmeter.ai.gui;
 import java.awt.Cursor;
 import java.awt.FlowLayout;
 import java.awt.Font;
+import java.awt.Image;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import javax.swing.BorderFactory;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.Timer;
 
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 import org.qainsights.jmeter.ai.service.attach.Attachment;
 import org.qainsights.jmeter.ai.service.attach.AttachmentRegistry;
 import org.qainsights.jmeter.ai.service.attach.FileContentPreparer;
+import org.qainsights.jmeter.ai.service.attach.ImageAttachmentCodec;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -38,6 +42,9 @@ class AttachmentBar extends JPanel {
     private final AttachmentRegistry registry;
     private final Consumer<String> systemMessage;
     private final List<JPanel> chips = new ArrayList<>();
+    private final JLabel inlineNotice = new JLabel();
+    private final Timer noticeTimer;
+    private Supplier<String> selectedModelSupplier = () -> null;
 
     AttachmentBar(AttachmentRegistry registry, Consumer<String> systemMessage) {
         super(new FlowLayout(FlowLayout.LEFT, UiTokens.SPACE_1, UiTokens.SPACE_1));
@@ -45,7 +52,80 @@ class AttachmentBar extends JPanel {
         this.systemMessage = systemMessage;
         setOpaque(false);
         setBorder(BorderFactory.createEmptyBorder(0, UiTokens.SPACE_1, 0, UiTokens.SPACE_1));
+        inlineNotice.setFont(UiTokens.caption(inlineNotice.getFont()));
+        inlineNotice.setForeground(ThemeColors.warning());
+        inlineNotice.setVisible(false);
+        noticeTimer = new Timer(4500, e -> clearInlineNotice());
+        noticeTimer.setRepeats(false);
+        add(inlineNotice);
         setVisible(false);
+    }
+
+    void setSelectedModelSupplier(Supplier<String> supplier) {
+        this.selectedModelSupplier = supplier == null ? () -> null : supplier;
+    }
+
+    /** Displays a swift, popup-free inline notice above the composer that auto-clears. */
+    void showInlineNotice(String message) {
+        inlineNotice.setText(message);
+        inlineNotice.setForeground(ThemeColors.warning());
+        inlineNotice.setVisible(true);
+        setVisible(true);
+        revalidate();
+        repaint();
+        noticeTimer.restart();
+    }
+
+    void clearInlineNotice() {
+        noticeTimer.stop();
+        inlineNotice.setVisible(false);
+        inlineNotice.setText("");
+        if (chips.isEmpty()) {
+            setVisible(false);
+        }
+        revalidate();
+        repaint();
+    }
+
+    boolean checkImageSupportedForCurrentModel() {
+        String model = selectedModelSupplier.get();
+        if (ImageAttachmentCodec.supportsImageInput(model)) {
+            return true;
+        }
+        String label = (model == null || model.isBlank()) ? "Selected model" : ModelDisplay.parse(model)[0];
+        showInlineNotice(label + " doesn't support images. Switch to a vision model (Claude, GPT-4o/5, Gemini).");
+        return false;
+    }
+
+    /** Attaches an OS-agnostic clipboard image when the active model supports vision. */
+    void addImageAsync(Image image) {
+        if (!checkImageSupportedForCurrentModel()) {
+            return;
+        }
+        if (!registry.canAddMore()) {
+            showInlineNotice("Attachment limit reached (" + AttachmentRegistry.maxCount() + " per message).");
+            return;
+        }
+        new javax.swing.SwingWorker<Attachment, Void>() {
+            @Override
+            protected Attachment doInBackground() throws Exception {
+                byte[] pngBytes = ImageAttachmentCodec.toPngBytes(image);
+                return registry.registerImage(null, "image/png", pngBytes);
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    clearInlineNotice();
+                    addChip(get());
+                } catch (java.util.concurrent.ExecutionException e) {
+                    Throwable cause = e.getCause() == null ? e : e.getCause();
+                    showInlineNotice("Couldn't attach image: " + cause.getMessage());
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        }.execute();
     }
 
     /**
@@ -78,6 +158,10 @@ class AttachmentBar extends JPanel {
      * happen on a background thread, with the chip added back on the EDT.
      */
     void addFileAsync(File file) {
+        if (file != null && ImageAttachmentCodec.isImageFileName(file.getName())) {
+            addImageFileAsync(file);
+            return;
+        }
         if (!validate(file)) {
             return;
         }
@@ -97,6 +181,48 @@ class AttachmentBar extends JPanel {
                     Throwable cause = e.getCause() == null ? e : e.getCause();
                     systemMessage.accept("Couldn't read " + file.getName() + " as text ("
                             + cause.getMessage() + ").");
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        }.execute();
+    }
+
+    private void addImageFileAsync(File file) {
+        if (!checkImageSupportedForCurrentModel()) {
+            return;
+        }
+        if (!file.isFile()) {
+            showInlineNotice("Couldn't read that image file.");
+            return;
+        }
+        if (file.length() > ImageAttachmentCodec.MAX_IMAGE_BYTES) {
+            showInlineNotice(file.getName() + " exceeds the 5 MB image limit.");
+            return;
+        }
+        if (!registry.canAddMore()) {
+            showInlineNotice("Attachment limit reached (" + AttachmentRegistry.maxCount() + " per message).");
+            return;
+        }
+        String mime = ImageAttachmentCodec.mimeTypeForFileName(file.getName());
+        new javax.swing.SwingWorker<Attachment, Void>() {
+            @Override
+            protected Attachment doInBackground() throws Exception {
+                byte[] bytes = Files.readAllBytes(file.toPath());
+                if (bytes.length > ImageAttachmentCodec.MAX_IMAGE_BYTES) {
+                    throw new java.io.IOException("image exceeds 5 MB limit");
+                }
+                return registry.registerImage(file.getName(), mime, bytes);
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    clearInlineNotice();
+                    addChip(get());
+                } catch (java.util.concurrent.ExecutionException e) {
+                    Throwable cause = e.getCause() == null ? e : e.getCause();
+                    showInlineNotice("Couldn't attach " + file.getName() + ": " + cause.getMessage());
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                 }
@@ -170,9 +296,8 @@ class AttachmentBar extends JPanel {
     void clear() {
         chips.clear();
         removeAll();
-        setVisible(false);
-        revalidate();
-        repaint();
+        add(inlineNotice);
+        clearInlineNotice();
     }
 
     void applyTheme() {
@@ -214,16 +339,20 @@ class AttachmentBar extends JPanel {
         // File names come from disk - never render them as HTML.
         JLabel label = LabelUtils.plain(attachment.chipLabel(), AttachIcons.document(12), JLabel.LEFT);
         label.setFont(UiTokens.caption(label.getFont()));
-        label.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        label.setToolTipText("Click to switch smart/raw processing");
-        label.addMouseListener(new java.awt.event.MouseAdapter() {
-            @Override
-            public void mouseClicked(java.awt.event.MouseEvent e) {
-                attachment.setMode(attachment.getMode() == FileContentPreparer.Mode.SMART
-                        ? FileContentPreparer.Mode.RAW : FileContentPreparer.Mode.SMART);
-                label.setText(attachment.chipLabel());
-            }
-        });
+        if (attachment.isImage()) {
+            label.setToolTipText("Attached image");
+        } else {
+            label.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            label.setToolTipText("Click to switch smart/raw processing");
+            label.addMouseListener(new java.awt.event.MouseAdapter() {
+                @Override
+                public void mouseClicked(java.awt.event.MouseEvent e) {
+                    attachment.setMode(attachment.getMode() == FileContentPreparer.Mode.SMART
+                            ? FileContentPreparer.Mode.RAW : FileContentPreparer.Mode.SMART);
+                    label.setText(attachment.chipLabel());
+                }
+            });
+        }
         chip.add(label);
 
         JLabel remove = new JLabel("×");
