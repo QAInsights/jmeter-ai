@@ -558,7 +558,7 @@
                         --add-opens=java.desktop/java.awt=ALL-UNNAMED
                         --add-opens=java.desktop/sun.awt.X11=ALL-UNNAMED
                         --add-opens=java.desktop/sun.awt.shell=ALL-UNNAMED
-                        -Xmx128m -XX:+UseSerialGC -XX:+EnableDynamicAgentLoading
+                        -Xmx256m -XX:+UseSerialGC -XX:+EnableDynamicAgentLoading
                     </argLine>
                     <environmentVariables>
                         <DO_NOT_TRACK>1</DO_NOT_TRACK>

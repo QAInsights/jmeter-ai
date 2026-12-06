@@ -264,10 +264,8 @@ public class IntellisensePopup {
             CommandIntellisenseProvider.Category category = CommandIntellisenseProvider.categoryOf(command);
             String iconName = CommandIntellisenseProvider.iconNameFor(command);
             if (iconName != null) {
-                Color iconColor = category == CommandIntellisenseProvider.Category.CONTEXT
-                        ? org.qainsights.jmeter.ai.gui.theme.ThemeColors.info()
-                        : org.qainsights.jmeter.ai.gui.theme.ThemeColors.accent();
-                label.setIcon(org.qainsights.jmeter.ai.gui.BrandLogo.actionIcon(iconName, 14, iconColor));
+                label.setIcon(org.qainsights.jmeter.ai.gui.BrandLogo.actionIcon(
+                        iconName, 14, org.qainsights.jmeter.ai.gui.theme.ThemeColors.foreground()));
                 label.setIconTextGap(8);
             } else {
                 label.setIcon(null);

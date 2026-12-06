@@ -349,6 +349,12 @@ class MessageCard extends JPanel {
      * Renders markdown content into the card body, replacing anything shown
      * so far (including previously streamed raw text).
      */
+    @Override
+    public void removeNotify() {
+        streamMarkdown.stop();
+        super.removeNotify();
+    }
+
     void setMarkdownContent(String markdown) {
         streamMarkdown.stop();
         pendingMarkdown = null;

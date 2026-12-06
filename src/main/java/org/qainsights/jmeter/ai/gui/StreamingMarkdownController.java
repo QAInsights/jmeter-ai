@@ -12,13 +12,11 @@ final class StreamingMarkdownController {
     static final int RENDER_INTERVAL_MS = 60;
 
     private final Runnable renderAction;
-    private final Timer coalescingTimer;
+    private Timer coalescingTimer;
     private long lastRenderMillis;
 
     StreamingMarkdownController(Runnable renderAction) {
         this.renderAction = renderAction;
-        this.coalescingTimer = new Timer(RENDER_INTERVAL_MS, event -> renderNow());
-        this.coalescingTimer.setRepeats(false);
     }
 
     /**
@@ -32,20 +30,28 @@ final class StreamingMarkdownController {
             renderNow();
             return true;
         }
+        if (coalescingTimer == null) {
+            coalescingTimer = new Timer(RENDER_INTERVAL_MS, event -> renderNow());
+            coalescingTimer.setRepeats(false);
+        }
         if (!coalescingTimer.isRunning()) {
             coalescingTimer.start();
         }
         return false;
     }
 
-    /** Cancels any pending scheduled render (called when streaming finishes). */
+    /** Cancels any pending scheduled render (called when streaming finishes or card detaches). */
     void stop() {
-        coalescingTimer.stop();
+        if (coalescingTimer != null) {
+            coalescingTimer.stop();
+        }
         lastRenderMillis = 0L;
     }
 
     private void renderNow() {
-        coalescingTimer.stop();
+        if (coalescingTimer != null) {
+            coalescingTimer.stop();
+        }
         lastRenderMillis = System.currentTimeMillis();
         renderAction.run();
     }
