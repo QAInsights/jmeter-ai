@@ -18,7 +18,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.JFrame;
 import javax.swing.JButton;
+import javax.swing.Action;
+import javax.swing.JComponent;
 import javax.swing.JList;
+import javax.swing.KeyStroke;
 import javax.swing.ListCellRenderer;
 import javax.swing.SwingUtilities;
 
@@ -327,7 +330,35 @@ class ModelPickerPopupTest {
     }
 
     @Test
-    void menuShortcutPTogglesPinForHighlightedModel() throws Exception {
+    void popupHeightDoesNotExceedSpaceWhenNoWholeRowFits() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+        List<String> models = new ArrayList<>();
+        for (int i = 0; i < 300; i++) {
+            models.add("openrouter:provider/model-" + i);
+        }
+
+        SwingUtilities.invokeAndWait(() -> {
+            JFrame owner = new JFrame();
+            ModelPickerPopup popup = new ModelPickerPopup(owner, models,
+                    models.get(0), prefs(), ModelCapabilityCatalog.getInstance());
+            try {
+                int chromeHeight = popup.chromeHeight();
+                int rowHeight = popup.modelListFixedCellHeight();
+                int oneRowHeight = chromeHeight + rowHeight;
+                org.junit.jupiter.api.Assumptions.assumeTrue(oneRowHeight <= ModelPickerPopup.HEIGHT);
+
+                int tooShort = oneRowHeight - 1;
+                assertTrue(popup.preferredContentHeight(tooShort) <= tooShort);
+                assertEquals(oneRowHeight, popup.preferredContentHeight(oneRowHeight));
+            } finally {
+                popup.dispose();
+                owner.dispose();
+            }
+        });
+    }
+
+    @Test
+    void menuShortcutPTogglesPinFromListAndFilterAndIgnoresNoSelection() throws Exception {
         org.junit.jupiter.api.Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
         SwingUtilities.invokeAndWait(() -> {
             JFrame owner = new JFrame();
@@ -342,21 +373,35 @@ class ModelPickerPopupTest {
             try {
                 popup.showFor(anchor, ignored -> { });
                 String highlighted = popup.selectedVisibleModel();
-                KeyEvent event = new KeyEvent(
-                        popup.filterField(), KeyEvent.KEY_PRESSED, System.currentTimeMillis(),
-                        Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx(),
-                        KeyEvent.VK_P, 'p');
-                for (var listener : popup.filterField().getKeyListeners()) {
-                    listener.keyPressed(event);
-                }
-
-                assertTrue(event.isConsumed());
+                pressMenuShortcutP(popup, popup.modelList());
                 assertTrue(preferences.isPinned(highlighted));
+                preferences.togglePinned(highlighted);
+
+                pressMenuShortcutP(popup, popup.filterField());
+                assertTrue(preferences.isPinned(highlighted));
+                preferences.togglePinned(highlighted);
+
+                popup.modelList().clearSelection();
+                assertDoesNotThrow(() -> pressMenuShortcutP(popup, popup.modelList()));
+                assertFalse(preferences.isPinned(highlighted));
             } finally {
                 popup.dispose();
                 owner.dispose();
             }
         });
+    }
+
+    private static void pressMenuShortcutP(ModelPickerPopup popup, java.awt.Component source) {
+        int modifiers = Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx();
+        KeyStroke keyStroke = KeyStroke.getKeyStroke(KeyEvent.VK_P, modifiers);
+        Object actionKey = popup.getRootPane()
+                .getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).get(keyStroke);
+        assertNotNull(actionKey);
+        Action action = popup.getRootPane().getActionMap().get(actionKey);
+        assertNotNull(action);
+        KeyEvent event = new KeyEvent(source, KeyEvent.KEY_PRESSED, System.currentTimeMillis(),
+                modifiers, KeyEvent.VK_P, 'p');
+        assertTrue(SwingUtilities.notifyAction(action, keyStroke, event, source, modifiers));
     }
 
     private static boolean containsLabel(java.awt.Container root, String text) {

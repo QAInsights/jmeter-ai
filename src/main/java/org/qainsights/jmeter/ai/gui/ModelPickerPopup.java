@@ -7,6 +7,7 @@ import java.awt.Point;
 import java.awt.Rectangle;
 import java.awt.Toolkit;
 import java.awt.Window;
+import java.awt.event.ActionEvent;
 import java.awt.event.AWTEventListener;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
@@ -20,14 +21,17 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.function.Consumer;
+import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
 import javax.swing.DefaultListModel;
+import javax.swing.JComponent;
 import javax.swing.JDialog;
 import javax.swing.JList;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTextField;
+import javax.swing.KeyStroke;
 import javax.swing.ScrollPaneConstants;
 import javax.swing.ListSelectionModel;
 import javax.swing.SwingUtilities;
@@ -147,12 +151,7 @@ class ModelPickerPopup extends JDialog {
         filterField.addKeyListener(new KeyAdapter() {
             @Override
             public void keyPressed(KeyEvent e) {
-                int shortcutMask = Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx();
-                if (e.getKeyCode() == KeyEvent.VK_P
-                        && (e.getModifiersEx() & shortcutMask) == shortcutMask) {
-                    pinHighlightedModel();
-                    e.consume();
-                } else if (e.getKeyCode() == KeyEvent.VK_ENTER) {
+                if (e.getKeyCode() == KeyEvent.VK_ENTER) {
                     confirm();
                 } else if (e.getKeyCode() == KeyEvent.VK_DOWN && listModel.getSize() > 0) {
                     moveSelection(1);
@@ -205,6 +204,15 @@ class ModelPickerPopup extends JDialog {
                 } else if (e.getKeyCode() == KeyEvent.VK_ESCAPE) {
                     dispose();
                 }
+            }
+        });
+        getRootPane().getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(
+                KeyStroke.getKeyStroke(KeyEvent.VK_P, Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx()),
+                "pin-highlighted-model");
+        getRootPane().getActionMap().put("pin-highlighted-model", new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                pinHighlightedModel();
             }
         });
         MouseAdapter listMouse = new MouseAdapter() {
@@ -467,6 +475,9 @@ class ModelPickerPopup extends JDialog {
         }
 
         int rowHeight = Math.max(1, modelList.getFixedCellHeight());
+        if (availableHeight < chrome + rowHeight) {
+            return availableHeight;
+        }
         int visibleRows = Math.min(rows, Math.max(1, (availableHeight - chrome) / rowHeight));
         int height = chrome + visibleRows * rowHeight;
         if (visibleRows == rows && height < 120 && availableHeight >= 120) {
