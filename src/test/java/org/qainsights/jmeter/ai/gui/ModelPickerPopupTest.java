@@ -7,6 +7,7 @@ import java.awt.BorderLayout;
 import java.awt.Graphics2D;
 import java.awt.GraphicsEnvironment;
 import java.awt.Point;
+import java.awt.Robot;
 import java.awt.Toolkit;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
@@ -375,10 +376,12 @@ class ModelPickerPopupTest {
                 String highlighted = popup.selectedVisibleModel();
                 pressMenuShortcutP(popup, popup.modelList());
                 assertTrue(preferences.isPinned(highlighted));
+                assertEquals(highlighted, popup.selectedVisibleModel());
                 preferences.togglePinned(highlighted);
 
                 pressMenuShortcutP(popup, popup.filterField());
                 assertTrue(preferences.isPinned(highlighted));
+                assertEquals(highlighted, popup.selectedVisibleModel());
                 preferences.togglePinned(highlighted);
 
                 popup.modelList().clearSelection();
@@ -389,6 +392,61 @@ class ModelPickerPopupTest {
                 owner.dispose();
             }
         });
+    }
+
+    @Test
+    void menuShortcutKeepsModelListFocusAfterPinning() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+        AtomicReference<JFrame> ownerReference = new AtomicReference<>();
+        AtomicReference<ModelPickerPopup> popupReference = new AtomicReference<>();
+        AtomicReference<ModelSelectorPreferences> preferencesReference = new AtomicReference<>();
+        SwingUtilities.invokeAndWait(() -> {
+            JFrame owner = new JFrame();
+            JButton anchor = new JButton("Models");
+            owner.add(anchor, BorderLayout.SOUTH);
+            owner.setSize(500, 400);
+            owner.setLocation(50, 300);
+            owner.setVisible(true);
+            ModelSelectorPreferences preferences = prefs();
+            ModelPickerPopup popup = new ModelPickerPopup(
+                    owner, MODELS, null, preferences, ModelCapabilityCatalog.getInstance());
+            popup.setConnectProviderAction(() -> { });
+            popup.showFor(anchor, ignored -> { });
+            ownerReference.set(owner);
+            popupReference.set(popup);
+            preferencesReference.set(preferences);
+        });
+
+        JFrame owner = ownerReference.get();
+        ModelPickerPopup popup = popupReference.get();
+        Robot robot = new Robot();
+        try {
+            robot.waitForIdle();
+            SwingUtilities.invokeAndWait(() -> popup.modelList().requestFocusInWindow());
+            robot.waitForIdle();
+            AtomicReference<Boolean> listHasFocus = new AtomicReference<>(false);
+            SwingUtilities.invokeAndWait(() -> {
+                listHasFocus.set(popup.modelList().isFocusOwner());
+                if (!listHasFocus.get()) {
+                    return;
+                }
+                String highlighted = popup.selectedVisibleModel();
+                pressMenuShortcutP(popup, popup.modelList());
+                assertTrue(preferencesReference.get().isPinned(highlighted));
+                assertEquals(highlighted, popup.selectedVisibleModel());
+            });
+            org.junit.jupiter.api.Assumptions.assumeTrue(listHasFocus.get(),
+                    "The model list could not receive focus in this environment");
+            robot.waitForIdle();
+            SwingUtilities.invokeAndWait(() ->
+                    assertTrue(popup.modelList().isFocusOwner(),
+                            "Pinning should keep focus on the model list"));
+        } finally {
+            SwingUtilities.invokeAndWait(() -> {
+                popup.dispose();
+                owner.dispose();
+            });
+        }
     }
 
     private static void pressMenuShortcutP(ModelPickerPopup popup, java.awt.Component source) {

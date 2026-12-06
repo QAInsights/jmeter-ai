@@ -20,6 +20,7 @@ import java.awt.event.WindowEvent;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.Consumer;
 import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
@@ -641,9 +642,20 @@ class ModelPickerPopup extends JDialog {
     }
 
     private void pinModel(String model) {
+        Component focused = getFocusOwner();
         Telemetry.record(TelemetryFeature.PICKER_PIN);
         prefs.togglePinned(model);
         refresh();
+        if (!Objects.equals(model, modelList.getSelectedValue())) {
+            selectVisible(model);
+        }
+        Runnable restoreFocus = () -> {
+            if (focused != null && focused.isShowing() && focused != getFocusOwner()) {
+                focused.requestFocusInWindow();
+            }
+        };
+        restoreFocus.run();
+        SwingUtilities.invokeLater(restoreFocus);
     }
 
     void setConnectProviderAction(Runnable action) {
