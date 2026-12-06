@@ -217,6 +217,21 @@ final class SegmentedControl<T> extends JComponent {
                 moveSelection(1);
             }
         });
+        for (SegmentButton button : buttons) {
+            button.getInputMap(WHEN_FOCUSED).put(KeyStroke.getKeyStroke("LEFT"), "previous-segment");
+            button.getInputMap(WHEN_FOCUSED).put(KeyStroke.getKeyStroke("RIGHT"), "next-segment");
+            button.getActionMap().put("previous-segment", moveAction(button, -1));
+            button.getActionMap().put("next-segment", moveAction(button, 1));
+        }
+    }
+
+    private AbstractAction moveAction(SegmentButton button, int amount) {
+        return new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent event) {
+                moveSelectionFrom(button, amount);
+            }
+        };
     }
 
     private void moveSelection(int amount) {

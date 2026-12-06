@@ -2,11 +2,17 @@ package org.qainsights.jmeter.ai.gui;
 
 import java.awt.Dimension;
 import java.awt.FlowLayout;
+import java.awt.GraphicsEnvironment;
+import java.awt.Robot;
+import java.awt.event.KeyEvent;
+import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.JComboBox;
+import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JButton;
 import javax.swing.JTextField;
+import javax.swing.SwingUtilities;
 import javax.accessibility.AccessibleRole;
 import javax.accessibility.AccessibleState;
 import org.junit.jupiter.api.Test;
@@ -14,6 +20,7 @@ import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 class SegmentedControlTest {
 
@@ -87,14 +94,62 @@ class SegmentedControlTest {
     }
 
     @Test
-    void rightArrowStartsFromFocusedSegmentInsteadOfSelectedSegment() {
-        JComboBox<String> combo = new JComboBox<>(new String[]{"Chat", "Agent", "Ask"});
-        combo.setSelectedItem("Agent");
-        SegmentedControl<String> control = new SegmentedControl<>(combo, value -> value);
+    void arrowKeyEventsOnFocusedSegmentsMoveSelectionAndFocusSkippingDisabledSegments() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        AtomicReference<JFrame> frameRef = new AtomicReference<>();
+        AtomicReference<JComboBox<String>> comboRef = new AtomicReference<>();
+        AtomicReference<JButton> chatRef = new AtomicReference<>();
+        AtomicReference<JButton> agentRef = new AtomicReference<>();
+        AtomicReference<JButton> askRef = new AtomicReference<>();
+        SwingUtilities.invokeAndWait(() -> {
+            JComboBox<String> combo = new JComboBox<>(new String[] {"Chat", "Disabled", "Agent", "Ask"});
+            combo.setSelectedItem("Agent");
+            SegmentedControl<String> control = new SegmentedControl<>(combo, value -> value);
+            control.setItemEnabled("Disabled", false);
+            JFrame frame = new JFrame();
+            frame.add(control);
+            frame.setSize(420, 100);
+            frame.setLocationRelativeTo(null);
+            frame.setVisible(true);
+            control.buttonFor("Chat").requestFocusInWindow();
 
-        control.moveSelectionFrom((JButton) control.getComponent(0), 1);
+            frameRef.set(frame);
+            comboRef.set(combo);
+            chatRef.set((JButton) control.buttonFor("Chat"));
+            agentRef.set((JButton) control.buttonFor("Agent"));
+            askRef.set((JButton) control.buttonFor("Ask"));
+        });
+        Robot robot = new Robot();
+        try {
+            robot.waitForIdle();
+            JButton chat = chatRef.get();
+            JButton agent = agentRef.get();
+            JButton ask = askRef.get();
+            assertTrue(chat.isFocusOwner());
 
-        assertEquals("Agent", combo.getSelectedItem());
+            dispatchKey(chat, KeyEvent.VK_RIGHT);
+            robot.waitForIdle();
+            assertEquals("Agent", comboRef.get().getSelectedItem());
+            assertTrue(agent.isFocusOwner());
+
+            dispatchKey(agent, KeyEvent.VK_RIGHT);
+            robot.waitForIdle();
+            assertEquals("Ask", comboRef.get().getSelectedItem());
+            assertTrue(ask.isFocusOwner());
+
+            dispatchKey(ask, KeyEvent.VK_LEFT);
+            robot.waitForIdle();
+            assertEquals("Agent", comboRef.get().getSelectedItem());
+            assertTrue(agent.isFocusOwner());
+        } finally {
+            SwingUtilities.invokeAndWait(() -> frameRef.get().dispose());
+        }
+    }
+
+    private static void dispatchKey(JButton button, int keyCode) throws Exception {
+        SwingUtilities.invokeAndWait(() -> button.dispatchEvent(new KeyEvent(
+                button, KeyEvent.KEY_PRESSED, System.currentTimeMillis(), 0,
+                keyCode, KeyEvent.CHAR_UNDEFINED)));
     }
 
     @Test

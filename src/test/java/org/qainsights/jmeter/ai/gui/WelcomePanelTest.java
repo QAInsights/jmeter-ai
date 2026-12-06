@@ -4,6 +4,7 @@ import java.awt.Color;
 import java.awt.Component;
 import java.awt.Container;
 import java.awt.Font;
+import java.awt.BorderLayout;
 import java.util.concurrent.atomic.AtomicInteger;
 import javax.swing.JButton;
 import javax.swing.JPanel;
@@ -32,6 +33,47 @@ class WelcomePanelTest {
                 org.qainsights.jmeter.ai.service.StarterAiService.PRIVACY_NOTICE));
         assertNotNull(findButton(freePanel, "How Free works"));
         assertNull(findButton(otherPanel, "How Free works"));
+    }
+
+    @Test
+    void freeWelcomeActionsWrapAtMinimumWidthWithoutClipping() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            WelcomePanel panel = new WelcomePanel(WelcomeMessages.freeWelcome(),
+                    new Font(Font.DIALOG, Font.PLAIN, 13), () -> { });
+            int minimumWidth = panel.getMinimumSize().width;
+            JPanel parent = new JPanel(new BorderLayout());
+            parent.add(panel, BorderLayout.CENTER);
+            parent.setSize(minimumWidth, 800);
+            parent.doLayout();
+            panel.getPreferredSize();
+            panel.doLayout();
+
+            JPanel body = (JPanel) panel.getComponent(0);
+            body.doLayout();
+            JPanel actionRow = null;
+            for (Component child : body.getComponents()) {
+                if (child instanceof JPanel candidate && candidate.getLayout() instanceof WrapLayout) {
+                    actionRow = candidate;
+                    break;
+                }
+            }
+            assertNotNull(actionRow);
+            actionRow.doLayout();
+            JButton connect = findButton(actionRow, "Connect a provider");
+            JButton howFreeWorks = findButton(actionRow, "How Free works");
+            assertNotNull(connect);
+            assertNotNull(howFreeWorks);
+            assertTrue(connect.getY() != howFreeWorks.getY());
+            assertTrue(connect.getX() >= 0 && connect.getY() >= 0);
+            assertTrue(connect.getX() + connect.getWidth() <= actionRow.getWidth());
+            assertTrue(connect.getY() + connect.getHeight() <= actionRow.getHeight());
+            assertTrue(howFreeWorks.getX() >= 0 && howFreeWorks.getY() >= 0);
+            assertTrue(howFreeWorks.getX() + howFreeWorks.getWidth() <= actionRow.getWidth());
+            assertTrue(howFreeWorks.getY() + howFreeWorks.getHeight() <= actionRow.getHeight());
+            assertTrue(actionRow.getX() >= 0 && actionRow.getY() >= 0);
+            assertTrue(actionRow.getX() + actionRow.getWidth() <= body.getWidth());
+            assertTrue(actionRow.getY() + actionRow.getHeight() <= body.getHeight());
+        });
     }
 
     @Test

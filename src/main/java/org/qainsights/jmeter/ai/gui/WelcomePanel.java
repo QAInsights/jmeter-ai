@@ -36,6 +36,7 @@ final class WelcomePanel extends JPanel {
     private final JTextPane content;
     private final JLabel heading;
     private final QuietButton connectButton;
+    private final JPanel actionRow;
     private final List<WelcomeLinkCard> cards = new ArrayList<>();
     private final boolean compactSetup;
 
@@ -118,7 +119,7 @@ final class WelcomePanel extends JPanel {
         body.add(content);
         if (connect != null) {
             body.add(Box.createVerticalStrut(UiTokens.SPACE_3));
-            JPanel actionRow = new JPanel(new WrapLayout(
+            actionRow = new JPanel(new WrapLayout(
                     java.awt.FlowLayout.LEFT, UiTokens.SPACE_2, 0));
             actionRow.setOpaque(false);
             actionRow.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -136,6 +137,7 @@ final class WelcomePanel extends JPanel {
             body.add(actionRow);
         } else {
             connectButton = null;
+            actionRow = null;
         }
         for (int i = 0; i < cards.size(); i++) {
             body.add(Box.createVerticalStrut(i == 0 ? UiTokens.SPACE_5 : UiTokens.SPACE_3));
@@ -209,6 +211,7 @@ final class WelcomePanel extends JPanel {
 
     private void updateContentSize(int width) {
         int resolvedWidth = Math.max(UiTokens.WELCOME_MIN_WIDTH, width);
+        updateActionRowSize(Math.max(1, width));
         Insets contentInsets = content.getInsets();
         javax.swing.text.View rootView = content.getUI().getRootView(content);
         int textWidth = Math.max(1, resolvedWidth - contentInsets.left - contentInsets.right);
@@ -244,6 +247,19 @@ final class WelcomePanel extends JPanel {
             card.updateContentWidth(resolvedWidth);
         }
         ((BoxLayout) body.getLayout()).invalidateLayout(body);
+    }
+
+    private void updateActionRowSize(int width) {
+        if (actionRow == null) {
+            return;
+        }
+        WrapLayout layout = (WrapLayout) actionRow.getLayout();
+        Dimension preferred = layout.preferredLayoutSizeForWidth(actionRow, width);
+        Dimension minimum = layout.minimumLayoutSize(actionRow);
+        minimum.height = preferred.height;
+        actionRow.setPreferredSize(preferred);
+        actionRow.setMinimumSize(minimum);
+        actionRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, preferred.height));
     }
 
     private static List<WelcomeCardSpec> legacySpecs(Runnable openBenchmark, Runnable openFeedback) {
