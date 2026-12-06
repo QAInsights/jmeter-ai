@@ -12,6 +12,7 @@ import java.awt.event.ComponentEvent;
 import java.awt.event.FocusAdapter;
 import java.awt.event.FocusEvent;
 import java.awt.event.KeyEvent;
+import java.io.IOException;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -64,6 +65,31 @@ import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class AiChatPanelTest {
+    @Test
+    void linkFailuresRequestManualLinkDialogButSuccessDoesNot() {
+        String url = "https://example.test/help";
+        AtomicReference<String> dialogUrl = new AtomicReference<>();
+
+        AiChatPanel.openLinkWithFallback(url,
+                uri -> CompletableFuture.failedFuture(new IOException("xdg-open failed")),
+                (failedUrl, failure) -> dialogUrl.set(failedUrl));
+
+        assertEquals(url, dialogUrl.get());
+        dialogUrl.set(null);
+        AiChatPanel.openLinkWithFallback(url,
+                uri -> CompletableFuture.completedFuture(null),
+                (failedUrl, failure) -> dialogUrl.set(failedUrl));
+
+        assertNull(dialogUrl.get());
+        AiChatPanel.openLinkWithFallback(url,
+                uri -> {
+                    throw new IOException("browser launch failed");
+                },
+                (failedUrl, failure) -> dialogUrl.set(failedUrl));
+
+        assertEquals(url, dialogUrl.get());
+    }
+
     @Test
     void unverifiedProviderSaveNoticeDoesNotClaimConnection() {
         assertEquals("OpenAI saved \u2014 couldn't verify the connection",

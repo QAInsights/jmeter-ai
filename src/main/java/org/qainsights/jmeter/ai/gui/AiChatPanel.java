@@ -16,6 +16,10 @@ import java.text.AttributedCharacterIterator;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.CompletionStage;
+import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -1053,30 +1057,85 @@ public class AiChatPanel
     }
 
     private void openLink(String url, String description) {
+        openLinkWithFallback(url,
+                uri -> openWithSystemBrowser(uri, description),
+                (failedUrl, failure) -> {
+                    log.error("Failed to open {} link", description, failure);
+                    requestOpenLinkFailureDialog(failedUrl);
+                });
+    }
+
+    @FunctionalInterface
+    interface LinkOpener {
+        CompletionStage<Void> open(URI uri) throws Exception;
+    }
+
+    static void openLinkWithFallback(String url, LinkOpener opener,
+                                     BiConsumer<String, Throwable> failureHandler) {
         try {
-            URI uri = new URI(url);
-            boolean linux = "Linux".equals(System.getProperty("os.name"));
-            if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
-                try {
-                    Desktop.getDesktop().browse(uri);
-                    return;
-                } catch (IOException | UnsupportedOperationException e) {
-                    if (!linux) {
-                        throw e;
-                    }
-                    log.debug("Desktop browsing failed for {}, trying xdg-open", description, e);
+            opener.open(new URI(url)).whenComplete((ignored, failure) -> {
+                if (failure != null) {
+                    failureHandler.accept(url, failure);
                 }
-            }
-            if (!linux) {
-                throw new UnsupportedOperationException("Desktop browsing is unavailable");
-            }
-            new ProcessBuilder("xdg-open", uri.toASCIIString())
-                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
-                    .redirectError(ProcessBuilder.Redirect.DISCARD)
-                    .start();
+            });
         } catch (Exception e) {
-            log.error("Failed to open {} link", description, e);
+            failureHandler.accept(url, e);
         }
+    }
+
+    private CompletionStage<Void> openWithSystemBrowser(URI uri, String description) throws Exception {
+        boolean linux = "Linux".equals(System.getProperty("os.name"));
+        if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
+            try {
+                Desktop.getDesktop().browse(uri);
+                return CompletableFuture.completedFuture(null);
+            } catch (IOException | UnsupportedOperationException e) {
+                if (!linux) {
+                    throw e;
+                }
+                log.debug("Desktop browsing failed for {}, trying xdg-open", description, e);
+            }
+        }
+        if (!linux) {
+            throw new UnsupportedOperationException("Desktop browsing is unavailable");
+        }
+        Process process = new ProcessBuilder("xdg-open", uri.toASCIIString())
+                .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                .redirectError(ProcessBuilder.Redirect.DISCARD)
+                .start();
+        return process.onExit().thenApply(completed -> {
+            if (completed.exitValue() != 0) {
+                throw new CompletionException(
+                        new IOException("xdg-open exited with status " + completed.exitValue()));
+            }
+            return null;
+        });
+    }
+
+    private void requestOpenLinkFailureDialog(String url) {
+        if (!GraphicsEnvironment.isHeadless()) {
+            SwingUtilities.invokeLater(() -> showOpenLinkFailureDialog(this, url));
+        }
+    }
+
+    static void showOpenLinkFailureDialog(Component parent, String url) {
+        if (GraphicsEnvironment.isHeadless()) {
+            return;
+        }
+        JPanel content = new JPanel(new BorderLayout(UiTokens.SPACE_2, UiTokens.SPACE_2));
+        content.add(new JLabel("<html>Couldn't open your browser.<br>Open this link manually:</html>"),
+                BorderLayout.NORTH);
+        JTextField linkField = new JTextField(url, 42);
+        linkField.setEditable(false);
+        linkField.setCaretPosition(0);
+        JButton copyButton = new JButton("Copy link");
+        copyButton.addActionListener(event -> Toolkit.getDefaultToolkit().getSystemClipboard()
+                .setContents(new java.awt.datatransfer.StringSelection(url), null));
+        JPanel linkRow = new JPanel(new BorderLayout(UiTokens.SPACE_2, 0));
+        linkRow.add(linkField, BorderLayout.CENTER);
+        linkRow.add(copyButton, BorderLayout.EAST);
+        content.add(linkRow, BorderLayout.CENTER);
+        JOptionPane.showMessageDialog(parent, content, "Open link", JOptionPane.INFORMATION_MESSAGE);
     }
 
     private JPanel createHeaderActionsPanel() {
