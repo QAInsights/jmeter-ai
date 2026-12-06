@@ -93,7 +93,7 @@ class AttachmentBar extends JPanel {
             return true;
         }
         String label = (model == null || model.isBlank()) ? "Selected model" : ModelDisplay.parse(model)[0];
-        showInlineNotice(label + " doesn't support images \u2014 switch to a vision model (Claude, GPT-4o/5, Gemini).");
+        showInlineNotice(label + " doesn't support images. Switch to a vision model (Claude, GPT-4o/5, Gemini).");
         return false;
     }
 

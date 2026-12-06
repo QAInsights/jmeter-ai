@@ -80,7 +80,7 @@
 | 🔧 **Searchable Model Picker** | Search by model or provider, inspect context/cost/capabilities, pin favorites, reuse recent models, and hide non-chat clutter. |
 | ⚙️ **Fully Configurable** | Customize prompts, temperature, tokens, history, CLI timeouts/sandboxing, and more via JMeter properties. |
 | 🧠 **Thinking & Effort** | Per-model **Thinking** checkbox and effort dropdown in the toolbar; reasoning streams into a collapsible *Thoughts* card in the transcript. |
-| 📎 **File Attachments** | Attach `jmeter.log`, results (`.jtl`/`.csv`), or any text file via the paperclip, drag-drop, or paste. Smart digests (percentiles, error breakdowns) instead of raw dumps - on every provider. |
+| 📎 **File & Image Attachments** | Attach `jmeter.log`, results (`.jtl`/`.csv`), text files, or paste screenshots/images (`Ctrl+V`/`Cmd+V`, drag-drop) on vision-capable models. Smart digests (percentiles, error breakdowns) for text files on every provider. |
 | 💾 **Conversation Persistence** | Chats autosave to `~/.jmeter-ai/sessions/` and can be restored after a JMeter restart. Export any conversation to Markdown or HTML for your test reports. |
 | 📊 **Context & Cost Stats** | A live readout shows context-window fill and estimated session cost, using server-reported usage when available and a marked local estimate otherwise. |
 
@@ -151,13 +151,13 @@ Free entirely. `jmeter.ai.starter.url` overrides the OpenAI-compatible base URL
 
 1. Install the plugin using one of the methods above, then open Feather Wand with the toolbar wand button, **Ctrl+Shift+A** (**⌘⇧A** on macOS), or **Run → AI**.
 2. Click **Connect a provider** on the welcome screen, or **⋯ → Connect a provider…**.
-3. Pick a provider. For API-key providers, paste an **API key**; **Get a key** opens the provider's key page where available. **Ollama** and **Apple on-device** need no key; **OpenCode** is a CLI option using free models or credentials managed by its CLI, with no API-key field in Feather Wand. Apple on-device appears only on supported Macs.
-4. Click **Test connection**, then **Save and connect**. For Apple on-device, use **Use Apple on-device**.
-5. Pick a model and use Chat immediately—no restart needed. Agent Mode requires a supported provider; Ollama, AWS Bedrock, and Apple on-device are chat-only. Settings are saved to JMeter's `bin/user.properties` for you (or your configured `user.properties` path).
+3. Pick a provider. For API-key providers, paste an **API key**; **Get a key** opens the provider's key page where available. **OpenAI** and **Anthropic Claude** also include a collapsible **Custom endpoint / Gateway** section (Base URL, extra headers, and custom models) for LiteLLM, Azure APIM, Kong, or internal gateways. **Ollama** and **Apple on-device** need no key; **OpenCode**, **ChatGPT / Codex**, and **Claude Code** are CLI options managed by their local CLIs with no API-key field in Feather Wand. Apple on-device appears only on supported Macs.
+4. Click **Test connection**, then **Save and connect** (or **Save** for CLI providers). For Apple on-device, use **Use Apple on-device**.
+5. Pick a model and use Chat immediately, with no restart needed. Agent Mode requires a supported provider; Ollama, AWS Bedrock, and Apple on-device are chat-only. Settings are saved to JMeter's `bin/user.properties` for you (or your configured `user.properties` path).
 
-The JSR223 refactor menu picks up a new provider after a JMeter restart. Smart routing can also be configured in this dialog.
+The JSR223 refactor menu picks up a new provider after a JMeter restart. Smart routing can also be configured in this dialog. Common live preferences (**Stream responses**, **Confirm destructive agent actions**, **Restore last chat on open**, and **Response chime**) are also available directly from the **⋮ → Preferences** menu.
 
-**Prefer properties?** Append [`jmeter-ai-quickstart.properties`](jmeter-ai-quickstart.properties) to JMeter's `bin/user.properties`, preserving existing settings, then uncomment one provider and add its key. Restart JMeter after manual file edits. **AWS Bedrock and corporate gateways are properties-only.** Minimal example:
+**Prefer properties?** Append [`jmeter-ai-quickstart.properties`](jmeter-ai-quickstart.properties) to JMeter's `bin/user.properties`, preserving existing settings, then uncomment one provider and add its key. Restart JMeter after manual file edits. **AWS Bedrock is properties-only** (OpenAI and Anthropic corporate gateways can be configured in Provider Setup or in properties). Minimal example:
 
 ```properties
 jmeter.ai.service.type=anthropic
@@ -1234,9 +1234,15 @@ Attach files to your chat messages and let the AI analyze them - built for perfo
 **Ways to attach:**
 - **Paperclip menu** (bottom-left of the input box): *Attach file…*, *Attach jmeter.log* (resolved automatically from the JMeter bin directory), or *Attach recent results…* (chooser pre-pointed at bin).
 - **Drag & drop** a file onto the message field.
-- **Paste** a copied file with Ctrl+V.
+- **Paste** a copied file or screenshot with `Ctrl+V` (`Cmd+V` on macOS).
 
-Pending attachments appear as **chips** above the input (name · size · mode). Click a chip to switch **smart ↔ raw** processing; × removes it. The sent message shows the same chips in the transcript.
+Pending attachments appear as **chips** above the input (name · size · mode). Click a text chip to switch **smart ↔ raw** processing; × removes it. The sent message shows the same chips in the transcript.
+
+**Image & screenshot attachments (vision models):**
+- Paste any clipboard image (Windows Snipping Tool / PrintScreen, macOS Screenshot including Retina displays, Linux X11/Wayland) or drop/paste `.png`, `.jpg`, `.jpeg`, `.webp`, or `.gif` files up to 5 MB.
+- Works in both Chat Mode and Agent Mode on vision-capable models from Anthropic Claude, OpenAI (Chat Completions and Responses API), Google Gemini, OpenRouter, Grok, and Meta Muse.
+- If the currently selected model does not support images, Feather Wand skips the upload and shows a brief inline notice above the input box without modal popups. Switching to a text-only model later in the same chat omits earlier images cleanly so text follow-ups keep working.
+- Attached images are preserved when chats are autosaved and restored from **Recent chats**.
 
 **Smart vs. raw processing:**
 
