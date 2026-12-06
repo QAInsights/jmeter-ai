@@ -121,6 +121,8 @@ final class ProviderSetupDialog extends JDialog {
 
     private ProviderSetupOption selectedOption;
     private PlaceholderPasswordField keyField;
+    private GatewayEndpointSection gatewaySection;
+    private CliSubscriptionSetupPane cliSubscriptionPane;
     private JTextField openCodeExecutableField;
     private JTextArea openCodeDetectionStatus;
     private JLabel openCodeAlreadyEnabledHint;
@@ -462,6 +464,7 @@ final class ProviderSetupDialog extends JDialog {
             row.setSelected(option == row.option());
         }
         contentCard.removeAll();
+        cliSubscriptionPane = null;
         if (option == ProviderSetupOption.SMART_ROUTING) {
             contentCard.add(buildSmartRoutingPane(), BorderLayout.CENTER);
             updateSmartBackendControls();
@@ -469,6 +472,9 @@ final class ProviderSetupDialog extends JDialog {
             contentCard.add(buildApplePane(), BorderLayout.CENTER);
         } else if (option == ProviderSetupOption.OPENCODE) {
             contentCard.add(buildOpenCodePane(), BorderLayout.CENTER);
+        } else if (CliSubscriptionSetupPane.supports(option)) {
+            cliSubscriptionPane = new CliSubscriptionSetupPane(option);
+            contentCard.add(cliSubscriptionPane, BorderLayout.CENTER);
         } else {
             contentCard.add(buildProviderPane(option), BorderLayout.CENTER);
         }
@@ -963,13 +969,18 @@ final class ProviderSetupDialog extends JDialog {
         JPanel fields = new JPanel();
         fields.setOpaque(false);
         fields.setLayout(new BoxLayout(fields, BoxLayout.Y_AXIS));
+        gatewaySection = null;
         if (option.requiresKey()) {
             fields.add(buildKeyFields(option));
+            if (GatewayEndpointSection.supports(option)) {
+                fields.add(Box.createVerticalStrut(UiTokens.SPACE_2));
+                gatewaySection = new GatewayEndpointSection(option, this::inputChanged);
+                fields.add(gatewaySection);
+            }
         } else if (option != ProviderSetupOption.FREE) {
             fields.add(buildOllamaFields());
         }
         fields.setAlignmentX(Component.LEFT_ALIGNMENT);
-        fields.setMaximumSize(new Dimension(Integer.MAX_VALUE, fields.getPreferredSize().height));
         pane.add(fields);
         pane.add(Box.createVerticalStrut(UiTokens.SPACE_3));
 
@@ -1432,7 +1443,9 @@ final class ProviderSetupDialog extends JDialog {
         if (savedKeyUsed) {
             key = AiConfig.getProperty(selectedOption.keyProperty(), "");
         }
-        if ((keyedSmartBackend || (selectedOption.requiresKey() && !hasGatewayCredentials(selectedOption)))
+        boolean hasPendingGatewayCreds = gatewaySection != null && gatewaySection.hasGatewayCredentials();
+        if ((keyedSmartBackend || (selectedOption.requiresKey()
+                && !hasGatewayCredentials(selectedOption) && !hasPendingGatewayCreds))
                 && (key == null || key.isBlank())) {
             setStatus("Paste an API key before testing the connection.", ThemeColors.error());
             return;
@@ -1477,6 +1490,8 @@ final class ProviderSetupDialog extends JDialog {
         int portForRequest = resolvedPort;
         String keyForRequest = key;
         String backendForRequest = backend;
+        String gatewayBaseUrl = gatewaySection == null ? "" : gatewaySection.baseUrl();
+        String gatewayHeaders = gatewaySection == null ? "" : gatewaySection.extraHeaders();
         boolean triageForRequest = smart && triageEnabled.isSelected();
         boolean savedKeyUsedForRequest = savedKeyUsed;
         resultCurrent = false;
@@ -1495,6 +1510,10 @@ final class ProviderSetupDialog extends JDialog {
                             ? connectionTester.testOllamaEmbeddings()
                             : connectionTester.testSmartRouting(
                                     backendForRequest, keyForRequest, triageForRequest);
+                }
+                if (!gatewayBaseUrl.isBlank() || !gatewayHeaders.isBlank()) {
+                    return connectionTester.test(option, keyForRequest, hostForRequest, portForRequest,
+                            gatewayBaseUrl, gatewayHeaders);
                 }
                 return connectionTester.test(option, keyForRequest, hostForRequest, portForRequest);
             }
@@ -1671,7 +1690,9 @@ final class ProviderSetupDialog extends JDialog {
                         && ProviderStatus.isApiKeyConfigured(option.keyProperty())
                         && key.equals(AiConfig.getProperty(option.keyProperty(), ""));
             }
-            return key.equals(readKey()) && (!key.isBlank() || hasGatewayCredentials(option));
+            return key.equals(readKey()) && (!key.isBlank()
+                    || hasGatewayCredentials(option)
+                    || (gatewaySection != null && gatewaySection.hasGatewayCredentials()));
         }
         try {
             ProviderConnectionTester.OllamaEndpoint endpoint =
@@ -1765,6 +1786,10 @@ final class ProviderSetupDialog extends JDialog {
             }
             return;
         }
+        if (CliSubscriptionSetupPane.supports(selectedOption)) {
+            saveSettings();
+            return;
+        }
         if (selectedOption == ProviderSetupOption.SMART_ROUTING
                 && smartRoutingFeaturesDisabled(routingEnabled.isSelected(), triageEnabled.isSelected())) {
             saveSettings();
@@ -1806,6 +1831,8 @@ final class ProviderSetupDialog extends JDialog {
                 return;
             }
             settings.putAll(appleSettings());
+        } else if (CliSubscriptionSetupPane.supports(selectedOption) && cliSubscriptionPane != null) {
+            cliSubscriptionPane.collectSettings(settings);
         } else if (selectedOption == ProviderSetupOption.OPENCODE) {
             settings.put(OpenCodeCliProvider.ENABLED_KEY, "true");
             String executable = openCodeExecutableField.getText().trim();
@@ -1815,13 +1842,18 @@ final class ProviderSetupDialog extends JDialog {
             }
         } else if (selectedOption.requiresKey()) {
             String key = readKey();
+            boolean hasPendingGatewayCreds = gatewaySection != null && gatewaySection.hasGatewayCredentials();
             if (key.isBlank()
-                    && !isConfigured(selectedOption)) {
+                    && !isConfigured(selectedOption)
+                    && !hasPendingGatewayCreds) {
                 setStatus("Paste an API key before saving.", ThemeColors.error());
                 return;
             }
             if (!key.isBlank()) {
                 settings.put(selectedOption.keyProperty(), key);
+            }
+            if (gatewaySection != null) {
+                gatewaySection.collectSettings(settings);
             }
             if (selectedOption.serviceType() != null) {
                 settings.put("jmeter.ai.service.type", selectedOption.serviceType());
@@ -2023,6 +2055,13 @@ final class ProviderSetupDialog extends JDialog {
             saveButton.setEnabled(org.qainsights.jmeter.ai.service.StarterAiService.isEnabled());
             return;
         }
+        if (CliSubscriptionSetupPane.supports(selectedOption)) {
+            testButton.setVisible(false);
+            closeButton.setEnabled(true);
+            saveButton.setText("Save");
+            saveButton.setEnabled(true);
+            return;
+        }
         boolean smart = selectedOption == ProviderSetupOption.SMART_ROUTING;
         boolean apple = selectedOption == ProviderSetupOption.APPLE_ON_DEVICE;
         boolean openCode = selectedOption == ProviderSetupOption.OPENCODE;
@@ -2111,6 +2150,14 @@ final class ProviderSetupDialog extends JDialog {
         }
         if (option == ProviderSetupOption.OPENCODE) {
             return Boolean.parseBoolean(AiConfig.getProperty(OpenCodeCliProvider.ENABLED_KEY, "false"));
+        }
+        if (option == ProviderSetupOption.CODEX) {
+            return Boolean.parseBoolean(AiConfig.getProperty(
+                    org.qainsights.jmeter.ai.codex.CodexCliProvider.ENABLED_KEY, "false"));
+        }
+        if (option == ProviderSetupOption.CLAUDE_CODE) {
+            return Boolean.parseBoolean(AiConfig.getProperty(
+                    org.qainsights.jmeter.ai.claudecode.ClaudeCodeCliProvider.ENABLED_KEY, "false"));
         }
         if (option.requiresKey()) {
             return ProviderStatus.isApiKeyConfigured(option.keyProperty()) || hasGatewayCredentials(option);

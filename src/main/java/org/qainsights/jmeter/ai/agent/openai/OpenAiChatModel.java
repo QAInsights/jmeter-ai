@@ -168,8 +168,7 @@ public final class OpenAiChatModel implements ChatModel {
     }
 
     private static ChatCompletionMessageParam userMessage(String text) {
-        return ChatCompletionMessageParam.ofUser(
-                ChatCompletionUserMessageParam.builder().content(text).build());
+        return org.qainsights.jmeter.ai.service.MultimodalPayloadSupport.toOpenAiUserParam(text);
     }
 
     @Override

@@ -294,7 +294,7 @@ public class ClaudeService implements AiService {
                 String msg = limitedConversation.get(i);
                 if (i % 2 == 0) {
                     // User messages
-                    paramsBuilder.addUserMessage(msg);
+                    MultimodalPayloadSupport.addAnthropicUserMessage(paramsBuilder, msg);
                 } else {
                     // Assistant (Claude) messages
                     paramsBuilder.addAssistantMessage(msg);
@@ -460,7 +460,7 @@ public class ClaudeService implements AiService {
         for (int i = 0; i < limitedConversation.size(); i++) {
             String msg = limitedConversation.get(i);
             if (i % 2 == 0) {
-                paramsBuilder.addUserMessage(msg);
+                MultimodalPayloadSupport.addAnthropicUserMessage(paramsBuilder, msg);
             } else {
                 paramsBuilder.addAssistantMessage(msg);
             }

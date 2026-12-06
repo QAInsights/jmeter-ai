@@ -82,6 +82,7 @@ class SessionMenuButton extends QuietButton {
         menu.add(exportItem("Export chat as Markdown…", ConversationExporter.Format.MARKDOWN));
         menu.add(exportItem("Export chat as HTML…", ConversationExporter.Format.HTML));
         menu.addSeparator();
+        menu.add(PreferencesMenuBuilder.build(dialogParent));
         menu.add(telemetryToggleItem());
         addActionListener(e -> {
             loadRecentChats();

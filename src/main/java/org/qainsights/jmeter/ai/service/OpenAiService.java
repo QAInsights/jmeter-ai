@@ -256,7 +256,7 @@ public class OpenAiService implements AiService {
 
                     if (i % 2 == 0) {
                         // User messages (even indices: 0, 2, 4...)
-                        paramsBuilder.addUserMessage(msg);
+                        MultimodalPayloadSupport.addOpenAiUserMessage(paramsBuilder, msg);
                         log.info("Added user message {}: {}", i,
                                 msg.substring(0, Math.min(50, msg.length())));
                     } else {
@@ -437,7 +437,7 @@ public class OpenAiService implements AiService {
                     continue;
                 }
                 if (i % 2 == 0) {
-                    paramsBuilder.addUserMessage(msg);
+                    MultimodalPayloadSupport.addOpenAiUserMessage(paramsBuilder, msg);
                 } else {
                     paramsBuilder.addSystemMessage("Assistant: " + msg);
                 }

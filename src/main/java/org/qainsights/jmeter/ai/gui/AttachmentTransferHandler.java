@@ -1,5 +1,6 @@
 package org.qainsights.jmeter.ai.gui;
 
+import java.awt.Image;
 import java.awt.datatransfer.DataFlavor;
 import java.awt.datatransfer.Transferable;
 import java.io.File;
@@ -10,31 +11,42 @@ import org.qainsights.jmeter.ai.telemetry.Telemetry;
 import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
 
 /**
- * {@link TransferHandler} for the message field that turns file drops and
- * clipboard file pastes into attachments (via the {@link AttachmentBar}),
- * while delegating every other flavor (notably plain text) to the field's
- * original handler so normal paste keeps working.
+ * {@link TransferHandler} for the message field that turns file drops,
+ * clipboard file pastes, and OS-agnostic clipboard image pastes into attachments
+ * (via the {@link AttachmentBar}), while delegating every other flavor (notably
+ * plain text) to the field's original handler so normal paste keeps working.
  */
 class AttachmentTransferHandler extends TransferHandler {
 
     private final TransferHandler delegate;
     private final Consumer<File> fileConsumer;
     private final Consumer<String> textImportConsumer;
+    private final Consumer<Image> imageConsumer;
 
     AttachmentTransferHandler(TransferHandler delegate, Consumer<File> fileConsumer) {
-        this(delegate, fileConsumer, null);
+        this(delegate, fileConsumer, null, null);
     }
 
     AttachmentTransferHandler(
             TransferHandler delegate, Consumer<File> fileConsumer, Consumer<String> textImportConsumer) {
+        this(delegate, fileConsumer, textImportConsumer, null);
+    }
+
+    AttachmentTransferHandler(
+            TransferHandler delegate,
+            Consumer<File> fileConsumer,
+            Consumer<String> textImportConsumer,
+            Consumer<Image> imageConsumer) {
         this.delegate = delegate;
         this.fileConsumer = fileConsumer;
         this.textImportConsumer = textImportConsumer;
+        this.imageConsumer = imageConsumer;
     }
 
     @Override
     public boolean canImport(TransferSupport support) {
         return support.isDataFlavorSupported(DataFlavor.javaFileListFlavor)
+                || (imageConsumer != null && support.isDataFlavorSupported(DataFlavor.imageFlavor))
                 || (delegate != null && delegate.canImport(support));
     }
 
@@ -48,12 +60,28 @@ class AttachmentTransferHandler extends TransferHandler {
             }
             return imported;
         }
+        if (imageConsumer != null && support.isDataFlavorSupported(DataFlavor.imageFlavor)) {
+            return importImage(transferable);
+        }
         String importedText = stringData(transferable);
         boolean imported = delegate != null && delegate.importData(support);
         if (imported && importedText != null && textImportConsumer != null) {
             textImportConsumer.accept(importedText);
         }
         return imported;
+    }
+
+    boolean importImage(Transferable transferable) {
+        try {
+            Object data = transferable.getTransferData(DataFlavor.imageFlavor);
+            if (data instanceof Image image) {
+                imageConsumer.accept(image);
+                return true;
+            }
+        } catch (Exception e) {
+            // Clipboard image disappeared or unsupported native representation.
+        }
+        return false;
     }
 
     private static String stringData(Transferable transferable) {

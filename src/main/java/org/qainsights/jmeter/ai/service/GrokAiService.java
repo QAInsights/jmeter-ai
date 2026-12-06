@@ -301,7 +301,7 @@ public class GrokAiService implements AiService {
                 continue;
             }
             if (i % 2 == 0) {
-                builder.addUserMessage(msg);
+                MultimodalPayloadSupport.addOpenAiUserMessage(builder, msg);
             } else {
                 builder.addAssistantMessage(msg);
             }

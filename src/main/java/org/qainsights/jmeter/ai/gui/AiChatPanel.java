@@ -729,6 +729,7 @@ public class AiChatPanel
 
         attachmentBar = new AttachmentBar(attachmentRegistry,
                 message -> runOnEdt(() -> transcript.addSystemMessage(message, ThemeColors.warning())));
+        attachmentBar.setSelectedModelSupplier(this::getSelectedModel);
         transcript.setAttachmentLookup(attachmentRegistry::find);
         transcript.setSavePromptHandler(body -> PromptEditDialog
                 .forNew(javax.swing.SwingUtilities.getWindowAncestor(this), promptLibrary(), body)
@@ -778,7 +779,7 @@ public class AiChatPanel
     private JPanel createInputPanel(Font font) {
         geminiBorderPanel = new GeminiBorderPanel();
 
-        RichComposerPane input = new RichComposerPane(1, 6, 20);
+        RichComposerPane input = new RichComposerPane(3, 8, 20);
         input.setUndoRedoFallbacks(transcript.getActionMap().get("undoAction"),
                 transcript.getActionMap().get("redoAction"));
         input.setPlaceholder("Ask about your test plan, or type @ for commands & elements");
@@ -894,7 +895,7 @@ public class AiChatPanel
 
         messageField.setTransferHandler(new AttachmentTransferHandler(
                 messageField.getTransferHandler(), attachmentBar::addFileAsync,
-                pastedText -> input.tokenizePastedLinks()));
+                pastedText -> input.tokenizePastedLinks(), attachmentBar::addImageAsync));
 
         // Options area below the text box keeps model selection and reasoning
         // beside the composer, with input actions and status on the final row.
@@ -1417,6 +1418,8 @@ public class AiChatPanel
             case OLLAMA -> model.startsWith("ollama:");
             case APPLE_ON_DEVICE -> model.startsWith(AppleFoundationAiService.MODEL_PREFIX);
             case OPENCODE -> model.startsWith(OpenCodeCliProvider.MODEL_PREFIX);
+            case CODEX -> model.startsWith(CodexCliProvider.MODEL_PREFIX);
+            case CLAUDE_CODE -> model.startsWith(ClaudeCodeCliProvider.MODEL_PREFIX);
             case SMART_ROUTING -> false;
         };
     }
@@ -1704,6 +1707,9 @@ public class AiChatPanel
     private void sendMessage() {
         String text = composerText().trim();
         String displayText = composerDisplayText().trim();
+        if (attachmentRegistry.hasPendingImages() && !attachmentBar.checkImageSupportedForCurrentModel()) {
+            return;
+        }
         if (attachmentBar.hasAttachments()) {
             String markers = attachmentBar.consumeMarkers();
             text += markers;

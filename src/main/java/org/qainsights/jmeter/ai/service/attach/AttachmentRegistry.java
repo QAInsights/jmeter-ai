@@ -66,6 +66,32 @@ public class AttachmentRegistry {
         return attachment;
     }
 
+    /** Registers a binary image attachment for multimodal vision models. */
+    public synchronized Attachment registerImage(String fileName, String mimeType, byte[] imageBytes) {
+        if (!canAddMore()) {
+            throw new IllegalStateException(
+                    "Attachment limit reached (" + maxCount() + " per message)");
+        }
+        String id = "f" + counter.incrementAndGet();
+        String resolvedName = (fileName == null || fileName.isBlank())
+                ? "pasted-image-" + counter.get() + ".png" : fileName;
+        Attachment attachment = Attachment.image(id, resolvedName, mimeType, imageBytes);
+        byId.put(attachment.getId(), attachment);
+        pendingIds.add(attachment.getId());
+        return attachment;
+    }
+
+    /** True when at least one pending attachment is an image. */
+    public synchronized boolean hasPendingImages() {
+        for (String id : pendingIds) {
+            Attachment attachment = byId.get(id);
+            if (attachment != null && attachment.isImage()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /**
      * Re-registers an attachment carried over from a persisted session,
      * keeping its original id so {@code [file:<id>]} markers in the restored
