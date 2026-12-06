@@ -1310,6 +1310,7 @@ final class ProviderSetupDialog extends JDialog {
             links.add(removeKey);
         }
         fields.add(links, BorderLayout.SOUTH);
+        fields.setAlignmentX(Component.LEFT_ALIGNMENT);
         fields.setMaximumSize(new Dimension(Integer.MAX_VALUE, fields.getPreferredSize().height));
         return fields;
     }
