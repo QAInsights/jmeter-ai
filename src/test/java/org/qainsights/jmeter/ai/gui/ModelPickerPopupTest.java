@@ -7,6 +7,7 @@ import java.awt.BorderLayout;
 import java.awt.Graphics2D;
 import java.awt.GraphicsEnvironment;
 import java.awt.Point;
+import java.awt.Toolkit;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
@@ -16,6 +17,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.JFrame;
+import javax.swing.JButton;
 import javax.swing.JList;
 import javax.swing.ListCellRenderer;
 import javax.swing.SwingUtilities;
@@ -156,6 +158,8 @@ class ModelPickerPopupTest {
                 ModelPickerPopup.filterAndSort(MODELS, "GPT", prefs()));
         assertEquals(List.of("google:gemini-2.5-pro"),
                 ModelPickerPopup.filterAndSort(MODELS, "gemini", prefs()));
+        assertEquals(List.of("claude-sonnet-4-6"),
+                ModelPickerPopup.filterAndSort(List.of("claude-sonnet-4-6"), "Claude Sonnet", prefs()));
     }
 
     @Test
@@ -251,6 +255,68 @@ class ModelPickerPopupTest {
             } finally {
                 empty.dispose();
                 populated.dispose();
+                owner.dispose();
+            }
+        });
+    }
+
+    @Test
+    void showingPopupShrinksAndGrowsWithTheFilteredModelCount() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+        SwingUtilities.invokeAndWait(() -> {
+            JFrame owner = new JFrame();
+            JButton anchor = new JButton("Models");
+            owner.add(anchor, BorderLayout.SOUTH);
+            owner.setSize(500, 400);
+            owner.setLocation(50, 300);
+            owner.setVisible(true);
+            ModelPickerPopup popup = new ModelPickerPopup(owner,
+                    List.of("claude-sonnet-4-6", "claude-opus-4-8", "openai:gpt-4o"),
+                    null, prefs(), ModelCapabilityCatalog.getInstance());
+            try {
+                popup.showFor(anchor, ignored -> { });
+                int fullHeight = popup.getHeight();
+                popup.setFilterTextForTest("Claude Sonnet");
+                int filteredHeight = popup.getHeight();
+                assertTrue(filteredHeight < fullHeight);
+
+                popup.setFilterTextForTest("");
+                assertTrue(popup.getHeight() > filteredHeight);
+            } finally {
+                popup.dispose();
+                owner.dispose();
+            }
+        });
+    }
+
+    @Test
+    void menuShortcutPTogglesPinForHighlightedModel() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+        SwingUtilities.invokeAndWait(() -> {
+            JFrame owner = new JFrame();
+            JButton anchor = new JButton("Models");
+            owner.add(anchor, BorderLayout.SOUTH);
+            owner.setSize(500, 400);
+            owner.setLocation(50, 300);
+            owner.setVisible(true);
+            ModelSelectorPreferences preferences = prefs();
+            ModelPickerPopup popup = new ModelPickerPopup(
+                    owner, MODELS, null, preferences, ModelCapabilityCatalog.getInstance());
+            try {
+                popup.showFor(anchor, ignored -> { });
+                String highlighted = popup.selectedVisibleModel();
+                KeyEvent event = new KeyEvent(
+                        popup.filterField(), KeyEvent.KEY_PRESSED, System.currentTimeMillis(),
+                        Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx(),
+                        KeyEvent.VK_P, 'p');
+                for (var listener : popup.filterField().getKeyListeners()) {
+                    listener.keyPressed(event);
+                }
+
+                assertTrue(event.isConsumed());
+                assertTrue(preferences.isPinned(highlighted));
+            } finally {
+                popup.dispose();
                 owner.dispose();
             }
         });

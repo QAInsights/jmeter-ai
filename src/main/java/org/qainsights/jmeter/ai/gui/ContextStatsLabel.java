@@ -24,6 +24,7 @@ class ContextStatsLabel extends JLabel {
     private static final int RING_SIZE = 16;
     private double usageRatio;
     private boolean hasStats;
+    private boolean contextWindowKnown;
 
     ContextStatsLabel() {
         setForeground(ThemeColors.secondaryText());
@@ -45,12 +46,15 @@ class ContextStatsLabel extends JLabel {
         if (contextTokens <= 0 && stats.calls() == 0) {
             hasStats = false;
             usageRatio = 0.0;
+            contextWindowKnown = false;
             setText("");
             setIcon(null);
             setToolTipText(null);
+            getAccessibleContext().setAccessibleName("Context usage");
             return;
         }
         hasStats = true;
+        contextWindowKnown = contextWindow > 0;
         usageRatio = contextWindow > 0
                 ? Math.min(1.0, Math.max(0.0, (double) contextTokens / contextWindow))
                 : 0.0;
@@ -141,12 +145,15 @@ class ContextStatsLabel extends JLabel {
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
                 int pad = 2;
                 int diameter = RING_SIZE - pad * 2;
-                g2.setStroke(new BasicStroke(2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                g2.setStroke(contextWindowKnown
+                        ? new BasicStroke(2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND)
+                        : new BasicStroke(2f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND,
+                                10f, new float[] { 2f, 2f }, 0f));
                 g2.setColor(ThemeColors.separator());
                 g2.drawOval(x + pad, y + pad, diameter, diameter);
 
                 int angle = Math.max(usageRatio > 0 ? 12 : 0, (int) Math.round(usageRatio * 360.0));
-                if (angle > 0) {
+                if (contextWindowKnown && angle > 0) {
                     g2.setColor(ringColor(usageRatio));
                     g2.drawArc(x + pad, y + pad, diameter, diameter, 90, -angle);
                 }

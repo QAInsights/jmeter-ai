@@ -2098,7 +2098,8 @@ public final class WorkloadDesignerDialog extends JDialog {
             advancedExpanded = true;
             rebuildFormRows();
         }
-        String displayedError = (blankTargetError && !targetTouched) ? "" : error;
+        boolean hideBlankTargetError = blankTargetError && !targetTouched && samplers > 0;
+        String displayedError = hideBlankTargetError ? "" : error;
         showStatus(displayedError, canApply(samplers, evaluation));
         WorkloadPlan plan = evaluation.plan();
         boolean chartError = plan == null && !blankTargetError && error != null && !error.isBlank();

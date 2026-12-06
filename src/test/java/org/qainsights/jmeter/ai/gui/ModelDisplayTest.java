@@ -71,6 +71,14 @@ class ModelDisplayTest {
         assertEquals("GPT-4o", ModelDisplay.friendlyName("openai:gpt-4o"));
         assertEquals("Claude Sonnet 4.6", ModelDisplay.friendlyName("claude-sonnet-4-6"));
         assertEquals("Gemini 2.5 Flash", ModelDisplay.friendlyName("google:gemini-2.5-flash"));
+        assertEquals("GPT-4 0613", ModelDisplay.friendlyName("openai:gpt-4-0613"));
+        assertEquals("Claude Opus 4.8 (2025-11-01)",
+                ModelDisplay.friendlyName("claude-opus-4-8-20251101"));
+        assertEquals("GPT-4o (2024-08-06)",
+                ModelDisplay.friendlyName("openai:gpt-4o-2024-08-06"));
+        assertEquals("Claude Opus 4.6",
+                ModelDisplay.friendlyName("bedrock:anthropic.claude-opus-4-6-v1:0"));
+        assertEquals("Llama3 (8b)", ModelDisplay.friendlyName("ollama:llama3:8b"));
         assertEquals("Feather Wand Free",
                 ModelDisplay.friendlyName(org.qainsights.jmeter.ai.service.StarterAiService.MODEL_ID));
     }

@@ -1,5 +1,7 @@
 package org.qainsights.jmeter.ai.gui;
 
+import java.util.function.LongSupplier;
+
 import javax.swing.Timer;
 
 /**
@@ -10,34 +12,41 @@ import javax.swing.Timer;
 final class StreamingMarkdownController {
 
     static final int RENDER_INTERVAL_MS = 60;
+    static final int LARGE_BUFFER_INTERVAL_MS = 250;
+    static final int LARGE_BUFFER_CHARS = 8000;
 
     private final Runnable renderAction;
+    private final LongSupplier clock;
     private Timer coalescingTimer;
     private long lastRenderMillis;
+    private boolean hasRendered;
 
     StreamingMarkdownController(Runnable renderAction) {
+        this(renderAction, System::currentTimeMillis);
+    }
+
+    StreamingMarkdownController(Runnable renderAction, LongSupplier clock) {
         this.renderAction = renderAction;
+        this.clock = clock;
     }
 
     /**
      * Notifies the controller that a new token arrived. Renders immediately
-     * when enough time has elapsed or the token completes a common Markdown
-     * construct; otherwise schedules a coalesced render on the EDT.
+     * when enough time has elapsed; otherwise schedules a trailing render.
      */
-    boolean onToken(String token) {
-        long now = System.currentTimeMillis();
-        if (now - lastRenderMillis >= RENDER_INTERVAL_MS || completesConstruct(token)) {
+    void onToken(int bufferLength) {
+        int interval = interval(bufferLength);
+        long now = clock.getAsLong();
+        if (!hasRendered || now - lastRenderMillis >= interval) {
             renderNow();
-            return true;
+        } else {
+            if (coalescingTimer == null) {
+                coalescingTimer = new Timer(interval, event -> renderNow());
+                coalescingTimer.setRepeats(false);
+            }
+            coalescingTimer.setInitialDelay(interval);
+            coalescingTimer.restart();
         }
-        if (coalescingTimer == null) {
-            coalescingTimer = new Timer(RENDER_INTERVAL_MS, event -> renderNow());
-            coalescingTimer.setRepeats(false);
-        }
-        if (!coalescingTimer.isRunning()) {
-            coalescingTimer.start();
-        }
-        return false;
     }
 
     /** Cancels any pending scheduled render (called when streaming finishes or card detaches). */
@@ -46,23 +55,19 @@ final class StreamingMarkdownController {
             coalescingTimer.stop();
         }
         lastRenderMillis = 0L;
+        hasRendered = false;
+    }
+
+    private static int interval(int bufferLength) {
+        return bufferLength <= LARGE_BUFFER_CHARS ? RENDER_INTERVAL_MS : LARGE_BUFFER_INTERVAL_MS;
     }
 
     private void renderNow() {
         if (coalescingTimer != null) {
             coalescingTimer.stop();
         }
-        lastRenderMillis = System.currentTimeMillis();
+        lastRenderMillis = clock.getAsLong();
+        hasRendered = true;
         renderAction.run();
-    }
-
-    private static boolean completesConstruct(String token) {
-        if (token == null || token.isEmpty()) {
-            return false;
-        }
-        return token.indexOf('\n') >= 0
-                || token.contains("**")
-                || token.indexOf('`') >= 0
-                || token.indexOf(']') >= 0;
     }
 }

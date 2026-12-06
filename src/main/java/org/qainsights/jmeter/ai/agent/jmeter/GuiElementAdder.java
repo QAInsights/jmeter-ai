@@ -45,7 +45,12 @@ public final class GuiElementAdder implements ElementAdder {
     private final Consumer<JMeterTreeNode> revealer;
 
     public GuiElementAdder() {
-        this(EdtExecutor.swing(), defaultSelector(), JMeterElementManager::addElement, defaultRevealer());
+        this(EdtExecutor.swing(), defaultSelector(), JMeterElementManager::addElement, node -> { });
+    }
+
+    public static GuiElementAdder revealing() {
+        return new GuiElementAdder(
+                EdtExecutor.swing(), defaultSelector(), JMeterElementManager::addElement, defaultRevealer());
     }
 
     public GuiElementAdder(EdtExecutor edt, Selector selector, Creator creator) {
@@ -91,7 +96,11 @@ public final class GuiElementAdder implements ElementAdder {
         }
         TreeNode created = parent.getChildAt(count - 1);
         if (created instanceof JMeterTreeNode childNode) {
-            revealer.accept(childNode);
+            try {
+                revealer.accept(childNode);
+            } catch (RuntimeException e) {
+                log.warn("Failed to reveal '{}'", childNode.getName(), e);
+            }
             return childNode;
         }
         return null;

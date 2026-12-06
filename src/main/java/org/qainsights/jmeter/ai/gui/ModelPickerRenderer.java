@@ -180,15 +180,22 @@ class ModelPickerRenderer extends DefaultListCellRenderer {
             Font labelFont = label.getFont();
             FontMetrics regularMetrics = label.getFontMetrics(labelFont);
             FontMetrics boldMetrics = label.getFontMetrics(labelFont.deriveFont(Font.BOLD));
+            FontMetrics smallMetrics = label.getFontMetrics(labelFont.deriveFont(9f));
             int providerWidth = parts[1].isEmpty()
                     ? 0 : regularMetrics.stringWidth(" · " + parts[1]);
             int tagWidth = recommendedForAgent
-                    ? regularMetrics.stringWidth(" · Recommended for Agent") : 0;
+                    ? smallMetrics.stringWidth(" · Recommended for Agent") : 0;
             int availableWidth = list.getWidth() - insets.left - insets.right
                     - regularMetrics.stringWidth("★ ") - providerWidth - tagWidth - 8;
             title = ellipsize(title, boldMetrics, availableWidth);
-            if (!title.equals(friendly)) {
-                label.setToolTipText(modelId);
+            int subtitleWidth = list.getWidth() - insets.left - insets.right
+                    - regularMetrics.stringWidth("★ ") - 8;
+            secondLine = ellipsize(secondLine, smallMetrics, subtitleWidth);
+            if (!title.equals(friendly) || !secondLine.equals(
+                    (!parts[0].equalsIgnoreCase(friendly) && !parts[0].isEmpty())
+                            ? (rawSecondLine.isEmpty() ? parts[0] : parts[0] + " · " + rawSecondLine)
+                            : rawSecondLine)) {
+                label.setToolTipText(friendly + " (" + modelId + ")");
             }
         }
 

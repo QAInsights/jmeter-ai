@@ -168,7 +168,7 @@ class InputOptionsRow extends JPanel {
         revalidate();
     }
 
-    /** Installs the context-stats label between the options strip and the hint. */
+    /** Context stats sit after the hint at the right edge of the status strip. */
     void setStatsComponent(JComponent component) {
         statsPanel.removeAll();
         statsPanel.add(component);

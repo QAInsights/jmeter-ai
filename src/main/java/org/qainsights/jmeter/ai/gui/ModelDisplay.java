@@ -2,6 +2,8 @@ package org.qainsights.jmeter.ai.gui;
 
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.qainsights.jmeter.ai.service.StarterAiService;
 
 /**
@@ -46,6 +48,7 @@ final class ModelDisplay {
 
     /** Unprefixed model ids route to Claude (see CommandDispatcher). */
     private static final String DEFAULT_PROVIDER = "Anthropic";
+    private static final Pattern SNAPSHOT_DATE = Pattern.compile("-(\\d{4})-?(\\d{2})-?(\\d{2})$");
 
     private ModelDisplay() {
     }
@@ -87,9 +90,21 @@ final class ModelDisplay {
         if (modelId == null || modelId.isEmpty()) {
             return "Loading available models\u2026";
         }
-        String bare = parse(modelId)[0];
+        String[] parsed = parse(modelId);
+        String bare = parsed[0];
         int slash = bare.lastIndexOf('/');
         String core = slash >= 0 && slash < bare.length() - 1 ? bare.substring(slash + 1) : bare;
+        if ("AWS Bedrock".equals(parsed[1])) {
+            core = core.replaceFirst("-v\\d+(?::\\d+)?$", "");
+        }
+        core = core.replaceFirst("^[a-z]+\\.(?=[a-z])", "");
+        String snapshot = "";
+        Matcher snapshotDate = SNAPSHOT_DATE.matcher(core);
+        if (snapshotDate.find()) {
+            snapshot = " (" + snapshotDate.group(1) + "-" + snapshotDate.group(2)
+                    + "-" + snapshotDate.group(3) + ")";
+            core = core.substring(0, snapshotDate.start());
+        }
         int colon = core.indexOf(':');
         String suffix = "";
         if (colon > 0) {
@@ -108,7 +123,7 @@ final class ModelDisplay {
                 String prev = tokens[i - 1].toLowerCase(Locale.ROOT);
                 if ("gpt".equals(prev) && Character.isDigit(raw.charAt(0))) {
                     out.append('-');
-                } else if (isDigits(prev) && isDigits(raw)) {
+                } else if (isShortNumber(prev) && isShortNumber(raw)) {
                     out.append('.');
                 } else {
                     out.append(' ');
@@ -116,7 +131,7 @@ final class ModelDisplay {
             }
             out.append(formatted);
         }
-        return out.isEmpty() ? bare : out.append(suffix).toString();
+        return out.isEmpty() ? bare : out.append(suffix).append(snapshot).toString();
     }
 
     /** The standard one-line label: {@code "gpt-4o  ·  OpenAI"}. */
@@ -140,8 +155,8 @@ final class ModelDisplay {
         return Character.toUpperCase(lower.charAt(0)) + lower.substring(1);
     }
 
-    private static boolean isDigits(String token) {
-        if (token.isEmpty()) {
+    private static boolean isShortNumber(String token) {
+        if (token.isEmpty() || token.length() > 2) {
             return false;
         }
         for (int i = 0; i < token.length(); i++) {

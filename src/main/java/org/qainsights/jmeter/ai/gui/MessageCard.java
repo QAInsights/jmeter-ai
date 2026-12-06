@@ -27,6 +27,7 @@ import javax.swing.text.BadLocationException;
 import javax.swing.text.Caret;
 import javax.swing.text.DefaultCaret;
 import javax.swing.text.Element;
+import javax.swing.text.JTextComponent;
 import javax.swing.text.SimpleAttributeSet;
 import javax.swing.text.Style;
 import javax.swing.text.StyleConstants;
@@ -345,16 +346,16 @@ class MessageCard extends JPanel {
         return role;
     }
 
-    /**
-     * Renders markdown content into the card body, replacing anything shown
-     * so far (including previously streamed raw text).
-     */
     @Override
     public void removeNotify() {
         streamMarkdown.stop();
         super.removeNotify();
     }
 
+    /**
+     * Renders markdown content into the card body, replacing anything shown
+     * so far (including previously streamed raw text).
+     */
     void setMarkdownContent(String markdown) {
         streamMarkdown.stop();
         pendingMarkdown = null;
@@ -382,7 +383,7 @@ class MessageCard extends JPanel {
 
     void finishStreamingText(String markdown) {
         streamMarkdown.stop();
-        if (body.getSelectionStart() == body.getSelectionEnd()) {
+        if (!hasActiveSelection()) {
             setMarkdownContent(markdown);
         } else {
             rawText.setLength(0);
@@ -392,7 +393,7 @@ class MessageCard extends JPanel {
     }
 
     private void renderPendingMarkdown() {
-        if (pendingMarkdown != null && body.getSelectionStart() == body.getSelectionEnd()) {
+        if (pendingMarkdown != null && !hasActiveSelection()) {
             setMarkdownContent(pendingMarkdown);
             fitRenderedHeight();
         }
@@ -437,8 +438,8 @@ class MessageCard extends JPanel {
     /** Appends a streamed token, rendering Markdown live on a throttled cadence. */
     void appendRawText(String token) {
         rawText.append(token);
-        if (body.getSelectionStart() == body.getSelectionEnd()
-                && streamMarkdown.onToken(token)) {
+        if (!hasActiveSelection()) {
+            streamMarkdown.onToken(rawText.length());
             return;
         }
         try {
@@ -450,11 +451,31 @@ class MessageCard extends JPanel {
     }
 
     private void renderStreamedMarkdown() {
-        if (body.getSelectionStart() == body.getSelectionEnd()) {
+        if (!hasActiveSelection()) {
             markdownRendered = true;
             renderMarkdown(rawText.toString());
             fitRenderedHeight();
         }
+    }
+
+    private boolean hasActiveSelection() {
+        if (body.getSelectionStart() != body.getSelectionEnd()) {
+            return true;
+        }
+        return hasActiveSelection(body);
+    }
+
+    private static boolean hasActiveSelection(Container container) {
+        for (Component child : container.getComponents()) {
+            if (child instanceof JTextComponent text
+                    && text.getSelectionStart() != text.getSelectionEnd()) {
+                return true;
+            }
+            if (child instanceof Container nested && hasActiveSelection(nested)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Shows plain text without markdown parsing (e.g. user messages). */

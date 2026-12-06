@@ -13,6 +13,7 @@ import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.GraphicsEnvironment;
 import java.awt.Insets;
+import java.awt.KeyboardFocusManager;
 import java.awt.Point;
 import java.awt.Rectangle;
 import java.awt.RenderingHints;
@@ -87,6 +88,11 @@ import org.qainsights.jmeter.ai.utils.SafeText;
 import org.qainsights.jmeter.ai.utils.UserPropertiesWriter;
 
 final class ProviderSetupDialog extends JDialog {
+    @FunctionalInterface
+    interface SaveListener {
+        void saved(ProviderSetupOption option, boolean verified);
+    }
+
     interface OpenCodeSetupProbe {
         String detect(String executableOverride);
         String test(String executableOverride);
@@ -98,7 +104,7 @@ final class ProviderSetupDialog extends JDialog {
     private static final String SAVED_KEY_PLACEHOLDER =
             "Saved key. Paste a replacement.";
 
-    private final Consumer<ProviderSetupOption> onSaved;
+    private final SaveListener onSaved;
     private Runnable onKeyRemoved = () -> { };
     private final ProviderConnectionTester connectionTester;
     private final Path propertiesPath;
@@ -133,6 +139,7 @@ final class ProviderSetupDialog extends JDialog {
     private boolean openCodeDetecting;
     private boolean openCodeDetected;
     private boolean openCodeTestResultCurrent;
+    private boolean openCodeTestVerified;
     private JTextField ollamaHostField;
     private JTextField ollamaPortField;
     private JComboBox<String> ollamaModelCombo;
@@ -152,6 +159,10 @@ final class ProviderSetupDialog extends JDialog {
     private boolean appleAvailable;
     private boolean appleStatusReady;
 
+    private static SaveListener adapt(Consumer<ProviderSetupOption> consumer) {
+        return consumer == null ? (option, verified) -> { } : (option, verified) -> consumer.accept(option);
+    }
+
     static JTextArea createStatusText() {
         JTextArea text = new JTextArea(" ");
         text.setFont(UiTokens.body(UIManager.getFont("Label.font")));
@@ -162,7 +173,19 @@ final class ProviderSetupDialog extends JDialog {
         this(owner, onSaved, ollamaDetected, null);
     }
 
+    ProviderSetupDialog(Window owner, SaveListener onSaved, boolean ollamaDetected) {
+        this(owner, onSaved, ollamaDetected, null);
+    }
+
     ProviderSetupDialog(Window owner, Consumer<ProviderSetupOption> onSaved, boolean ollamaDetected,
+            ProviderSetupOption initialOption) {
+        this(owner, adapt(onSaved), ollamaDetected, new ProviderConnectionTester(), UserPropertiesWriter.resolve(),
+                () -> { }, () -> AppleFoundationHelper.isSupportedPlatform(
+                        System.getProperty("os.name", ""), System.getProperty("os.arch", "")),
+                AppleFoundationHelper::status, null, initialOption);
+    }
+
+    ProviderSetupDialog(Window owner, SaveListener onSaved, boolean ollamaDetected,
             ProviderSetupOption initialOption) {
         this(owner, onSaved, ollamaDetected, new ProviderConnectionTester(), UserPropertiesWriter.resolve(),
                 () -> { }, () -> AppleFoundationHelper.isSupportedPlatform(
@@ -215,13 +238,13 @@ final class ProviderSetupDialog extends JDialog {
             BooleanSupplier appleSupportedPlatform,
             Supplier<AppleFoundationHelper.Status> appleStatusSupplier,
             OpenCodeSetupProbe openCodeSetupProbe) {
-        this(owner, onSaved, ollamaDetected, connectionTester, propertiesPath, testCompletionCallback,
+        this(owner, adapt(onSaved), ollamaDetected, connectionTester, propertiesPath, testCompletionCallback,
                 appleSupportedPlatform, appleStatusSupplier, openCodeSetupProbe, null);
     }
 
     private ProviderSetupDialog(
             Window owner,
-            Consumer<ProviderSetupOption> onSaved,
+            SaveListener onSaved,
             boolean ollamaDetected,
             ProviderConnectionTester connectionTester,
             Path propertiesPath,
@@ -231,7 +254,7 @@ final class ProviderSetupDialog extends JDialog {
             OpenCodeSetupProbe openCodeSetupProbe,
             ProviderSetupOption initialOption) {
         super(owner, "Feather Wand \u2014 Providers", ModalityType.APPLICATION_MODAL);
-        this.onSaved = onSaved == null ? option -> { } : onSaved;
+        this.onSaved = onSaved == null ? (option, verified) -> { } : onSaved;
         this.connectionTester = connectionTester;
         this.propertiesPath = propertiesPath;
         this.testCompletionCallback = testCompletionCallback == null ? () -> { } : testCompletionCallback;
@@ -322,7 +345,7 @@ final class ProviderSetupDialog extends JDialog {
             }
         });
         if (ollamaDetected && selectedOption == ProviderSetupOption.OLLAMA) {
-            startTest(false);
+            startTest(false, true);
         }
     }
 
@@ -443,6 +466,7 @@ final class ProviderSetupDialog extends JDialog {
     private void focusSelectedRow() {
         for (ProviderRow row : rows) {
             if (row.option() == selectedOption) {
+                row.scrollRectToVisible(new Rectangle(row.getSize()));
                 row.requestFocusInWindow();
                 return;
             }
@@ -468,6 +492,7 @@ final class ProviderSetupDialog extends JDialog {
         openCodeDetectedPath = null;
         openCodeLastDetectedOverride = null;
         openCodeTestResultCurrent = false;
+        openCodeTestVerified = false;
         resultCurrent = false;
         lastResult = null;
         for (ProviderRow row : rows) {
@@ -1159,6 +1184,7 @@ final class ProviderSetupDialog extends JDialog {
 
     private void openCodeInputChanged() {
         openCodeTestResultCurrent = false;
+        openCodeTestVerified = false;
         openCodeDetected = false;
         openCodeDetectedPath = null;
         openCodeLastDetectedOverride = null;
@@ -1439,6 +1465,10 @@ final class ProviderSetupDialog extends JDialog {
     }
 
     private void startTest(boolean saveAfterTest) {
+        startTest(saveAfterTest, false);
+    }
+
+    private void startTest(boolean saveAfterTest, boolean restoreInitialFocus) {
         if (selectedOption == ProviderSetupOption.OPENCODE) {
             startOpenCodeTest(saveAfterTest);
             return;
@@ -1558,10 +1588,17 @@ final class ProviderSetupDialog extends JDialog {
                     setStatus("The connection test could not be completed.", ThemeColors.error());
                 } finally {
                     testing = false;
+                    Component focusOwner = KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
+                    boolean restoreFocus = focusOwner == null || !focusOwner.isEnabled()
+                            || focusOwner == ProviderSetupDialog.this || focusOwner == getRootPane()
+                            || focusOwner instanceof ProviderRow row && !row.isEnabled();
                     for (ProviderRow row : rows) {
                         row.setEnabled(true);
                     }
                     updateActionButtons();
+                    if (restoreInitialFocus && restoreFocus) {
+                        focusSelectedRow();
+                    }
                     testCompletionCallback.run();
                 }
             }
@@ -1575,6 +1612,7 @@ final class ProviderSetupDialog extends JDialog {
         String override = openCodeExecutableField.getText().trim();
         long generation = ++openCodeRequestGeneration;
         openCodeTestResultCurrent = false;
+        openCodeTestVerified = false;
         testing = true;
         setStatus("Testing OpenCode… this can take up to a minute.", ThemeColors.info());
         updateActionButtons();
@@ -1607,6 +1645,7 @@ final class ProviderSetupDialog extends JDialog {
                         throw new CliProviderException("OpenCode returned an empty response.");
                     }
                     openCodeTestResultCurrent = true;
+                    openCodeTestVerified = true;
                     Telemetry.recordSetupTest(ProviderSetupOption.OPENCODE.name(), "ok");
                     setStatus("Connected. OpenCode replied.", ThemeColors.success());
                     if (saveAfterTest) {
@@ -1617,6 +1656,7 @@ final class ProviderSetupDialog extends JDialog {
                             && generation == openCodeRequestGeneration
                             && override.equals(openCodeExecutableField.getText().trim())) {
                         openCodeTestResultCurrent = true;
+                        openCodeTestVerified = false;
                         Telemetry.recordSetupTest(ProviderSetupOption.OPENCODE.name(),
                                 openCodeOutcome(e));
                         setStatus("OpenCode failed: " + openCodeFailureMessage(e)
@@ -1780,7 +1820,7 @@ final class ProviderSetupDialog extends JDialog {
     private void saveOrTest() {
         if (selectedOption == ProviderSetupOption.FREE) {
             Telemetry.recordSetupSave(selectedOption.name());
-            onSaved.accept(selectedOption);
+            onSaved.saved(selectedOption, true);
             dispose();
             return;
         }
@@ -1893,20 +1933,21 @@ final class ProviderSetupDialog extends JDialog {
         }
         lastSettings = settings;
         ProviderSetupOption callbackOption = callbackOptionAfterSave(selectedOption, settings);
+        boolean verified = verifiedForSave();
         try {
             UserPropertiesWriter.apply(propertiesPath, settings);
             if (selectedOption == ProviderSetupOption.SMART_ROUTING) {
                 updateSmartRoutingRow();
             }
             Telemetry.recordSetupSave(selectedOption.name());
-            onSaved.accept(callbackOption);
+            onSaved.saved(callbackOption, verified);
             dispose();
         } catch (IOException e) {
             if (selectedOption == ProviderSetupOption.SMART_ROUTING) {
                 updateSmartRoutingRow();
             }
             Telemetry.recordSetupSave(selectedOption.name());
-            onSaved.accept(callbackOption);
+            onSaved.saved(callbackOption, verified);
             String reason = e.getMessage() == null || e.getMessage().isBlank()
                     ? e.getClass().getSimpleName() : e.getMessage();
             setStatus("Couldn't save to " + propertiesPath + ": " + reason
@@ -1914,6 +1955,26 @@ final class ProviderSetupDialog extends JDialog {
                     + "to keep the setting.", ThemeColors.error());
             copySettingsButton.setVisible(true);
         }
+    }
+
+    private boolean verifiedForSave() {
+        if (selectedOption == ProviderSetupOption.FREE
+                || selectedOption == ProviderSetupOption.APPLE_ON_DEVICE
+                || CliSubscriptionSetupPane.supports(selectedOption)) {
+            return true;
+        }
+        if (selectedOption == ProviderSetupOption.SMART_ROUTING
+                && (smartRoutingFeaturesDisabled(routingEnabled.isSelected(), triageEnabled.isSelected())
+                        || "off".equals(smartBackend)
+                        || AgentJudgmentConfig.LOCAL.equals(smartBackend))) {
+            return true;
+        }
+        if (selectedOption == ProviderSetupOption.OPENCODE) {
+            return openCodeTestVerified;
+        }
+        return resultCurrent && lastResult != null
+                && (lastResult.outcome() == ProviderConnectionTester.Outcome.OK
+                        || lastResult.outcome() == ProviderConnectionTester.Outcome.RATE_LIMITED);
     }
 
     static LinkedHashMap<String, String> smartRoutingSettings(

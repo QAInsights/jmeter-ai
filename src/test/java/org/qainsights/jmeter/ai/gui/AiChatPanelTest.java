@@ -64,6 +64,12 @@ import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class AiChatPanelTest {
+    @Test
+    void unverifiedProviderSaveNoticeDoesNotClaimConnection() {
+        assertEquals("OpenAI saved \u2014 couldn't verify the connection",
+                AiChatPanel.providerSaveNotice("OpenAI", 3, false));
+    }
+
 
     @Test
     void agentUndoButtonAndShortcutShareOneActionAndReleaseBackups() throws Exception {
@@ -875,7 +881,7 @@ class AiChatPanelTest {
     }
 
     @Test
-    void modelThinkingEffortAndFavoriteShareOneRow() throws Exception {
+    void modelThinkingAndEffortShareOneRow() throws Exception {
         onEdtWithPanelConfig(this::verifyReasoningRow);
     }
 
@@ -897,7 +903,6 @@ class AiChatPanelTest {
         assertTrue(reasoning.getThinkingToggle().isVisible());
         assertTrue(reasoning.getEffortButton().isVisible());
         assertTrue(Math.abs(selectorCenter - reasoningCenter) <= 2);
-        assertFalse(javax.swing.SwingUtilities.isDescendingFrom(selector.favoriteButton(), panel));
     }
 
     @Test

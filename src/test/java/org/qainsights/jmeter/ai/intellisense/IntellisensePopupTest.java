@@ -52,6 +52,19 @@ public class IntellisensePopupTest {
     }
 
     @Test
+    void savedPromptNamedLikeCommandHasNoCommandIconOrBadge() {
+        popup.setBuiltInCommandMode(false, 0);
+        popup.setDescriptionLookup(name -> "Saved prompt preview");
+        popup.suggestionList.setListData(new String[] {"@fix"});
+
+        JLabel row = (JLabel) popup.suggestionList.getCellRenderer()
+                .getListCellRendererComponent(popup.suggestionList, "@fix", 0, false, false);
+
+        assertNull(row.getIcon());
+        assertFalse(row.getText().contains("· Action"));
+    }
+
+    @Test
     void zoomResizesAndRedocksAnOpenPopupWithoutLosingSelection() throws Exception {
         assumeFalse(GraphicsEnvironment.isHeadless());
         SwingUtilities.invokeAndWait(() -> {
@@ -89,6 +102,8 @@ public class IntellisensePopupTest {
                         .getListCellRendererComponent(open.suggestionList, "@lint", 1, true, false);
                 assertEquals(zoomed, row.getFont());
                 assertTrue(row.getText().contains("font-size:14px"));
+                assertTrue(row.getText().contains("font-size:14px;'>· Action"));
+                assertTrue(row.getText().contains("font-size:14px;'>· Action"));
                 assertEquals(15.75f, footer.getFont().getSize2D());
                 assertEquals(composer.getWidth(), menu.getPreferredSize().width);
                 assertTrue(menu.getPreferredSize().height > originalHeight);

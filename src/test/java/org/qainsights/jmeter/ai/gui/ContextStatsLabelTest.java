@@ -18,11 +18,13 @@ class ContextStatsLabelTest {
     @Test
     void blankBeforeAnyActivity() {
         ContextStatsLabel label = new ContextStatsLabel();
+        label.showStats(12_345, false, 400_000, stats(45_210, 3_122, 0.0412, true, 2));
         label.showStats(0, true, 400_000, stats(0, 0, 0, false, 0));
         assertEquals("", label.getText());
         assertNull(label.getIcon());
         assertNull(label.getToolTipText());
         assertFalse(label.hasStats());
+        assertEquals("Context usage", label.getAccessibleContext().getAccessibleName());
     }
 
     @Test
@@ -32,6 +34,7 @@ class ContextStatsLabelTest {
         assertEquals("", label.getText());
         assertNotNull(label.getIcon());
         assertTrue(label.hasStats());
+        assertEquals(12_345 / 400_000.0, label.usageRatio(), 1e-9);
 
         String tip = label.getToolTipText();
         assertTrue(tip.contains("12.3k of 400k tokens used"));

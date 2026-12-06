@@ -99,6 +99,19 @@ class GuiElementAdderTest {
     }
 
     @Test
+    void add_revealerFailureStillReturnsCreatedChildNode() {
+        GuiElementAdder revealingAdder = new GuiElementAdder(
+                EdtExecutor.direct(), selector, creator, node -> {
+                    throw new IllegalStateException("reveal failed");
+                });
+
+        JMeterTreeNode result = revealingAdder.add(parent, "httpsampler", "Checkout");
+
+        assertNotNull(result);
+        assertEquals("Checkout", result.getName());
+    }
+
+    @Test
     void add_whenCreateFails_returnsNull() {
         creator.succeed = false;
         assertNull(adder.add(parent, "httpsampler", "Login"));

@@ -122,22 +122,18 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         if (text == null || text.isBlank()) {
             return;
         }
-        Color tone = ThemeColors.success();
-        inlineNotice = new javax.swing.JLabel("\u2713 " + text);
-        inlineNotice.setOpaque(true);
-        inlineNotice.setForeground(tone);
-        inlineNotice.setBackground(ThemeColors.subtleSurface());
-        inlineNotice.setFont(UiTokens.caption(inlineNotice.getFont()));
-        inlineNotice.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(0, 3, 0, 0, tone),
-                BorderFactory.createEmptyBorder(
-                        UiTokens.SPACE_2, UiTokens.SPACE_3,
-                        UiTokens.SPACE_2, UiTokens.SPACE_3)));
+        javax.swing.JLabel notice = new javax.swing.JLabel("\u2713 " + text);
+        inlineNotice = notice;
+        styleInlineNotice(notice);
         inlineNotice.setAlignmentX(Component.LEFT_ALIGNMENT);
         inlineNotice.setMaximumSize(new Dimension(Integer.MAX_VALUE, inlineNotice.getPreferredSize().height));
-        add(inlineNotice, 0);
-        revalidate();
-        repaint();
+        insertBeforeGlue(inlineNotice);
+        relayout(inlineNotice);
+        javax.swing.SwingUtilities.invokeLater(() -> {
+            if (inlineNotice == notice) {
+                notice.scrollRectToVisible(new java.awt.Rectangle(notice.getBounds()));
+            }
+        });
     }
 
     private void dismissInlineNotice() {
@@ -523,8 +519,24 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
                 offer.applyTheme();
             }
         }
+        if (inlineNotice != null) {
+            styleInlineNotice(inlineNotice);
+        }
         revalidate();
         repaint();
+    }
+
+    private static void styleInlineNotice(javax.swing.JLabel notice) {
+        Color tone = ThemeColors.success();
+        notice.setOpaque(true);
+        notice.setForeground(tone);
+        notice.setBackground(ThemeColors.subtleSurface());
+        notice.setFont(UiTokens.caption(notice.getFont()));
+        notice.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 3, 0, 0, tone),
+                BorderFactory.createEmptyBorder(
+                        UiTokens.SPACE_2, UiTokens.SPACE_3,
+                        UiTokens.SPACE_2, UiTokens.SPACE_3)));
     }
 
     /**

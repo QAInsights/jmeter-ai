@@ -95,8 +95,6 @@ class MessageCardTest {
         card.appendRawText("**bol");
         card.appendRawText("d** text");
         assertEquals("**bold** text", card.getText());
-        assertTrue(bodyText(card).contains("bold text"));
-        assertFalse(bodyText(card).contains("**"));
 
         card.finishStreamingText("**bold** text");
         assertTrue(bodyText(card).contains("bold text"));

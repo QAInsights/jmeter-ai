@@ -70,6 +70,11 @@ public class IntellisensePopup {
         suggestionList.repaint();
     }
 
+    void setBuiltInCommandMode(boolean enabled, int commandCount) {
+        renderer.setBuiltInCommandMode(enabled, commandCount);
+        suggestionList.repaint();
+    }
+
     /**
      * Shows the popup docked above the anchor, stretched to the anchor's
      * width - same placement rule as the model picker. The input box sits at
@@ -225,6 +230,8 @@ public class IntellisensePopup {
     static class SuggestionCellRenderer extends DefaultListCellRenderer {
         private final java.util.function.Supplier<java.util.function.Function<String, String>> descriptionLookup;
         private int descriptionFontSize = 9;
+        private boolean builtInCommandMode = true;
+        private int builtInCommandCount = Integer.MAX_VALUE;
         private java.util.function.Supplier<java.util.function.BiFunction<String, Integer, String>>
                 indexedDescriptionLookupSupplier = () -> null;
 
@@ -240,6 +247,11 @@ public class IntellisensePopup {
         void setIndexedDescriptionLookupSupplier(
                 java.util.function.Supplier<java.util.function.BiFunction<String, Integer, String>> supplier) {
             this.indexedDescriptionLookupSupplier = supplier != null ? supplier : () -> null;
+        }
+
+        void setBuiltInCommandMode(boolean enabled, int commandCount) {
+            builtInCommandMode = enabled;
+            builtInCommandCount = enabled ? Math.max(0, commandCount) : 0;
         }
 
         @Override
@@ -261,8 +273,10 @@ public class IntellisensePopup {
 
             Color primary = org.qainsights.jmeter.ai.gui.theme.ThemeColors.foreground();
             String primaryCss = "rgb(" + primary.getRed() + "," + primary.getGreen() + "," + primary.getBlue() + ")";
-            CommandIntellisenseProvider.Category category = CommandIntellisenseProvider.categoryOf(command);
-            String iconName = CommandIntellisenseProvider.iconNameFor(command);
+            boolean builtInCommand = builtInCommandMode && index >= 0 && index < builtInCommandCount;
+            CommandIntellisenseProvider.Category category = builtInCommand
+                    ? CommandIntellisenseProvider.categoryOf(command) : null;
+            String iconName = builtInCommand ? CommandIntellisenseProvider.iconNameFor(command) : null;
             if (iconName != null) {
                 label.setIcon(org.qainsights.jmeter.ai.gui.BrandLogo.actionIcon(
                         iconName, 14, org.qainsights.jmeter.ai.gui.theme.ThemeColors.foreground()));
@@ -270,9 +284,12 @@ public class IntellisensePopup {
             } else {
                 label.setIcon(null);
             }
-            boolean startsNewGroup = category != null && index > 0 && list != null && list.getModel() != null
+            boolean startsNewGroup = builtInCommand && category != null && index > 0
+                    && index - 1 < builtInCommandCount
+                    && list != null && list.getModel() != null
                     && index - 1 < list.getModel().getSize()
-                    && CommandIntellisenseProvider.categoryOf(String.valueOf(list.getModel().getElementAt(index - 1))) != category;
+                    && CommandIntellisenseProvider.categoryOf(
+                            String.valueOf(list.getModel().getElementAt(index - 1))) != category;
             javax.swing.border.Border innerPadding;
             if (description.isEmpty()) {
                 // Swing renders any label text starting with "<html" as HTML,
@@ -286,7 +303,7 @@ public class IntellisensePopup {
                 String secondaryCss = "rgb(" + secondary.getRed() + ","
                         + secondary.getGreen() + "," + secondary.getBlue() + ")";
                 String badge = category == null ? ""
-                        : " <span style='color:" + secondaryCss + ";font-size:8px;'>· "
+                        : " <span style='color:" + secondaryCss + ";font-size:" + descriptionFontSize + "px;'>· "
                         + category.label() + "</span>";
                 label.setText("<html><b><span style='color:" + primaryCss + "'>" + escapeHtml(command)
                         + "</span></b>" + badge + "<br>"

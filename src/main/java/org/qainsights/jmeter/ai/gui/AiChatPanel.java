@@ -188,6 +188,7 @@ public class AiChatPanel
     private volatile boolean modelsDiscovered;
     private boolean ollamaProbeStarted;
     private ProviderSetupOption pendingProviderSelection;
+    private boolean pendingProviderVerified = true;
     private final AtomicInteger modelLoadGeneration = new AtomicInteger();
 
     // Context stats (F9): session token/cost accumulator injected into every
@@ -1013,10 +1014,12 @@ public class AiChatPanel
     }
 
     private void openDonateLink() {
+        Telemetry.record(TelemetryFeature.DONATE_CLICK);
         openLink(Constants.DONATE_LINK, "donate");
     }
 
     private void openWhatsNewLink() {
+        Telemetry.record(TelemetryFeature.WHATS_NEW_CLICK);
         openLink(Constants.WHATS_NEW_LINK, "what's new");
     }
 
@@ -1025,6 +1028,7 @@ public class AiChatPanel
     }
 
     private void openTestimonialLink() {
+        Telemetry.record(TelemetryFeature.TESTIMONIAL_CLICK);
         openLink(Constants.TESTIMONIAL_LINK, "testimonial");
     }
 
@@ -1345,8 +1349,12 @@ public class AiChatPanel
     }
 
     void reloadProvidersAfterSave(ProviderSetupOption option) {
+        reloadProvidersAfterSave(option, true);
+    }
+
+    void reloadProvidersAfterSave(ProviderSetupOption option, boolean verified) {
         if (!SwingUtilities.isEventDispatchThread()) {
-            SwingUtilities.invokeLater(() -> reloadProvidersAfterSave(option));
+            SwingUtilities.invokeLater(() -> reloadProvidersAfterSave(option, verified));
             return;
         }
         if (option == null) {
@@ -1354,10 +1362,12 @@ public class AiChatPanel
         }
         if (option == ProviderSetupOption.SMART_ROUTING) {
             pendingProviderSelection = null;
+            pendingProviderVerified = true;
             reloadProviders(modelSelectorPanel.getSelectedModel());
             return;
         }
         pendingProviderSelection = option;
+        pendingProviderVerified = verified;
         reloadProviders();
     }
 
@@ -1373,11 +1383,12 @@ public class AiChatPanel
         Telemetry.record(TelemetryFeature.SETUP_OPEN);
         ProviderSetupDialog dialog = new ProviderSetupDialog(
                 SwingUtilities.getWindowAncestor(this),
-                this::reloadProvidersAfterSave,
+                (option, verified) -> reloadProvidersAfterSave(option, verified),
                 ollamaDetected,
                 initialOption);
         dialog.setOnKeyRemoved(() -> {
             pendingProviderSelection = null;
+            pendingProviderVerified = true;
             reloadProviders(modelSelectorPanel.getSelectedModel());
         });
         dialog.setVisible(true);
@@ -1405,13 +1416,22 @@ public class AiChatPanel
         if (firstMatch != null) {
             modelSelectorPanel.select(firstMatch);
             pendingProviderSelection = null;
-            String confirmation = connected.displayName() + " connected \u2014 "
-                    + matchCount + (matchCount == 1 ? " model" : " models");
+            String confirmation = providerSaveNotice(
+                    connected.displayName(), matchCount, pendingProviderVerified);
+            pendingProviderVerified = true;
             if (transcript != null) {
                 transcript.showInlineNotice(confirmation);
             }
             focusComposer();
         }
+    }
+
+    static String providerSaveNotice(String providerName, int modelCount, boolean verified) {
+        if (!verified) {
+            return providerName + " saved \u2014 couldn't verify the connection";
+        }
+        return providerName + " connected \u2014 "
+                + modelCount + (modelCount == 1 ? " model" : " models");
     }
 
     private static boolean modelBelongsToProvider(String model, ProviderSetupOption option) {

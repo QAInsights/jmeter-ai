@@ -18,6 +18,8 @@ class DisabledRecordChipTest {
         assertTrue(button.isEnabled(), "Record discovery button should have normal contrast, not look disabled");
         assertFalse(button.isSelected());
         assertNotNull(button.getIcon(), "Record button should show a red dot icon");
+        assertEquals(8, button.getIcon().getIconWidth());
+        assertEquals(8, button.getIcon().getIconHeight());
         assertTrue(button.getPreferredSize().width
                 >= org.qainsights.jmeter.ai.gui.theme.UiTokens.HEADER_TEXT_BUTTON_WIDTH);
         assertEquals(org.qainsights.jmeter.ai.gui.theme.UiTokens.HEADER_CONTROL_HEIGHT,

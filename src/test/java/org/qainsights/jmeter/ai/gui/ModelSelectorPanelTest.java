@@ -48,10 +48,6 @@ class ModelSelectorPanelTest {
         throw new AssertionError("no selector button found");
     }
 
-    private javax.swing.JToggleButton starButtonOf(ModelSelectorPanel panel) {
-        return panel.favoriteButton();
-    }
-
     /** Minimal provider: only its selector prefix matters to the panel. */
     private record FakeCliProvider(String prefix)
             implements org.qainsights.jmeter.ai.cli.SubscriptionCliProvider {
@@ -183,20 +179,6 @@ class ModelSelectorPanelTest {
     }
 
     @Test
-    void toolbarStarSyncsWhenPinChangesExternally() {
-        // e.g. a pin toggled through the picker's star zone while it was open
-        ModelSelectorPreferences prefs = prefs();
-        ModelSelectorPanel panel = panel(prefs);
-        panel.setModels(MODELS, "claude-opus-4-8");
-        javax.swing.JToggleButton star = starButtonOf(panel);
-        assertFalse(star.isSelected());
-
-        prefs.togglePinned("claude-opus-4-8");
-
-        assertTrue(star.isSelected(), "toolbar star must follow prefs changes from other surfaces");
-    }
-
-    @Test
     void unknownDefaultFallsBackToFirstModel() {
         ModelSelectorPanel panel = panel(prefs());
         panel.setModels(MODELS, "openai:gpt-9-turbo");
@@ -223,36 +205,16 @@ class ModelSelectorPanelTest {
     }
 
     @Test
-    void favoriteIsVisibleOnlyWhileAModelIsSelected() {
-        ModelSelectorPanel panel = panel(prefs());
-        var star = starButtonOf(panel);
-        assertFalse(star.isVisible());
-
-        panel.setModels(MODELS, "openai:gpt-5.1");
-        assertTrue(star.isVisible());
-
-        panel.setModels(List.of(), null);
-        assertFalse(star.isVisible());
-
-        panel.setModels(MODELS, "openai:gpt-4o");
-        assertTrue(star.isVisible());
-    }
-
-    @Test
-    void losingTheLastModelClearsTheFavoriteAndNotifiesRouting() {
+    void losingTheLastModelClearsSelectionAndNotifiesRouting() {
         var preferences = prefs();
         var panel = panel(preferences);
         var selected = new java.util.ArrayList<String>();
         panel.setSelectionListener(selected::add);
         panel.setModels(MODELS, "openai:gpt-5.1");
-        preferences.togglePinned("openai:gpt-5.1");
-        assertTrue(starButtonOf(panel).isSelected());
 
         panel.setModels(List.of(), null);
 
         assertNull(panel.getSelectedModel());
-        assertFalse(starButtonOf(panel).isSelected());
-        assertFalse(starButtonOf(panel).isEnabled());
         assertEquals(2, selected.size());
         assertNull(selected.get(1));
     }
@@ -316,6 +278,18 @@ class ModelSelectorPanelTest {
     }
 
     @Test
+    void freeModelTooltipDoesNotRepeatFriendlyName() {
+        ModelSelectorPanel panel = panel(prefs());
+        String freeModel = org.qainsights.jmeter.ai.service.StarterAiService.MODEL_ID;
+        panel.setModels(List.of(freeModel), freeModel);
+
+        String tooltip = selectorButtonOf(panel).getToolTipText();
+
+        assertTrue(tooltip.contains(ModelDisplay.formatLabel(freeModel)));
+        assertFalse(tooltip.contains("Feather Wand Free ("));
+    }
+
+    @Test
     void selectingAFreshlyTypedModelKeepsItAvailable() {
         ModelSelectorPanel panel = panel(prefs());
         panel.setModels(MODELS, "claude-opus-4-8");
@@ -328,21 +302,4 @@ class ModelSelectorPanelTest {
         assertEquals("codex:gpt-5.6-terra", panel.getSelectedModel());
     }
 
-    @Test
-    void starTogglesPinForCurrentSelection() {
-        ModelSelectorPreferences prefs = prefs();
-        ModelSelectorPanel panel = panel(prefs);
-        panel.setModels(MODELS, "claude-opus-4-8");
-        assertFalse(prefs.isPinned("claude-opus-4-8"));
-
-        // simulate the user clicking the star toggle twice (pin, then unpin)
-        javax.swing.JToggleButton star = starButtonOf(panel);
-        star.doClick();
-        assertTrue(prefs.isPinned("claude-opus-4-8"));
-        assertTrue(star.isSelected());
-        star.doClick();
-        assertFalse(prefs.isPinned("claude-opus-4-8"));
-        assertFalse(star.isSelected());
-        assertEquals("claude-opus-4-8", panel.getSelectedModel());
-    }
 }

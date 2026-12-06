@@ -486,6 +486,7 @@ public class InputBoxIntellisense {
         suggestionEntries = entries;
 
         int commandCount = commands.size();
+        intellisensePopup.setBuiltInCommandMode(true, commandCount);
         intellisensePopup.setIndexedDescriptionLookup((value, index) -> {
             if (index >= 0 && index < entries.size()) {
                 SuggestionEntry entry = entries.get(index);
@@ -619,6 +620,7 @@ public class InputBoxIntellisense {
      */
     List<String> promptSuggestions(String query) {
         suggestionEntries = List.of();
+        intellisensePopup.setBuiltInCommandMode(false, 0);
         intellisensePopup.setIndexedDescriptionLookup(null);
         promptMatches = promptLibrary.filter(query);
         intellisensePopup.setDescriptionLookup(name ->
@@ -633,6 +635,7 @@ public class InputBoxIntellisense {
     /** Leaves prompt-picker mode, restoring command descriptions in the popup. */
     private void exitPromptMode() {
         promptMatches = List.of();
+        intellisensePopup.setBuiltInCommandMode(true, Integer.MAX_VALUE);
         intellisensePopup.setDescriptionLookup(null);
         intellisensePopup.setIndexedDescriptionLookup(null);
     }

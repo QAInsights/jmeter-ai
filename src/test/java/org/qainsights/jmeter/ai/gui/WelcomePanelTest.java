@@ -17,6 +17,22 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class WelcomePanelTest {
 
+    @Test
+    void freeWelcomeShowsPrivacyAndOnlyItsExactMessageGetsDetailsAction() {
+        String freeWelcome = WelcomeMessages.freeWelcome();
+        assertTrue(freeWelcome.contains(
+                org.qainsights.jmeter.ai.service.StarterAiService.PRIVACY_NOTICE));
+        WelcomePanel freePanel = new WelcomePanel(
+                freeWelcome, new Font(Font.DIALOG, Font.PLAIN, 13), () -> { });
+        WelcomePanel otherPanel = new WelcomePanel(
+                "# Welcome\n\nFeather Wand Free is available.",
+                new Font(Font.DIALOG, Font.PLAIN, 13), () -> { });
+
+        assertTrue(findTextPane(freePanel).getText().contains(
+                org.qainsights.jmeter.ai.service.StarterAiService.PRIVACY_NOTICE));
+        assertNotNull(findButton(freePanel, "How Free works"));
+        assertNull(findButton(otherPanel, "How Free works"));
+    }
 
     @Test
     void keepsWelcomeContentInADedicatedAccessibleSurface() {

@@ -94,7 +94,8 @@ public final class WelcomeMessages {
 
     public static String freeWelcome() {
         return "# Welcome to Feather Wand\n\n"
-                + "Try **Feather Wand Free** (10 chat messages, no key needed) or connect a provider for unlimited use and Agent Mode.";
+                + "Try **Feather Wand Free** (10 chat messages, no key needed) or connect a provider for unlimited use and Agent Mode.\n\n"
+                + org.qainsights.jmeter.ai.service.StarterAiService.PRIVACY_NOTICE;
     }
 
     /** Full details shown when the user clicks "How Free works". */

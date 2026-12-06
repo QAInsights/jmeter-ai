@@ -73,7 +73,8 @@ class ModelPickerRendererTest {
 
         JLabel truncated = (JLabel) renderer.getListCellRendererComponent(
                 list, longModel, 0, false, false);
-        assertEquals(longModel, truncated.getToolTipText());
+        assertEquals(ModelDisplay.friendlyName(longModel) + " (" + longModel + ")",
+                truncated.getToolTipText());
         assertTrue(truncated.getText().contains("…"));
         assertTrue(truncated.getText().contains("<nobr>"));
 

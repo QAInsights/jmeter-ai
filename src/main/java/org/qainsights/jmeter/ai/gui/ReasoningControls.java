@@ -1,6 +1,8 @@
 package org.qainsights.jmeter.ai.gui;
 
 import java.awt.Component;
+import java.awt.Dimension;
+import java.awt.FontMetrics;
 import java.awt.Insets;
 import java.util.List;
 import java.util.Locale;
@@ -9,6 +11,7 @@ import javax.swing.BoxLayout;
 import javax.swing.ButtonGroup;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
+import javax.swing.Icon;
 import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
 import javax.swing.JRadioButtonMenuItem;
@@ -114,6 +117,7 @@ class ReasoningControls extends JPanel {
                 }
             }
             syncEffortButtonLabel();
+            pinEffortButtonWidth(levels);
             setVisible(canToggle || hasLevels);
             syncEffortEnabled();
         } finally {
@@ -146,6 +150,24 @@ class ReasoningControls extends JPanel {
         String prefix = thinkingToggle.isVisible() ? "Effort: " : "Thinking: ";
         effortButton.setText(prefix + value);
         effortButton.getAccessibleContext().setAccessibleName(prefix + value);
+    }
+
+    private void pinEffortButtonWidth(List<String> levels) {
+        String prefix = thinkingToggle.isVisible() ? "Effort: " : "Thinking: ";
+        FontMetrics metrics = effortButton.getFontMetrics(effortButton.getFont());
+        int textWidth = levels.stream()
+                .mapToInt(level -> metrics.stringWidth(prefix + level))
+                .max()
+                .orElse(0);
+        Icon icon = effortButton.getIcon();
+        Insets insets = effortButton.getInsets();
+        int iconWidth = icon == null ? 0 : icon.getIconWidth() + effortButton.getIconTextGap();
+        int width = Math.max(UiTokens.EFFORT_MIN_WIDTH,
+                textWidth + iconWidth + insets.left + insets.right);
+        Dimension preferred = effortButton.getPreferredSize();
+        Dimension pinnedSize = new Dimension(width, preferred.height);
+        effortButton.setPreferredSize(pinnedSize);
+        effortButton.setMinimumSize(new Dimension(width, preferred.height));
     }
 
     private void syncEffortEnabled() {

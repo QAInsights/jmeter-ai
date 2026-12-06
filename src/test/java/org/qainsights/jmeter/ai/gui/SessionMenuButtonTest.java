@@ -61,4 +61,41 @@ class SessionMenuButtonTest {
         assertEquals("Support Feather Wand", button.menuItemLabel(12));
         assertEquals("About Feather Wand", button.menuItemLabel(13));
     }
+
+    @Test
+    void extraActionsInvokeOnlyTheirOwnCallbackOnce() {
+        AtomicInteger whatsNew = new AtomicInteger();
+        AtomicInteger testimonial = new AtomicInteger();
+        AtomicInteger donate = new AtomicInteger();
+        SessionMenuButton button = new SessionMenuButton(
+                null, () -> null, () -> { }, null, null,
+                new SessionMenuButton.ExtraActions(
+                        () -> { }, whatsNew::incrementAndGet,
+                        testimonial::incrementAndGet, donate::incrementAndGet));
+
+        activateByLabel(button, "What's new");
+        assertEquals(1, whatsNew.get());
+        assertEquals(0, testimonial.get());
+        assertEquals(0, donate.get());
+
+        activateByLabel(button, "Share a testimonial");
+        assertEquals(1, whatsNew.get());
+        assertEquals(1, testimonial.get());
+        assertEquals(0, donate.get());
+
+        activateByLabel(button, "Support Feather Wand");
+        assertEquals(1, whatsNew.get());
+        assertEquals(1, testimonial.get());
+        assertEquals(1, donate.get());
+    }
+
+    private static void activateByLabel(SessionMenuButton button, String label) {
+        for (int index = 0; index < button.menuItemCount(); index++) {
+            if (label.equals(button.menuItemLabel(index))) {
+                button.activateMenuItem(index);
+                return;
+            }
+        }
+        fail("No menu item labeled " + label);
+    }
 }

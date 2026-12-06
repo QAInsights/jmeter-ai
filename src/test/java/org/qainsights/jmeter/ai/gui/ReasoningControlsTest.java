@@ -73,6 +73,13 @@ class ReasoningControlsTest {
         assertTrue(gap
                 >= org.qainsights.jmeter.ai.gui.theme.UiTokens.REASONING_CONTROL_GAP);
         assertTrue(controls.getEffortButton().isVisible());
+        assertTrue(controls.getEffortButton().getPreferredSize().width
+                >= org.qainsights.jmeter.ai.gui.theme.UiTokens.EFFORT_MIN_WIDTH);
+        assertTrue(controls.getEffortButton().getMinimumSize().width
+                >= org.qainsights.jmeter.ai.gui.theme.UiTokens.EFFORT_MIN_WIDTH);
+        int preferredWidth = controls.getEffortButton().getPreferredSize().width;
+        controls.getEffortCombo().setSelectedIndex(0);
+        assertEquals(preferredWidth, controls.getEffortButton().getPreferredSize().width);
     }
 
     @Test

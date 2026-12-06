@@ -118,14 +118,14 @@ final class WelcomePanel extends JPanel {
         body.add(content);
         if (connect != null) {
             body.add(Box.createVerticalStrut(UiTokens.SPACE_3));
-            JPanel actionRow = new JPanel(new java.awt.FlowLayout(
+            JPanel actionRow = new JPanel(new WrapLayout(
                     java.awt.FlowLayout.LEFT, UiTokens.SPACE_2, 0));
             actionRow.setOpaque(false);
             actionRow.setAlignmentX(Component.LEFT_ALIGNMENT);
             connectButton = new QuietButton("Connect a provider", QuietButton.Kind.PRIMARY);
             connectButton.addActionListener(event -> connect.run());
             actionRow.add(connectButton);
-            if (this.markdown.contains("Feather Wand Free")) {
+            if (WelcomeMessages.freeWelcome().equals(this.markdown)) {
                 QuietButton howFreeWorks = new QuietButton("How Free works", QuietButton.Kind.GHOST).compact();
                 howFreeWorks.addActionListener(event -> javax.swing.JOptionPane.showMessageDialog(
                         this, WelcomeMessages.freeDetails(),

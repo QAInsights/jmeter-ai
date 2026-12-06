@@ -270,6 +270,21 @@ class WorkloadDesignerDialogTest {
                     emptyMessageIsError.setAccessible(true);
                     assertEquals("Enter a target to preview the load shape", emptyMessage.get(chart));
                     assertFalse(emptyMessageIsError.getBoolean(chart));
+                    JLabel status = dialogField(dialog, "errorLabel", JLabel.class);
+                    assertFalse(status.isVisible());
+
+                    group.removeAllChildren();
+                    invokePrivate(dialog, "updatePreview");
+                    assertEquals(LoadCommandHandler.NO_REQUESTS, status.getText());
+                    assertTrue(status.isVisible());
+
+                    group.add(new JMeterTreeNode(
+                            new org.apache.jmeter.protocol.http.sampler.HTTPSamplerProxy(), null));
+                    target.setText("100");
+                    target.setText("");
+                    invokePrivate(dialog, "updatePreview");
+                    assertTrue(status.isVisible());
+                    assertTrue(status.getText().toLowerCase(java.util.Locale.ROOT).contains("target"));
 
                     dialogField(dialog, "askAiButton", JButton.class).doClick(0);
                     dialogField(dialog, "shapeCombo", JComboBox.class).setSelectedItem(WorkloadShape.CUSTOM);

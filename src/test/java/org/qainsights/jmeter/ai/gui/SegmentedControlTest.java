@@ -7,6 +7,8 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JButton;
 import javax.swing.JTextField;
+import javax.accessibility.AccessibleRole;
+import javax.accessibility.AccessibleState;
 import org.junit.jupiter.api.Test;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 
@@ -82,5 +84,30 @@ class SegmentedControlTest {
         ((JButton) control.getComponent(0)).doClick();
         assertEquals("one", combo.getSelectedItem());
         assertEquals(0, control.selectedIndex());
+    }
+
+    @Test
+    void rightArrowStartsFromFocusedSegmentInsteadOfSelectedSegment() {
+        JComboBox<String> combo = new JComboBox<>(new String[]{"Chat", "Agent", "Ask"});
+        combo.setSelectedItem("Agent");
+        SegmentedControl<String> control = new SegmentedControl<>(combo, value -> value);
+
+        control.moveSelectionFrom((JButton) control.getComponent(0), 1);
+
+        assertEquals("Agent", combo.getSelectedItem());
+    }
+
+    @Test
+    void segmentsExposeRadioRoleAndCheckedSelectionState() {
+        JComboBox<String> combo = new JComboBox<>(new String[]{"Chat", "Agent"});
+        SegmentedControl<String> control = new SegmentedControl<>(combo, value -> value);
+        JButton chat = (JButton) control.getComponent(0);
+        JButton agent = (JButton) control.getComponent(1);
+
+        assertEquals(AccessibleRole.RADIO_BUTTON, chat.getAccessibleContext().getAccessibleRole());
+        assertTrue(chat.getAccessibleContext().getAccessibleStateSet().contains(AccessibleState.CHECKED));
+        combo.setSelectedItem("Agent");
+        assertTrue(agent.getAccessibleContext().getAccessibleStateSet().contains(AccessibleState.CHECKED));
+        assertTrue(!chat.getAccessibleContext().getAccessibleStateSet().contains(AccessibleState.CHECKED));
     }
 }

@@ -26,6 +26,9 @@ import javax.swing.JComponent;
 import javax.swing.KeyStroke;
 import javax.swing.SwingConstants;
 import javax.swing.UIManager;
+import javax.accessibility.AccessibleContext;
+import javax.accessibility.AccessibleRole;
+import javax.accessibility.AccessibleState;
 
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
@@ -217,7 +220,14 @@ final class SegmentedControl<T> extends JComponent {
     }
 
     private void moveSelection(int amount) {
-        int index = combo.getSelectedIndex();
+        moveSelectionFrom(KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner(), amount);
+    }
+
+    void moveSelectionFrom(Component focusOwner, int amount) {
+        int index = buttons.indexOf(focusOwner);
+        if (index < 0) {
+            index = combo.getSelectedIndex();
+        }
         int step = amount < 0 ? -1 : 1;
         for (int next = index + step; next >= 0 && next < buttons.size(); next += step) {
             if (buttons.get(next).isEnabled()) {
@@ -259,6 +269,32 @@ final class SegmentedControl<T> extends JComponent {
             selectedValue = selected;
             setSelected(selected);
             repaint();
+        }
+
+        @Override
+        public AccessibleContext getAccessibleContext() {
+            if (accessibleContext == null) {
+                accessibleContext = new AccessibleSegmentButton();
+            }
+            return accessibleContext;
+        }
+
+        protected class AccessibleSegmentButton extends AccessibleJButton {
+            @Override
+            public AccessibleRole getAccessibleRole() {
+                return AccessibleRole.RADIO_BUTTON;
+            }
+
+            @Override
+            public javax.accessibility.AccessibleStateSet getAccessibleStateSet() {
+                javax.accessibility.AccessibleStateSet states = super.getAccessibleStateSet();
+                if (selectedValue) {
+                    states.add(AccessibleState.CHECKED);
+                } else {
+                    states.remove(AccessibleState.CHECKED);
+                }
+                return states;
+            }
         }
 
         @Override
