@@ -1,6 +1,13 @@
 package org.qainsights.jmeter.ai.gui;
 
+import java.awt.BasicStroke;
+import java.awt.Color;
+import java.awt.Component;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
 import java.util.Locale;
+import javax.swing.Icon;
 import javax.swing.JLabel;
 
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
@@ -8,22 +15,22 @@ import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 import org.qainsights.jmeter.ai.service.usage.UsageStats;
 
 /**
- * The compact context/cost readout in the input options row, e.g.
- * {@code "ctx 12.3k/400k · $0.04"}. The numerator is the server-reported
- * prompt size of the last response, or an estimate (marked with {@code ~})
- * before the first response or on providers that don't report usage. The
- * denominator is the model's context window from the vendored models.dev
- * catalog - hidden when the model is unknown. Cost is the session total at
- * models.dev list prices - hidden when the catalog has no pricing for any
- * model used. The tooltip carries the exact breakdown.
+ * Compact context usage ring rendered right-aligned next to Send. Hovering
+ * reveals a human-readable summary ("2.9k of 1M tokens used") along with the
+ * exact token counts, session totals, and estimated cost.
  */
 class ContextStatsLabel extends JLabel {
+
+    private static final int RING_SIZE = 16;
+    private double usageRatio;
+    private boolean hasStats;
 
     ContextStatsLabel() {
         setForeground(ThemeColors.secondaryText());
         setFont(UiTokens.caption(getFont()));
-        getAccessibleContext().setAccessibleName("Context and session cost");
+        getAccessibleContext().setAccessibleName("Context usage");
         setText("");
+        setIcon(null);
     }
 
     /**
@@ -36,22 +43,49 @@ class ContextStatsLabel extends JLabel {
      */
     void showStats(long contextTokens, boolean estimated, long contextWindow, UsageStats.Snapshot stats) {
         if (contextTokens <= 0 && stats.calls() == 0) {
+            hasStats = false;
+            usageRatio = 0.0;
             setText("");
+            setIcon(null);
             setToolTipText(null);
             return;
         }
-        String marker = estimated ? "~" : "";
-        StringBuilder text = new StringBuilder("ctx ").append(marker).append(formatTokens(contextTokens));
-        if (contextWindow > 0) {
-            text.append("/").append(ModelPickerRenderer.formatContext(contextWindow));
-        }
-        if (stats.costKnown()) {
-            text.append(" · $").append(formatUsd(stats.costUsd()));
-        }
-        setText(text.toString());
+        hasStats = true;
+        usageRatio = contextWindow > 0
+                ? Math.min(1.0, Math.max(0.0, (double) contextTokens / contextWindow))
+                : 0.0;
+        setText("");
+        setIcon(new ContextRingIcon());
 
+        String summary = formatHeadline(contextTokens, estimated, contextWindow);
+        getAccessibleContext().setAccessibleName(summary);
+        setToolTipText(buildTooltip(summary, contextTokens, estimated, contextWindow, stats));
+        repaint();
+    }
+
+    boolean hasStats() {
+        return hasStats;
+    }
+
+    double usageRatio() {
+        return usageRatio;
+    }
+
+    private static String formatHeadline(long contextTokens, boolean estimated, long contextWindow) {
+        String marker = estimated ? "~" : "";
+        String used = marker + formatTokens(contextTokens);
+        if (contextWindow > 0) {
+            return used + " of " + ModelPickerRenderer.formatContext(contextWindow) + " tokens used";
+        }
+        return used + " tokens used";
+    }
+
+    private static String buildTooltip(
+            String headline, long contextTokens, boolean estimated,
+            long contextWindow, UsageStats.Snapshot stats) {
         StringBuilder tip = new StringBuilder("<html>");
-        tip.append("Context: ").append(formatExact(contextTokens));
+        tip.append("<b>").append(headline).append("</b>");
+        tip.append("<br>Context: ").append(formatExact(contextTokens));
         if (contextWindow > 0) {
             tip.append(" / ").append(formatExact(contextWindow))
                     .append(String.format(Locale.ROOT, " (%.1f%%)", contextTokens * 100.0 / contextWindow));
@@ -68,7 +102,7 @@ class ContextStatsLabel extends JLabel {
             tip.append("<br>Est. cost: $").append(formatUsd(stats.costUsd()))
                     .append(" (models.dev list price)");
         }
-        setToolTipText(tip.append("</html>").toString());
+        return tip.append("</html>").toString();
     }
 
     /** Compact token count with one decimal: 12345 → "12.3k", 1500000 → "1.5M". */
@@ -92,11 +126,53 @@ class ContextStatsLabel extends JLabel {
             return String.format(Locale.ROOT, "%.2f", usd);
         }
         String tiny = String.format(Locale.ROOT, "%.4f", usd).replaceAll("0+$", "");
-        // values below 0.00005 round to "0.0000" and strip down to "0."
         return tiny.endsWith(".") ? "0.00" : tiny;
     }
 
     private static String formatExact(long tokens) {
         return String.format(Locale.ROOT, "%,d", tokens);
+    }
+
+    private final class ContextRingIcon implements Icon {
+        @Override
+        public void paintIcon(Component c, Graphics g, int x, int y) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            try {
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                int pad = 2;
+                int diameter = RING_SIZE - pad * 2;
+                g2.setStroke(new BasicStroke(2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                g2.setColor(ThemeColors.separator());
+                g2.drawOval(x + pad, y + pad, diameter, diameter);
+
+                int angle = Math.max(usageRatio > 0 ? 12 : 0, (int) Math.round(usageRatio * 360.0));
+                if (angle > 0) {
+                    g2.setColor(ringColor(usageRatio));
+                    g2.drawArc(x + pad, y + pad, diameter, diameter, 90, -angle);
+                }
+            } finally {
+                g2.dispose();
+            }
+        }
+
+        private Color ringColor(double ratio) {
+            if (ratio >= 0.90) {
+                return ThemeColors.error();
+            }
+            if (ratio >= 0.75) {
+                return ThemeColors.warning();
+            }
+            return ThemeColors.accent();
+        }
+
+        @Override
+        public int getIconWidth() {
+            return RING_SIZE;
+        }
+
+        @Override
+        public int getIconHeight() {
+            return RING_SIZE;
+        }
     }
 }

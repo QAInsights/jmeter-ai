@@ -1,7 +1,9 @@
 package org.qainsights.jmeter.ai.agent.jmeter;
 
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 
+import javax.swing.JTree;
 import javax.swing.tree.TreeNode;
 import javax.swing.tree.TreePath;
 
@@ -40,15 +42,22 @@ public final class GuiElementAdder implements ElementAdder {
     private final EdtExecutor edt;
     private final Selector selector;
     private final Creator creator;
+    private final Consumer<JMeterTreeNode> revealer;
 
     public GuiElementAdder() {
-        this(EdtExecutor.swing(), defaultSelector(), JMeterElementManager::addElement);
+        this(EdtExecutor.swing(), defaultSelector(), JMeterElementManager::addElement, defaultRevealer());
     }
 
     public GuiElementAdder(EdtExecutor edt, Selector selector, Creator creator) {
+        this(edt, selector, creator, node -> { });
+    }
+
+    public GuiElementAdder(
+            EdtExecutor edt, Selector selector, Creator creator, Consumer<JMeterTreeNode> revealer) {
         this.edt = edt == null ? EdtExecutor.swing() : edt;
         this.selector = selector;
         this.creator = creator;
+        this.revealer = revealer == null ? node -> { } : revealer;
     }
 
     @Override
@@ -81,7 +90,32 @@ public final class GuiElementAdder implements ElementAdder {
             return null;
         }
         TreeNode created = parent.getChildAt(count - 1);
-        return created instanceof JMeterTreeNode ? (JMeterTreeNode) created : null;
+        if (created instanceof JMeterTreeNode childNode) {
+            revealer.accept(childNode);
+            return childNode;
+        }
+        return null;
+    }
+
+    /** Expands the parent path and selects the newly added node in the live JMeter tree. */
+    private static Consumer<JMeterTreeNode> defaultRevealer() {
+        return created -> {
+            GuiPackage gui = GuiPackage.getInstance();
+            if (gui == null || gui.getTreeListener() == null || created == null) {
+                return;
+            }
+            JTree tree = gui.getTreeListener().getJTree();
+            if (tree == null) {
+                return;
+            }
+            TreeNode parent = created.getParent();
+            if (parent instanceof JMeterTreeNode parentNode) {
+                tree.expandPath(new TreePath(parentNode.getPath()));
+            }
+            TreePath childPath = new TreePath(created.getPath());
+            tree.setSelectionPath(childPath);
+            tree.scrollPathToVisible(childPath);
+        };
     }
 
     /** Default selection bridge backed by the live {@link GuiPackage}. */

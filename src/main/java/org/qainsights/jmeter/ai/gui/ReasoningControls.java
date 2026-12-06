@@ -1,14 +1,18 @@
 package org.qainsights.jmeter.ai.gui;
 
 import java.awt.Component;
-import java.awt.Dimension;
 import java.awt.Insets;
 import java.util.List;
+import java.util.Locale;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
+import javax.swing.ButtonGroup;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JPanel;
+import javax.swing.JPopupMenu;
+import javax.swing.JRadioButtonMenuItem;
+import javax.swing.SwingConstants;
 
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
@@ -16,21 +20,20 @@ import org.qainsights.jmeter.ai.service.reasoning.ReasoningCapabilities;
 import org.qainsights.jmeter.ai.service.reasoning.ReasoningSettings;
 import org.qainsights.jmeter.ai.telemetry.Telemetry;
 import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
+import org.qainsights.jmeter.ai.utils.AiConfig;
 
 /**
- * The thinking/effort controls that sit in the toolbar next to the model
- * selector: a "Thinking" toggle plus an effort dropdown. Which controls are
- * visible is driven by the selected model's capabilities
- * ({@link ReasoningCapabilities}) - a model with no reasoning support shows
- * neither, an always-reasoning model (o-series, gpt-5) shows only the effort
- * dropdown, and a toggleable model shows both. User choices are written
- * straight into the shared {@link ReasoningSettings}.
+ * Thinking/effort controls next to the model selector: a "Thinking" toggle
+ * (for toggleable models) plus a quiet pill button ("Thinking: max" or
+ * "Effort: medium") backed by a hidden {@link JComboBox} model.
  */
 class ReasoningControls extends JPanel {
 
     private final ReasoningSettings settings;
     private final JCheckBox thinkingToggle;
     private final JComboBox<String> effortCombo;
+    private final QuietButton effortButton;
+    private final Component toggleGap;
 
     /** Guards against listener feedback while repopulating the combo. */
     private boolean updating;
@@ -56,40 +59,36 @@ class ReasoningControls extends JPanel {
             }
         });
         add(thinkingToggle);
-        add(Box.createHorizontalStrut(UiTokens.REASONING_CONTROL_GAP));
+        toggleGap = Box.createHorizontalStrut(UiTokens.REASONING_CONTROL_GAP);
+        add(toggleGap);
 
         effortCombo = new JComboBox<>();
-        effortCombo.setFont(UiTokens.caption(effortCombo.getFont()));
-        effortCombo.setPrototypeDisplayValue("medium");
-        Dimension effortPreferred = effortCombo.getPreferredSize();
-        Dimension effortSize = new Dimension(
-                Math.max(UiTokens.EFFORT_MIN_WIDTH, effortPreferred.width),
-                Math.max(UiTokens.EFFORT_MIN_HEIGHT, effortPreferred.height));
-        effortCombo.setPreferredSize(effortSize);
-        effortCombo.setMinimumSize(effortSize);
-        effortCombo.setMaximumSize(effortSize);
-        effortCombo.setAlignmentY(Component.CENTER_ALIGNMENT);
-        effortCombo.setToolTipText("Reasoning effort");
+        effortCombo.setVisible(false);
         effortCombo.addActionListener(e -> {
             if (!updating) {
                 Object selected = effortCombo.getSelectedItem();
                 if (selected != null) {
                     Telemetry.record(TelemetryFeature.REASONING_SET);
                     settings.userSetEffort((String) selected);
+                    syncEffortButtonLabel();
                 }
             }
         });
-        add(effortCombo);
+
+        effortButton = new QuietButton("Thinking: medium", QuietButton.Kind.OUTLINED).compact();
+        effortButton.setIcon(ChevronIcons.down(9));
+        effortButton.setHorizontalTextPosition(SwingConstants.LEFT);
+        effortButton.setIconTextGap(UiTokens.SPACE_1);
+        effortButton.setAlignmentY(Component.CENTER_ALIGNMENT);
+        effortButton.setToolTipText("Reasoning effort — controls how deeply the model thinks");
+        effortButton.getAccessibleContext().setAccessibleName("Reasoning effort");
+        effortButton.addActionListener(e -> showEffortMenu());
+        effortButton.setVisible(false);
+        add(effortButton);
 
         setVisible(false);
     }
 
-    /**
-     * Re-evaluates visibility and items for the given model. Also syncs the
-     * toggle state from the settings (e.g. after a settings reset).
-     *
-     * @param prefixedModel the model id from the selector (may be null)
-     */
     void updateForModel(String prefixedModel) {
         boolean canToggle = ReasoningCapabilities.supportsThinkingToggle(prefixedModel);
         List<String> levels = ReasoningCapabilities.effortLevels(prefixedModel);
@@ -98,47 +97,72 @@ class ReasoningControls extends JPanel {
         try {
             thinkingToggle.setVisible(canToggle);
             thinkingToggle.setSelected(effectiveToggleState(prefixedModel));
+            toggleGap.setVisible(canToggle && !levels.isEmpty());
 
             effortCombo.removeAllItems();
             for (String level : levels) {
                 effortCombo.addItem(level);
             }
-            effortCombo.setVisible(!levels.isEmpty());
-            if (!levels.isEmpty()) {
+            boolean hasLevels = !levels.isEmpty();
+            effortCombo.setVisible(hasLevels);
+            effortButton.setVisible(hasLevels);
+            if (hasLevels) {
                 effortCombo.setSelectedItem(pickDefaultLevel(levels, prefixedModel));
                 Object selected = effortCombo.getSelectedItem();
                 if (selected != null) {
                     settings.setEffort((String) selected);
                 }
             }
-            setVisible(canToggle || !levels.isEmpty());
+            syncEffortButtonLabel();
+            setVisible(canToggle || hasLevels);
             syncEffortEnabled();
         } finally {
             updating = false;
         }
         revalidate();
+        repaint();
+    }
+
+    private void showEffortMenu() {
+        if (!effortButton.isEnabled() || effortCombo.getItemCount() == 0) {
+            return;
+        }
+        JPopupMenu menu = new JPopupMenu();
+        ButtonGroup group = new ButtonGroup();
+        Object current = effortCombo.getSelectedItem();
+        for (int i = 0; i < effortCombo.getItemCount(); i++) {
+            String level = effortCombo.getItemAt(i);
+            JRadioButtonMenuItem item = new JRadioButtonMenuItem(level, level.equals(current));
+            item.addActionListener(e -> effortCombo.setSelectedItem(level));
+            group.add(item);
+            menu.add(item);
+        }
+        menu.show(effortButton, 0, effortButton.getHeight());
+    }
+
+    private void syncEffortButtonLabel() {
+        Object selected = effortCombo.getSelectedItem();
+        String value = selected == null ? ReasoningSettings.DEFAULT_EFFORT : selected.toString();
+        String prefix = thinkingToggle.isVisible() ? "Effort: " : "Thinking: ";
+        effortButton.setText(prefix + value);
+        effortButton.getAccessibleContext().setAccessibleName(prefix + value);
     }
 
     private void syncEffortEnabled() {
-        effortCombo.setEnabled(!thinkingToggle.isVisible() || thinkingToggle.isSelected());
+        boolean enabled = !thinkingToggle.isVisible() || thinkingToggle.isSelected();
+        effortCombo.setEnabled(enabled);
+        effortButton.setEnabled(enabled);
     }
 
-    /**
-     * The toggle state to display: the user's choice, or the provider-specific
-     * property default when the user hasn't touched the toggle yet (Ollama's
-     * legacy {@code ollama.thinking.mode} acts as its default).
-     */
     private boolean effectiveToggleState(String prefixedModel) {
         if (!settings.isThinkingToggled()
                 && prefixedModel != null && prefixedModel.startsWith("ollama:")) {
             return "enabled".equalsIgnoreCase(
-                    org.qainsights.jmeter.ai.utils.AiConfig.getProperty(
-                            "ollama.thinking.mode", "DISABLED").trim());
+                    AiConfig.getProperty("ollama.thinking.mode", "DISABLED").trim());
         }
         return settings.isThinkingEnabled();
     }
 
-    /** Keeps the user's last effort when valid for this model, else a sensible default. */
     private String pickDefaultLevel(List<String> levels, String prefixedModel) {
         String current = effectiveEffort(prefixedModel);
         if (levels.contains(current) && !"none".equals(current)) {
@@ -150,23 +174,19 @@ class ReasoningControls extends JPanel {
         return levels.get(levels.size() - 1);
     }
 
-    /**
-     * The effort to preselect: the user's choice, or the provider-specific
-     * property default when untouched (legacy {@code ollama.thinking.level}).
-     */
     private String effectiveEffort(String prefixedModel) {
         if (!settings.isEffortTouched()
                 && prefixedModel != null && prefixedModel.startsWith("ollama:")) {
-            String level = org.qainsights.jmeter.ai.utils.AiConfig.getProperty(
-                    "ollama.thinking.level", "medium");
+            String level = AiConfig.getProperty("ollama.thinking.level", "medium");
             return level == null ? ReasoningSettings.DEFAULT_EFFORT
-                    : level.trim().toLowerCase(java.util.Locale.ROOT);
+                    : level.trim().toLowerCase(Locale.ROOT);
         }
         return settings.getEffort();
     }
 
     void applyTheme() {
         thinkingToggle.setForeground(ThemeColors.foreground());
+        effortButton.repaint();
         repaint();
     }
 
@@ -175,8 +195,13 @@ class ReasoningControls extends JPanel {
         return thinkingToggle;
     }
 
-    /** The effort combo (for tests). */
+    /** The backing effort combo (for tests). */
     JComboBox<String> getEffortCombo() {
         return effortCombo;
+    }
+
+    /** The visible effort pill button (for tests). */
+    QuietButton getEffortButton() {
+        return effortButton;
     }
 }

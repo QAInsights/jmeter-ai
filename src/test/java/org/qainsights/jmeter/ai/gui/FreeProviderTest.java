@@ -137,6 +137,6 @@ class FreeProviderTest {
         assertFalse(selector.isAgentSelected());
         assertFalse(selector.agentButton().isEnabled());
         assertEquals("Feather Wand Free", ModelDisplay.parse(StarterAiService.MODEL_ID)[0]);
-        assertTrue(WelcomeMessages.freeWelcome().contains(StarterAiService.PRIVACY_NOTICE));
+        assertTrue(WelcomeMessages.freeDetails().contains(StarterAiService.PRIVACY_NOTICE));
     }
 }

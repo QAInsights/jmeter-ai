@@ -261,22 +261,47 @@ public class IntellisensePopup {
 
             Color primary = org.qainsights.jmeter.ai.gui.theme.ThemeColors.foreground();
             String primaryCss = "rgb(" + primary.getRed() + "," + primary.getGreen() + "," + primary.getBlue() + ")";
+            CommandIntellisenseProvider.Category category = CommandIntellisenseProvider.categoryOf(command);
+            String iconName = CommandIntellisenseProvider.iconNameFor(command);
+            if (iconName != null) {
+                Color iconColor = category == CommandIntellisenseProvider.Category.CONTEXT
+                        ? org.qainsights.jmeter.ai.gui.theme.ThemeColors.info()
+                        : org.qainsights.jmeter.ai.gui.theme.ThemeColors.accent();
+                label.setIcon(org.qainsights.jmeter.ai.gui.BrandLogo.actionIcon(iconName, 14, iconColor));
+                label.setIconTextGap(8);
+            } else {
+                label.setIcon(null);
+            }
+            boolean startsNewGroup = category != null && index > 0 && list != null && list.getModel() != null
+                    && index - 1 < list.getModel().getSize()
+                    && CommandIntellisenseProvider.categoryOf(String.valueOf(list.getModel().getElementAt(index - 1))) != category;
+            javax.swing.border.Border innerPadding;
             if (description.isEmpty()) {
                 // Swing renders any label text starting with "<html" as HTML,
                 // so a user-saved prompt name must not reach setText raw.
                 label.setText(isHtml(command)
                         ? "<html><span style='color:" + primaryCss + "'>" + escapeHtml(command) + "</span></html>"
                         : command);
-                label.setBorder(BorderFactory.createEmptyBorder(6, 12, 6, 12));
+                innerPadding = BorderFactory.createEmptyBorder(6, 12, 6, 12);
             } else {
                 Color secondary = org.qainsights.jmeter.ai.gui.theme.ThemeColors.secondaryText();
+                String secondaryCss = "rgb(" + secondary.getRed() + ","
+                        + secondary.getGreen() + "," + secondary.getBlue() + ")";
+                String badge = category == null ? ""
+                        : " <span style='color:" + secondaryCss + ";font-size:8px;'>· "
+                        + category.label() + "</span>";
                 label.setText("<html><b><span style='color:" + primaryCss + "'>" + escapeHtml(command)
-                        + "</span></b><br>"
-                        + "<span style='color:rgb(" + secondary.getRed() + ","
-                        + secondary.getGreen() + "," + secondary.getBlue()
-                        + ");font-size:" + descriptionFontSize + "px;'>" + escapeHtml(description) + "</span></html>");
-                label.setBorder(BorderFactory.createEmptyBorder(5, 12, 5, 12));
+                        + "</span></b>" + badge + "<br>"
+                        + "<span style='color:" + secondaryCss
+                        + ";font-size:" + descriptionFontSize + "px;'>" + escapeHtml(description) + "</span></html>");
+                innerPadding = BorderFactory.createEmptyBorder(5, 12, 5, 12);
             }
+            label.setBorder(startsNewGroup
+                    ? BorderFactory.createCompoundBorder(
+                            BorderFactory.createMatteBorder(1, 0, 0, 0,
+                                    org.qainsights.jmeter.ai.gui.theme.ThemeColors.separator()),
+                            innerPadding)
+                    : innerPadding);
             label.setOpaque(true);
             label.setForeground(org.qainsights.jmeter.ai.gui.theme.ThemeColors.foreground());
             label.setBackground(isSelected

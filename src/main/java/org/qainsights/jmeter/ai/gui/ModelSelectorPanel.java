@@ -166,9 +166,9 @@ class ModelSelectorPanel extends JPanel {
     private void applyModel(String model) {
         currentModel = model;
         Telemetry.noteModel(model);
-        selectorButton.setText(ModelDisplay.parse(model)[0]);
-        selectorButton.setToolTipText("Selected model: " + ModelDisplay.formatLabel(model)
-                + " - click to change");
+        selectorButton.setText(ModelDisplay.friendlyName(model));
+        selectorButton.setToolTipText("Selected model: " + ModelDisplay.friendlyName(model)
+                + " (" + ModelDisplay.formatLabel(model) + ") - click to change");
         syncStar();
         selectionListener.accept(model);
     }

@@ -262,6 +262,7 @@ public final class WorkloadDesignerDialog extends JDialog {
     private boolean messagesPerSampleRowVisible;
     private boolean completed;
     private boolean updatingPreview;
+    private boolean targetTouched;
     private boolean stackedColumns;
     private boolean lookAndFeelListenerRegistered;
     private WorkloadFormState.Evaluation evaluation;
@@ -334,6 +335,31 @@ public final class WorkloadDesignerDialog extends JDialog {
         hostsRow = new FormRow(formLabel("Generator hosts"),
                 createFieldShell(generatorHosts, (JComponent) null), generatorsCard, true);
         installInputFilters();
+        target.addFocusListener(new java.awt.event.FocusAdapter() {
+            @Override
+            public void focusLost(java.awt.event.FocusEvent event) {
+                if (!targetTouched) {
+                    targetTouched = true;
+                    updatePreview();
+                }
+            }
+        });
+        target.getDocument().addDocumentListener(new DocumentListener() {
+            @Override
+            public void insertUpdate(DocumentEvent e) {
+                markTargetTouched();
+            }
+
+            @Override
+            public void removeUpdate(DocumentEvent e) {
+                markTargetTouched();
+            }
+
+            @Override
+            public void changedUpdate(DocumentEvent e) {
+                markTargetTouched();
+            }
+        });
         buildAiPanel();
         setContentPane(buildContent());
         setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
@@ -2072,7 +2098,8 @@ public final class WorkloadDesignerDialog extends JDialog {
             advancedExpanded = true;
             rebuildFormRows();
         }
-        showStatus(error, canApply(samplers, evaluation));
+        String displayedError = (blankTargetError && !targetTouched) ? "" : error;
+        showStatus(displayedError, canApply(samplers, evaluation));
         WorkloadPlan plan = evaluation.plan();
         boolean chartError = plan == null && !blankTargetError && error != null && !error.isBlank();
         chart.setPlan(plan, chartError ? error : null, chartError);
@@ -2143,6 +2170,12 @@ public final class WorkloadDesignerDialog extends JDialog {
         FieldShell shell = fieldShells.get(field);
         if (shell != null) {
             shell.setEnabled(enabled);
+        }
+    }
+
+    private void markTargetTouched() {
+        if (!updatingPreview && !targetTouched) {
+            targetTouched = true;
         }
     }
 

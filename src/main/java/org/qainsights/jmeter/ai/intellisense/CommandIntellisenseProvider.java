@@ -6,44 +6,71 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Provides intellisense/autocomplete for AI chat commands (e.g., @code, @wrap).
+ * Provides intellisense/autocomplete for AI chat commands (e.g., @fix, @load, @this),
+ * grouped into Actions and Context with associated icon names.
  */
 public class CommandIntellisenseProvider {
+
+    public enum Category {
+        ACTION("Action"),
+        CONTEXT("Context");
+
+        private final String label;
+
+        Category(String label) {
+            this.label = label;
+        }
+
+        public String label() {
+            return label;
+        }
+    }
+
     private final List<String> commands;
 
     /** One-line descriptions shown under each command in the suggestion popup. */
     private static final Map<String, String> DESCRIPTIONS = new LinkedHashMap<>();
+    private static final Map<String, Category> CATEGORIES = new LinkedHashMap<>();
+    private static final Map<String, String> ICONS = new LinkedHashMap<>();
+
     static {
-        DESCRIPTIONS.put("@code", "Disabled - use the JSR223 editor context menu");
-        DESCRIPTIONS.put("@wrap", "Group HTTP samplers under Transaction Controllers");
-        DESCRIPTIONS.put("@lint", "Rename elements with meaningful names");
-        DESCRIPTIONS.put("@usage", "View AI usage statistics");
-        DESCRIPTIONS.put("@optimize", "Get optimization suggestions for the plan");
-        DESCRIPTIONS.put("@this", "Inspect the currently selected element");
-        DESCRIPTIONS.put("@testplan", "Ask questions about the whole test plan");
-        DESCRIPTIONS.put("@sla", "Add SLA assertions, e.g. @sla under 800 ms and no 5xx");
-        DESCRIPTIONS.put("@load", "Design samples, messages, threads and generator setup, e.g. @load 200 rps for 1 hour");
-        DESCRIPTIONS.put("@param", "Parameterize selected scope with CSV variables. No AI call.");
-        DESCRIPTIONS.put("@fix", "Run the plan with 1 user and fix failures until it passes");
-        DESCRIPTIONS.put("@prompts", "Browse and insert saved prompts");
+        // Actions
+        register("@fix", Category.ACTION, "circlecheck",
+                "Run the plan with 1 user and fix failures until it passes");
+        register("@load", Category.ACTION, "chartcolumn",
+                "Design samples, messages, threads and generator setup, e.g. @load 200 rps for 1 hour");
+        register("@sla", Category.ACTION, "timer",
+                "Add SLA assertions, e.g. @sla under 800 ms and no 5xx");
+        register("@param", Category.ACTION, "sheet",
+                "Parameterize selected scope with CSV variables. No AI call.");
+        register("@lint", Category.ACTION, "clipboardlist",
+                "Rename elements with meaningful names");
+        register("@wrap", Category.ACTION, "workflow",
+                "Group HTTP samplers under Transaction Controllers");
+        register("@optimize", Category.ACTION, "workflow",
+                "Get optimization suggestions for the plan");
+        register("@code", Category.ACTION, "code",
+                "Disabled - use the JSR223 editor context menu");
+
+        // Context
+        register("@this", Category.CONTEXT, "atsign",
+                "Inspect the currently selected element");
+        register("@testplan", Category.CONTEXT, "globe",
+                "Ask questions about the whole test plan");
+        register("@prompts", Category.CONTEXT, "clipboardlist",
+                "Browse and insert saved prompts");
+        register("@usage", Category.CONTEXT, "chartcolumn",
+                "View AI usage statistics");
+    }
+
+    private static void register(String command, Category category, String iconName, String description) {
+        DESCRIPTIONS.put(command, description);
+        CATEGORIES.put(command, category);
+        ICONS.put(command, iconName);
     }
 
     public CommandIntellisenseProvider() {
-        commands = new ArrayList<>();
-        commands.add("@fix");
-        commands.add("@load");
-        commands.add("@sla");
-        commands.add("@param");
-        commands.add("@testplan");
-        commands.add("@this");
-        commands.add("@prompts");
-        commands.add("@lint");
-        commands.add("@wrap");
-        commands.add("@optimize");
-        commands.add("@usage");
-        commands.add("@code");
-
-        // Add more commands here as needed
+        commands = new ArrayList<>(DESCRIPTIONS.keySet());
     }
 
     public List<String> getSuggestions(String prefix) {
@@ -63,6 +90,16 @@ public class CommandIntellisenseProvider {
      */
     public static String getDescription(String command) {
         return DESCRIPTIONS.getOrDefault(command, "");
+    }
+
+    /** Returns the group category (Action vs Context) for a built-in command, or null. */
+    public static Category categoryOf(String command) {
+        return CATEGORIES.get(command);
+    }
+
+    /** Returns the vector action-icon name for a built-in command, or null. */
+    public static String iconNameFor(String command) {
+        return ICONS.get(command);
     }
 
     /** True when the token is an exact built-in command, not merely a prefix. */

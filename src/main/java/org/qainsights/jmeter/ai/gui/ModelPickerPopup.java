@@ -177,7 +177,7 @@ class ModelPickerPopup extends JDialog {
         modelList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         modelList.setSelectionBackground(ThemeColors.selectedBackground());
         modelList.setSelectionForeground(ThemeColors.foreground());
-        ModelPickerRenderer renderer = new ModelPickerRenderer(prefs, catalog);
+        ModelPickerRenderer renderer = new ModelPickerRenderer(prefs, catalog, this.featuredModels);
         modelList.setCellRenderer(renderer);
         modelList.setFixedCellHeight(renderer.rowHeight(modelList));
         modelList.setFixedCellWidth(MIN_WIDTH);
@@ -402,9 +402,11 @@ class ModelPickerPopup extends JDialog {
 
     private static boolean matches(String model, String needle) {
         String[] parts = ModelDisplay.parse(model);
+        String friendly = ModelDisplay.friendlyName(model);
         return model.toLowerCase(java.util.Locale.ROOT).contains(needle)
                 || parts[0].toLowerCase(java.util.Locale.ROOT).contains(needle)
-                || parts[1].toLowerCase(java.util.Locale.ROOT).contains(needle);
+                || parts[1].toLowerCase(java.util.Locale.ROOT).contains(needle)
+                || friendly.toLowerCase(java.util.Locale.ROOT).contains(needle);
     }
 
     /** Where the popup lands relative to the anchor (visible for tests). */
@@ -433,6 +435,20 @@ class ModelPickerPopup extends JDialog {
         return Math.min(Math.max(anchorWidth, MIN_WIDTH), Math.max(1, availableWidth));
     }
 
+    /** Computes popup height sized to visible rows + chrome, capped at {@link #HEIGHT}. */
+    int preferredContentHeight() {
+        int rows = listModel.getSize();
+        int rowHeight = Math.max(1, modelList.getFixedCellHeight());
+        int listHeight = rows == 0 ? 56 : rows * rowHeight + 4;
+        int filterHeight = filterField.getPreferredSize().height;
+        int footerHeight = footerPanel.getComponentCount() == 0
+                ? 0 : footerPanel.getPreferredSize().height;
+        java.awt.Insets rootInsets = getRootPane().getInsets();
+        int chrome = rootInsets.top + rootInsets.bottom
+                + UiTokens.SPACE_2 * (footerHeight > 0 ? 2 : 1) + 4;
+        return Math.min(HEIGHT, Math.max(120, filterHeight + listHeight + footerHeight + chrome));
+    }
+
     /** Shows the popup docked to the anchor; {@code onSelect} fires on confirm. */
     void showFor(Component anchor, Consumer<String> onSelect) {
         this.onSelect = onSelect != null ? onSelect : model -> { };
@@ -446,7 +462,7 @@ class ModelPickerPopup extends JDialog {
         java.awt.Insets insets = gc != null
                 ? java.awt.Toolkit.getDefaultToolkit().getScreenInsets(gc)
                 : new java.awt.Insets(0, 0, 0, 0);
-        Placement placement = verticalPlacement(location.y, anchor.getHeight(), HEIGHT,
+        Placement placement = verticalPlacement(location.y, anchor.getHeight(), preferredContentHeight(),
                 screen.y + insets.top, screen.y + screen.height - insets.bottom);
         int screenLeft = screen.x + insets.left;
         int screenRight = screen.x + screen.width - insets.right;

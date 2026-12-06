@@ -115,10 +115,17 @@ public final class BrandLogo {
     }
 
     static Icon tile(String name, int tileSize, int logoSize) {
+        return tile(name == null ? null : icon(name, logoSize), tileSize);
+    }
+
+    static Icon actionTile(String name, int tileSize, int logoSize) {
+        return tile(name == null ? null : actionIcon(name, logoSize), tileSize);
+    }
+
+    private static Icon tile(Icon logo, int tileSize) {
         if (tileSize <= 0) {
             return null;
         }
-        Icon logo = name == null ? null : icon(name, logoSize);
         return new Icon() {
             @Override
             public void paintIcon(Component component, Graphics graphics, int x, int y) {

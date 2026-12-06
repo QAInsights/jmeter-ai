@@ -230,7 +230,7 @@ final class ProviderSetupDialog extends JDialog {
             Supplier<AppleFoundationHelper.Status> appleStatusSupplier,
             OpenCodeSetupProbe openCodeSetupProbe,
             ProviderSetupOption initialOption) {
-        super(owner, "Connect a provider", ModalityType.APPLICATION_MODAL);
+        super(owner, "Feather Wand \u2014 Providers", ModalityType.APPLICATION_MODAL);
         this.onSaved = onSaved == null ? option -> { } : onSaved;
         this.connectionTester = connectionTester;
         this.propertiesPath = propertiesPath;
@@ -318,6 +318,7 @@ final class ProviderSetupDialog extends JDialog {
                 pack();
                 setSize(Math.min(getWidth(), usableScreen.width), Math.min(getHeight(), usableScreen.height));
                 setLocationRelativeTo(owner);
+                focusSelectedRow();
             }
         });
         if (ollamaDetected && selectedOption == ProviderSetupOption.OLLAMA) {
@@ -437,6 +438,15 @@ final class ProviderSetupDialog extends JDialog {
         footer.add(noteLine, BorderLayout.CENTER);
         footer.add(buttons, BorderLayout.EAST);
         return footer;
+    }
+
+    private void focusSelectedRow() {
+        for (ProviderRow row : rows) {
+            if (row.option() == selectedOption) {
+                row.requestFocusInWindow();
+                return;
+            }
+        }
     }
 
     private void focusProviderRow(int index) {
@@ -1251,9 +1261,12 @@ final class ProviderSetupDialog extends JDialog {
         JToggleButton show = new JToggleButton("Show");
         show.setFocusPainted(false);
         show.setContentAreaFilled(false);
-        show.setBorder(BorderFactory.createEmptyBorder(UiTokens.SPACE_2, UiTokens.SPACE_3,
-                UiTokens.SPACE_2, UiTokens.SPACE_3));
-        show.setForeground(ThemeColors.secondaryText());
+        show.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        show.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(ThemeColors.separator(), 1, true),
+                BorderFactory.createEmptyBorder(UiTokens.SPACE_1, UiTokens.SPACE_3,
+                        UiTokens.SPACE_1, UiTokens.SPACE_3)));
+        show.setForeground(ThemeColors.foreground());
         char echoChar = keyField.getEchoChar();
         show.addActionListener(e -> {
             boolean visible = show.isSelected();
@@ -2296,7 +2309,7 @@ final class ProviderSetupDialog extends JDialog {
             setLayout(new BorderLayout(UiTokens.SPACE_2, 0));
             setBorder(BorderFactory.createEmptyBorder(
                     UiTokens.SPACE_2, UiTokens.SPACE_2, UiTokens.SPACE_2, UiTokens.SPACE_2));
-            logo = new JLabel(BrandLogo.tile(BrandLogo.logoFor(option), 28, 18));
+            logo = new JLabel(rowIcon(option));
             JPanel logoSlot = new JPanel(new BorderLayout());
             logoSlot.setOpaque(false);
             logoSlot.add(logo, BorderLayout.NORTH);
@@ -2416,11 +2429,19 @@ final class ProviderSetupDialog extends JDialog {
         void setHintText(String value) {
             hint.setText(value);
             if (option == ProviderSetupOption.SMART_ROUTING) {
-                logo.setIcon(BrandLogo.tile(BrandLogo.logoFor(option), 28, 18));
+                logo.setIcon(rowIcon(option));
             }
             getAccessibleContext().setAccessibleName(option.displayName() + ", " + value);
             revalidate();
             repaint();
+        }
+
+        private static Icon rowIcon(ProviderSetupOption option) {
+            String name = BrandLogo.logoFor(option);
+            if (name == null && option == ProviderSetupOption.SMART_ROUTING) {
+                return BrandLogo.actionTile("workflow", 28, 18);
+            }
+            return BrandLogo.tile(name, 28, 18);
         }
 
         void setConfigured(boolean configured) {

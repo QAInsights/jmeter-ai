@@ -88,6 +88,8 @@ class MessageCard extends JPanel {
     private Timer copyResetTimer;
     private String pendingMarkdown;
     private boolean markdownRendered;
+    private final StreamingMarkdownController streamMarkdown =
+            new StreamingMarkdownController(this::renderStreamedMarkdown);
 
     MessageCard(Role role, Font font, MessageProcessor messageProcessor) {
         super(new BorderLayout());
@@ -348,6 +350,7 @@ class MessageCard extends JPanel {
      * so far (including previously streamed raw text).
      */
     void setMarkdownContent(String markdown) {
+        streamMarkdown.stop();
         pendingMarkdown = null;
         rawText.setLength(0);
         rawText.append(markdown);
@@ -372,6 +375,7 @@ class MessageCard extends JPanel {
     }
 
     void finishStreamingText(String markdown) {
+        streamMarkdown.stop();
         if (body.getSelectionStart() == body.getSelectionEnd()) {
             setMarkdownContent(markdown);
         } else {
@@ -424,14 +428,26 @@ class MessageCard extends JPanel {
         }
     }
 
-    /** Appends a raw (unparsed) text token, used while streaming. */
+    /** Appends a streamed token, rendering Markdown live on a throttled cadence. */
     void appendRawText(String token) {
         rawText.append(token);
+        if (body.getSelectionStart() == body.getSelectionEnd()
+                && streamMarkdown.onToken(token)) {
+            return;
+        }
         try {
             StyledDocument doc = body.getStyledDocument();
             doc.insertString(doc.getLength(), token, new SimpleAttributeSet());
         } catch (BadLocationException e) {
             log.error("Error appending stream token to card", e);
+        }
+    }
+
+    private void renderStreamedMarkdown() {
+        if (body.getSelectionStart() == body.getSelectionEnd()) {
+            markdownRendered = true;
+            renderMarkdown(rawText.toString());
+            fitRenderedHeight();
         }
     }
 

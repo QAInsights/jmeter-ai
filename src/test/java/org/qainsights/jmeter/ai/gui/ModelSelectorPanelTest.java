@@ -261,7 +261,7 @@ class ModelSelectorPanelTest {
     void buttonPrioritizesTheModelName() {
         ModelSelectorPanel panel = panel(prefs());
         panel.setModels(MODELS, "openai:gpt-5.1");
-        assertEquals("gpt-5.1", panel.buttonText());
+        assertEquals("GPT-5.1", panel.buttonText());
     }
 
     @Test
@@ -280,7 +280,7 @@ class ModelSelectorPanelTest {
     void bareModelKeepsItsFullName() {
         ModelSelectorPanel panel = panel(prefs());
         panel.setModels(MODELS, "claude-opus-4-8");
-        assertEquals("claude-opus-4-8", panel.buttonText());
+        assertEquals("Claude Opus 4.8", panel.buttonText());
     }
 
     @Test
@@ -292,7 +292,7 @@ class ModelSelectorPanelTest {
 
         QuietButton selector = selectorButtonOf(panel);
         assertEquals(280, selector.getWidth());
-        assertEquals("gemini-2.5-pro", selector.getText());
+        assertEquals("Gemini 2.5 Pro", selector.getText());
         assertEquals(QuietButton.Kind.OUTLINED, selector.kind());
     }
 

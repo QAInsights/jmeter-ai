@@ -163,9 +163,6 @@ public class AiChatPanel
     private JSeparator headerSeparator;
     private JComponent recordingControl;
     private boolean recordingEnabled;
-    private DonateButton donateButton;
-    private TestimonialButton testimonialButton;
-    private WhatsNewButton whatsNewButton;
     private GeminiBorderPanel geminiBorderPanel;
     private final ReasoningSettings reasoningSettings = new ReasoningSettings();
     private ReasoningControls reasoningControls;
@@ -767,8 +764,6 @@ public class AiChatPanel
         modelActions.setLayout(new BoxLayout(modelActions, BoxLayout.X_AXIS));
         modelActions.setOpaque(false);
         modelActions.add(reasoningControls);
-        modelActions.add(Box.createHorizontalStrut(UiTokens.SPACE_1));
-        modelActions.add(modelSelectorPanel.favoriteButton());
         navigationPanel.add(modelActions, BorderLayout.EAST);
 
         navigationPanel.setVisible(true);
@@ -915,8 +910,6 @@ public class AiChatPanel
         inputOptionsRow = new InputOptionsRow(
                 this, attachmentBar, attachButton, interactionModeSelector, this::sendMessage);
         inputOptionsRow.setModelRow(createToolbarRow());
-        inputOptionsRow.addOption(treeNavigationButtons.getUpButton());
-        inputOptionsRow.addOption(treeNavigationButtons.getDownButton());
         inputOptionsRow.setStatsComponent(contextStatsLabel);
         geminiBorderPanel.add(inputOptionsRow, BorderLayout.SOUTH);
 
@@ -1027,6 +1020,10 @@ public class AiChatPanel
         openLink(Constants.WHATS_NEW_LINK, "what's new");
     }
 
+    private void openHelpLink() {
+        openLink(Constants.HELP_LINK, "help");
+    }
+
     private void openTestimonialLink() {
         openLink(Constants.TESTIMONIAL_LINK, "testimonial");
     }
@@ -1084,21 +1081,14 @@ public class AiChatPanel
         panel.setOpaque(false);
         panel.add(recordingControl);
 
-        whatsNewButton = new WhatsNewButton();
-        whatsNewButton.addActionListener(e -> openWhatsNewLink());
-        panel.add(whatsNewButton);
-
-        testimonialButton = new TestimonialButton();
-        testimonialButton.addActionListener(e -> openTestimonialLink());
-        panel.add(testimonialButton);
-
-        donateButton = new DonateButton();
-        donateButton.addActionListener(e -> openDonateLink());
-        panel.add(donateButton);
-
         SessionMenuButton sessionMenu = new SessionMenuButton(
                 this, this::buildSession, this::openProviderSetup,
-                () -> sessionStore.loadRecent(10), this::openRecentSession);
+                () -> sessionStore.loadRecent(10), this::openRecentSession,
+                new SessionMenuButton.ExtraActions(
+                        this::openHelpLink,
+                        this::openWhatsNewLink,
+                        this::openTestimonialLink,
+                        this::openDonateLink));
         panel.add(sessionMenu);
 
         QuietButton newChatButton = createStyledButton("", 16);
@@ -1222,7 +1212,7 @@ public class AiChatPanel
     }
 
     private void updateHeaderDensity(int width) {
-        if (donateButton == null) {
+        if (recordingControl == null && titleStack == null) {
             return;
         }
         boolean narrow = width < UiTokens.HEADER_COMPACT_WIDTH;
@@ -1401,12 +1391,26 @@ public class AiChatPanel
         if (pendingProviderSelection == null) {
             return;
         }
+        ProviderSetupOption connected = pendingProviderSelection;
+        String firstMatch = null;
+        int matchCount = 0;
         for (String model : models) {
-            if (modelBelongsToProvider(model, pendingProviderSelection)) {
-                modelSelectorPanel.select(model);
-                pendingProviderSelection = null;
-                return;
+            if (modelBelongsToProvider(model, connected)) {
+                if (firstMatch == null) {
+                    firstMatch = model;
+                }
+                matchCount++;
             }
+        }
+        if (firstMatch != null) {
+            modelSelectorPanel.select(firstMatch);
+            pendingProviderSelection = null;
+            String confirmation = connected.displayName() + " connected \u2014 "
+                    + matchCount + (matchCount == 1 ? " model" : " models");
+            if (transcript != null) {
+                transcript.showInlineNotice(confirmation);
+            }
+            focusComposer();
         }
     }
 
@@ -2579,15 +2583,6 @@ public class AiChatPanel
         }
         if (headerSeparator != null) {
             headerSeparator.setForeground(ThemeColors.separator());
-        }
-        if (whatsNewButton != null) {
-            whatsNewButton.applyTheme();
-        }
-        if (testimonialButton != null) {
-            testimonialButton.applyTheme();
-        }
-        if (donateButton != null) {
-            donateButton.applyTheme();
         }
         JScrollPane scrollPane = ChatScroller.scrollPaneOf(transcript);
         if (scrollPane != null) {

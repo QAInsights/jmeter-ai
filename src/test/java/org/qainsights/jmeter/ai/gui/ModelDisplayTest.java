@@ -62,4 +62,16 @@ class ModelDisplayTest {
     void formatLabelFallsBackToNameOnly() {
         assertEquals("Loading available models\u2026", ModelDisplay.formatLabel(null));
     }
+
+    @Test
+    void friendlyNameHumanisesRawModelIds() {
+        assertEquals("DeepSeek Flash", ModelDisplay.friendlyName("deepseek:deepseek-flash"));
+        assertEquals("DeepSeek V4 Pro", ModelDisplay.friendlyName("deepseek:deepseek-v4-pro"));
+        assertEquals("GPT-5.1", ModelDisplay.friendlyName("openai:gpt-5.1"));
+        assertEquals("GPT-4o", ModelDisplay.friendlyName("openai:gpt-4o"));
+        assertEquals("Claude Sonnet 4.6", ModelDisplay.friendlyName("claude-sonnet-4-6"));
+        assertEquals("Gemini 2.5 Flash", ModelDisplay.friendlyName("google:gemini-2.5-flash"));
+        assertEquals("Feather Wand Free",
+                ModelDisplay.friendlyName(org.qainsights.jmeter.ai.service.StarterAiService.MODEL_ID));
+    }
 }

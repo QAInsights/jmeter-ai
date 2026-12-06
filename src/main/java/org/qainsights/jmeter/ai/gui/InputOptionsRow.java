@@ -80,8 +80,8 @@ class InputOptionsRow extends JPanel {
 
         JPanel statusStrip = new JPanel(new BorderLayout(UiTokens.SPACE_2, 0));
         statusStrip.setOpaque(false);
-        statusStrip.add(statsPanel, BorderLayout.WEST);
-        statusStrip.add(hintPanel, BorderLayout.EAST);
+        statusStrip.add(hintPanel, BorderLayout.CENTER);
+        statusStrip.add(statsPanel, BorderLayout.EAST);
 
         sendButton = new QuietButton("", QuietButton.Kind.PRIMARY).iconOnly();
         sendButton.setIcon(ActionIcons.send(16));

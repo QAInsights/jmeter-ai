@@ -17,6 +17,7 @@ import java.util.Objects;
 import java.util.function.Function;
 
 import javax.swing.AbstractAction;
+import javax.swing.AbstractButton;
 import javax.swing.BorderFactory;
 import javax.swing.Icon;
 import javax.swing.JButton;
@@ -98,6 +99,33 @@ final class SegmentedControl<T> extends JComponent {
 
     boolean isSelected(T item) {
         return Objects.equals(combo.getSelectedItem(), item);
+    }
+
+    void setItemEnabled(T item, boolean enabled) {
+        SegmentButton button = findButton(item);
+        if (button != null) {
+            button.setEnabled(enabled);
+        }
+    }
+
+    void setItemToolTipText(T item, String tooltip) {
+        SegmentButton button = findButton(item);
+        if (button != null) {
+            button.setToolTipText(tooltip);
+        }
+    }
+
+    AbstractButton buttonFor(T item) {
+        return findButton(item);
+    }
+
+    private SegmentButton findButton(T item) {
+        for (SegmentButton button : buttons) {
+            if (Objects.equals(button.item, item)) {
+                return button;
+            }
+        }
+        return null;
     }
 
     void refreshFonts() {
@@ -189,10 +217,14 @@ final class SegmentedControl<T> extends JComponent {
     }
 
     private void moveSelection(int amount) {
-        int next = Math.max(0, Math.min(buttons.size() - 1, combo.getSelectedIndex() + amount));
-        if (next >= 0 && next < buttons.size()) {
-            combo.setSelectedIndex(next);
-            buttons.get(next).requestFocusInWindow();
+        int index = combo.getSelectedIndex();
+        int step = amount < 0 ? -1 : 1;
+        for (int next = index + step; next >= 0 && next < buttons.size(); next += step) {
+            if (buttons.get(next).isEnabled()) {
+                combo.setSelectedIndex(next);
+                buttons.get(next).requestFocusInWindow();
+                return;
+            }
         }
     }
 
@@ -216,11 +248,16 @@ final class SegmentedControl<T> extends JComponent {
                     verticalPadding, horizontalPadding, verticalPadding, horizontalPadding));
             setForeground(ThemeColors.secondaryText());
             getAccessibleContext().setAccessibleName(labeler.apply(item));
-            addActionListener(event -> combo.setSelectedItem(item));
+            addActionListener(event -> {
+                if (isEnabled()) {
+                    combo.setSelectedItem(item);
+                }
+            });
         }
 
         private void setSelectedValue(boolean selected) {
             selectedValue = selected;
+            setSelected(selected);
             repaint();
         }
 
