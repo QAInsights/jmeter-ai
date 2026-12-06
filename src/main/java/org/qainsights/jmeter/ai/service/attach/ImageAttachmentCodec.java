@@ -59,7 +59,47 @@ public final class ImageAttachmentCodec {
         if (!isVisionWiredProvider(prefixedModel)) {
             return false;
         }
-        return ModelCapabilityCatalog.getInstance().supportsVision(prefixedModel);
+        String catalogId = prefixedModel.startsWith(OpenRouterAiService.MODEL_PREFIX)
+                ? mapOpenRouterToCatalogId(prefixedModel)
+                : prefixedModel;
+        if (catalogId == null) {
+            return false;
+        }
+        return ModelCapabilityCatalog.getInstance().supportsVision(catalogId);
+    }
+
+    static String mapOpenRouterToCatalogId(String openRouterModel) {
+        if (openRouterModel == null || !openRouterModel.startsWith(OpenRouterAiService.MODEL_PREFIX)) {
+            return null;
+        }
+        String slug = openRouterModel.substring(OpenRouterAiService.MODEL_PREFIX.length()).trim();
+        int variantSep = slug.indexOf(':');
+        if (variantSep >= 0) {
+            slug = slug.substring(0, variantSep);
+        }
+        int slash = slug.indexOf('/');
+        if (slash <= 0 || slash + 1 >= slug.length()) {
+            return null;
+        }
+        String vendor = slug.substring(0, slash).toLowerCase(Locale.ROOT);
+        String model = slug.substring(slash + 1);
+        return switch (vendor) {
+            case "anthropic" -> model;
+            case "openai" -> "openai:" + model;
+            case "google" -> "google:" + model;
+            case "x-ai" -> "grok:" + model;
+            case "deepseek" -> "deepseek:" + model;
+            case "meta", "meta-llama" -> "meta:" + model;
+            default -> null;
+        };
+    }
+
+    /** Replaces inline Base64 image payloads with a short placeholder safe for logs. */
+    public static String redactImagesForLog(String message) {
+        if (!containsImageBlocks(message)) {
+            return message;
+        }
+        return IMAGE_TAG_PATTERN.matcher(message).replaceAll("[image: $2]");
     }
 
     static boolean isVisionWiredProvider(String prefixedModel) {

@@ -85,17 +85,21 @@ public class AiResponseRouter {
     }
 
     /** Substitutes attachment markers with their prepared content (no-op when no registry). */
-    private List<String> resolveAttachments(List<String> conversation) {
+    private List<String> resolveAttachments(List<String> conversation, String selectedModel) {
         if (attachmentRegistry == null || conversation == null) {
             return conversation;
         }
+        String effectiveModel = selectedModel != null ? selectedModel
+                : (claudeService != null ? claudeService.getCurrentModel() : null);
+        boolean includeImages = org.qainsights.jmeter.ai.service.attach.ImageAttachmentCodec
+                .supportsImageInput(effectiveModel);
         return conversation.stream()
-                .map(attachmentRegistry::resolveInlineMarkers)
+                .map(msg -> attachmentRegistry.resolveInlineMarkers(msg, includeImages))
                 .collect(java.util.stream.Collectors.toList());
     }
 
     public String getAiResponse(String selectedModel, List<String> conversationHistory) {
-        conversationHistory = resolveAttachments(conversationHistory);
+        conversationHistory = resolveAttachments(conversationHistory, selectedModel);
         if (selectedModel != null && selectedModel.startsWith(StarterAiService.MODEL_PREFIX)) {
             return starterService == null ? "Free messages are unavailable right now. Connect a provider."
                     : starterService.generateResponse(conversationHistory);
@@ -218,7 +222,7 @@ public class AiResponseRouter {
      * @return a cancel handle as a Runnable
      */
     public Runnable generateStreamResponse(String selectedModel, List<String> conversationHistory, Consumer<String> tokenConsumer, Consumer<String> reasoningConsumer, Runnable onComplete, Consumer<Exception> onError) {
-        conversationHistory = resolveAttachments(conversationHistory);
+        conversationHistory = resolveAttachments(conversationHistory, selectedModel);
         if (selectedModel != null && selectedModel.startsWith(StarterAiService.MODEL_PREFIX)) {
             if (starterService != null) {
                 return starterService.generateStreamResponse(conversationHistory, null, tokenConsumer, onComplete, onError);

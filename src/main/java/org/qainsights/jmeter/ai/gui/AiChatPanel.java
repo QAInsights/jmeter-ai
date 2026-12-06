@@ -409,8 +409,13 @@ public class AiChatPanel
             }
         }
         for (ConversationSession.AttachmentSnapshot snapshot : session.attachments()) {
-            attachmentRegistry.restore(snapshot.id(), snapshot.fileName(), snapshot.content(),
-                    FileContentPreparer.Mode.parse(snapshot.mode()));
+            if (snapshot.image()) {
+                attachmentRegistry.restoreImage(snapshot.id(), snapshot.fileName(),
+                        snapshot.mimeType(), snapshot.content());
+            } else {
+                attachmentRegistry.restore(snapshot.id(), snapshot.fileName(), snapshot.content(),
+                        FileContentPreparer.Mode.parse(snapshot.mode()));
+            }
         }
         for (ConversationSession.Turn turn : session.displayTurns()) {
             if ("user".equals(turn.role())) {
@@ -2105,8 +2110,10 @@ public class AiChatPanel
 
     @Override
     public List<String> resolveAttachmentMarkers(List<String> turns) {
+        boolean includeImages = org.qainsights.jmeter.ai.service.attach.ImageAttachmentCodec
+                .supportsImageInput(getSelectedModel());
         return turns.stream()
-                .map(attachmentRegistry::resolveInlineMarkers)
+                .map(turn -> attachmentRegistry.resolveInlineMarkers(turn, includeImages))
                 .collect(java.util.stream.Collectors.toList());
     }
 

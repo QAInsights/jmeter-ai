@@ -103,11 +103,23 @@ public class AttachmentRegistry {
             FileContentPreparer.Mode mode) {
         Attachment attachment = new Attachment(id, fileName, rawContent, mode);
         byId.put(attachment.getId(), attachment);
-        if (attachment.getId().matches("f\\d+")) {
-            int restored = Integer.parseInt(attachment.getId().substring(1));
+        advanceCounterPast(attachment.getId());
+        return attachment;
+    }
+
+    /** Re-registers a persisted image attachment with its original id (not pending). */
+    public synchronized Attachment restoreImage(String id, String fileName, String mimeType, String base64Data) {
+        Attachment attachment = Attachment.imageFromBase64(id, fileName, mimeType, base64Data);
+        byId.put(attachment.getId(), attachment);
+        advanceCounterPast(attachment.getId());
+        return attachment;
+    }
+
+    private void advanceCounterPast(String id) {
+        if (id != null && id.matches("f\\d+")) {
+            int restored = Integer.parseInt(id.substring(1));
             counter.updateAndGet(current -> Math.max(current, restored));
         }
-        return attachment;
     }
 
     /** The attachment with the given id, or null. */
@@ -165,6 +177,16 @@ public class AttachmentRegistry {
      * model isn't confused by dangling markers.
      */
     public synchronized String resolveInlineMarkers(String message) {
+        return resolveInlineMarkers(message, true);
+    }
+
+    /**
+     * Replaces every {@code [file:<id>]} marker in the message. When
+     * {@code includeImages} is false (e.g. after switching to a text-only
+     * model), image attachments are replaced with a brief omission note instead
+     * of inline image blocks so follow-up requests succeed cleanly.
+     */
+    public synchronized String resolveInlineMarkers(String message, boolean includeImages) {
         if (message == null || message.isEmpty()) {
             return message;
         }
@@ -172,9 +194,14 @@ public class AttachmentRegistry {
         StringBuilder resolved = new StringBuilder();
         while (matcher.find()) {
             Attachment attachment = byId.get(matcher.group(1));
-            String replacement = attachment != null
-                    ? "\n" + attachment.getPreparedContent() + "\n"
-                    : " [attachment no longer available] ";
+            String replacement;
+            if (attachment == null) {
+                replacement = " [attachment no longer available] ";
+            } else if (attachment.isImage() && !includeImages) {
+                replacement = " [attached image omitted: " + attachment.getFileName() + "] ";
+            } else {
+                replacement = "\n" + attachment.getPreparedContent() + "\n";
+            }
             matcher.appendReplacement(resolved,
                     java.util.regex.Matcher.quoteReplacement(replacement));
         }

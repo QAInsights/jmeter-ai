@@ -257,8 +257,10 @@ public class OpenAiService implements AiService {
                     if (i % 2 == 0) {
                         // User messages (even indices: 0, 2, 4...)
                         MultimodalPayloadSupport.addOpenAiUserMessage(paramsBuilder, msg);
+                        String logPreview = org.qainsights.jmeter.ai.service.attach.ImageAttachmentCodec
+                                .redactImagesForLog(msg);
                         log.info("Added user message {}: {}", i,
-                                msg.substring(0, Math.min(50, msg.length())));
+                                logPreview.substring(0, Math.min(50, logPreview.length())));
                     } else {
                         // Assistant messages (odd indices: 1, 3, 5...)
                         // For OpenAI Java SDK 0.31.0, we need to use a different approach
@@ -278,8 +280,7 @@ public class OpenAiService implements AiService {
                     params.maxCompletionTokens(), params.temperature(), params.model(),
                     conversation.size());
 
-            // Debug log the messages in the request
-            log.info("Request messages: {}", params.messages());
+            log.debug("Prepared {} OpenAI request messages", params.messages().size());
 
             ChatCompletion chatCompletion = client.chat().completions().create(params);
 

@@ -209,6 +209,12 @@ public final class ConversationStore {
             node.put("fileName", snapshot.fileName());
             node.put("mode", snapshot.mode());
             node.put("content", snapshot.content());
+            if (snapshot.image()) {
+                node.put("image", true);
+                if (snapshot.mimeType() != null) {
+                    node.put("mimeType", snapshot.mimeType());
+                }
+            }
         }
         return root;
     }
@@ -228,11 +234,15 @@ public final class ConversationStore {
         }
         List<ConversationSession.AttachmentSnapshot> attachments = new ArrayList<>();
         for (JsonNode node : root.path("attachments")) {
+            boolean isImage = node.path("image").asBoolean(false);
+            String mimeType = node.hasNonNull("mimeType") ? node.path("mimeType").asText() : null;
             attachments.add(new ConversationSession.AttachmentSnapshot(
                     node.path("id").asText(""),
                     node.path("fileName").asText("file"),
                     node.path("mode").asText("smart"),
-                    node.path("content").asText("")));
+                    node.path("content").asText(""),
+                    isImage,
+                    mimeType));
         }
         String id = root.path("id").asText("");
         if (!isValidSessionId(id)) {

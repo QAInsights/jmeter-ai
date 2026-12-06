@@ -1490,8 +1490,9 @@ final class ProviderSetupDialog extends JDialog {
         int portForRequest = resolvedPort;
         String keyForRequest = key;
         String backendForRequest = backend;
-        String gatewayBaseUrl = gatewaySection == null ? "" : gatewaySection.baseUrl();
-        String gatewayHeaders = gatewaySection == null ? "" : gatewaySection.extraHeaders();
+        boolean useGatewayOverrides = gatewaySection != null && gatewaySection.hasOverrides();
+        String gatewayBaseUrl = useGatewayOverrides ? gatewaySection.baseUrl() : null;
+        String gatewayHeaders = useGatewayOverrides ? gatewaySection.extraHeaders() : null;
         boolean triageForRequest = smart && triageEnabled.isSelected();
         boolean savedKeyUsedForRequest = savedKeyUsed;
         resultCurrent = false;
@@ -1511,7 +1512,7 @@ final class ProviderSetupDialog extends JDialog {
                             : connectionTester.testSmartRouting(
                                     backendForRequest, keyForRequest, triageForRequest);
                 }
-                if (!gatewayBaseUrl.isBlank() || !gatewayHeaders.isBlank()) {
+                if (useGatewayOverrides) {
                     return connectionTester.test(option, keyForRequest, hostForRequest, portForRequest,
                             gatewayBaseUrl, gatewayHeaders);
                 }

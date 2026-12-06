@@ -17,6 +17,11 @@ import com.openai.models.chat.completions.ChatCompletionContentPartText;
 import com.openai.models.chat.completions.ChatCompletionCreateParams;
 import com.openai.models.chat.completions.ChatCompletionMessageParam;
 import com.openai.models.chat.completions.ChatCompletionUserMessageParam;
+import com.openai.models.responses.EasyInputMessage;
+import com.openai.models.responses.ResponseInputContent;
+import com.openai.models.responses.ResponseInputImage;
+import com.openai.models.responses.ResponseInputItem;
+import com.openai.models.responses.ResponseInputText;
 import org.qainsights.jmeter.ai.service.attach.ImageAttachmentCodec;
 import org.qainsights.jmeter.ai.service.attach.ImageAttachmentCodec.ContentPart;
 
@@ -39,6 +44,39 @@ public final class MultimodalPayloadSupport {
         return blocks.isEmpty()
                 ? MessageParam.builder().role(MessageParam.Role.USER).content(message).build()
                 : MessageParam.builder().role(MessageParam.Role.USER).contentOfBlockParams(blocks).build();
+    }
+
+    public static ResponseInputItem toResponsesUserItem(String message) {
+        if (!ImageAttachmentCodec.containsImageBlocks(message)) {
+            return ResponseInputItem.ofEasyInputMessage(EasyInputMessage.builder()
+                    .role(EasyInputMessage.Role.USER)
+                    .content(message)
+                    .build());
+        }
+        List<ResponseInputContent> parts = new ArrayList<>();
+        for (ContentPart part : ImageAttachmentCodec.parseParts(message)) {
+            if (part.isImage()) {
+                String dataUrl = "data:" + part.mimeType() + ";base64," + part.base64();
+                parts.add(ResponseInputContent.ofInputImage(ResponseInputImage.builder()
+                        .detail(ResponseInputImage.Detail.AUTO)
+                        .imageUrl(dataUrl)
+                        .build()));
+            } else if (part.text() != null && !part.text().isEmpty()) {
+                parts.add(ResponseInputContent.ofInputText(ResponseInputText.builder()
+                        .text(part.text())
+                        .build()));
+            }
+        }
+        if (parts.isEmpty()) {
+            return ResponseInputItem.ofEasyInputMessage(EasyInputMessage.builder()
+                    .role(EasyInputMessage.Role.USER)
+                    .content(message)
+                    .build());
+        }
+        return ResponseInputItem.ofEasyInputMessage(EasyInputMessage.builder()
+                .role(EasyInputMessage.Role.USER)
+                .contentOfResponseInputMessageContentList(parts)
+                .build());
     }
 
     public static ChatCompletionMessageParam toOpenAiUserParam(String message) {

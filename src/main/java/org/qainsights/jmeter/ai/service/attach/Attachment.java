@@ -30,20 +30,35 @@ public final class Attachment {
         setMode(mode);
     }
 
-    private Attachment(String id, String fileName, String mimeType, byte[] imageBytes) {
+    private Attachment(String id, String fileName, String mimeType, String base64Data, long sizeBytes) {
         this.id = id;
         this.fileName = fileName == null ? "pasted-image.png" : fileName;
         this.rawContent = "";
-        this.sizeBytes = imageBytes == null ? 0 : imageBytes.length;
+        this.sizeBytes = sizeBytes;
         this.image = true;
         this.mimeType = mimeType == null ? "image/png" : mimeType;
-        this.base64Data = imageBytes == null ? "" : java.util.Base64.getEncoder().encodeToString(imageBytes);
+        this.base64Data = base64Data == null ? "" : base64Data;
         this.mode = FileContentPreparer.Mode.RAW;
         this.preparedContent = ImageAttachmentCodec.encodeInlineBlock(this.mimeType, this.fileName, this.base64Data);
     }
 
     public static Attachment image(String id, String fileName, String mimeType, byte[] imageBytes) {
-        return new Attachment(id, fileName, mimeType, imageBytes);
+        String encoded = imageBytes == null ? "" : java.util.Base64.getEncoder().encodeToString(imageBytes);
+        long size = imageBytes == null ? 0 : imageBytes.length;
+        return new Attachment(id, fileName, mimeType, encoded, size);
+    }
+
+    public static Attachment imageFromBase64(String id, String fileName, String mimeType, String base64Data) {
+        String safeBase64 = base64Data == null ? "" : base64Data;
+        long size = 0;
+        if (!safeBase64.isEmpty()) {
+            try {
+                size = java.util.Base64.getDecoder().decode(safeBase64).length;
+            } catch (IllegalArgumentException ignored) {
+                size = 0;
+            }
+        }
+        return new Attachment(id, fileName, mimeType, safeBase64, size);
     }
 
     public boolean isImage() {

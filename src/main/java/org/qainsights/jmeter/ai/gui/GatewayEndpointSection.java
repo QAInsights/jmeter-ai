@@ -116,6 +116,13 @@ final class GatewayEndpointSection extends JPanel {
         return modelsField.getText().trim();
     }
 
+    boolean hasOverrides() {
+        return !baseUrl().isBlank()
+                || !extraHeaders().isBlank()
+                || !AiConfig.getProperty(baseUrlKey, "").isBlank()
+                || !AiConfig.getProperty(headersKey, "").isBlank();
+    }
+
     boolean hasGatewayCredentials() {
         String url = baseUrl();
         return !url.isBlank()

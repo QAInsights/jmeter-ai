@@ -262,12 +262,18 @@ public final class ProviderConnectionTester {
         String url;
         switch (option) {
             case ANTHROPIC -> url = appendPath(
-                    baseUrlOverride != null && !baseUrlOverride.isBlank()
-                            ? baseUrlOverride.trim() : GatewayConfig.anthropicBaseUrl(),
+                    baseUrlOverride == null
+                            ? GatewayConfig.anthropicBaseUrl()
+                            : (baseUrlOverride.isBlank()
+                                    ? GatewayConfig.ANTHROPIC_DEFAULT_BASE_URL
+                                    : baseUrlOverride.trim()),
                     "/v1/models");
             case OPENAI -> url = appendPath(
-                    baseUrlOverride != null && !baseUrlOverride.isBlank()
-                            ? baseUrlOverride.trim() : GatewayConfig.openAiBaseUrl(),
+                    baseUrlOverride == null
+                            ? GatewayConfig.openAiBaseUrl()
+                            : (baseUrlOverride.isBlank()
+                                    ? GatewayConfig.OPENAI_DEFAULT_BASE_URL
+                                    : baseUrlOverride.trim()),
                     "/models");
             case GEMINI -> url = "https://generativelanguage.googleapis.com/v1beta/models";
             case DEEPSEEK -> url = appendPath(
