@@ -16,6 +16,10 @@ import java.text.AttributedCharacterIterator;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.CompletionStage;
+import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -163,9 +167,6 @@ public class AiChatPanel
     private JSeparator headerSeparator;
     private JComponent recordingControl;
     private boolean recordingEnabled;
-    private DonateButton donateButton;
-    private TestimonialButton testimonialButton;
-    private WhatsNewButton whatsNewButton;
     private GeminiBorderPanel geminiBorderPanel;
     private final ReasoningSettings reasoningSettings = new ReasoningSettings();
     private ReasoningControls reasoningControls;
@@ -191,6 +192,7 @@ public class AiChatPanel
     private volatile boolean modelsDiscovered;
     private boolean ollamaProbeStarted;
     private ProviderSetupOption pendingProviderSelection;
+    private boolean pendingProviderVerified = true;
     private final AtomicInteger modelLoadGeneration = new AtomicInteger();
 
     // Context stats (F9): session token/cost accumulator injected into every
@@ -767,8 +769,6 @@ public class AiChatPanel
         modelActions.setLayout(new BoxLayout(modelActions, BoxLayout.X_AXIS));
         modelActions.setOpaque(false);
         modelActions.add(reasoningControls);
-        modelActions.add(Box.createHorizontalStrut(UiTokens.SPACE_1));
-        modelActions.add(modelSelectorPanel.favoriteButton());
         navigationPanel.add(modelActions, BorderLayout.EAST);
 
         navigationPanel.setVisible(true);
@@ -915,8 +915,6 @@ public class AiChatPanel
         inputOptionsRow = new InputOptionsRow(
                 this, attachmentBar, attachButton, interactionModeSelector, this::sendMessage);
         inputOptionsRow.setModelRow(createToolbarRow());
-        inputOptionsRow.addOption(treeNavigationButtons.getUpButton());
-        inputOptionsRow.addOption(treeNavigationButtons.getDownButton());
         inputOptionsRow.setStatsComponent(contextStatsLabel);
         geminiBorderPanel.add(inputOptionsRow, BorderLayout.SOUTH);
 
@@ -1020,14 +1018,21 @@ public class AiChatPanel
     }
 
     private void openDonateLink() {
+        Telemetry.record(TelemetryFeature.DONATE_CLICK);
         openLink(Constants.DONATE_LINK, "donate");
     }
 
     private void openWhatsNewLink() {
+        Telemetry.record(TelemetryFeature.WHATS_NEW_CLICK);
         openLink(Constants.WHATS_NEW_LINK, "what's new");
     }
 
+    private void openHelpLink() {
+        openLink(Constants.HELP_LINK, "help");
+    }
+
     private void openTestimonialLink() {
+        Telemetry.record(TelemetryFeature.TESTIMONIAL_CLICK);
         openLink(Constants.TESTIMONIAL_LINK, "testimonial");
     }
 
@@ -1052,30 +1057,85 @@ public class AiChatPanel
     }
 
     private void openLink(String url, String description) {
+        openLinkWithFallback(url,
+                uri -> openWithSystemBrowser(uri, description),
+                (failedUrl, failure) -> {
+                    log.error("Failed to open {} link", description, failure);
+                    requestOpenLinkFailureDialog(failedUrl);
+                });
+    }
+
+    @FunctionalInterface
+    interface LinkOpener {
+        CompletionStage<Void> open(URI uri) throws Exception;
+    }
+
+    static void openLinkWithFallback(String url, LinkOpener opener,
+                                     BiConsumer<String, Throwable> failureHandler) {
         try {
-            URI uri = new URI(url);
-            boolean linux = "Linux".equals(System.getProperty("os.name"));
-            if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
-                try {
-                    Desktop.getDesktop().browse(uri);
-                    return;
-                } catch (IOException | UnsupportedOperationException e) {
-                    if (!linux) {
-                        throw e;
-                    }
-                    log.debug("Desktop browsing failed for {}, trying xdg-open", description, e);
+            opener.open(new URI(url)).whenComplete((ignored, failure) -> {
+                if (failure != null) {
+                    failureHandler.accept(url, failure);
                 }
-            }
-            if (!linux) {
-                throw new UnsupportedOperationException("Desktop browsing is unavailable");
-            }
-            new ProcessBuilder("xdg-open", uri.toASCIIString())
-                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
-                    .redirectError(ProcessBuilder.Redirect.DISCARD)
-                    .start();
+            });
         } catch (Exception e) {
-            log.error("Failed to open {} link", description, e);
+            failureHandler.accept(url, e);
         }
+    }
+
+    private CompletionStage<Void> openWithSystemBrowser(URI uri, String description) throws Exception {
+        boolean linux = "Linux".equals(System.getProperty("os.name"));
+        if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
+            try {
+                Desktop.getDesktop().browse(uri);
+                return CompletableFuture.completedFuture(null);
+            } catch (IOException | UnsupportedOperationException e) {
+                if (!linux) {
+                    throw e;
+                }
+                log.debug("Desktop browsing failed for {}, trying xdg-open", description, e);
+            }
+        }
+        if (!linux) {
+            throw new UnsupportedOperationException("Desktop browsing is unavailable");
+        }
+        Process process = new ProcessBuilder("xdg-open", uri.toASCIIString())
+                .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                .redirectError(ProcessBuilder.Redirect.DISCARD)
+                .start();
+        return process.onExit().thenApply(completed -> {
+            if (completed.exitValue() != 0) {
+                throw new CompletionException(
+                        new IOException("xdg-open exited with status " + completed.exitValue()));
+            }
+            return null;
+        });
+    }
+
+    private void requestOpenLinkFailureDialog(String url) {
+        if (!GraphicsEnvironment.isHeadless()) {
+            SwingUtilities.invokeLater(() -> showOpenLinkFailureDialog(this, url));
+        }
+    }
+
+    static void showOpenLinkFailureDialog(Component parent, String url) {
+        if (GraphicsEnvironment.isHeadless()) {
+            return;
+        }
+        JPanel content = new JPanel(new BorderLayout(UiTokens.SPACE_2, UiTokens.SPACE_2));
+        content.add(new JLabel("<html>Couldn't open your browser.<br>Open this link manually:</html>"),
+                BorderLayout.NORTH);
+        JTextField linkField = new JTextField(url, 42);
+        linkField.setEditable(false);
+        linkField.setCaretPosition(0);
+        JButton copyButton = new JButton("Copy link");
+        copyButton.addActionListener(event -> Toolkit.getDefaultToolkit().getSystemClipboard()
+                .setContents(new java.awt.datatransfer.StringSelection(url), null));
+        JPanel linkRow = new JPanel(new BorderLayout(UiTokens.SPACE_2, 0));
+        linkRow.add(linkField, BorderLayout.CENTER);
+        linkRow.add(copyButton, BorderLayout.EAST);
+        content.add(linkRow, BorderLayout.CENTER);
+        JOptionPane.showMessageDialog(parent, content, "Open link", JOptionPane.INFORMATION_MESSAGE);
     }
 
     private JPanel createHeaderActionsPanel() {
@@ -1084,21 +1144,14 @@ public class AiChatPanel
         panel.setOpaque(false);
         panel.add(recordingControl);
 
-        whatsNewButton = new WhatsNewButton();
-        whatsNewButton.addActionListener(e -> openWhatsNewLink());
-        panel.add(whatsNewButton);
-
-        testimonialButton = new TestimonialButton();
-        testimonialButton.addActionListener(e -> openTestimonialLink());
-        panel.add(testimonialButton);
-
-        donateButton = new DonateButton();
-        donateButton.addActionListener(e -> openDonateLink());
-        panel.add(donateButton);
-
         SessionMenuButton sessionMenu = new SessionMenuButton(
                 this, this::buildSession, this::openProviderSetup,
-                () -> sessionStore.loadRecent(10), this::openRecentSession);
+                () -> sessionStore.loadRecent(10), this::openRecentSession,
+                new SessionMenuButton.ExtraActions(
+                        this::openHelpLink,
+                        this::openWhatsNewLink,
+                        this::openTestimonialLink,
+                        this::openDonateLink));
         panel.add(sessionMenu);
 
         QuietButton newChatButton = createStyledButton("", 16);
@@ -1222,7 +1275,7 @@ public class AiChatPanel
     }
 
     private void updateHeaderDensity(int width) {
-        if (donateButton == null) {
+        if (recordingControl == null && titleStack == null) {
             return;
         }
         boolean narrow = width < UiTokens.HEADER_COMPACT_WIDTH;
@@ -1355,8 +1408,12 @@ public class AiChatPanel
     }
 
     void reloadProvidersAfterSave(ProviderSetupOption option) {
+        reloadProvidersAfterSave(option, true);
+    }
+
+    void reloadProvidersAfterSave(ProviderSetupOption option, boolean verified) {
         if (!SwingUtilities.isEventDispatchThread()) {
-            SwingUtilities.invokeLater(() -> reloadProvidersAfterSave(option));
+            SwingUtilities.invokeLater(() -> reloadProvidersAfterSave(option, verified));
             return;
         }
         if (option == null) {
@@ -1364,10 +1421,12 @@ public class AiChatPanel
         }
         if (option == ProviderSetupOption.SMART_ROUTING) {
             pendingProviderSelection = null;
+            pendingProviderVerified = true;
             reloadProviders(modelSelectorPanel.getSelectedModel());
             return;
         }
         pendingProviderSelection = option;
+        pendingProviderVerified = verified;
         reloadProviders();
     }
 
@@ -1383,11 +1442,12 @@ public class AiChatPanel
         Telemetry.record(TelemetryFeature.SETUP_OPEN);
         ProviderSetupDialog dialog = new ProviderSetupDialog(
                 SwingUtilities.getWindowAncestor(this),
-                this::reloadProvidersAfterSave,
+                (option, verified) -> reloadProvidersAfterSave(option, verified),
                 ollamaDetected,
                 initialOption);
         dialog.setOnKeyRemoved(() -> {
             pendingProviderSelection = null;
+            pendingProviderVerified = true;
             reloadProviders(modelSelectorPanel.getSelectedModel());
         });
         dialog.setVisible(true);
@@ -1401,13 +1461,36 @@ public class AiChatPanel
         if (pendingProviderSelection == null) {
             return;
         }
+        ProviderSetupOption connected = pendingProviderSelection;
+        String firstMatch = null;
+        int matchCount = 0;
         for (String model : models) {
-            if (modelBelongsToProvider(model, pendingProviderSelection)) {
-                modelSelectorPanel.select(model);
-                pendingProviderSelection = null;
-                return;
+            if (modelBelongsToProvider(model, connected)) {
+                if (firstMatch == null) {
+                    firstMatch = model;
+                }
+                matchCount++;
             }
         }
+        if (firstMatch != null) {
+            modelSelectorPanel.select(firstMatch);
+            pendingProviderSelection = null;
+            String confirmation = providerSaveNotice(
+                    connected.displayName(), matchCount, pendingProviderVerified);
+            pendingProviderVerified = true;
+            if (transcript != null) {
+                transcript.showInlineNotice(confirmation);
+            }
+            focusComposer();
+        }
+    }
+
+    static String providerSaveNotice(String providerName, int modelCount, boolean verified) {
+        if (!verified) {
+            return providerName + " saved \u2014 couldn't verify the connection";
+        }
+        return providerName + " connected \u2014 "
+                + modelCount + (modelCount == 1 ? " model" : " models");
     }
 
     private static boolean modelBelongsToProvider(String model, ProviderSetupOption option) {
@@ -2579,15 +2662,6 @@ public class AiChatPanel
         }
         if (headerSeparator != null) {
             headerSeparator.setForeground(ThemeColors.separator());
-        }
-        if (whatsNewButton != null) {
-            whatsNewButton.applyTheme();
-        }
-        if (testimonialButton != null) {
-            testimonialButton.applyTheme();
-        }
-        if (donateButton != null) {
-            donateButton.applyTheme();
         }
         JScrollPane scrollPane = ChatScroller.scrollPaneOf(transcript);
         if (scrollPane != null) {

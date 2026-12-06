@@ -90,14 +90,13 @@ class MessageCardTest {
     }
 
     @Test
-    void streamedTokensThenMarkdownReRender() {
+    void streamedTokensRenderMarkdownLive() {
         MessageCard card = card(MessageCard.Role.ASSISTANT);
         card.appendRawText("**bol");
         card.appendRawText("d** text");
         assertEquals("**bold** text", card.getText());
-        assertTrue(bodyText(card).contains("**bold** text"));
 
-        card.setMarkdownContent("**bold** text");
+        card.finishStreamingText("**bold** text");
         assertTrue(bodyText(card).contains("bold text"));
         assertFalse(bodyText(card).contains("**"));
     }

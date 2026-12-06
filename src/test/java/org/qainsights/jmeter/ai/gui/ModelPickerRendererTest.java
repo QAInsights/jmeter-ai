@@ -73,7 +73,8 @@ class ModelPickerRendererTest {
 
         JLabel truncated = (JLabel) renderer.getListCellRendererComponent(
                 list, longModel, 0, false, false);
-        assertEquals(longModel, truncated.getToolTipText());
+        assertEquals(ModelDisplay.friendlyName(longModel) + " (" + longModel + ")",
+                truncated.getToolTipText());
         assertTrue(truncated.getText().contains("…"));
         assertTrue(truncated.getText().contains("<nobr>"));
 
@@ -190,19 +191,21 @@ class ModelPickerRendererTest {
                 org.qainsights.jmeter.ai.gui.theme.ThemeColors.foreground());
 
         assertTrue(label.getText().contains(foreground));
-        assertTrue(label.getText().contains("<b>gpt-5.1</b>"));
+        assertTrue(label.getText().contains("<b>GPT-5.1</b>"));
         assertEquals(org.qainsights.jmeter.ai.gui.theme.ThemeColors.selectedBackground(),
                 label.getBackground());
     }
 
     @Test
-    void cellRendersTwoLinesWithDisplayNameAndMetadata() {
+    void cellRendersTwoLinesWithFriendlyNameRawIdAndMetadata() {
         ModelPickerRenderer renderer =
-                new ModelPickerRenderer(prefs(), ModelCapabilityCatalog.getInstance());
+                new ModelPickerRenderer(prefs(), ModelCapabilityCatalog.getInstance(),
+                        java.util.List.of("openai:gpt-5.1"));
         Component c = renderer.getListCellRendererComponent(
                 new JList<>(), "openai:gpt-5.1", 0, false, false);
         String html = ((JLabel) c).getText();
-        assertTrue(html.contains("<b>gpt-5.1</b> · OpenAI"));
+        assertTrue(html.contains("<b>GPT-5.1</b> · OpenAI"));
+        assertTrue(html.contains("Recommended for Agent"));
         assertTrue(html.contains("400k ctx"));
         assertTrue(html.contains("<br>"));
     }
@@ -214,7 +217,8 @@ class ModelPickerRendererTest {
         Component c = renderer.getListCellRendererComponent(
                 new JList<>(), "openai:gpt-9-turbo", 0, false, false);
         String html = ((JLabel) c).getText();
-        assertTrue(html.contains("<b>gpt-9-turbo</b> · OpenAI"));
+        assertTrue(html.contains("<b>GPT-9 Turbo</b> · OpenAI"));
+        assertTrue(html.contains("gpt-9-turbo"));
         assertTrue(html.contains("<br>"));
         assertTrue(html.contains("OpenAI model"));
     }

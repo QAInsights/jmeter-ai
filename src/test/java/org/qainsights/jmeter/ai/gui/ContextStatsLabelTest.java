@@ -6,8 +6,8 @@ import org.qainsights.jmeter.ai.service.usage.UsageStats;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Unit tests for {@link ContextStatsLabel}: text formatting, estimate marker,
- * hidden denominator/cost for unknown data, tooltip breakdown.
+ * Unit tests for {@link ContextStatsLabel}: ring indicator, humanised tooltip
+ * headline ("2.9k of 1M tokens used"), estimate marker, and formatting helpers.
  */
 class ContextStatsLabelTest {
 
@@ -18,18 +18,26 @@ class ContextStatsLabelTest {
     @Test
     void blankBeforeAnyActivity() {
         ContextStatsLabel label = new ContextStatsLabel();
+        label.showStats(12_345, false, 400_000, stats(45_210, 3_122, 0.0412, true, 2));
         label.showStats(0, true, 400_000, stats(0, 0, 0, false, 0));
         assertEquals("", label.getText());
+        assertNull(label.getIcon());
         assertNull(label.getToolTipText());
+        assertFalse(label.hasStats());
+        assertEquals("Context usage", label.getAccessibleContext().getAccessibleName());
     }
 
     @Test
-    void fullRenderingWithWindowAndCost() {
+    void fullRenderingShowsRingAndHumanisedTooltip() {
         ContextStatsLabel label = new ContextStatsLabel();
         label.showStats(12_345, false, 400_000, stats(45_210, 3_122, 0.0412, true, 2));
-        assertEquals("ctx 12.3k/400k · $0.04", label.getText());
+        assertEquals("", label.getText());
+        assertNotNull(label.getIcon());
+        assertTrue(label.hasStats());
+        assertEquals(12_345 / 400_000.0, label.usageRatio(), 1e-9);
 
         String tip = label.getToolTipText();
+        assertTrue(tip.contains("12.3k of 400k tokens used"));
         assertTrue(tip.contains("12,345 / 400,000"));
         assertTrue(tip.contains("45,210 in · 3,122 out"));
         assertTrue(tip.contains("$0.04"));
@@ -37,25 +45,30 @@ class ContextStatsLabelTest {
     }
 
     @Test
-    void estimateIsMarked() {
+    void estimateIsMarkedInTooltip() {
         ContextStatsLabel label = new ContextStatsLabel();
-        label.showStats(2_500, true, 400_000, stats(0, 0, 0, false, 0));
-        assertEquals("ctx ~2.5k/400k", label.getText());
-        assertTrue(label.getToolTipText().contains("estimated"));
+        label.showStats(2_900, true, 1_000_000, stats(0, 0, 0, false, 0));
+        assertNotNull(label.getIcon());
+        String tip = label.getToolTipText();
+        assertTrue(tip.contains("~2.9k of 1M tokens used"));
+        assertTrue(tip.contains("estimated"));
     }
 
     @Test
     void denominatorHiddenForUnknownModel() {
         ContextStatsLabel label = new ContextStatsLabel();
         label.showStats(800, false, 0, stats(800, 100, 0, false, 1));
-        assertEquals("ctx 800", label.getText());
+        assertNotNull(label.getIcon());
+        assertTrue(label.getToolTipText().contains("800 tokens used"));
     }
 
     @Test
     void costHiddenWhenPricingUnknown() {
         ContextStatsLabel label = new ContextStatsLabel();
         label.showStats(1_000, false, 128_000, stats(1_000, 100, 0, false, 1));
-        assertEquals("ctx 1k/128k", label.getText());
+        assertNotNull(label.getIcon());
+        assertTrue(label.getToolTipText().contains("1k of 128k tokens used"));
+        assertFalse(label.getToolTipText().contains("Est. cost"));
     }
 
     @Test
@@ -71,7 +84,6 @@ class ContextStatsLabelTest {
         assertEquals("0.0042", ContextStatsLabel.formatUsd(0.00421));
         assertEquals("0.005", ContextStatsLabel.formatUsd(0.005));
         assertEquals("0.00", ContextStatsLabel.formatUsd(0));
-        // sub-0.1-mil values round to "0.0000" - must not strip down to "0."
         assertEquals("0.00", ContextStatsLabel.formatUsd(0.00001));
     }
 }

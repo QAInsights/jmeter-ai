@@ -43,11 +43,15 @@ class SessionMenuButton extends QuietButton {
     private final JPopupMenu menu;
     private JMenu recentChatsMenu;
 
+    record ExtraActions(Runnable help, Runnable whatsNew, Runnable testimonial, Runnable donate) {
+        static final ExtraActions NONE = new ExtraActions(null, null, null, null);
+    }
+
     SessionMenuButton(
             Component dialogParent,
             Supplier<ConversationSession> sessionSupplier,
             Runnable connectProvider) {
-        this(dialogParent, sessionSupplier, connectProvider, null, null);
+        this(dialogParent, sessionSupplier, connectProvider, null, null, ExtraActions.NONE);
     }
 
     SessionMenuButton(
@@ -56,6 +60,17 @@ class SessionMenuButton extends QuietButton {
             Runnable connectProvider,
             Supplier<List<ConversationSession>> recentSessionsSupplier,
             Consumer<String> onRestoreSession) {
+        this(dialogParent, sessionSupplier, connectProvider,
+                recentSessionsSupplier, onRestoreSession, ExtraActions.NONE);
+    }
+
+    SessionMenuButton(
+            Component dialogParent,
+            Supplier<ConversationSession> sessionSupplier,
+            Runnable connectProvider,
+            Supplier<List<ConversationSession>> recentSessionsSupplier,
+            Consumer<String> onRestoreSession,
+            ExtraActions extraActions) {
         super("");
         this.dialogParent = dialogParent;
         this.sessionSupplier = sessionSupplier;
@@ -84,6 +99,7 @@ class SessionMenuButton extends QuietButton {
         menu.addSeparator();
         menu.add(PreferencesMenuBuilder.build(dialogParent));
         menu.add(telemetryToggleItem());
+        addExtraActions(extraActions == null ? ExtraActions.NONE : extraActions);
         addActionListener(e -> {
             loadRecentChats();
             menu.show(this, 0, getHeight());
@@ -186,6 +202,58 @@ class SessionMenuButton extends QuietButton {
                     "The telemetry preference applies to this session but could not be saved to user.properties.",
                     "Telemetry preference not saved", JOptionPane.WARNING_MESSAGE);
         }
+    }
+
+    private void addExtraActions(ExtraActions actions) {
+        menu.addSeparator();
+        if (actions.help() != null) {
+            JMenuItem help = new JMenuItem("Help & docs");
+            help.addActionListener(e -> actions.help().run());
+            menu.add(help);
+        }
+        JMenuItem shortcuts = new JMenuItem("Keyboard shortcuts");
+        shortcuts.addActionListener(e -> showShortcutsDialog());
+        menu.add(shortcuts);
+        if (actions.whatsNew() != null) {
+            JMenuItem whatsNew = new JMenuItem("What's new");
+            whatsNew.addActionListener(e -> actions.whatsNew().run());
+            menu.add(whatsNew);
+        }
+        if (actions.testimonial() != null) {
+            JMenuItem testimonial = new JMenuItem("Share a testimonial");
+            testimonial.addActionListener(e -> actions.testimonial().run());
+            menu.add(testimonial);
+        }
+        if (actions.donate() != null) {
+            JMenuItem donate = new JMenuItem("Support Feather Wand");
+            donate.addActionListener(e -> actions.donate().run());
+            menu.add(donate);
+        }
+        JMenuItem about = new JMenuItem("About Feather Wand");
+        about.addActionListener(e -> showAboutDialog());
+        menu.add(about);
+    }
+
+    private void showShortcutsDialog() {
+        String mod = AiChatPanel.shortcutHint("");
+        String message = "Enter — Send message\n"
+                + "Shift+Enter — New line\n"
+                + "Up Arrow (empty input) — Recall last prompt\n"
+                + "Esc — Stop response / close popup\n"
+                + mod + "N — New conversation\n"
+                + mod + "M — Switch model\n"
+                + "@ — Commands, elements, and saved prompts";
+        JOptionPane.showMessageDialog(dialogParent, message,
+                "Keyboard shortcuts", JOptionPane.INFORMATION_MESSAGE);
+    }
+
+    private void showAboutDialog() {
+        String version = org.qainsights.jmeter.ai.utils.VersionUtils.getVersion();
+        String message = "Feather Wand v" + version + "\n"
+                + "AI Agent for Apache JMeter by QAInsights\n\n"
+                + "https://jmeter.ai";
+        JOptionPane.showMessageDialog(dialogParent, message,
+                "About Feather Wand", JOptionPane.INFORMATION_MESSAGE);
     }
 
     private JMenuItem exportItem(String label, ConversationExporter.Format format) {

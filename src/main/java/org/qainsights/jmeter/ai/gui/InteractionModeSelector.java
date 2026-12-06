@@ -1,36 +1,50 @@
 package org.qainsights.jmeter.ai.gui;
 
 import java.awt.FlowLayout;
-import javax.swing.ButtonGroup;
+import javax.swing.AbstractButton;
+import javax.swing.JComboBox;
 import javax.swing.JPanel;
-import javax.swing.JRadioButton;
-import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 
 final class InteractionModeSelector extends JPanel {
-    private final JRadioButton chatButton = new JRadioButton("Chat");
-    private final JRadioButton agentButton = new JRadioButton("Agent");
+
+    enum Mode {
+        CHAT("Chat"),
+        AGENT("Agent");
+
+        private final String label;
+
+        Mode(String label) {
+            this.label = label;
+        }
+
+        String label() {
+            return label;
+        }
+    }
+
+    private final JComboBox<Mode> model = new JComboBox<>(Mode.values());
+    private final SegmentedControl<Mode> segmentedControl;
     private final boolean agentAvailable;
     private boolean agentWasSelected;
 
     InteractionModeSelector(boolean agentAvailable) {
-        super(new FlowLayout(FlowLayout.LEFT, UiTokens.SPACE_1, 0));
+        super(new FlowLayout(FlowLayout.LEFT, 0, 0));
         this.agentAvailable = agentAvailable;
         setOpaque(false);
 
-        configure(chatButton, "Use plain chat without JMeter tools");
-        configure(agentButton, agentAvailable
+        model.setSelectedItem(agentAvailable ? Mode.AGENT : Mode.CHAT);
+        segmentedControl = new SegmentedControl<>(
+                model, Mode::label, FlowLayout.LEFT, UiTokens.SPACE_2, 2);
+        segmentedControl.setItemToolTipText(Mode.CHAT, "Use plain chat without JMeter tools");
+        segmentedControl.setItemToolTipText(Mode.AGENT, agentAvailable
                 ? "Allow the AI to use JMeter tools"
                 : "Agent mode is off. Set jmeter.ai.agent.enabled=true in user.properties and restart JMeter");
-        agentButton.setEnabled(agentAvailable);
+        segmentedControl.setItemEnabled(Mode.AGENT, agentAvailable);
+        chatButton().getAccessibleContext().setAccessibleName("Chat mode");
+        agentButton().getAccessibleContext().setAccessibleName("Agent mode");
 
-        ButtonGroup group = new ButtonGroup();
-        group.add(chatButton);
-        group.add(agentButton);
-        (agentAvailable ? agentButton : chatButton).setSelected(true);
-
-        add(chatButton);
-        add(agentButton);
+        add(segmentedControl);
         getAccessibleContext().setAccessibleName("Interaction mode");
         getAccessibleContext().setAccessibleDescription(
                 "Choose Chat for conversation or Agent to allow JMeter tools");
@@ -38,7 +52,7 @@ final class InteractionModeSelector extends JPanel {
     }
 
     boolean isAgentSelected() {
-        return agentButton.isSelected();
+        return model.getSelectedItem() == Mode.AGENT;
     }
 
     void setModelSupportsAgent(boolean supported) {
@@ -46,46 +60,35 @@ final class InteractionModeSelector extends JPanel {
             return;
         }
         if (supported) {
-            agentButton.setEnabled(true);
-            agentButton.setToolTipText("Allow the AI to use JMeter tools");
+            segmentedControl.setItemEnabled(Mode.AGENT, true);
+            segmentedControl.setItemToolTipText(Mode.AGENT, "Allow the AI to use JMeter tools");
             if (agentWasSelected) {
-                agentButton.setSelected(true);
+                model.setSelectedItem(Mode.AGENT);
                 agentWasSelected = false;
             }
         } else {
-            if (agentButton.isSelected()) {
+            if (isAgentSelected()) {
                 agentWasSelected = true;
             }
-            chatButton.setSelected(true);
-            agentButton.setEnabled(false);
-            agentButton.setToolTipText(
+            model.setSelectedItem(Mode.CHAT);
+            segmentedControl.setItemEnabled(Mode.AGENT, false);
+            segmentedControl.setItemToolTipText(Mode.AGENT,
                     "Agent mode isn't available for this chat-only model. Pick a tool-capable cloud model, Codex, Claude Code "
                             + "or OpenCode to use Agent");
         }
         applyTheme();
     }
 
-    JRadioButton chatButton() {
-        return chatButton;
+    AbstractButton chatButton() {
+        return segmentedControl.buttonFor(Mode.CHAT);
     }
 
-    JRadioButton agentButton() {
-        return agentButton;
+    AbstractButton agentButton() {
+        return segmentedControl.buttonFor(Mode.AGENT);
     }
 
     void applyTheme() {
-        chatButton.setForeground(ThemeColors.foreground());
-        agentButton.setForeground(agentButton.isEnabled()
-                ? ThemeColors.foreground()
-                : ThemeColors.secondaryText());
+        segmentedControl.refreshTheme();
         repaint();
-    }
-
-    private static void configure(JRadioButton button, String tooltip) {
-        button.setOpaque(false);
-        button.setFocusPainted(true);
-        button.setFont(UiTokens.caption(button.getFont()));
-        button.setToolTipText(tooltip);
-        button.getAccessibleContext().setAccessibleName(button.getText() + " mode");
     }
 }

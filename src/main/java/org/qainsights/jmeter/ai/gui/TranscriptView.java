@@ -49,6 +49,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
     private Runnable retryHandler;
     private java.util.function.Supplier<String> assistantMetadataSupplier;
     private WelcomePanel welcomePanel;
+    private javax.swing.JLabel inlineNotice;
 
     TranscriptView(Font baseFont) {
         this.baseFont = baseFont;
@@ -115,8 +116,38 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         this.assistantMetadataSupplier = supplier;
     }
 
+    /** Shows a one-line inline confirmation banner without dismissing the welcome panel. */
+    void showInlineNotice(String text) {
+        dismissInlineNotice();
+        if (text == null || text.isBlank()) {
+            return;
+        }
+        javax.swing.JLabel notice = new javax.swing.JLabel("\u2713 " + text);
+        inlineNotice = notice;
+        styleInlineNotice(notice);
+        inlineNotice.setAlignmentX(Component.LEFT_ALIGNMENT);
+        inlineNotice.setMaximumSize(new Dimension(Integer.MAX_VALUE, inlineNotice.getPreferredSize().height));
+        insertBeforeGlue(inlineNotice);
+        relayout(inlineNotice);
+        javax.swing.SwingUtilities.invokeLater(() -> {
+            if (inlineNotice == notice) {
+                notice.scrollRectToVisible(new java.awt.Rectangle(notice.getBounds()));
+            }
+        });
+    }
+
+    private void dismissInlineNotice() {
+        if (inlineNotice != null) {
+            remove(inlineNotice);
+            inlineNotice = null;
+            revalidate();
+            repaint();
+        }
+    }
+
     /** Adds a user message bubble (plain text, no markdown parsing). */
     void addUserMessage(String text) {
+        dismissInlineNotice();
         finishActivityIfRunning();
         MessageCard card = new MessageCard(
             MessageCard.Role.USER, baseFont, messageProcessor
@@ -488,8 +519,24 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
                 offer.applyTheme();
             }
         }
+        if (inlineNotice != null) {
+            styleInlineNotice(inlineNotice);
+        }
         revalidate();
         repaint();
+    }
+
+    private static void styleInlineNotice(javax.swing.JLabel notice) {
+        Color tone = ThemeColors.success();
+        notice.setOpaque(true);
+        notice.setForeground(tone);
+        notice.setBackground(ThemeColors.subtleSurface());
+        notice.setFont(UiTokens.caption(notice.getFont()));
+        notice.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 3, 0, 0, tone),
+                BorderFactory.createEmptyBorder(
+                        UiTokens.SPACE_2, UiTokens.SPACE_3,
+                        UiTokens.SPACE_2, UiTokens.SPACE_3)));
     }
 
     /**

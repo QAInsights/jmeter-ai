@@ -11,6 +11,7 @@ import javax.swing.tree.TreeNode;
 
 import org.apache.jmeter.config.Argument;
 import org.apache.jmeter.config.Arguments;
+import org.apache.jmeter.gui.GuiPackage;
 import org.apache.jmeter.gui.tree.JMeterTreeModel;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.apache.jmeter.protocol.http.control.AuthManager;
@@ -54,6 +55,14 @@ public final class JMeterTreeMutator {
 
     public JMeterTreeMutator(EdtExecutor edt) {
         this.edt = edt == null ? EdtExecutor.swing() : edt;
+    }
+
+    private void nodeChanged(JMeterTreeModel model, JMeterTreeNode node) {
+        model.nodeChanged(node);
+        GuiPackage guiPackage = GuiPackage.getInstance();
+        if (guiPackage != null && node == guiPackage.getCurrentNode()) {
+            guiPackage.refreshCurrentGui();
+        }
     }
 
     /**
@@ -108,7 +117,7 @@ public final class JMeterTreeMutator {
                     normalizeHttpArgumentEncoding(sampler.getArguments(), raw);
                 }
             }
-            model.nodeChanged(node);
+            nodeChanged(model, node);
             return true;
         });
         if (invalidValue.get() != null) {
@@ -186,7 +195,7 @@ public final class JMeterTreeMutator {
                 return false;
             }
             node.getTestElement().setProperty(new CollectionProperty(property, new ArrayList<>(values)));
-            model.nodeChanged(node);
+            nodeChanged(model, node);
             return true;
         });
     }
@@ -236,7 +245,7 @@ public final class JMeterTreeMutator {
                     ? replaceHttpSamplerArguments(node, entries)
                     : replaceDirectCollectionProperty(node, property, entries);
             if (success) {
-                model.nodeChanged(node);
+                nodeChanged(model, node);
             }
             return success;
         });
@@ -383,7 +392,7 @@ public final class JMeterTreeMutator {
         }
         return mutate(() -> {
             node.setEnabled(enabled);
-            model.nodeChanged(node);
+            nodeChanged(model, node);
             return true;
         });
     }
@@ -395,7 +404,7 @@ public final class JMeterTreeMutator {
         }
         return mutate(() -> {
             node.setName(newName);
-            model.nodeChanged(node);
+            nodeChanged(model, node);
             return true;
         });
     }

@@ -37,7 +37,7 @@ public final class AddElementHandler {
     /** Production constructor wiring the live JMeter tree and GUI-backed adder. */
     public AddElementHandler() {
         this(ReadToolHandlers.guiPackageTree()::getRoot, new ElementIdResolver(),
-                new SchemaGrounding(), new GuiElementAdder());
+                new SchemaGrounding(), GuiElementAdder.revealing());
     }
 
     public AddElementHandler(Supplier<JMeterTreeNode> rootSupplier, ElementIdResolver resolver,

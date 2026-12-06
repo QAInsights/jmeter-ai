@@ -16,7 +16,7 @@ public final class RecordingControlPanel extends JPanel {
 
     private final RecordingSessionController controller;
     private final RecordingArtifactStore artifactStore;
-    private final JToggleButton toggleBtn = new JToggleButton("Record");
+    private final JToggleButton toggleBtn = new JToggleButton("Record", DisabledRecordChip.recordDotIcon(8));
     private final JLabel statusLabel = new JLabel("🔴 OFF");
     private boolean compact;
 
@@ -35,7 +35,9 @@ public final class RecordingControlPanel extends JPanel {
     }
 
     private void setupToggleBtn() {
-        toggleBtn.setMargin(new Insets(2, 6, 2, 6));
+        toggleBtn.setIconTextGap(6);
+        toggleBtn.setMargin(new Insets(2, 8, 2, 8));
+        toggleBtn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         HeaderButtonSizing.apply(toggleBtn);
         toggleBtn.addActionListener(e -> {
             if (toggleBtn.isSelected()) {

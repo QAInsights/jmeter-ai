@@ -30,10 +30,17 @@ class ModelPickerRenderer extends DefaultListCellRenderer {
 
     private final ModelSelectorPreferences prefs;
     private final ModelCapabilityCatalog catalog;
+    private final List<String> featuredModels;
 
     ModelPickerRenderer(ModelSelectorPreferences prefs, ModelCapabilityCatalog catalog) {
+        this(prefs, catalog, List.of());
+    }
+
+    ModelPickerRenderer(ModelSelectorPreferences prefs, ModelCapabilityCatalog catalog,
+                        List<String> featuredModels) {
         this.prefs = prefs;
         this.catalog = catalog;
+        this.featuredModels = featuredModels == null ? List.of() : List.copyOf(featuredModels);
     }
 
     int rowHeight(JList<?> list) {
@@ -151,8 +158,14 @@ class ModelPickerRenderer extends DefaultListCellRenderer {
             boolean isSelected, boolean cellHasFocus) {
         String modelId = value == null ? "" : value.toString();
         String[] parts = ModelDisplay.parse(modelId);
-        String secondLine = secondLineFor(modelId, catalog);
+        String friendly = ModelDisplay.friendlyName(modelId);
+        String rawSecondLine = secondLineFor(modelId, catalog);
+        String secondLine = (!parts[0].equalsIgnoreCase(friendly) && !parts[0].isEmpty())
+                ? (rawSecondLine.isEmpty() ? parts[0] : parts[0] + " · " + rawSecondLine)
+                : rawSecondLine;
         boolean pinned = prefs.isPinned(modelId);
+        boolean recommendedForAgent = featuredModels.contains(modelId)
+                && CommandDispatcher.isAgentCapableModel(modelId);
 
         Component c = super.getListCellRendererComponent(
                 list, modelId, index, isSelected, cellHasFocus);
@@ -161,19 +174,28 @@ class ModelPickerRenderer extends DefaultListCellRenderer {
                 UiTokens.SPACE_2, UiTokens.SPACE_3,
                 UiTokens.SPACE_2, UiTokens.SPACE_3));
         label.setToolTipText(null);
-        String title = parts[0];
+        String title = friendly;
         if (list.getWidth() > 0) {
             Insets insets = label.getInsets();
             Font labelFont = label.getFont();
             FontMetrics regularMetrics = label.getFontMetrics(labelFont);
             FontMetrics boldMetrics = label.getFontMetrics(labelFont.deriveFont(Font.BOLD));
+            FontMetrics smallMetrics = label.getFontMetrics(labelFont.deriveFont(9f));
             int providerWidth = parts[1].isEmpty()
                     ? 0 : regularMetrics.stringWidth(" · " + parts[1]);
+            int tagWidth = recommendedForAgent
+                    ? smallMetrics.stringWidth(" · Recommended for Agent") : 0;
             int availableWidth = list.getWidth() - insets.left - insets.right
-                    - regularMetrics.stringWidth("★ ") - providerWidth - 8;
+                    - regularMetrics.stringWidth("★ ") - providerWidth - tagWidth - 8;
             title = ellipsize(title, boldMetrics, availableWidth);
-            if (!title.equals(parts[0])) {
-                label.setToolTipText(modelId);
+            int subtitleWidth = list.getWidth() - insets.left - insets.right
+                    - regularMetrics.stringWidth("★ ") - 8;
+            secondLine = ellipsize(secondLine, smallMetrics, subtitleWidth);
+            if (!title.equals(friendly) || !secondLine.equals(
+                    (!parts[0].equalsIgnoreCase(friendly) && !parts[0].isEmpty())
+                            ? (rawSecondLine.isEmpty() ? parts[0] : parts[0] + " · " + rawSecondLine)
+                            : rawSecondLine)) {
+                label.setToolTipText(friendly + " (" + modelId + ")");
             }
         }
 
@@ -181,8 +203,9 @@ class ModelPickerRenderer extends DefaultListCellRenderer {
         // zone is clickable in every row, not just pinned ones)
         Color primary = ThemeColors.foreground();
         Color secondary = isSelected ? primary : ThemeColors.secondaryText();
+        Color accent = ThemeColors.accent();
         Color starColor = pinned
-                ? ThemeColors.accent()
+                ? accent
                 : isSelected ? primary : ThemeColors.secondaryText();
         StringBuilder html = new StringBuilder("<html>");
         html.append("<span style='color:rgb(").append(starColor.getRed()).append(',')
@@ -193,6 +216,11 @@ class ModelPickerRenderer extends DefaultListCellRenderer {
                 .append(");'><b>").append(escapeHtml(title)).append("</b>");
         if (!parts[1].isEmpty()) {
             html.append(" · ").append(escapeHtml(parts[1]));
+        }
+        if (recommendedForAgent) {
+            html.append(" <span style='color:rgb(").append(accent.getRed()).append(',')
+                    .append(accent.getGreen()).append(',').append(accent.getBlue())
+                    .append(");font-size:9px;'>· Recommended for Agent</span>");
         }
         html.append("</span></nobr>");
         html.append("<br><nobr><span style='color:rgb(")

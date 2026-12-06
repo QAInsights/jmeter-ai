@@ -65,16 +65,30 @@ class ReasoningControlsTest {
         controls.setSize(controls.getPreferredSize());
         controls.doLayout();
 
-        int gap = controls.getEffortCombo().getX()
+        int gap = controls.getEffortButton().getX()
                 - controls.getThinkingToggle().getX()
                 - controls.getThinkingToggle().getWidth();
         assertEquals("Thinking", controls.getThinkingToggle().getText());
+        assertEquals("Effort: medium", controls.getEffortButton().getText());
         assertTrue(gap
                 >= org.qainsights.jmeter.ai.gui.theme.UiTokens.REASONING_CONTROL_GAP);
-        assertTrue(controls.getEffortCombo().getPreferredSize().width
+        assertTrue(controls.getEffortButton().isVisible());
+        assertTrue(controls.getEffortButton().getPreferredSize().width
                 >= org.qainsights.jmeter.ai.gui.theme.UiTokens.EFFORT_MIN_WIDTH);
-        assertTrue(controls.getEffortCombo().getMinimumSize().width
+        assertTrue(controls.getEffortButton().getMinimumSize().width
                 >= org.qainsights.jmeter.ai.gui.theme.UiTokens.EFFORT_MIN_WIDTH);
+        int preferredWidth = controls.getEffortButton().getPreferredSize().width;
+        controls.getEffortCombo().setSelectedIndex(0);
+        assertEquals(preferredWidth, controls.getEffortButton().getPreferredSize().width);
+    }
+
+    @Test
+    void alwaysReasoningModelLabelsPillAsThinking() {
+        controls.updateForModel("openai:o3");
+        assertTrue(controls.isVisible());
+        assertFalse(controls.getThinkingToggle().isVisible());
+        assertTrue(controls.getEffortButton().isVisible());
+        assertEquals("Thinking: medium", controls.getEffortButton().getText());
     }
 
     @Test

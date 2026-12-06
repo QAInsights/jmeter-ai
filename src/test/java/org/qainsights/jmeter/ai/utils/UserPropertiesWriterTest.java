@@ -1,5 +1,6 @@
 package org.qainsights.jmeter.ai.utils;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -186,6 +187,26 @@ class UserPropertiesWriterTest {
 
         assertTrue(Files.readString(file).contains("openai.api.key=new"));
         assertEquals(permissions, Files.getPosixFilePermissions(file));
+    }
+
+    @Test
+    void reportsWhenTheParentDirectoryIsNotWritable() throws Exception {
+        assumePosix();
+        assumeTrue(!"root".equalsIgnoreCase(System.getProperty("user.name", "")));
+        Path parent = Files.createDirectory(tempDir.resolve("unwritable"));
+        Set<PosixFilePermission> originalPermissions = Files.getPosixFilePermissions(parent);
+        try {
+            Files.setPosixFilePermissions(parent, PosixFilePermissions.fromString("r-x------"));
+            assumeTrue(!Files.isWritable(parent), "The directory must be unwritable after chmod");
+
+            IOException failure = assertThrows(IOException.class,
+                    () -> apply(parent.resolve("user.properties"), values("openai.api.key", "secret")));
+
+            assertTrue(failure.getMessage().contains("is not writable"));
+            assertTrue(failure.getMessage().contains(parent.toString()));
+        } finally {
+            Files.setPosixFilePermissions(parent, originalPermissions);
+        }
     }
 
     @Test

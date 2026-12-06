@@ -3,6 +3,7 @@ package org.qainsights.jmeter.ai.utils;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -90,7 +91,11 @@ public final class UserPropertiesWriter {
         if (parent == null) {
             throw new IOException("The properties file has no parent directory");
         }
-        Files.createDirectories(parent);
+        try {
+            Files.createDirectories(parent);
+        } catch (FileSystemException e) {
+            throw cannotWrite(target, parent, e);
+        }
         boolean targetExists = Files.exists(target);
         FileProtection protection = targetExists ? readProtection(target) : null;
         String original = targetExists
@@ -130,7 +135,12 @@ public final class UserPropertiesWriter {
             }
         }
 
-        Path temporary = createTemporaryFile(parent);
+        Path temporary;
+        try {
+            temporary = createTemporaryFile(parent);
+        } catch (FileSystemException e) {
+            throw cannotWrite(target, parent, e);
+        }
         try {
             Files.writeString(temporary, updated, StandardCharsets.UTF_8);
             if (protection != null) {
@@ -141,11 +151,25 @@ public final class UserPropertiesWriter {
                 Files.move(temporary, target,
                         StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
             } catch (AtomicMoveNotSupportedException e) {
-                Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING);
+                try {
+                    Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING);
+                } catch (FileSystemException moveFailure) {
+                    throw cannotWrite(target, parent, moveFailure);
+                }
+            } catch (FileSystemException e) {
+                throw cannotWrite(target, parent, e);
             }
         } finally {
             Files.deleteIfExists(temporary);
         }
+    }
+
+    private static IOException cannotWrite(Path target, Path parent, FileSystemException cause) {
+        String message = "Cannot write " + target + ": " + parent + " is not writable";
+        if (cause.getReason() != null) {
+            message += " (" + cause.getReason() + ")";
+        }
+        return new IOException(message, cause);
     }
 
     private static FileProtection readProtection(Path target) throws IOException {

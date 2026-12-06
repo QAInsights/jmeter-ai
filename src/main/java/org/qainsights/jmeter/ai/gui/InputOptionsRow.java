@@ -80,8 +80,8 @@ class InputOptionsRow extends JPanel {
 
         JPanel statusStrip = new JPanel(new BorderLayout(UiTokens.SPACE_2, 0));
         statusStrip.setOpaque(false);
-        statusStrip.add(statsPanel, BorderLayout.WEST);
-        statusStrip.add(hintPanel, BorderLayout.EAST);
+        statusStrip.add(hintPanel, BorderLayout.CENTER);
+        statusStrip.add(statsPanel, BorderLayout.EAST);
 
         sendButton = new QuietButton("", QuietButton.Kind.PRIMARY).iconOnly();
         sendButton.setIcon(ActionIcons.send(16));
@@ -168,7 +168,7 @@ class InputOptionsRow extends JPanel {
         revalidate();
     }
 
-    /** Installs the context-stats label between the options strip and the hint. */
+    /** Context stats sit after the hint at the right edge of the status strip. */
     void setStatsComponent(JComponent component) {
         statsPanel.removeAll();
         statsPanel.add(component);

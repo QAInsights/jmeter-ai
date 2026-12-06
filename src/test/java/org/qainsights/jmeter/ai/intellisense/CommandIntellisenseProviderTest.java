@@ -2,6 +2,7 @@ package org.qainsights.jmeter.ai.intellisense;
 
 import org.junit.jupiter.api.Test;
 import java.util.List;
+import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
@@ -55,5 +56,47 @@ public class CommandIntellisenseProviderTest {
                 CommandIntellisenseProvider.getDescription("@load"));
         assertEquals("Run the plan with 1 user and fix failures until it passes",
                 CommandIntellisenseProvider.getDescription("@fix"));
+    }
+
+    @Test
+    void builtInCommandsHaveExpectedCategoriesAndIcons() {
+        Map<String, Map.Entry<CommandIntellisenseProvider.Category, String>> expected = Map.ofEntries(
+                Map.entry("@fix", Map.entry(CommandIntellisenseProvider.Category.ACTION, "circlecheck")),
+                Map.entry("@load", Map.entry(CommandIntellisenseProvider.Category.ACTION, "chartcolumn")),
+                Map.entry("@sla", Map.entry(CommandIntellisenseProvider.Category.ACTION, "timer")),
+                Map.entry("@param", Map.entry(CommandIntellisenseProvider.Category.ACTION, "sheet")),
+                Map.entry("@lint", Map.entry(CommandIntellisenseProvider.Category.ACTION, "clipboardlist")),
+                Map.entry("@wrap", Map.entry(CommandIntellisenseProvider.Category.ACTION, "workflow")),
+                Map.entry("@optimize", Map.entry(CommandIntellisenseProvider.Category.ACTION, "workflow")),
+                Map.entry("@code", Map.entry(CommandIntellisenseProvider.Category.ACTION, "code")),
+                Map.entry("@this", Map.entry(CommandIntellisenseProvider.Category.CONTEXT, "atsign")),
+                Map.entry("@testplan", Map.entry(CommandIntellisenseProvider.Category.CONTEXT, "globe")),
+                Map.entry("@prompts", Map.entry(CommandIntellisenseProvider.Category.CONTEXT, "clipboardlist")),
+                Map.entry("@usage", Map.entry(CommandIntellisenseProvider.Category.CONTEXT, "chartcolumn")));
+
+        expected.forEach((command, metadata) -> {
+            assertEquals(metadata.getKey(), CommandIntellisenseProvider.categoryOf(command), command);
+            assertEquals(metadata.getValue(), CommandIntellisenseProvider.iconNameFor(command), command);
+        });
+    }
+
+    @Test
+    void atSuggestionsListActionsBeforeContextCommands() {
+        List<String> suggestions = new CommandIntellisenseProvider().getSuggestions("@");
+        List<String> actions = List.of("@fix", "@load", "@sla", "@param", "@lint", "@wrap", "@optimize", "@code");
+        List<String> contexts = List.of("@this", "@testplan", "@prompts", "@usage");
+        int lastAction = actions.stream()
+                .filter(suggestions::contains)
+                .mapToInt(suggestions::indexOf)
+                .max()
+                .orElse(-1);
+        int firstContext = contexts.stream()
+                .filter(suggestions::contains)
+                .mapToInt(suggestions::indexOf)
+                .min()
+                .orElse(Integer.MAX_VALUE);
+
+        assertTrue(lastAction >= 0);
+        assertTrue(firstContext > lastAction);
     }
 }

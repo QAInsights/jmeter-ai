@@ -17,6 +17,7 @@ import java.util.Objects;
 import java.util.function.Function;
 
 import javax.swing.AbstractAction;
+import javax.swing.AbstractButton;
 import javax.swing.BorderFactory;
 import javax.swing.Icon;
 import javax.swing.JButton;
@@ -25,6 +26,9 @@ import javax.swing.JComponent;
 import javax.swing.KeyStroke;
 import javax.swing.SwingConstants;
 import javax.swing.UIManager;
+import javax.accessibility.AccessibleContext;
+import javax.accessibility.AccessibleRole;
+import javax.accessibility.AccessibleState;
 
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
@@ -98,6 +102,33 @@ final class SegmentedControl<T> extends JComponent {
 
     boolean isSelected(T item) {
         return Objects.equals(combo.getSelectedItem(), item);
+    }
+
+    void setItemEnabled(T item, boolean enabled) {
+        SegmentButton button = findButton(item);
+        if (button != null) {
+            button.setEnabled(enabled);
+        }
+    }
+
+    void setItemToolTipText(T item, String tooltip) {
+        SegmentButton button = findButton(item);
+        if (button != null) {
+            button.setToolTipText(tooltip);
+        }
+    }
+
+    AbstractButton buttonFor(T item) {
+        return findButton(item);
+    }
+
+    private SegmentButton findButton(T item) {
+        for (SegmentButton button : buttons) {
+            if (Objects.equals(button.item, item)) {
+                return button;
+            }
+        }
+        return null;
     }
 
     void refreshFonts() {
@@ -186,13 +217,39 @@ final class SegmentedControl<T> extends JComponent {
                 moveSelection(1);
             }
         });
+        for (SegmentButton button : buttons) {
+            button.getInputMap(WHEN_FOCUSED).put(KeyStroke.getKeyStroke("LEFT"), "previous-segment");
+            button.getInputMap(WHEN_FOCUSED).put(KeyStroke.getKeyStroke("RIGHT"), "next-segment");
+            button.getActionMap().put("previous-segment", moveAction(button, -1));
+            button.getActionMap().put("next-segment", moveAction(button, 1));
+        }
+    }
+
+    private AbstractAction moveAction(SegmentButton button, int amount) {
+        return new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent event) {
+                moveSelectionFrom(button, amount);
+            }
+        };
     }
 
     private void moveSelection(int amount) {
-        int next = Math.max(0, Math.min(buttons.size() - 1, combo.getSelectedIndex() + amount));
-        if (next >= 0 && next < buttons.size()) {
-            combo.setSelectedIndex(next);
-            buttons.get(next).requestFocusInWindow();
+        moveSelectionFrom(KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner(), amount);
+    }
+
+    void moveSelectionFrom(Component focusOwner, int amount) {
+        int index = buttons.indexOf(focusOwner);
+        if (index < 0) {
+            index = combo.getSelectedIndex();
+        }
+        int step = amount < 0 ? -1 : 1;
+        for (int next = index + step; next >= 0 && next < buttons.size(); next += step) {
+            if (buttons.get(next).isEnabled()) {
+                combo.setSelectedIndex(next);
+                buttons.get(next).requestFocusInWindow();
+                return;
+            }
         }
     }
 
@@ -216,12 +273,43 @@ final class SegmentedControl<T> extends JComponent {
                     verticalPadding, horizontalPadding, verticalPadding, horizontalPadding));
             setForeground(ThemeColors.secondaryText());
             getAccessibleContext().setAccessibleName(labeler.apply(item));
-            addActionListener(event -> combo.setSelectedItem(item));
+            addActionListener(event -> {
+                if (isEnabled()) {
+                    combo.setSelectedItem(item);
+                }
+            });
         }
 
         private void setSelectedValue(boolean selected) {
             selectedValue = selected;
+            setSelected(selected);
             repaint();
+        }
+
+        @Override
+        public AccessibleContext getAccessibleContext() {
+            if (accessibleContext == null) {
+                accessibleContext = new AccessibleSegmentButton();
+            }
+            return accessibleContext;
+        }
+
+        protected class AccessibleSegmentButton extends AccessibleJButton {
+            @Override
+            public AccessibleRole getAccessibleRole() {
+                return AccessibleRole.RADIO_BUTTON;
+            }
+
+            @Override
+            public javax.accessibility.AccessibleStateSet getAccessibleStateSet() {
+                javax.accessibility.AccessibleStateSet states = super.getAccessibleStateSet();
+                if (selectedValue) {
+                    states.add(AccessibleState.CHECKED);
+                } else {
+                    states.remove(AccessibleState.CHECKED);
+                }
+                return states;
+            }
         }
 
         @Override

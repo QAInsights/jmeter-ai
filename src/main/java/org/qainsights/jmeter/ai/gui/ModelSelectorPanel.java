@@ -1,13 +1,11 @@
 package org.qainsights.jmeter.ai.gui;
 
 import java.awt.BorderLayout;
-import java.awt.Dimension;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 import javax.swing.JButton;
 import javax.swing.JPanel;
-import javax.swing.JToggleButton;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 
@@ -21,12 +19,11 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * The toolbar's model selector: a button showing the current model plus a pin
- * toggle. Clicking the button opens the {@link ModelPickerPopup} docked
+ * The toolbar's model selector: a button showing the current model. Clicking
+ * the button opens the {@link ModelPickerPopup} docked
  * underneath - a searchable dropdown listing pinned models first, then
  * recently used, featured, and everything else (see
  * {@link ModelSelectorPreferences}).
- * The star button pins/unpins the current model.
  * <p>
  * Selections are exposed through {@link #setSelectionListener} and
  * {@link #getSelectedModel()} using the same prefixed-id strings as before -
@@ -37,7 +34,6 @@ class ModelSelectorPanel extends JPanel {
     private static final Logger log = LoggerFactory.getLogger(ModelSelectorPanel.class);
 
     private final JButton selectorButton;
-    private final JToggleButton starButton;
     private final ModelSelectorPreferences prefs;
     private final ModelCapabilityCatalog catalog;
     private List<String> allModels = new ArrayList<>();
@@ -63,20 +59,6 @@ class ModelSelectorPanel extends JPanel {
         selectorButton.getAccessibleContext().setAccessibleName("Selected AI model");
         selectorButton.setEnabled(false); // until the model list arrives
         selectorButton.addActionListener(e -> openPopup());
-
-        starButton = new JToggleButton(StarIcons.outline(14));
-        starButton.setSelectedIcon(StarIcons.filled(14));
-        starButton.setToolTipText("Pin this model to keep it at the top of the list");
-        starButton.getAccessibleContext().setAccessibleName("Pin selected model");
-        starButton.setContentAreaFilled(false);
-        starButton.setBorderPainted(false);
-        starButton.setFocusPainted(true);
-        starButton.setPreferredSize(new Dimension(
-                UiTokens.FAVORITE_WIDTH, UiTokens.FAVORITE_HEIGHT));
-        syncStar();
-        starButton.addActionListener(e -> onStarToggled());
-        // keeps the toolbar star in sync when the picker's star zones change pins
-        prefs.addChangeListener(this::syncStar);
 
         add(selectorButton, BorderLayout.CENTER);
     }
@@ -110,10 +92,6 @@ class ModelSelectorPanel extends JPanel {
         return selectorButton.getText();
     }
 
-    JToggleButton favoriteButton() {
-        return starButton;
-    }
-
     /**
      * Installs the freshly loaded model list and applies the default model
      * (or the first entry when the default is unavailable). Applying is an
@@ -139,7 +117,6 @@ class ModelSelectorPanel extends JPanel {
         } else {
             boolean selectionCleared = currentModel != null;
             currentModel = null;
-            syncStar();
             if (connectProviderAction != null && cliProviders.isEmpty()) {
                 selectorButton.setText("Connect a provider\u2026");
                 selectorButton.setToolTipText("No models loaded — click to connect a provider");
@@ -160,16 +137,18 @@ class ModelSelectorPanel extends JPanel {
     }
 
     /**
-     * Applies a model as the current selection: updates the button, syncs the
-     * star, and fires the routing listener. No history side effects.
+     * Applies a model as the current selection: updates the button and fires
+     * the routing listener. No history side effects.
      */
     private void applyModel(String model) {
         currentModel = model;
         Telemetry.noteModel(model);
-        selectorButton.setText(ModelDisplay.parse(model)[0]);
-        selectorButton.setToolTipText("Selected model: " + ModelDisplay.formatLabel(model)
-                + " - click to change");
-        syncStar();
+        String friendlyName = ModelDisplay.friendlyName(model);
+        String formatLabel = ModelDisplay.formatLabel(model);
+        selectorButton.setText(friendlyName);
+        String tooltipName = formatLabel.startsWith(friendlyName)
+                ? formatLabel : friendlyName + " (" + formatLabel + ")";
+        selectorButton.setToolTipText("Selected model: " + tooltipName + " - click to change");
         selectionListener.accept(model);
     }
 
@@ -216,13 +195,6 @@ class ModelSelectorPanel extends JPanel {
         return custom;
     }
 
-    private void syncStar() {
-        boolean hasSelection = currentModel != null;
-        starButton.setSelected(hasSelection && prefs.isPinned(currentModel));
-        starButton.setEnabled(hasSelection);
-        starButton.setVisible(hasSelection);
-    }
-
     private void addModels(List<String> models) {
         for (String model : models) {
             if (!allModels.contains(model)) {
@@ -246,11 +218,4 @@ class ModelSelectorPanel extends JPanel {
         popup.showFor(selectorButton, this::select);
     }
 
-    private void onStarToggled() {
-        if (currentModel == null) {
-            return;
-        }
-        Telemetry.record(TelemetryFeature.PICKER_PIN);
-        prefs.togglePinned(currentModel); // change listener syncs the star
-    }
 }

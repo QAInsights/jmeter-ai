@@ -7,6 +7,8 @@ import java.awt.BorderLayout;
 import java.awt.Graphics2D;
 import java.awt.GraphicsEnvironment;
 import java.awt.Point;
+import java.awt.Robot;
+import java.awt.Toolkit;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
@@ -16,7 +18,11 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.JFrame;
+import javax.swing.JButton;
+import javax.swing.Action;
+import javax.swing.JComponent;
 import javax.swing.JList;
+import javax.swing.KeyStroke;
 import javax.swing.ListCellRenderer;
 import javax.swing.SwingUtilities;
 
@@ -156,6 +162,8 @@ class ModelPickerPopupTest {
                 ModelPickerPopup.filterAndSort(MODELS, "GPT", prefs()));
         assertEquals(List.of("google:gemini-2.5-pro"),
                 ModelPickerPopup.filterAndSort(MODELS, "gemini", prefs()));
+        assertEquals(List.of("claude-sonnet-4-6"),
+                ModelPickerPopup.filterAndSort(List.of("claude-sonnet-4-6"), "Claude Sonnet", prefs()));
     }
 
     @Test
@@ -254,6 +262,204 @@ class ModelPickerPopupTest {
                 owner.dispose();
             }
         });
+    }
+
+    @Test
+    void showingPopupShrinksAndGrowsWithTheFilteredModelCount() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+        SwingUtilities.invokeAndWait(() -> {
+            JFrame owner = new JFrame();
+            JButton anchor = new JButton("Models");
+            owner.add(anchor, BorderLayout.SOUTH);
+            owner.setSize(500, 400);
+            owner.setLocation(50, 300);
+            owner.setVisible(true);
+            ModelPickerPopup popup = new ModelPickerPopup(owner,
+                    List.of("claude-sonnet-4-6", "claude-opus-4-8", "openai:gpt-4o"),
+                    null, prefs(), ModelCapabilityCatalog.getInstance());
+            try {
+                popup.showFor(anchor, ignored -> { });
+                int fullHeight = popup.getHeight();
+                popup.setFilterTextForTest("Claude Sonnet");
+                int filteredHeight = popup.getHeight();
+                assertTrue(filteredHeight < fullHeight);
+
+                popup.setFilterTextForTest("");
+                assertTrue(popup.getHeight() > filteredHeight);
+            } finally {
+                popup.dispose();
+                owner.dispose();
+            }
+        });
+    }
+
+    @Test
+    void cappedPopupHeightsShowWholeRows() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+        List<String> models = new ArrayList<>();
+        for (int i = 0; i < 300; i++) {
+            models.add("openrouter:provider/model-" + i);
+        }
+
+        SwingUtilities.invokeAndWait(() -> {
+            JFrame owner = new JFrame();
+            owner.setSize(500, 400);
+            owner.setVisible(true);
+            ModelPickerPopup popup = new ModelPickerPopup(owner, models,
+                    models.get(0), prefs(), ModelCapabilityCatalog.getInstance());
+            try {
+                for (int maxHeight : List.of(ModelPickerPopup.HEIGHT, 250)) {
+                    int height = popup.preferredContentHeight(maxHeight);
+                    int rowHeight = popup.modelListFixedCellHeight();
+                    popup.setBounds(100, 100, 420, height);
+                    popup.setVisible(true);
+                    popup.validate();
+                    popup.getContentPane().doLayout();
+
+                    assertTrue(height <= maxHeight);
+                    assertEquals(0, (height - popup.chromeHeight()) % rowHeight);
+                    int viewportHeight = popup.modelViewportHeight();
+                    if (viewportHeight > 0) {
+                        assertEquals(0, viewportHeight % rowHeight);
+                    }
+                }
+            } finally {
+                popup.dispose();
+                owner.dispose();
+            }
+        });
+    }
+
+    @Test
+    void popupHeightDoesNotExceedSpaceWhenNoWholeRowFits() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+        List<String> models = new ArrayList<>();
+        for (int i = 0; i < 300; i++) {
+            models.add("openrouter:provider/model-" + i);
+        }
+
+        SwingUtilities.invokeAndWait(() -> {
+            JFrame owner = new JFrame();
+            ModelPickerPopup popup = new ModelPickerPopup(owner, models,
+                    models.get(0), prefs(), ModelCapabilityCatalog.getInstance());
+            try {
+                int chromeHeight = popup.chromeHeight();
+                int rowHeight = popup.modelListFixedCellHeight();
+                int oneRowHeight = chromeHeight + rowHeight;
+                org.junit.jupiter.api.Assumptions.assumeTrue(oneRowHeight <= ModelPickerPopup.HEIGHT);
+
+                int tooShort = oneRowHeight - 1;
+                assertTrue(popup.preferredContentHeight(tooShort) <= tooShort);
+                assertEquals(oneRowHeight, popup.preferredContentHeight(oneRowHeight));
+            } finally {
+                popup.dispose();
+                owner.dispose();
+            }
+        });
+    }
+
+    @Test
+    void menuShortcutPTogglesPinFromListAndFilterAndIgnoresNoSelection() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+        SwingUtilities.invokeAndWait(() -> {
+            JFrame owner = new JFrame();
+            JButton anchor = new JButton("Models");
+            owner.add(anchor, BorderLayout.SOUTH);
+            owner.setSize(500, 400);
+            owner.setLocation(50, 300);
+            owner.setVisible(true);
+            ModelSelectorPreferences preferences = prefs();
+            ModelPickerPopup popup = new ModelPickerPopup(
+                    owner, MODELS, null, preferences, ModelCapabilityCatalog.getInstance());
+            try {
+                popup.showFor(anchor, ignored -> { });
+                String highlighted = popup.selectedVisibleModel();
+                pressMenuShortcutP(popup, popup.modelList());
+                assertTrue(preferences.isPinned(highlighted));
+                assertEquals(highlighted, popup.selectedVisibleModel());
+                preferences.togglePinned(highlighted);
+
+                pressMenuShortcutP(popup, popup.filterField());
+                assertTrue(preferences.isPinned(highlighted));
+                assertEquals(highlighted, popup.selectedVisibleModel());
+                preferences.togglePinned(highlighted);
+
+                popup.modelList().clearSelection();
+                assertDoesNotThrow(() -> pressMenuShortcutP(popup, popup.modelList()));
+                assertFalse(preferences.isPinned(highlighted));
+            } finally {
+                popup.dispose();
+                owner.dispose();
+            }
+        });
+    }
+
+    @Test
+    void menuShortcutKeepsModelListFocusAfterPinning() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+        AtomicReference<JFrame> ownerReference = new AtomicReference<>();
+        AtomicReference<ModelPickerPopup> popupReference = new AtomicReference<>();
+        AtomicReference<ModelSelectorPreferences> preferencesReference = new AtomicReference<>();
+        SwingUtilities.invokeAndWait(() -> {
+            JFrame owner = new JFrame();
+            JButton anchor = new JButton("Models");
+            owner.add(anchor, BorderLayout.SOUTH);
+            owner.setSize(500, 400);
+            owner.setLocation(50, 300);
+            owner.setVisible(true);
+            ModelSelectorPreferences preferences = prefs();
+            ModelPickerPopup popup = new ModelPickerPopup(
+                    owner, MODELS, null, preferences, ModelCapabilityCatalog.getInstance());
+            popup.setConnectProviderAction(() -> { });
+            popup.showFor(anchor, ignored -> { });
+            ownerReference.set(owner);
+            popupReference.set(popup);
+            preferencesReference.set(preferences);
+        });
+
+        JFrame owner = ownerReference.get();
+        ModelPickerPopup popup = popupReference.get();
+        Robot robot = new Robot();
+        try {
+            robot.waitForIdle();
+            SwingUtilities.invokeAndWait(() -> popup.modelList().requestFocusInWindow());
+            robot.waitForIdle();
+            AtomicReference<Boolean> listHasFocus = new AtomicReference<>(false);
+            SwingUtilities.invokeAndWait(() -> {
+                listHasFocus.set(popup.modelList().isFocusOwner());
+                if (!listHasFocus.get()) {
+                    return;
+                }
+                String highlighted = popup.selectedVisibleModel();
+                pressMenuShortcutP(popup, popup.modelList());
+                assertTrue(preferencesReference.get().isPinned(highlighted));
+                assertEquals(highlighted, popup.selectedVisibleModel());
+            });
+            org.junit.jupiter.api.Assumptions.assumeTrue(listHasFocus.get(),
+                    "The model list could not receive focus in this environment");
+            robot.waitForIdle();
+            SwingUtilities.invokeAndWait(() ->
+                    assertTrue(popup.modelList().isFocusOwner(),
+                            "Pinning should keep focus on the model list"));
+        } finally {
+            SwingUtilities.invokeAndWait(() -> {
+                popup.dispose();
+                owner.dispose();
+            });
+        }
+    }
+
+    private static void pressMenuShortcutP(ModelPickerPopup popup, java.awt.Component source) {
+        int modifiers = Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx();
+        KeyStroke keyStroke = KeyStroke.getKeyStroke(KeyEvent.VK_P, modifiers);
+        Object actionKey = popup.getRootPane()
+                .getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).get(keyStroke);
+        assertNotNull(actionKey);
+        Action action = popup.getRootPane().getActionMap().get(actionKey);
+        assertNotNull(action);
+        KeyEvent event = new KeyEvent(source, KeyEvent.KEY_PRESSED, System.currentTimeMillis(),
+                modifiers, KeyEvent.VK_P, 'p');
+        assertTrue(SwingUtilities.notifyAction(action, keyStroke, event, source, modifiers));
     }
 
     private static boolean containsLabel(java.awt.Container root, String text) {

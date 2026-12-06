@@ -7,6 +7,7 @@ import java.awt.Point;
 import java.awt.Rectangle;
 import java.awt.Toolkit;
 import java.awt.Window;
+import java.awt.event.ActionEvent;
 import java.awt.event.AWTEventListener;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
@@ -19,15 +20,19 @@ import java.awt.event.WindowEvent;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.Consumer;
+import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
 import javax.swing.DefaultListModel;
+import javax.swing.JComponent;
 import javax.swing.JDialog;
 import javax.swing.JList;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTextField;
+import javax.swing.KeyStroke;
 import javax.swing.ScrollPaneConstants;
 import javax.swing.ListSelectionModel;
 import javax.swing.SwingUtilities;
@@ -80,6 +85,7 @@ class ModelPickerPopup extends JDialog {
     private Consumer<String> onSelect = model -> { };
     private boolean searchRecorded;
     private boolean outsideClickListenerInstalled;
+    private Component placementAnchor;
 
     ModelPickerPopup(java.awt.Window owner, List<String> models, String currentModel,
                      ModelSelectorPreferences prefs, ModelCapabilityCatalog catalog) {
@@ -121,6 +127,7 @@ class ModelPickerPopup extends JDialog {
         searchField.setPlaceholder("Search models and providers");
         filterField = searchField;
         filterField.getAccessibleContext().setAccessibleName("Search models and providers");
+        filterField.setToolTipText("Search models and providers (Ctrl/\u2318+P pins the highlighted model)");
         filterField.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createLineBorder(ThemeColors.separator(), 1, true),
                 BorderFactory.createEmptyBorder(
@@ -177,7 +184,7 @@ class ModelPickerPopup extends JDialog {
         modelList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         modelList.setSelectionBackground(ThemeColors.selectedBackground());
         modelList.setSelectionForeground(ThemeColors.foreground());
-        ModelPickerRenderer renderer = new ModelPickerRenderer(prefs, catalog);
+        ModelPickerRenderer renderer = new ModelPickerRenderer(prefs, catalog, this.featuredModels);
         modelList.setCellRenderer(renderer);
         modelList.setFixedCellHeight(renderer.rowHeight(modelList));
         modelList.setFixedCellWidth(MIN_WIDTH);
@@ -198,6 +205,15 @@ class ModelPickerPopup extends JDialog {
                 } else if (e.getKeyCode() == KeyEvent.VK_ESCAPE) {
                     dispose();
                 }
+            }
+        });
+        getRootPane().getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(
+                KeyStroke.getKeyStroke(KeyEvent.VK_P, Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx()),
+                "pin-highlighted-model");
+        getRootPane().getActionMap().put("pin-highlighted-model", new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                pinHighlightedModel();
             }
         });
         MouseAdapter listMouse = new MouseAdapter() {
@@ -221,9 +237,7 @@ class ModelPickerPopup extends JDialog {
                     return;
                 }
                 if (e.getX() <= STAR_ZONE_WIDTH) {
-                    Telemetry.record(TelemetryFeature.PICKER_PIN);
-                    prefs.togglePinned(listModel.get(index));
-                    refresh();
+                    pinModel(listModel.get(index));
                 } else if (e.getClickCount() == 1) {
                     modelList.setSelectedIndex(index);
                     confirm();
@@ -402,9 +416,11 @@ class ModelPickerPopup extends JDialog {
 
     private static boolean matches(String model, String needle) {
         String[] parts = ModelDisplay.parse(model);
+        String friendly = ModelDisplay.friendlyName(model);
         return model.toLowerCase(java.util.Locale.ROOT).contains(needle)
                 || parts[0].toLowerCase(java.util.Locale.ROOT).contains(needle)
-                || parts[1].toLowerCase(java.util.Locale.ROOT).contains(needle);
+                || parts[1].toLowerCase(java.util.Locale.ROOT).contains(needle)
+                || friendly.toLowerCase(java.util.Locale.ROOT).contains(needle);
     }
 
     /** Where the popup lands relative to the anchor (visible for tests). */
@@ -433,31 +449,82 @@ class ModelPickerPopup extends JDialog {
         return Math.min(Math.max(anchorWidth, MIN_WIDTH), Math.max(1, availableWidth));
     }
 
+    /** Computes popup height sized to visible rows + chrome, capped at {@link #HEIGHT}. */
+    int preferredContentHeight() {
+        return preferredContentHeight(HEIGHT);
+    }
+
+    int chromeHeight() {
+        int filterHeight = filterField.getPreferredSize().height;
+        int footerHeight = footerPanel.getPreferredSize().height;
+        java.awt.Insets rootInsets = getRootPane().getInsets();
+        java.awt.Insets scrollInsets = modelScroll.getInsets();
+        java.awt.Insets viewportInsets = modelScroll.getViewport().getInsets();
+        return filterHeight + footerHeight
+                + rootInsets.top + rootInsets.bottom
+                + UiTokens.SPACE_2 * 2
+                + scrollInsets.top + scrollInsets.bottom
+                + viewportInsets.top + viewportInsets.bottom;
+    }
+
+    int preferredContentHeight(int maxHeight) {
+        int rows = listModel.getSize();
+        int chrome = chromeHeight();
+        int availableHeight = Math.min(HEIGHT, Math.max(0, maxHeight));
+        if (rows == 0) {
+            return Math.min(availableHeight, Math.max(120, chrome + 56));
+        }
+
+        int rowHeight = Math.max(1, modelList.getFixedCellHeight());
+        if (availableHeight < chrome + rowHeight) {
+            return availableHeight;
+        }
+        int visibleRows = Math.min(rows, Math.max(1, (availableHeight - chrome) / rowHeight));
+        int height = chrome + visibleRows * rowHeight;
+        if (visibleRows == rows && height < 120 && availableHeight >= 120) {
+            return 120;
+        }
+        return height;
+    }
+
     /** Shows the popup docked to the anchor; {@code onSelect} fires on confirm. */
     void showFor(Component anchor, Consumer<String> onSelect) {
         this.onSelect = onSelect != null ? onSelect : model -> { };
+        placementAnchor = anchor;
         searchRecorded = false;
         Telemetry.record(TelemetryFeature.PICKER_OPEN);
-        Point location = anchor.getLocationOnScreen();
-        java.awt.GraphicsConfiguration gc = anchor.getGraphicsConfiguration();
+        reposition();
+        setVisible(true);
+        installOutsideClickListener();
+        // after the showing event cycle completes, or the button that opened
+        // us reclaims focus and typing goes to the main window
+        SwingUtilities.invokeLater(() -> filterField.requestFocusInWindow());
+    }
+
+    private void reposition() {
+        if (placementAnchor == null) {
+            return;
+        }
+        Point location = placementAnchor.getLocationOnScreen();
+        java.awt.GraphicsConfiguration gc = placementAnchor.getGraphicsConfiguration();
         java.awt.Rectangle screen = gc != null
                 ? gc.getBounds()
                 : new java.awt.Rectangle(0, 0, 1920, 1080);
         java.awt.Insets insets = gc != null
                 ? java.awt.Toolkit.getDefaultToolkit().getScreenInsets(gc)
                 : new java.awt.Insets(0, 0, 0, 0);
-        Placement placement = verticalPlacement(location.y, anchor.getHeight(), HEIGHT,
-                screen.y + insets.top, screen.y + screen.height - insets.bottom);
+        int screenTop = screen.y + insets.top;
+        int screenBottom = screen.y + screen.height - insets.bottom;
+        int spaceAbove = location.y - screenTop;
+        int spaceBelow = screenBottom - location.y - placementAnchor.getHeight();
+        boolean above = spaceAbove >= spaceBelow;
+        int height = preferredContentHeight(Math.max(spaceAbove, spaceBelow));
+        int y = above ? location.y - height : location.y + placementAnchor.getHeight();
         int screenLeft = screen.x + insets.left;
         int screenRight = screen.x + screen.width - insets.right;
-        int popupWidth = popupWidth(anchor.getWidth(), screenRight - screenLeft);
+        int popupWidth = popupWidth(placementAnchor.getWidth(), screenRight - screenLeft);
         int popupX = Math.max(screenLeft, Math.min(location.x, screenRight - popupWidth));
-        setBounds(popupX, placement.y(), popupWidth, placement.height());
-        setVisible(true);
-        installOutsideClickListener();
-        // after the showing event cycle completes, or the button that opened
-        // us reclaims focus and typing goes to the main window
-        SwingUtilities.invokeLater(() -> filterField.requestFocusInWindow());
+        setBounds(popupX, y, popupWidth, height);
     }
 
     private void installOutsideClickListener() {
@@ -517,6 +584,10 @@ class ModelPickerPopup extends JDialog {
         return filterField.getText();
     }
 
+    JTextField filterField() {
+        return filterField;
+    }
+
     void setFilterTextForTest(String text) {
         filterField.setText(text);
     }
@@ -537,6 +608,10 @@ class ModelPickerPopup extends JDialog {
         return modelList.getFixedCellHeight();
     }
 
+    int modelViewportHeight() {
+        return modelScroll.getViewport().getHeight();
+    }
+
     private void refresh() {
         if (isVisible() && !searchRecorded && !filterField.getText().isBlank()) {
             searchRecorded = true;
@@ -554,6 +629,33 @@ class ModelPickerPopup extends JDialog {
         if (!selectVisible(keep) && listModel.getSize() > 0) {
             modelList.setSelectedIndex(0);
         }
+        if (isShowing()) {
+            reposition();
+        }
+    }
+
+    private void pinHighlightedModel() {
+        int selected = modelList.getSelectedIndex();
+        if (selected >= 0 && selected < listModel.getSize()) {
+            pinModel(listModel.get(selected));
+        }
+    }
+
+    private void pinModel(String model) {
+        Component focused = getFocusOwner();
+        Telemetry.record(TelemetryFeature.PICKER_PIN);
+        prefs.togglePinned(model);
+        refresh();
+        if (!Objects.equals(model, modelList.getSelectedValue())) {
+            selectVisible(model);
+        }
+        Runnable restoreFocus = () -> {
+            if (focused != null && focused.isShowing() && focused != getFocusOwner()) {
+                focused.requestFocusInWindow();
+            }
+        };
+        restoreFocus.run();
+        SwingUtilities.invokeLater(restoreFocus);
     }
 
     void setConnectProviderAction(Runnable action) {
