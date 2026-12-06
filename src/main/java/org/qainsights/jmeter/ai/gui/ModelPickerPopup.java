@@ -442,15 +442,37 @@ class ModelPickerPopup extends JDialog {
 
     /** Computes popup height sized to visible rows + chrome, capped at {@link #HEIGHT}. */
     int preferredContentHeight() {
-        int rows = listModel.getSize();
-        int rowHeight = Math.max(1, modelList.getFixedCellHeight());
-        int listHeight = rows == 0 ? 56 : rows * rowHeight + 4;
+        return preferredContentHeight(HEIGHT);
+    }
+
+    int chromeHeight() {
         int filterHeight = filterField.getPreferredSize().height;
-        int footerHeight = footerPanel.getComponentCount() == 0
-                ? 0 : footerPanel.getPreferredSize().height;
+        int footerHeight = footerPanel.getPreferredSize().height;
         java.awt.Insets rootInsets = getRootPane().getInsets();
-        int chrome = rootInsets.top + rootInsets.bottom + UiTokens.SPACE_2 * 2 + 4;
-        return Math.min(HEIGHT, Math.max(120, filterHeight + listHeight + footerHeight + chrome));
+        java.awt.Insets scrollInsets = modelScroll.getInsets();
+        java.awt.Insets viewportInsets = modelScroll.getViewport().getInsets();
+        return filterHeight + footerHeight
+                + rootInsets.top + rootInsets.bottom
+                + UiTokens.SPACE_2 * 2
+                + scrollInsets.top + scrollInsets.bottom
+                + viewportInsets.top + viewportInsets.bottom;
+    }
+
+    int preferredContentHeight(int maxHeight) {
+        int rows = listModel.getSize();
+        int chrome = chromeHeight();
+        int availableHeight = Math.min(HEIGHT, Math.max(0, maxHeight));
+        if (rows == 0) {
+            return Math.min(availableHeight, Math.max(120, chrome + 56));
+        }
+
+        int rowHeight = Math.max(1, modelList.getFixedCellHeight());
+        int visibleRows = Math.min(rows, Math.max(1, (availableHeight - chrome) / rowHeight));
+        int height = chrome + visibleRows * rowHeight;
+        if (visibleRows == rows && height < 120 && availableHeight >= 120) {
+            return 120;
+        }
+        return height;
     }
 
     /** Shows the popup docked to the anchor; {@code onSelect} fires on confirm. */
@@ -479,13 +501,18 @@ class ModelPickerPopup extends JDialog {
         java.awt.Insets insets = gc != null
                 ? java.awt.Toolkit.getDefaultToolkit().getScreenInsets(gc)
                 : new java.awt.Insets(0, 0, 0, 0);
-        Placement placement = verticalPlacement(location.y, placementAnchor.getHeight(), preferredContentHeight(),
-                screen.y + insets.top, screen.y + screen.height - insets.bottom);
+        int screenTop = screen.y + insets.top;
+        int screenBottom = screen.y + screen.height - insets.bottom;
+        int spaceAbove = location.y - screenTop;
+        int spaceBelow = screenBottom - location.y - placementAnchor.getHeight();
+        boolean above = spaceAbove >= spaceBelow;
+        int height = preferredContentHeight(Math.max(spaceAbove, spaceBelow));
+        int y = above ? location.y - height : location.y + placementAnchor.getHeight();
         int screenLeft = screen.x + insets.left;
         int screenRight = screen.x + screen.width - insets.right;
         int popupWidth = popupWidth(placementAnchor.getWidth(), screenRight - screenLeft);
         int popupX = Math.max(screenLeft, Math.min(location.x, screenRight - popupWidth));
-        setBounds(popupX, placement.y(), popupWidth, placement.height());
+        setBounds(popupX, y, popupWidth, height);
     }
 
     private void installOutsideClickListener() {
@@ -567,6 +594,10 @@ class ModelPickerPopup extends JDialog {
 
     int modelListFixedCellHeight() {
         return modelList.getFixedCellHeight();
+    }
+
+    int modelViewportHeight() {
+        return modelScroll.getViewport().getHeight();
     }
 
     private void refresh() {

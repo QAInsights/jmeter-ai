@@ -290,6 +290,43 @@ class ModelPickerPopupTest {
     }
 
     @Test
+    void cappedPopupHeightsShowWholeRows() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+        List<String> models = new ArrayList<>();
+        for (int i = 0; i < 300; i++) {
+            models.add("openrouter:provider/model-" + i);
+        }
+
+        SwingUtilities.invokeAndWait(() -> {
+            JFrame owner = new JFrame();
+            owner.setSize(500, 400);
+            owner.setVisible(true);
+            ModelPickerPopup popup = new ModelPickerPopup(owner, models,
+                    models.get(0), prefs(), ModelCapabilityCatalog.getInstance());
+            try {
+                for (int maxHeight : List.of(ModelPickerPopup.HEIGHT, 250)) {
+                    int height = popup.preferredContentHeight(maxHeight);
+                    int rowHeight = popup.modelListFixedCellHeight();
+                    popup.setBounds(100, 100, 420, height);
+                    popup.setVisible(true);
+                    popup.validate();
+                    popup.getContentPane().doLayout();
+
+                    assertTrue(height <= maxHeight);
+                    assertEquals(0, (height - popup.chromeHeight()) % rowHeight);
+                    int viewportHeight = popup.modelViewportHeight();
+                    if (viewportHeight > 0) {
+                        assertEquals(0, viewportHeight % rowHeight);
+                    }
+                }
+            } finally {
+                popup.dispose();
+                owner.dispose();
+            }
+        });
+    }
+
+    @Test
     void menuShortcutPTogglesPinForHighlightedModel() throws Exception {
         org.junit.jupiter.api.Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
         SwingUtilities.invokeAndWait(() -> {
