@@ -1,7 +1,6 @@
 package org.qainsights.jmeter.ai.gui;
 
 import java.awt.Component;
-import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 
 import javax.swing.JComponent;
@@ -12,7 +11,7 @@ import javax.swing.tree.TreeCellRenderer;
  * Decorates an existing {@link TreeCellRenderer} (JMeter's own tree renderer) with
  * the agent-activity glow: rows whose backing value equals the current "active"
  * target (as reported by {@code activeTarget}) get {@link AgentGlowBorder}'s
- * rotating gradient stroke; every other row is unaffected other than a small,
+ * activity outline; every other row is unaffected other than a small,
  * always-reserved border inset (see {@link AgentGlowBorder}) that keeps row sizing
  * stable whether or not the glow is currently on for it.
  * <p>
@@ -27,11 +26,11 @@ final class AgentActivityCellRenderer implements TreeCellRenderer {
     private final AgentGlowBorder quietBorder;
 
     AgentActivityCellRenderer(TreeCellRenderer delegate, Supplier<Object> activeTarget,
-                               IntSupplier rotationAngleDegrees, Supplier<Float> alpha) {
+                               Supplier<Float> alpha) {
         this.delegate = delegate;
         this.activeTarget = activeTarget;
-        this.glowingBorder = new AgentGlowBorder(rotationAngleDegrees, alpha, true);
-        this.quietBorder = new AgentGlowBorder(rotationAngleDegrees, alpha, false);
+        this.glowingBorder = new AgentGlowBorder(alpha, true);
+        this.quietBorder = new AgentGlowBorder(alpha, false);
     }
 
     @Override

@@ -4,6 +4,7 @@ import java.awt.*;
 import java.io.File;
 import javax.swing.*;
 import org.apache.jmeter.gui.GuiPackage;
+import org.qainsights.jmeter.ai.gui.ActionIcons;
 import org.qainsights.jmeter.ai.gui.theme.HeaderButtonSizing;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
@@ -16,8 +17,9 @@ public final class RecordingControlPanel extends JPanel {
 
     private final RecordingSessionController controller;
     private final RecordingArtifactStore artifactStore;
-    private final JToggleButton toggleBtn = new JToggleButton("Record", DisabledRecordChip.recordDotIcon(8));
-    private final JLabel statusLabel = new JLabel("🔴 OFF");
+    private final JToggleButton toggleBtn =
+            new JToggleButton("Record", ActionIcons.statusDot(8, ThemeColors::error));
+    private final JLabel statusLabel = new JLabel();
     private boolean compact;
 
     public RecordingControlPanel(RecordingSessionController controller, RecordingArtifactStore artifactStore) {
@@ -32,6 +34,7 @@ public final class RecordingControlPanel extends JPanel {
         add(statusLabel);
 
         controller.addListener(this::updateUiFromState);
+        updateStatus(controller.getSnapshot());
     }
 
     private void setupToggleBtn() {
@@ -104,19 +107,23 @@ public final class RecordingControlPanel extends JPanel {
     }
 
     private void updateStatus(RecordingSessionSnapshot snapshot) {
-        boolean active = snapshot.state() != RecordingSessionState.OFF;
-        toggleBtn.setSelected(active);
-        statusLabel.setToolTipText(compact ? "Recording " + snapshot.state().name() : null);
-
-        if (snapshot.state() == RecordingSessionState.ARMED) {
-            statusLabel.setText(compact ? "●" : "🟢 ARMED");
-            statusLabel.setForeground(ThemeColors.success());
-        } else if (active) {
-            statusLabel.setText(compact ? "●" : "🟡 " + snapshot.state().name());
-            statusLabel.setForeground(ThemeColors.warning());
-        } else {
-            statusLabel.setText(compact ? "○" : "🔴 OFF");
-            statusLabel.setForeground(ThemeColors.secondaryText());
-        }
+        RecordingSessionState state = snapshot.state();
+        toggleBtn.setSelected(state != RecordingSessionState.OFF);
+        String status = switch (state) {
+            case ARMED -> "Armed";
+            case PREFLIGHT -> "Checking setup";
+            case PLANNING -> "Planning";
+            case EXECUTING -> "Recording";
+            case AWAITING_CORRELATION -> "Awaiting correlation";
+            case REVIEWING_CORRELATION -> "Reviewing correlation";
+            case SAVING -> "Saving";
+            case OFF, DONE, FAILED, CANCELLED -> null;
+        };
+        statusLabel.setVisible(status != null);
+        statusLabel.setText(compact ? null : status);
+        statusLabel.setToolTipText(compact ? status : null);
+        statusLabel.getAccessibleContext().setAccessibleName(status);
+        statusLabel.setIcon(status == null ? null : ActionIcons.statusDot(8,
+                state == RecordingSessionState.ARMED ? ThemeColors::success : ThemeColors::warning));
     }
 }

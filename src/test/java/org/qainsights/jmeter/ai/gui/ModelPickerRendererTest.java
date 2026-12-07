@@ -112,13 +112,13 @@ class ModelPickerRendererTest {
     void secondLineForUsesProviderFallbacksWithoutCatalogMetadata() {
         ModelCapabilityCatalog catalog = ModelCapabilityCatalog.getInstance();
 
-        assertEquals("Uses your ChatGPT plan through the Codex CLI",
+        assertEquals("Uses your ChatGPT plan",
                 ModelPickerRenderer.secondLineFor("codex:unlisted-model", catalog));
-        assertEquals("Uses your Claude plan through Claude Code",
+        assertEquals("Uses your Claude plan",
                 ModelPickerRenderer.secondLineFor("claude-code:unlisted-model", catalog));
-        assertEquals("Runs through the OpenCode CLI",
+        assertEquals("OpenCode",
                 ModelPickerRenderer.secondLineFor("opencode:unlisted/model", catalog));
-        assertEquals("Routed through OpenRouter",
+        assertEquals("OpenRouter",
                 ModelPickerRenderer.secondLineFor("openrouter:unlisted/model", catalog));
         assertEquals("Anthropic model",
                 ModelPickerRenderer.secondLineFor("unlisted-claude-model", catalog));
@@ -169,16 +169,16 @@ class ModelPickerRendererTest {
 
         Component pinned = renderer.getListCellRendererComponent(
                 new JList<>(), "openai:gpt-5.1", 0, false, false);
-        String pinnedHtml = ((JLabel) pinned).getText();
-        assertTrue(pinnedHtml.contains("★"));
-        assertTrue(pinnedHtml.contains(rgb(org.qainsights.jmeter.ai.gui.theme.ThemeColors.accent())));
+        javax.swing.Icon pinnedIcon = ((JLabel) pinned).getIcon();
+        assertNotNull(pinnedIcon);
+        assertFalse(((JLabel) pinned).getText().contains("★"));
 
         Component unpinned = renderer.getListCellRendererComponent(
                 new JList<>(), "google:gemini-2.5-pro", 1, false, false);
-        String unpinnedHtml = ((JLabel) unpinned).getText();
-        assertTrue(unpinnedHtml.contains("★"), "unpinned rows must still show the pin affordance");
-        assertTrue(unpinnedHtml.contains(
-                rgb(org.qainsights.jmeter.ai.gui.theme.ThemeColors.secondaryText())));
+        javax.swing.Icon unpinnedIcon = ((JLabel) unpinned).getIcon();
+        assertNotNull(unpinnedIcon, "unpinned rows must still show the pin affordance");
+        assertEquals(pinnedIcon.getIconWidth(), unpinnedIcon.getIconWidth());
+        assertFalse(((JLabel) unpinned).getText().contains("★"));
     }
 
     @Test

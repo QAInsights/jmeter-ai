@@ -39,7 +39,7 @@ class InteractionModeSelectorTest {
         selector.setModelSupportsAgent(true);
 
         assertFalse(selector.agentButton().isEnabled());
-        assertEquals("Agent mode is off. Set jmeter.ai.agent.enabled=true in user.properties and restart JMeter",
+        assertEquals("Agent mode is turned off. Use Chat to ask about your test plan.",
                 selector.agentButton().getToolTipText());
     }
 
@@ -52,8 +52,7 @@ class InteractionModeSelectorTest {
 
         assertTrue(selector.chatButton().isSelected());
         assertFalse(selector.agentButton().isEnabled());
-        assertEquals("Agent mode isn't available for this chat-only model. "
-                + "Pick a tool-capable cloud model, Codex, Claude Code or OpenCode to use Agent",
+        assertEquals("Choose a model that supports tools to use Agent mode.",
                 selector.agentButton().getToolTipText());
         selector.agentButton().doClick();
         assertTrue(selector.chatButton().isSelected());

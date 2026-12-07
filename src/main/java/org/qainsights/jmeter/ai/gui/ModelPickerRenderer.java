@@ -22,12 +22,13 @@ import org.qainsights.jmeter.ai.service.reasoning.ModelCapabilityCatalog;
  * Two-line row for the model picker popup: the friendly display name and
  * provider on top, a de-emphasized metadata line below with context window,
  * $/Mtok pricing, and capability tags from the vendored models.dev catalog.
- * Every row paints a ★ (accent when pinned, muted otherwise) so the clickable
+ * Every row paints a vector star (filled when pinned) so the clickable
  * pin zone is a visible affordance. Models without catalog metadata show a
  * provider-specific fallback line.
  */
 class ModelPickerRenderer extends DefaultListCellRenderer {
 
+    private static final int STAR_SIZE = 12;
     private final ModelSelectorPreferences prefs;
     private final ModelCapabilityCatalog catalog;
     private final List<String> featuredModels;
@@ -90,16 +91,16 @@ class ModelPickerRenderer extends DefaultListCellRenderer {
         }
         if (modelId != null) {
             if (modelId.startsWith("codex:")) {
-                return "Uses your ChatGPT plan through the Codex CLI";
+                return "Uses your ChatGPT plan";
             }
             if (modelId.startsWith("claude-code:")) {
-                return "Uses your Claude plan through Claude Code";
+                return "Uses your Claude plan";
             }
             if (modelId.startsWith("opencode:")) {
-                return "Runs through the OpenCode CLI";
+                return "OpenCode";
             }
             if (modelId.startsWith("openrouter:")) {
-                return "Routed through OpenRouter";
+                return "OpenRouter";
             }
         }
         String provider = ModelDisplay.parse(modelId)[1];
@@ -173,6 +174,8 @@ class ModelPickerRenderer extends DefaultListCellRenderer {
         label.setBorder(BorderFactory.createEmptyBorder(
                 UiTokens.SPACE_2, UiTokens.SPACE_3,
                 UiTokens.SPACE_2, UiTokens.SPACE_3));
+        label.setIcon(pinned ? StarIcons.filled(STAR_SIZE) : StarIcons.outline(STAR_SIZE));
+        label.setIconTextGap(UiTokens.SPACE_1);
         label.setToolTipText(null);
         String title = friendly;
         if (list.getWidth() > 0) {
@@ -186,10 +189,10 @@ class ModelPickerRenderer extends DefaultListCellRenderer {
             int tagWidth = recommendedForAgent
                     ? smallMetrics.stringWidth(" · Recommended for Agent") : 0;
             int availableWidth = list.getWidth() - insets.left - insets.right
-                    - regularMetrics.stringWidth("★ ") - providerWidth - tagWidth - 8;
+                    - STAR_SIZE - label.getIconTextGap() - providerWidth - tagWidth - 8;
             title = ellipsize(title, boldMetrics, availableWidth);
             int subtitleWidth = list.getWidth() - insets.left - insets.right
-                    - regularMetrics.stringWidth("★ ") - 8;
+                    - STAR_SIZE - label.getIconTextGap() - 8;
             secondLine = ellipsize(secondLine, smallMetrics, subtitleWidth);
             if (!title.equals(friendly) || !secondLine.equals(
                     (!parts[0].equalsIgnoreCase(friendly) && !parts[0].isEmpty())
@@ -199,18 +202,10 @@ class ModelPickerRenderer extends DefaultListCellRenderer {
             }
         }
 
-        // every row paints a star so the pin affordance is visible (the left
-        // zone is clickable in every row, not just pinned ones)
         Color primary = ThemeColors.foreground();
         Color secondary = isSelected ? primary : ThemeColors.secondaryText();
         Color accent = ThemeColors.accent();
-        Color starColor = pinned
-                ? accent
-                : isSelected ? primary : ThemeColors.secondaryText();
         StringBuilder html = new StringBuilder("<html>");
-        html.append("<span style='color:rgb(").append(starColor.getRed()).append(',')
-                .append(starColor.getGreen()).append(',').append(starColor.getBlue())
-                .append(");'>★</span> ");
         html.append("<nobr><span style='color:rgb(").append(primary.getRed()).append(',')
                 .append(primary.getGreen()).append(',').append(primary.getBlue())
                 .append(");'><b>").append(escapeHtml(title)).append("</b>");

@@ -79,7 +79,7 @@ final class ExtractThisDialog extends JDialog {
                     }
                 }
             });
-            JLabel check = new JLabel("\u2714 returns " + quote(abbreviate(value, 40)));
+            JLabel check = new JLabel("Returns " + quote(abbreviate(value, 40)));
             check.setForeground(ThemeColors.success());
             check.setBorder(BorderFactory.createEmptyBorder(0, 26, 6, 0));
             group.add(radio);

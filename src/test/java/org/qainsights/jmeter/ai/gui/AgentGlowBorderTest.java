@@ -36,8 +36,8 @@ class AgentGlowBorderTest {
 
     @Test
     void getBorderInsets_isTheSameRegardlessOfPaintsFlag() {
-        AgentGlowBorder painting = new AgentGlowBorder(() -> 0, () -> 1f, true);
-        AgentGlowBorder quiet = new AgentGlowBorder(() -> 0, () -> 1f, false);
+        AgentGlowBorder painting = new AgentGlowBorder(() -> 1f, true);
+        AgentGlowBorder quiet = new AgentGlowBorder(() -> 1f, false);
 
         Insets a = painting.getBorderInsets(new JLabel());
         Insets b = quiet.getBorderInsets(new JLabel());
@@ -48,12 +48,12 @@ class AgentGlowBorderTest {
 
     @Test
     void isBorderOpaque_isFalse() {
-        assertFalse(new AgentGlowBorder(() -> 0, () -> 1f, true).isBorderOpaque());
+        assertFalse(new AgentGlowBorder(() -> 1f, true).isBorderOpaque());
     }
 
     @Test
     void paintBorder_whenPaintsIsFalse_doesNotModifyPixels() {
-        AgentGlowBorder border = new AgentGlowBorder(() -> 45, () -> 1f, false);
+        AgentGlowBorder border = new AgentGlowBorder(() -> 1f, false);
         BufferedImage before = filledImage(40, Color.WHITE);
         BufferedImage after = filledImage(40, Color.WHITE);
         Graphics2D g = after.createGraphics();
@@ -66,7 +66,7 @@ class AgentGlowBorderTest {
 
     @Test
     void paintBorder_whenPaintsIsTrueAndAlphaPositive_modifiesPixels() {
-        AgentGlowBorder border = new AgentGlowBorder(() -> 45, () -> 1f, true);
+        AgentGlowBorder border = new AgentGlowBorder(() -> 1f, true);
         BufferedImage before = filledImage(40, Color.WHITE);
         BufferedImage after = filledImage(40, Color.WHITE);
         Graphics2D g = after.createGraphics();
@@ -79,7 +79,7 @@ class AgentGlowBorderTest {
 
     @Test
     void paintBorder_withZeroSize_doesNotThrow() {
-        AgentGlowBorder border = new AgentGlowBorder(() -> 0, () -> 1f, true);
+        AgentGlowBorder border = new AgentGlowBorder(() -> 1f, true);
         BufferedImage image = filledImage(1, Color.WHITE);
         Graphics2D g = image.createGraphics();
 

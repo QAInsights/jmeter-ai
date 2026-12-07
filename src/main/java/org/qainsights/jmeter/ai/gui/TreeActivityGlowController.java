@@ -20,10 +20,9 @@ import org.slf4j.LoggerFactory;
  * tree: for each tool call the agent is about to run, resolves its
  * {@code element_id} argument (falling back to the Test Plan node - see
  * {@link AgentTargetResolver}) and feeds the resolved node into a
- * {@link TreeActivitySequencer}, which paces visibility. A shared {@link Timer}
- * (matching {@link GeminiBorderPanel}'s own animation rate) advances the rotation
- * angle, repaints just the affected row(s), and lazily installs an
- * {@link AgentActivityCellRenderer} decorator over the tree's existing renderer.
+ * {@link TreeActivitySequencer}, which paces visibility. A {@link Timer}
+ * updates just the affected rows through a lazily installed
+ * {@link AgentActivityCellRenderer}.
  * <p>
  * {@link #onToolCallStarted} / {@link #onRunFinished} are safe to call from any
  * thread (the agent runs off-EDT); they hop to the EDT before touching Swing state.
@@ -32,14 +31,12 @@ public final class TreeActivityGlowController {
 
     private static final Logger log = LoggerFactory.getLogger(TreeActivityGlowController.class);
     private static final int TICK_MILLIS = 30;
-    private static final int ROTATION_STEP_DEGREES = 4;
 
     private final AgentTargetResolver targetResolver;
     private final TreeActivitySequencer<JMeterTreeNode> sequencer = new TreeActivitySequencer<>();
     private final Timer timer;
 
     private JTree installedOn;
-    private int rotationAngle;
     private JMeterTreeNode paintedNode;
     private float paintedAlpha;
 
@@ -72,7 +69,11 @@ public final class TreeActivityGlowController {
             return;
         }
         ensureInstalled();
+        if (installedOn == null) {
+            return;
+        }
         sequencer.enqueue(node);
+        tick();
         if (!timer.isRunning()) {
             timer.start();
         }
@@ -80,6 +81,11 @@ public final class TreeActivityGlowController {
 
     /** Package-private for direct (EDT-hop-free) testing; real callers use {@link #onRunFinished}. */
     void handleRunFinished() {
+        if (paintedNode == null || MotionPreference.reduceMotion()) {
+            sequencer.reset();
+            tick();
+            return;
+        }
         sequencer.finish();
     }
 
@@ -121,7 +127,7 @@ public final class TreeActivityGlowController {
         try {
             TreeCellRenderer original = tree.getCellRenderer();
             tree.setCellRenderer(new AgentActivityCellRenderer(original, () -> paintedNode,
-                    () -> rotationAngle, () -> paintedAlpha));
+                    () -> paintedAlpha));
             installedOn = tree;
         } catch (RuntimeException e) {
             log.warn("Could not install the agent-activity tree renderer; highlight animation disabled", e);
@@ -131,14 +137,18 @@ public final class TreeActivityGlowController {
     private void tick() {
         TreeActivitySequencer.Frame<JMeterTreeNode> frame = sequencer.tick(System.currentTimeMillis());
         JMeterTreeNode previous = paintedNode;
+        float previousAlpha = paintedAlpha;
         paintedNode = visibleNodeOrAncestor(frame.getTarget());
         paintedAlpha = frame.getAlpha();
-        rotationAngle = (rotationAngle + ROTATION_STEP_DEGREES) % 360;
 
-        repaintRowFor(previous);
-        repaintRowFor(paintedNode);
+        if (previous != paintedNode) {
+            repaintRowFor(previous);
+            repaintRowFor(paintedNode);
+        } else if (previousAlpha != paintedAlpha) {
+            repaintRowFor(paintedNode);
+        }
 
-        if (frame.isIdle() && previous == null) {
+        if (frame.isIdle()) {
             timer.stop();
         }
     }

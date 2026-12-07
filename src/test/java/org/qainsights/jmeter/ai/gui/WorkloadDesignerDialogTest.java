@@ -76,6 +76,20 @@ import static org.junit.jupiter.api.Assumptions.assumeFalse;
 class WorkloadDesignerDialogTest {
 
     @Test
+    void footerStatusOnlyDisplaysValidationMessages() {
+        JLabel status = new JLabel();
+        WorkloadDesignerDialog.showValidationStatus(status, "Enter a target.");
+        assertTrue(status.isVisible());
+        assertEquals("Enter a target.", status.getText());
+        assertTrue(status.getIcon() != null);
+
+        WorkloadDesignerDialog.showValidationStatus(status, "");
+        assertFalse(status.isVisible());
+        assertNull(status.getText());
+        assertNull(status.getIcon());
+    }
+
+    @Test
     void hidesRemoteHostsCaptionByDefault() {
         JLabel label = WorkloadDesignerDialog.createHostsSourceLabel();
 

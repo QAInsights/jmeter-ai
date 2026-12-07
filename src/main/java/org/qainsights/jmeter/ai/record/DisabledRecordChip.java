@@ -1,15 +1,11 @@
 package org.qainsights.jmeter.ai.record;
 
-import java.awt.Component;
 import java.awt.Cursor;
-import java.awt.Graphics;
-import java.awt.Graphics2D;
 import java.awt.Insets;
-import java.awt.RenderingHints;
-import javax.swing.Icon;
 import javax.swing.JComponent;
 import javax.swing.JOptionPane;
 import javax.swing.JToggleButton;
+import org.qainsights.jmeter.ai.gui.ActionIcons;
 import org.qainsights.jmeter.ai.gui.theme.HeaderButtonSizing;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 
@@ -22,14 +18,14 @@ import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 public final class DisabledRecordChip {
 
     public static final String TOOLTIP =
-            "Record browser flows into a JMeter test plan. Set jmeter.ai.record.enabled=true in user.properties and restart JMeter.";
+            "Open setup for recording browser flows into a JMeter test plan.";
 
     private DisabledRecordChip() {
     }
 
     /** A discovery Record toggle styled with normal contrast and a red dot icon. */
     public static JComponent create() {
-        JToggleButton button = new JToggleButton("Record", recordDotIcon(8));
+        JToggleButton button = new JToggleButton("Record", ActionIcons.statusDot(8, ThemeColors::error));
         button.setSelected(false);
         button.setIconTextGap(6);
         button.setForeground(ThemeColors.foreground());
@@ -51,30 +47,4 @@ public final class DisabledRecordChip {
         return button;
     }
 
-    /** Crisp anti-aliased red dot icon used on the Record button. */
-    public static Icon recordDotIcon(int size) {
-        return new Icon() {
-            @Override
-            public void paintIcon(Component c, Graphics g, int x, int y) {
-                Graphics2D g2 = (Graphics2D) g.create();
-                try {
-                    g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                    g2.setColor(ThemeColors.error());
-                    g2.fillOval(x, y, size, size);
-                } finally {
-                    g2.dispose();
-                }
-            }
-
-            @Override
-            public int getIconWidth() {
-                return size;
-            }
-
-            @Override
-            public int getIconHeight() {
-                return size;
-            }
-        };
-    }
 }

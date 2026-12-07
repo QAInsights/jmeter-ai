@@ -121,6 +121,9 @@ docker run --rm -v "$PWD:/jmeter" qainsights/jmeter:5.6.3 -n -t test-plan.jmx -l
 
 ## ⚙️ Configuration
 
+To skip Feather Wand's activity transitions while keeping the status outlines visible, set
+`jmeter.ai.ui.reduce_motion=true` in JMeter's `user.properties` and restart JMeter.
+
 ### Feather Wand Free
 
 With no other chat provider configured, **Feather Wand Free** is selected automatically:
@@ -791,6 +794,8 @@ Agent Mode is **on by default**: with a supported model selected, **Agent** is p
 # In user.properties or jmeter.properties
 jmeter.ai.agent.enabled=false
 ```
+
+To turn Agent Mode back on, remove that override or set it to `true`, then restart JMeter.
 
 Select a **Claude**, **OpenAI**, **Google Gemini**, **DeepSeek**, **Grok**, **OpenRouter**, or **Meta Muse** model from the dropdown. Then just type your request naturally in the chat box; if Agent Mode is enabled and a supported model is selected, the agent loop activates automatically.
 

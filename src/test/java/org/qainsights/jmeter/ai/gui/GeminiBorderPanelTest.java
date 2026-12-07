@@ -4,8 +4,11 @@ import org.junit.jupiter.api.Test;
 import java.awt.*;
 import java.awt.image.BufferedImage;
 import javax.swing.UIManager;
+import javax.swing.SwingUtilities;
+import org.qainsights.jmeter.ai.utils.AiConfig;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mockStatic;
 
 class GeminiBorderPanelTest {
 
@@ -32,18 +35,46 @@ class GeminiBorderPanelTest {
     }
 
     @Test
-    void animationStopsWhenComposerLeavesComponentHierarchy() {
-        GeminiBorderPanel panel = new GeminiBorderPanel();
-        panel.setThinking(true);
-        assertFalse(panel.isAnimationRunning());
+    void animationStopsWhenComposerLeavesComponentHierarchy() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            GeminiBorderPanel panel = new GeminiBorderPanel();
+            panel.setThinking(true);
+            assertFalse(panel.isAnimationRunning());
 
-        panel.addNotify();
-        try {
-            assertTrue(panel.isAnimationRunning());
-        } finally {
-            panel.removeNotify();
-        }
-        assertFalse(panel.isAnimationRunning());
+            panel.addNotify();
+            try {
+                assertTrue(panel.isAnimationRunning());
+            } finally {
+                panel.removeNotify();
+            }
+            assertFalse(panel.isAnimationRunning());
+        });
+    }
+
+    @Test
+    void onlyARequestStartsTheTransitionAndReduceMotionSkipsIt() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            try (var config = mockStatic(AiConfig.class)) {
+                GeminiBorderPanel panel = new GeminiBorderPanel();
+                panel.addNotify();
+                try {
+                    panel.setFocused(true);
+                    assertFalse(panel.isAnimationRunning());
+                    panel.setThinking(true);
+                    assertTrue(panel.isAnimationRunning());
+                    panel.setThinking(false);
+                    assertFalse(panel.isAnimationRunning());
+
+                    config.when(() -> AiConfig.getProperty(MotionPreference.REDUCE_MOTION_KEY, "false"))
+                            .thenReturn("true");
+                    panel.setThinking(true);
+                    assertTrue(panel.isThinking());
+                    assertFalse(panel.isAnimationRunning());
+                } finally {
+                    panel.removeNotify();
+                }
+            }
+        });
     }
 
     @Test

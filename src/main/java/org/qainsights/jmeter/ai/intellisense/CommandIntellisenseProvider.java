@@ -42,7 +42,7 @@ public class CommandIntellisenseProvider {
         register("@sla", Category.ACTION, "timer",
                 "Add SLA assertions, e.g. @sla under 800 ms and no 5xx");
         register("@param", Category.ACTION, "sheet",
-                "Parameterize selected scope with CSV variables. No AI call.");
+                "Parameterize selected scope with CSV variables");
         register("@lint", Category.ACTION, "clipboardlist",
                 "Rename elements with meaningful names");
         register("@wrap", Category.ACTION, "workflow",

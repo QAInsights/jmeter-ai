@@ -8,8 +8,8 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** Unit tests for {@link AnimatedGradientPainter}. */
-class AnimatedGradientPainterTest {
+/** Unit tests for {@link ActivityOutlinePainter}. */
+class ActivityOutlinePainterTest {
 
     private static BufferedImage whiteImage(int size) {
         BufferedImage image = new BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB);
@@ -33,77 +33,75 @@ class AnimatedGradientPainterTest {
     }
 
     @Test
-    void paintRotatingBorder_withPositiveAlpha_drawsSomething() {
+    void paint_withPositiveAlpha_drawsSomething() {
         BufferedImage image = whiteImage(50);
         Graphics2D g2d = image.createGraphics();
 
-        AnimatedGradientPainter.paintRotatingBorder(g2d, 50, 50, 90, 3.0f, 12, 2, 1f);
+        ActivityOutlinePainter.paint(g2d, 50, 50, 3.0f, 12, 2, 1f);
         g2d.dispose();
 
         assertTrue(anyNonWhitePixel(image));
     }
 
     @Test
-    void paintRotatingBorder_withZeroAlpha_drawsNothing() {
+    void paint_withZeroAlpha_drawsNothing() {
         BufferedImage image = whiteImage(50);
         Graphics2D g2d = image.createGraphics();
 
-        AnimatedGradientPainter.paintRotatingBorder(g2d, 50, 50, 90, 3.0f, 12, 2, 0f);
+        ActivityOutlinePainter.paint(g2d, 50, 50, 3.0f, 12, 2, 0f);
         g2d.dispose();
 
         assertFalse(anyNonWhitePixel(image));
     }
 
     @Test
-    void paintRotatingBorder_withNegativeAlpha_drawsNothing() {
+    void paint_withNegativeAlpha_drawsNothing() {
         BufferedImage image = whiteImage(50);
         Graphics2D g2d = image.createGraphics();
 
-        AnimatedGradientPainter.paintRotatingBorder(g2d, 50, 50, 90, 3.0f, 12, 2, -1f);
+        ActivityOutlinePainter.paint(g2d, 50, 50, 3.0f, 12, 2, -1f);
         g2d.dispose();
 
         assertFalse(anyNonWhitePixel(image));
     }
 
     @Test
-    void paintRotatingBorder_withZeroSize_doesNotThrow() {
+    void paint_withZeroSize_doesNotThrow() {
         BufferedImage image = whiteImage(1);
         Graphics2D g2d = image.createGraphics();
 
-        assertDoesNotThrow(() -> AnimatedGradientPainter.paintRotatingBorder(g2d, 0, 0, 90, 3.0f, 12, 2, 1f));
+        assertDoesNotThrow(() -> ActivityOutlinePainter.paint(g2d, 0, 0, 3.0f, 12, 2, 1f));
         g2d.dispose();
     }
 
     @Test
-    void paintRotatingBorder_atEveryAngleAcrossAFullRotation_neverThrows() {
+    void paint_usesTheActiveThemeColor() {
         BufferedImage image = whiteImage(50);
         Graphics2D g2d = image.createGraphics();
-
-        for (int angle = 0; angle < 360; angle += 15) {
-            int fixedAngle = angle;
-            assertDoesNotThrow(() -> AnimatedGradientPainter.paintRotatingBorder(g2d, 50, 50, fixedAngle, 3.0f, 12, 2, 1f));
-        }
+        ActivityOutlinePainter.paint(g2d, 50, 50, 2f, 12, 2, 1f);
         g2d.dispose();
+
+        assertEquals(org.qainsights.jmeter.ai.gui.theme.ThemeColors.info().getRGB(), image.getRGB(25, 2));
     }
 
     @Test
-    void paintRotatingBorder_withPartialAlpha_stillDrawsSomething() {
+    void paint_withPartialAlpha_stillDrawsSomething() {
         BufferedImage image = whiteImage(50);
         Graphics2D g2d = image.createGraphics();
 
-        AnimatedGradientPainter.paintRotatingBorder(g2d, 50, 50, 45, 3.0f, 12, 2, 0.5f);
+        ActivityOutlinePainter.paint(g2d, 50, 50, 3.0f, 12, 2, 0.5f);
         g2d.dispose();
 
         assertTrue(anyNonWhitePixel(image));
     }
 
     @Test
-    void paintRotatingBorder_leavesComposite_restoredAfterPartialAlphaPaint() {
+    void paint_leavesComposite_restoredAfterPartialAlphaPaint() {
         BufferedImage image = whiteImage(50);
         Graphics2D g2d = image.createGraphics();
         java.awt.Composite original = g2d.getComposite();
 
-        AnimatedGradientPainter.paintRotatingBorder(g2d, 50, 50, 45, 3.0f, 12, 2, 0.5f);
+        ActivityOutlinePainter.paint(g2d, 50, 50, 3.0f, 12, 2, 0.5f);
 
         assertEquals(original, g2d.getComposite());
         g2d.dispose();

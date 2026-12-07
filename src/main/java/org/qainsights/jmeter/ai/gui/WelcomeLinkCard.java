@@ -1,7 +1,6 @@
 package org.qainsights.jmeter.ai.gui;
 
 import java.awt.BorderLayout;
-import java.awt.Color;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.Font;
@@ -39,14 +38,12 @@ final class WelcomeLinkCard extends JPanel {
         icon = new JLabel(badge, SwingConstants.CENTER) {
             @Override
             protected void paintComponent(Graphics graphics) {
-                paintSurface(graphics, getWidth(), getHeight(), true);
+                paintBadge(graphics, getWidth(), getHeight());
                 super.paintComponent(graphics);
             }
         };
         setOpaque(false);
         setAlignmentX(Component.LEFT_ALIGNMENT);
-        setBorder(BorderFactory.createEmptyBorder(
-                UiTokens.SPACE_4, UiTokens.SPACE_4, UiTokens.SPACE_3, UiTokens.SPACE_4));
 
         JPanel badgeColumn = new JPanel(new BorderLayout());
         badgeColumn.setOpaque(false);
@@ -79,7 +76,10 @@ final class WelcomeLinkCard extends JPanel {
 
     void applyTheme() {
         title.setForeground(ThemeColors.foreground());
-        description.setForeground(ThemeColors.secondaryText(cardBackground()));
+        description.setForeground(ThemeColors.secondaryText());
+        setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(1, 0, 0, 0, ThemeColors.separator()),
+                BorderFactory.createEmptyBorder(UiTokens.SPACE_3, 0, 0, 0)));
         icon.setForeground(ThemeColors.info());
         link.setForeground(ThemeColors.info());
         link.setBorder(BorderFactory.createEmptyBorder(0, 1, 0, UiTokens.SPACE_1));
@@ -112,26 +112,13 @@ final class WelcomeLinkCard extends JPanel {
         label.setMaximumSize(new Dimension(Integer.MAX_VALUE, height));
     }
 
-    @Override
-    protected void paintComponent(Graphics graphics) {
-        paintSurface(graphics, getWidth(), getHeight(), false);
-    }
-
-    private static Color cardBackground() {
-        return ThemeColors.blend(ThemeColors.accent(), ThemeColors.canvas(), 0.04f);
-    }
-
-    private static void paintSurface(Graphics graphics, int width, int height, boolean badge) {
+    private static void paintBadge(Graphics graphics, int width, int height) {
         Graphics2D g2 = (Graphics2D) graphics.create();
         try {
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             int arc = UiTokens.RADIUS_SMALL * 2;
-            g2.setColor(badge ? ThemeColors.accentSoft() : cardBackground());
+            g2.setColor(ThemeColors.accentSoft());
             g2.fillRoundRect(0, 0, width, height, arc, arc);
-            if (!badge) {
-                g2.setColor(ThemeColors.separator());
-                g2.drawRoundRect(0, 0, width - 1, height - 1, arc, arc);
-            }
         } finally {
             g2.dispose();
         }

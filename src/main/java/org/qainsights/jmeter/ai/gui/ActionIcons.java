@@ -7,12 +7,20 @@ import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.geom.Path2D;
+import java.util.function.Supplier;
 import javax.swing.Icon;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 
-final class ActionIcons {
+public final class ActionIcons {
 
     private ActionIcons() {
+    }
+
+    public static Icon statusDot(int size, Supplier<Color> color) {
+        return icon(size, (g2, x, y, s) -> {
+            g2.setColor(color.get());
+            g2.fillOval(x, y, s, s);
+        });
     }
 
     static Icon plus(int size) {

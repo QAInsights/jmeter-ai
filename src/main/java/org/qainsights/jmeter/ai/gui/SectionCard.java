@@ -1,11 +1,6 @@
 package org.qainsights.jmeter.ai.gui;
 
-import java.awt.BasicStroke;
 import java.awt.BorderLayout;
-import java.awt.Color;
-import java.awt.Graphics;
-import java.awt.Graphics2D;
-import java.awt.RenderingHints;
 import java.awt.Component;
 import java.awt.Font;
 import java.awt.LayoutManager;
@@ -86,31 +81,9 @@ final class SectionCard extends JPanel {
     void refreshFonts() {
         Font base = UIManager.getFont("Label.font");
         titleLabel.setFont(UiTokens.label(base));
-        titleLabel.setForeground(ThemeColors.accent());
+        titleLabel.setForeground(ThemeColors.foreground());
         captionLabel.setFont(UiTokens.caption(base));
         captionLabel.setForeground(ThemeColors.secondaryText());
     }
 
-    @Override
-    protected void paintComponent(Graphics graphics) {
-        super.paintComponent(graphics);
-        Graphics2D g = (Graphics2D) graphics.create();
-        try {
-            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            int width = getWidth() - 1;
-            int height = getHeight() - 1;
-            if (width <= 0 || height <= 0) {
-                return;
-            }
-            g.setColor(ThemeColors.elevatedSurface());
-            g.fillRoundRect(0, 0, width, height, UiTokens.RADIUS_MEDIUM * 2,
-                    UiTokens.RADIUS_MEDIUM * 2);
-            g.setColor(ThemeColors.separator());
-            g.setStroke(new BasicStroke(1f));
-            g.drawRoundRect(0, 0, width, height, UiTokens.RADIUS_MEDIUM * 2,
-                    UiTokens.RADIUS_MEDIUM * 2);
-        } finally {
-            g.dispose();
-        }
-    }
 }

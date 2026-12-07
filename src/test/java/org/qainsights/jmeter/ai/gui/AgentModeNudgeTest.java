@@ -34,8 +34,8 @@ class AgentModeNudgeTest {
 
     @Test
     void tipExplainsHowToTurnItBackOnWithoutEmDashes() {
-        assertTrue(AgentModeNudge.TIP.contains("jmeter.ai.agent.enabled=false"));
-        assertTrue(AgentModeNudge.TIP.contains("to `true`"));
+        assertTrue(AgentModeNudge.TIP.contains("#enabling-agent-mode"));
+        assertFalse(AgentModeNudge.TIP.contains("user.properties"));
         assertFalse(AgentModeNudge.TIP.contains("\u2014"));
     }
 }

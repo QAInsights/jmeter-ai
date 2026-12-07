@@ -28,7 +28,7 @@ class AgentActivityCellRendererTest {
     @Test
     void activeRow_getsAPaintingBorder() {
         AgentActivityCellRenderer renderer = new AgentActivityCellRenderer(new FakeDelegate(), () -> "node-a",
-                () -> 0, () -> 1f);
+                () -> 1f);
 
         Component rendered = renderer.getTreeCellRendererComponent(null, "node-a", false, false, true, 0, false);
 
@@ -39,7 +39,7 @@ class AgentActivityCellRendererTest {
     @Test
     void inactiveRow_getsANonPaintingBorderWithTheSameInsets() {
         AgentActivityCellRenderer renderer = new AgentActivityCellRenderer(new FakeDelegate(), () -> "node-a",
-                () -> 0, () -> 1f);
+                () -> 1f);
 
         Component activeRendered = renderer.getTreeCellRendererComponent(null, "node-a", false, false, true, 0, false);
         Component inactiveRendered = renderer.getTreeCellRendererComponent(null, "node-b", false, false, true, 1, false);
@@ -53,7 +53,7 @@ class AgentActivityCellRendererTest {
     @Test
     void nullActiveTarget_leavesEveryRowWithTheNonPaintingBorder() {
         AgentActivityCellRenderer renderer = new AgentActivityCellRenderer(new FakeDelegate(), () -> null,
-                () -> 0, () -> 1f);
+                () -> 1f);
 
         Component rendered = renderer.getTreeCellRendererComponent(null, "node-a", false, false, true, 0, false);
         Border border = ((JLabel) rendered).getBorder();
@@ -67,7 +67,7 @@ class AgentActivityCellRendererTest {
     @Test
     void nullValue_doesNotMatchAnyActiveTarget() {
         AgentActivityCellRenderer renderer = new AgentActivityCellRenderer(new FakeDelegate(), () -> "node-a",
-                () -> 0, () -> 1f);
+                () -> 1f);
 
         Component rendered = renderer.getTreeCellRendererComponent(null, null, false, false, true, 0, false);
 
@@ -78,7 +78,7 @@ class AgentActivityCellRendererTest {
     void delegateReturningNonJComponent_isPassedThroughUnmodified() {
         TreeCellRenderer delegate = (tree, value, selected, expanded, leaf, row, hasFocus) -> null;
         AgentActivityCellRenderer renderer = new AgentActivityCellRenderer(delegate, () -> "node-a",
-                () -> 0, () -> 1f);
+                () -> 1f);
 
         assertNull(renderer.getTreeCellRendererComponent(null, "node-a", false, false, true, 0, false));
     }

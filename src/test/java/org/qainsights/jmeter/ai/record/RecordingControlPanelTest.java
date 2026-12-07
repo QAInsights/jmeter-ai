@@ -36,18 +36,47 @@ class RecordingControlPanelTest {
         assertEquals(org.qainsights.jmeter.ai.gui.theme.UiTokens.HEADER_CONTROL_HEIGHT,
                 recordButton.getPreferredSize().height);
         assertNotNull(statusLabel);
-        assertEquals("🔴 OFF", statusLabel.getText());
+        assertFalse(statusLabel.isVisible());
+        assertNull(statusLabel.getIcon());
 
         // Start session to change state to ARMED
         SessionConfig config = new SessionConfig("Intent", "https://example.com", "chromium");
         controller.startSession(config, "testDir");
 
         // The label is updated via SwingUtilities.invokeLater
-        waitForLabelText(statusLabel, "🟢 ARMED");
+        waitForLabelText(statusLabel, "Armed");
+        assertTrue(statusLabel.isVisible());
+        assertNotNull(statusLabel.getIcon());
 
         // Stop session to transition back to OFF
         controller.transitionTo(RecordingSessionState.OFF);
-        waitForLabelText(statusLabel, "🔴 OFF");
+        SwingUtilities.invokeAndWait(() -> { });
+        assertFalse(statusLabel.isVisible());
+        assertNull(statusLabel.getIcon());
+    }
+
+    @Test
+    void compactModeShowsOnlyAnAccessibleDotDuringCapture() throws Exception {
+        RecordingSessionController controller = new RecordingSessionController();
+        RecordingControlPanel panel = new RecordingControlPanel(
+                controller, mock(RecordingArtifactStore.class));
+        JLabel status = (JLabel) panel.getComponent(1);
+
+        controller.startSession(new SessionConfig("Intent", "https://example.com", "chromium"), "testDir");
+        controller.transitionTo(RecordingSessionState.PREFLIGHT);
+        controller.transitionTo(RecordingSessionState.PLANNING);
+        controller.transitionTo(RecordingSessionState.EXECUTING);
+        SwingUtilities.invokeAndWait(() -> panel.setCompact(true));
+        assertTrue(status.isVisible());
+        assertNull(status.getText());
+        assertNotNull(status.getIcon());
+        assertEquals("Recording", status.getToolTipText());
+        assertEquals("Recording", status.getAccessibleContext().getAccessibleName());
+
+        controller.transitionTo(RecordingSessionState.CANCELLED);
+        SwingUtilities.invokeAndWait(() -> { });
+        assertFalse(status.isVisible());
+        assertNull(status.getToolTipText());
     }
 
     private static void waitForLabelText(JLabel label, String expected) throws Exception {
