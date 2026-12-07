@@ -470,6 +470,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
     QuietButton addAgentUndoFooter(String summary, Runnable undoAction) {
         dismissWelcome();
         JPanel footer = new JPanel(new java.awt.BorderLayout(UiTokens.SPACE_2, 0));
+        footer.putClientProperty("featherwand.undoFooter", Boolean.TRUE);
         footer.setOpaque(true);
         footer.setBackground(ThemeColors.accentSoft());
         footer.setBorder(BorderFactory.createCompoundBorder(
@@ -481,7 +482,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
 
         javax.swing.JLabel summaryLabel = new javax.swing.JLabel(
                 summary == null || summary.isBlank() ? "Test plan updated" : summary);
-        summaryLabel.setFont(UiTokens.caption(summaryLabel.getFont()));
+        summaryLabel.setFont(UiTokens.caption(baseFont != null ? baseFont : summaryLabel.getFont()));
         summaryLabel.setForeground(ThemeColors.foreground());
         footer.add(summaryLabel, java.awt.BorderLayout.CENTER);
 
@@ -610,13 +611,23 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
             } else if (child instanceof ToolActivityGroup group) {
                 group.applyFont(font);
                 relayout(group);
+            } else if (child instanceof FixResultCard card) {
+                card.applyFont(font);
+                relayout(card);
             } else if (child instanceof WelcomePanel welcome) {
                 welcome.applyFont(font);
                 relayout(welcome);
             } else if (child instanceof FollowUpChipsPanel chips) {
                 chips.applyFont(font);
                 relayout(chips);
+            } else if (child instanceof JTextArea note && font != null) {
+                note.setFont(UiTokens.caption(font));
+                relayout(note);
             }
+        }
+        if (inlineNotice != null) {
+            styleInlineNotice(inlineNotice);
+            relayout(inlineNotice);
         }
         revalidate();
         repaint();
@@ -641,8 +652,23 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
                 card.applyTheme();
             } else if (child instanceof JevTriageCard card) {
                 card.applyTheme();
+            } else if (child instanceof FixResultCard card) {
+                card.applyTheme();
             } else if (child instanceof MakeItPassOffer offer) {
                 offer.applyTheme();
+            } else if (child instanceof JPanel panel
+                    && Boolean.TRUE.equals(panel.getClientProperty("featherwand.undoFooter"))) {
+                panel.setBackground(ThemeColors.accentSoft());
+                panel.setBorder(BorderFactory.createCompoundBorder(
+                        BorderFactory.createMatteBorder(0, 3, 0, 0, ThemeColors.accent()),
+                        BorderFactory.createEmptyBorder(
+                                UiTokens.SPACE_2, UiTokens.SPACE_3,
+                                UiTokens.SPACE_2, UiTokens.SPACE_3)));
+                for (Component sub : panel.getComponents()) {
+                    if (sub instanceof javax.swing.JLabel lbl) {
+                        lbl.setForeground(ThemeColors.foreground());
+                    }
+                }
             } else if (child instanceof JTextArea note) {
                 Color bg = ThemeColors.subtleSurface();
                 String toneKind = (String) note.getClientProperty(SYSTEM_NOTE_TONE_KEY);
@@ -656,12 +682,13 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         repaint();
     }
 
-    private static void styleInlineNotice(javax.swing.JLabel notice) {
+    private void styleInlineNotice(javax.swing.JLabel notice) {
         Color tone = ThemeColors.success();
         notice.setOpaque(true);
         notice.setForeground(tone);
         notice.setBackground(ThemeColors.subtleSurface());
-        notice.setFont(UiTokens.caption(notice.getFont()));
+        Font sourceFont = baseFont != null ? baseFont : javax.swing.UIManager.getFont("Label.font");
+        notice.setFont(UiTokens.caption(sourceFont != null ? sourceFont : notice.getFont()));
         notice.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createMatteBorder(0, 3, 0, 0, tone),
                 BorderFactory.createEmptyBorder(

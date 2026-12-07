@@ -22,6 +22,10 @@ import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 
 /** Transcript result card for a Make it pass run. */
 final class FixResultCard extends DsCard {
+    private final FixResult.Status status;
+    private final JLabel titleLabel;
+    private final JLabel resolutionLabel = new JLabel();
+    private final List<JLabel> bodyLabels = new ArrayList<>();
     private final JPanel actions = new JPanel();
 
     FixResultCard(FixResult result, BooleanSupplier undo, Runnable saveAs, Runnable keepAction) {
@@ -31,14 +35,15 @@ final class FixResultCard extends DsCard {
     FixResultCard(FixResult result, BooleanSupplier undo, Runnable saveAs, Runnable keepAction,
                   Consumer<String> reportFallback) {
         super(Variant.SUBTLE);
+        this.status = result.status();
         setAlignmentX(Component.LEFT_ALIGNMENT);
         JPanel content = new JPanel();
         content.setOpaque(false);
         content.setLayout(new BoxLayout(content, BoxLayout.Y_AXIS));
-        JLabel title = new JLabel(title(result.status()));
-        title.setFont(UiTokens.label(title.getFont()));
-        title.setForeground(color(result.status()));
-        content.add(title);
+        titleLabel = new JLabel(title(result.status()));
+        titleLabel.setFont(UiTokens.label(titleLabel.getFont()));
+        titleLabel.setForeground(color(result.status()));
+        content.add(titleLabel);
         if (result.beforeTotal() > 0) {
             content.add(label("Before: " + result.beforeFailed() + " of " + result.beforeTotal()
                     + " requests failing → after: " + result.afterFailed() + " of " + result.afterTotal()));
@@ -118,7 +123,6 @@ final class FixResultCard extends DsCard {
         body().add(content, BorderLayout.CENTER);
         actions.setOpaque(false);
         actions.setLayout(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, UiTokens.SPACE_2, 0));
-        JLabel resolutionLabel = new JLabel();
         resolutionLabel.setFont(UiTokens.caption(resolutionLabel.getFont()));
         resolutionLabel.setForeground(ThemeColors.secondaryText());
         resolutionLabel.setVisible(false);
@@ -169,10 +173,34 @@ final class FixResultCard extends DsCard {
         footer().add(actions, BorderLayout.WEST);
     }
 
-    private static JLabel label(String text) {
+    void applyTheme() {
+        refreshTheme();
+        titleLabel.setForeground(color(status));
+        resolutionLabel.setForeground(ThemeColors.secondaryText());
+        for (JLabel item : bodyLabels) {
+            item.setForeground(ThemeColors.foreground());
+        }
+        repaint();
+    }
+
+    void applyFont(java.awt.Font font) {
+        if (font == null) {
+            return;
+        }
+        titleLabel.setFont(UiTokens.label(font));
+        resolutionLabel.setFont(UiTokens.caption(font));
+        for (JLabel item : bodyLabels) {
+            item.setFont(font);
+        }
+        revalidate();
+        repaint();
+    }
+
+    private JLabel label(String text) {
         JLabel label = new JLabel("<html>" + escape(text).replace("\n", "<br>") + "</html>");
         label.setForeground(ThemeColors.foreground());
         label.setAlignmentX(Component.LEFT_ALIGNMENT);
+        bodyLabels.add(label);
         return label;
     }
 

@@ -124,6 +124,7 @@ class MessageCard extends JPanel {
 
         body = MarkdownLinkSupport.createPane();
         body.setEditable(false);
+        body.setCaretColor(new Color(0, 0, 0, 0));
         ((DefaultCaret) body.getCaret()).setUpdatePolicy(DefaultCaret.NEVER_UPDATE);
         body.addMouseMotionListener(new MouseMotionAdapter() {
             @Override
@@ -557,13 +558,23 @@ class MessageCard extends JPanel {
     void applyFont(Font font) {
         if (font != null) {
             body.setFont(font);
+            body.getStyledDocument().putProperty("featherwand.baseFont", font);
             if (senderLabel != null) {
                 senderLabel.setFont(UiTokens.label(font));
             }
             if (metaLabel != null) {
                 metaLabel.setFont(UiTokens.caption(font));
             }
+            if (chipsPanel != null) {
+                Font chipFont = UiTokens.caption(font);
+                for (Component chip : chipsPanel.getComponents()) {
+                    chip.setFont(chipFont);
+                }
+            }
             actionsBar.applyFont(font);
+            if (markdownRendered && pendingMarkdown == null) {
+                renderMarkdown(rawText.toString());
+            }
             fitRenderedHeight();
         }
     }

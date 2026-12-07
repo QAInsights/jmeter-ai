@@ -131,7 +131,11 @@ public final class ThemeColors {
     }
 
     public static Color onAccent() {
-        return contrastRatio(Color.WHITE, accent()) >= contrastRatio(Color.BLACK, accent())
+        Color accent = accent();
+        if (contrastRatio(Color.WHITE, accent) >= 4.5) {
+            return Color.WHITE;
+        }
+        return contrastRatio(Color.WHITE, accent) >= contrastRatio(Color.BLACK, accent)
                 ? Color.WHITE : Color.BLACK;
     }
 

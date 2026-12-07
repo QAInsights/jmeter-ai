@@ -42,6 +42,7 @@ final class FixReportDialog extends DsDialog {
     private final JTextPane reportPane = MarkdownLinkSupport.createPane();
     private final JButton copyButton = new DsButton("Copy", DsButton.Kind.OUTLINED).compact();
     private final String markdown;
+    private JTextField pathField;
 
     FixReportDialog(File reportFile, Consumer<String> reportFallback) {
         super(mainFrame(), "Make it pass report", null, null, false, true);
@@ -93,7 +94,7 @@ final class FixReportDialog extends DsDialog {
         JScrollPane scrollPane = DsScrollPane.style(new JScrollPane(reportPane));
         root.add(scrollPane, BorderLayout.CENTER);
 
-        JTextField pathField = new JTextField(path);
+        pathField = new JTextField(path);
         pathField.setEditable(false);
         pathField.setOpaque(false);
         pathField.setBorder(BorderFactory.createEmptyBorder());
@@ -122,15 +123,27 @@ final class FixReportDialog extends DsDialog {
         return root;
     }
 
-    private void configureEscape() {
-        getRootPane().getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW)
-                .put(KeyStroke.getKeyStroke("ESCAPE"), "close");
-        getRootPane().getActionMap().put("close", new AbstractAction() {
-            @Override
-            public void actionPerformed(java.awt.event.ActionEvent event) {
-                dispose();
+    @Override
+    public void refreshTheme() {
+        super.refreshTheme();
+        if (reportPane != null) {
+            reportPane.setBackground(ThemeColors.canvas());
+            reportPane.setForeground(ThemeColors.foreground());
+            reportPane.setCaretColor(ThemeColors.canvas());
+            if (markdown != null) {
+                int caret = reportPane.getCaretPosition();
+                reportPane.setText("");
+                try {
+                    new MarkdownRenderer().process(reportPane.getStyledDocument(), markdown);
+                } catch (BadLocationException e) {
+                    reportPane.setText(markdown);
+                }
+                reportPane.setCaretPosition(Math.min(caret, reportPane.getDocument().getLength()));
             }
-        });
+        }
+        if (pathField != null) {
+            pathField.setForeground(ThemeColors.secondaryText());
+        }
     }
 
     private void copyMarkdown() {

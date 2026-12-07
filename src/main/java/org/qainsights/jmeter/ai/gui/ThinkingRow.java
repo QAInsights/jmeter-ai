@@ -30,7 +30,8 @@ final class ThinkingRow extends JPanel {
                 UiTokens.SPACE_2, UiTokens.SPACE_3,
                 UiTokens.SPACE_2, UiTokens.SPACE_3));
         add(label);
-        timer = new Timer(90, e -> advance());
+        boolean reduceMotion = MotionPreference.isReduceMotionEnabled();
+        timer = new Timer(reduceMotion ? 1000 : 90, e -> advance(!reduceMotion));
         timer.start();
     }
 
@@ -52,8 +53,10 @@ final class ThinkingRow extends JPanel {
         timer.stop();
     }
 
-    private void advance() {
-        spinner.advance();
+    private void advance(boolean animateSpinner) {
+        if (animateSpinner) {
+            spinner.advance();
+        }
         long seconds = java.util.concurrent.TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - startedAtNanos);
         label.setText(seconds >= 2
                 ? "Feather Wand is thinking\u2026 (" + seconds + "s)"

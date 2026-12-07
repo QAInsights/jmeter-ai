@@ -234,6 +234,8 @@ public class DsField extends JPanel {
         } else if (control instanceof JComboBox<?> combo) {
             combo.setBorder(BorderFactory.createEmptyBorder());
             combo.setOpaque(false);
+            combo.setBackground(ThemeColors.canvas());
+            combo.setForeground(ThemeColors.foreground());
         }
     }
 }

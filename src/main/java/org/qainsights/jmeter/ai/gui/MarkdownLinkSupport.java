@@ -47,7 +47,7 @@ final class MarkdownLinkSupport {
                 String url = urlAt(pane, event.getPoint());
                 pane.setCursor(url != null
                         ? Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
-                        : Cursor.getDefaultCursor());
+                        : Cursor.getPredefinedCursor(Cursor.TEXT_CURSOR));
             }
 
             @Override

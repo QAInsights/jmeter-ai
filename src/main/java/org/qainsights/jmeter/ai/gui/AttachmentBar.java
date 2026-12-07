@@ -301,8 +301,16 @@ class AttachmentBar extends JPanel {
     }
 
     void applyTheme() {
+        inlineNotice.setForeground(ThemeColors.warning());
         for (JPanel chip : chips) {
             chip.setBackground(ThemeColors.subtleSurface());
+            for (java.awt.Component child : chip.getComponents()) {
+                if (child instanceof JLabel label) {
+                    label.setForeground("×".equals(label.getText())
+                            ? ThemeColors.secondaryText()
+                            : ThemeColors.foreground());
+                }
+            }
         }
         repaint();
     }

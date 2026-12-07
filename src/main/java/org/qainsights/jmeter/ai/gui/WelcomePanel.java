@@ -208,6 +208,15 @@ final class WelcomePanel extends JPanel {
             if (heading != null) {
                 heading.setFont(UiTokens.title(font));
             }
+            if (actionRow != null) {
+                for (Component child : actionRow.getComponents()) {
+                    if (child == connectButton) {
+                        child.setFont(UiTokens.label(font));
+                    } else if (child instanceof javax.swing.JButton button) {
+                        button.setFont(UiTokens.caption(font));
+                    }
+                }
+            }
             if (useCaseGrid != null) {
                 useCaseGrid.applyFont(font);
             }
@@ -231,6 +240,10 @@ final class WelcomePanel extends JPanel {
         if (style != null) {
             StyleConstants.setForeground(style, ThemeColors.foreground());
         }
+        String firstLine = this.markdown.lines().findFirst().orElse("");
+        String contentMarkdown = heading == null ? this.markdown
+                : this.markdown.substring(firstLine.length()).stripLeading();
+        render(contentMarkdown);
         for (WelcomeLinkCard card : cards) {
             card.applyTheme();
         }

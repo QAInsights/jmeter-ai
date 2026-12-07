@@ -27,6 +27,7 @@ final class WorkloadPreflightPanel extends JPanel {
     private final QuietButton selectButton = new QuietButton("Select in plan", QuietButton.Kind.OUTLINED).compact();
     private final JTextArea status = textArea(2);
     private final JTextArea detail = textArea(5);
+    private final JTextArea navigationNote = textArea(2);
     private final JList<Finding> findings = new JList<>();
     private final JPanel results = new JPanel(new BorderLayout(0, UiTokens.SPACE_2));
     private final Supplier<WorkloadPreflight.Inspection> prepare;
@@ -82,7 +83,6 @@ final class WorkloadPreflightPanel extends JPanel {
         results.add(detailScroll, BorderLayout.CENTER);
         JPanel actions = new JPanel(new BorderLayout());
         actions.setOpaque(false);
-        JTextArea navigationNote = textArea(2);
         navigationNote.setText("Select in plan closes the designer without applying workload changes.");
         actions.add(navigationNote, BorderLayout.CENTER);
         actions.add(selectButton, BorderLayout.EAST);
@@ -183,7 +183,7 @@ final class WorkloadPreflightPanel extends JPanel {
     }
 
     void refreshTheme() {
-        for (JTextArea area : List.of(status, detail)) {
+        for (JTextArea area : List.of(status, detail, navigationNote)) {
             area.setFont(new javax.swing.JLabel().getFont());
             area.setForeground(ThemeColors.secondaryText());
         }
