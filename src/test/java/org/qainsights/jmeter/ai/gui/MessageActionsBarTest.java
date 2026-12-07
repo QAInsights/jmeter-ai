@@ -44,10 +44,12 @@ class MessageActionsBarTest {
         javax.swing.JButton copy = (javax.swing.JButton) bar.getComponent(0);
         copy.doClick();
         assertTrue(bar.isActionsVisible());
-        assertTrue(copy.getText().contains("Copied"));
+        assertEquals("Copied", copy.getToolTipText());
+        assertEquals("Copied message", copy.getAccessibleContext().getAccessibleName());
 
         bar.stopTimers();
-        assertEquals("Copy", copy.getText());
+        assertEquals("Copy this message", copy.getToolTipText());
+        assertEquals("Copy message", copy.getAccessibleContext().getAccessibleName());
         assertFalse(bar.isActionsVisible());
     }
 

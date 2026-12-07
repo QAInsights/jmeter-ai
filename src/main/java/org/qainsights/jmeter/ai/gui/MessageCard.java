@@ -109,7 +109,7 @@ class MessageCard extends JPanel {
                     UiTokens.SPACE_1, UiTokens.SPACE_2));
         } else {
             setBorder(BorderFactory.createEmptyBorder(
-                    UiTokens.SPACE_1, UiTokens.SPACE_3,
+                    UiTokens.SPACE_2, UiTokens.SPACE_3,
                     UiTokens.SPACE_1, UiTokens.SPACE_3));
         }
 
@@ -142,7 +142,9 @@ class MessageCard extends JPanel {
             }
         });
         body.setOpaque(false);
-        body.setMargin(new Insets(UiTokens.SPACE_1, 0, 0, 0));
+        body.setMargin(role == Role.USER
+                ? new Insets(UiTokens.SPACE_1, 0, 0, 0)
+                : new Insets(6, 0, 4, 0));
         if (role == Role.USER) {
             JPanel bubblePanel = createUserBubblePanel(top, body);
             add(new UserBubbleRow(bubblePanel, top, body), BorderLayout.CENTER);

@@ -190,15 +190,15 @@ class MessageCardTest {
     @Test
     void zoomScalesCopyAndSavePromptAndKeepsRoomForCopyFeedback() {
         MessageCard card = card(MessageCard.Role.USER);
-        JButton copy = action(card, "Copy");
-        int initialWidth = copy.getPreferredSize().width;
+        JButton savePrompt = action(card, "Save prompt");
+        int initialWidth = savePrompt.getPreferredSize().width;
         Font zoom = new Font(Font.DIALOG, Font.PLAIN, 24);
 
         card.applyFont(zoom);
 
-        assertEquals(UiTokens.caption(zoom), copy.getFont());
-        assertEquals(UiTokens.caption(zoom), action(card, "Save prompt").getFont());
-        assertTrue(copy.getPreferredSize().width > initialWidth);
+        assertEquals(UiTokens.caption(zoom), action(card, "Edit").getFont());
+        assertEquals(UiTokens.caption(zoom), savePrompt.getFont());
+        assertTrue(savePrompt.getPreferredSize().width > initialWidth);
     }
 
     private static JButton action(MessageCard card, String text) {

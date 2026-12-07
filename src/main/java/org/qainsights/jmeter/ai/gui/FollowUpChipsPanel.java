@@ -30,11 +30,11 @@ final class FollowUpChipsPanel extends JPanel {
     private final List<QuietButton> buttons = new ArrayList<>();
 
     FollowUpChipsPanel(List<Suggestion> suggestions, Font font, Consumer<Suggestion> onPick) {
-        super(new WrapLayout(FlowLayout.LEFT, UiTokens.SPACE_1, UiTokens.SPACE_1));
+        super(new WrapLayout(FlowLayout.LEFT, UiTokens.SPACE_2, UiTokens.SPACE_1));
         setOpaque(false);
         setAlignmentX(Component.LEFT_ALIGNMENT);
         setBorder(BorderFactory.createEmptyBorder(
-                0, UiTokens.SPACE_3, UiTokens.SPACE_2, UiTokens.SPACE_3));
+                UiTokens.SPACE_2, UiTokens.SPACE_3, UiTokens.SPACE_3, UiTokens.SPACE_3));
         for (Suggestion suggestion : suggestions) {
             QuietButton chip = new QuietButton(suggestion.label(), QuietButton.Kind.OUTLINED).compact();
             if (font != null) {
