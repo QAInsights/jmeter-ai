@@ -1,6 +1,8 @@
 package org.qainsights.jmeter.ai.gui;
 
 import java.awt.Component;
+import java.util.function.BooleanSupplier;
+import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 
 import javax.swing.JComponent;
@@ -26,11 +28,11 @@ final class AgentActivityCellRenderer implements TreeCellRenderer {
     private final AgentGlowBorder quietBorder;
 
     AgentActivityCellRenderer(TreeCellRenderer delegate, Supplier<Object> activeTarget,
-                               Supplier<Float> alpha) {
+                              IntSupplier rotationAngle, BooleanSupplier reduceMotion, Supplier<Float> alpha) {
         this.delegate = delegate;
         this.activeTarget = activeTarget;
-        this.glowingBorder = new AgentGlowBorder(alpha, true);
-        this.quietBorder = new AgentGlowBorder(alpha, false);
+        this.glowingBorder = new AgentGlowBorder(rotationAngle, reduceMotion, alpha, true);
+        this.quietBorder = new AgentGlowBorder(rotationAngle, reduceMotion, alpha, false);
     }
 
     @Override

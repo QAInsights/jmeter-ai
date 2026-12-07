@@ -114,9 +114,11 @@ class TreeActivitySequencerTest {
         TreeActivitySequencer<String> seq = new TreeActivitySequencer<>();
         seq.enqueue("a", T0);
         seq.enqueue("b", T0);
+        assertTrue(seq.tick(T0).isShowing());
         seq.finish(T0);
 
         TreeActivitySequencer.Frame<String> fadingStart = seq.tick(T0);
+        assertFalse(fadingStart.isShowing());
         assertEquals("a", fadingStart.getTarget());
         assertEquals(1f, fadingStart.getAlpha(), 0.01f);
 

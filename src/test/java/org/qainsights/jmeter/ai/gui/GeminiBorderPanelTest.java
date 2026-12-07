@@ -52,7 +52,7 @@ class GeminiBorderPanelTest {
     }
 
     @Test
-    void onlyARequestStartsTheTransitionAndReduceMotionSkipsIt() throws Exception {
+    void onlyARequestStartsRotationAndReduceMotionSkipsIt() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             try (var config = mockStatic(AiConfig.class)) {
                 GeminiBorderPanel panel = new GeminiBorderPanel();

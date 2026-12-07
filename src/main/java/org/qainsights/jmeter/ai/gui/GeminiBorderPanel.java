@@ -19,8 +19,8 @@ public class GeminiBorderPanel extends JPanel {
 
     private boolean isThinking = false;
     private boolean focused = false;
-    private float activityAlpha;
-    private long transitionStarted;
+    private boolean reduceMotion;
+    private int rotationAngle;
     private final Timer animationTimer;
 
     public GeminiBorderPanel() {
@@ -31,7 +31,10 @@ public class GeminiBorderPanel extends JPanel {
         setOpaque(false);
         applyThemeBackground();
 
-        animationTimer = new Timer(15, e -> advanceTransition());
+        animationTimer = new Timer(45, e -> {
+            rotationAngle = (rotationAngle + 2) % 360;
+            repaint();
+        });
     }
 
     @Override
@@ -61,27 +64,16 @@ public class GeminiBorderPanel extends JPanel {
             showActivity();
         } else {
             animationTimer.stop();
+            rotationAngle = 0;
         }
         repaint();
     }
 
     private void showActivity() {
-        if (isDisplayable() && !MotionPreference.reduceMotion()) {
-            activityAlpha = 0f;
-            transitionStarted = System.nanoTime();
+        reduceMotion = MotionPreference.isReduceMotionEnabled();
+        if (isDisplayable() && !reduceMotion) {
             animationTimer.start();
-        } else {
-            activityAlpha = 1f;
         }
-    }
-
-    private void advanceTransition() {
-        activityAlpha = Math.min(1f, (System.nanoTime() - transitionStarted)
-                / (MotionPreference.TRANSITION_MILLIS * 1_000_000f));
-        if (activityAlpha >= 1f) {
-            animationTimer.stop();
-        }
-        repaint();
     }
 
     public boolean isThinking() {
@@ -142,7 +134,12 @@ public class GeminiBorderPanel extends JPanel {
             g2.setStroke(new BasicStroke(focused && !isThinking ? 1.6f : 1f));
             g2.drawRoundRect(inset, inset, paintedWidth, paintedHeight, arc, arc);
             if (isThinking) {
-                ActivityOutlinePainter.paint(g2, width, height - 1, 1.6f, arc, inset, activityAlpha);
+                if (reduceMotion) {
+                    ActivityOutlinePainter.paint(g2, width, height - 1, 1.6f, arc, inset, 1f);
+                } else {
+                    AnimatedGradientPainter.paintRotatingBorder(
+                            g2, width, height - 1, rotationAngle, 2f, arc, inset, 0.68f);
+                }
             }
         } finally {
             g2.dispose();

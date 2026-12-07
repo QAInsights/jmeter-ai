@@ -9,7 +9,10 @@ import org.apache.jmeter.gui.tree.JMeterTreeListener;
 import org.apache.jmeter.gui.tree.JMeterTreeModel;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
+import org.qainsights.jmeter.ai.utils.AiConfig;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -56,8 +59,9 @@ class TreeActivityGlowControllerTest {
         }
     }
 
-    @Test
-    void handleToolCallStarted_validSetup_installsRendererAndStartsAnimating() {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void handleToolCallStarted_validSetup_installsRendererAndAnimatesUnlessReduceMotion(boolean reduceMotion) {
         JMeterTreeNode wrapperRoot = new JMeterTreeNode();
         JMeterTreeNode testPlan = node("Test Plan");
         wrapperRoot.add(testPlan);
@@ -72,14 +76,19 @@ class TreeActivityGlowControllerTest {
         when(listener.getJTree()).thenReturn(tree);
 
         TreeActivityGlowController controller = new TreeActivityGlowController();
-        try (MockedStatic<GuiPackage> mocked = mockStatic(GuiPackage.class)) {
+        try (MockedStatic<GuiPackage> mocked = mockStatic(GuiPackage.class);
+             MockedStatic<AiConfig> config = mockStatic(AiConfig.class)) {
             mocked.when(GuiPackage::getInstance).thenReturn(gui);
+            config.when(() -> AiConfig.getProperty(MotionPreference.REDUCE_MOTION_KEY, "false"))
+                    .thenReturn(Boolean.toString(reduceMotion));
 
             controller.handleToolCallStarted(null);
 
             assertTrue(tree.getCellRenderer() instanceof AgentActivityCellRenderer);
             assertSame(tree, controller.getInstalledTree());
-            assertTrue(controller.isAnimating());
+            assertEquals(!reduceMotion, controller.isAnimating());
+        } finally {
+            controller.handleRunFinished();
         }
     }
 
@@ -107,6 +116,8 @@ class TreeActivityGlowControllerTest {
             controller.handleToolCallStarted("Test Plan");
 
             assertSame(firstRenderer, tree.getCellRenderer());
+        } finally {
+            controller.handleRunFinished();
         }
     }
 

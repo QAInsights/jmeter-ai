@@ -13,4 +13,4 @@ If this PR changes the UI, verify each item before merge. Otherwise, mark this s
 - [ ] UI controls use plain text or consistent vector icons (`ActionIcons` / `BrandLogo`), not emoji.
 - [ ] Labels and help use short, direct nouns and verbs without marketing copy or repeated instructions.
 - [ ] The UI fits JMeter in both Darcula and Light using `ThemeColors` and `UiTokens`.
-- [ ] Any motion is a 120–160 ms state transition, never shimmer or parallax, and can be skipped with Reduce Motion.
+- [ ] Motion signals an active state or a brief (120–160 ms) state transition, never idle decoration, shimmer, or parallax. Reduce Motion keeps the state visible without animation.

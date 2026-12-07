@@ -121,7 +121,7 @@ docker run --rm -v "$PWD:/jmeter" qainsights/jmeter:5.6.3 -n -t test-plan.jmx -l
 
 ## ⚙️ Configuration
 
-To skip Feather Wand's activity transitions while keeping the status outlines visible, set
+To turn off Feather Wand's activity animations while keeping the status outlines visible, set
 `jmeter.ai.ui.reduce_motion=true` in JMeter's `user.properties` and restart JMeter.
 
 ### Feather Wand Free

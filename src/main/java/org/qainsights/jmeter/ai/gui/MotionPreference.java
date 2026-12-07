@@ -9,7 +9,7 @@ final class MotionPreference {
     private MotionPreference() {
     }
 
-    static boolean reduceMotion() {
+    static boolean isReduceMotionEnabled() {
         return Boolean.parseBoolean(AiConfig.getProperty(REDUCE_MOTION_KEY, "false"));
     }
 }

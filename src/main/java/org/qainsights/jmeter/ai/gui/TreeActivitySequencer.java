@@ -33,10 +33,12 @@ public final class TreeActivitySequencer<T> {
     public static final class Frame<T> {
         private final T target;
         private final float alpha;
+        private final boolean showing;
 
-        private Frame(T target, float alpha) {
+        private Frame(T target, float alpha, boolean showing) {
             this.target = target;
             this.alpha = alpha;
+            this.showing = showing;
         }
 
         /** The target to highlight, or {@code null} if nothing should be highlighted. */
@@ -51,6 +53,10 @@ public final class TreeActivitySequencer<T> {
 
         public boolean isIdle() {
             return target == null;
+        }
+
+        boolean isShowing() {
+            return showing;
         }
     }
 
@@ -140,14 +146,14 @@ public final class TreeActivitySequencer<T> {
         }
 
         if (state == State.IDLE) {
-            return new Frame<>(null, 0f);
+            return new Frame<>(null, 0f, false);
         }
         if (state == State.FADING) {
             long elapsed = nowMillis - phaseStartedAt;
             float alpha = 1f - Math.min(1f, elapsed / (float) FADE_MILLIS);
-            return new Frame<>(active, alpha);
+            return new Frame<>(active, alpha, false);
         }
-        return new Frame<>(active, 1f);
+        return new Frame<>(active, 1f, true);
     }
 
     private void beginShowing(T target, long nowMillis) {

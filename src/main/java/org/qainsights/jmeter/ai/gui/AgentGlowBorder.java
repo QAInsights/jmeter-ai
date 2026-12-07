@@ -5,12 +5,14 @@ import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Insets;
 import java.awt.RenderingHints;
+import java.util.function.BooleanSupplier;
+import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 
 import javax.swing.border.Border;
 
 /**
- * Paints the activity outline as a JTree
+ * Paints a rotating gradient or static activity outline as a JTree
  * cell's border - the JMeter tree row equivalent of {@link GeminiBorderPanel}'s
  * chat-input "thinking" glow.
  * <p>
@@ -27,10 +29,14 @@ final class AgentGlowBorder implements Border {
     private static final int ARC_RADIUS = 8;
     private static final int PAINT_INSET = 1;
 
+    private final IntSupplier rotationAngle;
+    private final BooleanSupplier reduceMotion;
     private final Supplier<Float> alpha;
     private final boolean paints;
 
-    AgentGlowBorder(Supplier<Float> alpha, boolean paints) {
+    AgentGlowBorder(IntSupplier rotationAngle, BooleanSupplier reduceMotion, Supplier<Float> alpha, boolean paints) {
+        this.rotationAngle = rotationAngle;
+        this.reduceMotion = reduceMotion;
         this.alpha = alpha;
         this.paints = paints;
     }
@@ -54,8 +60,12 @@ final class AgentGlowBorder implements Border {
         try {
             g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             g2d.translate(x, y);
-            ActivityOutlinePainter.paint(g2d, width, height,
-                    STROKE_WIDTH, ARC_RADIUS, PAINT_INSET, alpha.get());
+            if (reduceMotion.getAsBoolean()) {
+                ActivityOutlinePainter.paint(g2d, width, height, STROKE_WIDTH, ARC_RADIUS, PAINT_INSET, alpha.get());
+            } else {
+                AnimatedGradientPainter.paintRotatingBorder(g2d, width, height, rotationAngle.getAsInt(),
+                        STROKE_WIDTH, ARC_RADIUS, PAINT_INSET, alpha.get());
+            }
         } finally {
             g2d.dispose();
         }
