@@ -193,6 +193,8 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         showFollowUpChips(markdown);
     }
 
+    private static final String SYSTEM_NOTE_TONE_KEY = "featherwand.systemNoteTone";
+
     /** Adds a small colored system note (errors, cancellations, status). */
     void addSystemMessage(String text, Color color) {
         dismissWelcome();
@@ -201,18 +203,57 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         note.setOpaque(true);
         note.setLineWrap(true);
         note.setWrapStyleWord(true);
-        Color tone = color != null ? color : ThemeColors.secondaryText();
-        note.setForeground(tone);
-        note.setBackground(ThemeColors.subtleSurface());
+        String toneKind = classifySystemTone(color);
+        note.putClientProperty(SYSTEM_NOTE_TONE_KEY, toneKind);
+        Color bg = ThemeColors.subtleSurface();
+        Color tone = color != null ? color : ThemeColors.secondaryText(bg);
+        styleSystemNote(note, tone, bg);
         note.setFont(UiTokens.caption(note.getFont()));
+        note.setAlignmentX(Component.LEFT_ALIGNMENT);
+        insertBeforeGlue(note);
+        relayout(note);
+    }
+
+    private static String classifySystemTone(Color color) {
+        if (color == null) {
+            return "neutral";
+        }
+        if (color.equals(ThemeColors.error())) {
+            return "error";
+        }
+        if (color.equals(ThemeColors.warning())) {
+            return "warning";
+        }
+        if (color.equals(ThemeColors.success())) {
+            return "success";
+        }
+        if (color.equals(ThemeColors.info())) {
+            return "info";
+        }
+        return "neutral";
+    }
+
+    private static Color resolveSystemTone(String toneKind, Color bg) {
+        if (toneKind == null) {
+            return ThemeColors.secondaryText(bg);
+        }
+        return switch (toneKind) {
+            case "error" -> ThemeColors.error();
+            case "warning" -> ThemeColors.warning();
+            case "success" -> ThemeColors.success();
+            case "info" -> ThemeColors.info();
+            default -> ThemeColors.secondaryText(bg);
+        };
+    }
+
+    private static void styleSystemNote(JTextArea note, Color tone, Color bg) {
+        note.setForeground(tone);
+        note.setBackground(bg);
         note.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createMatteBorder(0, 3, 0, 0, tone),
                 BorderFactory.createEmptyBorder(
                         UiTokens.SPACE_2, UiTokens.SPACE_3,
                         UiTokens.SPACE_2, UiTokens.SPACE_3)));
-        note.setAlignmentX(Component.LEFT_ALIGNMENT);
-        insertBeforeGlue(note);
-        relayout(note);
     }
 
     // --- Streaming ----------------------------------------------------------
@@ -566,8 +607,8 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
                 offer.applyTheme();
             } else if (child instanceof JTextArea note) {
                 Color bg = ThemeColors.subtleSurface();
-                note.setBackground(bg);
-                note.setForeground(ThemeColors.secondaryText(bg));
+                String toneKind = (String) note.getClientProperty(SYSTEM_NOTE_TONE_KEY);
+                styleSystemNote(note, resolveSystemTone(toneKind, bg), bg);
             }
         }
         if (inlineNotice != null) {

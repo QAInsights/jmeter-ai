@@ -1,5 +1,7 @@
 package org.qainsights.jmeter.ai.gui;
 
+import java.awt.Container;
+import java.awt.Dimension;
 import java.awt.FlowLayout;
 import javax.swing.AbstractButton;
 import javax.swing.JComboBox;
@@ -90,5 +92,19 @@ final class InteractionModeSelector extends JPanel {
     void applyTheme() {
         segmentedControl.refreshTheme();
         repaint();
+    }
+
+    @Override
+    public Dimension getPreferredSize() {
+        Dimension natural = super.getPreferredSize();
+        Container optionsStrip = getParent();
+        Container actionRow = optionsStrip == null ? null : optionsStrip.getParent();
+        if (actionRow != null && actionRow.getWidth() > 0) {
+            int maxWidth = Math.max(80, actionRow.getWidth() - 96);
+            if (natural.width > maxWidth) {
+                return new Dimension(maxWidth, natural.height);
+            }
+        }
+        return natural;
     }
 }

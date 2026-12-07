@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.function.Consumer;
+import java.util.regex.Pattern;
 import javax.swing.BorderFactory;
 import javax.swing.JPanel;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
@@ -24,6 +25,7 @@ final class FollowUpChipsPanel extends JPanel {
     }
 
     private static final int MAX_CHIPS = 3;
+    private static final Pattern HTTP_ERROR_CODE = Pattern.compile("(?<!\\d)(?:401|403|404|500)(?!\\d)");
 
     private final List<QuietButton> buttons = new ArrayList<>();
 
@@ -58,7 +60,8 @@ final class FollowUpChipsPanel extends JPanel {
             add(picked, "Parameterize login",
                     "Help me parameterize credentials and correlate dynamic tokens in this plan");
         }
-        if (containsAny(text, "error", "fail", "401", "403", "404", "500", "exception", "timeout")) {
+        if (containsAny(text, "error", "fail", "exception", "timeout")
+                || HTTP_ERROR_CODE.matcher(text).find()) {
             add(picked, "Make it pass", "@fix");
             add(picked, "Diagnose errors",
                     "@testplan Diagnose the root cause of these failures and suggest fixes");

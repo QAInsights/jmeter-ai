@@ -20,6 +20,15 @@ class FollowUpChipsPanelTest {
                 FollowUpChipsPanel.suggestFor("Sampler failed with HTTP 500 error.");
         assertEquals(3, errorChips.size());
         assertEquals("Make it pass", errorChips.get(0).label());
+
+        List<FollowUpChipsPanel.Suggestion> nonErrorNumbers =
+                FollowUpChipsPanel.suggestFor("Configured 5000 ms duration for 1404 users on port 8403.");
+        assertFalse(nonErrorNumbers.stream().anyMatch(s -> "Diagnose errors".equals(s.label())),
+                "substrings of larger numbers must not trigger error follow-ups");
+
+        List<FollowUpChipsPanel.Suggestion> exactStatusCode =
+                FollowUpChipsPanel.suggestFor("Endpoint returned 404 Not Found.");
+        assertTrue(exactStatusCode.stream().anyMatch(s -> "Diagnose errors".equals(s.label())));
     }
 
     @Test

@@ -147,6 +147,7 @@ final class MessageActionsBar extends JPanel {
     private void setRating(Rating next) {
         if (rating == next) {
             rating = Rating.NONE;
+            syncRatingAccessibility();
             applyTheme();
             return;
         }
@@ -156,7 +157,27 @@ final class MessageActionsBar extends JPanel {
         } else if (next == Rating.BAD) {
             Telemetry.record(TelemetryFeature.FEEDBACK_BAD);
         }
+        syncRatingAccessibility();
         applyTheme();
+    }
+
+    private void syncRatingAccessibility() {
+        if (goodButton != null) {
+            boolean selected = rating == Rating.GOOD;
+            goodButton.setSelected(selected);
+            goodButton.getAccessibleContext().setAccessibleName(
+                    selected ? "Good response (selected)" : "Good response");
+            goodButton.getAccessibleContext().setAccessibleDescription(
+                    selected ? "Selected. Activate again to clear rating." : "Rate response as good");
+        }
+        if (badButton != null) {
+            boolean selected = rating == Rating.BAD;
+            badButton.setSelected(selected);
+            badButton.getAccessibleContext().setAccessibleName(
+                    selected ? "Bad response (selected)" : "Bad response");
+            badButton.getAccessibleContext().setAccessibleDescription(
+                    selected ? "Selected. Activate again to clear rating." : "Rate response as bad");
+        }
     }
 
     private void attachFocusTracking(JButton button) {
@@ -244,6 +265,10 @@ final class MessageActionsBar extends JPanel {
     void stopTimers() {
         if (copyResetTimer != null) {
             copyResetTimer.stop();
+        }
+        if (copiedFeedbackActive) {
+            copiedFeedbackActive = false;
+            copyButton.setText("Copy");
         }
     }
 

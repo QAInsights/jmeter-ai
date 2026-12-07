@@ -17,6 +17,7 @@ import java.awt.event.MouseEvent;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
+import javax.accessibility.AccessibleAction;
 import javax.accessibility.AccessibleContext;
 import javax.accessibility.AccessibleRole;
 import javax.swing.BorderFactory;
@@ -111,6 +112,7 @@ final class WelcomeUseCaseGrid extends JPanel {
         private final JLabel titleLabel;
         private final JLabel descLabel;
         private final JPanel copy;
+        private final Runnable activate;
         private boolean hovered;
 
         UseCaseCard(UseCase useCase, Font font, Consumer<UseCase> onSelect) {
@@ -146,12 +148,12 @@ final class WelcomeUseCaseGrid extends JPanel {
             getAccessibleContext().setAccessibleName(useCase.title());
             getAccessibleContext().setAccessibleDescription(useCase.description());
 
-            Runnable activate = () -> {
+            this.activate = () -> {
                 if (onSelect != null) {
                     onSelect.accept(useCase);
                 }
             };
-            installMouseHandlers(this, activate);
+            installMouseHandlers(this, this.activate);
             addKeyListener(new KeyAdapter() {
                 @Override
                 public void keyPressed(KeyEvent event) {
@@ -276,14 +278,40 @@ final class WelcomeUseCaseGrid extends JPanel {
         @Override
         public AccessibleContext getAccessibleContext() {
             if (accessibleContext == null) {
-                accessibleContext = new AccessibleJPanel() {
-                    @Override
-                    public AccessibleRole getAccessibleRole() {
-                        return AccessibleRole.PUSH_BUTTON;
-                    }
-                };
+                accessibleContext = new AccessibleUseCaseCard();
             }
             return accessibleContext;
+        }
+
+        private final class AccessibleUseCaseCard extends AccessibleJPanel implements AccessibleAction {
+            @Override
+            public AccessibleRole getAccessibleRole() {
+                return AccessibleRole.PUSH_BUTTON;
+            }
+
+            @Override
+            public AccessibleAction getAccessibleAction() {
+                return this;
+            }
+
+            @Override
+            public int getAccessibleActionCount() {
+                return 1;
+            }
+
+            @Override
+            public String getAccessibleActionDescription(int i) {
+                return i == 0 ? "Activate " + useCase.title() : null;
+            }
+
+            @Override
+            public boolean doAccessibleAction(int i) {
+                if (i == 0) {
+                    activate.run();
+                    return true;
+                }
+                return false;
+            }
         }
     }
 }
