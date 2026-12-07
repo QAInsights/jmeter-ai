@@ -56,6 +56,12 @@ class SegmentedControlTest {
         JButton firstPill = (JButton) control.getComponent(0);
         assertEquals(trackHeight, control.getPreferredSize().height);
         assertEquals((trackHeight - firstPill.getPreferredSize().height) / 2, firstPill.getY());
+        assertEquals(UiTokens.SPACE_1, firstPill.getX());
+        control.setSize(preferredWidth, trackHeight);
+        control.doLayout();
+        JButton lastPill = (JButton) control.getComponent(control.getComponentCount() - 1);
+        assertEquals(UiTokens.SPACE_1,
+                control.getWidth() - (lastPill.getX() + lastPill.getWidth()));
     }
 
     @Test

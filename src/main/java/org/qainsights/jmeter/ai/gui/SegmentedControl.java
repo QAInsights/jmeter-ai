@@ -77,7 +77,7 @@ final class SegmentedControl<T> extends JComponent {
         setLayout(wrapLayout);
         setOpaque(false);
         setFocusable(true);
-        setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 0));
+        setBorder(BorderFactory.createEmptyBorder(0, UiTokens.SPACE_1, 0, UiTokens.SPACE_1));
         for (int index = 0; index < combo.getItemCount(); index++) {
             T item = combo.getItemAt(index);
             SegmentButton button = new SegmentButton(item);
