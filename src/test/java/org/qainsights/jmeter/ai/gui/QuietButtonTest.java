@@ -28,12 +28,12 @@ class QuietButtonTest {
 
     @Test
     void variantsRetainTheirVisualRole() {
-        assertEquals(QuietButton.Kind.GHOST, new QuietButton("Ghost").kind());
-        assertEquals(QuietButton.Kind.OUTLINED,
+        assertEquals(org.qainsights.jmeter.ai.gui.ds.DsButton.Kind.GHOST, new QuietButton("Ghost").kind());
+        assertEquals(org.qainsights.jmeter.ai.gui.ds.DsButton.Kind.OUTLINED,
                 new QuietButton("Outlined", QuietButton.Kind.OUTLINED).kind());
-        assertEquals(QuietButton.Kind.TONAL,
+        assertEquals(org.qainsights.jmeter.ai.gui.ds.DsButton.Kind.TONAL,
                 new QuietButton("Tonal", QuietButton.Kind.TONAL).kind());
-        assertEquals(QuietButton.Kind.PRIMARY,
+        assertEquals(org.qainsights.jmeter.ai.gui.ds.DsButton.Kind.PRIMARY,
                 new QuietButton("Primary", QuietButton.Kind.PRIMARY).kind());
     }
 

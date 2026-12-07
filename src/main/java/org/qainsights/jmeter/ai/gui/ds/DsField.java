@@ -161,17 +161,29 @@ public class DsField extends JPanel {
     @Override
     protected void paintComponent(Graphics graphics) {
         super.paintComponent(graphics);
+        paintFieldChrome(graphics, getWidth(), getHeight(), isEnabled(), focused, invalid, ThemeColors.canvas());
+    }
+
+    /** Paints the shared HiDPI-safe rounded input chrome used by {@link DsField} and legacy field shells. */
+    public static void paintFieldChrome(
+            Graphics graphics,
+            int componentWidth,
+            int componentHeight,
+            boolean enabled,
+            boolean focused,
+            boolean invalid,
+            Color baseBackground) {
         Graphics2D g2 = (Graphics2D) graphics.create();
         try {
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             g2.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
-            float width = Math.max(0f, getWidth() - 1f);
-            float height = Math.max(0f, getHeight() - 1f);
+            float width = Math.max(0f, componentWidth - 1f);
+            float height = Math.max(0f, componentHeight - 1f);
             if (width <= 0f || height <= 0f) {
                 return;
             }
-            Color background = ThemeColors.canvas();
-            if (!isEnabled()) {
+            Color background = baseBackground != null ? baseBackground : ThemeColors.canvas();
+            if (!enabled) {
                 background = ThemeColors.blend(ThemeColors.surface(), ThemeColors.canvas(), 0.55f);
             }
             float arc = UiTokens.RADIUS_SMALL;
@@ -184,7 +196,8 @@ public class DsField extends JPanel {
             float inset = highlighted ? 1f : 0.5f;
             float span = highlighted ? 2f : 1f;
             g2.draw(new RoundRectangle2D.Float(
-                    inset, inset, Math.max(0f, getWidth() - span), Math.max(0f, getHeight() - span), arc, arc));
+                    inset, inset, Math.max(0f, componentWidth - span),
+                    Math.max(0f, componentHeight - span), arc, arc));
         } finally {
             g2.dispose();
         }

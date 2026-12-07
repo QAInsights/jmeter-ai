@@ -99,7 +99,7 @@ class InputOptionsRowTest {
                 null, attachmentBar, new JButton(), () -> sent.set(true));
 
         assertTrue(row.sendButton() instanceof QuietButton);
-        assertEquals(QuietButton.Kind.PRIMARY, ((QuietButton) row.sendButton()).kind());
+        assertEquals(org.qainsights.jmeter.ai.gui.ds.DsButton.Kind.PRIMARY, ((QuietButton) row.sendButton()).kind());
         assertEquals("Send message", row.sendButton().getToolTipText());
         row.sendButton().doClick();
         assertTrue(sent.get());

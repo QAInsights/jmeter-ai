@@ -143,6 +143,17 @@ public class DsDialogHeader extends JPanel {
         return maximizeButton;
     }
 
+    @Override
+    public void setToolTipText(String text) {
+        super.setToolTipText(text);
+        if (titleLabel != null) {
+            titleLabel.setToolTipText(text);
+        }
+        if (subtitleLabel != null) {
+            subtitleLabel.setToolTipText(text);
+        }
+    }
+
     public void refreshTheme() {
         setBackground(ThemeColors.dialogChromeBackground());
         Font base = UIManager.getFont("Label.font");

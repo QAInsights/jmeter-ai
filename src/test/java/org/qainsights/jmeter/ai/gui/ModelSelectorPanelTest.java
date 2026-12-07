@@ -255,7 +255,7 @@ class ModelSelectorPanelTest {
         QuietButton selector = selectorButtonOf(panel);
         assertEquals(280, selector.getWidth());
         assertEquals("Gemini 2.5 Pro", selector.getText());
-        assertEquals(QuietButton.Kind.OUTLINED, selector.kind());
+        assertEquals(org.qainsights.jmeter.ai.gui.ds.DsButton.Kind.OUTLINED, selector.kind());
     }
 
     @Test

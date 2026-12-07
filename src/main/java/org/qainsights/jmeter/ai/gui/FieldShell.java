@@ -172,31 +172,8 @@ final class FieldShell extends JPanel {
     @Override
     protected void paintComponent(Graphics graphics) {
         super.paintComponent(graphics);
-        Graphics2D g = (Graphics2D) graphics.create();
-        try {
-            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            int width = getWidth() - 1;
-            int height = getHeight() - 1;
-            if (width <= 0 || height <= 0) {
-                return;
-            }
-            Color background = ThemeColors.surface();
-            if (!isEnabled()) {
-                background = ThemeColors.blend(background, ThemeColors.canvas(), 0.55f);
-            }
-            g.setColor(background);
-            g.fillRoundRect(0, 0, width, height, UiTokens.RADIUS_SMALL * 2,
-                    UiTokens.RADIUS_SMALL * 2);
-            boolean highlighted = invalid || focused;
-            g.setColor(invalid ? ThemeColors.error()
-                    : focused ? ThemeColors.focusRing() : ThemeColors.separator());
-            g.setStroke(new BasicStroke(highlighted ? 1.6f : 1f));
-            g.drawRoundRect(highlighted ? 1 : 0, highlighted ? 1 : 0,
-                    width - (highlighted ? 2 : 0), height - (highlighted ? 2 : 0),
-                    UiTokens.RADIUS_SMALL * 2, UiTokens.RADIUS_SMALL * 2);
-        } finally {
-            g.dispose();
-        }
+        org.qainsights.jmeter.ai.gui.ds.DsField.paintFieldChrome(
+                graphics, getWidth(), getHeight(), isEnabled(), focused, invalid, ThemeColors.surface());
     }
 
     private void refreshFocus() {
