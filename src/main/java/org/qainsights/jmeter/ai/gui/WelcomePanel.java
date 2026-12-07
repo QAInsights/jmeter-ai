@@ -223,7 +223,7 @@ final class WelcomePanel extends JPanel {
         for (WelcomeCardSpec spec : cardSpecs) {
             QuietButton card = new QuietButton("", QuietButton.Kind.OUTLINED).compact();
             card.putClientProperty("html.disable", Boolean.TRUE);
-            card.setText(spec.title() + " \u00B7 " + spec.action().label());
+            card.setText(spec.action().label());
             card.setIcon(ActionIcons.welcomeIcon(spec.icon(), 14));
             card.setIconTextGap(UiTokens.SPACE_2);
             card.setToolTipText("<html>"
