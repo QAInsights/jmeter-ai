@@ -573,7 +573,7 @@ class MessageCard extends JPanel {
             }
             actionsBar.applyFont(font);
             if (markdownRendered && pendingMarkdown == null) {
-                renderMarkdown(rawText.toString());
+                rebuildMarkdownPreservingSelection();
             }
             fitRenderedHeight();
         }
@@ -602,23 +602,28 @@ class MessageCard extends JPanel {
                 StyleConstants.setForeground(defaultStyle, fg);
             }
             if (markdownRendered && pendingMarkdown == null) {
-                int dot = body.getCaret().getDot();
-                int mark = body.getCaret().getMark();
-                List<Selection> codeSelections = embeddedTextAreas(doc).stream()
-                        .map(area -> new Selection(area.getCaret())).toList();
-                renderMarkdown(rawText.toString());
-                body.getCaret().setDot(Math.min(mark, doc.getLength()));
-                body.getCaret().moveDot(Math.min(dot, doc.getLength()));
-                if (!codeSelections.isEmpty()) {
-                    List<JTextArea> codeAreas = embeddedTextAreas(doc);
-                    for (int i = 0; i < Math.min(codeSelections.size(), codeAreas.size()); i++) {
-                        codeSelections.get(i).restore(codeAreas.get(i).getCaret());
-                    }
-                }
+                rebuildMarkdownPreservingSelection();
                 fitRenderedHeight();
             }
         }
         repaint();
+    }
+
+    private void rebuildMarkdownPreservingSelection() {
+        StyledDocument doc = body.getStyledDocument();
+        int dot = body.getCaret().getDot();
+        int mark = body.getCaret().getMark();
+        List<Selection> codeSelections = embeddedTextAreas(doc).stream()
+                .map(area -> new Selection(area.getCaret())).toList();
+        renderMarkdown(rawText.toString());
+        body.getCaret().setDot(Math.min(mark, doc.getLength()));
+        body.getCaret().moveDot(Math.min(dot, doc.getLength()));
+        if (!codeSelections.isEmpty()) {
+            List<JTextArea> codeAreas = embeddedTextAreas(doc);
+            for (int i = 0; i < Math.min(codeSelections.size(), codeAreas.size()); i++) {
+                codeSelections.get(i).restore(codeAreas.get(i).getCaret());
+            }
+        }
     }
 
     private void applySenderTheme() {

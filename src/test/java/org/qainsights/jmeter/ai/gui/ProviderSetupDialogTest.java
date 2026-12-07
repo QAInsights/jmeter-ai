@@ -1132,7 +1132,7 @@ class ProviderSetupDialogTest {
         AtomicReference<ProviderSetupDialog> dialogRef = new AtomicReference<>();
         ProviderConnectionTester tester = new ProviderConnectionTester(request -> {
             requestStarted.countDown();
-            releaseRequest.await();
+            releaseRequest.await(10, TimeUnit.SECONDS);
             return new ProviderConnectionTester.Response(200, "{\"data\":[]}");
         });
 
@@ -1195,7 +1195,7 @@ class ProviderSetupDialogTest {
         ProviderConnectionTester tester = new ProviderConnectionTester(request -> null, (backend, key, triage) -> {
                 requestStarted.countDown();
                 try {
-                    releaseRequest.await();
+                    releaseRequest.await(10, TimeUnit.SECONDS);
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                 }
