@@ -33,6 +33,11 @@ class PromptEditDialogTest {
                     >= org.qainsights.jmeter.ai.gui.theme.UiTokens.PROMPT_DIALOG_MIN_WIDTH);
             assertTrue(dialog.getHeight()
                     >= org.qainsights.jmeter.ai.gui.theme.UiTokens.PROMPT_DIALOG_MIN_HEIGHT);
+            dialog.setModal(false);
+            dialog.setVisible(true);
+            java.awt.Component initialFocus = dialog.getFocusTraversalPolicy().getInitialComponent(dialog);
+            assertTrue(initialFocus instanceof javax.swing.JTextField,
+                    "Expected initial focus on name JTextField, got: " + initialFocus);
         } finally {
             dialog.dispose();
         }

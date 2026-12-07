@@ -229,6 +229,31 @@ class DsComponentsTest {
         });
     }
 
+    @Test
+    void dsDialogFocusesFirstBodyInputBeforeHeaderButtons() throws Exception {
+        Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "Requires display (Xvfb) for JDialog");
+        SwingUtilities.invokeAndWait(() -> {
+            DsDialog dialog = new DsDialog(null, "Form", "Subtitle", null, false, true);
+            JTextField firstInput = new JTextField(16);
+            DsButton save = new DsButton("Save", DsButton.Kind.PRIMARY);
+            javax.swing.JPanel form = new javax.swing.JPanel();
+            form.add(new DsField(firstInput));
+            form.add(save);
+            dialog.bodyPanel().add(form, java.awt.BorderLayout.CENTER);
+            try {
+                dialog.pack();
+                dialog.setVisible(true);
+                assertEquals(firstInput, dialog.getFocusTraversalPolicy().getInitialComponent(dialog));
+                // Header buttons remain reachable via normal Tab traversal.
+                java.awt.Component afterSave = dialog.getFocusTraversalPolicy().getComponentAfter(dialog, save);
+                assertTrue(afterSave == dialog.dialogHeader().maximizeButton()
+                        || afterSave == dialog.dialogHeader().closeButton());
+            } finally {
+                dialog.dispose();
+            }
+        });
+    }
+
     private static void paintToImage(javax.swing.JComponent component, int width, int height) {
         component.setSize(width, height);
         component.doLayout();
