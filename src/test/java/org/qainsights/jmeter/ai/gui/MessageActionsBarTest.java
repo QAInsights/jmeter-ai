@@ -25,6 +25,10 @@ class MessageActionsBarTest {
 
         bar.badButton().doClick();
         assertEquals(MessageActionsBar.Rating.BAD, bar.rating());
+
+        bar.badButton().doClick();
+        assertEquals(MessageActionsBar.Rating.NONE, bar.rating(), "second click clears rating");
+        assertFalse(bar.isActionsVisible(), "clearing rating returns bar to quiet rest state");
     }
 
     @Test

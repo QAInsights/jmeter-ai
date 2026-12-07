@@ -35,7 +35,7 @@ final class InteractionModeSelector extends JPanel {
 
         model.setSelectedItem(agentAvailable ? Mode.AGENT : Mode.CHAT);
         segmentedControl = new SegmentedControl<>(
-                model, Mode::label, FlowLayout.LEFT, UiTokens.SPACE_2, 2);
+                model, Mode::label, FlowLayout.LEFT, UiTokens.SPACE_2, 2, UiTokens.CONTROL_HEIGHT - 4);
         segmentedControl.setItemToolTipText(Mode.CHAT, "Use plain chat without JMeter tools");
         segmentedControl.setItemToolTipText(Mode.AGENT, agentAvailable
                 ? "Allow the AI to use JMeter tools"

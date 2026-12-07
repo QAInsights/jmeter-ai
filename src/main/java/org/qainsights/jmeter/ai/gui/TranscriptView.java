@@ -564,6 +564,10 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
                 card.applyTheme();
             } else if (child instanceof MakeItPassOffer offer) {
                 offer.applyTheme();
+            } else if (child instanceof JTextArea note) {
+                Color bg = ThemeColors.subtleSurface();
+                note.setBackground(bg);
+                note.setForeground(ThemeColors.secondaryText(bg));
             }
         }
         if (inlineNotice != null) {

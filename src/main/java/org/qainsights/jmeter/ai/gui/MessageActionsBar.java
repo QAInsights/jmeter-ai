@@ -146,6 +146,8 @@ final class MessageActionsBar extends JPanel {
 
     private void setRating(Rating next) {
         if (rating == next) {
+            rating = Rating.NONE;
+            applyTheme();
             return;
         }
         rating = next;
