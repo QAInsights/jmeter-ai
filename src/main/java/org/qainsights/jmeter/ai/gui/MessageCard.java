@@ -77,6 +77,19 @@ class MessageCard extends JPanel {
     private final JPanel chipsPanel;
     private java.util.function.Function<String, org.qainsights.jmeter.ai.service.attach.Attachment> attachmentLookup;
     private final MessageActionsBar actionsBar;
+    private final java.awt.event.MouseAdapter hoverListener = new java.awt.event.MouseAdapter() {
+        @Override
+        public void mouseEntered(MouseEvent e) {
+            actionsBar.setHovered(true);
+        }
+
+        @Override
+        public void mouseExited(MouseEvent e) {
+            java.awt.Point pt = SwingUtilities.convertPoint(
+                    e.getComponent(), e.getPoint(), MessageCard.this);
+            actionsBar.setHovered(contains(pt));
+        }
+    };
     private String pendingMarkdown;
     private boolean markdownRendered;
     private final StreamingMarkdownController streamMarkdown =
@@ -144,20 +157,8 @@ class MessageCard extends JPanel {
     }
 
     private void installHoverTracking(Component target) {
-        java.awt.event.MouseAdapter hover = new java.awt.event.MouseAdapter() {
-            @Override
-            public void mouseEntered(MouseEvent e) {
-                actionsBar.setHovered(true);
-            }
-
-            @Override
-            public void mouseExited(MouseEvent e) {
-                java.awt.Point pt = SwingUtilities.convertPoint(
-                        e.getComponent(), e.getPoint(), MessageCard.this);
-                actionsBar.setHovered(contains(pt));
-            }
-        };
-        target.addMouseListener(hover);
+        target.removeMouseListener(hoverListener);
+        target.addMouseListener(hoverListener);
         if (target instanceof Container container) {
             for (Component child : container.getComponents()) {
                 installHoverTracking(child);
@@ -320,6 +321,7 @@ class MessageCard extends JPanel {
         } catch (BadLocationException e) {
             log.error("Error rendering message markdown", e);
         }
+        installHoverTracking(body);
         revalidate();
         repaint();
     }
@@ -465,6 +467,7 @@ class MessageCard extends JPanel {
             chipsPanel.add(chip);
         }
         chipsPanel.setVisible(true);
+        installHoverTracking(chipsPanel);
     }
 
     /** Number of rendered chips (for tests). */

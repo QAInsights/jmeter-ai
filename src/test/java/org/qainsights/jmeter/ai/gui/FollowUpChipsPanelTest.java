@@ -39,4 +39,24 @@ class FollowUpChipsPanelTest {
         view.addUserMessage("Next question");
         assertNull(view.followUpChipsPanel());
     }
+
+    @Test
+    void abandonedStreamDoesNotShowFollowUpChipsAndNarrowParentExpandsHeight() {
+        TranscriptView view = new TranscriptView(new Font(Font.DIALOG, Font.PLAIN, 13));
+        view.setFollowUpHandler(ignored -> { });
+        view.appendStreamToken("Partial answer");
+        view.abandonStream(true);
+        assertNull(view.followUpChipsPanel());
+
+        FollowUpChipsPanel chips = new FollowUpChipsPanel(
+                FollowUpChipsPanel.suggestFor("Added HTTP sampler"),
+                new Font(Font.DIALOG, Font.PLAIN, 13), ignored -> { });
+        javax.swing.JPanel host = new javax.swing.JPanel();
+        host.add(chips);
+        host.setSize(600, 200);
+        int wideHeight = chips.getMaximumSize().height;
+        host.setSize(180, 200);
+        int narrowHeight = chips.getMaximumSize().height;
+        assertTrue(narrowHeight > wideHeight, "narrow container should wrap chips into taller height");
+    }
 }

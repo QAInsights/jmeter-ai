@@ -224,6 +224,12 @@ final class MessageActionsBar extends JPanel {
     }
 
     void applyTheme() {
+        java.awt.Color defaultFg = ThemeColors.foreground();
+        for (JButton action : new JButton[] {copyButton, retryButton, editButton, savePromptButton}) {
+            if (action != null) {
+                action.setForeground(defaultFg);
+            }
+        }
         if (goodButton != null) {
             goodButton.setForeground(rating == Rating.GOOD ? ThemeColors.success() : ThemeColors.secondaryText());
         }

@@ -17,6 +17,8 @@ import java.awt.event.MouseEvent;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
+import javax.accessibility.AccessibleContext;
+import javax.accessibility.AccessibleRole;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
@@ -24,6 +26,8 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
+import javax.swing.plaf.basic.BasicHTML;
+import javax.swing.text.View;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 
@@ -75,6 +79,14 @@ final class WelcomeUseCaseGrid extends JPanel {
         }
     }
 
+    void updateContentWidth(int totalWidth) {
+        int cardWidth = Math.max(80, (totalWidth - UiTokens.SPACE_2) / 2);
+        for (UseCaseCard card : cards) {
+            card.updateContentWidth(cardWidth);
+        }
+        revalidate();
+    }
+
     void applyFont(Font font) {
         for (UseCaseCard card : cards) {
             card.applyFont(font);
@@ -98,6 +110,7 @@ final class WelcomeUseCaseGrid extends JPanel {
         private final JLabel iconLabel;
         private final JLabel titleLabel;
         private final JLabel descLabel;
+        private final JPanel copy;
         private boolean hovered;
 
         UseCaseCard(UseCase useCase, Font font, Consumer<UseCase> onSelect) {
@@ -118,7 +131,7 @@ final class WelcomeUseCaseGrid extends JPanel {
             iconSlot.add(iconLabel, BorderLayout.NORTH);
             add(iconSlot, BorderLayout.WEST);
 
-            JPanel copy = new JPanel();
+            copy = new JPanel();
             copy.setLayout(new BoxLayout(copy, BoxLayout.Y_AXIS));
             copy.setOpaque(false);
             titleLabel = new JLabel("<html>" + WelcomeCardSpec.escapeHtml(useCase.title()) + "</html>");
@@ -166,6 +179,26 @@ final class WelcomeUseCaseGrid extends JPanel {
             return useCase;
         }
 
+        void updateContentWidth(int cardWidth) {
+            int copyWidth = Math.max(40, cardWidth - getInsets().left - getInsets().right
+                    - iconLabel.getPreferredSize().width - UiTokens.SPACE_2);
+            wrap(titleLabel, copyWidth);
+            wrap(descLabel, copyWidth);
+            ((BoxLayout) copy.getLayout()).invalidateLayout(copy);
+        }
+
+        private static void wrap(JLabel label, int width) {
+            View view = (View) label.getClientProperty(BasicHTML.propertyKey);
+            if (view == null) {
+                return;
+            }
+            view.setSize(width, 0);
+            int height = (int) Math.ceil(view.getPreferredSpan(View.Y_AXIS));
+            label.setPreferredSize(new Dimension(width, height));
+            label.setMinimumSize(new Dimension(0, height));
+            label.setMaximumSize(new Dimension(Integer.MAX_VALUE, height));
+        }
+
         void applyFont(Font font) {
             if (font != null) {
                 titleLabel.setFont(UiTokens.label(font));
@@ -176,27 +209,37 @@ final class WelcomeUseCaseGrid extends JPanel {
         void applyTheme() {
             iconLabel.setIcon(BrandLogo.actionIcon(useCase.iconName(), 16, ThemeColors.foreground()));
             titleLabel.setForeground(ThemeColors.foreground());
-            descLabel.setForeground(ThemeColors.secondaryText(cardBg()));
+            updateDescriptionColor();
             repaint();
+        }
+
+        private void updateDescriptionColor() {
+            descLabel.setForeground(ThemeColors.secondaryText(cardBg()));
         }
 
         private Color cardBg() {
             return hovered ? ThemeColors.hoverBackground() : ThemeColors.surface();
         }
 
+        private void setHovered(boolean next) {
+            if (hovered != next) {
+                hovered = next;
+                updateDescriptionColor();
+                repaint();
+            }
+        }
+
         private void installMouseHandlers(Component target, Runnable activate) {
             MouseAdapter listener = new MouseAdapter() {
                 @Override
                 public void mouseEntered(MouseEvent e) {
-                    hovered = true;
-                    repaint();
+                    setHovered(true);
                 }
 
                 @Override
                 public void mouseExited(MouseEvent e) {
                     java.awt.Point pt = SwingUtilities.convertPoint(e.getComponent(), e.getPoint(), UseCaseCard.this);
-                    hovered = contains(pt);
-                    repaint();
+                    setHovered(contains(pt));
                 }
 
                 @Override
@@ -228,6 +271,19 @@ final class WelcomeUseCaseGrid extends JPanel {
                 g2.dispose();
             }
             super.paintComponent(graphics);
+        }
+
+        @Override
+        public AccessibleContext getAccessibleContext() {
+            if (accessibleContext == null) {
+                accessibleContext = new AccessibleJPanel() {
+                    @Override
+                    public AccessibleRole getAccessibleRole() {
+                        return AccessibleRole.PUSH_BUTTON;
+                    }
+                };
+            }
+            return accessibleContext;
         }
     }
 }

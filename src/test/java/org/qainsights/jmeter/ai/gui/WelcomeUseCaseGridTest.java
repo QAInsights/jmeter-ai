@@ -17,6 +17,8 @@ class WelcomeUseCaseGridTest {
 
         assertEquals(4, grid.cards().size());
         assertEquals("Build a load test from a URL", grid.cards().get(0).useCase().title());
+        assertEquals(javax.accessibility.AccessibleRole.PUSH_BUTTON,
+                grid.cards().get(0).getAccessibleContext().getAccessibleRole());
         assertEquals("Record a browser flow", grid.cards().get(1).useCase().title());
         assertEquals("Review my plan", grid.cards().get(2).useCase().title());
         assertEquals("Design a workload", grid.cards().get(3).useCase().title());
@@ -46,5 +48,7 @@ class WelcomeUseCaseGridTest {
         assertEquals(4, panel.useCaseGrid().cards().size());
         assertNotNull(panel.promoFooter());
         assertEquals(1, panel.promoFooter().getComponentCount());
+        javax.swing.JButton promoBtn = (javax.swing.JButton) panel.promoFooter().getComponent(0);
+        assertTrue(promoBtn.getToolTipText().startsWith("<html>"));
     }
 }

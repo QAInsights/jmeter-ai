@@ -156,16 +156,42 @@ final class ActionIcons {
 
     private static Icon thumb(int size, boolean up) {
         return icon(size, (g2, x, y, s) -> {
-            int pad = Math.max(2, Math.round(s * 0.16f));
-            int mid = s / 2;
-            if (up) {
-                g2.drawRect(x + pad, y + mid, Math.max(2, s / 5), s - mid - pad);
-                g2.drawRoundRect(x + pad + Math.max(3, s / 4), y + pad + 1,
-                        s - pad * 2 - Math.max(3, s / 4), s - pad * 2 - 1, 3, 3);
-            } else {
-                g2.drawRect(x + pad, y + pad, Math.max(2, s / 5), s - mid - pad);
-                g2.drawRoundRect(x + pad + Math.max(3, s / 4), y + pad,
-                        s - pad * 2 - Math.max(3, s / 4), s - pad * 2 - 1, 3, 3);
+            float scale = s / 24f;
+            Graphics2D g = (Graphics2D) g2.create();
+            try {
+                g.translate(x, y);
+                if (!up) {
+                    g.translate(0, s);
+                    g.scale(1.0, -1.0);
+                }
+                g.scale(scale, scale);
+                g.setStroke(new BasicStroke(2.0f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+
+                // Lucide-style thumbs-up silhouette (cuff + smooth thumb & fingers)
+                Path2D cuff = new Path2D.Float();
+                cuff.moveTo(7f, 10f);
+                cuff.lineTo(4f, 10f);
+                cuff.quadTo(2f, 10f, 2f, 12f);
+                cuff.lineTo(2f, 19f);
+                cuff.quadTo(2f, 21f, 4f, 21f);
+                cuff.lineTo(7f, 21f);
+                cuff.closePath();
+                g.draw(cuff);
+
+                Path2D hand = new Path2D.Float();
+                hand.moveTo(7f, 10f);
+                hand.lineTo(11f, 3.2f);
+                hand.quadTo(12.2f, 1.8f, 13.8f, 2.5f);
+                hand.quadTo(15f, 3.2f, 14.5f, 5.2f);
+                hand.lineTo(13.6f, 9f);
+                hand.lineTo(19.2f, 9f);
+                hand.quadTo(21.4f, 9f, 21.1f, 11.3f);
+                hand.lineTo(19.9f, 18.8f);
+                hand.quadTo(19.5f, 21f, 17.3f, 21f);
+                hand.lineTo(7f, 21f);
+                g.draw(hand);
+            } finally {
+                g.dispose();
             }
         });
     }

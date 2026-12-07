@@ -214,25 +214,27 @@ final class WelcomePanel extends JPanel {
 
     private static JPanel buildPromoFooter(
             List<WelcomeCardSpec> cardSpecs, Consumer<WelcomeCardSpec> onCardClick, Font font) {
-        JPanel footer = new JPanel(new WrapLayout(java.awt.FlowLayout.LEFT, UiTokens.SPACE_2, UiTokens.SPACE_1));
+        JPanel footer = new JPanel(new WrapLayout(java.awt.FlowLayout.LEFT, UiTokens.SPACE_2, UiTokens.SPACE_2));
         footer.setOpaque(false);
         footer.setAlignmentX(Component.LEFT_ALIGNMENT);
         footer.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createMatteBorder(1, 0, 0, 0, ThemeColors.separator()),
-                BorderFactory.createEmptyBorder(UiTokens.SPACE_2, 0, 0, 0)));
+                BorderFactory.createEmptyBorder(UiTokens.SPACE_3, 0, 0, 0)));
         for (WelcomeCardSpec spec : cardSpecs) {
-            QuietButton link = new QuietButton("", QuietButton.Kind.GHOST).compact();
-            link.putClientProperty("html.disable", Boolean.TRUE);
-            link.setText(spec.action().label());
-            link.setIcon(ActionIcons.welcomeIcon(spec.icon(), 13));
-            link.setIconTextGap(UiTokens.SPACE_1);
-            link.setToolTipText(spec.title() + " — " + spec.description());
+            QuietButton card = new QuietButton("", QuietButton.Kind.OUTLINED).compact();
+            card.putClientProperty("html.disable", Boolean.TRUE);
+            card.setText(spec.title() + " \u00B7 " + spec.action().label());
+            card.setIcon(ActionIcons.welcomeIcon(spec.icon(), 14));
+            card.setIconTextGap(UiTokens.SPACE_2);
+            card.setToolTipText("<html>"
+                    + WelcomeCardSpec.escapeHtml(spec.title() + " \u2014 " + spec.description())
+                    + "</html>");
             if (font != null) {
-                link.setFont(UiTokens.caption(font));
+                card.setFont(UiTokens.caption(font));
             }
-            link.setForeground(ThemeColors.secondaryText());
-            link.addActionListener(event -> onCardClick.accept(spec));
-            footer.add(link);
+            card.setForeground(ThemeColors.foreground());
+            card.addActionListener(event -> onCardClick.accept(spec));
+            footer.add(card);
         }
         return footer;
     }
@@ -270,9 +272,9 @@ final class WelcomePanel extends JPanel {
         if (promoFooter != null) {
             promoFooter.setBorder(BorderFactory.createCompoundBorder(
                     BorderFactory.createMatteBorder(1, 0, 0, 0, ThemeColors.separator()),
-                    BorderFactory.createEmptyBorder(UiTokens.SPACE_2, 0, 0, 0)));
+                    BorderFactory.createEmptyBorder(UiTokens.SPACE_3, 0, 0, 0)));
             for (Component c : promoFooter.getComponents()) {
-                c.setForeground(ThemeColors.secondaryText());
+                c.setForeground(ThemeColors.foreground());
             }
         }
         StyledDocument document = content.getStyledDocument();
@@ -323,20 +325,27 @@ final class WelcomePanel extends JPanel {
         for (WelcomeLinkCard card : cards) {
             card.updateContentWidth(resolvedWidth);
         }
+        if (useCaseGrid != null) {
+            useCaseGrid.updateContentWidth(resolvedWidth);
+        }
+        updateWrapPanelSize(promoFooter, Math.max(1, width));
         ((BoxLayout) body.getLayout()).invalidateLayout(body);
     }
 
     private void updateActionRowSize(int width) {
-        if (actionRow == null) {
+        updateWrapPanelSize(actionRow, width);
+    }
+
+    private static void updateWrapPanelSize(JPanel panel, int width) {
+        if (panel == null || !(panel.getLayout() instanceof WrapLayout layout)) {
             return;
         }
-        WrapLayout layout = (WrapLayout) actionRow.getLayout();
-        Dimension preferred = layout.preferredLayoutSizeForWidth(actionRow, width);
-        Dimension minimum = layout.minimumLayoutSize(actionRow);
+        Dimension preferred = layout.preferredLayoutSizeForWidth(panel, width);
+        Dimension minimum = layout.minimumLayoutSize(panel);
         minimum.height = preferred.height;
-        actionRow.setPreferredSize(preferred);
-        actionRow.setMinimumSize(minimum);
-        actionRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, preferred.height));
+        panel.setPreferredSize(preferred);
+        panel.setMinimumSize(minimum);
+        panel.setMaximumSize(new Dimension(Integer.MAX_VALUE, preferred.height));
     }
 
     private static List<WelcomeCardSpec> legacySpecs(Runnable openBenchmark, Runnable openFeedback) {

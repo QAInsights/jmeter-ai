@@ -119,11 +119,36 @@ final class FollowUpChipsPanel extends JPanel {
     }
 
     void applyTheme() {
+        java.awt.Color fg = org.qainsights.jmeter.ai.gui.theme.ThemeColors.foreground();
+        for (QuietButton button : buttons) {
+            button.setForeground(fg);
+        }
         repaint();
     }
 
     @Override
+    public Dimension getPreferredSize() {
+        int availableWidth = availableWidth();
+        if (availableWidth > 0 && getLayout() instanceof WrapLayout layout) {
+            return layout.preferredLayoutSizeForWidth(this, availableWidth);
+        }
+        return super.getPreferredSize();
+    }
+
+    @Override
     public Dimension getMaximumSize() {
-        return new Dimension(Integer.MAX_VALUE, getPreferredSize().height);
+        int availableWidth = availableWidth();
+        int height = availableWidth > 0 && getLayout() instanceof WrapLayout layout
+                ? layout.preferredLayoutSizeForWidth(this, availableWidth).height
+                : getPreferredSize().height;
+        return new Dimension(Integer.MAX_VALUE, height);
+    }
+
+    private int availableWidth() {
+        if (getParent() != null && getParent().getWidth() > 0) {
+            java.awt.Insets parentInsets = getParent().getInsets();
+            return Math.max(1, getParent().getWidth() - parentInsets.left - parentInsets.right);
+        }
+        return getWidth();
     }
 }

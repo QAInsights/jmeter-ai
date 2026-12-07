@@ -295,9 +295,6 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         relayout(streamingCard);
         attachRetryToLatestAssistant(streamingCard);
         streamingCard = null;
-        if (!partial.isBlank()) {
-            showFollowUpChips(partial);
-        }
         return partial;
     }
 
