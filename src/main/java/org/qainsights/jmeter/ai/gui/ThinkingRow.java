@@ -34,6 +34,15 @@ final class ThinkingRow extends JPanel {
         timer.start();
     }
 
+    void applyFont(Font font) {
+        if (font == null) {
+            return;
+        }
+        label.setFont(UiTokens.caption(font).deriveFont(Font.ITALIC));
+        revalidate();
+        repaint();
+    }
+
     void applyTheme() {
         label.setForeground(ThemeColors.accent());
         repaint();

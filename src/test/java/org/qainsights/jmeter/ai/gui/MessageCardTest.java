@@ -219,6 +219,32 @@ class MessageCardTest {
         card.applyFont(new java.awt.Font(java.awt.Font.DIALOG, java.awt.Font.PLAIN, 14));
     }
 
+    @Test
+    void relativeTimestampFormatsAndShowsFullDateTimeInTooltip() {
+        java.time.ZoneId utc = java.time.ZoneId.of("UTC");
+        java.time.Instant base = java.time.Instant.parse("2026-12-07T14:00:00Z");
+
+        assertEquals("just now", MessageCard.formatRelativeTime(base, base.plusSeconds(30), utc));
+        assertEquals("1m ago", MessageCard.formatRelativeTime(base, base.plusSeconds(60), utc));
+        assertEquals("2h ago", MessageCard.formatRelativeTime(base, base.plusSeconds(2 * 3600 + 10), utc));
+        assertEquals("3d ago", MessageCard.formatRelativeTime(base, base.plusSeconds(3 * 86400L), utc));
+        assertEquals("Dec 7, 2026", MessageCard.formatRelativeTime(base, base.plusSeconds(10 * 86400L), utc));
+
+        MessageCard user = card(MessageCard.Role.USER);
+        user.setTimestamp(base, null);
+        user.refreshRelativeTimestamp(base.plusSeconds(120), utc);
+        JLabel userMeta = descendants(user).filter(JLabel.class::isInstance).map(JLabel.class::cast)
+                .filter(l -> l.getText().contains("2m ago")).findFirst().orElseThrow();
+        assertEquals("Dec 7, 2026, 2:00:00 PM", userMeta.getToolTipText());
+
+        MessageCard assistant = card(MessageCard.Role.ASSISTANT);
+        assistant.setTimestamp(base, "gpt-4o \u00B7 Chat");
+        assistant.refreshRelativeTimestamp(base.plusSeconds(7200), utc);
+        JLabel asstMeta = descendants(assistant).filter(JLabel.class::isInstance).map(JLabel.class::cast)
+                .filter(l -> l.getText().contains("gpt-4o") && l.getText().contains("2h ago")).findFirst().orElseThrow();
+        assertEquals("gpt-4o \u00B7 Chat \u00B7 Dec 7, 2026, 2:00:00 PM", asstMeta.getToolTipText());
+    }
+
     private static String bodyText(MessageCard card) {
         try {
             javax.swing.JTextPane body = findBody(card);

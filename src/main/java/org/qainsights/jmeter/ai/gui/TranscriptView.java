@@ -53,6 +53,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
     private Consumer<FollowUpChipsPanel.Suggestion> followUpHandler;
     private FollowUpChipsPanel followUpChipsPanel;
     private javax.swing.JLabel inlineNotice;
+    private final javax.swing.Timer timestampTimer;
 
     TranscriptView(Font baseFont) {
         this.baseFont = baseFont;
@@ -61,6 +62,25 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         setBorder(BorderFactory.createEmptyBorder(
                 UiTokens.SPACE_2, UiTokens.SPACE_1, UiTokens.SPACE_2, UiTokens.SPACE_1));
         add(glue);
+        timestampTimer = new javax.swing.Timer(30_000, e -> refreshRelativeTimestamps());
+    }
+
+    @Override
+    public void addNotify() {
+        super.addNotify();
+        timestampTimer.start();
+    }
+
+    @Override
+    public void removeNotify() {
+        timestampTimer.stop();
+        super.removeNotify();
+    }
+
+    private void refreshRelativeTimestamps() {
+        for (MessageCard card : cards) {
+            card.refreshRelativeTimestamp();
+        }
     }
 
     // --- Messages -----------------------------------------------------------
@@ -171,7 +191,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         card.setAttachmentLookup(attachmentLookup);
         card.setSavePromptHandler(savePromptHandler);
         card.setEditHandler(editPromptHandler);
-        card.setMetadata(currentTimeLabel());
+        card.setTimestamp(java.time.Instant.now(), null);
         card.setPlainContent(text);
         addCard(card);
         if (javax.swing.SwingUtilities.getAncestorOfClass(TranscriptScrollContainer.class, this)
@@ -186,7 +206,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         MessageCard card = new MessageCard(
             MessageCard.Role.ASSISTANT, baseFont, messageProcessor
         );
-        card.setMetadata(assistantMetadata());
+        card.setTimestamp(java.time.Instant.now(), assistantMetadataPrefix());
         card.setMarkdownContent(markdown);
         addCard(card);
         attachRetryToLatestAssistant(card);
@@ -294,7 +314,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         streamingCard = new MessageCard(
             MessageCard.Role.ASSISTANT, baseFont, messageProcessor
         );
-        streamingCard.setMetadata(assistantMetadata());
+        streamingCard.setTimestamp(java.time.Instant.now(), assistantMetadataPrefix());
         addCard(streamingCard);
     }
 
@@ -369,6 +389,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         dismissWelcome();
         if (activityGroup == null || !activityGroup.isRunning()) {
             activityGroup = new ToolActivityGroup();
+            activityGroup.applyFont(baseFont);
             activityGroup.setAlignmentX(Component.LEFT_ALIGNMENT);
             insertBeforeGlue(activityGroup);
         }
@@ -487,6 +508,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         if (thinkingCard == null || !thinkingCard.isRunning()) {
             finishReasoningIfRunning();
             thinkingCard = new ThinkingCard();
+            thinkingCard.applyFont(baseFont);
             thinkingCard.setAlignmentX(Component.LEFT_ALIGNMENT);
             insertBeforeGlue(thinkingCard);
         }
@@ -507,6 +529,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         dismissWelcome();
         finishReasoningIfRunning();
         ThinkingCard card = new ThinkingCard();
+        card.applyFont(baseFont);
         card.setAlignmentX(Component.LEFT_ALIGNMENT);
         insertBeforeGlue(card);
         card.appendText(reasoning);
@@ -530,6 +553,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         }
         dismissWelcome();
         thinkingRow = new ThinkingRow();
+        thinkingRow.applyFont(baseFont);
         insertBeforeGlue(thinkingRow);
         relayout(thinkingRow);
     }
@@ -570,18 +594,32 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         repaint();
     }
 
-    /** Propagates a new base font to all message cards (zoom support). */
+    /** Propagates a new base font to all transcript items (zoom support). */
     void applyFont(Font font) {
         this.baseFont = font;
-        for (MessageCard card : cards) {
-            card.applyFont(font);
+        for (Component child : getComponents()) {
+            if (child instanceof MessageCard card) {
+                card.applyFont(font);
+                relayout(card);
+            } else if (child instanceof ThinkingCard card) {
+                card.applyFont(font);
+                relayout(card);
+            } else if (child instanceof ThinkingRow row) {
+                row.applyFont(font);
+                relayout(row);
+            } else if (child instanceof ToolActivityGroup group) {
+                group.applyFont(font);
+                relayout(group);
+            } else if (child instanceof WelcomePanel welcome) {
+                welcome.applyFont(font);
+                relayout(welcome);
+            } else if (child instanceof FollowUpChipsPanel chips) {
+                chips.applyFont(font);
+                relayout(chips);
+            }
         }
-        if (welcomePanel != null) {
-            welcomePanel.applyFont(font);
-        }
-        if (followUpChipsPanel != null) {
-            followUpChipsPanel.applyFont(font);
-        }
+        revalidate();
+        repaint();
     }
 
     /** Re-applies theme-derived colors on look-and-feel changes. */
@@ -727,17 +765,9 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         }
     }
 
-    private String assistantMetadata() {
+    private String assistantMetadataPrefix() {
         String base = assistantMetadataSupplier == null ? null : assistantMetadataSupplier.get();
-        String time = currentTimeLabel();
-        if (base == null || base.isBlank()) {
-            return time;
-        }
-        return base + " \u00B7 " + time;
-    }
-
-    private static String currentTimeLabel() {
-        return java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"));
+        return (base == null || base.isBlank()) ? null : base;
     }
 
     /**

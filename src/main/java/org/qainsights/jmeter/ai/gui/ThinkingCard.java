@@ -127,6 +127,17 @@ class ThinkingCard extends JPanel {
         return bodyArea.getText();
     }
 
+    void applyFont(Font font) {
+        if (font == null) {
+            return;
+        }
+        headerLabel.setFont(UiTokens.label(font));
+        int monoSize = Math.max(9, Math.round(font.getSize2D() - 2f));
+        bodyArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, monoSize));
+        revalidate();
+        repaint();
+    }
+
     void applyTheme() {
         bodyArea.setForeground(ThemeColors.secondaryText());
         updateHeader();

@@ -198,13 +198,80 @@ class MessageCard extends JPanel {
         actionsBar.setRetryHandler(handler);
     }
 
+    private java.time.Instant createdAt;
+    private String metadataPrefix;
+
     void setMetadata(String metadata) {
+        this.createdAt = null;
+        this.metadataPrefix = null;
         if (metaLabel != null) {
             boolean hasMeta = metadata != null && !metadata.isBlank();
             metaLabel.setText(hasMeta ? "\u00B7 " + metadata : "");
             metaLabel.setToolTipText(hasMeta ? metadata : null);
             metaLabel.setVisible(hasMeta);
         }
+    }
+
+    /**
+     * Displays a relative timestamp ({@code just now}, {@code 1m ago}, {@code 2h ago}, ...)
+     * alongside optional prefix metadata (e.g. model and mode), while setting the
+     * hover tooltip to the full date and timestamp.
+     */
+    void setTimestamp(java.time.Instant createdAt, String prefixMetadata) {
+        this.createdAt = createdAt;
+        this.metadataPrefix = prefixMetadata;
+        refreshRelativeTimestamp(java.time.Instant.now(), java.time.ZoneId.systemDefault());
+    }
+
+    void refreshRelativeTimestamp() {
+        if (createdAt != null) {
+            refreshRelativeTimestamp(java.time.Instant.now(), java.time.ZoneId.systemDefault());
+        }
+    }
+
+    void refreshRelativeTimestamp(java.time.Instant now, java.time.ZoneId zone) {
+        if (createdAt == null || metaLabel == null) {
+            return;
+        }
+        String relative = formatRelativeTime(createdAt, now, zone);
+        String full = formatFullTimestamp(createdAt, zone);
+        boolean hasPrefix = metadataPrefix != null && !metadataPrefix.isBlank();
+        String display = hasPrefix ? metadataPrefix + " \u00B7 " + relative : relative;
+        String tooltip = hasPrefix ? metadataPrefix + " \u00B7 " + full : full;
+        metaLabel.setText("\u00B7 " + display);
+        metaLabel.setToolTipText(tooltip);
+        metaLabel.setVisible(true);
+        if (senderLabel != null) {
+            senderLabel.setToolTipText(full);
+        }
+    }
+
+    static String formatRelativeTime(java.time.Instant createdAt, java.time.Instant now, java.time.ZoneId zone) {
+        long seconds = Math.max(0L, java.time.Duration.between(createdAt, now).getSeconds());
+        if (seconds < 60) {
+            return "just now";
+        }
+        long minutes = seconds / 60;
+        if (minutes < 60) {
+            return minutes + "m ago";
+        }
+        long hours = minutes / 60;
+        if (hours < 24) {
+            return hours + "h ago";
+        }
+        long days = hours / 24;
+        if (days < 7) {
+            return days + "d ago";
+        }
+        return java.time.format.DateTimeFormatter.ofPattern("MMM d, yyyy", java.util.Locale.US)
+                .withZone(zone)
+                .format(createdAt);
+    }
+
+    static String formatFullTimestamp(java.time.Instant createdAt, java.time.ZoneId zone) {
+        return java.time.format.DateTimeFormatter.ofPattern("MMM d, yyyy, h:mm:ss a", java.util.Locale.US)
+                .withZone(zone)
+                .format(createdAt);
     }
 
     /**
@@ -491,7 +558,11 @@ class MessageCard extends JPanel {
             if (senderLabel != null) {
                 senderLabel.setFont(UiTokens.label(font));
             }
+            if (metaLabel != null) {
+                metaLabel.setFont(UiTokens.caption(font));
+            }
             actionsBar.applyFont(font);
+            fitRenderedHeight();
         }
     }
 

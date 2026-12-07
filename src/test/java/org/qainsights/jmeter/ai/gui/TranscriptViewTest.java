@@ -225,4 +225,43 @@ class TranscriptViewTest {
         ((QuietButton) buttons.get(0)).doClick();
         assertEquals(2, clicks.get());
     }
+
+    @Test
+    void applyFontScalesThinkingStreamAndToolActivity() {
+        TranscriptView view = view();
+        view.showThinking();
+        view.appendReasoningToken("Evaluating thread group ramp-up");
+        view.addToolActivity("\u2192 inspect_test_plan()");
+
+        Font zoomed = new Font(Font.DIALOG, Font.PLAIN, 22);
+        view.applyFont(zoomed);
+
+        int expectedMono = 20;
+        java.util.List<javax.swing.JTextArea> areas = java.util.Arrays.stream(view.getComponents())
+                .filter(c -> c instanceof ThinkingCard || c instanceof ToolActivityGroup)
+                .flatMap(c -> descendants((java.awt.Container) c))
+                .filter(javax.swing.JTextArea.class::isInstance)
+                .map(javax.swing.JTextArea.class::cast)
+                .toList();
+        assertEquals(2, areas.size(), "expected ThinkingCard and ToolActivityGroup text areas");
+        for (javax.swing.JTextArea area : areas) {
+            assertEquals(expectedMono, area.getFont().getSize(),
+                    "thinking/activity body font must scale with zoom");
+        }
+
+        ThinkingRow row = java.util.Arrays.stream(view.getComponents())
+                .filter(ThinkingRow.class::isInstance)
+                .map(ThinkingRow.class::cast)
+                .findFirst().orElseThrow();
+        javax.swing.JLabel thinkingLabel = (javax.swing.JLabel) row.getComponent(0);
+        assertEquals(org.qainsights.jmeter.ai.gui.theme.UiTokens.caption(zoomed).getSize(),
+                thinkingLabel.getFont().getSize());
+    }
+
+    private static java.util.stream.Stream<java.awt.Component> descendants(java.awt.Container root) {
+        return java.util.Arrays.stream(root.getComponents()).flatMap(child ->
+                child instanceof java.awt.Container nested
+                        ? java.util.stream.Stream.concat(java.util.stream.Stream.of(child), descendants(nested))
+                        : java.util.stream.Stream.of(child));
+    }
 }
