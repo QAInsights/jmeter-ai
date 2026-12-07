@@ -62,8 +62,8 @@ class MessageCardTest {
         assertEquals(bubble, img.getRGB(340, 18));
         // Left side of a short user message stays transparent (bubble is right-aligned)
         assertEquals(0, img.getRGB(20, 18) >>> 24);
-        // Bottom band where MessageActionsBar sits stays transparent (no dead space inside the bubble)
-        assertEquals(0, img.getRGB(340, 92) >>> 24);
+        // Bottom band where MessageActionsBar sits is outside the bubble (not painted with bubble background)
+        assertFalse(bubble == img.getRGB(340, 92));
         // The outer corner (inside the spacing margin) stays transparent
         assertEquals(0, img.getRGB(1, 1) >>> 24);
     }

@@ -54,7 +54,7 @@ final class MessageActionsBar extends JPanel {
                 role == MessageCard.Role.USER ? FlowLayout.RIGHT : FlowLayout.LEFT,
                 UiTokens.SPACE_1, 0));
         setOpaque(false);
-        setBorder(BorderFactory.createEmptyBorder(UiTokens.SPACE_1, 0, 0, 0));
+        setBorder(BorderFactory.createEmptyBorder(2, 0, 0, 0));
 
         copyButton = new QuietButton("Copy").compact();
         copyButton.setIcon(ActionIcons.copy(12));
@@ -215,6 +215,8 @@ final class MessageActionsBar extends JPanel {
         this.editHandler = handler;
         if (editButton != null) {
             editButton.setVisible(handler != null);
+            revalidate();
+            repaint();
         }
     }
 
@@ -222,6 +224,8 @@ final class MessageActionsBar extends JPanel {
         this.savePromptHandler = handler;
         if (savePromptButton != null) {
             savePromptButton.setVisible(handler != null);
+            revalidate();
+            repaint();
         }
     }
 
@@ -229,6 +233,8 @@ final class MessageActionsBar extends JPanel {
         this.retryHandler = handler;
         if (retryButton != null) {
             retryButton.setVisible(handler != null);
+            revalidate();
+            repaint();
         }
     }
 
@@ -286,7 +292,15 @@ final class MessageActionsBar extends JPanel {
 
     @Override
     public void paint(Graphics g) {
-        if (!isActionsVisible()) {
+        if (!isActionsVisible() && g instanceof java.awt.Graphics2D g2d) {
+            java.awt.Graphics2D muted = (java.awt.Graphics2D) g2d.create();
+            try {
+                muted.setComposite(java.awt.AlphaComposite.getInstance(
+                        java.awt.AlphaComposite.SRC_OVER, 0.65f));
+                super.paint(muted);
+            } finally {
+                muted.dispose();
+            }
             return;
         }
         super.paint(g);

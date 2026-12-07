@@ -105,18 +105,12 @@ class MessageCard extends JPanel {
         setOpaque(false);
         if (role == Role.USER) {
             setBorder(BorderFactory.createEmptyBorder(
-                    UiTokens.SPACE_1, UiTokens.SPACE_2, 0, UiTokens.SPACE_2));
+                    UiTokens.SPACE_1, UiTokens.SPACE_2,
+                    UiTokens.SPACE_1, UiTokens.SPACE_2));
         } else {
-            setBorder(
-                BorderFactory.createCompoundBorder(
-                    BorderFactory.createEmptyBorder(
-                            UiTokens.SPACE_1, UiTokens.SPACE_2,
-                            UiTokens.SPACE_1, UiTokens.SPACE_2),
-                    BorderFactory.createEmptyBorder(
-                            UiTokens.SPACE_2, UiTokens.SPACE_3,
-                            UiTokens.SPACE_3, UiTokens.SPACE_3)
-                )
-            );
+            setBorder(BorderFactory.createEmptyBorder(
+                    UiTokens.SPACE_1, UiTokens.SPACE_3,
+                    UiTokens.SPACE_1, UiTokens.SPACE_3));
         }
 
         JPanel top = new JPanel();
@@ -148,8 +142,8 @@ class MessageCard extends JPanel {
             }
         });
         body.setOpaque(false);
+        body.setMargin(new Insets(UiTokens.SPACE_1, 0, 0, 0));
         if (role == Role.USER) {
-            body.setMargin(new Insets(UiTokens.SPACE_1, 0, 0, 0));
             JPanel bubblePanel = createUserBubblePanel(top, body);
             add(new UserBubbleRow(bubblePanel, top, body), BorderLayout.CENTER);
         } else {
@@ -329,6 +323,9 @@ class MessageCard extends JPanel {
                 StyleConstants.setForeground(defaultStyle, ThemeColors.foreground());
             }
             messageProcessor.appendMessage(doc, markdown, null, true);
+            while (doc.getLength() > 0 && "\n".equals(doc.getText(doc.getLength() - 1, 1))) {
+                doc.remove(doc.getLength() - 1, 1);
+            }
         } catch (BadLocationException e) {
             log.error("Error rendering message markdown", e);
         }
@@ -357,6 +354,7 @@ class MessageCard extends JPanel {
 
     private void fitRenderedHeight() {
         setMaximumSize(new Dimension(Integer.MAX_VALUE, getPreferredSize().height));
+        revalidate();
     }
 
     private record Selection(int dot, int mark, boolean visible) {
@@ -452,7 +450,7 @@ class MessageCard extends JPanel {
         } catch (BadLocationException e) {
             log.error("Error rendering plain message", e);
         }
-        revalidate();
+        fitRenderedHeight();
         repaint();
     }
 
@@ -549,7 +547,7 @@ class MessageCard extends JPanel {
         }
     }
 
-    private static final double USER_BUBBLE_MAX_WIDTH_RATIO = 0.82;
+    private static final double USER_BUBBLE_MAX_WIDTH_RATIO = 0.85;
     private static final int USER_BUBBLE_MIN_WIDTH = 120;
 
     /**
@@ -663,7 +661,7 @@ class MessageCard extends JPanel {
             javax.swing.text.View rootView = body.getUI().getRootView(body);
             rootView.setSize(textW, Short.MAX_VALUE);
             int bodyH = (int) Math.ceil(rootView.getPreferredSpan(javax.swing.text.View.Y_AXIS))
-                    + bodyInsets.top + bodyInsets.bottom;
+                    + bodyInsets.top + bodyInsets.bottom + 2;
             return bi.top + topH + bodyH + bi.bottom;
         }
 
