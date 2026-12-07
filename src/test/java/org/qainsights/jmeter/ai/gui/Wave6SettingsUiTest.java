@@ -77,9 +77,10 @@ class Wave6SettingsUiTest {
             JMeterUtils.loadJMeterProperties(props.toString());
         }
         removeJMeterProp(PreferencesMenuBuilder.RESPONSE_CHIME_KEY);
+        removeJMeterProp(MotionPreference.REDUCE_MOTION_KEY);
 
         JMenu menu = PreferencesMenuBuilder.build(null, props);
-        assertEquals(4, menu.getItemCount());
+        assertEquals(5, menu.getItemCount());
 
         JCheckBoxMenuItem chime = (JCheckBoxMenuItem) menu.getItem(3);
         assertEquals("Response chime", chime.getText());
@@ -88,5 +89,15 @@ class Wave6SettingsUiTest {
         chime.doClick();
         assertTrue(chime.isSelected());
         assertTrue(Files.readString(props).contains("jmeter.ai.response.chime=true"));
+
+        JCheckBoxMenuItem reduceMotion = (JCheckBoxMenuItem) menu.getItem(4);
+        assertEquals("Reduce motion", reduceMotion.getText());
+        assertFalse(reduceMotion.isSelected());
+
+        reduceMotion.doClick();
+        assertTrue(reduceMotion.isSelected());
+        assertTrue(Files.readString(props).contains("jmeter.ai.ui.reduce_motion=true"));
+        assertTrue(MotionPreference.isReduceMotionEnabled());
+        removeJMeterProp(MotionPreference.REDUCE_MOTION_KEY);
     }
 }

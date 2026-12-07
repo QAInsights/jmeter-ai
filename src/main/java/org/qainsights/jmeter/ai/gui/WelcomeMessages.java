@@ -102,7 +102,7 @@ public final class WelcomeMessages {
     public static String freeDetails() {
         return "Feather Wand Free gives you 10 free chat messages with no API key required.\n\n"
                 + org.qainsights.jmeter.ai.service.StarterAiService.PRIVACY_NOTICE + "\n\n"
-                + "Use your own provider to keep chatting or choose a supported model for Agent Mode.";
+                + "Use your own provider to keep chatting or choose a supported provider for Agent Mode.";
     }
 
     public static String setupWelcome(boolean ollamaDetected) {

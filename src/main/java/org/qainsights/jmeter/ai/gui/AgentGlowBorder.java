@@ -63,7 +63,7 @@ final class AgentGlowBorder implements Border {
             if (reduceMotion.getAsBoolean()) {
                 ActivityOutlinePainter.paint(g2d, width, height, STROKE_WIDTH, ARC_RADIUS, PAINT_INSET, alpha.get());
             } else {
-                AnimatedGradientPainter.paintRotatingBorder(g2d, width, height, rotationAngle.getAsInt(),
+                AnimatedGradientPainter.paintRotatingBorder(g2d, width - 1, height - 1, rotationAngle.getAsInt(),
                         STROKE_WIDTH, ARC_RADIUS, PAINT_INSET, alpha.get());
             }
         } finally {

@@ -1,6 +1,7 @@
 package org.qainsights.jmeter.ai.gui;
 
 import java.awt.BasicStroke;
+import java.awt.Color;
 import java.awt.Component;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
@@ -23,12 +24,17 @@ final class StarIcons {
 
     /** Outline star for the unpinned state. */
     static Icon outline(int size) {
-        return new StarIcon(size, false);
+        return new StarIcon(size, false, null);
+    }
+
+    /** Outline star for the unpinned state in an explicit color. */
+    static Icon outline(int size, Color color) {
+        return new StarIcon(size, false, color);
     }
 
     /** Filled accent star for the pinned state. */
     static Icon filled(int size) {
-        return new StarIcon(size, true);
+        return new StarIcon(size, true, null);
     }
 
     /** Five-pointed star centered in the icon box. */
@@ -56,10 +62,12 @@ final class StarIcons {
     private static final class StarIcon implements Icon {
         private final int size;
         private final boolean filled;
+        private final Color outlineColor;
 
-        StarIcon(int size, boolean filled) {
+        StarIcon(int size, boolean filled, Color outlineColor) {
             this.size = size;
             this.filled = filled;
+            this.outlineColor = outlineColor;
         }
 
         @Override
@@ -83,7 +91,7 @@ final class StarIcons {
                     g2.setColor(ThemeColors.accent());
                     g2.fill(star);
                 } else {
-                    g2.setColor(ThemeColors.foreground());
+                    g2.setColor(outlineColor != null ? outlineColor : ThemeColors.foreground());
                     g2.setStroke(new BasicStroke(Math.max(1f, size / 12f),
                             BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
                     g2.draw(star);

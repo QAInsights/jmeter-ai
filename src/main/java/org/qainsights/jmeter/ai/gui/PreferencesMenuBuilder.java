@@ -53,6 +53,10 @@ final class PreferencesMenuBuilder {
                 "Response chime",
                 RESPONSE_CHIME_KEY, false,
                 "Play a subtle chime when a response finishes"));
+        menu.add(toggle(dialogParent, propertiesPath,
+                "Reduce motion",
+                MotionPreference.REDUCE_MOTION_KEY, false,
+                "Replace rotating borders and tree glow animations with static indicators"));
         return menu;
     }
 

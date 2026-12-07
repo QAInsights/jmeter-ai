@@ -49,7 +49,7 @@ public final class TreeActivityGlowController {
 
     TreeActivityGlowController(AgentTargetResolver targetResolver) {
         this.targetResolver = targetResolver;
-        this.timer = new Timer(TICK_MILLIS, e -> tick());
+        this.timer = new Timer(TICK_MILLIS, e -> tick(true));
     }
 
     /**
@@ -80,7 +80,7 @@ public final class TreeActivityGlowController {
             sequencer.reset();
         }
         sequencer.enqueue(node);
-        tick();
+        tick(false);
         if (!reduceMotion && !timer.isRunning()) {
             timer.start();
         }
@@ -93,7 +93,7 @@ public final class TreeActivityGlowController {
         } else {
             sequencer.finish();
         }
-        tick();
+        tick(false);
     }
 
     /** Test-only observability hook: whether the animation {@link Timer} is currently running. */
@@ -141,14 +141,14 @@ public final class TreeActivityGlowController {
         }
     }
 
-    private void tick() {
+    private void tick(boolean advanceRotation) {
         TreeActivitySequencer.Frame<JMeterTreeNode> frame = sequencer.tick(System.currentTimeMillis());
         JMeterTreeNode previous = paintedNode;
         float previousAlpha = paintedAlpha;
         paintedNode = visibleNodeOrAncestor(frame.getTarget());
         paintedAlpha = frame.getAlpha();
         boolean rotating = !reduceMotion && frame.isShowing();
-        if (rotating) {
+        if (advanceRotation && rotating) {
             rotationAngle = (rotationAngle + ROTATION_STEP_DEGREES) % 360;
         }
 

@@ -60,7 +60,8 @@ class RecordingControlPanelTest {
         RecordingSessionController controller = new RecordingSessionController();
         RecordingControlPanel panel = new RecordingControlPanel(
                 controller, mock(RecordingArtifactStore.class));
-        JLabel status = (JLabel) panel.getComponent(1);
+        JLabel status = findStatusLabel(panel);
+        assertNotNull(status);
 
         controller.startSession(new SessionConfig("Intent", "https://example.com", "chromium"), "testDir");
         controller.transitionTo(RecordingSessionState.PREFLIGHT);
@@ -117,6 +118,15 @@ class RecordingControlPanelTest {
         for (java.awt.Component component : panel.getComponents()) {
             if (component instanceof JToggleButton) {
                 return (JToggleButton) component;
+            }
+        }
+        return null;
+    }
+
+    private static JLabel findStatusLabel(RecordingControlPanel panel) {
+        for (java.awt.Component component : panel.getComponents()) {
+            if (component instanceof JLabel) {
+                return (JLabel) component;
             }
         }
         return null;

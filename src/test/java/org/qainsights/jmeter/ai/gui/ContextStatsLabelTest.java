@@ -41,7 +41,7 @@ class ContextStatsLabelTest {
         assertTrue(tip.contains("12,345 / 400,000"));
         assertTrue(tip.contains("45,210 in · 3,122 out"));
         assertTrue(tip.contains("$0.04"));
-        assertTrue(tip.contains("Estimated session cost"));
+        assertTrue(tip.contains("Estimated cost (priced responses)"));
         assertFalse(tip.contains("models.dev"));
         assertFalse(tip.contains("estimated"));
     }
@@ -70,7 +70,7 @@ class ContextStatsLabelTest {
         label.showStats(1_000, false, 128_000, stats(1_000, 100, 0, false, 1));
         assertNotNull(label.getIcon());
         assertTrue(label.getToolTipText().contains("1k of 128k tokens used"));
-        assertFalse(label.getToolTipText().contains("Estimated session cost"));
+        assertFalse(label.getToolTipText().contains("Estimated cost (priced responses)"));
     }
 
     @Test

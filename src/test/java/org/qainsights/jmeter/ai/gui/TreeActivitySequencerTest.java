@@ -130,6 +130,19 @@ class TreeActivitySequencerTest {
         TreeActivitySequencer.Frame<String> fadedOut = seq.tick(
                 T0 + TreeActivitySequencer.FADE_MILLIS + 1);
         assertTrue(fadedOut.isIdle());
+
+        // Advancing past MIN_VISIBLE_MILLIS must not resurface discarded target "b".
+        assertTrue(seq.tick(T0 + TreeActivitySequencer.FADE_MILLIS + TreeActivitySequencer.MIN_VISIBLE_MILLIS)
+                .isIdle());
+
+        // Enqueueing a new target during a fade should show it next, never discarded "b".
+        TreeActivitySequencer<String> resumed = new TreeActivitySequencer<>();
+        resumed.enqueue("a", T0);
+        resumed.enqueue("b", T0);
+        resumed.finish(T0);
+        resumed.enqueue("c", T0 + 10);
+        assertEquals("c", resumed.tick(T0 + 20).getTarget());
+        assertEquals("c", resumed.tick(T0 + 20 + TreeActivitySequencer.MIN_VISIBLE_MILLIS).getTarget());
     }
 
     @Test

@@ -174,7 +174,8 @@ class ModelPickerRenderer extends DefaultListCellRenderer {
         label.setBorder(BorderFactory.createEmptyBorder(
                 UiTokens.SPACE_2, UiTokens.SPACE_3,
                 UiTokens.SPACE_2, UiTokens.SPACE_3));
-        label.setIcon(pinned ? StarIcons.filled(STAR_SIZE) : StarIcons.outline(STAR_SIZE));
+        Color outlineStarColor = isSelected ? ThemeColors.foreground() : ThemeColors.secondaryText();
+        label.setIcon(pinned ? StarIcons.filled(STAR_SIZE) : StarIcons.outline(STAR_SIZE, outlineStarColor));
         label.setIconTextGap(UiTokens.SPACE_1);
         label.setToolTipText(null);
         String title = friendly;

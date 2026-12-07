@@ -103,7 +103,7 @@ class ContextStatsLabel extends JLabel {
                     .append(stats.calls()).append(stats.calls() == 1 ? " response" : " responses");
         }
         if (stats.costKnown()) {
-            tip.append("<br>Estimated session cost: $").append(formatUsd(stats.costUsd()));
+            tip.append("<br>Estimated cost (priced responses): $").append(formatUsd(stats.costUsd()));
         }
         return tip.append("</html>").toString();
     }

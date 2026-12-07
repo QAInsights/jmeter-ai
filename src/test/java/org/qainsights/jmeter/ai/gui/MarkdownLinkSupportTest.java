@@ -133,4 +133,26 @@ class MarkdownLinkSupportTest {
         assertTrue(AiChatPanel.supportsAgent("openai:gpt-4o"));
         assertTrue(AiChatPanel.supportsAgent("claude-sonnet-4-6"));
     }
+
+    @Test
+    void urlAtCaretOrFirstSupportsKeyboardActivationAndAgentModeNudge() throws Exception {
+        JTextPane pane = MarkdownLinkSupport.createPane();
+        assertTrue(pane.getKeyListeners().length > 0, "createPane should attach keyboard link activation");
+
+        new MarkdownRenderer().process(pane.getStyledDocument(),
+                "Intro [First](https://first.example) mid [Second](https://second.example)");
+        String text = pane.getStyledDocument().getText(0, pane.getStyledDocument().getLength());
+
+        pane.setCaretPosition(0);
+        assertEquals("https://first.example", MarkdownLinkSupport.urlAtCaretOrFirst(pane));
+
+        pane.setCaretPosition(text.indexOf("Second"));
+        assertEquals("https://second.example", MarkdownLinkSupport.urlAtCaretOrFirst(pane));
+
+        JTextPane nudgePane = MarkdownLinkSupport.createPane();
+        new MarkdownRenderer().process(nudgePane.getStyledDocument(), AgentModeNudge.TIP);
+        nudgePane.setCaretPosition(0);
+        assertEquals("https://github.com/QAInsights/jmeter-ai#enabling-agent-mode",
+                MarkdownLinkSupport.urlAtCaretOrFirst(nudgePane));
+    }
 }
