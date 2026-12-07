@@ -38,7 +38,6 @@ final class WelcomePanel extends JPanel {
     private final QuietButton connectButton;
     private final JPanel actionRow;
     private final WelcomeUseCaseGrid useCaseGrid;
-    private final JPanel promoFooter;
     private final List<WelcomeLinkCard> cards = new ArrayList<>();
     private final boolean compactSetup;
 
@@ -77,8 +76,7 @@ final class WelcomePanel extends JPanel {
         super(new GridBagLayout());
         this.markdown = markdown == null ? "" : markdown;
         compactSetup = connect != null;
-        boolean hasPromos = cardSpecs != null && !cardSpecs.isEmpty() && onCardClick != null;
-        if (hasPromos && onUseCaseClick == null) {
+        if (cardSpecs != null && onCardClick != null) {
             for (WelcomeCardSpec spec : cardSpecs) {
                 cards.add(new WelcomeLinkCard(
                         ActionIcons.welcomeIcon(spec.icon(), 18),
@@ -152,20 +150,12 @@ final class WelcomePanel extends JPanel {
             body.add(Box.createVerticalStrut(UiTokens.SPACE_4));
             useCaseGrid = new WelcomeUseCaseGrid(font, onUseCaseClick);
             body.add(useCaseGrid);
-            if (hasPromos) {
-                body.add(Box.createVerticalStrut(UiTokens.SPACE_5));
-                promoFooter = buildPromoFooter(cardSpecs, onCardClick, font);
-                body.add(promoFooter);
-            } else {
-                promoFooter = null;
-            }
         } else {
             useCaseGrid = null;
-            promoFooter = null;
-            for (int i = 0; i < cards.size(); i++) {
-                body.add(Box.createVerticalStrut(i == 0 ? UiTokens.SPACE_5 : UiTokens.SPACE_3));
-                body.add(cards.get(i));
-            }
+        }
+        for (int i = 0; i < cards.size(); i++) {
+            body.add(Box.createVerticalStrut(i == 0 ? UiTokens.SPACE_5 : UiTokens.SPACE_3));
+            body.add(cards.get(i));
         }
 
         GridBagConstraints constraints = new GridBagConstraints();
@@ -208,35 +198,8 @@ final class WelcomePanel extends JPanel {
         return useCaseGrid;
     }
 
-    JPanel promoFooter() {
-        return promoFooter;
-    }
-
-    private static JPanel buildPromoFooter(
-            List<WelcomeCardSpec> cardSpecs, Consumer<WelcomeCardSpec> onCardClick, Font font) {
-        JPanel footer = new JPanel(new WrapLayout(java.awt.FlowLayout.LEFT, UiTokens.SPACE_2, UiTokens.SPACE_2));
-        footer.setOpaque(false);
-        footer.setAlignmentX(Component.LEFT_ALIGNMENT);
-        footer.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(1, 0, 0, 0, ThemeColors.separator()),
-                BorderFactory.createEmptyBorder(UiTokens.SPACE_3, 0, 0, 0)));
-        for (WelcomeCardSpec spec : cardSpecs) {
-            QuietButton card = new QuietButton("", QuietButton.Kind.OUTLINED).compact();
-            card.putClientProperty("html.disable", Boolean.TRUE);
-            card.setText(spec.action().label());
-            card.setIcon(ActionIcons.welcomeIcon(spec.icon(), 14));
-            card.setIconTextGap(UiTokens.SPACE_2);
-            card.setToolTipText("<html>"
-                    + WelcomeCardSpec.escapeHtml(spec.title() + " \u2014 " + spec.description())
-                    + "</html>");
-            if (font != null) {
-                card.setFont(UiTokens.caption(font));
-            }
-            card.setForeground(ThemeColors.foreground());
-            card.addActionListener(event -> onCardClick.accept(spec));
-            footer.add(card);
-        }
-        return footer;
+    List<WelcomeLinkCard> linkCards() {
+        return List.copyOf(cards);
     }
 
     void applyFont(Font font) {
@@ -247,12 +210,6 @@ final class WelcomePanel extends JPanel {
             }
             if (useCaseGrid != null) {
                 useCaseGrid.applyFont(font);
-            }
-            if (promoFooter != null) {
-                Font caption = UiTokens.caption(font);
-                for (Component c : promoFooter.getComponents()) {
-                    c.setFont(caption);
-                }
             }
             for (WelcomeLinkCard card : cards) {
                 card.applyFont(font);
@@ -268,14 +225,6 @@ final class WelcomePanel extends JPanel {
         }
         if (useCaseGrid != null) {
             useCaseGrid.applyTheme();
-        }
-        if (promoFooter != null) {
-            promoFooter.setBorder(BorderFactory.createCompoundBorder(
-                    BorderFactory.createMatteBorder(1, 0, 0, 0, ThemeColors.separator()),
-                    BorderFactory.createEmptyBorder(UiTokens.SPACE_3, 0, 0, 0)));
-            for (Component c : promoFooter.getComponents()) {
-                c.setForeground(ThemeColors.foreground());
-            }
         }
         StyledDocument document = content.getStyledDocument();
         Style style = document.getStyle("default");
@@ -328,7 +277,6 @@ final class WelcomePanel extends JPanel {
         if (useCaseGrid != null) {
             useCaseGrid.updateContentWidth(resolvedWidth);
         }
-        updateWrapPanelSize(promoFooter, Math.max(1, width));
         ((BoxLayout) body.getLayout()).invalidateLayout(body);
     }
 

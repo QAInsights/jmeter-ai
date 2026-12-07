@@ -32,7 +32,7 @@ class WelcomeUseCaseGridTest {
     }
 
     @Test
-    void welcomePanelShowsUseCaseGridAndDemotesPromosToSlimFooter() {
+    void welcomePanelShowsUseCaseGridAndFullPromoMainCardsBelow() {
         WelcomeCardSpec promo = new WelcomeCardSpec(
                 "p95_bench", "benchmark", "P95 Bench", "Compare latency",
                 new WelcomeCardSpec.Action("Explore P95 Bench", "https://p95.qainsights.com/"), null);
@@ -46,9 +46,6 @@ class WelcomeUseCaseGridTest {
 
         assertNotNull(panel.useCaseGrid());
         assertEquals(4, panel.useCaseGrid().cards().size());
-        assertNotNull(panel.promoFooter());
-        assertEquals(1, panel.promoFooter().getComponentCount());
-        javax.swing.JButton promoBtn = (javax.swing.JButton) panel.promoFooter().getComponent(0);
-        assertTrue(promoBtn.getToolTipText().startsWith("<html>"));
+        assertEquals(1, panel.linkCards().size());
     }
 }
