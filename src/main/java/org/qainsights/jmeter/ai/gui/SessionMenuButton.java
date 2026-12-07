@@ -17,6 +17,7 @@ import javax.swing.JPopupMenu;
 import javax.swing.SwingWorker;
 import javax.swing.filechooser.FileNameExtensionFilter;
 
+import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 import org.qainsights.jmeter.ai.service.session.ConversationExporter;
 import org.qainsights.jmeter.ai.service.session.ConversationSession;
@@ -232,28 +233,102 @@ class SessionMenuButton extends QuietButton {
         JMenuItem about = new JMenuItem("About Feather Wand");
         about.addActionListener(e -> showAboutDialog());
         menu.add(about);
+        org.qainsights.jmeter.ai.gui.ds.DsPopup.styleMenu(menu);
     }
 
     private void showShortcutsDialog() {
+        java.awt.Window owner = dialogParent == null ? null : javax.swing.SwingUtilities.getWindowAncestor(dialogParent);
+        org.qainsights.jmeter.ai.gui.ds.DsDialog dialog = new org.qainsights.jmeter.ai.gui.ds.DsDialog(
+                owner,
+                "Keyboard shortcuts",
+                "Quick actions inside Feather Wand",
+                BrandLogo.icon("featherwand", 20),
+                false,
+                false);
         String mod = AiChatPanel.shortcutHint("");
-        String message = "Enter — Send message\n"
-                + "Shift+Enter — New line\n"
-                + "Up Arrow (empty input) — Recall last prompt\n"
-                + "Esc — Stop response / close popup\n"
-                + mod + "N — New conversation\n"
-                + mod + "M — Switch model\n"
-                + "@ — Commands, elements, and saved prompts";
-        JOptionPane.showMessageDialog(dialogParent, message,
-                "Keyboard shortcuts", JOptionPane.INFORMATION_MESSAGE);
+        javax.swing.JPanel content = new javax.swing.JPanel(new java.awt.BorderLayout(0, UiTokens.SPACE_3));
+        content.setOpaque(false);
+        content.setBorder(javax.swing.BorderFactory.createEmptyBorder(
+                UiTokens.SPACE_4, UiTokens.SPACE_4, UiTokens.SPACE_3, UiTokens.SPACE_4));
+
+        javax.swing.JPanel grid = new javax.swing.JPanel(new java.awt.GridLayout(0, 1, 0, UiTokens.SPACE_2));
+        grid.setOpaque(false);
+        addShortcutRow(grid, "Toggle Feather Wand", mod + "Shift+A");
+        addShortcutRow(grid, "Send message", "Enter");
+        addShortcutRow(grid, "New line in composer", "Shift+Enter");
+        addShortcutRow(grid, "Recall last prompt (empty input)", "Up");
+        addShortcutRow(grid, "Stop response / close popup", "Esc");
+        addShortcutRow(grid, "New conversation", mod + "N");
+        addShortcutRow(grid, "Switch model", mod + "M");
+        addShortcutRow(grid, "Commands, elements, and saved prompts", "@");
+        content.add(grid, java.awt.BorderLayout.CENTER);
+
+        javax.swing.JPanel footer = new javax.swing.JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 0, 0));
+        footer.setOpaque(false);
+        org.qainsights.jmeter.ai.gui.ds.DsButton done =
+                new org.qainsights.jmeter.ai.gui.ds.DsButton("Done", org.qainsights.jmeter.ai.gui.ds.DsButton.Kind.PRIMARY)
+                        .compact();
+        done.addActionListener(e -> dialog.dispose());
+        footer.add(done);
+        content.add(footer, java.awt.BorderLayout.SOUTH);
+
+        dialog.bodyPanel().add(content, java.awt.BorderLayout.CENTER);
+        dialog.getRootPane().setDefaultButton(done);
+        dialog.pack();
+        dialog.setMinimumSize(new java.awt.Dimension(440, dialog.getPreferredSize().height));
+        dialog.setLocationRelativeTo(dialogParent);
+        dialog.setVisible(true);
+    }
+
+    private static void addShortcutRow(javax.swing.JPanel container, String description, String shortcut) {
+        javax.swing.JPanel row = new javax.swing.JPanel(new java.awt.BorderLayout(UiTokens.SPACE_4, 0));
+        row.setOpaque(false);
+        javax.swing.JLabel label = new javax.swing.JLabel(description);
+        label.setFont(UiTokens.body(label.getFont()));
+        label.setForeground(ThemeColors.foreground());
+        org.qainsights.jmeter.ai.gui.ds.DsPill keycap =
+                new org.qainsights.jmeter.ai.gui.ds.DsPill(shortcut, org.qainsights.jmeter.ai.gui.ds.DsPill.Tone.NEUTRAL)
+                        .monoFont();
+        row.add(label, java.awt.BorderLayout.WEST);
+        row.add(keycap, java.awt.BorderLayout.EAST);
+        container.add(row);
     }
 
     private void showAboutDialog() {
         String version = org.qainsights.jmeter.ai.utils.VersionUtils.getVersion();
-        String message = "Feather Wand v" + version + "\n"
-                + "AI Agent for Apache JMeter by QAInsights\n\n"
-                + "https://jmeter.ai";
-        JOptionPane.showMessageDialog(dialogParent, message,
-                "About Feather Wand", JOptionPane.INFORMATION_MESSAGE);
+        java.awt.Window owner = dialogParent == null ? null : javax.swing.SwingUtilities.getWindowAncestor(dialogParent);
+        org.qainsights.jmeter.ai.gui.ds.DsDialog dialog = new org.qainsights.jmeter.ai.gui.ds.DsDialog(
+                owner,
+                "About Feather Wand",
+                "Version " + version,
+                BrandLogo.icon("featherwand", 20),
+                false,
+                false);
+        javax.swing.JPanel content = new javax.swing.JPanel(new java.awt.BorderLayout(0, UiTokens.SPACE_3));
+        content.setOpaque(false);
+        content.setBorder(javax.swing.BorderFactory.createEmptyBorder(
+                UiTokens.SPACE_4, UiTokens.SPACE_4, UiTokens.SPACE_3, UiTokens.SPACE_4));
+        javax.swing.JLabel info = new javax.swing.JLabel(
+                "<html>AI Agent for Apache JMeter by QAInsights<br>https://jmeter.ai</html>");
+        info.setFont(UiTokens.body(info.getFont()));
+        info.setForeground(ThemeColors.foreground());
+        content.add(info, java.awt.BorderLayout.CENTER);
+
+        javax.swing.JPanel footer = new javax.swing.JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 0, 0));
+        footer.setOpaque(false);
+        org.qainsights.jmeter.ai.gui.ds.DsButton close =
+                new org.qainsights.jmeter.ai.gui.ds.DsButton("Close", org.qainsights.jmeter.ai.gui.ds.DsButton.Kind.PRIMARY)
+                        .compact();
+        close.addActionListener(e -> dialog.dispose());
+        footer.add(close);
+        content.add(footer, java.awt.BorderLayout.SOUTH);
+
+        dialog.bodyPanel().add(content, java.awt.BorderLayout.CENTER);
+        dialog.getRootPane().setDefaultButton(close);
+        dialog.pack();
+        dialog.setMinimumSize(new java.awt.Dimension(360, dialog.getPreferredSize().height));
+        dialog.setLocationRelativeTo(dialogParent);
+        dialog.setVisible(true);
     }
 
     private JMenuItem exportItem(String label, ConversationExporter.Format format) {

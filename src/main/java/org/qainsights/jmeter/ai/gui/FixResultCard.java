@@ -16,11 +16,12 @@ import javax.swing.JTextArea;
 
 import org.qainsights.jmeter.ai.agent.jmeter.TestRunSummary.Failure;
 import org.qainsights.jmeter.ai.fix.FixResult;
+import org.qainsights.jmeter.ai.gui.ds.DsCard;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 
 /** Transcript result card for a Make it pass run. */
-final class FixResultCard extends JPanel {
+final class FixResultCard extends DsCard {
     private final JPanel actions = new JPanel();
 
     FixResultCard(FixResult result, BooleanSupplier undo, Runnable saveAs, Runnable keepAction) {
@@ -29,8 +30,7 @@ final class FixResultCard extends JPanel {
 
     FixResultCard(FixResult result, BooleanSupplier undo, Runnable saveAs, Runnable keepAction,
                   Consumer<String> reportFallback) {
-        super(new BorderLayout());
-        setOpaque(true);
+        super(Variant.SUBTLE);
         setAlignmentX(Component.LEFT_ALIGNMENT);
         JPanel content = new JPanel();
         content.setOpaque(false);
@@ -115,7 +115,7 @@ final class FixResultCard extends JPanel {
             content.add(label("• " + failure.getLabel() + " (" + failure.getResponseCode() + "): "
                     + failure.getMessage()));
         }
-        add(content, BorderLayout.CENTER);
+        body().add(content, BorderLayout.CENTER);
         actions.setOpaque(false);
         actions.setLayout(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, UiTokens.SPACE_2, 0));
         JLabel resolutionLabel = new JLabel();
@@ -166,12 +166,7 @@ final class FixResultCard extends JPanel {
             actions.add(undoButton);
             actions.add(save);
         }
-        add(actions, BorderLayout.SOUTH);
-        setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(0, 3, 0, 0, ThemeColors.accent()),
-                BorderFactory.createEmptyBorder(UiTokens.SPACE_3, UiTokens.SPACE_3,
-                        UiTokens.SPACE_3, UiTokens.SPACE_3)));
-        setBackground(ThemeColors.accentSoft());
+        footer().add(actions, BorderLayout.WEST);
     }
 
     private static JLabel label(String text) {

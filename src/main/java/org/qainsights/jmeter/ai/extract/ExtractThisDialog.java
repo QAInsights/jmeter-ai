@@ -1,6 +1,10 @@
 package org.qainsights.jmeter.ai.extract;
 
+import org.qainsights.jmeter.ai.gui.ds.DsButton;
+import org.qainsights.jmeter.ai.gui.ds.DsDialog;
+import org.qainsights.jmeter.ai.gui.ds.DsField;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
+import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 
 import javax.swing.BorderFactory;
 import javax.swing.Box;
@@ -8,7 +12,6 @@ import javax.swing.BoxLayout;
 import javax.swing.ButtonGroup;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
-import javax.swing.JDialog;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JRadioButton;
@@ -18,14 +21,13 @@ import javax.swing.event.DocumentListener;
 import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.FlowLayout;
-import java.awt.Font;
 import java.awt.Window;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
 
 /** Preview of the checked extractors; the user picks one, names the variable and clicks Add. */
-final class ExtractThisDialog extends JDialog {
+final class ExtractThisDialog extends DsDialog {
 
     static final Pattern VARIABLE = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
 
@@ -46,16 +48,16 @@ final class ExtractThisDialog extends JDialog {
 
     private ExtractThisDialog(Window owner, String value, String samplerName,
             List<ExtractorSuggestion> suggestions, List<String> laterUseNames) {
-        super(owner, "Extract this", ModalityType.APPLICATION_MODAL);
-        JPanel content = new JPanel(new BorderLayout(0, 12));
-        content.setBorder(BorderFactory.createEmptyBorder(16, 18, 14, 18));
-
-        JLabel title = new JLabel("Extract " + quote(abbreviate(value, 48)) + " from " + quote(samplerName));
-        title.setFont(title.getFont().deriveFont(Font.BOLD, title.getFont().getSize2D() + 1f));
-        JLabel subtitle = new JLabel("Each option below was run against the real response and returns exactly this value.");
-        subtitle.setForeground(ThemeColors.secondaryText());
-        JPanel header = column(title, subtitle);
-        content.add(header, BorderLayout.NORTH);
+        super(owner,
+                "Extract " + quote(abbreviate(value, 48)) + " from " + quote(samplerName),
+                "Each option below was run against the real response and returns exactly this value.",
+                null,
+                true,
+                false);
+        JPanel content = new JPanel(new BorderLayout(0, UiTokens.SPACE_3));
+        content.setOpaque(false);
+        content.setBorder(BorderFactory.createEmptyBorder(
+                UiTokens.SPACE_4, UiTokens.SPACE_4, UiTokens.SPACE_3, UiTokens.SPACE_4));
 
         JTextField variable = new JTextField(suggestions.get(0).variableName(), 22);
         JCheckBox replace = new JCheckBox();
@@ -65,10 +67,12 @@ final class ExtractThisDialog extends JDialog {
         ButtonGroup group = new ButtonGroup();
         List<JRadioButton> radios = new ArrayList<>();
         JPanel options = new JPanel();
+        options.setOpaque(false);
         options.setLayout(new BoxLayout(options, BoxLayout.Y_AXIS));
         for (ExtractorSuggestion s : suggestions) {
             JRadioButton radio = new JRadioButton("<html><b>" + html(s.type().label()) + "</b>&nbsp;&nbsp;<code>"
                     + html(abbreviate(s.describe(), 90)) + "</code></html>");
+            radio.setOpaque(false);
             radio.addActionListener(e -> {
                 if (!edited[0]) {
                     updatingProgrammatically[0] = true;
@@ -80,6 +84,7 @@ final class ExtractThisDialog extends JDialog {
                 }
             });
             JLabel check = new JLabel("Returns " + quote(abbreviate(value, 40)));
+            check.setFont(UiTokens.caption(check.getFont()));
             check.setForeground(ThemeColors.success());
             check.setBorder(BorderFactory.createEmptyBorder(0, 26, 6, 0));
             group.add(radio);
@@ -90,11 +95,16 @@ final class ExtractThisDialog extends JDialog {
         content.add(options, BorderLayout.CENTER);
 
         JPanel form = new JPanel();
+        form.setOpaque(false);
         form.setLayout(new BoxLayout(form, BoxLayout.Y_AXIS));
-        JPanel nameRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
-        nameRow.add(new JLabel("Variable name  "));
-        nameRow.add(variable);
+        JPanel nameRow = new JPanel(new FlowLayout(FlowLayout.LEFT, UiTokens.SPACE_2, 0));
+        nameRow.setOpaque(false);
+        JLabel varLabel = new JLabel("Variable name");
+        varLabel.setFont(UiTokens.label(varLabel.getFont()));
+        nameRow.add(varLabel);
+        nameRow.add(new DsField(variable));
         JLabel error = new JLabel(" ");
+        error.setFont(UiTokens.caption(error.getFont()));
         error.setForeground(ThemeColors.error());
         form.add(nameRow);
         form.add(error);
@@ -108,6 +118,7 @@ final class ExtractThisDialog extends JDialog {
                 public void removeUpdate(DocumentEvent e) { relabel.run(); }
                 public void changedUpdate(DocumentEvent e) { relabel.run(); }
             });
+            replace.setOpaque(false);
             replace.setToolTipText(String.join(", ", laterUseNames));
             form.add(replace);
         }
@@ -121,13 +132,9 @@ final class ExtractThisDialog extends JDialog {
             public void removeUpdate(DocumentEvent e) { markEdited(); }
             public void changedUpdate(DocumentEvent e) { markEdited(); }
         });
-        getRootPane().registerKeyboardAction(
-                e -> dispose(),
-                javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ESCAPE, 0),
-                javax.swing.JComponent.WHEN_IN_FOCUSED_WINDOW);
 
-        JButton add = new JButton("Add under " + abbreviate(samplerName, 30));
-        JButton cancel = new JButton("Cancel");
+        JButton add = new DsButton("Add under " + abbreviate(samplerName, 30), DsButton.Kind.PRIMARY);
+        JButton cancel = new DsButton("Cancel", DsButton.Kind.GHOST);
         add.addActionListener(e -> {
             String name = variable.getText().trim();
             if (!VARIABLE.matcher(name).matches()) {
@@ -144,15 +151,17 @@ final class ExtractThisDialog extends JDialog {
             dispose();
         });
         cancel.addActionListener(e -> dispose());
-        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, UiTokens.SPACE_2, 0));
+        buttons.setOpaque(false);
         buttons.add(cancel);
         buttons.add(add);
-        JPanel south = new JPanel(new BorderLayout(0, 10));
+        JPanel south = new JPanel(new BorderLayout(0, UiTokens.SPACE_2));
+        south.setOpaque(false);
         south.add(form, BorderLayout.CENTER);
         south.add(buttons, BorderLayout.SOUTH);
         content.add(south, BorderLayout.SOUTH);
 
-        setContentPane(content);
+        bodyPanel().add(content, BorderLayout.CENTER);
         getRootPane().setDefaultButton(add);
         pack();
         setLocationRelativeTo(owner);

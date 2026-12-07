@@ -255,21 +255,12 @@ public class ClaudeCodePanel extends JPanel {
     }
 
     /**
-     * Creates a styled header button.
+     * Creates a styled header button using the shared design system.
      */
     private JButton createHeaderButton(String text, String tooltip) {
-        JButton button = new JButton(text);
+        JButton button = new org.qainsights.jmeter.ai.gui.ds.DsButton(
+                text, org.qainsights.jmeter.ai.gui.ds.DsButton.Kind.OUTLINED).compact();
         button.setToolTipText(tooltip);
-        button.setFont(UiTokens.caption(button.getFont()));
-        button.setBackground(ThemeColors.elevatedSurface());
-        button.setForeground(ThemeColors.foreground());
-        button.setFocusPainted(false);
-        button.setContentAreaFilled(false);
-        button.setOpaque(true);
-        button.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(ThemeColors.separator(), 1, true),
-                BorderFactory.createEmptyBorder(3, 8, 3, 8)));
-        button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         return button;
     }
 

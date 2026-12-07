@@ -4,79 +4,98 @@ import java.awt.*;
 import java.net.URI;
 import javax.swing.*;
 import org.apache.jmeter.gui.GuiPackage;
+import org.qainsights.jmeter.ai.gui.ds.DsButton;
+import org.qainsights.jmeter.ai.gui.ds.DsDialog;
+import org.qainsights.jmeter.ai.gui.ds.DsField;
+import org.qainsights.jmeter.ai.gui.ds.DsScrollPane;
+import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 
 /**
  * Modal dialog to configure a new recording session.
  */
-public final class RecordingConfigDialog extends JDialog {
+public final class RecordingConfigDialog extends DsDialog {
 
     private final JTextArea promptArea = new JTextArea(4, 30);
     private final JTextField baseUriField = new JTextField(30);
     private final JComboBox<String> browserCombo = new JComboBox<>(new String[]{"chromium", "firefox"});
     private final JCheckBox discardChangesCheck = new JCheckBox("Unsaved changes detected. Discard and replace current test plan?", false);
-    
+
     private SessionConfig resultConfig;
     private boolean confirmed = false;
 
     public RecordingConfigDialog(Frame owner) {
-        super(owner, "Configure Feather Wand Record Mode", true);
+        super(owner,
+                "Configure Record Mode",
+                "Capture a browser journey into JMeter HTTP samplers",
+                null,
+                true,
+                false);
         initComponents();
     }
 
     private void initComponents() {
-        setLayout(new BorderLayout(10, 10));
+        JPanel root = new JPanel(new BorderLayout(0, UiTokens.SPACE_2));
+        root.setOpaque(false);
         JPanel panel = new JPanel(new GridBagLayout());
-        panel.setBorder(BorderFactory.createEmptyBorder(15, 15, 15, 15));
+        panel.setOpaque(false);
+        panel.setBorder(BorderFactory.createEmptyBorder(
+                UiTokens.SPACE_4, UiTokens.SPACE_4, UiTokens.SPACE_2, UiTokens.SPACE_4));
         GridBagConstraints gbc = new GridBagConstraints();
         gbc.fill = GridBagConstraints.HORIZONTAL;
-        gbc.insets = new Insets(5, 5, 5, 5);
+        gbc.insets = new Insets(UiTokens.SPACE_1, UiTokens.SPACE_1, UiTokens.SPACE_1, UiTokens.SPACE_1);
 
         setupFields(panel, gbc);
 
-        add(panel, BorderLayout.CENTER);
-        add(createButtonsPanel(), BorderLayout.SOUTH);
+        root.add(panel, BorderLayout.CENTER);
+        root.add(createButtonsPanel(), BorderLayout.SOUTH);
+        bodyPanel().add(root, BorderLayout.CENTER);
         pack();
         setLocationRelativeTo(getParent());
     }
 
     private void setupFields(JPanel panel, GridBagConstraints gbc) {
         gbc.gridx = 0; gbc.gridy = 0;
-        panel.add(new JLabel("User Intent / Prompt:"), gbc);
+        JLabel promptLabel = new JLabel("User intent / prompt");
+        promptLabel.setFont(UiTokens.label(promptLabel.getFont()));
+        panel.add(promptLabel, gbc);
         gbc.gridx = 1;
         promptArea.setLineWrap(true);
         promptArea.setWrapStyleWord(true);
-        panel.add(new JScrollPane(promptArea), gbc);
+        panel.add(DsScrollPane.style(new JScrollPane(promptArea)), gbc);
 
         gbc.gridx = 0; gbc.gridy = 1;
-        panel.add(new JLabel("Base URI:"), gbc);
+        JLabel uriLabel = new JLabel("Base URI");
+        uriLabel.setFont(UiTokens.label(uriLabel.getFont()));
+        panel.add(uriLabel, gbc);
         gbc.gridx = 1;
         baseUriField.setText("https://");
-        panel.add(baseUriField, gbc);
+        panel.add(new DsField(baseUriField), gbc);
 
         gbc.gridx = 0; gbc.gridy = 2;
-        panel.add(new JLabel("Browser:"), gbc);
+        JLabel browserLabel = new JLabel("Browser");
+        browserLabel.setFont(UiTokens.label(browserLabel.getFont()));
+        panel.add(browserLabel, gbc);
         gbc.gridx = 1;
-        panel.add(browserCombo, gbc);
+        panel.add(new DsField(browserCombo), gbc);
 
         if (GuiPackage.getInstance() != null && GuiPackage.getInstance().isDirty()) {
             gbc.gridx = 0; gbc.gridy = 3; gbc.gridwidth = 2;
+            discardChangesCheck.setOpaque(false);
             panel.add(discardChangesCheck, gbc);
         }
     }
 
     private JPanel createButtonsPanel() {
-        JPanel btnPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 10));
-        JButton cancel = new JButton("Cancel");
+        JPanel btnPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, UiTokens.SPACE_2, UiTokens.SPACE_3));
+        btnPanel.setOpaque(false);
+        btnPanel.setBorder(BorderFactory.createEmptyBorder(0, UiTokens.SPACE_4, 0, UiTokens.SPACE_4));
+        JButton cancel = new DsButton("Cancel", DsButton.Kind.GHOST);
         cancel.addActionListener(e -> dispose());
-        JButton start = new JButton("Start Session");
+        JButton start = new DsButton("Start Session", DsButton.Kind.PRIMARY);
         start.addActionListener(e -> validateAndConfirm());
         btnPanel.add(cancel);
         btnPanel.add(start);
         getRootPane().setDefaultButton(start);
-        getRootPane().registerKeyboardAction(
-                e -> dispose(),
-                KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ESCAPE, 0),
-                JComponent.WHEN_IN_FOCUSED_WINDOW);
         return btnPanel;
     }
 

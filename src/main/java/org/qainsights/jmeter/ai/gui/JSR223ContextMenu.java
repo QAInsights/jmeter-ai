@@ -202,6 +202,7 @@ public class JSR223ContextMenu {
                     new ActionEvent(e.getSource(), e.getID(), ActionNames.FUNCTIONS));
         });
         popupMenu.add(functionsDialogItem);
+        org.qainsights.jmeter.ai.gui.ds.DsPopup.styleMenu(popupMenu);
 
         popupMenu.addPopupMenuListener(new PopupMenuListener() {
             @Override

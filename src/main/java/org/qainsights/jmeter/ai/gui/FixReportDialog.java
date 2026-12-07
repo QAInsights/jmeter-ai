@@ -27,21 +27,24 @@ import javax.swing.UIManager;
 import javax.swing.text.BadLocationException;
 
 import org.apache.jmeter.gui.GuiPackage;
+import org.qainsights.jmeter.ai.gui.ds.DsButton;
+import org.qainsights.jmeter.ai.gui.ds.DsDialog;
+import org.qainsights.jmeter.ai.gui.ds.DsScrollPane;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 
 /** Displays a Make it pass Markdown report inside JMeter. */
-final class FixReportDialog extends JDialog {
+final class FixReportDialog extends DsDialog {
     private static final String READ_ERROR = "The report file could not be read.";
 
     private final File reportFile;
     private final Consumer<String> reportFallback;
     private final JTextPane reportPane = MarkdownLinkSupport.createPane();
-    private final JButton copyButton = new JButton("Copy");
+    private final JButton copyButton = new DsButton("Copy", DsButton.Kind.OUTLINED).compact();
     private final String markdown;
 
     FixReportDialog(File reportFile, Consumer<String> reportFallback) {
-        super(mainFrame(), "Make it pass report", ModalityType.MODELESS);
+        super(mainFrame(), "Make it pass report", null, null, false, true);
         this.reportFile = reportFile;
         this.reportFallback = reportFallback == null ? ignored -> { } : reportFallback;
 
@@ -60,18 +63,17 @@ final class FixReportDialog extends JDialog {
         markdown = content;
         copyButton.setEnabled(readable);
 
-        setContentPane(buildContent(path));
+        bodyPanel().add(buildContent(path), BorderLayout.CENTER);
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
-        configureEscape();
         setSize(780, 640);
         setLocationRelativeTo(getOwner());
     }
 
     private JPanel buildContent(String path) {
         JPanel root = new JPanel(new BorderLayout(0, UiTokens.SPACE_3));
-        root.setBackground(ThemeColors.canvas());
+        root.setOpaque(false);
         root.setBorder(BorderFactory.createEmptyBorder(
-                UiTokens.SPACE_4, UiTokens.SPACE_4, UiTokens.SPACE_3, UiTokens.SPACE_4));
+                UiTokens.SPACE_3, UiTokens.SPACE_4, UiTokens.SPACE_3, UiTokens.SPACE_4));
 
         reportPane.setEditable(false);
         reportPane.setBackground(ThemeColors.canvas());
@@ -88,9 +90,7 @@ final class FixReportDialog extends JDialog {
         }
         reportPane.setCaretPosition(0);
 
-        JScrollPane scrollPane = new JScrollPane(reportPane);
-        scrollPane.setBorder(BorderFactory.createLineBorder(ThemeColors.border()));
-        scrollPane.getViewport().setBackground(ThemeColors.canvas());
+        JScrollPane scrollPane = DsScrollPane.style(new JScrollPane(reportPane));
         root.add(scrollPane, BorderLayout.CENTER);
 
         JTextField pathField = new JTextField(path);
@@ -101,9 +101,9 @@ final class FixReportDialog extends JDialog {
         pathField.setForeground(ThemeColors.secondaryText());
         pathField.setToolTipText(path);
 
-        JButton openButton = new JButton("Open file");
+        JButton openButton = new DsButton("Open file", DsButton.Kind.OUTLINED).compact();
         openButton.addActionListener(event -> openFile());
-        JButton closeButton = new JButton("Close");
+        JButton closeButton = new DsButton("Close", DsButton.Kind.PRIMARY).compact();
         closeButton.addActionListener(event -> dispose());
 
         JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, UiTokens.SPACE_2, 0));

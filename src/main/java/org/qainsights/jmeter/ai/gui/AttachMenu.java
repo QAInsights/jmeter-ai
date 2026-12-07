@@ -31,12 +31,6 @@ class AttachMenu extends JPopupMenu {
     AttachMenu(Component parent, AttachmentBar attachmentBar) {
         this.parent = parent;
         this.attachmentBar = attachmentBar;
-        setBackground(ThemeColors.elevatedSurface());
-        setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(ThemeColors.separator()),
-                BorderFactory.createEmptyBorder(
-                        UiTokens.SPACE_1, UiTokens.SPACE_1,
-                        UiTokens.SPACE_1, UiTokens.SPACE_1)));
 
         JMenuItem browse = new JMenuItem("Attach file…");
         browse.addActionListener(e -> {
@@ -58,6 +52,7 @@ class AttachMenu extends JPopupMenu {
             browseForFile(binDirectory());
         });
         add(results);
+        org.qainsights.jmeter.ai.gui.ds.DsPopup.styleMenu(this);
     }
 
     /** Opens a chooser (optionally pre-pointed at a directory) and attaches the pick. */
