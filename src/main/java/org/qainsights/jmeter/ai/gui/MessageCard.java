@@ -101,18 +101,23 @@ class MessageCard extends JPanel {
         this.messageProcessor = messageProcessor;
 
         // Always non-opaque: the user bubble's rounded background is painted
-        // manually in paintComponent (a JPanel background fill is rectangular).
+        // manually on the inner bubble panel (a JPanel fill is rectangular).
         setOpaque(false);
-        setBorder(
-            BorderFactory.createCompoundBorder(
-                BorderFactory.createEmptyBorder(
-                        UiTokens.SPACE_1, UiTokens.SPACE_2,
-                        UiTokens.SPACE_1, UiTokens.SPACE_2),
-                BorderFactory.createEmptyBorder(
-                        UiTokens.SPACE_2, UiTokens.SPACE_3,
-                        UiTokens.SPACE_3, UiTokens.SPACE_3)
-            )
-        );
+        if (role == Role.USER) {
+            setBorder(BorderFactory.createEmptyBorder(
+                    UiTokens.SPACE_1, UiTokens.SPACE_2, 0, UiTokens.SPACE_2));
+        } else {
+            setBorder(
+                BorderFactory.createCompoundBorder(
+                    BorderFactory.createEmptyBorder(
+                            UiTokens.SPACE_1, UiTokens.SPACE_2,
+                            UiTokens.SPACE_1, UiTokens.SPACE_2),
+                    BorderFactory.createEmptyBorder(
+                            UiTokens.SPACE_2, UiTokens.SPACE_3,
+                            UiTokens.SPACE_3, UiTokens.SPACE_3)
+                )
+            );
+        }
 
         JPanel top = new JPanel();
         top.setLayout(new BoxLayout(top, BoxLayout.Y_AXIS));
@@ -122,7 +127,6 @@ class MessageCard extends JPanel {
         chipsPanel.setOpaque(false);
         chipsPanel.setVisible(false);
         top.add(chipsPanel);
-        add(top, BorderLayout.NORTH);
 
         body = MarkdownLinkSupport.createPane();
         body.setEditable(false);
@@ -144,7 +148,14 @@ class MessageCard extends JPanel {
             }
         });
         body.setOpaque(false);
-        add(body, BorderLayout.CENTER);
+        if (role == Role.USER) {
+            body.setMargin(new Insets(UiTokens.SPACE_1, 0, 0, 0));
+            JPanel bubblePanel = createUserBubblePanel(top, body);
+            add(new UserBubbleRow(bubblePanel, top, body), BorderLayout.CENTER);
+        } else {
+            add(top, BorderLayout.NORTH);
+            add(body, BorderLayout.CENTER);
+        }
         actionsBar = new MessageActionsBar(
                 role,
                 () -> role == Role.USER ? textWithAttachmentNames() : getText(),
@@ -538,36 +549,150 @@ class MessageCard extends JPanel {
         }
     }
 
+    private static final double USER_BUBBLE_MAX_WIDTH_RATIO = 0.82;
+    private static final int USER_BUBBLE_MIN_WIDTH = 120;
+
     /**
-     * Paints the user bubble as a rounded card (fill + subtle 1px border)
-     * inside the outer spacing margin. Assistant cards paint nothing here
-     * and stay flat.
+     * Wraps a user message's header and body in a rounded card (fill + subtle
+     * 1px border) so the bubble hugs the text while {@link MessageActionsBar}
+     * sits cleanly underneath outside the bubble.
      */
-    @Override
-    protected void paintComponent(java.awt.Graphics g) {
-        if (role == Role.USER) {
-            java.awt.Graphics2D g2 = (java.awt.Graphics2D) g.create();
-            try {
-                g2.setRenderingHint(
-                    java.awt.RenderingHints.KEY_ANTIALIASING,
-                    java.awt.RenderingHints.VALUE_ANTIALIAS_ON
-                );
-                Insets outer = new Insets(
-                        UiTokens.SPACE_1, UiTokens.SPACE_2,
-                        UiTokens.SPACE_1, UiTokens.SPACE_2);
-                int x = outer.left;
-                int y = outer.top;
-                int w = getWidth() - outer.left - outer.right - 1;
-                int h = getHeight() - outer.top - outer.bottom - 1;
-                g2.setColor(getBackground());
-                g2.fillRoundRect(x, y, w, h, BUBBLE_ARC, BUBBLE_ARC);
-                g2.setColor(ThemeColors.blend(
-                        ThemeColors.accent(), ThemeColors.separator(), 0.22f));
-                g2.drawRoundRect(x, y, w, h, BUBBLE_ARC, BUBBLE_ARC);
-            } finally {
-                g2.dispose();
+    private JPanel createUserBubblePanel(JPanel top, JTextPane body) {
+        JPanel bubble = new JPanel(new BorderLayout()) {
+            @Override
+            protected void paintComponent(java.awt.Graphics g) {
+                java.awt.Graphics2D g2 = (java.awt.Graphics2D) g.create();
+                try {
+                    g2.setRenderingHint(
+                            java.awt.RenderingHints.KEY_ANTIALIASING,
+                            java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+                    int w = getWidth() - 1;
+                    int h = getHeight() - 1;
+                    if (w > 0 && h > 0) {
+                        g2.setColor(MessageCard.this.getBackground());
+                        g2.fillRoundRect(0, 0, w, h, BUBBLE_ARC, BUBBLE_ARC);
+                        g2.setColor(ThemeColors.blend(
+                                ThemeColors.accent(), ThemeColors.separator(), 0.22f));
+                        g2.drawRoundRect(0, 0, w, h, BUBBLE_ARC, BUBBLE_ARC);
+                    }
+                } finally {
+                    g2.dispose();
+                }
+                super.paintComponent(g);
+            }
+        };
+        bubble.setOpaque(false);
+        bubble.setBorder(BorderFactory.createEmptyBorder(
+                UiTokens.SPACE_2, UiTokens.SPACE_3,
+                UiTokens.SPACE_2, UiTokens.SPACE_3));
+        bubble.add(top, BorderLayout.NORTH);
+        bubble.add(body, BorderLayout.CENTER);
+        return bubble;
+    }
+
+    /**
+     * Right-aligns the user bubble within the transcript row, sizing it snugly
+     * to its content up to {@link #USER_BUBBLE_MAX_WIDTH_RATIO} of the row width.
+     */
+    private final class UserBubbleRow extends JPanel {
+        private final JPanel bubblePanel;
+        private final JPanel top;
+        private final JTextPane body;
+        private int lastLayoutWidth = -1;
+
+        UserBubbleRow(JPanel bubblePanel, JPanel top, JTextPane body) {
+            super(null);
+            this.bubblePanel = bubblePanel;
+            this.top = top;
+            this.body = body;
+            setOpaque(false);
+            add(bubblePanel);
+        }
+
+        private int availableRowWidth() {
+            if (getWidth() > 0) {
+                return getWidth();
+            }
+            Insets cardInsets = MessageCard.this.getInsets();
+            int cardInsetsH = cardInsets.left + cardInsets.right;
+            if (MessageCard.this.getWidth() > 0) {
+                return Math.max(0, MessageCard.this.getWidth() - cardInsetsH);
+            }
+            Container parent = MessageCard.this.getParent();
+            if (parent != null && parent.getWidth() > 0) {
+                return Math.max(0, parent.getWidth() - cardInsetsH);
+            }
+            return 0;
+        }
+
+        private int unwrappedBodyWidth() {
+            Insets bodyInsets = body.getInsets();
+            Font font = body.getFont();
+            if (font == null) {
+                return body.getPreferredSize().width;
+            }
+            java.awt.FontMetrics fm = body.getFontMetrics(font);
+            String text = body.getText();
+            int maxLine = 0;
+            if (text != null && !text.isEmpty()) {
+                for (String line : text.split("\n", -1)) {
+                    maxLine = Math.max(maxLine, fm.stringWidth(line));
+                }
+            }
+            return maxLine + bodyInsets.left + bodyInsets.right + 4;
+        }
+
+        private int bubbleWidthForRow(int rowW) {
+            Insets bi = bubblePanel.getInsets();
+            int naturalW = Math.max(top.getPreferredSize().width, unwrappedBodyWidth())
+                    + bi.left + bi.right;
+            if (rowW <= 0) {
+                return naturalW;
+            }
+            int minW = Math.min(rowW, USER_BUBBLE_MIN_WIDTH);
+            int maxW = Math.max(minW, (int) Math.round(rowW * USER_BUBBLE_MAX_WIDTH_RATIO));
+            return Math.min(maxW, Math.max(minW, naturalW));
+        }
+
+        private int bubbleHeightForWidth(int bubbleW) {
+            Insets bi = bubblePanel.getInsets();
+            int contentW = Math.max(1, bubbleW - bi.left - bi.right);
+            int topH = top.getPreferredSize().height;
+            Insets bodyInsets = body.getInsets();
+            int textW = Math.max(1, contentW - bodyInsets.left - bodyInsets.right);
+            javax.swing.text.View rootView = body.getUI().getRootView(body);
+            rootView.setSize(textW, Short.MAX_VALUE);
+            int bodyH = (int) Math.ceil(rootView.getPreferredSpan(javax.swing.text.View.Y_AXIS))
+                    + bodyInsets.top + bodyInsets.bottom;
+            return bi.top + topH + bodyH + bi.bottom;
+        }
+
+        @Override
+        public Dimension getPreferredSize() {
+            int rowW = availableRowWidth();
+            int bubbleW = bubbleWidthForRow(rowW);
+            int bubbleH = bubbleHeightForWidth(bubbleW);
+            return new Dimension(rowW > 0 ? rowW : bubbleW, bubbleH);
+        }
+
+        @Override
+        public void doLayout() {
+            int rowW = getWidth();
+            if (rowW <= 0) {
+                return;
+            }
+            int bubbleW = bubbleWidthForRow(rowW);
+            int bubbleH = bubbleHeightForWidth(bubbleW);
+            int h = getHeight() > 0 ? Math.min(getHeight(), bubbleH) : bubbleH;
+            int x = Math.max(0, rowW - bubbleW);
+            bubblePanel.setBounds(x, 0, bubbleW, h);
+            bubblePanel.doLayout();
+            if (rowW != lastLayoutWidth) {
+                lastLayoutWidth = rowW;
+                if (getHeight() > 0 && bubbleH != getHeight()) {
+                    SwingUtilities.invokeLater(MessageCard.this::fitRenderedHeight);
+                }
             }
         }
-        super.paintComponent(g);
     }
 }

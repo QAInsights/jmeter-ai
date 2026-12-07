@@ -43,10 +43,14 @@ class MessageCardTest {
     void userBubblePaintsRoundedBackground() {
         MessageCard card = card(MessageCard.Role.USER);
         card.setPlainContent("hello");
-        card.setSize(300, 80);
+        card.setSize(400, 100);
+        card.doLayout();
+        for (Component c : card.getComponents()) {
+            c.doLayout();
+        }
 
         java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(
-            300, 80, java.awt.image.BufferedImage.TYPE_INT_ARGB
+            400, 100, java.awt.image.BufferedImage.TYPE_INT_ARGB
         );
         java.awt.Graphics2D g2 = img.createGraphics();
         card.paint(g2);
@@ -54,8 +58,12 @@ class MessageCardTest {
 
         int bubble = org.qainsights.jmeter.ai.gui.theme.ThemeColors
             .userBubbleBackground().getRGB();
-        // Center of the card is filled with the bubble color
-        assertEquals(bubble, img.getRGB(150, 40));
+        // Inside the right-aligned bubble (near right edge, top half) is filled with the bubble color
+        assertEquals(bubble, img.getRGB(340, 18));
+        // Left side of a short user message stays transparent (bubble is right-aligned)
+        assertEquals(0, img.getRGB(20, 18) >>> 24);
+        // Bottom band where MessageActionsBar sits stays transparent (no dead space inside the bubble)
+        assertEquals(0, img.getRGB(340, 92) >>> 24);
         // The outer corner (inside the spacing margin) stays transparent
         assertEquals(0, img.getRGB(1, 1) >>> 24);
     }
