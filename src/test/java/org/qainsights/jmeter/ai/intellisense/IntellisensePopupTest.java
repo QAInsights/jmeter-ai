@@ -8,10 +8,12 @@ import java.awt.Font;
 import java.awt.GraphicsEnvironment;
 import java.awt.Point;
 import java.awt.Rectangle;
+import java.awt.Toolkit;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JPopupMenu;
@@ -121,42 +123,78 @@ public class IntellisensePopupTest {
         });
     }
 
+    private static void flushAwt() throws Exception {
+        Toolkit.getDefaultToolkit().sync();
+        SwingUtilities.invokeAndWait(() -> { });
+    }
+
     @Test
     void resizeKeepsAnOpenPopupOnScreenNearTheTopEdge() throws Exception {
         assumeFalse(GraphicsEnvironment.isHeadless());
-        SwingUtilities.invokeAndWait(() -> {
-            JFrame frame = new JFrame();
-            JTextField composer = new JTextField();
-            IntellisensePopup open = new IntellisensePopup();
-            try {
+        AtomicReference<JFrame> frameRef = new AtomicReference<>();
+        AtomicReference<JTextField> composerRef = new AtomicReference<>();
+        AtomicReference<IntellisensePopup> openRef = new AtomicReference<>();
+        AtomicReference<Rectangle> screenRef = new AtomicReference<>();
+        List<String> suggestions = List.of("@code", "@lint");
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                JFrame frame = new JFrame();
+                JTextField composer = new JTextField();
                 Rectangle screen = frame.getGraphicsConfiguration().getBounds();
                 frame.setUndecorated(true);
                 frame.add(composer, BorderLayout.SOUTH);
                 frame.setBounds(screen.x + 50, screen.y + 20, 540, 140);
                 frame.setVisible(true);
-                List<String> suggestions = List.of("@code", "@lint");
-                open.showAbove(composer, 0, 0, suggestions);
-                open.setSelectedIndex(1);
-                JPopupMenu menu = (JPopupMenu) open.scrollPane.getParent();
-                assertTrue(menu.getLocationOnScreen().y > screen.y);
+                frameRef.set(frame);
+                composerRef.set(composer);
+                openRef.set(new IntellisensePopup());
+                screenRef.set(screen);
+            });
+            flushAwt();
+            verifyResizedPopupClampsOnScreen(
+                    composerRef.get(), openRef.get(), screenRef.get(), suggestions);
+        } finally {
+            SwingUtilities.invokeAndWait(() -> {
+                if (openRef.get() != null) {
+                    openRef.get().hide();
+                }
+                if (frameRef.get() != null) {
+                    frameRef.get().dispose();
+                }
+            });
+        }
+    }
 
-                Font base = composer.getFont();
-                open.applyZoom(base.deriveFont(base.getSize2D() * 2f), 2f);
-                open.resizeAbove(composer, new Point());
-
-                assertTrue(composer.getLocationOnScreen().y - menu.getHeight() < screen.y);
-                Point resizedLocation = menu.getLocationOnScreen();
-                assertTrue(screen.contains(new Rectangle(resizedLocation, menu.getSize())));
-                assertEquals("@lint", open.getSelectedValue());
-
-                open.hide();
-                open.showAbove(composer, 0, 0, suggestions);
-                assertEquals(menu.getLocationOnScreen(), resizedLocation);
-            } finally {
-                open.hide();
-                frame.dispose();
-            }
+    private static void verifyResizedPopupClampsOnScreen(
+            JTextField composer, IntellisensePopup open,
+            Rectangle screen, List<String> suggestions) throws Exception {
+        AtomicReference<JPopupMenu> menuRef = new AtomicReference<>();
+        SwingUtilities.invokeAndWait(() -> {
+            open.showAbove(composer, 0, 0, suggestions);
+            open.setSelectedIndex(1);
+            JPopupMenu menu = (JPopupMenu) open.scrollPane.getParent();
+            menuRef.set(menu);
+            assertTrue(menu.getLocationOnScreen().y > screen.y);
+            Font base = composer.getFont();
+            open.applyZoom(base.deriveFont(base.getSize2D() * 2f), 2f);
+            open.resizeAbove(composer, new Point());
         });
+        flushAwt();
+        AtomicReference<Point> resizedLocationRef = new AtomicReference<>();
+        SwingUtilities.invokeAndWait(() -> {
+            JPopupMenu menu = menuRef.get();
+            int popupHeight = Math.max(menu.getHeight(), menu.getPreferredSize().height);
+            assertTrue(composer.getLocationOnScreen().y - popupHeight < screen.y);
+            Point resizedLocation = menu.getLocationOnScreen();
+            assertTrue(screen.contains(new Rectangle(resizedLocation, menu.getSize())));
+            assertEquals("@lint", open.getSelectedValue());
+            resizedLocationRef.set(resizedLocation);
+            open.hide();
+            open.showAbove(composer, 0, 0, suggestions);
+        });
+        flushAwt();
+        SwingUtilities.invokeAndWait(() ->
+                assertEquals(menuRef.get().getLocationOnScreen(), resizedLocationRef.get()));
     }
 
     @Test
