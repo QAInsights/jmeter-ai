@@ -16,8 +16,13 @@ public final class UiTokens {
     public static final int RADIUS_SMALL = 8;
     public static final int RADIUS_MEDIUM = 12;
     public static final int RADIUS_LARGE = 18;
+    public static final int RADIUS_PILL = 999;
 
     public static final int CONTROL_HEIGHT = 32;
+    public static final int COMPACT_CONTROL_HEIGHT = 28;
+    public static final int PILL_HEIGHT = 24;
+    public static final int DIALOG_HEADER_HEIGHT = 48;
+    public static final int TABLE_ROW_HEIGHT = 28;
     public static final int ICON_BUTTON_SIZE = 32;
     public static final int BUTTON_COMPACT_HORIZONTAL_INSET = 6;
     public static final int BUTTON_STANDARD_HORIZONTAL_INSET = 11;
@@ -62,6 +67,34 @@ public final class UiTokens {
 
     public static Font caption(Font base) {
         return font(base, Font.PLAIN, -2f);
+    }
+
+    /** Monospace font scaled relative to the active UI font for metrics, code, and keycaps. */
+    public static Font mono(Font base) {
+        return mono(base, -1f);
+    }
+
+    /** Monospace font scaled by {@code delta} relative to the active UI font. */
+    public static Font mono(Font base, float delta) {
+        Font reference = base != null ? base : UIManager.getFont("Label.font");
+        float targetSize = reference != null
+                ? Math.max(10f, reference.getSize2D() + delta)
+                : Math.max(10f, 12f + delta);
+        Font editorFont = UIManager.getFont("TextArea.font");
+        if (editorFont != null && isMonospacedFamily(editorFont.getFamily())) {
+            return editorFont.deriveFont(Font.PLAIN, targetSize);
+        }
+        return new Font(Font.MONOSPACED, Font.PLAIN, Math.round(targetSize)).deriveFont(targetSize);
+    }
+
+    private static boolean isMonospacedFamily(String family) {
+        if (family == null) {
+            return false;
+        }
+        String lower = family.toLowerCase(java.util.Locale.ROOT);
+        return lower.contains("mono") || lower.contains("consolas")
+                || lower.contains("menlo") || lower.contains("courier")
+                || lower.contains("fira code") || lower.contains("source code");
     }
 
     private static Font font(Font base, int style, float delta) {
