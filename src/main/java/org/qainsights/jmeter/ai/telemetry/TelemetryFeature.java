@@ -115,7 +115,9 @@ public enum TelemetryFeature {
     FIX_ASSERTIONS_ADDED("fix_assertions_added"),
     FIX_SOFT_FAILURE("fix_soft_failure"),
     FIX_CONCURRENCY_FIXED("fix_concurrency_fixed"),
-    FIX_CONCURRENCY_WARN("fix_concurrency_warn");
+    FIX_CONCURRENCY_WARN("fix_concurrency_warn"),
+    FEEDBACK_GOOD("feedback_good"),
+    FEEDBACK_BAD("feedback_bad");
 
     private final String wireName;
 

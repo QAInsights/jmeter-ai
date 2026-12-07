@@ -49,6 +49,9 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
     private Runnable retryHandler;
     private java.util.function.Supplier<String> assistantMetadataSupplier;
     private WelcomePanel welcomePanel;
+    private Consumer<WelcomeUseCaseGrid.UseCase> welcomeUseCaseHandler;
+    private Consumer<FollowUpChipsPanel.Suggestion> followUpHandler;
+    private FollowUpChipsPanel followUpChipsPanel;
     private javax.swing.JLabel inlineNotice;
 
     TranscriptView(Font baseFont) {
@@ -62,6 +65,18 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
 
     // --- Messages -----------------------------------------------------------
 
+    void setWelcomeUseCaseHandler(Consumer<WelcomeUseCaseGrid.UseCase> handler) {
+        this.welcomeUseCaseHandler = handler;
+    }
+
+    void setFollowUpHandler(Consumer<FollowUpChipsPanel.Suggestion> handler) {
+        this.followUpHandler = handler;
+    }
+
+    FollowUpChipsPanel followUpChipsPanel() {
+        return followUpChipsPanel;
+    }
+
     void showWelcome(String markdown) {
         showWelcome(markdown, null, List.of(), null);
     }
@@ -69,7 +84,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
     void showWelcome(String markdown, Runnable connect,
                      List<WelcomeCardSpec> cards, Consumer<WelcomeCardSpec> onCardClick) {
         dismissWelcome();
-        welcomePanel = new WelcomePanel(markdown, baseFont, connect, cards, onCardClick);
+        welcomePanel = new WelcomePanel(markdown, baseFont, connect, cards, onCardClick, welcomeUseCaseHandler);
         welcomePanel.setAlignmentX(Component.LEFT_ALIGNMENT);
         insertBeforeGlue(welcomePanel);
         firePropertyChange("welcomeShowing", false, true);
@@ -148,6 +163,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
     /** Adds a user message bubble (plain text, no markdown parsing). */
     void addUserMessage(String text) {
         dismissInlineNotice();
+        dismissFollowUpChips();
         finishActivityIfRunning();
         MessageCard card = new MessageCard(
             MessageCard.Role.USER, baseFont, messageProcessor
@@ -174,7 +190,10 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         card.setMarkdownContent(markdown);
         addCard(card);
         attachRetryToLatestAssistant(card);
+        showFollowUpChips(markdown);
     }
+
+    private static final String SYSTEM_NOTE_TONE_KEY = "featherwand.systemNoteTone";
 
     /** Adds a small colored system note (errors, cancellations, status). */
     void addSystemMessage(String text, Color color) {
@@ -184,18 +203,57 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         note.setOpaque(true);
         note.setLineWrap(true);
         note.setWrapStyleWord(true);
-        Color tone = color != null ? color : ThemeColors.secondaryText();
-        note.setForeground(tone);
-        note.setBackground(ThemeColors.subtleSurface());
+        String toneKind = classifySystemTone(color);
+        note.putClientProperty(SYSTEM_NOTE_TONE_KEY, toneKind);
+        Color bg = ThemeColors.subtleSurface();
+        Color tone = color != null ? color : ThemeColors.secondaryText(bg);
+        styleSystemNote(note, tone, bg);
         note.setFont(UiTokens.caption(note.getFont()));
+        note.setAlignmentX(Component.LEFT_ALIGNMENT);
+        insertBeforeGlue(note);
+        relayout(note);
+    }
+
+    private static String classifySystemTone(Color color) {
+        if (color == null) {
+            return "neutral";
+        }
+        if (color.equals(ThemeColors.error())) {
+            return "error";
+        }
+        if (color.equals(ThemeColors.warning())) {
+            return "warning";
+        }
+        if (color.equals(ThemeColors.success())) {
+            return "success";
+        }
+        if (color.equals(ThemeColors.info())) {
+            return "info";
+        }
+        return "neutral";
+    }
+
+    private static Color resolveSystemTone(String toneKind, Color bg) {
+        if (toneKind == null) {
+            return ThemeColors.secondaryText(bg);
+        }
+        return switch (toneKind) {
+            case "error" -> ThemeColors.error();
+            case "warning" -> ThemeColors.warning();
+            case "success" -> ThemeColors.success();
+            case "info" -> ThemeColors.info();
+            default -> ThemeColors.secondaryText(bg);
+        };
+    }
+
+    private static void styleSystemNote(JTextArea note, Color tone, Color bg) {
+        note.setForeground(tone);
+        note.setBackground(bg);
         note.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createMatteBorder(0, 3, 0, 0, tone),
                 BorderFactory.createEmptyBorder(
                         UiTokens.SPACE_2, UiTokens.SPACE_3,
                         UiTokens.SPACE_2, UiTokens.SPACE_3)));
-        note.setAlignmentX(Component.LEFT_ALIGNMENT);
-        insertBeforeGlue(note);
-        relayout(note);
     }
 
     // --- Streaming ----------------------------------------------------------
@@ -258,6 +316,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
             relayout(streamingCard);
             attachRetryToLatestAssistant(streamingCard);
             streamingCard = null;
+            showFollowUpChips(fullMarkdown);
         } else if (fullMarkdown != null && !fullMarkdown.isEmpty()) {
             addAssistantMessage(fullMarkdown);
         }
@@ -278,6 +337,29 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         attachRetryToLatestAssistant(streamingCard);
         streamingCard = null;
         return partial;
+    }
+
+    private void showFollowUpChips(String replyMarkdown) {
+        dismissFollowUpChips();
+        if (followUpHandler == null || replyMarkdown == null || replyMarkdown.isBlank()) {
+            return;
+        }
+        List<FollowUpChipsPanel.Suggestion> suggestions = FollowUpChipsPanel.suggestFor(replyMarkdown);
+        if (suggestions.isEmpty()) {
+            return;
+        }
+        followUpChipsPanel = new FollowUpChipsPanel(suggestions, baseFont, followUpHandler);
+        insertBeforeGlue(followUpChipsPanel);
+        relayout(followUpChipsPanel);
+    }
+
+    private void dismissFollowUpChips() {
+        if (followUpChipsPanel != null) {
+            remove(followUpChipsPanel);
+            followUpChipsPanel = null;
+            revalidate();
+            repaint();
+        }
     }
 
     // --- Agent tool activity -------------------------------------------------
@@ -477,6 +559,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
             thinkingCard = null;
         }
         streamingCard = null;
+        dismissFollowUpChips();
         dismissWelcome();
         cards.clear();
         routeCards.clear();
@@ -496,6 +579,9 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         if (welcomePanel != null) {
             welcomePanel.applyFont(font);
         }
+        if (followUpChipsPanel != null) {
+            followUpChipsPanel.applyFont(font);
+        }
     }
 
     /** Re-applies theme-derived colors on look-and-feel changes. */
@@ -503,6 +589,8 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         for (Component child : getComponents()) {
             if (child instanceof MessageCard card) {
                 card.applyTheme();
+            } else if (child instanceof FollowUpChipsPanel chips) {
+                chips.applyTheme();
             } else if (child instanceof WelcomePanel welcome) {
                 welcome.applyTheme();
             } else if (child instanceof ToolActivityGroup group) {
@@ -517,6 +605,10 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
                 card.applyTheme();
             } else if (child instanceof MakeItPassOffer offer) {
                 offer.applyTheme();
+            } else if (child instanceof JTextArea note) {
+                Color bg = ThemeColors.subtleSurface();
+                String toneKind = (String) note.getClientProperty(SYSTEM_NOTE_TONE_KEY);
+                styleSystemNote(note, resolveSystemTone(toneKind, bg), bg);
             }
         }
         if (inlineNotice != null) {

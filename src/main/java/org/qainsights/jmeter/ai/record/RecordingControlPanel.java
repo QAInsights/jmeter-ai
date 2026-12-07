@@ -57,6 +57,14 @@ public final class RecordingControlPanel extends JPanel {
         updateStatus(controller.getSnapshot());
     }
 
+    /** Opens recording setup when idle; does nothing if a session is already active. */
+    public void openSetupIfOff() {
+        if (controller.getSnapshot().state() == RecordingSessionState.OFF) {
+            toggleBtn.setSelected(true);
+            handleStartSession();
+        }
+    }
+
     /**
      * Retention sweep: deletes session directories older than
      * {@code jmeter.ai.record.retention.days} before a new session's artifacts
