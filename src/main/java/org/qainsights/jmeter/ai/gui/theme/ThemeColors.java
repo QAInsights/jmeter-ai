@@ -31,7 +31,7 @@ public final class ThemeColors {
 
     /** Soft red on dark themes, deeper red on light themes. */
     public static Color error() {
-        return isDark() ? new Color(0xE0, 0x6C, 0x75) : new Color(0xB3, 0x26, 0x1E);
+        return isDark() ? new Color(0xF6, 0x99, 0x91) : new Color(0xB3, 0x26, 0x1E);
     }
 
     /** Muted green readable on both dark and light backgrounds. */
@@ -46,7 +46,7 @@ public final class ThemeColors {
 
     /** Informational blue with adequate contrast on both themes. */
     public static Color info() {
-        return isDark() ? new Color(0x61, 0xAF, 0xEF) : new Color(0x0B, 0x5C, 0xAD);
+        return isDark() ? new Color(0x78, 0xBD, 0xF5) : new Color(0x0B, 0x5C, 0xAD);
     }
 
     /** Brand accent (Gemini blue family), slightly lightened on dark themes. */
@@ -83,7 +83,7 @@ public final class ThemeColors {
 
     /** Soft tinted surface for error pills, callouts, and danger button fills. */
     public static Color errorSoft() {
-        return blend(error(), canvas(), isDark() ? 0.20f : 0.11f);
+        return blend(error(), canvas(), isDark() ? 0.12f : 0.11f);
     }
 
     /** Soft tinted surface for success pills, callouts, and added-node highlights. */
@@ -93,12 +93,12 @@ public final class ThemeColors {
 
     /** Soft tinted surface for warning pills and caution banners. */
     public static Color warningSoft() {
-        return blend(warning(), canvas(), isDark() ? 0.20f : 0.12f);
+        return blend(warning(), canvas(), isDark() ? 0.20f : 0.10f);
     }
 
     /** Soft tinted surface for informational pills and callouts. */
     public static Color infoSoft() {
-        return blend(info(), canvas(), isDark() ? 0.20f : 0.11f);
+        return blend(info(), canvas(), isDark() ? 0.16f : 0.11f);
     }
 
     /** Destructive action color, aliased to semantic error for clarity. */
@@ -108,7 +108,7 @@ public final class ThemeColors {
 
     /** Hover fill for destructive action buttons. */
     public static Color dangerHover() {
-        return blend(error(), canvas(), isDark() ? 0.30f : 0.18f);
+        return blend(error(), canvas(), isDark() ? 0.19f : 0.18f);
     }
 
     /** Neutral pill/chip background derived from the active canvas. */

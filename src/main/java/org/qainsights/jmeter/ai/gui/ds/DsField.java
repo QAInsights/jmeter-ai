@@ -34,28 +34,37 @@ public class DsField extends JPanel {
 
     private final JComponent control;
     private final JComponent trailing;
+    private final JLabel suffixLabel;
     private final int controlHeight;
     private final PropertyChangeListener focusListener = event -> refreshFocus();
     private boolean focused;
     private boolean invalid;
 
     public DsField(JComponent control) {
-        this(control, (JComponent) null, UiTokens.CONTROL_HEIGHT);
+        this(control, (JComponent) null, null, UiTokens.CONTROL_HEIGHT);
     }
 
     public DsField(JComponent control, String suffix) {
-        this(control, suffix == null || suffix.isBlank() ? null : suffixLabel(suffix),
-                UiTokens.CONTROL_HEIGHT);
+        this(control, suffix == null || suffix.isBlank() ? null : suffixLabel(suffix));
+    }
+
+    private DsField(JComponent control, JLabel suffixLabel) {
+        this(control, suffixLabel, suffixLabel, UiTokens.CONTROL_HEIGHT);
     }
 
     public DsField(JComponent control, JComponent trailing) {
-        this(control, trailing, UiTokens.CONTROL_HEIGHT);
+        this(control, trailing, null, UiTokens.CONTROL_HEIGHT);
     }
 
     public DsField(JComponent control, JComponent trailing, int controlHeight) {
+        this(control, trailing, null, controlHeight);
+    }
+
+    private DsField(JComponent control, JComponent trailing, JLabel suffixLabel, int controlHeight) {
         super(new BorderLayout(UiTokens.SPACE_2, 0));
         this.control = control;
         this.trailing = trailing;
+        this.suffixLabel = suffixLabel;
         this.controlHeight = Math.max(UiTokens.COMPACT_CONTROL_HEIGHT, controlHeight);
         setOpaque(false);
         setBorder(BorderFactory.createEmptyBorder(0, UiTokens.SPACE_2, 0, UiTokens.SPACE_2));
@@ -93,9 +102,9 @@ public class DsField extends JPanel {
         if (control != null) {
             prepareControl(control);
         }
-        if (trailing instanceof JLabel label) {
-            label.setFont(UiTokens.caption(UIManager.getFont("Label.font")));
-            label.setForeground(ThemeColors.secondaryText());
+        if (suffixLabel != null) {
+            suffixLabel.setFont(UiTokens.caption(UIManager.getFont("Label.font")));
+            suffixLabel.setForeground(ThemeColors.secondaryText());
         }
         refreshFocus();
         repaint();

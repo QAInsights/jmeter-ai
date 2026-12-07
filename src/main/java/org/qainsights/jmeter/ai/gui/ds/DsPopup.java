@@ -83,7 +83,7 @@ public class DsPopup extends JPanel {
             styleMenu(subMenu.getPopupMenu());
         } else if (component instanceof JMenuItem item) {
             item.setFont(body);
-            item.setForeground(item.isEnabled() ? ThemeColors.foreground() : ThemeColors.secondaryText());
+            item.setForeground(ThemeColors.foreground());
             item.setBackground(ThemeColors.popupBackground());
             item.setBorder(BorderFactory.createEmptyBorder(
                     UiTokens.SPACE_1 + 1, UiTokens.SPACE_2, UiTokens.SPACE_1 + 1, UiTokens.SPACE_2));

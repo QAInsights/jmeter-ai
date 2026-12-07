@@ -180,12 +180,30 @@ public class DsDialogHeader extends JPanel {
 
     private void installDragAndDoubleClick(boolean resizable) {
         MouseAdapter handler = new MouseAdapter() {
+            private boolean resizingFromHeader;
+
+            @Override
+            public void mouseMoved(MouseEvent e) {
+                Window window = SwingUtilities.getWindowAncestor(DsDialogHeader.this);
+                if (window instanceof DsDialog dsDialog) {
+                    dsDialog.updateResizeCursor(DsDialogHeader.this, e.getPoint());
+                }
+            }
+
             @Override
             public void mousePressed(MouseEvent e) {
                 if (!SwingUtilities.isLeftMouseButton(e)) {
                     return;
                 }
                 Window window = SwingUtilities.getWindowAncestor(DsDialogHeader.this);
+                if (window instanceof DsDialog dsDialog
+                        && dsDialog.beginEdgeResize(DsDialogHeader.this, e.getPoint(), e.getLocationOnScreen())) {
+                    resizingFromHeader = true;
+                    dragOriginScreen = null;
+                    windowOriginOnDrag = null;
+                    return;
+                }
+                resizingFromHeader = false;
                 if (window != null) {
                     dragOriginScreen = e.getLocationOnScreen();
                     windowOriginOnDrag = window.getLocation();
@@ -194,22 +212,35 @@ public class DsDialogHeader extends JPanel {
 
             @Override
             public void mouseDragged(MouseEvent e) {
-                if (dragOriginScreen == null || windowOriginOnDrag == null) {
+                Window window = SwingUtilities.getWindowAncestor(DsDialogHeader.this);
+                if (resizingFromHeader && window instanceof DsDialog dsDialog) {
+                    dsDialog.dragEdgeResize(e.getLocationOnScreen());
                     return;
                 }
-                Window window = SwingUtilities.getWindowAncestor(DsDialogHeader.this);
-                if (window == null) {
+                if (dragOriginScreen == null || windowOriginOnDrag == null || window == null) {
                     return;
                 }
                 Point current = e.getLocationOnScreen();
+                if (window instanceof DsDialog dsDialog && dsDialog.isMaximized()) {
+                    windowOriginOnDrag = dsDialog.prepareForDrag(current);
+                    dragOriginScreen = current;
+                    return;
+                }
                 int nextX = windowOriginOnDrag.x + (current.x - dragOriginScreen.x);
                 int nextY = windowOriginOnDrag.y + (current.y - dragOriginScreen.y);
-                Point clamped = clampToScreen(window, nextX, nextY);
+                Point clamped = clampToScreen(window, nextX, nextY, current);
                 window.setLocation(clamped);
             }
 
             @Override
             public void mouseReleased(MouseEvent e) {
+                if (resizingFromHeader) {
+                    Window window = SwingUtilities.getWindowAncestor(DsDialogHeader.this);
+                    if (window instanceof DsDialog dsDialog) {
+                        dsDialog.endEdgeResize();
+                    }
+                    resizingFromHeader = false;
+                }
                 dragOriginScreen = null;
                 windowOriginOnDrag = null;
             }
@@ -226,9 +257,13 @@ public class DsDialogHeader extends JPanel {
         addMouseMotionListener(handler);
     }
 
-    /** Clamps window origin so the header stays reachable inside usable screen bounds. */
+    /** Clamps window origin so the header stays reachable inside the destination monitor's usable bounds. */
     static Point clampToScreen(Window window, int x, int y) {
-        GraphicsConfiguration gc = window.getGraphicsConfiguration();
+        return clampToScreen(window, x, y, null);
+    }
+
+    static Point clampToScreen(Window window, int x, int y, Point pointerScreen) {
+        GraphicsConfiguration gc = resolveDestinationConfiguration(window, pointerScreen);
         if (gc == null) {
             return new Point(x, Math.max(0, y));
         }
@@ -241,6 +276,19 @@ public class DsDialogHeader extends JPanel {
         int clampedX = Math.max(minX, Math.min(maxX, x));
         int clampedY = Math.max(minY, Math.min(maxY, y));
         return new Point(clampedX, clampedY);
+    }
+
+    private static GraphicsConfiguration resolveDestinationConfiguration(Window window, Point pointerScreen) {
+        if (pointerScreen != null && !java.awt.GraphicsEnvironment.isHeadless()) {
+            for (java.awt.GraphicsDevice device
+                    : java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().getScreenDevices()) {
+                GraphicsConfiguration candidate = device.getDefaultConfiguration();
+                if (candidate != null && candidate.getBounds().contains(pointerScreen)) {
+                    return candidate;
+                }
+            }
+        }
+        return window != null ? window.getGraphicsConfiguration() : null;
     }
 
     private static Icon closeIcon(int size) {

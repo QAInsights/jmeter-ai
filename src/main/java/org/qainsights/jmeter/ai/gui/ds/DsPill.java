@@ -159,9 +159,6 @@ public class DsPill extends JLabel {
         } else {
             setIcon(null);
         }
-        if (getText() != null && !getText().isBlank()) {
-            getAccessibleContext().setAccessibleName(getText());
-        }
     }
 
     private boolean interactionInstalled;
@@ -187,7 +184,7 @@ public class DsPill extends JLabel {
 
             @Override
             public void mousePressed(MouseEvent e) {
-                if (isEnabled() && onClick != null) {
+                if (javax.swing.SwingUtilities.isLeftMouseButton(e) && isEnabled() && onClick != null) {
                     pressed = true;
                     repaint();
                 }
@@ -195,7 +192,8 @@ public class DsPill extends JLabel {
 
             @Override
             public void mouseReleased(MouseEvent e) {
-                boolean shouldTrigger = pressed && hovered && isEnabled() && onClick != null;
+                boolean shouldTrigger = javax.swing.SwingUtilities.isLeftMouseButton(e)
+                        && pressed && hovered && isEnabled() && onClick != null;
                 pressed = false;
                 repaint();
                 if (shouldTrigger) {
@@ -284,13 +282,41 @@ public class DsPill extends JLabel {
     @Override
     public javax.accessibility.AccessibleContext getAccessibleContext() {
         if (accessibleContext == null) {
-            accessibleContext = new AccessibleJLabel() {
-                @Override
-                public AccessibleRole getAccessibleRole() {
-                    return onClick != null ? AccessibleRole.PUSH_BUTTON : AccessibleRole.LABEL;
-                }
-            };
+            accessibleContext = new AccessibleDsPill();
         }
         return accessibleContext;
+    }
+
+    private final class AccessibleDsPill extends AccessibleJLabel
+            implements javax.accessibility.AccessibleAction {
+
+        @Override
+        public AccessibleRole getAccessibleRole() {
+            return onClick != null ? AccessibleRole.PUSH_BUTTON : AccessibleRole.LABEL;
+        }
+
+        @Override
+        public javax.accessibility.AccessibleAction getAccessibleAction() {
+            return onClick != null ? this : null;
+        }
+
+        @Override
+        public int getAccessibleActionCount() {
+            return onClick != null ? 1 : 0;
+        }
+
+        @Override
+        public String getAccessibleActionDescription(int i) {
+            return (onClick != null && i == 0) ? "Activate" : null;
+        }
+
+        @Override
+        public boolean doAccessibleAction(int i) {
+            if (onClick != null && i == 0 && isEnabled()) {
+                onClick.run();
+                return true;
+            }
+            return false;
+        }
     }
 }

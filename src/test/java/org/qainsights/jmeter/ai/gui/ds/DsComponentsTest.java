@@ -73,9 +73,30 @@ class DsComponentsTest {
             pill.getActionMap().get(actionKey).actionPerformed(new ActionEvent(pill, ActionEvent.ACTION_PERFORMED, ""));
             assertEquals(1, clicks.get());
 
+            // Accessible name tracks setText() and exposes AccessibleAction when clickable.
+            pill.setText("Updated");
+            assertEquals("Updated", pill.getAccessibleContext().getAccessibleName());
+            javax.accessibility.AccessibleAction a11yAction = pill.getAccessibleContext().getAccessibleAction();
+            assertNotNull(a11yAction);
+            assertEquals(1, a11yAction.getAccessibleActionCount());
+            assertTrue(a11yAction.doAccessibleAction(0));
+            assertEquals(2, clicks.get());
+
+            // Right-click must not invoke onClick.
+            pill.dispatchEvent(new java.awt.event.MouseEvent(
+                    pill, java.awt.event.MouseEvent.MOUSE_ENTERED, System.currentTimeMillis(), 0, 5, 5, 0, false));
+            pill.dispatchEvent(new java.awt.event.MouseEvent(
+                    pill, java.awt.event.MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(),
+                    java.awt.event.InputEvent.BUTTON3_DOWN_MASK, 5, 5, 1, false, java.awt.event.MouseEvent.BUTTON3));
+            pill.dispatchEvent(new java.awt.event.MouseEvent(
+                    pill, java.awt.event.MouseEvent.MOUSE_RELEASED, System.currentTimeMillis(),
+                    0, 5, 5, 1, false, java.awt.event.MouseEvent.BUTTON3));
+            assertEquals(2, clicks.get());
+
             DsPill staticPill = new DsPill("Static", DsPill.Tone.WARNING);
             assertFalse(staticPill.isClickable());
             assertEquals(AccessibleRole.LABEL, staticPill.getAccessibleContext().getAccessibleRole());
+            assertEquals(null, staticPill.getAccessibleContext().getAccessibleAction());
         });
     }
 
@@ -94,7 +115,7 @@ class DsComponentsTest {
     }
 
     @Test
-    void dsFieldSupportsSuffixInvalidAndEnabledPropagation() throws Exception {
+    void dsFieldSupportsSuffixInvalidEnabledAndPreservesCallerTrailingLabel() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             JTextField input = new JTextField("150");
             DsField field = new DsField(input, "req/s");
@@ -109,6 +130,14 @@ class DsComponentsTest {
             field.setEnabled(false);
             assertFalse(input.isEnabled());
             paintToImage(field, 180, 32);
+
+            // Caller-supplied trailing JLabel keeps its custom foreground on refreshTheme().
+            JLabel customTrailing = new JLabel("Custom");
+            java.awt.Color customColor = java.awt.Color.MAGENTA;
+            customTrailing.setForeground(customColor);
+            DsField customField = new DsField(new JTextField(), customTrailing);
+            customField.refreshTheme();
+            assertEquals(customColor, customTrailing.getForeground());
         });
     }
 
@@ -120,12 +149,17 @@ class DsComponentsTest {
             paintToImage(popup, 180, 80);
 
             JPopupMenu menu = new JPopupMenu();
-            menu.add(new JMenuItem("Approve"));
+            JMenuItem initiallyDisabled = new JMenuItem("Approve");
+            initiallyDisabled.setEnabled(false);
+            menu.add(initiallyDisabled);
             menu.addSeparator();
             JMenu sub = new JMenu("More");
             sub.add(new JMenuItem("Reset"));
             menu.add(sub);
             assertEquals(menu, DsPopup.styleMenu(menu));
+            initiallyDisabled.setEnabled(true);
+            assertEquals(org.qainsights.jmeter.ai.gui.theme.ThemeColors.foreground(),
+                    initiallyDisabled.getForeground());
 
             JTable table = new JTable(new Object[][] {{"csrfToken", "JSON"}}, new Object[] {"Var", "Type"});
             DsTable.style(table);
@@ -140,7 +174,7 @@ class DsComponentsTest {
     }
 
     @Test
-    void dsDialogEliminatesOsChromePreservesTitleAndHandlesEscapeAndMaximize() throws Exception {
+    void dsDialogEliminatesOsChromePreservesTitleAndHandlesEscapeResizeAndMaximize() throws Exception {
         Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "Requires display (Xvfb) for JDialog");
         SwingUtilities.invokeAndWait(() -> {
             AtomicBoolean closed = new AtomicBoolean();
@@ -151,18 +185,35 @@ class DsComponentsTest {
                     super.handleCloseRequested();
                 }
             };
+            DsDialog fixedDialog = new DsDialog(null, "Shortcuts", null, null, false, false);
             try {
                 assertTrue(dialog.isUndecorated());
+                assertTrue(dialog.isResizable());
+                assertFalse(fixedDialog.isResizable());
                 assertEquals("Workload Designer", dialog.getTitle());
                 assertEquals("Workload Designer", dialog.dialogHeader().titleText());
                 assertTrue(dialog.isEdgeResizable());
                 assertTrue(dialog.dialogHeader().maximizeButton().isVisible());
 
+                dialog.pack();
                 dialog.setSize(600, 420);
+                dialog.validate();
+                // Header top edge routes to edge resize rather than window drag.
+                assertTrue(dialog.beginEdgeResize(dialog.dialogHeader(), new java.awt.Point(200, 1),
+                        new java.awt.Point(200, 1)));
+                dialog.endEdgeResize();
+                assertFalse(dialog.beginEdgeResize(dialog.dialogHeader(), new java.awt.Point(200, 20),
+                        new java.awt.Point(200, 20)));
+
                 dialog.toggleMaximize();
                 assertTrue(dialog.isMaximized());
-                dialog.toggleMaximize();
+                dialog.prepareForDrag(new java.awt.Point(300, 15));
                 assertFalse(dialog.isMaximized());
+                assertEquals(600, dialog.getWidth());
+
+                SwingUtilities.updateComponentTreeUI(dialog);
+                assertEquals(org.qainsights.jmeter.ai.gui.theme.ThemeColors.canvas(),
+                        dialog.bodyPanel().getBackground());
 
                 Object escKey = dialog.getRootPane()
                         .getInputMap(javax.swing.JComponent.WHEN_IN_FOCUSED_WINDOW)
@@ -173,6 +224,7 @@ class DsComponentsTest {
                 assertTrue(closed.get());
             } finally {
                 dialog.dispose();
+                fixedDialog.dispose();
             }
         });
     }

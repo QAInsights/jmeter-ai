@@ -1,6 +1,7 @@
 package org.qainsights.jmeter.ai.gui.ds;
 
 import java.awt.BorderLayout;
+import java.awt.Component;
 import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.GraphicsConfiguration;
@@ -20,6 +21,7 @@ import javax.swing.JComponent;
 import javax.swing.JDialog;
 import javax.swing.JPanel;
 import javax.swing.KeyStroke;
+import javax.swing.SwingUtilities;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 
 /**
@@ -35,15 +37,38 @@ public class DsDialog extends JDialog {
 
     private static final int RESIZE_MARGIN = 6;
 
-    private final JPanel chromeRoot = new JPanel(new BorderLayout());
-    private final JPanel bodyContainer = new JPanel(new BorderLayout());
+    private final JPanel chromeRoot = new JPanel(new BorderLayout()) {
+        @Override
+        public void updateUI() {
+            super.updateUI();
+            if (bodyContainer != null && header != null) {
+                refreshTheme();
+            }
+        }
+    };
+    private final JPanel bodyWrapper = new JPanel(new BorderLayout()) {
+        @Override
+        public void updateUI() {
+            super.updateUI();
+            setBackground(ThemeColors.canvas());
+        }
+    };
+    private final JPanel bodyContainer = new JPanel(new BorderLayout()) {
+        @Override
+        public void updateUI() {
+            super.updateUI();
+            setBackground(ThemeColors.canvas());
+        }
+    };
     private final DsDialogHeader header;
     private final boolean edgeResizable;
+    private final EdgeResizeListener edgeResizeListener;
     private Rectangle restoredBounds;
 
     public DsDialog(Window owner, String title, String subtitle, Icon icon, boolean modal, boolean resizable) {
         super(owner, title, modal ? ModalityType.APPLICATION_MODAL : ModalityType.MODELESS);
         this.edgeResizable = resizable;
+        setResizable(resizable);
         setUndecorated(true);
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
 
@@ -51,14 +76,28 @@ public class DsDialog extends JDialog {
         header.setOnToggleMaximize(this::toggleMaximize);
 
         chromeRoot.setOpaque(true);
+        bodyWrapper.setOpaque(true);
         bodyContainer.setOpaque(true);
+        if (resizable) {
+            // Reserve a thin resize margin on west/east/south outside body children
+            // so side and bottom edge drags work even when bodyContainer is full.
+            int pad = RESIZE_MARGIN - 1;
+            bodyWrapper.setBorder(BorderFactory.createEmptyBorder(0, pad, pad, pad));
+        }
+        bodyWrapper.add(bodyContainer, BorderLayout.CENTER);
         chromeRoot.add(header, BorderLayout.NORTH);
-        chromeRoot.add(bodyContainer, BorderLayout.CENTER);
+        chromeRoot.add(bodyWrapper, BorderLayout.CENTER);
         super.setContentPane(chromeRoot);
 
         installEscapeToClose();
         if (resizable) {
-            installEdgeResize();
+            edgeResizeListener = new EdgeResizeListener();
+            chromeRoot.addMouseListener(edgeResizeListener);
+            chromeRoot.addMouseMotionListener(edgeResizeListener);
+            bodyWrapper.addMouseListener(edgeResizeListener);
+            bodyWrapper.addMouseMotionListener(edgeResizeListener);
+        } else {
+            edgeResizeListener = null;
         }
         refreshTheme();
     }
@@ -110,9 +149,71 @@ public class DsDialog extends JDialog {
         }
     }
 
+    /**
+     * Restores normal bounds and clears maximized state before dragging a
+     * maximized dialog, positioning the restored header under the pointer.
+     */
+    Point prepareForDrag(Point dragScreenPoint) {
+        if (restoredBounds == null) {
+            return getLocation();
+        }
+        Rectangle normal = restoredBounds;
+        restoredBounds = null;
+        int currentWidth = Math.max(1, getWidth());
+        double anchorRatio = dragScreenPoint != null
+                ? Math.max(0.0, Math.min(1.0, (dragScreenPoint.x - getX()) / (double) currentWidth))
+                : 0.5;
+        int nextX = dragScreenPoint != null
+                ? dragScreenPoint.x - (int) Math.round(normal.width * anchorRatio)
+                : normal.x;
+        int nextY = dragScreenPoint != null
+                ? dragScreenPoint.y - Math.min(header.getHeight() / 2, 16)
+                : normal.y;
+        Point clamped = DsDialogHeader.clampToScreen(this, nextX, nextY, dragScreenPoint);
+        setBounds(clamped.x, clamped.y, normal.width, normal.height);
+        return getLocation();
+    }
+
+    /** Updates cursor on a child (e.g. header) when hovering over an edge resize zone. */
+    boolean updateResizeCursor(Component source, Point localPoint) {
+        if (edgeResizeListener == null) {
+            return false;
+        }
+        Point rootPoint = SwingUtilities.convertPoint(source, localPoint, chromeRoot);
+        int edge = edgeResizeListener.detectEdge(rootPoint);
+        source.setCursor(Cursor.getPredefinedCursor(edgeResizeListener.cursorFor(edge)));
+        return edge != 0;
+    }
+
+    /** Starts an edge resize from a child component if the press is inside a resize zone. */
+    boolean beginEdgeResize(Component source, Point localPoint, Point screenPoint) {
+        if (edgeResizeListener == null) {
+            return false;
+        }
+        Point rootPoint = SwingUtilities.convertPoint(source, localPoint, chromeRoot);
+        return edgeResizeListener.beginAt(rootPoint, screenPoint);
+    }
+
+    /** Continues an active edge resize started from a child component. */
+    boolean dragEdgeResize(Point screenPoint) {
+        if (edgeResizeListener == null || !edgeResizeListener.isResizing()) {
+            return false;
+        }
+        edgeResizeListener.dragTo(screenPoint);
+        return true;
+    }
+
+    /** Finishes an active edge resize started from a child component. */
+    void endEdgeResize() {
+        if (edgeResizeListener != null) {
+            edgeResizeListener.end();
+        }
+    }
+
     public void refreshTheme() {
         chromeRoot.setBackground(ThemeColors.canvas());
         chromeRoot.setBorder(BorderFactory.createLineBorder(ThemeColors.border(), 1));
+        bodyWrapper.setBackground(ThemeColors.canvas());
         bodyContainer.setBackground(ThemeColors.canvas());
         if (header != null) {
             header.refreshTheme();
@@ -135,12 +236,6 @@ public class DsDialog extends JDialog {
         });
     }
 
-    private void installEdgeResize() {
-        EdgeResizeListener listener = new EdgeResizeListener();
-        chromeRoot.addMouseListener(listener);
-        chromeRoot.addMouseMotionListener(listener);
-    }
-
     private final class EdgeResizeListener extends MouseAdapter {
         private int activeEdge;
         private Point startScreen;
@@ -148,26 +243,49 @@ public class DsDialog extends JDialog {
 
         @Override
         public void mouseMoved(MouseEvent e) {
-            int edge = detectEdge(e.getPoint());
-            chromeRoot.setCursor(Cursor.getPredefinedCursor(cursorFor(edge)));
+            Point rootPoint = SwingUtilities.convertPoint(e.getComponent(), e.getPoint(), chromeRoot);
+            int edge = detectEdge(rootPoint);
+            e.getComponent().setCursor(Cursor.getPredefinedCursor(cursorFor(edge)));
         }
 
         @Override
         public void mousePressed(MouseEvent e) {
-            activeEdge = detectEdge(e.getPoint());
-            if (activeEdge != 0) {
-                restoredBounds = null;
-                startScreen = e.getLocationOnScreen();
-                startBounds = getBounds();
+            if (!SwingUtilities.isLeftMouseButton(e)) {
+                return;
             }
+            Point rootPoint = SwingUtilities.convertPoint(e.getComponent(), e.getPoint(), chromeRoot);
+            beginAt(rootPoint, e.getLocationOnScreen());
         }
 
         @Override
         public void mouseDragged(MouseEvent e) {
-            if (activeEdge == 0 || startScreen == null || startBounds == null) {
+            dragTo(e.getLocationOnScreen());
+        }
+
+        @Override
+        public void mouseReleased(MouseEvent e) {
+            end();
+        }
+
+        boolean beginAt(Point rootPoint, Point screenPoint) {
+            activeEdge = detectEdge(rootPoint);
+            if (activeEdge != 0) {
+                restoredBounds = null;
+                startScreen = screenPoint;
+                startBounds = getBounds();
+                return true;
+            }
+            return false;
+        }
+
+        boolean isResizing() {
+            return activeEdge != 0 && startScreen != null && startBounds != null;
+        }
+
+        void dragTo(Point current) {
+            if (!isResizing() || current == null) {
                 return;
             }
-            Point current = e.getLocationOnScreen();
             int dx = current.x - startScreen.x;
             int dy = current.y - startScreen.y;
             Dimension min = getMinimumSize();
@@ -198,14 +316,16 @@ public class DsDialog extends JDialog {
             setBounds(x, y, w, h);
         }
 
-        @Override
-        public void mouseReleased(MouseEvent e) {
+        void end() {
             activeEdge = 0;
             startScreen = null;
             startBounds = null;
         }
 
-        private int detectEdge(Point p) {
+        int detectEdge(Point p) {
+            if (p == null || chromeRoot.getWidth() <= 0 || chromeRoot.getHeight() <= 0) {
+                return 0;
+            }
             int edge = 0;
             if (p.x < RESIZE_MARGIN) {
                 edge |= 1;
@@ -220,7 +340,7 @@ public class DsDialog extends JDialog {
             return edge;
         }
 
-        private int cursorFor(int edge) {
+        int cursorFor(int edge) {
             return switch (edge) {
                 case 1 -> Cursor.W_RESIZE_CURSOR;
                 case 2 -> Cursor.E_RESIZE_CURSOR;

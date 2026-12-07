@@ -42,11 +42,18 @@ class DesignSystemTokensTest {
         Color darkSuccessSoft = ThemeColors.successSoft();
         Color darkWarningSoft = ThemeColors.warningSoft();
         Color darkInfoSoft = ThemeColors.infoSoft();
+        Color darkDangerHover = ThemeColors.dangerHover();
         Color darkPopup = ThemeColors.popupBackground();
         Color darkChrome = ThemeColors.dialogChromeBackground();
         assertEquals(ThemeColors.error(), ThemeColors.danger());
-        assertNotNull(ThemeColors.dangerHover());
+        assertNotNull(darkDangerHover);
         assertNotNull(ThemeColors.pillBackground());
+
+        assertTrue(ThemeColors.contrastRatio(ThemeColors.error(), darkErrorSoft) >= 4.5);
+        assertTrue(ThemeColors.contrastRatio(ThemeColors.danger(), darkDangerHover) >= 4.5);
+        assertTrue(ThemeColors.contrastRatio(ThemeColors.success(), darkSuccessSoft) >= 4.5);
+        assertTrue(ThemeColors.contrastRatio(ThemeColors.warning(), darkWarningSoft) >= 4.5);
+        assertTrue(ThemeColors.contrastRatio(ThemeColors.info(), darkInfoSoft) >= 4.5);
 
         UIManager.put("Panel.background", Color.WHITE);
         UIManager.put("TextPane.background", Color.WHITE);
@@ -59,6 +66,12 @@ class DesignSystemTokensTest {
         assertNotEquals(darkInfoSoft, ThemeColors.infoSoft());
         assertNotEquals(darkPopup, ThemeColors.popupBackground());
         assertNotEquals(darkChrome, ThemeColors.dialogChromeBackground());
+
+        assertTrue(ThemeColors.contrastRatio(ThemeColors.error(), ThemeColors.errorSoft()) >= 4.5);
+        assertTrue(ThemeColors.contrastRatio(ThemeColors.danger(), ThemeColors.dangerHover()) >= 4.5);
+        assertTrue(ThemeColors.contrastRatio(ThemeColors.success(), ThemeColors.successSoft()) >= 4.5);
+        assertTrue(ThemeColors.contrastRatio(ThemeColors.warning(), ThemeColors.warningSoft()) >= 4.5);
+        assertTrue(ThemeColors.contrastRatio(ThemeColors.info(), ThemeColors.infoSoft()) >= 4.5);
     }
 
     @Test
