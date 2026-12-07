@@ -102,6 +102,7 @@ class SessionMenuButton extends QuietButton {
         menu.add(telemetryToggleItem());
         addExtraActions(extraActions == null ? ExtraActions.NONE : extraActions);
         addActionListener(e -> {
+            org.qainsights.jmeter.ai.gui.ds.DsPopup.styleMenu(menu);
             loadRecentChats();
             menu.show(this, 0, getHeight());
         });
@@ -142,14 +143,15 @@ class SessionMenuButton extends QuietButton {
             JMenuItem empty = new JMenuItem("No saved chats yet");
             empty.setEnabled(false);
             recentChatsMenu.add(empty);
-            return;
+        } else {
+            for (ConversationSession session : recent) {
+                JMenuItem item = new JMenuItem(sessionLabel(session));
+                String id = session.id();
+                item.addActionListener(e -> onRestoreSession.accept(id));
+                recentChatsMenu.add(item);
+            }
         }
-        for (ConversationSession session : recent) {
-            JMenuItem item = new JMenuItem(sessionLabel(session));
-            String id = session.id();
-            item.addActionListener(e -> onRestoreSession.accept(id));
-            recentChatsMenu.add(item);
-        }
+        org.qainsights.jmeter.ai.gui.ds.DsPopup.styleMenu(recentChatsMenu.getPopupMenu());
     }
 
     static String sessionLabel(ConversationSession session) {
@@ -253,7 +255,7 @@ class SessionMenuButton extends QuietButton {
 
         javax.swing.JPanel grid = new javax.swing.JPanel(new java.awt.GridLayout(0, 1, 0, UiTokens.SPACE_2));
         grid.setOpaque(false);
-        addShortcutRow(grid, "Toggle Feather Wand", mod + "Shift+A");
+        addShortcutRow(grid, "Toggle Feather Wand", mod + "A");
         addShortcutRow(grid, "Send message", "Enter");
         addShortcutRow(grid, "New line in composer", "Shift+Enter");
         addShortcutRow(grid, "Recall last prompt (empty input)", "Up");
