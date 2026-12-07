@@ -81,6 +81,51 @@ public final class ThemeColors {
         return blend(accent(), canvas(), isDark() ? 0.30f : 0.17f);
     }
 
+    /** Soft tinted surface for error pills, callouts, and danger button fills. */
+    public static Color errorSoft() {
+        return blend(error(), canvas(), isDark() ? 0.20f : 0.11f);
+    }
+
+    /** Soft tinted surface for success pills, callouts, and added-node highlights. */
+    public static Color successSoft() {
+        return blend(success(), canvas(), isDark() ? 0.18f : 0.11f);
+    }
+
+    /** Soft tinted surface for warning pills and caution banners. */
+    public static Color warningSoft() {
+        return blend(warning(), canvas(), isDark() ? 0.20f : 0.12f);
+    }
+
+    /** Soft tinted surface for informational pills and callouts. */
+    public static Color infoSoft() {
+        return blend(info(), canvas(), isDark() ? 0.20f : 0.11f);
+    }
+
+    /** Destructive action color, aliased to semantic error for clarity. */
+    public static Color danger() {
+        return error();
+    }
+
+    /** Hover fill for destructive action buttons. */
+    public static Color dangerHover() {
+        return blend(error(), canvas(), isDark() ? 0.30f : 0.18f);
+    }
+
+    /** Neutral pill/chip background derived from the active canvas. */
+    public static Color pillBackground() {
+        return subtleSurface();
+    }
+
+    /** Floating popup and context menu background. */
+    public static Color popupBackground() {
+        return elevatedSurface();
+    }
+
+    /** Dialog header and chrome bar background. */
+    public static Color dialogChromeBackground() {
+        return surface();
+    }
+
     public static Color selectedBackground() {
         return blend(accent(), canvas(), isDark() ? 0.28f : 0.14f);
     }
