@@ -172,33 +172,8 @@ final class FieldShell extends JPanel {
     @Override
     protected void paintComponent(Graphics graphics) {
         super.paintComponent(graphics);
-        Graphics2D g = (Graphics2D) graphics.create();
-        try {
-            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            g.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
-            float width = Math.max(0f, getWidth() - 1f);
-            float height = Math.max(0f, getHeight() - 1f);
-            if (width <= 0f || height <= 0f) {
-                return;
-            }
-            Color background = ThemeColors.surface();
-            if (!isEnabled()) {
-                background = ThemeColors.blend(background, ThemeColors.canvas(), 0.55f);
-            }
-            float arc = UiTokens.RADIUS_SMALL;
-            g.setColor(background);
-            g.fill(new java.awt.geom.RoundRectangle2D.Float(0.5f, 0.5f, width, height, arc, arc));
-            boolean highlighted = invalid || focused;
-            g.setColor(invalid ? ThemeColors.error()
-                    : focused ? ThemeColors.focusRing() : ThemeColors.border());
-            g.setStroke(new BasicStroke(highlighted ? 1.6f : 1f));
-            float inset = highlighted ? 1f : 0.5f;
-            float span = highlighted ? 2f : 1f;
-            g.draw(new java.awt.geom.RoundRectangle2D.Float(
-                    inset, inset, Math.max(0f, getWidth() - span), Math.max(0f, getHeight() - span), arc, arc));
-        } finally {
-            g.dispose();
-        }
+        org.qainsights.jmeter.ai.gui.ds.DsField.paintFieldChrome(
+                graphics, getWidth(), getHeight(), isEnabled(), focused, invalid, ThemeColors.surface());
     }
 
     private void refreshFocus() {

@@ -149,6 +149,12 @@ class JevRouteCard extends DsCard {
 
     void applyTheme() {
         refreshTheme();
+        Font base = javax.swing.UIManager.getFont("Label.font");
+        headerLabel.setFont(UiTokens.label(base));
+        summaryLabel.setFont(UiTokens.body(base));
+        statusText.setFont(UiTokens.caption(base));
+        responsibilityText.setFont(UiTokens.caption(base));
+        detailsArea.setFont(UiTokens.mono(base));
         headerLabel.setForeground(ThemeColors.accent());
         summaryLabel.setForeground(ThemeColors.foreground());
         statusText.setForeground(notice.decision().pending()

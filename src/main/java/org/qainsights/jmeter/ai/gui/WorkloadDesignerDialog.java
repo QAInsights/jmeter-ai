@@ -596,7 +596,7 @@ public final class WorkloadDesignerDialog extends DsDialog {
 
     @Override
     public void dispose() {
-        saveWindowSize(preferences, getSize());
+        saveWindowSize(preferences, restoredSize());
         super.dispose();
     }
 
@@ -659,7 +659,7 @@ public final class WorkloadDesignerDialog extends DsDialog {
         if (textAreaFont == null) {
             textAreaFont = new JTextArea().getFont();
         }
-        dialogHeader().refreshTheme();
+        refreshTheme();
         hostsSourceLabel.setFont(UiTokens.caption(labelFont));
         hostsSourceLabel.setForeground(ThemeColors.secondaryText(ThemeColors.elevatedSurface()));
         aiGoal.setFont(new JTextField().getFont());

@@ -119,6 +119,11 @@ public class DsDialog extends JDialog {
         return restoredBounds != null;
     }
 
+    /** Returns the pre-maximize size when maximized, or {@link #getSize()} otherwise. */
+    public Dimension restoredSize() {
+        return restoredBounds != null ? restoredBounds.getSize() : getSize();
+    }
+
     @Override
     public void setTitle(String title) {
         super.setTitle(title);
