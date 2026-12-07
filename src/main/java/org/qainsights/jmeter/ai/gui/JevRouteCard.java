@@ -15,10 +15,11 @@ import javax.swing.JTextArea;
 
 import org.qainsights.jmeter.ai.agent.AgentJudgmentConfig;
 import org.qainsights.jmeter.ai.agent.AgentRequestRouter;
+import org.qainsights.jmeter.ai.gui.ds.DsCard;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 
-class JevRouteCard extends JPanel {
+class JevRouteCard extends DsCard {
 
     private final AgentRequestRouter.Notice notice;
     private final JLabel headerLabel = new JLabel();
@@ -29,15 +30,14 @@ class JevRouteCard extends JPanel {
     private boolean expanded;
 
     JevRouteCard(AgentRequestRouter.Notice notice, String modelId) {
-        super(new BorderLayout());
+        super(Variant.SUBTLE);
         this.notice = notice == null
                 ? new AgentRequestRouter.Notice(AgentRequestRouter.Decision.unavailable(), java.util.List.of(), 0)
                 : notice;
-        setOpaque(true);
         setAlignmentX(Component.LEFT_ALIGNMENT);
         configureLabels();
         configureDetails(modelId);
-        add(content(), BorderLayout.CENTER);
+        body().add(content(), BorderLayout.CENTER);
         summaryLabel.setText(summary());
         String reason = this.notice.decision().reason();
         statusText.setText(capitalizeFirstLetter(reason));
@@ -45,6 +45,14 @@ class JevRouteCard extends JPanel {
         responsibilityText.setText(responsibility(modelId));
         setExpanded(false);
         applyTheme();
+    }
+
+    @Override
+    public void updateUI() {
+        super.updateUI();
+        if (notice != null && headerLabel != null) {
+            applyTheme();
+        }
     }
 
     private void configureLabels() {
@@ -140,11 +148,7 @@ class JevRouteCard extends JPanel {
     }
 
     void applyTheme() {
-        setBackground(ThemeColors.accentSoft());
-        setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(0, 3, 0, 0, ThemeColors.accent()),
-                BorderFactory.createEmptyBorder(UiTokens.SPACE_3, UiTokens.SPACE_3,
-                        UiTokens.SPACE_3, UiTokens.SPACE_3)));
+        refreshTheme();
         headerLabel.setForeground(ThemeColors.accent());
         summaryLabel.setForeground(ThemeColors.foreground());
         statusText.setForeground(notice.decision().pending()

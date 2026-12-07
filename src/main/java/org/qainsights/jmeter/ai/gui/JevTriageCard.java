@@ -17,6 +17,7 @@ import javax.swing.JTextArea;
 import org.qainsights.jmeter.ai.agent.AgentJudgmentConfig;
 import org.qainsights.jmeter.ai.agent.FailureTriage;
 import org.qainsights.jmeter.ai.agent.TriageNotice;
+import org.qainsights.jmeter.ai.gui.ds.DsCard;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 
@@ -25,7 +26,7 @@ import org.qainsights.jmeter.ai.gui.theme.UiTokens;
  * advisory caption naming the chat model that still owns the diagnosis, and (when
  * expanded) the failures grouped by Jev-assigned root-cause category.
  */
-class JevTriageCard extends JPanel {
+class JevTriageCard extends DsCard {
 
     private final TriageNotice notice;
     private final JLabel headerLabel = new JLabel();
@@ -35,19 +36,26 @@ class JevTriageCard extends JPanel {
     private boolean expanded;
 
     JevTriageCard(TriageNotice notice, String modelId) {
-        super(new BorderLayout());
+        super(Variant.SUBTLE);
         this.notice = notice == null
                 ? new TriageNotice(0, 0, "", List.of())
                 : notice;
-        setOpaque(true);
         setAlignmentX(Component.LEFT_ALIGNMENT);
         configureLabels();
         configureDetails();
-        add(content(), BorderLayout.CENTER);
+        body().add(content(), BorderLayout.CENTER);
         summaryLabel.setText(summary());
         advisoryText.setText(advisory(modelId));
         setExpanded(false);
         applyTheme();
+    }
+
+    @Override
+    public void updateUI() {
+        super.updateUI();
+        if (notice != null && headerLabel != null) {
+            applyTheme();
+        }
     }
 
     private void configureLabels() {
@@ -120,11 +128,7 @@ class JevTriageCard extends JPanel {
     }
 
     void applyTheme() {
-        setBackground(ThemeColors.accentSoft());
-        setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(0, 3, 0, 0, ThemeColors.accent()),
-                BorderFactory.createEmptyBorder(UiTokens.SPACE_3, UiTokens.SPACE_3,
-                        UiTokens.SPACE_3, UiTokens.SPACE_3)));
+        refreshTheme();
         headerLabel.setForeground(ThemeColors.accent());
         summaryLabel.setForeground(ThemeColors.foreground());
         advisoryText.setForeground(ThemeColors.secondaryText());

@@ -75,6 +75,9 @@ import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.apache.jmeter.services.FileServer;
 import org.apache.jmeter.util.JMeterUtils;
 import javax.swing.tree.TreePath;
+import org.qainsights.jmeter.ai.gui.ds.DsDialog;
+import org.qainsights.jmeter.ai.gui.ds.DsScrollPane;
+import org.qainsights.jmeter.ai.gui.ds.DsTable;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 import org.qainsights.jmeter.ai.load.CommandShell;
@@ -102,7 +105,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /** Modal, deterministic workload editor with a live load-shape preview. */
-public final class WorkloadDesignerDialog extends JDialog {
+public final class WorkloadDesignerDialog extends DsDialog {
     private static final double WIDE_FORM_COLUMN_WEIGHT = 0.44;
     private static final double WIDE_PREVIEW_COLUMN_WEIGHT = 0.56;
 
@@ -289,7 +292,14 @@ public final class WorkloadDesignerDialog extends JDialog {
     WorkloadDesignerDialog(LoadCommandHandler.Preparation preparation,
                            Consumer<Completion> onFinish, Function<String, String> aiCall,
                            Preferences preferences) {
-        super(mainFrame(), "Workload Designer", ModalityType.APPLICATION_MODAL);
+        super(mainFrame(),
+                "Workload Designer",
+                "Threads, pacing and generators from a target load. Values become ${__P()} properties, so CI can override them.",
+                WorkloadDesignerMenuItem.getLoadIcon(32),
+                true,
+                true);
+        dialogHeader().setToolTipText("Little's Law: threads ≈ samples per second × "
+                + "(response time + think time), sized with 1.5× headroom.");
         this.preparation = preparation;
         this.onFinish = onFinish == null ? ignored -> { } : onFinish;
         this.aiCall = aiCall;
@@ -361,7 +371,7 @@ public final class WorkloadDesignerDialog extends JDialog {
             }
         });
         buildAiPanel();
-        setContentPane(buildContent());
+        bodyPanel().add(buildContent(), BorderLayout.CENTER);
         setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
         addWindowListener(new WindowAdapter() {
             @Override
@@ -375,14 +385,6 @@ public final class WorkloadDesignerDialog extends JDialog {
                     bodyScroll.getViewport().setViewPosition(new Point(0, 0));
                     target.requestFocusInWindow();
                 });
-            }
-        });
-        getRootPane().getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW)
-                .put(KeyStroke.getKeyStroke("ESCAPE"), "cancel");
-        getRootPane().getActionMap().put("cancel", new javax.swing.AbstractAction() {
-            @Override
-            public void actionPerformed(java.awt.event.ActionEvent event) {
-                cancel();
             }
         });
         installZoomBindings();
@@ -414,36 +416,19 @@ public final class WorkloadDesignerDialog extends JDialog {
         updatePreview();
     }
 
+    @Override
+    protected void handleCloseRequested() {
+        cancel();
+    }
+
     private JPanel buildContent() {
         JPanel root = new JPanel(new BorderLayout(0, UiTokens.SPACE_3));
-        root.setBorder(BorderFactory.createEmptyBorder(UiTokens.SPACE_4, UiTokens.SPACE_6,
+        root.setBorder(BorderFactory.createEmptyBorder(UiTokens.SPACE_3, UiTokens.SPACE_6,
                 UiTokens.SPACE_3, UiTokens.SPACE_6));
-        root.setOpaque(true);
-        root.setBackground(ThemeColors.canvas());
+        root.setOpaque(false);
         JPanel north = new JPanel();
         north.setLayout(new BoxLayout(north, BoxLayout.Y_AXIS));
         north.setOpaque(false);
-        JPanel header = new JPanel(new BorderLayout(UiTokens.SPACE_3, 0));
-        header.setOpaque(false);
-        JLabel headerIcon = new JLabel(WorkloadDesignerMenuItem.getLoadIcon(32));
-        headerIcon.setPreferredSize(new Dimension(40, 40));
-        header.add(headerIcon, BorderLayout.WEST);
-        JPanel headerText = new JPanel(new BorderLayout(0, UiTokens.SPACE_1));
-        headerText.setOpaque(false);
-        titleLabel = new JLabel("Workload Designer");
-        titleLabel.setFont(UiTokens.title(titleLabel.getFont()));
-        titleLabel.setForeground(ThemeColors.foreground());
-        captionLabel = new JLabel("<html>Threads, pacing and generators from a target load. "
-                + "Values become ${__P()} properties, so CI can override them.</html>");
-        captionLabel.setFont(UiTokens.caption(captionLabel.getFont()));
-        captionLabel.setForeground(ThemeColors.secondaryText());
-        captionLabel.setToolTipText("Little's Law: threads ≈ samples per second × "
-                + "(response time + think time), sized with 1.5× headroom.");
-        headerText.add(titleLabel, BorderLayout.NORTH);
-        headerText.add(captionLabel, BorderLayout.CENTER);
-        header.add(headerText, BorderLayout.CENTER);
-        north.add(header);
-        north.add(javax.swing.Box.createVerticalStrut(UiTokens.SPACE_3));
         shapeControl = new SegmentedControl<>(shapeCombo, WorkloadShape::toString,
                 WorkloadDesignerDialog::shapeIcon);
         north.add(shapeControl);
@@ -461,8 +446,7 @@ public final class WorkloadDesignerDialog extends JDialog {
         columns.add(formWideColumn, wideColumnConstraints(0, UiTokens.SPACE_4));
         columns.add(previewWideColumn, wideColumnConstraints(1, 0));
         columns.add(columnsBottomFiller, wideColumnFillerConstraints());
-        bodyScroll = new JScrollPane(columns);
-        bodyScroll.setBorder(null);
+        bodyScroll = DsScrollPane.style(new JScrollPane(columns), false);
         bodyScroll.setOpaque(false);
         bodyScroll.setBackground(ThemeColors.canvas());
         bodyScroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
@@ -675,9 +659,7 @@ public final class WorkloadDesignerDialog extends JDialog {
         if (textAreaFont == null) {
             textAreaFont = new JTextArea().getFont();
         }
-        titleLabel.setFont(UiTokens.title(labelFont));
-        titleLabel.setForeground(ThemeColors.foreground());
-        captionLabel.setFont(UiTokens.caption(labelFont));
+        dialogHeader().refreshTheme();
         hostsSourceLabel.setFont(UiTokens.caption(labelFont));
         hostsSourceLabel.setForeground(ThemeColors.secondaryText(ThemeColors.elevatedSurface()));
         aiGoal.setFont(new JTextField().getFont());
@@ -1130,6 +1112,7 @@ public final class WorkloadDesignerDialog extends JDialog {
     }
 
     private void sizeCustomTable() {
+        DsTable.style(customStagesTable);
         String targetHeader = customStageModel.getColumnName(0);
         customStagesTable.setAutoResizeMode(JTable.AUTO_RESIZE_LAST_COLUMN);
         int targetWidth = customStagesTable.getFontMetrics(customStagesTable.getFont())

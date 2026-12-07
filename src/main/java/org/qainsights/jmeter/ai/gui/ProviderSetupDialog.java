@@ -68,6 +68,8 @@ import javax.swing.UIManager;
 import javax.swing.border.Border;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
+import org.qainsights.jmeter.ai.gui.ds.DsDialog;
+import org.qainsights.jmeter.ai.gui.ds.DsScrollPane;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 import org.qainsights.jmeter.ai.apple.AppleFoundationHelper;
@@ -87,7 +89,7 @@ import org.qainsights.jmeter.ai.utils.AiConfig;
 import org.qainsights.jmeter.ai.utils.SafeText;
 import org.qainsights.jmeter.ai.utils.UserPropertiesWriter;
 
-final class ProviderSetupDialog extends JDialog {
+final class ProviderSetupDialog extends DsDialog {
     @FunctionalInterface
     interface SaveListener {
         void saved(ProviderSetupOption option, boolean verified);
@@ -253,7 +255,12 @@ final class ProviderSetupDialog extends JDialog {
             Supplier<AppleFoundationHelper.Status> appleStatusSupplier,
             OpenCodeSetupProbe openCodeSetupProbe,
             ProviderSetupOption initialOption) {
-        super(owner, "Feather Wand \u2014 Providers", ModalityType.APPLICATION_MODAL);
+        super(owner,
+                "Connect a provider",
+                "Connect an AI provider or local model for Chat and Agent Mode",
+                BrandLogo.icon("featherwand", 22),
+                true,
+                true);
         this.onSaved = onSaved == null ? (option, verified) -> { } : onSaved;
         this.connectionTester = connectionTester;
         this.propertiesPath = propertiesPath;
@@ -270,17 +277,12 @@ final class ProviderSetupDialog extends JDialog {
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
 
         JPanel content = new JPanel(new BorderLayout(UiTokens.SPACE_4, UiTokens.SPACE_4));
-        content.setBackground(ThemeColors.canvas());
+        content.setOpaque(false);
         content.setBorder(BorderFactory.createEmptyBorder(
-                UiTokens.SPACE_5, UiTokens.SPACE_5, UiTokens.SPACE_4, UiTokens.SPACE_5));
-        content.add(buildHeader(), BorderLayout.NORTH);
+                UiTokens.SPACE_4, UiTokens.SPACE_5, UiTokens.SPACE_4, UiTokens.SPACE_5));
         content.add(buildBody(), BorderLayout.CENTER);
         content.add(buildFooter(), BorderLayout.SOUTH);
-        setContentPane(content);
-        getRootPane().registerKeyboardAction(
-                e -> dispose(),
-                javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ESCAPE, 0),
-                javax.swing.JComponent.WHEN_IN_FOCUSED_WINDOW);
+        bodyPanel().add(content, BorderLayout.CENTER);
         getRootPane().setDefaultButton(saveButton);
 
         providerRows.setLayout(new BoxLayout(providerRows, BoxLayout.Y_AXIS));
@@ -349,18 +351,6 @@ final class ProviderSetupDialog extends JDialog {
         }
     }
 
-    private JPanel buildHeader() {
-        JPanel header = new JPanel();
-        header.setOpaque(false);
-        header.setLayout(new BoxLayout(header, BoxLayout.Y_AXIS));
-        JLabel title = new JLabel("Connect a provider");
-        title.setFont(UiTokens.title(title.getFont()));
-        title.setForeground(ThemeColors.foreground());
-        title.setAlignmentX(Component.LEFT_ALIGNMENT);
-        header.add(title);
-        return header;
-    }
-
     private JPanel buildBody() {
         JPanel body = new JPanel(new BorderLayout(UiTokens.SPACE_4, 0));
         body.setOpaque(false);
@@ -377,8 +367,7 @@ final class ProviderSetupDialog extends JDialog {
                 BorderFactory.createMatteBorder(1, 0, 0, 0, ThemeColors.separator()),
                 BorderFactory.createEmptyBorder(UiTokens.SPACE_2, 0, 0, 0)));
         navigationContent.add(routingRows);
-        navigationScrollPane = new JScrollPane(navigationContent);
-        navigationScrollPane.setBorder(BorderFactory.createEmptyBorder());
+        navigationScrollPane = DsScrollPane.style(new JScrollPane(navigationContent), false);
         navigationScrollPane.setOpaque(false);
         navigationScrollPane.getViewport().setOpaque(false);
         navigationScrollPane.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
