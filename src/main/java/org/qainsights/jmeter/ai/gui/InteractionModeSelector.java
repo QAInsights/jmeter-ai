@@ -41,7 +41,7 @@ final class InteractionModeSelector extends JPanel {
         segmentedControl.setItemToolTipText(Mode.CHAT, "Use plain chat without JMeter tools");
         segmentedControl.setItemToolTipText(Mode.AGENT, agentAvailable
                 ? "Allow the AI to use JMeter tools"
-                : "Agent mode is off. Set jmeter.ai.agent.enabled=true in user.properties and restart JMeter");
+                : "Agent mode is turned off. Use Chat to ask about your test plan.");
         segmentedControl.setItemEnabled(Mode.AGENT, agentAvailable);
         chatButton().getAccessibleContext().setAccessibleName("Chat mode");
         agentButton().getAccessibleContext().setAccessibleName("Agent mode");
@@ -75,8 +75,7 @@ final class InteractionModeSelector extends JPanel {
             model.setSelectedItem(Mode.CHAT);
             segmentedControl.setItemEnabled(Mode.AGENT, false);
             segmentedControl.setItemToolTipText(Mode.AGENT,
-                    "Agent mode isn't available for this chat-only model. Pick a tool-capable cloud model, Codex, Claude Code "
-                            + "or OpenCode to use Agent");
+                    "Choose a model that supports tools to use Agent mode.");
         }
         applyTheme();
     }

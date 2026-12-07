@@ -336,10 +336,10 @@ public class CorrelationReviewDialog extends JDialog {
         CorrelationCandidate c = candidates.get(row);
         List<String> targets = c.getTargetSamplerNames();
         if (targets.isEmpty()) {
-            detailLabel.setText("  ✗ Not used in any subsequent sampler — will be skipped");
+            detailLabel.setText("Not used in later samplers; this value will be skipped.");
             detailLabel.setForeground(ThemeColors.error());
         } else {
-            detailLabel.setText("  ✔ Replaces in: " + String.join(", ", targets));
+            detailLabel.setText("Replaces in: " + String.join(", ", targets));
             detailLabel.setForeground(ThemeColors.success());
         }
     }

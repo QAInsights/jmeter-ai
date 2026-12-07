@@ -36,9 +36,9 @@ class WelcomeMessagesTest {
     @Test
     void forStatus_nullOrNotReady_returnsSetupCta() {
         String msg = WelcomeMessages.forStatus(ProviderStatus.fromConfig(() -> false));
-        assertTrue(msg.contains("Click **Connect a provider** below"));
-        assertTrue(msg.contains("pick a provider. Cloud providers need an API key."));
-        assertTrue(msg.contains("user.properties"));
+        assertTrue(msg.contains("No provider is connected yet."));
+        assertTrue(msg.contains("Cloud providers need an API key."));
+        assertFalse(msg.contains("user.properties"));
         assertTrue(msg.contains("Ollama"));
         assertNotEquals(Constants.WELCOME_MESSAGE, msg);
     }
@@ -74,28 +74,28 @@ class WelcomeMessagesTest {
 
     @Test
     void forStatus_nullStatus_treatedAsNotReady() {
-        assertTrue(WelcomeMessages.forStatus(null).contains("Connect a provider"));
+        assertTrue(WelcomeMessages.forStatus(null).contains("No provider is connected yet."));
     }
 
     @Test
-    void setupWelcome_linksQuickstartPropertiesAndRestart() {
+    void setupWelcome_linksLocalOptionWithoutSetupPlumbing() {
         String setup = WelcomeMessages.setupWelcome();
-        assertTrue(setup.contains("jmeter-ai-quickstart.properties"));
-        assertTrue(setup.contains(WelcomeMessages.QUICKSTART_URL));
-        assertTrue(setup.contains("restart JMeter"));
-        assertTrue(setup.contains("Prefer local?"));
+        assertTrue(setup.contains("[Ollama](https://ollama.com/)"));
+        assertFalse(setup.contains("user.properties"));
+        assertFalse(setup.contains("restart JMeter"));
+        assertFalse(setup.contains("Connect a provider"));
     }
 
     @Test
-    void setupWelcomeExplainsDetectedOllamaAndConnectAction() {
+    void setupWelcomeExplainsDetectedOllamaWithoutDuplicatingTheConnectAction() {
         String setup = WelcomeMessages.setupWelcome(true);
 
         assertTrue(setup.startsWith("# Welcome to Feather Wand"));
-        assertTrue(setup.contains("Click **Connect a provider** below"));
+        assertFalse(setup.contains("Connect a provider"));
         assertTrue(setup.contains(
-                "Ollama is running on this machine. Click **Connect a provider** to use it, no key needed."));
+                "Ollama is already running on this machine. You can use it without an API key."));
         assertTrue(setup.contains("Cloud providers need an API key."));
-        assertTrue(setup.contains("Prefer editing files?"));
-        assertFalse(setup.contains("Prefer local?"));
+        assertFalse(setup.contains("user.properties"));
+        assertFalse(setup.contains("set up [Ollama]"));
     }
 }

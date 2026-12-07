@@ -25,7 +25,7 @@ class DisabledRecordChipTest {
         assertEquals(org.qainsights.jmeter.ai.gui.theme.UiTokens.HEADER_CONTROL_HEIGHT,
                 button.getPreferredSize().height);
         assertEquals(DisabledRecordChip.TOOLTIP, button.getToolTipText());
-        assertTrue(button.getToolTipText().contains("jmeter.ai.record.enabled=true"));
+        assertEquals("Open setup for recording browser flows into a JMeter test plan.", button.getToolTipText());
     }
 
     @Test

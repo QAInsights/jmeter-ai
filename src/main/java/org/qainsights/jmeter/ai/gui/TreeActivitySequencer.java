@@ -21,8 +21,8 @@ public final class TreeActivitySequencer<T> {
     /** Minimum time (ms) a target stays visible before advancing to the next queued one. */
     public static final long MIN_VISIBLE_MILLIS = 700;
 
-    /** Duration (ms) of the fade-out once the run finishes and the queue drains. */
-    public static final long FADE_MILLIS = 1000;
+    /** Duration (ms) of the fade-out once the run finishes. */
+    public static final long FADE_MILLIS = MotionPreference.TRANSITION_MILLIS;
 
     /** Bounds the pending queue so a very long run doesn't trail minutes behind. */
     private static final int MAX_QUEUED = 12;
@@ -33,10 +33,12 @@ public final class TreeActivitySequencer<T> {
     public static final class Frame<T> {
         private final T target;
         private final float alpha;
+        private final boolean showing;
 
-        private Frame(T target, float alpha) {
+        private Frame(T target, float alpha, boolean showing) {
             this.target = target;
             this.alpha = alpha;
+            this.showing = showing;
         }
 
         /** The target to highlight, or {@code null} if nothing should be highlighted. */
@@ -52,13 +54,16 @@ public final class TreeActivitySequencer<T> {
         public boolean isIdle() {
             return target == null;
         }
+
+        boolean isShowing() {
+            return showing;
+        }
     }
 
     private final Deque<T> pending = new ArrayDeque<>();
     private State state = State.IDLE;
     private T active;
     private long phaseStartedAt;
-    private boolean finishRequested;
 
     /** Convenience overload using {@code System.currentTimeMillis()} as "now". */
     public void enqueue(T target) {
@@ -77,8 +82,7 @@ public final class TreeActivitySequencer<T> {
         if (target == null) {
             return;
         }
-        finishRequested = false;
-        if (state == State.IDLE) {
+        if (state != State.SHOWING) {
             beginShowing(target, nowMillis);
             return;
         }
@@ -95,12 +99,19 @@ public final class TreeActivitySequencer<T> {
     }
 
     /**
-     * Signals that the agent run has finished. Whatever is currently showing still
-     * gets its full {@link #MIN_VISIBLE_MILLIS}, then (once the queue drains) fades
-     * out over {@link #FADE_MILLIS} instead of advancing to a next target.
+     * Signals that the agent run has finished. Discards queued targets and fades
+     * only the currently displayed target.
      */
     public synchronized void finish() {
-        finishRequested = true;
+        finish(System.currentTimeMillis());
+    }
+
+    synchronized void finish(long nowMillis) {
+        pending.clear();
+        if (state == State.SHOWING) {
+            state = State.FADING;
+            phaseStartedAt = nowMillis;
+        }
     }
 
     /** Resets to idle immediately, discarding any active or queued targets. */
@@ -108,7 +119,6 @@ public final class TreeActivitySequencer<T> {
         state = State.IDLE;
         active = null;
         pending.clear();
-        finishRequested = false;
     }
 
     /** Convenience overload using {@code System.currentTimeMillis()} as "now". */
@@ -127,29 +137,23 @@ public final class TreeActivitySequencer<T> {
             if (nowMillis - phaseStartedAt >= MIN_VISIBLE_MILLIS) {
                 if (!pending.isEmpty()) {
                     beginShowing(pending.pollFirst(), nowMillis);
-                } else if (finishRequested) {
-                    state = State.FADING;
-                    phaseStartedAt = nowMillis;
                 }
             }
         } else if (state == State.FADING) {
-            if (!pending.isEmpty()) {
-                // New activity arrived mid-fade: abort the fade and resume immediately.
-                beginShowing(pending.pollFirst(), nowMillis);
-            } else if (nowMillis - phaseStartedAt >= FADE_MILLIS) {
+            if (nowMillis - phaseStartedAt >= FADE_MILLIS) {
                 reset();
             }
         }
 
         if (state == State.IDLE) {
-            return new Frame<>(null, 0f);
+            return new Frame<>(null, 0f, false);
         }
         if (state == State.FADING) {
             long elapsed = nowMillis - phaseStartedAt;
             float alpha = 1f - Math.min(1f, elapsed / (float) FADE_MILLIS);
-            return new Frame<>(active, alpha);
+            return new Frame<>(active, alpha, false);
         }
-        return new Frame<>(active, 1f);
+        return new Frame<>(active, 1f, true);
     }
 
     private void beginShowing(T target, long nowMillis) {

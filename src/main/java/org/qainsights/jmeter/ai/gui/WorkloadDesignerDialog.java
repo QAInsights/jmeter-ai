@@ -181,7 +181,7 @@ public final class WorkloadDesignerDialog extends JDialog {
     private final JTextField messagesPerSample = new JTextField("1");
     private final PlaceholderTextField prefix = new PlaceholderTextField();
     private final LoadShapeChart chart = new LoadShapeChart();
-    private final JLabel errorLabel = new JLabel(" ");
+    private final JLabel errorLabel = new JLabel();
     private final JLabel[] resultValues = new JLabel[10];
     private final JLabel[] resultLabels = new JLabel[10];
     private final JTextArea warningsArea = notesArea(2, ThemeColors.warning());
@@ -769,9 +769,7 @@ public final class WorkloadDesignerDialog extends JDialog {
     }
 
     private void refreshStatusTheme() {
-        if (errorLabel.getIcon() instanceof StatusDotIcon statusIcon) {
-            errorLabel.setForeground(statusIcon.ready ? ThemeColors.success() : ThemeColors.error());
-        }
+        errorLabel.setForeground(ThemeColors.error());
         aiErrorLabel.setForeground(ThemeColors.error());
     }
 
@@ -2100,7 +2098,7 @@ public final class WorkloadDesignerDialog extends JDialog {
         }
         boolean hideBlankTargetError = blankTargetError && !targetTouched && samplers > 0;
         String displayedError = hideBlankTargetError ? "" : error;
-        showStatus(displayedError, canApply(samplers, evaluation));
+        showValidationStatus(errorLabel, displayedError);
         WorkloadPlan plan = evaluation.plan();
         boolean chartError = plan == null && !blankTargetError && error != null && !error.isBlank();
         chart.setPlan(plan, chartError ? error : null, chartError);
@@ -2180,22 +2178,11 @@ public final class WorkloadDesignerDialog extends JDialog {
         }
     }
 
-    private void showStatus(String error, boolean applicable) {
-        if (error != null && !error.isBlank()) {
-            errorLabel.setText(error);
-            errorLabel.setForeground(ThemeColors.error());
-            errorLabel.setIcon(new StatusDotIcon(false));
-            errorLabel.setVisible(true);
-        } else if (applicable) {
-            errorLabel.setText("Ready to apply");
-            errorLabel.setForeground(ThemeColors.success());
-            errorLabel.setIcon(new StatusDotIcon(true));
-            errorLabel.setVisible(true);
-        } else {
-            errorLabel.setText(" ");
-            errorLabel.setIcon(null);
-            errorLabel.setVisible(false);
-        }
+    static void showValidationStatus(JLabel label, String error) {
+        boolean invalid = error != null && !error.isBlank();
+        label.setText(invalid ? error : null);
+        label.setIcon(invalid ? ActionIcons.statusDot(6, ThemeColors::error) : null);
+        label.setVisible(invalid);
     }
 
     private static boolean advancedError(String error) {
@@ -2596,7 +2583,7 @@ public final class WorkloadDesignerDialog extends JDialog {
         GuiPackage gui = GuiPackage.getInstance();
         if (gui == null || preparation.model() == null
                 || finding.node().getRoot() != preparation.model().getRoot()) {
-            showStatus("This element is no longer available. Check plan again.", false);
+            showValidationStatus(errorLabel, "This element is no longer available. Check plan again.");
             return;
         }
         TreePath path = new TreePath(finding.node().getPath());
@@ -2610,7 +2597,7 @@ public final class WorkloadDesignerDialog extends JDialog {
             return;
         }
         if (!stopEditingAndRecompute(customStagesTable, this::updatePreview)) {
-            showStatus("Finish editing the Custom stages before applying.", false);
+            showValidationStatus(errorLabel, "Finish editing the Custom stages before applying.");
             return;
         }
         if (evaluation == null || !evaluation.valid()) {
@@ -2884,30 +2871,6 @@ public final class WorkloadDesignerDialog extends JDialog {
             } finally {
                 g.dispose();
             }
-        }
-    }
-
-    private static final class StatusDotIcon implements Icon {
-        private final boolean ready;
-
-        private StatusDotIcon(boolean ready) {
-            this.ready = ready;
-        }
-
-        @Override
-        public int getIconWidth() {
-            return 10;
-        }
-
-        @Override
-        public int getIconHeight() {
-            return 10;
-        }
-
-        @Override
-        public void paintIcon(Component component, Graphics graphics, int x, int y) {
-            graphics.setColor(ready ? ThemeColors.success() : ThemeColors.error());
-            graphics.fillOval(x + 2, y + 2, 6, 6);
         }
     }
 

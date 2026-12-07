@@ -356,22 +356,8 @@ final class ProviderSetupDialog extends JDialog {
         JLabel title = new JLabel("Connect a provider");
         title.setFont(UiTokens.title(title.getFont()));
         title.setForeground(ThemeColors.foreground());
-        JTextArea subtitle = new JTextArea(
-                "Start with Feather Wand Free: 10 chat messages, no key needed. "
-                        + "Or paste a provider key and Feather Wand saves it to JMeter's user.properties. "
-                        + "It works right away, no restart needed.");
-        subtitle.setEditable(false);
-        subtitle.setFocusable(false);
-        subtitle.setOpaque(false);
-        subtitle.setLineWrap(true);
-        subtitle.setWrapStyleWord(true);
-        subtitle.setFont(UiTokens.body(javax.swing.UIManager.getFont("Label.font")));
-        subtitle.setForeground(ThemeColors.secondaryText());
-        subtitle.setBorder(BorderFactory.createEmptyBorder(UiTokens.SPACE_1, 0, 0, 0));
         title.setAlignmentX(Component.LEFT_ALIGNMENT);
-        subtitle.setAlignmentX(Component.LEFT_ALIGNMENT);
         header.add(title);
-        header.add(subtitle);
         return header;
     }
 
@@ -384,20 +370,12 @@ final class ProviderSetupDialog extends JDialog {
         JPanel navigationContent = new JPanel();
         navigationContent.setOpaque(false);
         navigationContent.setLayout(new BoxLayout(navigationContent, BoxLayout.Y_AXIS));
-        JLabel providerHeading = new JLabel("PROVIDERS");
-        providerHeading.setFont(UiTokens.label(providerHeading.getFont()));
-        providerHeading.setForeground(ThemeColors.secondaryText());
-        providerHeading.setBorder(BorderFactory.createEmptyBorder(0, UiTokens.SPACE_2, UiTokens.SPACE_2, 0));
-        navigationContent.add(providerHeading);
         providerRows.setOpaque(false);
         navigationContent.add(providerRows);
-        JLabel routingHeading = new JLabel("SMART ROUTING");
-        routingHeading.setFont(UiTokens.label(routingHeading.getFont()));
-        routingHeading.setForeground(ThemeColors.secondaryText());
-        routingHeading.setBorder(BorderFactory.createEmptyBorder(
-                UiTokens.SPACE_3, UiTokens.SPACE_2, UiTokens.SPACE_2, 0));
-        navigationContent.add(routingHeading);
         routingRows.setOpaque(false);
+        routingRows.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(1, 0, 0, 0, ThemeColors.separator()),
+                BorderFactory.createEmptyBorder(UiTokens.SPACE_2, 0, 0, 0)));
         navigationContent.add(routingRows);
         navigationScrollPane = new JScrollPane(navigationContent);
         navigationScrollPane.setBorder(BorderFactory.createEmptyBorder());
@@ -407,12 +385,10 @@ final class ProviderSetupDialog extends JDialog {
         navigationScrollPane.setVerticalScrollBarPolicy(JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED);
         navigation.add(navigationScrollPane, BorderLayout.CENTER);
 
-        contentCard.setOpaque(true);
-        contentCard.setBackground(ThemeColors.surface());
+        contentCard.setOpaque(false);
         contentCard.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(ThemeColors.separator()),
-                BorderFactory.createEmptyBorder(UiTokens.SPACE_4, UiTokens.SPACE_4,
-                        UiTokens.SPACE_4, UiTokens.SPACE_4)));
+                BorderFactory.createMatteBorder(0, 1, 0, 0, ThemeColors.separator()),
+                BorderFactory.createEmptyBorder(0, UiTokens.SPACE_4, 0, 0)));
         body.add(navigation, BorderLayout.WEST);
         body.add(contentCard, BorderLayout.CENTER);
         return body;
@@ -438,10 +414,9 @@ final class ProviderSetupDialog extends JDialog {
     private JPanel buildFooter() {
         JPanel footer = new JPanel(new BorderLayout(UiTokens.SPACE_2, 0));
         footer.setOpaque(false);
-        JLabel note = new JLabel(
-                "AWS Bedrock and corporate gateways are set in user.properties.");
+        JLabel note = new JLabel("For AWS Bedrock and advanced gateway setup:");
         note.setForeground(ThemeColors.secondaryText());
-        JButton quickstart = new JButton("See the quick-start file");
+        JButton quickstart = new JButton("Setup guide");
         quickstart.setBorderPainted(false);
         quickstart.setContentAreaFilled(false);
         quickstart.setFocusPainted(false);
@@ -538,8 +513,7 @@ final class ProviderSetupDialog extends JDialog {
         title.setFont(UiTokens.heading(title.getFont()));
         title.setForeground(ThemeColors.foreground());
         JTextArea intro = new JTextArea(
-                "Smart routing picks a focused tool set for each Agent Mode request, "
-                        + "so the model sees fewer tools and answers faster. Failure triage groups failed samples by likely cause.",
+                "Smart routing can speed up Agent Mode requests. Failure triage groups failed samples by likely cause.",
                 3, 58);
         intro.setEditable(false);
         intro.setFocusable(false);

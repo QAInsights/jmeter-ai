@@ -3,6 +3,8 @@ package org.qainsights.jmeter.ai.gui;
 import java.awt.Cursor;
 import java.awt.Desktop;
 import java.awt.Point;
+import java.awt.event.KeyAdapter;
+import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.geom.Rectangle2D;
@@ -66,7 +68,56 @@ final class MarkdownLinkSupport {
         };
         pane.addMouseListener(handler);
         pane.addMouseMotionListener(handler);
+        pane.addKeyListener(new KeyAdapter() {
+            @Override
+            public void keyPressed(KeyEvent event) {
+                if (event.getKeyCode() == KeyEvent.VK_ENTER || event.getKeyCode() == KeyEvent.VK_SPACE) {
+                    String url = urlAtCaretOrFirst(pane);
+                    if (url != null) {
+                        event.consume();
+                        openUrl(url);
+                    }
+                }
+            }
+        });
         return pane;
+    }
+
+    static String urlAtCaretOrFirst(JTextPane pane) {
+        if (pane == null) {
+            return null;
+        }
+        StyledDocument doc = pane.getStyledDocument();
+        if (doc == null || doc.getLength() == 0) {
+            return null;
+        }
+        int caret = Math.max(0, Math.min(pane.getCaretPosition(), doc.getLength() - 1));
+        String atCaret = urlAtOffset(doc, caret);
+        if (atCaret != null) {
+            return atCaret;
+        }
+        for (int offset = 0; offset < doc.getLength();) {
+            Element element = doc.getCharacterElement(offset);
+            String url = urlFromElement(element);
+            if (url != null) {
+                return url;
+            }
+            offset = Math.max(offset + 1, element.getEndOffset());
+        }
+        return null;
+    }
+
+    private static String urlAtOffset(StyledDocument doc, int offset) {
+        return urlFromElement(doc.getCharacterElement(offset));
+    }
+
+    private static String urlFromElement(Element element) {
+        if (element == null) {
+            return null;
+        }
+        AttributeSet attrs = element.getAttributes();
+        Object raw = attrs.getAttribute(MarkdownRenderer.LINK_URL_ATTRIBUTE);
+        return raw instanceof String url && isWebUrl(url) ? url : null;
     }
 
     static String urlAt(JTextPane pane, Point point) {

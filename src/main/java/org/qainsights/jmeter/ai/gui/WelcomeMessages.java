@@ -75,7 +75,7 @@ public final class WelcomeMessages {
 
     /**
      * Ready: keep the full command-oriented welcome.
-     * Not ready: short setup CTA (properties + Ollama tip).
+     * Not ready: short provider setup guidance.
      */
     public static String forStatus(ProviderStatus status) {
         return forStatus(status, false);
@@ -94,7 +94,7 @@ public final class WelcomeMessages {
 
     public static String freeWelcome() {
         return "# Welcome to Feather Wand\n\n"
-                + "Try **Feather Wand Free** (10 chat messages, no key needed) or connect a provider for unlimited use and Agent Mode.\n\n"
+                + "**Feather Wand Free** includes 10 chat messages, no key needed. Agent Mode requires a supported provider.\n\n"
                 + org.qainsights.jmeter.ai.service.StarterAiService.PRIVACY_NOTICE;
     }
 
@@ -102,20 +102,16 @@ public final class WelcomeMessages {
     public static String freeDetails() {
         return "Feather Wand Free gives you 10 free chat messages with no API key required.\n\n"
                 + org.qainsights.jmeter.ai.service.StarterAiService.PRIVACY_NOTICE + "\n\n"
-                + "Connect your own provider anytime for unlimited use and Agent Mode.";
+                + "Use your own provider to keep chatting or choose a supported provider for Agent Mode.";
     }
 
     public static String setupWelcome(boolean ollamaDetected) {
         return "# Welcome to Feather Wand\n\n"
-                + "Your AI assistant for Apache JMeter is installed. No provider is connected yet.\n\n"
-                + "Click **Connect a provider** below and pick a provider. Cloud providers need an API key.\n\n"
+                + "No provider is connected yet. Cloud providers need an API key.\n\n"
                 + (ollamaDetected
-                        ? "Ollama is running on this machine. Click **Connect a provider** to use it, no key needed.\n\n"
+                        ? "Ollama is already running on this machine. You can use it without an API key.\n\n"
                         : "")
-                + "**Prefer editing files?** Use the [quick-start file](" + QUICKSTART_URL + ")"
-                + ", add a provider key to JMeter's `bin/user.properties`, then restart JMeter.\n\n"
-                + (ollamaDetected ? "" : "**Prefer local?** Install [Ollama](https://ollama.com/), pull a chat model, "
-                        + "then choose Ollama in Connect a provider. No cloud key needed.\n\n")
+                + (ollamaDetected ? "" : "To run a model on this machine, set up [Ollama](https://ollama.com/).\n\n")
                 + "Once connected, ask about your test plan or type `@` for commands.";
     }
 }

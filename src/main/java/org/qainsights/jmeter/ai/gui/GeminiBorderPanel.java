@@ -13,26 +13,24 @@ import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 
 /**
- * A custom Swing panel that provides a quiet elevated composer surface and a
- * restrained Google-style gradient border while the model is processing.
+ * Composer surface with distinct focus and request-in-progress outlines.
  */
 public class GeminiBorderPanel extends JPanel {
 
     private boolean isThinking = false;
     private boolean focused = false;
-    private int rotationAngle = 0;
+    private boolean reduceMotion;
+    private int rotationAngle;
     private final Timer animationTimer;
 
     public GeminiBorderPanel() {
         super(new BorderLayout());
 
-        // Add padding to leave room for the animated border
         setBorder(BorderFactory.createEmptyBorder(
                 UiTokens.SPACE_2, UiTokens.SPACE_2, UiTokens.SPACE_1, UiTokens.SPACE_2));
         setOpaque(false);
         applyThemeBackground();
 
-        // Set up the animation timer (updates angle and repaints)
         animationTimer = new Timer(45, e -> {
             rotationAngle = (rotationAngle + 2) % 360;
             repaint();
@@ -43,7 +41,7 @@ public class GeminiBorderPanel extends JPanel {
     public void addNotify() {
         super.addNotify();
         if (isThinking) {
-            animationTimer.start();
+            showActivity();
         }
     }
 
@@ -57,24 +55,24 @@ public class GeminiBorderPanel extends JPanel {
         return animationTimer.isRunning();
     }
 
-    /**
-     * Toggles the thinking mode and starts/stops the rotating gradient border animation.
-     *
-     * @param thinking true to display the rotating Gemini border, false for subtle static border
-     */
     public void setThinking(boolean thinking) {
         if (this.isThinking == thinking) {
             return;
         }
         this.isThinking = thinking;
         if (thinking) {
-            if (isDisplayable()) {
-                animationTimer.start();
-            }
+            showActivity();
         } else {
             animationTimer.stop();
             rotationAngle = 0;
-            repaint();
+        }
+        repaint();
+    }
+
+    private void showActivity() {
+        reduceMotion = MotionPreference.isReduceMotionEnabled();
+        if (isDisplayable() && !reduceMotion) {
+            animationTimer.start();
         }
     }
 
@@ -131,14 +129,17 @@ public class GeminiBorderPanel extends JPanel {
             g2.setColor(getBackground());
             g2.fillRoundRect(inset, inset, paintedWidth, paintedHeight, arc, arc);
 
+            Color border = focused && !isThinking ? ThemeColors.focusRing() : ThemeColors.separator();
+            g2.setColor(border);
+            g2.setStroke(new BasicStroke(focused && !isThinking ? 1.6f : 1f));
+            g2.drawRoundRect(inset, inset, paintedWidth, paintedHeight, arc, arc);
             if (isThinking) {
-                AnimatedGradientPainter.paintRotatingBorder(
-                        g2, width, height, rotationAngle, 2.0f, arc, inset, 0.68f);
-            } else {
-                Color border = focused ? ThemeColors.focusRing() : ThemeColors.separator();
-                g2.setColor(border);
-                g2.setStroke(new BasicStroke(focused ? 1.6f : 1f));
-                g2.drawRoundRect(inset, inset, paintedWidth, paintedHeight, arc, arc);
+                if (reduceMotion) {
+                    ActivityOutlinePainter.paint(g2, width, height - 1, 1.6f, arc, inset, 1f);
+                } else {
+                    AnimatedGradientPainter.paintRotatingBorder(
+                            g2, width, height - 1, rotationAngle, 2f, arc, inset, 0.68f);
+                }
             }
         } finally {
             g2.dispose();

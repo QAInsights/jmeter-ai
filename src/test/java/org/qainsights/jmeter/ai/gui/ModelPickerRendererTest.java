@@ -112,13 +112,13 @@ class ModelPickerRendererTest {
     void secondLineForUsesProviderFallbacksWithoutCatalogMetadata() {
         ModelCapabilityCatalog catalog = ModelCapabilityCatalog.getInstance();
 
-        assertEquals("Uses your ChatGPT plan through the Codex CLI",
+        assertEquals("Uses your ChatGPT plan",
                 ModelPickerRenderer.secondLineFor("codex:unlisted-model", catalog));
-        assertEquals("Uses your Claude plan through Claude Code",
+        assertEquals("Uses your Claude plan",
                 ModelPickerRenderer.secondLineFor("claude-code:unlisted-model", catalog));
-        assertEquals("Runs through the OpenCode CLI",
+        assertEquals("OpenCode",
                 ModelPickerRenderer.secondLineFor("opencode:unlisted/model", catalog));
-        assertEquals("Routed through OpenRouter",
+        assertEquals("OpenRouter",
                 ModelPickerRenderer.secondLineFor("openrouter:unlisted/model", catalog));
         assertEquals("Anthropic model",
                 ModelPickerRenderer.secondLineFor("unlisted-claude-model", catalog));
@@ -160,25 +160,73 @@ class ModelPickerRendererTest {
         return "rgb(" + c.getRed() + "," + c.getGreen() + "," + c.getBlue() + ")";
     }
 
+    private static BufferedImage renderIcon(javax.swing.Icon icon) {
+        BufferedImage img = new BufferedImage(
+                icon.getIconWidth(), icon.getIconHeight(), BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g2 = img.createGraphics();
+        try {
+            icon.paintIcon(null, g2, 0, 0);
+        } finally {
+            g2.dispose();
+        }
+        return img;
+    }
+
+    private static int strongestPixelRgb(BufferedImage img) {
+        int bestAlpha = 0;
+        int bestRgb = -1;
+        for (int y = 0; y < img.getHeight(); y++) {
+            for (int x = 0; x < img.getWidth(); x++) {
+                int argb = img.getRGB(x, y);
+                int alpha = argb >>> 24;
+                if (alpha > bestAlpha) {
+                    bestAlpha = alpha;
+                    bestRgb = argb & 0x00FFFFFF;
+                }
+            }
+        }
+        return bestRgb;
+    }
+
     @Test
-    void everyRowShowsAStarColoredByPinState() {
+    void everyRowShowsFilledOrMutedOutlineStarByPinAndSelectionState() {
         ModelSelectorPreferences prefs = prefs();
         prefs.togglePinned("openai:gpt-5.1");
         ModelPickerRenderer renderer =
                 new ModelPickerRenderer(prefs, ModelCapabilityCatalog.getInstance());
 
-        Component pinned = renderer.getListCellRendererComponent(
+        JLabel pinned = (JLabel) renderer.getListCellRendererComponent(
                 new JList<>(), "openai:gpt-5.1", 0, false, false);
-        String pinnedHtml = ((JLabel) pinned).getText();
-        assertTrue(pinnedHtml.contains("★"));
-        assertTrue(pinnedHtml.contains(rgb(org.qainsights.jmeter.ai.gui.theme.ThemeColors.accent())));
+        javax.swing.Icon pinnedIcon = pinned.getIcon();
+        assertNotNull(pinnedIcon);
+        assertFalse(pinned.getText().contains("★"));
 
-        Component unpinned = renderer.getListCellRendererComponent(
+        JLabel unpinned = (JLabel) renderer.getListCellRendererComponent(
                 new JList<>(), "google:gemini-2.5-pro", 1, false, false);
-        String unpinnedHtml = ((JLabel) unpinned).getText();
-        assertTrue(unpinnedHtml.contains("★"), "unpinned rows must still show the pin affordance");
-        assertTrue(unpinnedHtml.contains(
-                rgb(org.qainsights.jmeter.ai.gui.theme.ThemeColors.secondaryText())));
+        javax.swing.Icon unpinnedIcon = unpinned.getIcon();
+        assertNotNull(unpinnedIcon, "unpinned rows must still show the pin affordance");
+        assertEquals(pinnedIcon.getIconWidth(), unpinnedIcon.getIconWidth());
+        assertFalse(unpinned.getText().contains("★"));
+
+        JLabel selectedUnpinned = (JLabel) renderer.getListCellRendererComponent(
+                new JList<>(), "google:gemini-2.5-pro", 1, true, false);
+        javax.swing.Icon selectedIcon = selectedUnpinned.getIcon();
+        assertNotNull(selectedIcon);
+
+        BufferedImage pinnedImg = renderIcon(pinnedIcon);
+        BufferedImage unpinnedImg = renderIcon(unpinnedIcon);
+        BufferedImage selectedImg = renderIcon(selectedIcon);
+        int cx = pinnedImg.getWidth() / 2;
+        int cy = pinnedImg.getHeight() / 2;
+
+        assertTrue((pinnedImg.getRGB(cx, cy) >>> 24) > 0, "pinned star should be filled");
+        assertEquals(0, unpinnedImg.getRGB(cx, cy) >>> 24, "unpinned star should be outlined");
+        assertEquals(org.qainsights.jmeter.ai.gui.theme.ThemeColors.accent().getRGB() & 0x00FFFFFF,
+                strongestPixelRgb(pinnedImg));
+        assertEquals(org.qainsights.jmeter.ai.gui.theme.ThemeColors.secondaryText().getRGB() & 0x00FFFFFF,
+                strongestPixelRgb(unpinnedImg));
+        assertEquals(org.qainsights.jmeter.ai.gui.theme.ThemeColors.foreground().getRGB() & 0x00FFFFFF,
+                strongestPixelRgb(selectedImg));
     }
 
     @Test

@@ -20,10 +20,9 @@ import org.slf4j.LoggerFactory;
  * tree: for each tool call the agent is about to run, resolves its
  * {@code element_id} argument (falling back to the Test Plan node - see
  * {@link AgentTargetResolver}) and feeds the resolved node into a
- * {@link TreeActivitySequencer}, which paces visibility. A shared {@link Timer}
- * (matching {@link GeminiBorderPanel}'s own animation rate) advances the rotation
- * angle, repaints just the affected row(s), and lazily installs an
- * {@link AgentActivityCellRenderer} decorator over the tree's existing renderer.
+ * {@link TreeActivitySequencer}, which paces visibility. A {@link Timer}
+ * rotates the gradient and updates just the affected rows through a lazily installed
+ * {@link AgentActivityCellRenderer}.
  * <p>
  * {@link #onToolCallStarted} / {@link #onRunFinished} are safe to call from any
  * thread (the agent runs off-EDT); they hop to the EDT before touching Swing state.
@@ -39,6 +38,7 @@ public final class TreeActivityGlowController {
     private final Timer timer;
 
     private JTree installedOn;
+    private boolean reduceMotion;
     private int rotationAngle;
     private JMeterTreeNode paintedNode;
     private float paintedAlpha;
@@ -49,7 +49,7 @@ public final class TreeActivityGlowController {
 
     TreeActivityGlowController(AgentTargetResolver targetResolver) {
         this.targetResolver = targetResolver;
-        this.timer = new Timer(TICK_MILLIS, e -> tick());
+        this.timer = new Timer(TICK_MILLIS, e -> tick(true));
     }
 
     /**
@@ -72,15 +72,28 @@ public final class TreeActivityGlowController {
             return;
         }
         ensureInstalled();
+        if (installedOn == null) {
+            return;
+        }
+        reduceMotion = MotionPreference.isReduceMotionEnabled();
+        if (reduceMotion) {
+            sequencer.reset();
+        }
         sequencer.enqueue(node);
-        if (!timer.isRunning()) {
+        tick(false);
+        if (!reduceMotion && !timer.isRunning()) {
             timer.start();
         }
     }
 
     /** Package-private for direct (EDT-hop-free) testing; real callers use {@link #onRunFinished}. */
     void handleRunFinished() {
-        sequencer.finish();
+        if (paintedNode == null || reduceMotion) {
+            sequencer.reset();
+        } else {
+            sequencer.finish();
+        }
+        tick(false);
     }
 
     /** Test-only observability hook: whether the animation {@link Timer} is currently running. */
@@ -121,24 +134,32 @@ public final class TreeActivityGlowController {
         try {
             TreeCellRenderer original = tree.getCellRenderer();
             tree.setCellRenderer(new AgentActivityCellRenderer(original, () -> paintedNode,
-                    () -> rotationAngle, () -> paintedAlpha));
+                    () -> rotationAngle, () -> reduceMotion, () -> paintedAlpha));
             installedOn = tree;
         } catch (RuntimeException e) {
             log.warn("Could not install the agent-activity tree renderer; highlight animation disabled", e);
         }
     }
 
-    private void tick() {
+    private void tick(boolean advanceRotation) {
         TreeActivitySequencer.Frame<JMeterTreeNode> frame = sequencer.tick(System.currentTimeMillis());
         JMeterTreeNode previous = paintedNode;
+        float previousAlpha = paintedAlpha;
         paintedNode = visibleNodeOrAncestor(frame.getTarget());
         paintedAlpha = frame.getAlpha();
-        rotationAngle = (rotationAngle + ROTATION_STEP_DEGREES) % 360;
+        boolean rotating = !reduceMotion && frame.isShowing();
+        if (advanceRotation && rotating) {
+            rotationAngle = (rotationAngle + ROTATION_STEP_DEGREES) % 360;
+        }
 
-        repaintRowFor(previous);
-        repaintRowFor(paintedNode);
+        if (previous != paintedNode) {
+            repaintRowFor(previous);
+            repaintRowFor(paintedNode);
+        } else if (rotating || reduceMotion || previousAlpha != paintedAlpha) {
+            repaintRowFor(paintedNode);
+        }
 
-        if (frame.isIdle() && previous == null) {
+        if (reduceMotion || frame.isIdle()) {
             timer.stop();
         }
     }

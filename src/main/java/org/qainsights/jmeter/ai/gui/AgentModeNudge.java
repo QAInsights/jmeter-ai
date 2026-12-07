@@ -16,10 +16,9 @@ final class AgentModeNudge {
 
     private static final Logger log = LoggerFactory.getLogger(AgentModeNudge.class);
 
-    static final String TIP = "\n\n**Tip: let Feather Wand edit the plan for you.** Agent Mode can add and "
-            + "configure elements, correlate dynamic values, run the test and fix what fails, all from this "
-            + "chat. To turn it back on, change `jmeter.ai.agent.enabled=false` to `true` in `user.properties`, restart JMeter, "
-            + "then pick **Agent** under the message box. You'll see this tip only once.";
+    static final String TIP = "\n\nAgent Mode is turned off. "
+            + "[See how to enable it](https://github.com/QAInsights/jmeter-ai#enabling-agent-mode) "
+            + "to edit your test plan from chat.";
 
     private final Path marker;
 

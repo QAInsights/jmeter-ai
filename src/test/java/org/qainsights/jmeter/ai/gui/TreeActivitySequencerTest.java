@@ -110,39 +110,51 @@ class TreeActivitySequencerTest {
     }
 
     @Test
-    void finish_withNothingQueued_fadesOutAfterFloor() {
+    void finish_discardsQueuedTargetsAndFadesTheActiveTargetImmediately() {
         TreeActivitySequencer<String> seq = new TreeActivitySequencer<>();
         seq.enqueue("a", T0);
-        seq.finish();
+        seq.enqueue("b", T0);
+        assertTrue(seq.tick(T0).isShowing());
+        seq.finish(T0);
 
-        TreeActivitySequencer.Frame<String> stillShowing = seq.tick(T0 + 100);
-        assertEquals("a", stillShowing.getTarget());
-        assertEquals(1f, stillShowing.getAlpha());
-
-        TreeActivitySequencer.Frame<String> fadingStart = seq.tick(T0 + TreeActivitySequencer.MIN_VISIBLE_MILLIS);
+        TreeActivitySequencer.Frame<String> fadingStart = seq.tick(T0);
+        assertFalse(fadingStart.isShowing());
         assertEquals("a", fadingStart.getTarget());
         assertEquals(1f, fadingStart.getAlpha(), 0.01f);
 
         TreeActivitySequencer.Frame<String> fadingMid = seq.tick(
-                T0 + TreeActivitySequencer.MIN_VISIBLE_MILLIS + TreeActivitySequencer.FADE_MILLIS / 2);
+                T0 + TreeActivitySequencer.FADE_MILLIS / 2);
         assertEquals("a", fadingMid.getTarget());
         assertTrue(fadingMid.getAlpha() < 1f && fadingMid.getAlpha() > 0f);
 
         TreeActivitySequencer.Frame<String> fadedOut = seq.tick(
-                T0 + TreeActivitySequencer.MIN_VISIBLE_MILLIS + TreeActivitySequencer.FADE_MILLIS + 1);
+                T0 + TreeActivitySequencer.FADE_MILLIS + 1);
         assertTrue(fadedOut.isIdle());
+
+        // Advancing past MIN_VISIBLE_MILLIS must not resurface discarded target "b".
+        assertTrue(seq.tick(T0 + TreeActivitySequencer.FADE_MILLIS + TreeActivitySequencer.MIN_VISIBLE_MILLIS)
+                .isIdle());
+
+        // Enqueueing a new target during a fade should show it next, never discarded "b".
+        TreeActivitySequencer<String> resumed = new TreeActivitySequencer<>();
+        resumed.enqueue("a", T0);
+        resumed.enqueue("b", T0);
+        resumed.finish(T0);
+        resumed.enqueue("c", T0 + 10);
+        assertEquals("c", resumed.tick(T0 + 20).getTarget());
+        assertEquals("c", resumed.tick(T0 + 20 + TreeActivitySequencer.MIN_VISIBLE_MILLIS).getTarget());
     }
 
     @Test
     void finish_thenEnqueueDuringFade_abortsFadeAndResumesShowing() {
         TreeActivitySequencer<String> seq = new TreeActivitySequencer<>();
         seq.enqueue("a", T0);
-        seq.finish();
-        seq.tick(T0 + TreeActivitySequencer.MIN_VISIBLE_MILLIS); // now fading
+        seq.finish(T0);
+        seq.tick(T0); // now fading
 
-        seq.enqueue("b", T0 + TreeActivitySequencer.MIN_VISIBLE_MILLIS + 10);
+        seq.enqueue("b", T0 + 10);
         TreeActivitySequencer.Frame<String> frame =
-                seq.tick(T0 + TreeActivitySequencer.MIN_VISIBLE_MILLIS + 20);
+                seq.tick(T0 + 20);
 
         assertEquals("b", frame.getTarget());
         assertEquals(1f, frame.getAlpha());

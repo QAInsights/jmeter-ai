@@ -56,6 +56,8 @@ public class CommandIntellisenseProviderTest {
                 CommandIntellisenseProvider.getDescription("@load"));
         assertEquals("Run the plan with 1 user and fix failures until it passes",
                 CommandIntellisenseProvider.getDescription("@fix"));
+        assertEquals("Parameterize selected scope with CSV variables",
+                CommandIntellisenseProvider.getDescription("@param"));
     }
 
     @Test
