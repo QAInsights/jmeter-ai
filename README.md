@@ -121,8 +121,7 @@ docker run --rm -v "$PWD:/jmeter" qainsights/jmeter:5.6.3 -n -t test-plan.jmx -l
 
 ## ⚙️ Configuration
 
-To turn off Feather Wand's activity animations while keeping the status outlines visible, set
-`jmeter.ai.ui.reduce_motion=true` in JMeter's `user.properties` and restart JMeter.
+To turn off Feather Wand's activity animations while keeping the status outlines visible, toggle **⋯ → Preferences → Reduce motion** or set `jmeter.ai.ui.reduce_motion=true` in JMeter's `user.properties` and restart JMeter.
 
 ### Feather Wand Free
 
@@ -664,7 +663,7 @@ The Codex child process uses `jmeter.ai.codex.sandbox` (`read-only` by default);
 
 ## 🎨 Modern Chat UI & Model Picker
 
-The redesigned chat panel uses shared spacing, typography, button, and theme tokens so it follows JMeter's active light/dark look-and-feel, live theme changes, and UI scaling. No additional property is required.
+The redesigned chat panel and dialogs share a unified design system (`ThemeColors`, `UiTokens`, and `Ds*` components) so every surface — chat, Provider Setup, Workload Designer, Correlation Studio, Extract this, Prompt Editor, Fix Report, Record Mode, and context menus — follows JMeter's active light/dark look-and-feel, live theme switches, keyboard focus, and UI scaling. No additional property is required.
 
 ### Composer
 
@@ -686,8 +685,11 @@ The redesigned chat panel uses shared spacing, typography, button, and theme tok
 ### Header and transcript
 
 - The responsive header keeps the new-conversation and overflow/export actions available on narrow panels while de-emphasizing optional identity or recording controls.
-- A dedicated welcome state, tinted user bubbles, flat assistant responses, Markdown/code/table rendering, attachment chips, and consistent light/dark colors improve scanning. The welcome state stacks two link cards: P95 Bench model comparisons and a **Share feedback** card that opens the Feather Wand feedback form in your browser. Code and chat selections survive look-and-feel changes, and tree navigation refreshes after edits.
-- Every message has **Copy**; user messages also expose **Save prompt** for the reusable prompt library.
+- The welcome screen pairs quick-start use-case cards with **P95 Bench** model comparisons and a **Share feedback** card.
+- Right-aligned user message bubbles hug their content (up to 85% width) alongside flat assistant responses with rounded Markdown code blocks, tables, attachment chips, and collapsible thinking/tool-activity cards.
+- Every message bubble shows a live relative timestamp (`just now`, `1m ago`, `2h ago`, ...) with the full date and timestamp on hover.
+- A muted action strip beneath each message provides uniform icon-only **Copy** (with checkmark feedback), **Edit** and **Save prompt** on user messages, and **Retry** plus thumbs up/down ratings on assistant responses, followed by context-aware follow-up suggestion chips.
+- Zooming scales user bubbles, assistant Markdown/headings/code blocks, thinking streams, tool activity, and route/triage cards together; live Darcula ↔ Light theme switches preserve active code and chat selections.
 
 ## 🔍 Special Commands
 
