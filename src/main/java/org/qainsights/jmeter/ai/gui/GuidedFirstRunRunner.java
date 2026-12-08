@@ -57,6 +57,7 @@ import org.apache.jorphan.collections.ListedHashTree;
 import org.qainsights.jmeter.ai.agent.AgentRunListeners;
 import org.qainsights.jmeter.ai.agent.JMeterAgent;
 import org.qainsights.jmeter.ai.agent.jmeter.EdtExecutor;
+import org.qainsights.jmeter.ai.agent.jmeter.GuiElementAdder;
 import org.qainsights.jmeter.ai.agent.jmeter.TestPlanRunner;
 import org.qainsights.jmeter.ai.agent.jmeter.TestResultsRunner;
 import org.qainsights.jmeter.ai.agent.jmeter.TestRunController;
@@ -128,6 +129,16 @@ final class GuidedFirstRunRunner {
         void saveAs();
 
         List<String> ensureListeners();
+
+        /**
+         * Deterministic fallback: when the agent built a new Thread Group with an HTTP sampler
+         * but no assertion, adds an HTTP 200 Response Assertion under that sampler.
+         *
+         * @return true when an assertion was added
+         */
+        default boolean ensureAssertion(Set<JMeterTreeNode> preExistingGroups) {
+            return false;
+        }
 
         void deliverResults(Set<JMeterTreeNode> excludedGroups);
 
@@ -488,6 +499,10 @@ final class GuidedFirstRunRunner {
                 if (isFree && anyToolExecuted.get() && !firstRunState.markStarterAgentRunUsed()) {
                     log.warn("Failed to persist starter_agent_used state to disk; using in-memory guard.");
                 }
+            }
+
+            if (!cancelled.get() && env.ensureAssertion(preExistingGroups)) {
+                progress.accept("Adding HTTP 200 Response Assertion…");
             }
 
             PlanDiff preVerifyDiff = PlanDiff.between(beforeSnapshot, PlanDiff.snapshotWithNodeIdentity(env.liveTree()));
@@ -991,6 +1006,75 @@ final class GuidedFirstRunRunner {
         }
     }
 
+    /**
+     * Finds the first HTTP sampler in a newly created Thread Group that has no assertion anywhere
+     * in that group; returns null when every new group already has an assertion or has no sampler.
+     */
+    static JMeterTreeNode findSamplerMissingAssertion(HashTree tree, Set<JMeterTreeNode> preExistingGroups) {
+        if (tree == null) {
+            return null;
+        }
+        for (Object key : tree.list()) {
+            if (key instanceof JMeterTreeNode node && node.getTestElement() instanceof AbstractThreadGroup
+                    && (preExistingGroups == null || !preExistingGroups.contains(node))) {
+                HashTree sub = tree.getTree(key);
+                if (containsAssertion(sub)) {
+                    continue;
+                }
+                JMeterTreeNode sampler = firstHttpSampler(sub);
+                if (sampler != null) {
+                    return sampler;
+                }
+            } else {
+                JMeterTreeNode found = findSamplerMissingAssertion(tree.getTree(key), preExistingGroups);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static boolean containsAssertion(HashTree tree) {
+        if (tree == null) {
+            return false;
+        }
+        for (Object key : tree.list()) {
+            if (key instanceof JMeterTreeNode node
+                    && node.getTestElement() instanceof org.apache.jmeter.assertions.Assertion) {
+                return true;
+            }
+            if (containsAssertion(tree.getTree(key))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static JMeterTreeNode firstHttpSampler(HashTree tree) {
+        if (tree == null) {
+            return null;
+        }
+        for (Object key : tree.list()) {
+            if (key instanceof JMeterTreeNode node && node.getTestElement() instanceof HTTPSamplerProxy) {
+                return node;
+            }
+            JMeterTreeNode found = firstHttpSampler(tree.getTree(key));
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
+    }
+
+    static void configureStatusCodeAssertion(ResponseAssertion assertion) {
+        assertion.setName("HTTP 200 Assertion");
+        assertion.setTestFieldResponseCode();
+        assertion.setToEqualsType();
+        assertion.clearTestStrings();
+        assertion.addTestString("200");
+    }
+
     static Set<JMeterTreeNode> collectThreadGroupNodes(HashTree tree) {
         Set<JMeterTreeNode> result = Collections.newSetFromMap(new IdentityHashMap<>());
         collectThreadGroups(tree, result);
@@ -1168,6 +1252,20 @@ final class GuidedFirstRunRunner {
         @Override
         public List<String> ensureListeners() {
             return FixListeners.ensurePresent();
+        }
+
+        @Override
+        public boolean ensureAssertion(Set<JMeterTreeNode> preExistingGroups) {
+            JMeterTreeNode sampler = findSamplerMissingAssertion(liveTree(), preExistingGroups);
+            if (sampler == null) {
+                return false;
+            }
+            JMeterTreeNode added = new GuiElementAdder().add(sampler, "responseassert", "HTTP 200 Assertion");
+            if (added == null || !(added.getTestElement() instanceof ResponseAssertion ra)) {
+                return false;
+            }
+            EdtExecutor.swing().run(() -> configureStatusCodeAssertion(ra));
+            return true;
         }
 
         @Override

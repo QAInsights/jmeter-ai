@@ -340,7 +340,7 @@ final class WelcomePanel extends JPanel {
                     rootView.getPreferredSpan(javax.swing.text.View.Y_AXIS));
         }
         int measuredContentHeight = measuredHeight + contentInsets.top + contentInsets.bottom;
-        int height = compactSetup || !cards.isEmpty() || useCaseGrid != null
+        int height = compactSetup || !cards.isEmpty() || useCaseGrid != null || wizardCard != null
                 ? Math.max(1, measuredContentHeight)
                 : Math.max(UiTokens.WELCOME_MIN_HEIGHT, measuredContentHeight + UiTokens.SPACE_8);
         content.setPreferredSize(new Dimension(resolvedWidth, height));

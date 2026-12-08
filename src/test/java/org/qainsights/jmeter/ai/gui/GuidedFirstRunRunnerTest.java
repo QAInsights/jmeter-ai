@@ -26,6 +26,7 @@ import org.apache.jmeter.testelement.TestPlan;
 import org.apache.jmeter.threads.ThreadGroup;
 import org.apache.jmeter.util.JMeterUtils;
 import org.apache.jorphan.collections.HashTree;
+import org.qainsights.jmeter.ai.fix.PlanDiff;
 import org.apache.jorphan.collections.ListedHashTree;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -516,6 +517,90 @@ class GuidedFirstRunRunnerTest {
     }
 
     @Test
+    void missingAssertionIsAddedAndExecutedAndReportedInDiff() throws Exception {
+        FirstRunState state = new FirstRunState(tempDir.resolve("first-run-assertion-fallback"));
+        RecordingCallback cb = new RecordingCallback();
+        CountDownLatch doneLatch = new CountDownLatch(1);
+        cb.onFixResultLatch = doneLatch;
+
+        FakePlanEnv env = new FakePlanEnv(createBasicTree(), tempDir);
+        env.samplesToReturn = List.of(sample("GET /", 12, true));
+
+        AtomicInteger step = new AtomicInteger();
+        JMeterAgent agent = new JMeterAgent(
+                (specs, sys, prior) -> new ChatModel() {
+                    @Override
+                    public AssistantTurn start(String userMessage) {
+                        step.set(1);
+                        return new AssistantTurn("", List.of(
+                                new AssistantTurn.ToolCall("c1", "add_mock_sampler", Map.of())));
+                    }
+
+                    @Override
+                    public AssistantTurn followUp(String userMessage) {
+                        return new AssistantTurn("done", List.of());
+                    }
+
+                    @Override
+                    public AssistantTurn next(List<ToolOutcome> toolOutcomes) {
+                        if (step.incrementAndGet() == 2) {
+                            return new AssistantTurn("", List.of(
+                                    new AssistantTurn.ToolCall("c2", "mock_get_results", Map.of())));
+                        }
+                        return new AssistantTurn("Built and ran, no assertion.", List.of());
+                    }
+                },
+                6, null, null);
+
+        GuidedFirstRunRunner runner = new GuidedFirstRunRunner(
+                cb, ignored -> agent, StarterAiService::new, state,
+                idleController(), new TreeActivityGlowController(), host -> true, () -> env);
+
+        SwingUtilities.invokeAndWait(() ->
+                runner.run(FirstRunWizardCard.ProviderChoice.CONNECTED_AGENT, FirstRunTarget.demoTarget(), () -> { }));
+
+        assertTrue(doneLatch.await(5, TimeUnit.SECONDS));
+        assertEquals(1, env.assertionFallbackCalls.get());
+        // Agent ran once (before the fallback); the fallback edit forces a verification re-run.
+        assertEquals(2, env.scopedRunnerCalls.get());
+        FixResult result = cb.lastFixResult.get();
+        long assertions = result.planDiff().added().stream()
+                .filter(PlanDiff.ElementChange::isResponseAssertion).count();
+        assertTrue(assertions >= 1, "expected >= 1 assertion added, got " + assertions);
+        String report = java.nio.file.Files.readString(
+                new org.qainsights.jmeter.ai.fix.FixReport().write(result).toPath());
+        assertTrue(report.contains("Assertions added"));
+        assertTrue(report.contains("Assertion"), report);
+    }
+
+    @Test
+    void findSamplerMissingAssertionOnlyReturnsSamplersInNewGroupsWithoutAssertions() {
+        JMeterTreeModel model = new JMeterTreeModel();
+        JMeterTreeNode planNode = (JMeterTreeNode) ((JMeterTreeNode) model.getRoot()).getChildAt(0);
+        JMeterTreeNode tgNode = new JMeterTreeNode(new ThreadGroup(), model);
+        JMeterTreeNode samplerNode = new JMeterTreeNode(new HTTPSamplerProxy(), model);
+        ListedHashTree tree = new ListedHashTree();
+        HashTree tgTree = tree.add(planNode).add(tgNode);
+        tgTree.add(samplerNode);
+
+        assertSame(samplerNode, GuidedFirstRunRunner.findSamplerMissingAssertion(tree, Set.of()));
+        assertNull(GuidedFirstRunRunner.findSamplerMissingAssertion(tree, Set.of(tgNode)));
+
+        tgTree.getTree(samplerNode).add(new JMeterTreeNode(new org.apache.jmeter.assertions.ResponseAssertion(), model));
+        assertNull(GuidedFirstRunRunner.findSamplerMissingAssertion(tree, Set.of()));
+    }
+
+    @Test
+    void configureStatusCodeAssertionChecksResponseCodeEquals200() {
+        org.apache.jmeter.assertions.ResponseAssertion ra = new org.apache.jmeter.assertions.ResponseAssertion();
+        GuidedFirstRunRunner.configureStatusCodeAssertion(ra);
+        assertEquals("Assertion.response_code", ra.getTestField());
+        assertTrue(ra.isEqualsType());
+        assertEquals("200", ra.getTestStrings().get(0).getStringValue());
+        assertEquals(1, ra.getTestStrings().size());
+    }
+
+    @Test
     void buildScopedTreeReturnsEmptyWithoutNewGroupAndValidateScopedTreeEnforcesSafety() {
         JMeterTreeModel model = new JMeterTreeModel();
         JMeterTreeNode root = (JMeterTreeNode) model.getRoot();
@@ -615,6 +700,7 @@ class GuidedFirstRunRunnerTest {
         Set<JMeterTreeNode> lastExcludedGroups = Set.of();
         final AtomicInteger scopedRunnerCalls = new AtomicInteger();
         final AtomicInteger unpinCalls = new AtomicInteger();
+        final AtomicInteger assertionFallbackCalls = new AtomicInteger();
 
         FakePlanEnv(HashTree tree, Path tempDir) {
             this.tree = tree;
@@ -669,6 +755,29 @@ class GuidedFirstRunRunnerTest {
         @Override
         public List<String> ensureListeners() {
             return List.of();
+        }
+
+        @Override
+        public boolean ensureAssertion(Set<JMeterTreeNode> preExistingGroups) {
+            assertionFallbackCalls.incrementAndGet();
+            Object planKey = tree.list().iterator().next();
+            HashTree plan = tree.getTree(planKey);
+            boolean hasSampler = false;
+            for (Object child : plan.list()) {
+                if (child instanceof org.apache.jmeter.assertions.ResponseAssertion) {
+                    return false;
+                }
+                hasSampler |= child instanceof HTTPSamplerProxy;
+            }
+            if (!hasSampler) {
+                return false;
+            }
+            org.apache.jmeter.assertions.ResponseAssertion ra = new org.apache.jmeter.assertions.ResponseAssertion();
+            ra.setProperty(org.apache.jmeter.testelement.TestElement.GUI_CLASS,
+                    "org.apache.jmeter.assertions.gui.AssertionGui");
+            GuidedFirstRunRunner.configureStatusCodeAssertion(ra);
+            plan.add(ra);
+            return true;
         }
 
         @Override
