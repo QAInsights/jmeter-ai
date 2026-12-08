@@ -62,8 +62,8 @@ class MessageCardTest {
         assertEquals(bubble, img.getRGB(340, 18));
         // Left side of a short user message stays transparent (bubble is right-aligned)
         assertEquals(0, img.getRGB(20, 18) >>> 24);
-        // Bottom band where MessageActionsBar sits is outside the bubble (not painted with bubble background)
-        assertFalse(bubble == img.getRGB(340, 92));
+        // Bottom band where MessageActionsBar sits is outside the bubble (stays transparent)
+        assertEquals(0, img.getRGB(300, 92) >>> 24);
         // The outer corner (inside the spacing margin) stays transparent
         assertEquals(0, img.getRGB(1, 1) >>> 24);
     }
@@ -188,7 +188,7 @@ class MessageCardTest {
     }
 
     @Test
-    void zoomScalesCopyAndSavePromptAndKeepsRoomForCopyFeedback() {
+    void zoomScalesEditAndSavePromptButtons() {
         MessageCard card = card(MessageCard.Role.USER);
         JButton savePrompt = action(card, "Save prompt");
         int initialWidth = savePrompt.getPreferredSize().width;
@@ -199,6 +199,32 @@ class MessageCardTest {
         assertEquals(UiTokens.caption(zoom), action(card, "Edit").getFont());
         assertEquals(UiTokens.caption(zoom), savePrompt.getFont());
         assertTrue(savePrompt.getPreferredSize().width > initialWidth);
+    }
+
+    @Test
+    void newlyRenderedAttachmentChipsUseCurrentZoomFont() {
+        Font zoom = new Font(Font.DIALOG, Font.PLAIN, 22);
+        MessageCard user = new MessageCard(MessageCard.Role.USER, zoom, new MessageProcessor());
+        user.setPlainContent("See [file:sample]");
+
+        JLabel chip = descendants(user).filter(JLabel.class::isInstance).map(JLabel.class::cast)
+                .filter(label -> "[file:sample]".equals(label.getText())).findFirst().orElseThrow();
+        assertEquals(UiTokens.caption(zoom), chip.getFont());
+    }
+
+    @Test
+    void zoomDuringActiveSelectionKeepsDeferredStreamTokensPending() {
+        MessageCard assistant = card(MessageCard.Role.ASSISTANT);
+        assistant.setMarkdownContent("hello world");
+        var body = findBody(assistant);
+        body.select(0, 5);
+
+        assistant.appendRawText(" **bold**");
+        assistant.applyFont(new Font(Font.DIALOG, Font.PLAIN, 20));
+
+        assertTrue(bodyText(assistant).contains("**bold**"),
+                "deferred stream tokens should stay raw while selection is active");
+        assertEquals("hello", body.getSelectedText());
     }
 
     private static JButton action(MessageCard card, String text) {

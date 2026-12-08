@@ -192,6 +192,11 @@ final class FixResultCard extends DsCard {
         for (JLabel item : bodyLabels) {
             item.setFont(font);
         }
+        for (Component child : actions.getComponents()) {
+            if (child instanceof JButton button) {
+                button.setFont(UiTokens.caption(font));
+            }
+        }
         revalidate();
         repaint();
     }

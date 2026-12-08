@@ -121,7 +121,10 @@ final class WelcomePanel extends JPanel {
                 }
             }
         });
-        applyFont(font);
+        if (font != null) {
+            content.setFont(font);
+            content.getStyledDocument().putProperty("featherwand.baseFont", font);
+        }
         render(contentMarkdown);
         body.add(content);
         if (connect != null) {
@@ -166,6 +169,7 @@ final class WelcomePanel extends JPanel {
         constraints.anchor = GridBagConstraints.NORTHWEST;
         constraints.insets = new Insets(0, 0, 0, 0);
         add(body, constraints);
+        applyFont(font);
         updateContentSize(UiTokens.WELCOME_DEFAULT_WIDTH);
     }
 
@@ -204,7 +208,9 @@ final class WelcomePanel extends JPanel {
 
     void applyFont(Font font) {
         if (font != null) {
+            Font previousBase = (Font) content.getStyledDocument().getProperty("featherwand.baseFont");
             content.setFont(font);
+            content.getStyledDocument().putProperty("featherwand.baseFont", font);
             if (heading != null) {
                 heading.setFont(UiTokens.title(font));
             }
@@ -223,8 +229,17 @@ final class WelcomePanel extends JPanel {
             for (WelcomeLinkCard card : cards) {
                 card.applyFont(font);
             }
+            if (!font.equals(previousBase) && content.getStyledDocument().getLength() > 0) {
+                render(contentMarkdown());
+            }
             revalidate();
         }
+    }
+
+    private String contentMarkdown() {
+        String firstLine = this.markdown.lines().findFirst().orElse("");
+        return heading == null ? this.markdown
+                : this.markdown.substring(firstLine.length()).stripLeading();
     }
 
     void applyTheme() {
@@ -324,6 +339,7 @@ final class WelcomePanel extends JPanel {
     private void render(String contentMarkdown) {
         try {
             StyledDocument document = content.getStyledDocument();
+            document.remove(0, document.getLength());
             Style style = document.getStyle("default");
             if (style != null) {
                 StyleConstants.setForeground(style, ThemeColors.foreground());

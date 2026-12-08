@@ -1,30 +1,37 @@
 package org.qainsights.jmeter.ai.gui;
 
 import java.awt.BorderLayout;
+import java.awt.Component;
+import java.awt.Container;
 import java.awt.Desktop;
 import java.awt.FlowLayout;
 import java.awt.HeadlessException;
+import java.awt.Point;
 import java.awt.Toolkit;
 import java.awt.datatransfer.StringSelection;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Consumer;
 
-import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
-import javax.swing.JComponent;
-import javax.swing.JDialog;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
+import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.JTextPane;
-import javax.swing.KeyStroke;
+import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 import javax.swing.UIManager;
 import javax.swing.text.BadLocationException;
+import javax.swing.text.Caret;
+import javax.swing.text.Element;
+import javax.swing.text.StyleConstants;
+import javax.swing.text.StyledDocument;
 
 import org.apache.jmeter.gui.GuiPackage;
 import org.qainsights.jmeter.ai.gui.ds.DsButton;
@@ -42,6 +49,7 @@ final class FixReportDialog extends DsDialog {
     private final JTextPane reportPane = MarkdownLinkSupport.createPane();
     private final JButton copyButton = new DsButton("Copy", DsButton.Kind.OUTLINED).compact();
     private final String markdown;
+    private JScrollPane reportScrollPane;
     private JTextField pathField;
 
     FixReportDialog(File reportFile, Consumer<String> reportFallback) {
@@ -84,6 +92,9 @@ final class FixReportDialog extends DsDialog {
         if (textFont != null) {
             reportPane.setFont(textFont);
         }
+        if (reportPane.getFont() != null) {
+            reportPane.getStyledDocument().putProperty("featherwand.baseFont", reportPane.getFont());
+        }
         try {
             new MarkdownRenderer().process(reportPane.getStyledDocument(), markdown);
         } catch (BadLocationException e) {
@@ -91,8 +102,8 @@ final class FixReportDialog extends DsDialog {
         }
         reportPane.setCaretPosition(0);
 
-        JScrollPane scrollPane = DsScrollPane.style(new JScrollPane(reportPane));
-        root.add(scrollPane, BorderLayout.CENTER);
+        reportScrollPane = DsScrollPane.style(new JScrollPane(reportPane));
+        root.add(reportScrollPane, BorderLayout.CENTER);
 
         pathField = new JTextField(path);
         pathField.setEditable(false);
@@ -131,18 +142,84 @@ final class FixReportDialog extends DsDialog {
             reportPane.setForeground(ThemeColors.foreground());
             reportPane.setCaretColor(ThemeColors.canvas());
             if (markdown != null) {
-                int caret = reportPane.getCaretPosition();
-                reportPane.setText("");
-                try {
-                    new MarkdownRenderer().process(reportPane.getStyledDocument(), markdown);
-                } catch (BadLocationException e) {
-                    reportPane.setText(markdown);
-                }
-                reportPane.setCaretPosition(Math.min(caret, reportPane.getDocument().getLength()));
+                rebuildReportPreservingSelectionAndScroll();
             }
         }
         if (pathField != null) {
             pathField.setForeground(ThemeColors.secondaryText());
+        }
+    }
+
+    private void rebuildReportPreservingSelectionAndScroll() {
+        Point viewPos = reportScrollPane != null
+                ? reportScrollPane.getViewport().getViewPosition() : null;
+        StyledDocument doc = reportPane.getStyledDocument();
+        int dot = reportPane.getCaret().getDot();
+        int mark = reportPane.getCaret().getMark();
+        List<Selection> codeSelections = embeddedTextAreas(doc).stream()
+                .map(area -> new Selection(area.getCaret())).toList();
+        reportPane.setText("");
+        if (reportPane.getFont() != null) {
+            doc.putProperty("featherwand.baseFont", reportPane.getFont());
+        }
+        try {
+            new MarkdownRenderer().process(doc, markdown);
+        } catch (BadLocationException e) {
+            reportPane.setText(markdown);
+        }
+        int len = doc.getLength();
+        reportPane.getCaret().setDot(Math.min(mark, len));
+        reportPane.getCaret().moveDot(Math.min(dot, len));
+        List<JTextArea> codeAreas = embeddedTextAreas(doc);
+        for (int i = 0; i < Math.min(codeSelections.size(), codeAreas.size()); i++) {
+            codeSelections.get(i).restore(codeAreas.get(i).getCaret());
+        }
+        restoreScrollPosition(viewPos);
+    }
+
+    private void restoreScrollPosition(Point viewPos) {
+        if (viewPos == null || reportScrollPane == null) {
+            return;
+        }
+        SwingUtilities.invokeLater(() -> {
+            if (reportScrollPane != null) {
+                var vp = reportScrollPane.getViewport();
+                int maxX = Math.max(0, reportPane.getPreferredSize().width - vp.getExtentSize().width);
+                int maxY = Math.max(0, reportPane.getPreferredSize().height - vp.getExtentSize().height);
+                vp.setViewPosition(new Point(Math.min(viewPos.x, maxX), Math.min(viewPos.y, maxY)));
+            }
+        });
+    }
+
+    private record Selection(int dot, int mark, boolean visible) {
+        Selection(Caret caret) {
+            this(caret.getDot(), caret.getMark(), caret.isSelectionVisible());
+        }
+
+        void restore(Caret caret) {
+            caret.setDot(mark);
+            caret.moveDot(dot);
+            caret.setSelectionVisible(visible);
+        }
+    }
+
+    private static List<JTextArea> embeddedTextAreas(StyledDocument doc) {
+        List<JTextArea> areas = new ArrayList<>();
+        for (int offset = 0; offset < doc.getLength();) {
+            Element run = doc.getCharacterElement(offset);
+            collectTextAreas(StyleConstants.getComponent(run.getAttributes()), areas);
+            offset = run.getEndOffset();
+        }
+        return areas;
+    }
+
+    private static void collectTextAreas(Component component, List<JTextArea> areas) {
+        if (component instanceof JTextArea area) {
+            areas.add(area);
+        } else if (component instanceof Container container) {
+            for (Component child : container.getComponents()) {
+                collectTextAreas(child, areas);
+            }
         }
     }
 

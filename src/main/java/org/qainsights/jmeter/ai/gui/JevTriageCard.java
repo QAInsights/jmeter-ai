@@ -127,6 +127,18 @@ class JevTriageCard extends DsCard {
         return detailsArea.getText();
     }
 
+    void applyFont(Font font) {
+        if (font == null) {
+            return;
+        }
+        headerLabel.setFont(UiTokens.label(font));
+        summaryLabel.setFont(UiTokens.body(font));
+        advisoryText.setFont(UiTokens.caption(font));
+        detailsArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, Math.max(10, font.getSize() - 1)));
+        revalidate();
+        repaint();
+    }
+
     void applyTheme() {
         refreshTheme();
         Font base = javax.swing.UIManager.getFont("Label.font");

@@ -228,7 +228,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         Color bg = ThemeColors.subtleSurface();
         Color tone = color != null ? color : ThemeColors.secondaryText(bg);
         styleSystemNote(note, tone, bg);
-        note.setFont(UiTokens.caption(note.getFont()));
+        note.setFont(UiTokens.caption(baseFont != null ? baseFont : note.getFont()));
         note.setAlignmentX(Component.LEFT_ALIGNMENT);
         insertBeforeGlue(note);
         relayout(note);
@@ -401,6 +401,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         dismissWelcome();
         finishActivityIfRunning();
         JevRouteCard card = new JevRouteCard(notice, modelId);
+        card.applyFont(baseFont);
         routeCards.add(card);
         insertBeforeGlue(card);
         relayout(card);
@@ -411,6 +412,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         dismissWelcome();
         finishActivityIfRunning();
         JevTriageCard card = new JevTriageCard(notice, modelId);
+        card.applyFont(baseFont);
         triageCards.add(card);
         insertBeforeGlue(card);
         relayout(card);
@@ -487,6 +489,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         footer.add(summaryLabel, java.awt.BorderLayout.CENTER);
 
         QuietButton undoBtn = new QuietButton("Undo changes", QuietButton.Kind.OUTLINED).compact();
+        undoBtn.setFont(UiTokens.caption(baseFont != null ? baseFont : undoBtn.getFont()));
         undoBtn.addActionListener(e -> undoAction.run());
         footer.add(undoBtn, java.awt.BorderLayout.EAST);
 
@@ -614,12 +617,26 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
             } else if (child instanceof FixResultCard card) {
                 card.applyFont(font);
                 relayout(card);
+            } else if (child instanceof JevRouteCard card) {
+                card.applyFont(font);
+                relayout(card);
+            } else if (child instanceof JevTriageCard card) {
+                card.applyFont(font);
+                relayout(card);
             } else if (child instanceof WelcomePanel welcome) {
                 welcome.applyFont(font);
                 relayout(welcome);
             } else if (child instanceof FollowUpChipsPanel chips) {
                 chips.applyFont(font);
                 relayout(chips);
+            } else if (child instanceof JPanel panel
+                    && Boolean.TRUE.equals(panel.getClientProperty("featherwand.undoFooter"))
+                    && font != null) {
+                Font caption = UiTokens.caption(font);
+                for (Component sub : panel.getComponents()) {
+                    sub.setFont(caption);
+                }
+                relayout(panel);
             } else if (child instanceof JTextArea note && font != null) {
                 note.setFont(UiTokens.caption(font));
                 relayout(note);
@@ -667,6 +684,8 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
                 for (Component sub : panel.getComponents()) {
                     if (sub instanceof javax.swing.JLabel lbl) {
                         lbl.setForeground(ThemeColors.foreground());
+                    } else if (sub instanceof javax.swing.AbstractButton btn) {
+                        btn.setEnabled(btn.isEnabled());
                     }
                 }
             } else if (child instanceof JTextArea note) {

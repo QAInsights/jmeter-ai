@@ -100,8 +100,13 @@ class ToolActivityGroup extends JPanel {
         bodyWrapper.add(bodyScroll, BorderLayout.CENTER);
         add(bodyWrapper, BorderLayout.CENTER);
 
-        boolean reduceMotion = MotionPreference.isReduceMotionEnabled();
-        spinnerTimer = new Timer(reduceMotion ? 1000 : SPINNER_DELAY_MS, e -> {
+        int initialDelay = MotionPreference.isReduceMotionEnabled() ? 1000 : SPINNER_DELAY_MS;
+        spinnerTimer = new Timer(initialDelay, e -> {
+            boolean reduceMotion = MotionPreference.isReduceMotionEnabled();
+            int targetDelay = reduceMotion ? 1000 : SPINNER_DELAY_MS;
+            if (e.getSource() instanceof Timer timer && timer.getDelay() != targetDelay) {
+                timer.setDelay(targetDelay);
+            }
             if (!reduceMotion) {
                 spinner.advance();
             }

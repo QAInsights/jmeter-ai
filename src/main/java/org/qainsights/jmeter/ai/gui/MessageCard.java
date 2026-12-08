@@ -92,6 +92,7 @@ class MessageCard extends JPanel {
     };
     private String pendingMarkdown;
     private boolean markdownRendered;
+    private boolean streamTokensDeferred;
     private final StreamingMarkdownController streamMarkdown =
             new StreamingMarkdownController(this::renderStreamedMarkdown);
 
@@ -117,7 +118,7 @@ class MessageCard extends JPanel {
         top.setLayout(new BoxLayout(top, BoxLayout.Y_AXIS));
         top.setOpaque(false);
         top.add(createHeader());
-        chipsPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
+        chipsPanel = new JPanel(new WrapLayout(FlowLayout.LEFT, 4, 2));
         chipsPanel.setOpaque(false);
         chipsPanel.setVisible(false);
         top.add(chipsPanel);
@@ -138,8 +139,12 @@ class MessageCard extends JPanel {
             }
         });
         body.addCaretListener(event -> {
-            if (event.getDot() == event.getMark() && pendingMarkdown != null) {
-                SwingUtilities.invokeLater(this::renderPendingMarkdown);
+            if (event.getDot() == event.getMark()) {
+                if (pendingMarkdown != null) {
+                    SwingUtilities.invokeLater(this::renderPendingMarkdown);
+                } else if (streamTokensDeferred) {
+                    SwingUtilities.invokeLater(this::renderStreamedMarkdown);
+                }
             }
         });
         body.setOpaque(false);
@@ -378,6 +383,7 @@ class MessageCard extends JPanel {
     void setMarkdownContent(String markdown) {
         streamMarkdown.stop();
         pendingMarkdown = null;
+        streamTokensDeferred = false;
         rawText.setLength(0);
         rawText.append(markdown);
         markdownRendered = true;
@@ -466,6 +472,7 @@ class MessageCard extends JPanel {
             streamMarkdown.onToken(rawText.length());
             return;
         }
+        streamTokensDeferred = true;
         try {
             StyledDocument doc = body.getStyledDocument();
             doc.insertString(doc.getLength(), token, new SimpleAttributeSet());
@@ -476,6 +483,7 @@ class MessageCard extends JPanel {
 
     private void renderStreamedMarkdown() {
         if (!hasActiveSelection()) {
+            streamTokensDeferred = false;
             markdownRendered = true;
             renderMarkdown(rawText.toString());
             fitRenderedHeight();
@@ -505,6 +513,7 @@ class MessageCard extends JPanel {
     /** Shows plain text without markdown parsing (e.g. user messages). */
     void setPlainContent(String text) {
         markdownRendered = false;
+        streamTokensDeferred = false;
         rawText.setLength(0);
         rawText.append(text);
         java.util.List<String> markerIds =
@@ -541,7 +550,8 @@ class MessageCard extends JPanel {
             }
             // File names come from disk - never render them as HTML.
             JLabel chip = LabelUtils.plain(label, AttachIcons.document(11), JLabel.LEFT);
-            chip.setFont(chip.getFont().deriveFont(Font.PLAIN, 10f));
+            Font base = body != null && body.getFont() != null ? body.getFont() : chip.getFont();
+            chip.setFont(UiTokens.caption(base));
             chip.setForeground(ThemeColors.secondaryText());
             chipsPanel.add(chip);
         }
@@ -572,7 +582,7 @@ class MessageCard extends JPanel {
                 }
             }
             actionsBar.applyFont(font);
-            if (markdownRendered && pendingMarkdown == null) {
+            if (markdownRendered && pendingMarkdown == null && !streamTokensDeferred) {
                 rebuildMarkdownPreservingSelection();
             }
             fitRenderedHeight();
@@ -744,7 +754,7 @@ class MessageCard extends JPanel {
         private int bubbleHeightForWidth(int bubbleW) {
             Insets bi = bubblePanel.getInsets();
             int contentW = Math.max(1, bubbleW - bi.left - bi.right);
-            int topH = top.getPreferredSize().height;
+            int topH = topHeightForWidth(contentW);
             Insets bodyInsets = body.getInsets();
             int textW = Math.max(1, contentW - bodyInsets.left - bodyInsets.right);
             javax.swing.text.View rootView = body.getUI().getRootView(body);
@@ -752,6 +762,17 @@ class MessageCard extends JPanel {
             int bodyH = (int) Math.ceil(rootView.getPreferredSpan(javax.swing.text.View.Y_AXIS))
                     + bodyInsets.top + bodyInsets.bottom + 2;
             return bi.top + topH + bodyH + bi.bottom;
+        }
+
+        private int topHeightForWidth(int contentW) {
+            int headerH = top.getComponentCount() > 0 ? top.getComponent(0).getPreferredSize().height : 0;
+            if (!chipsPanel.isVisible()) {
+                return headerH;
+            }
+            int chipsH = chipsPanel.getLayout() instanceof WrapLayout wrap
+                    ? wrap.preferredLayoutSizeForWidth(chipsPanel, contentW).height
+                    : chipsPanel.getPreferredSize().height;
+            return headerH + chipsH;
         }
 
         @Override
@@ -772,6 +793,12 @@ class MessageCard extends JPanel {
             int bubbleH = bubbleHeightForWidth(bubbleW);
             int h = getHeight() > 0 ? Math.min(getHeight(), bubbleH) : bubbleH;
             int x = Math.max(0, rowW - bubbleW);
+            Insets bi = bubblePanel.getInsets();
+            int contentW = Math.max(1, bubbleW - bi.left - bi.right);
+            if (chipsPanel.isVisible() && chipsPanel.getLayout() instanceof WrapLayout wrap) {
+                int chipsH = wrap.preferredLayoutSizeForWidth(chipsPanel, contentW).height;
+                chipsPanel.setSize(contentW, Math.max(1, chipsH));
+            }
             bubblePanel.setBounds(x, 0, bubbleW, h);
             bubblePanel.doLayout();
             if (rowW != lastLayoutWidth) {
