@@ -195,6 +195,7 @@ public class AiChatPanel
     private QuietButton sidebarToggleButton;
     private final AtomicInteger sidebarLoadGeneration = new AtomicInteger();
     private boolean sidebarUserToggled;
+    private int sidebarAutoWidenedDelta;
     /** Model carried by a restored session; reselected once the model list loads. */
     private String restoredSessionModel;
     private String lastShownWelcome;
@@ -599,10 +600,13 @@ public class AiChatPanel
         }
     }
 
+    private static final int MIN_JMETER_LEFT_PANE_WIDTH = 420;
+
     void setSessionsSidebarVisible(boolean visible, boolean persist) {
         if (sessionSidebar == null) {
             return;
         }
+        boolean wasVisible = sessionSidebar.isVisible();
         sessionSidebar.setVisible(visible);
         if (sidebarToggleButton != null) {
             sidebarToggleButton.setSelected(visible);
@@ -614,8 +618,45 @@ public class AiChatPanel
             sidebarUserToggled = true;
             persistSidebarPreference(visible);
         }
+        if (wasVisible != visible) {
+            adjustDockedSplitForSidebar(visible);
+        }
         revalidate();
         repaint();
+        if (headerPanel != null) {
+            SwingUtilities.invokeLater(() -> {
+                if (headerPanel != null && headerPanel.getWidth() > 0) {
+                    updateHeaderDensity(headerPanel.getWidth());
+                }
+            });
+        }
+    }
+
+    private void adjustDockedSplitForSidebar(boolean opening) {
+        Container parent = getParent();
+        if (!(parent instanceof JSplitPane split) || split.getRightComponent() != this) {
+            sidebarAutoWidenedDelta = 0;
+            return;
+        }
+        int divider = split.getDividerLocation();
+        if (opening) {
+            if (getWidth() >= SIDEBAR_AUTO_OPEN_WIDTH || divider <= MIN_JMETER_LEFT_PANE_WIDTH) {
+                sidebarAutoWidenedDelta = 0;
+                return;
+            }
+            int desired = SessionSidebarPanel.PREFERRED_WIDTH;
+            int availableToGive = Math.max(0, divider - MIN_JMETER_LEFT_PANE_WIDTH);
+            int delta = Math.min(desired, availableToGive);
+            if (delta > 0) {
+                sidebarAutoWidenedDelta = delta;
+                split.setDividerLocation(divider - delta);
+            }
+        } else if (sidebarAutoWidenedDelta > 0) {
+            int maxDivider = Math.max(divider, split.getWidth() - split.getDividerSize() - getMinimumSize().width);
+            int restored = Math.min(maxDivider, divider + sidebarAutoWidenedDelta);
+            sidebarAutoWidenedDelta = 0;
+            split.setDividerLocation(restored);
+        }
     }
 
     boolean isSessionsSidebarVisible() {
@@ -1609,7 +1650,7 @@ public class AiChatPanel
         startNewConversation();
     }
 
-    private void updateHeaderDensity(int width) {
+    void updateHeaderDensity(int width) {
         if (recordingControl == null && titleStack == null) {
             return;
         }
@@ -1622,7 +1663,9 @@ public class AiChatPanel
             recordingControl.setVisible(!narrow || recordingEnabled);
         }
         if (titleStack != null) {
-            titleStack.setVisible(!narrow || !recordingEnabled);
+            int compactWithTitle = measureCompactHeaderWidthWithTitle();
+            boolean ultraNarrow = width > 0 && width < compactWithTitle;
+            titleStack.setVisible(!ultraNarrow && (!narrow || !recordingEnabled));
         }
     }
 
@@ -1641,6 +1684,25 @@ public class AiChatPanel
         }
         if (recordingControl != null && !recordingControl.isVisible()) {
             total += recordingControl.getPreferredSize().width;
+        }
+        return total;
+    }
+
+    private int measureCompactHeaderWidthWithTitle() {
+        if (headerPanel == null || headerPanel.getComponentCount() == 0
+                || !(headerPanel.getComponent(0) instanceof JPanel titleRow)) {
+            return UiTokens.HEADER_COMPACT_WIDTH;
+        }
+        Insets insets = headerPanel.getInsets();
+        int total = insets.left + insets.right + UiTokens.SPACE_3;
+        for (Component child : titleRow.getComponents()) {
+            total += child.getPreferredSize().width;
+        }
+        if (titleStack != null && !titleStack.isVisible()) {
+            total += titleStack.getPreferredSize().width;
+        }
+        if (recordingControl != null && recordingControl.isVisible() && !recordingEnabled) {
+            total -= recordingControl.getPreferredSize().width;
         }
         return total;
     }

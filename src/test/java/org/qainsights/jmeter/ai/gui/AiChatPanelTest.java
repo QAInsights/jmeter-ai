@@ -1517,6 +1517,40 @@ class AiChatPanelTest {
         });
     }
 
+    @Test
+    void headerDensityAndDockedSplitAutoWidenAvoidCrowding() throws Exception {
+        callOnEdtWithPanelConfig(() -> {
+            AiChatPanel panel = new AiChatPanel();
+            javax.swing.JPanel titleStack = (javax.swing.JPanel) panelField(panel, "titleStack");
+            JComponent recordingControl = (JComponent) panelField(panel, "recordingControl");
+
+            // Ultra-narrow header (e.g. 500px split with sidebar open and no room to widen) hides titleStack
+            panel.updateHeaderDensity(250);
+            assertFalse(titleStack.isVisible());
+
+            // Full-width header shows both titleStack and Record chip
+            panel.updateHeaderDensity(520);
+            assertTrue(titleStack.isVisible());
+            assertTrue(recordingControl.isVisible());
+
+            // Docked inside a wide JMeter split, opening the sidebar widens the right pane and closing restores it
+            javax.swing.JPanel leftPane = new javax.swing.JPanel();
+            javax.swing.JSplitPane split = new javax.swing.JSplitPane(
+                    javax.swing.JSplitPane.HORIZONTAL_SPLIT, leftPane, panel);
+            split.setSize(1280, 720);
+            split.setDividerLocation(780);
+            split.doLayout();
+            int beforeDivider = split.getDividerLocation();
+
+            panel.setSessionsSidebarVisible(true, false);
+            assertEquals(beforeDivider - SessionSidebarPanel.PREFERRED_WIDTH, split.getDividerLocation());
+
+            panel.setSessionsSidebarVisible(false, false);
+            assertEquals(beforeDivider, split.getDividerLocation());
+            return null;
+        });
+    }
+
     private TranscriptView completeLocalCommand() throws Exception {
         AiChatPanel panel = new AiChatPanel();
         installFreeRouter(panel, org.mockito.Mockito.mock(org.qainsights.jmeter.ai.service.StarterAiService.class));

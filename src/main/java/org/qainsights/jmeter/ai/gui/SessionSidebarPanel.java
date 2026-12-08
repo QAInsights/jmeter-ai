@@ -74,8 +74,8 @@ import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
  */
 final class SessionSidebarPanel extends JPanel {
 
-    static final int PREFERRED_WIDTH = 248;
-    static final int MIN_WIDTH = 204;
+    static final int PREFERRED_WIDTH = 216;
+    static final int MIN_WIDTH = 188;
     private static final int UNDO_BANNER_TIMEOUT_MS = 8000;
 
     private static final DateTimeFormatter SHORT_DATE =
