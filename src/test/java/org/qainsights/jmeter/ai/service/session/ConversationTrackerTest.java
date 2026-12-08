@@ -19,6 +19,26 @@ import static org.junit.jupiter.api.Assertions.*;
  * safety across mixed EDT/worker callers.
  */
 class ConversationTrackerTest {
+    @Test
+    void defaultTrackerLinksUntitledChatAndDoesNotRelinkItToAnotherPlan() {
+        var gui = org.mockito.Mockito.mock(org.apache.jmeter.gui.GuiPackage.class);
+        org.mockito.Mockito.when(gui.getTreeModel()).thenReturn(new org.apache.jmeter.gui.tree.JMeterTreeModel());
+        try (var lookup = org.mockito.Mockito.mockStatic(org.apache.jmeter.gui.GuiPackage.class)) {
+            lookup.when(org.apache.jmeter.gui.GuiPackage::getInstance).thenReturn(gui);
+            var untitled = TestPlanContext.currentForRun();
+            assertEquals("Test Plan", untitled.displayName());
+            var tracker = new ConversationTracker(new ConversationStore(tempDir.resolve("sessions")));
+            tracker.addTurn("user", "Inspect this plan", "m", List.of());
+            assertEquals(untitled.key(), tracker.testPlanKey());
+
+            org.mockito.Mockito.when(gui.getTreeModel()).thenReturn(new org.apache.jmeter.gui.tree.JMeterTreeModel());
+            org.mockito.Mockito.when(gui.getTestPlanFile()).thenReturn("another.jmx");
+            tracker.addTurn("assistant", "The original plan had one sampler.", "m", List.of());
+            assertEquals(untitled.key(), tracker.testPlanKey());
+            assertFalse(TestPlanContext.currentForRun().matchesChatPlan(tracker.testPlanKey()));
+        }
+    }
+
 
     @TempDir
     Path tempDir;

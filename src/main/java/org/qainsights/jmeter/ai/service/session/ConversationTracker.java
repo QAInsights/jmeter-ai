@@ -46,7 +46,7 @@ public final class ConversationTracker {
     private volatile Runnable onChange;
 
     public ConversationTracker(ConversationStore store) {
-        this(store, TestPlanContext::current);
+        this(store, TestPlanContext::currentForRun);
     }
 
     public ConversationTracker(ConversationStore store,
@@ -92,7 +92,8 @@ public final class ConversationTracker {
         if (firstTurn) {
             testPlanKey = ctx.key();
             testPlanName = ctx.displayName();
-        } else if (ctx.isPresent() && (testPlanKey.isEmpty() || !ctx.key().startsWith("unsaved:"))) {
+        } else if (ctx.isPresent() && (testPlanKey.isEmpty()
+                || (!ctx.key().startsWith("unsaved:") && ctx.matchesChatPlan(testPlanKey)))) {
             testPlanKey = ctx.key();
             testPlanName = ctx.displayName();
         }
