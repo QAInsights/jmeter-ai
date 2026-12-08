@@ -217,6 +217,73 @@ public final class ActionIcons {
         });
     }
 
+    static Icon sidebar(int size) {
+        return icon(size, (g2, x, y, s) -> {
+            int inset = Math.max(2, Math.round(s * 0.14f));
+            int w = s - inset * 2;
+            int h = s - inset * 2;
+            int arc = Math.max(2, Math.round(s * 0.2f));
+            int dividerX = x + inset + Math.max(3, Math.round(w * 0.35f));
+            g2.drawRoundRect(x + inset, y + inset, w, h, arc, arc);
+            g2.drawLine(dividerX, y + inset, dividerX, y + inset + h);
+        });
+    }
+
+    static Icon pin(int size) {
+        return pinIcon(size, false);
+    }
+
+    static Icon pinFilled(int size) {
+        return pinIcon(size, true);
+    }
+
+    private static Icon pinIcon(int size, boolean filled) {
+        return icon(size, (g2, x, y, s) -> {
+            Graphics2D g = (Graphics2D) g2.create();
+            try {
+                float scale = s / 16f;
+                g.translate(x, y);
+                g.scale(scale, scale);
+                g.setStroke(new BasicStroke(1.35f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                Path2D head = new Path2D.Float();
+                head.moveTo(5.5f, 2.5f);
+                head.lineTo(10.5f, 2.5f);
+                head.lineTo(9.8f, 6.8f);
+                head.lineTo(12.0f, 9.2f);
+                head.lineTo(4.0f, 9.2f);
+                head.lineTo(6.2f, 6.8f);
+                head.closePath();
+                if (filled) {
+                    g.fill(head);
+                }
+                g.draw(head);
+                g.drawLine(8, 9, 8, 14);
+            } finally {
+                g.dispose();
+            }
+        });
+    }
+
+    static Icon close(int size) {
+        return icon(size, (g2, x, y, s) -> {
+            int inset = Math.max(2, Math.round(s * 0.24f));
+            g2.drawLine(x + inset, y + inset, x + s - inset, y + s - inset);
+            g2.drawLine(x + s - inset, y + inset, x + inset, y + s - inset);
+        });
+    }
+
+    static Icon chevronRight(int size) {
+        return icon(size, (g2, x, y, s) -> {
+            int top = y + Math.round(s * 0.22f);
+            int bottom = y + Math.round(s * 0.78f);
+            int center = y + s / 2;
+            int left = x + Math.round(s * 0.36f);
+            int right = x + Math.round(s * 0.66f);
+            g2.drawLine(left, top, right, center);
+            g2.drawLine(right, center, left, bottom);
+        });
+    }
+
     private static Icon chevron(int size, boolean up) {
         return icon(size, (g2, x, y, s) -> {
             int left = x + Math.round(s * 0.2f);

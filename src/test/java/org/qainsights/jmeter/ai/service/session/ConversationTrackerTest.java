@@ -154,4 +154,32 @@ class ConversationTrackerTest {
         // turns and timestamps stay the same length even under interleaved saves
         assertEquals(session.turns().size(), session.turnTimestamps().size());
     }
+
+    @Test
+    void autoTitlesOnFirstUserTurnCapturesTestPlanAndSyncsMetadata() {
+        var store = new ConversationStore(tempDir.resolve("sessions"));
+        var ctx = new TestPlanContext("/plans/checkout.jmx", "checkout.jmx");
+        var changes = new java.util.concurrent.atomic.AtomicInteger();
+        var tracker = new ConversationTracker(store, () -> ctx);
+        tracker.setOnChange(changes::incrementAndGet);
+
+        tracker.addTurn("user", "Build a checkout load test", "openai:gpt-5.1", List.of());
+        var snap = tracker.snapshot("openai:gpt-5.1", List.of());
+        assertEquals("Build a checkout load test", snap.title());
+        assertFalse(snap.customTitle());
+        assertEquals("/plans/checkout.jmx", snap.testPlanKey());
+        assertEquals("checkout.jmx", snap.testPlanName());
+        assertEquals(1, changes.get());
+
+        // Custom rename and pin synced into tracker survive subsequent turns
+        tracker.syncTitleIfActive(tracker.sessionId(), "My custom title");
+        tracker.syncPinnedIfActive(tracker.sessionId(), true);
+        tracker.addTurn("assistant", "Done!", "openai:gpt-5.1", List.of());
+
+        var loaded = store.load(tracker.sessionId()).orElseThrow();
+        assertEquals("My custom title", loaded.title());
+        assertTrue(loaded.customTitle());
+        assertTrue(loaded.pinned());
+        assertEquals(2, changes.get());
+    }
 }

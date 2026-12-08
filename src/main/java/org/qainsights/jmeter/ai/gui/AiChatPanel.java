@@ -173,10 +173,16 @@ public class AiChatPanel
     private final AttachmentRegistry attachmentRegistry = new AttachmentRegistry();
     private AttachmentBar attachmentBar;
 
-    // Conversation persistence (F5): the tracker owns history + session id and
+    // Conversation persistence (F5 / H4): the tracker owns history + session id and
     // autosaves after every turn; restored on open when jmeter.ai.session.restore=true.
+    static final String SIDEBAR_OPEN_PROPERTY = "jmeter.ai.sessions.sidebar.open";
+    static final int SIDEBAR_AUTO_OPEN_WIDTH = 640;
     private final ConversationStore sessionStore = ConversationStore.open();
     private final ConversationTracker conversationTracker = new ConversationTracker(sessionStore);
+    private SessionSidebarPanel sessionSidebar;
+    private QuietButton sidebarToggleButton;
+    private final AtomicInteger sidebarLoadGeneration = new AtomicInteger();
+    private boolean sidebarUserToggled;
     /** Model carried by a restored session; reselected once the model list loads. */
     private String restoredSessionModel;
     private String lastShownWelcome;
@@ -289,8 +295,15 @@ public class AiChatPanel
         modelSelectorPanel.setConnectProviderAction(this::openProviderSetup);
         modelSelectorPanel.setCliProviders(enabledCliProviders());
         loadModelsInBackground();
-        add(createChatPanel(largerFont), BorderLayout.CENTER);
-        add(createBottomPanel(largerFont), BorderLayout.SOUTH);
+        sessionSidebar = createSessionSidebar();
+        JPanel mainContentPanel = new JPanel(new BorderLayout());
+        mainContentPanel.setOpaque(false);
+        mainContentPanel.add(createChatPanel(largerFont), BorderLayout.CENTER);
+        mainContentPanel.add(createBottomPanel(largerFont), BorderLayout.SOUTH);
+        add(sessionSidebar, BorderLayout.WEST);
+        add(mainContentPanel, BorderLayout.CENTER);
+        applyInitialSidebarVisibility();
+        conversationTracker.setOnChange(this::refreshSessionsSidebarAsync);
         if (!providerStatus().isReady() && starterService != null) {
             modelSelectorPanel.setModels(List.of(StarterAiService.MODEL_ID), StarterAiService.MODEL_ID);
         }
@@ -299,10 +312,13 @@ public class AiChatPanel
         if (!restoreLastSessionIfEnabled()) {
             displayWelcomeMessage();
         }
+        refreshSessionsSidebarAsync();
         addHierarchyListener(event -> {
             if ((event.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0 && isShowing()) {
                 focusComposer();
                 maybeAutoOpenProviderSetup();
+                applyWidthBasedSidebarDefault();
+                refreshSessionsSidebarAsync();
             }
         });
     }
@@ -480,6 +496,201 @@ public class AiChatPanel
     /** The id of the active session (package-private for tests). */
     String currentSessionId() {
         return conversationTracker.sessionId();
+    }
+
+    private SessionSidebarPanel createSessionSidebar() {
+        return new SessionSidebarPanel(new SessionSidebarPanel.Callbacks() {
+            @Override
+            public void onSelectSession(String sessionId) {
+                openRecentSession(sessionId);
+            }
+
+            @Override
+            public void onNewChat() {
+                requestNewConversation();
+            }
+
+            @Override
+            public void onTogglePin(String sessionId, boolean pinned) {
+                handleSidebarTogglePin(sessionId, pinned);
+            }
+
+            @Override
+            public void onRenameSession(String sessionId, String newTitle) {
+                handleSidebarRename(sessionId, newTitle);
+            }
+
+            @Override
+            public void onDeleteSession(String sessionId) {
+                handleSidebarDelete(sessionId);
+            }
+
+            @Override
+            public void onCollapseSidebar() {
+                setSessionsSidebarVisible(false, true);
+            }
+        });
+    }
+
+    private void applyInitialSidebarVisibility() {
+        String configured = AiConfig.getProperty(SIDEBAR_OPEN_PROPERTY, "");
+        if (configured != null && !configured.isBlank()) {
+            sidebarUserToggled = true;
+            setSessionsSidebarVisible(Boolean.parseBoolean(configured.trim()), false);
+        } else {
+            setSessionsSidebarVisible(false, false);
+        }
+    }
+
+    private void applyWidthBasedSidebarDefault() {
+        if (sidebarUserToggled || sessionSidebar == null) {
+            return;
+        }
+        if (getWidth() >= SIDEBAR_AUTO_OPEN_WIDTH) {
+            setSessionsSidebarVisible(true, false);
+        }
+    }
+
+    void toggleSessionsSidebar() {
+        if (sessionSidebar == null) {
+            return;
+        }
+        boolean next = !sessionSidebar.isVisible();
+        Telemetry.record(TelemetryFeature.SESSIONS_SIDEBAR_TOGGLE);
+        setSessionsSidebarVisible(next, true);
+        if (next) {
+            refreshSessionsSidebarAsync();
+        }
+    }
+
+    void setSessionsSidebarVisible(boolean visible, boolean persist) {
+        if (sessionSidebar == null) {
+            return;
+        }
+        sessionSidebar.setVisible(visible);
+        if (sidebarToggleButton != null) {
+            sidebarToggleButton.setSelected(visible);
+            sidebarToggleButton.setToolTipText(
+                    (visible ? "Hide sessions sidebar (" : "Show sessions sidebar (")
+                            + shortcutHint("B") + ")");
+        }
+        if (persist) {
+            sidebarUserToggled = true;
+            persistSidebarPreference(visible);
+        }
+        revalidate();
+        repaint();
+    }
+
+    boolean isSessionsSidebarVisible() {
+        return sessionSidebar != null && sessionSidebar.isVisible();
+    }
+
+    SessionSidebarPanel sessionSidebar() {
+        return sessionSidebar;
+    }
+
+    private void persistSidebarPreference(boolean visible) {
+        java.util.LinkedHashMap<String, String> settings = new java.util.LinkedHashMap<>();
+        settings.put(SIDEBAR_OPEN_PROPERTY, Boolean.toString(visible));
+        new SwingWorker<Void, Void>() {
+            @Override
+            protected Void doInBackground() {
+                try {
+                    org.qainsights.jmeter.ai.utils.UserPropertiesWriter.apply(
+                            org.qainsights.jmeter.ai.utils.UserPropertiesWriter.resolve(), settings);
+                } catch (IOException ex) {
+                    log.debug("Could not persist sessions sidebar preference", ex);
+                }
+                return null;
+            }
+        }.execute();
+    }
+
+    void refreshSessionsSidebarAsync() {
+        if (sessionSidebar == null) {
+            return;
+        }
+        int generation = sidebarLoadGeneration.incrementAndGet();
+        String activeId = conversationTracker.sessionId();
+        String planKey = org.qainsights.jmeter.ai.service.session.TestPlanContext.current().key();
+        new SwingWorker<List<org.qainsights.jmeter.ai.service.session.SessionSummary>, Void>() {
+            @Override
+            protected List<org.qainsights.jmeter.ai.service.session.SessionSummary> doInBackground() {
+                return sessionStore.listSummaries();
+            }
+
+            @Override
+            protected void done() {
+                if (generation != sidebarLoadGeneration.get()) {
+                    return;
+                }
+                try {
+                    sessionSidebar.setSessions(get(), activeId, planKey);
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                } catch (java.util.concurrent.ExecutionException ex) {
+                    log.debug("Could not refresh sessions sidebar", ex);
+                }
+            }
+        }.execute();
+    }
+
+    private void handleSidebarTogglePin(String sessionId, boolean pinned) {
+        conversationTracker.syncPinnedIfActive(sessionId, pinned);
+        new SwingWorker<Boolean, Void>() {
+            @Override
+            protected Boolean doInBackground() {
+                return sessionStore.setPinned(sessionId, pinned);
+            }
+
+            @Override
+            protected void done() {
+                refreshSessionsSidebarAsync();
+            }
+        }.execute();
+    }
+
+    private void handleSidebarRename(String sessionId, String newTitle) {
+        conversationTracker.syncTitleIfActive(sessionId, newTitle);
+        new SwingWorker<Boolean, Void>() {
+            @Override
+            protected Boolean doInBackground() {
+                return sessionStore.rename(sessionId, newTitle);
+            }
+
+            @Override
+            protected void done() {
+                refreshSessionsSidebarAsync();
+            }
+        }.execute();
+    }
+
+    private void handleSidebarDelete(String sessionId) {
+        boolean deletingActive = sessionId.equals(conversationTracker.sessionId());
+        if (deletingActive) {
+            stopCurrentResponse();
+            conversationTracker.discardAndRotate();
+            usageStats.reset();
+            refreshContextStats();
+            transcript.clearTranscript();
+            attachmentBar.clear();
+            attachmentRegistry.clear();
+            lastCommandType = LastCommandType.NONE;
+            onUserSubmission(null);
+            displayWelcomeMessage();
+        }
+        new SwingWorker<Boolean, Void>() {
+            @Override
+            protected Boolean doInBackground() {
+                return sessionStore.delete(sessionId);
+            }
+
+            @Override
+            protected void done() {
+                refreshSessionsSidebarAsync();
+            }
+        }.execute();
     }
 
     /** Shares the session usage accumulator with every service (context-stats label). */
@@ -972,6 +1183,17 @@ public class AiChatPanel
         JPanel identityPanel = new JPanel();
         identityPanel.setLayout(new BoxLayout(identityPanel, BoxLayout.X_AXIS));
         identityPanel.setOpaque(false);
+
+        sidebarToggleButton = createStyledButton("", 16);
+        sidebarToggleButton.iconOnly(UiTokens.HEADER_CONTROL_HEIGHT);
+        sidebarToggleButton.setIcon(ActionIcons.sidebar(16));
+        sidebarToggleButton.setToolTipText("Show sessions sidebar (" + shortcutHint("B") + ")");
+        sidebarToggleButton.getAccessibleContext().setAccessibleName("Toggle sessions sidebar");
+        sidebarToggleButton.setAlignmentY(Component.CENTER_ALIGNMENT);
+        sidebarToggleButton.addActionListener(e -> toggleSessionsSidebar());
+        identityPanel.add(sidebarToggleButton);
+        identityPanel.add(Box.createRigidArea(new Dimension(UiTokens.SPACE_2, 0)));
+
         URL markResource = AiChatPanel.class.getResource(
                 "/org/qainsights/jmeter/ai/featherwand-32x32.png");
         JLabel mark = new JLabel(markResource == null ? null : new ImageIcon(markResource));
@@ -1148,7 +1370,6 @@ public class AiChatPanel
 
         SessionMenuButton sessionMenu = new SessionMenuButton(
                 this, this::buildSession, this::openProviderSetup,
-                () -> sessionStore.loadRecent(10), this::openRecentSession,
                 new SessionMenuButton.ExtraActions(
                         this::openHelpLink,
                         this::openWhatsNewLink,
@@ -1187,6 +1408,13 @@ public class AiChatPanel
             @Override
             public void actionPerformed(ActionEvent e) {
                 requestNewConversation();
+            }
+        });
+        panelInputs.put(KeyStroke.getKeyStroke(KeyEvent.VK_B, mask), "toggleSessionsSidebar");
+        actions.put("toggleSessionsSidebar", new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                toggleSessionsSidebar();
             }
         });
         panelInputs.put(KeyStroke.getKeyStroke(KeyEvent.VK_M, mask), "openModelPicker");
@@ -1707,6 +1935,10 @@ public class AiChatPanel
         starterModel = starterTree == null ? null : starterTree.getModel();
         if (starterModel != null) {
             starterModel.addTreeModelListener(starterModelListener);
+        }
+        if (sessionSidebar != null) {
+            sessionSidebar.setCurrentTestPlanKey(
+                    org.qainsights.jmeter.ai.service.session.TestPlanContext.current().key());
         }
         queueStarterRefresh();
     }
@@ -2328,6 +2560,9 @@ public class AiChatPanel
         Font newMessageFont = currentMessageFont.deriveFont(newMessageSize);
         messageField.setFont(newMessageFont);
         intellisense.applyZoom(newMessageFont, scale);
+        if (sessionSidebar != null) {
+            sessionSidebar.applyZoom(scale);
+        }
     }
 
     /**
@@ -2730,6 +2965,9 @@ public class AiChatPanel
         }
         if (intellisense != null) {
             intellisense.refreshTheme();
+        }
+        if (sessionSidebar != null) {
+            sessionSidebar.applyTheme();
         }
         if (messageField != null) {
             messageField.setBackground(ThemeColors.elevatedSurface());

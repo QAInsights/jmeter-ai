@@ -1,0 +1,86 @@
+package org.qainsights.jmeter.ai.service.session;
+
+import java.nio.file.Path;
+import java.nio.file.Paths;
+
+import org.apache.jmeter.gui.GuiPackage;
+import org.apache.jmeter.gui.tree.JMeterTreeModel;
+import org.apache.jmeter.gui.tree.JMeterTreeNode;
+import org.apache.jmeter.testelement.TestPlan;
+import org.apache.jorphan.collections.HashTree;
+
+/**
+ * Captures the identity of the active JMeter test plan so chat sessions can be
+ * grouped per test plan in the sidebar.
+ */
+public record TestPlanContext(String key, String displayName) {
+
+    public static final TestPlanContext NONE = new TestPlanContext("", "");
+
+    public TestPlanContext {
+        key = key == null ? "" : key.trim();
+        displayName = displayName == null ? "" : displayName.trim();
+    }
+
+    public boolean isPresent() {
+        return !key.isEmpty();
+    }
+
+    /**
+     * Resolves the currently open JMeter test plan from {@link GuiPackage}.
+     * Safe to call in headless tests (returns {@link #NONE} when no GUI is active).
+     */
+    public static TestPlanContext current() {
+        try {
+            GuiPackage gui = GuiPackage.getInstance();
+            if (gui == null) {
+                return NONE;
+            }
+            String filePath = gui.getTestPlanFile();
+            if (filePath != null && !filePath.isBlank()) {
+                return fromFilePath(filePath);
+            }
+            String rootName = resolveRootTestPlanName(gui.getTreeModel());
+            if (rootName != null && !rootName.isBlank() && !"Test Plan".equals(rootName)) {
+                return new TestPlanContext("unsaved:" + rootName, rootName);
+            }
+            return NONE;
+        } catch (Throwable t) {
+            return NONE;
+        }
+    }
+
+    /** Builds a normalized context from a `.jmx` file path. */
+    public static TestPlanContext fromFilePath(String filePath) {
+        if (filePath == null || filePath.isBlank()) {
+            return NONE;
+        }
+        try {
+            Path normalized = Paths.get(filePath).toAbsolutePath().normalize();
+            Path fileName = normalized.getFileName();
+            String display = fileName != null ? fileName.toString() : filePath;
+            return new TestPlanContext(normalized.toString(), display);
+        } catch (Exception e) {
+            int slash = Math.max(filePath.lastIndexOf('/'), filePath.lastIndexOf('\\'));
+            String display = slash >= 0 && slash + 1 < filePath.length()
+                    ? filePath.substring(slash + 1) : filePath;
+            return new TestPlanContext(filePath.trim(), display);
+        }
+    }
+
+    private static String resolveRootTestPlanName(JMeterTreeModel treeModel) {
+        if (treeModel == null) {
+            return null;
+        }
+        HashTree plan = treeModel.getTestPlan();
+        if (plan == null) {
+            return null;
+        }
+        for (Object key : plan.list()) {
+            if (key instanceof JMeterTreeNode node && node.getTestElement() instanceof TestPlan tp) {
+                return tp.getName();
+            }
+        }
+        return null;
+    }
+}

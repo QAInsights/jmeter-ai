@@ -45,8 +45,8 @@ public final class ConversationStore {
     /** Property enabling auto-restore of the last session on panel open. */
     public static final String RESTORE_PROPERTY = "jmeter.ai.session.restore";
 
-    /** How many session files are kept; older ones are pruned on save. */
-    static final int MAX_SESSIONS = 20;
+    /** How many unpinned session files are kept; older unpinned ones are pruned on save. */
+    static final int MAX_SESSIONS = 100;
 
     private static final Logger log = LoggerFactory.getLogger(ConversationStore.class);
     private static final ObjectMapper MAPPER = new ObjectMapper();
@@ -86,7 +86,7 @@ public final class ConversationStore {
         return dir;
     }
 
-    /** Persists the session atomically and prunes old sessions. No-op for empty sessions or unsafe ids. */
+    /** Persists the session atomically and prunes old unpinned sessions. No-op for empty sessions or unsafe ids. */
     public synchronized void save(ConversationSession session) {
         if (session == null || session.turns().isEmpty()) {
             return;
@@ -96,15 +96,19 @@ public final class ConversationStore {
             return;
         }
         try {
-            Files.createDirectories(dir);
-            Path target = dir.resolve(session.id() + ".json");
-            Path tmp = dir.resolve(session.id() + ".tmp");
-            MAPPER.writerWithDefaultPrettyPrinter().writeValue(tmp.toFile(), toJson(session));
-            moveReplacing(tmp, target);
+            writeAtomic(session, System.currentTimeMillis());
             prune();
         } catch (IOException e) {
             log.warn("Could not save conversation session {} to {}", session.id(), dir, e);
         }
+    }
+
+    private void writeAtomic(ConversationSession session, long updatedAt) throws IOException {
+        Files.createDirectories(dir);
+        Path target = dir.resolve(session.id() + ".json");
+        Path tmp = dir.resolve(session.id() + ".tmp");
+        MAPPER.writerWithDefaultPrettyPrinter().writeValue(tmp.toFile(), toJson(session, updatedAt));
+        moveReplacing(tmp, target);
     }
 
     /** Atomic move where supported, plain replace otherwise (Windows / cross-volume). */
@@ -149,6 +153,77 @@ public final class ConversationStore {
                 .toList();
     }
 
+    /**
+     * Lightweight summaries for the sessions sidebar, ordered with pinned
+     * sessions first and then by most recently updated descending.
+     */
+    public synchronized List<SessionSummary> listSummaries() {
+        return loadAll().stream()
+                .map(f -> SessionSummary.from(f.session(), f.updatedAt()))
+                .sorted(Comparator.comparing(SessionSummary::pinned).reversed()
+                        .thenComparing(Comparator.comparingLong(SessionSummary::updatedAt).reversed())
+                        .thenComparing(Comparator.comparing(SessionSummary::id).reversed()))
+                .toList();
+    }
+
+    /** Updates the pinned flag of a persisted session without changing its recency timestamp. */
+    public synchronized boolean setPinned(String id, boolean pinned) {
+        return updateMetadataPreservingTime(id, session -> session.withPinned(pinned));
+    }
+
+    /** Renames a persisted session without changing its recency timestamp. */
+    public synchronized boolean rename(String id, String newTitle) {
+        if (newTitle == null || newTitle.isBlank()) {
+            return false;
+        }
+        String trimmed = newTitle.trim();
+        return updateMetadataPreservingTime(id, session -> session.withCustomTitle(trimmed));
+    }
+
+    /** Deletes a persisted session file. Returns true when a file was deleted. */
+    public synchronized boolean delete(String id) {
+        if (!isValidSessionId(id)) {
+            return false;
+        }
+        Path target = dir.resolve(id + ".json");
+        try {
+            return Files.deleteIfExists(target);
+        } catch (IOException e) {
+            log.warn("Could not delete session {}", id, e);
+            return false;
+        }
+    }
+
+    private boolean updateMetadataPreservingTime(
+            String id, java.util.function.UnaryOperator<ConversationSession> mutator) {
+        if (!isValidSessionId(id)) {
+            return false;
+        }
+        Path target = dir.resolve(id + ".json");
+        if (!Files.isRegularFile(target)) {
+            return false;
+        }
+        try {
+            java.nio.file.attribute.FileTime previousMtime = Files.getLastModifiedTime(target);
+            ConversationSession existing = fromJson(MAPPER.readTree(target.toFile()));
+            if (!id.equals(existing.id())) {
+                return false;
+            }
+            ConversationSession updated = mutator.apply(existing);
+            long preservedUpdatedAt = existing.updatedAt() > 0 ? existing.updatedAt() : previousMtime.toMillis();
+            writeAtomic(updated, preservedUpdatedAt);
+            try {
+                Files.setLastModifiedTime(target, previousMtime);
+            } catch (IOException ignored) {
+                // Best-effort mtime preservation
+            }
+            return true;
+        } catch (Exception e) {
+            log.warn("Could not update metadata for session {}", id, e);
+            return false;
+        }
+    }
+
     /** All readable sessions, oldest first (corrupt files are skipped). */
     synchronized List<SessionFile> loadAll() {
         if (!Files.isDirectory(dir)) {
@@ -171,14 +246,19 @@ public final class ConversationStore {
         return sessions;
     }
 
-    /** Deletes the oldest sessions beyond {@link #MAX_SESSIONS} by their on-disk path (never by JSON content). */
+    /**
+     * Deletes the oldest unpinned sessions beyond {@link #MAX_SESSIONS} by
+     * their on-disk path (never by JSON content). Pinned sessions are exempt.
+     */
     private void prune() {
-        List<SessionFile> sessions = loadAll();
-        for (int i = 0; i < sessions.size() - MAX_SESSIONS; i++) {
+        List<SessionFile> unpinned = loadAll().stream()
+                .filter(f -> !f.session().pinned())
+                .toList();
+        for (int i = 0; i < unpinned.size() - MAX_SESSIONS; i++) {
             try {
-                Files.deleteIfExists(sessions.get(i).path());
+                Files.deleteIfExists(unpinned.get(i).path());
             } catch (IOException e) {
-                log.warn("Could not prune session {}", sessions.get(i).session().id());
+                log.warn("Could not prune session {}", unpinned.get(i).session().id());
             }
         }
     }
@@ -186,12 +266,27 @@ public final class ConversationStore {
     record SessionFile(ConversationSession session, long updatedAt, Path path) {
     }
 
-    private static ObjectNode toJson(ConversationSession session) {
+    private static ObjectNode toJson(ConversationSession session, long updatedAt) {
         ObjectNode root = MAPPER.createObjectNode();
         root.put("id", session.id());
         root.put("createdAt", session.createdAt());
-        root.put("updatedAt", System.currentTimeMillis());
+        root.put("updatedAt", updatedAt);
         root.put("model", session.model());
+        if (!session.title().isEmpty()) {
+            root.put("title", session.title());
+        }
+        if (session.customTitle()) {
+            root.put("customTitle", true);
+        }
+        if (session.pinned()) {
+            root.put("pinned", true);
+        }
+        if (!session.testPlanKey().isEmpty()) {
+            root.put("testPlanKey", session.testPlanKey());
+        }
+        if (!session.testPlanName().isEmpty()) {
+            root.put("testPlanName", session.testPlanName());
+        }
         ArrayNode turns = root.putArray("turns");
         for (ConversationSession.Turn turn : session.turns()) {
             ObjectNode node = turns.addObject();
@@ -250,10 +345,18 @@ public final class ConversationStore {
             // a fresh file inside the sessions directory
             id = newSessionId();
         }
+        long createdAt = root.path("createdAt").asLong(0L);
+        long updatedAt = root.path("updatedAt").asLong(createdAt);
         return new ConversationSession(
                 id,
-                root.path("createdAt").asLong(0L),
+                createdAt,
+                updatedAt,
                 root.path("model").asText(""),
+                root.path("title").asText(""),
+                root.path("customTitle").asBoolean(false),
+                root.path("pinned").asBoolean(false),
+                root.path("testPlanKey").asText(""),
+                root.path("testPlanName").asText(""),
                 turns, attachments);
     }
 }

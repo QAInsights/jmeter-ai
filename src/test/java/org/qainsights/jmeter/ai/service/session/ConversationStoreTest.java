@@ -204,4 +204,54 @@ class ConversationStoreTest {
     void newSessionIdsAreUnique() {
         assertNotEquals(ConversationStore.newSessionId(), ConversationStore.newSessionId());
     }
+
+    @Test
+    void pinRenameDeleteAndListSummariesRoundTrip() throws Exception {
+        ConversationStore store = new ConversationStore(sessionsDir());
+        ConversationSession s1 = new ConversationSession("s1", 1000L, 1000L, "openai:gpt-5.1",
+                "Initial title", false, false, "/plans/checkout.jmx", "checkout.jmx",
+                List.of(new ConversationSession.Turn("user", "Optimize checkout", 1000L)), List.of());
+        ConversationSession s2 = new ConversationSession("s2", 2000L, 2000L, "openai:gpt-5.1",
+                "Second chat", false, false, "", "",
+                List.of(new ConversationSession.Turn("user", "Hello", 2000L)), List.of());
+        store.save(s1);
+        store.save(s2);
+        Files.setLastModifiedTime(sessionsDir().resolve("s1.json"),
+                java.nio.file.attribute.FileTime.fromMillis(1000L));
+        Files.setLastModifiedTime(sessionsDir().resolve("s2.json"),
+                java.nio.file.attribute.FileTime.fromMillis(2000L));
+
+        assertTrue(store.setPinned("s1", true));
+        assertTrue(store.rename("s1", "Checkout perf tuning"));
+
+        List<SessionSummary> summaries = store.listSummaries();
+        assertEquals(2, summaries.size());
+        // Pinned session sorts first despite older mtime
+        assertEquals("s1", summaries.get(0).id());
+        assertTrue(summaries.get(0).pinned());
+        assertEquals("Checkout perf tuning", summaries.get(0).title());
+        assertTrue(summaries.get(0).customTitle());
+        assertEquals("/plans/checkout.jmx", summaries.get(0).testPlanKey());
+        assertEquals("checkout.jmx", summaries.get(0).testPlanName());
+
+        assertFalse(store.rename("s1", "   "));
+        assertTrue(store.delete("s2"));
+        assertFalse(store.delete("s2"));
+        assertEquals(1, store.listSummaries().size());
+    }
+
+    @Test
+    void pruningNeverDeletesPinnedSessions() {
+        ConversationStore store = new ConversationStore(sessionsDir());
+        store.save(session("pinned-oldest", 1L));
+        assertTrue(store.setPinned("pinned-oldest", true));
+
+        for (int i = 0; i < ConversationStore.MAX_SESSIONS + 3; i++) {
+            store.save(session(String.format("u%03d", i), 100L + i));
+        }
+
+        assertTrue(store.load("pinned-oldest").isPresent());
+        long unpinnedCount = store.listSummaries().stream().filter(s -> !s.pinned()).count();
+        assertEquals(ConversationStore.MAX_SESSIONS, unpinnedCount);
+    }
 }

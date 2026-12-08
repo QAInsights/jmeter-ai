@@ -830,7 +830,9 @@ class AiChatPanelTest {
             assertEquals("Rename Group C", transcript.getCard(0).getText());
             assertEquals("What is the thread count?", transcript.getCard(1).getText());
             assertEquals("Three threads.", transcript.getCard(2).getText());
-            assertEquals("Rename Group C (3 msgs)", SessionMenuButton.sessionLabel(saved));
+            var summary = org.qainsights.jmeter.ai.service.session.SessionSummary.from(saved, 0L);
+            assertEquals("Rename Group C", summary.title());
+            assertEquals(3, summary.turnCount());
             assertFalse(org.qainsights.jmeter.ai.service.session.ConversationExporter.toMarkdown(saved)
                     .contains("Reverted by user"));
             assertFalse(org.qainsights.jmeter.ai.service.session.ConversationExporter.toHtml(saved)
@@ -1499,6 +1501,19 @@ class AiChatPanelTest {
         SwingUtilities.invokeAndWait(() -> assertFalse(java.util.Arrays.stream(transcript.getComponents())
                 .filter(QuietButton.class::isInstance)
                 .map(QuietButton.class::cast).anyMatch(button -> "Connect a provider".equals(button.getText()))));
+    }
+
+    @Test
+    void sessionsSidebarTogglesVisibility() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            AiChatPanel panel = new AiChatPanel();
+            assertNotNull(panel.sessionSidebar());
+            boolean initial = panel.isSessionsSidebarVisible();
+            panel.setSessionsSidebarVisible(!initial, false);
+            assertEquals(!initial, panel.isSessionsSidebarVisible());
+            panel.setSessionsSidebarVisible(initial, false);
+            assertEquals(initial, panel.isSessionsSidebarVisible());
+        });
     }
 
     private TranscriptView completeLocalCommand() throws Exception {
