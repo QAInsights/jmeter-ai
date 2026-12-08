@@ -29,6 +29,7 @@ import org.qainsights.jmeter.ai.fix.PlanBackup;
 import org.qainsights.jmeter.ai.fix.PlanCensus;
 import org.qainsights.jmeter.ai.fix.PlanHosts;
 import org.qainsights.jmeter.ai.service.AiService;
+import org.qainsights.jmeter.ai.smoke.SmokeRunSnapshot.Source;
 import org.qainsights.jmeter.ai.telemetry.Telemetry;
 import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
 import org.slf4j.Logger;
@@ -112,7 +113,7 @@ final class FixCommandRunner {
             @Override
             protected FixResult doInBackground() {
                 workerThread.set(Thread.currentThread());
-                TestResultsRunner runner = TestResultsRunner.live();
+                TestResultsRunner runner = TestResultsRunner.live(Source.FIX_INTERMEDIATE);
                 FixLoop.SingleIterationRunner testRunner = new FixLoop.SingleIterationRunner() {
                     @Override
                     public org.qainsights.jmeter.ai.agent.jmeter.TestRunSummary run(long timeoutSeconds) {

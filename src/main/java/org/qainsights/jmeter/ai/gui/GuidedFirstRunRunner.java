@@ -78,6 +78,7 @@ import org.qainsights.jmeter.ai.service.StarterAiService;
 import org.qainsights.jmeter.ai.service.firstrun.FirstRunState;
 import org.qainsights.jmeter.ai.service.firstrun.FirstRunTarget;
 import org.qainsights.jmeter.ai.service.firstrun.FirstRunTools;
+import org.qainsights.jmeter.ai.smoke.SmokeRunSnapshot.Source;
 import org.qainsights.jmeter.ai.telemetry.Telemetry;
 import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
 import org.slf4j.Logger;
@@ -1278,7 +1279,7 @@ final class GuidedFirstRunRunner {
                 Set<JMeterTreeNode> preExistingGroups,
                 FirstRunTarget approvedTarget,
                 AtomicReference<List<SampleResult>> capturedSamples) {
-            TestPlanRunner runner = new TestPlanRunner();
+            TestPlanRunner runner = new TestPlanRunner(Source.GUIDED);
             return new TestResultsRunner() {
                 @Override
                 public TestRunSummary run(long timeoutSeconds) {

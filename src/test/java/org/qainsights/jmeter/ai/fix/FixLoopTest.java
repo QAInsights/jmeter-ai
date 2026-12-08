@@ -1,10 +1,15 @@
 package org.qainsights.jmeter.ai.fix;
 
 import java.io.File;
+import java.time.Instant;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.OptionalLong;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -20,10 +25,45 @@ import org.apache.jorphan.collections.ListedHashTree;
 import org.apache.jmeter.samplers.SampleResult;
 import org.qainsights.jmeter.ai.agent.jmeter.TestRunSummary;
 import org.junit.jupiter.api.Test;
+import org.qainsights.jmeter.ai.service.session.TestPlanContext;
+import org.qainsights.jmeter.ai.smoke.SmokeRunEvents;
+import org.qainsights.jmeter.ai.smoke.SmokeRunSnapshot;
+import org.qainsights.jmeter.ai.smoke.SmokeRunSnapshot.Source;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.spy;
 
 class FixLoopTest {
+    @Test
+    void labelsTheDecisiveCheckFinalEvenWhenAFallbackRanLater() {
+        var initial = smokeSummary(1);
+        var skippedInitial = smokeSummary(0);
+        var decisive = smokeSummary(1);
+        var skippedFinal = smokeSummary(0);
+        var checks = new ArrayDeque<>(List.of(initial, skippedInitial, decisive, skippedFinal));
+        var loop = new FixLoop(timeout -> checks.remove(), noOpBackups(), stableCensus(),
+                ignored -> null, () -> false, new FixPrompt(), assertionInstaller(ignored -> List.of()));
+        var events = new ArrayList<SmokeRunSnapshot>();
+
+        try (var ignored = SmokeRunEvents.subscribe(events::add)) {
+            assertEquals(FixResult.Status.ALREADY_PASSING, loop.run(new FixRequest(1, 120, true), null).status());
+        }
+
+        assertTrue(checks.isEmpty());
+        assertEquals(List.of(initial.smokeRun(), skippedInitial.smokeRun(), decisive.smokeRun().asFinalFixCheck(),
+                skippedFinal.smokeRun()), events);
+    }
+
+    private static TestRunSummary smokeSummary(int samples) {
+        var run = spy(summary(samples, 0));
+        var latency = new SmokeRunSnapshot.Latency(OptionalLong.empty(), OptionalLong.empty(),
+                Optional.empty(), false);
+        doReturn(new SmokeRunSnapshot(UUID.randomUUID(), TestPlanContext.NONE, Source.FIX_INTERMEDIATE,
+                Instant.now(), samples, 1, 1, 0, 0, false, latency, List.of(), List.of(), 0)).when(run).smokeRun();
+        return run;
+    }
+
     @Test
     void alreadyPassingReturnsWithoutAgentRounds() {
         AtomicInteger rounds = new AtomicInteger();

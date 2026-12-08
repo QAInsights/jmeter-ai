@@ -7,6 +7,7 @@ import java.util.List;
 import org.apache.jmeter.protocol.http.sampler.HTTPSampleResult;
 import org.apache.jmeter.samplers.SampleResult;
 import org.qainsights.jmeter.ai.fix.SoftFailureDetector;
+import org.qainsights.jmeter.ai.smoke.SmokeRunSnapshot;
 import org.qainsights.jmeter.ai.utils.SafeText;
 
 /**
@@ -29,9 +30,11 @@ public final class TestRunSummary {
     private final long elapsedMillis;
     private final List<Failure> failures;
     private final List<Observation> observations;
+    private final SmokeRunSnapshot smokeRun;
 
     private TestRunSummary(int totalSamples, int successCount, int failureCount, boolean timedOut,
-                            long elapsedMillis, List<Failure> failures, List<Observation> observations) {
+                           long elapsedMillis, List<Failure> failures, List<Observation> observations,
+                           SmokeRunSnapshot smokeRun) {
         this.totalSamples = totalSamples;
         this.successCount = successCount;
         this.failureCount = failureCount;
@@ -39,6 +42,7 @@ public final class TestRunSummary {
         this.elapsedMillis = elapsedMillis;
         this.failures = Collections.unmodifiableList(failures);
         this.observations = Collections.unmodifiableList(observations);
+        this.smokeRun = smokeRun;
     }
 
     /** Builds a summary by aggregating the raw sample results collected during a run. */
@@ -58,6 +62,11 @@ public final class TestRunSummary {
     /** Builds a summary with aggregate counts from every sample and details from retained samples. */
     public static TestRunSummary of(List<SampleResult> retainedResults, int totalSamples, int successCount,
                                     int failureCount, boolean timedOut, long elapsedMillis) {
+        return of(retainedResults, totalSamples, successCount, failureCount, timedOut, elapsedMillis, null);
+    }
+
+    static TestRunSummary of(List<SampleResult> retainedResults, int totalSamples, int successCount,
+                             int failureCount, boolean timedOut, long elapsedMillis, SmokeRunSnapshot smokeRun) {
         List<Failure> failures = new ArrayList<>();
         List<Observation> observations = new ArrayList<>();
         for (SampleResult result : retainedResults) {
@@ -97,7 +106,11 @@ public final class TestRunSummary {
             }
         }
         return new TestRunSummary(totalSamples, successCount, failureCount, timedOut, elapsedMillis,
-                failures, observations);
+                failures, observations, smokeRun);
+    }
+
+    public SmokeRunSnapshot smokeRun() {
+        return smokeRun;
     }
 
     public int getTotalSamples() {

@@ -1,0 +1,46 @@
+package org.qainsights.jmeter.ai.smoke;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.OptionalLong;
+import java.util.UUID;
+import org.qainsights.jmeter.ai.service.session.TestPlanContext;
+
+public record SmokeRunSnapshot(UUID runId, TestPlanContext plan, Source source, Instant startedAt,
+                               long samples, long usersStarted, int peakActiveThreads,
+                               long jmeterErrors, long softFailures, boolean timedOut,
+                               Latency latency, List<Sampler> samplers, List<Sampler> topFailures,
+                               long untrackedSamplerSamples) {
+    public SmokeRunSnapshot {
+        samplers = List.copyOf(samplers);
+        topFailures = List.copyOf(topFailures);
+    }
+
+    public enum Source {
+        MANUAL, AGENT, FIX_INTERMEDIATE, FIX_FINAL, GUIDED
+    }
+
+    public record Percentiles(long p50Millis, long p95Millis, long p99Millis) { }
+
+    public record Latency(OptionalLong medianMillis, OptionalLong maxMillis,
+                          Optional<Percentiles> percentiles, boolean estimated) { }
+
+    public record Sampler(String label, long samples, long jmeterErrors, long softFailures,
+                          Latency latency, String responseCode, String firstAssertionMessage) {
+        public long failures() {
+            return jmeterErrors + softFailures;
+        }
+    }
+
+    /** Fraction of samples JMeter marked unsuccessful, excluding Feather Wand soft failures. */
+    public double errorRate() {
+        return samples == 0 ? 0 : (double) jmeterErrors / samples;
+    }
+
+    public SmokeRunSnapshot asFinalFixCheck() {
+        return new SmokeRunSnapshot(runId, plan, Source.FIX_FINAL, startedAt, samples, usersStarted,
+                peakActiveThreads, jmeterErrors, softFailures, timedOut, latency, samplers, topFailures,
+                untrackedSamplerSamples);
+    }
+}

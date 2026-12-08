@@ -1,5 +1,8 @@
 package org.qainsights.jmeter.ai.agent.jmeter;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import org.apache.jmeter.control.LoopController;
 import org.apache.jmeter.protocol.http.sampler.HTTPSampleResult;
 import org.apache.jmeter.reporters.ResultCollector;
@@ -17,6 +20,9 @@ import org.apache.jorphan.collections.ListedHashTree;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.qainsights.jmeter.ai.smoke.SmokeRunEvents;
+import org.qainsights.jmeter.ai.smoke.SmokeRunSnapshot;
+import org.qainsights.jmeter.ai.smoke.SmokeRunSnapshot.Source;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -120,6 +126,28 @@ class TestPlanRunnerTest {
 
         assertEquals(2, TestPlanRunner.takeLastSampleResults().size());
         assertTrue(TestPlanRunner.takeLastSampleResults().isEmpty());
+    }
+
+    @Test
+    @Timeout(30)
+    void embeddedCaptureCountsPastRawRetentionAndKeepsTheRunSource() {
+        var events = new ArrayList<SmokeRunSnapshot>();
+        try (var ignored = SmokeRunEvents.subscribe(events::add)) {
+            var agent = new TestPlanRunner().runTree(planWithLoops(1200), 20);
+            assertEquals(1200, agent.smokeRun().samples());
+            assertEquals(1000, TestPlanRunner.lastSampleResults().size());
+            assertEquals(Source.AGENT, agent.smokeRun().source());
+            assertEquals(1, agent.smokeRun().usersStarted());
+            assertTrue(agent.smokeRun().latency().percentiles().isPresent());
+
+            var guided = new TestPlanRunner(Source.GUIDED).runSubtree(planWithLoops(1), 20, 1, 1);
+            assertEquals(Source.GUIDED, guided.smokeRun().source());
+            var fix = new TestPlanRunner(Source.FIX_INTERMEDIATE).runTree(planWithLoops(1), 20);
+            assertEquals(Source.FIX_INTERMEDIATE, fix.smokeRun().source());
+            assertEquals(List.of(agent.smokeRun(), guided.smokeRun()), events);
+        } finally {
+            TestPlanRunner.takeLastSampleResults();
+        }
     }
 
     @Test

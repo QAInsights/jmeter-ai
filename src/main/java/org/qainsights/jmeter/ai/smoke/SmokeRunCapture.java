@@ -1,0 +1,173 @@
+package org.qainsights.jmeter.ai.smoke;
+
+import java.time.Instant;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.OptionalLong;
+import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
+import org.apache.jmeter.assertions.AssertionResult;
+import org.apache.jmeter.samplers.SampleResult;
+import org.qainsights.jmeter.ai.service.session.TestPlanContext;
+import org.qainsights.jmeter.ai.smoke.SmokeRunSnapshot.Latency;
+import org.qainsights.jmeter.ai.smoke.SmokeRunSnapshot.Percentiles;
+import org.qainsights.jmeter.ai.smoke.SmokeRunSnapshot.Sampler;
+import org.qainsights.jmeter.ai.smoke.SmokeRunSnapshot.Source;
+import org.qainsights.jmeter.ai.utils.SafeText;
+
+final class SmokeRunCapture {
+    static final int MAX_LABELS = 128;
+    static final int MAX_RUN_TIMINGS = 2048;
+    static final int MAX_SAMPLER_TIMINGS = 256;
+    private static final int MAX_TEXT = 512;
+    private static final int MIN_PERCENTILE_SAMPLES = 100;
+
+    private final TestPlanContext plan;
+    private final Source source;
+    private final UUID id = UUID.randomUUID();
+    private final Instant startedAt = Instant.now();
+    private final Timings overall = new Timings(MAX_RUN_TIMINGS);
+    private final Map<String, SamplerStats> labels = new HashMap<>();
+    private long usersStarted;
+    private int activeThreads;
+    private int peakActiveThreads;
+    private long jmeterErrors;
+    private long softFailures;
+    private long untrackedSamples;
+
+    SmokeRunCapture(TestPlanContext plan, Source source) {
+        this.plan = plan;
+        this.source = source;
+    }
+
+    synchronized void threadStarted() {
+        usersStarted++;
+        peakActiveThreads = Math.max(peakActiveThreads, ++activeThreads);
+    }
+
+    synchronized void threadFinished() {
+        activeThreads--;
+    }
+
+    synchronized void record(SampleResult result, boolean softFailure) {
+        boolean error = !result.isSuccessful();
+        boolean soft = !error && softFailure;
+        if (error) {
+            jmeterErrors++;
+        } else if (soft) {
+            softFailures++;
+        }
+        overall.record(result.getTime());
+        String label = clean(result.getSampleLabel());
+        SamplerStats sampler = labels.get(label);
+        if (sampler == null) {
+            if (labels.size() == MAX_LABELS) {
+                untrackedSamples++;
+                return;
+            }
+            sampler = new SamplerStats();
+            labels.put(label, sampler);
+        }
+        sampler.record(result, error, soft);
+    }
+
+    synchronized SmokeRunSnapshot snapshot(boolean timedOut) {
+        List<Sampler> samplers = labels.entrySet().stream()
+                .map(entry -> entry.getValue().snapshot(entry.getKey()))
+                .sorted(Comparator.comparing(Sampler::label))
+                .toList();
+        List<Sampler> failures = samplers.stream().filter(sampler -> sampler.failures() > 0)
+                .sorted(Comparator.comparingLong(Sampler::failures).reversed().thenComparing(Sampler::label))
+                .limit(5).toList();
+        return new SmokeRunSnapshot(id, plan, source, startedAt, overall.count, usersStarted,
+                peakActiveThreads, jmeterErrors, softFailures, timedOut, overall.snapshot(true), samplers,
+                failures, untrackedSamples);
+    }
+
+    private static String clean(String value) {
+        if (value == null) {
+            return "";
+        }
+        String clean = SafeText.redactSensitiveValues(SafeText.redactUrls(value));
+        return clean.substring(0, Math.min(MAX_TEXT, clean.length()));
+    }
+
+    private static final class SamplerStats {
+        private final Timings timings = new Timings(MAX_SAMPLER_TIMINGS);
+        private long jmeterErrors;
+        private long softFailures;
+        private String responseCode = "";
+        private String assertion = "";
+
+        void record(SampleResult result, boolean error, boolean soft) {
+            timings.record(result.getTime());
+            if (error) {
+                jmeterErrors++;
+            } else if (soft) {
+                softFailures++;
+            } else {
+                return;
+            }
+            if (responseCode.isEmpty()) {
+                responseCode = clean(result.getResponseCode());
+            }
+            if (assertion.isEmpty()) {
+                for (AssertionResult check : result.getAssertionResults()) {
+                    if (check.isFailure() || check.isError()) {
+                        assertion = clean(check.getFailureMessage());
+                        if (!assertion.isBlank()) {
+                            responseCode = clean(result.getResponseCode());
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
+        Sampler snapshot(String label) {
+            return new Sampler(label, timings.count, jmeterErrors, softFailures,
+                    timings.snapshot(false), responseCode, assertion);
+        }
+    }
+
+    private static final class Timings {
+        private final long[] reservoir;
+        private long count;
+        private long max;
+
+        Timings(int capacity) {
+            reservoir = new long[capacity];
+        }
+
+        void record(long millis) {
+            max = Math.max(max, millis);
+            count++;
+            long slot = count <= reservoir.length ? count - 1 : ThreadLocalRandom.current().nextLong(count);
+            if (slot < reservoir.length) {
+                reservoir[(int) slot] = millis;
+            }
+        }
+
+        Latency snapshot(boolean includePercentiles) {
+            if (count == 0) {
+                return new Latency(OptionalLong.empty(), OptionalLong.empty(), Optional.empty(), false);
+            }
+            int size = (int) Math.min(count, reservoir.length);
+            long[] sorted = Arrays.copyOf(reservoir, size);
+            Arrays.sort(sorted);
+            long median = percentile(sorted, 50);
+            Optional<Percentiles> percentiles = includePercentiles && count >= MIN_PERCENTILE_SAMPLES
+                    ? Optional.of(new Percentiles(median, percentile(sorted, 95), percentile(sorted, 99)))
+                    : Optional.empty();
+            return new Latency(OptionalLong.of(median), OptionalLong.of(max), percentiles, count > size);
+        }
+
+        private static long percentile(long[] sorted, int pct) {
+            return sorted[(pct * sorted.length - 1) / 100];
+        }
+    }
+}

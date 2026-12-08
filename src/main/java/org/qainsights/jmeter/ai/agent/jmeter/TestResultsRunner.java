@@ -1,5 +1,7 @@
 package org.qainsights.jmeter.ai.agent.jmeter;
 
+import org.qainsights.jmeter.ai.smoke.SmokeRunSnapshot.Source;
+
 /**
  * Seam over "run the current test plan to completion and summarize the results".
  * Production code bridges the live {@code GuiPackage} tree model and delegates to
@@ -32,7 +34,11 @@ public interface TestResultsRunner {
 
     /** Live runner, backed by {@link TestPlanRunner#run}. */
     static TestResultsRunner live() {
-        TestPlanRunner runner = new TestPlanRunner();
+        return live(Source.AGENT);
+    }
+
+    static TestResultsRunner live(Source source) {
+        TestPlanRunner runner = new TestPlanRunner(source);
         return new TestResultsRunner() {
             @Override
             public TestRunSummary run(long timeoutSeconds) {

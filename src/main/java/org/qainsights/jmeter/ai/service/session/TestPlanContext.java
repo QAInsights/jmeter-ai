@@ -36,6 +36,15 @@ public record TestPlanContext(String key, String displayName) {
      * Safe to call in headless tests (returns {@link #NONE} when no GUI is active).
      */
     public static TestPlanContext current() {
+        return current(false);
+    }
+
+    /** Resolves a run's plan identity even for a new, untitled test plan. */
+    public static TestPlanContext currentForRun() {
+        return current(true);
+    }
+
+    private static TestPlanContext current(boolean includeUntitled) {
         try {
             GuiPackage gui = GuiPackage.getInstance();
             if (gui == null) {
@@ -50,6 +59,9 @@ public record TestPlanContext(String key, String displayName) {
                 String rootName = rootPlan.getName();
                 if (rootName != null && !rootName.isBlank() && !"Test Plan".equals(rootName)) {
                     return new TestPlanContext(unsavedKeyFor(rootPlan), rootName);
+                }
+                if (includeUntitled) {
+                    return new TestPlanContext(unsavedKeyFor(rootPlan), "Test Plan");
                 }
             }
             return NONE;
