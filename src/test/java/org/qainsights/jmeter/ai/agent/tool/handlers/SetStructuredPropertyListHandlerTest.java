@@ -114,6 +114,25 @@ class SetStructuredPropertyListHandlerTest {
     }
 
     @Test
+    void update_missingOrBlankHeaderNameRejectsWholeArrayBeforeUpdate() {
+        Map<String, String> valid = nameValue("Accept", "application/json");
+        List<Object> badArrays = List.of(
+                List.of(valid, Map.of("value", "missing name")),
+                List.of(valid, nameValue(" \t", "blank name")),
+                "[{\"name\":\"Accept\",\"value\":\"application/json\"},{\"value\":\"missing name\"}]",
+                "[{\"name\":\"Accept\",\"value\":\"application/json\"},{\"name\":\" \",\"value\":\"blank name\"}]");
+        for (Object entries : badArrays) {
+            ToolResult r = tool.execute(args("Test Plan/Thread Group/HTTP Header Manager",
+                    "HeaderManager.headers", entries));
+
+            assertEquals(SetStructuredPropertyListHandler.ERR_INVALID_ENTRIES, r.getErrorCode());
+            assertTrue(r.getMessage().contains("entries[1].name"), r.getMessage());
+            assertTrue(r.getMessage().contains("non-blank header name"), r.getMessage());
+            assertNull(updater.lastNode);
+        }
+    }
+
+    @Test
     void update_rejectsNestedValuesWithExpectedShape() {
         ToolResult r = tool.execute(args("Test Plan/Thread Group/HTTP Header Manager", "HeaderManager.headers",
                 List.of(Map.of("name", "Accept", "value", List.of("application/json")))));

@@ -13,6 +13,7 @@ import org.apache.jmeter.gui.GuiPackage;
 import org.apache.jmeter.gui.JMeterGUIComponent;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.apache.jmeter.protocol.http.control.AuthManager;
+import org.apache.jmeter.protocol.http.control.HeaderManager;
 import org.qainsights.jmeter.ai.agent.jmeter.EdtExecutor;
 import org.qainsights.jmeter.ai.agent.jmeter.ElementIdResolver;
 import org.qainsights.jmeter.ai.agent.jmeter.JMeterTreeMutator;
@@ -73,7 +74,7 @@ public final class SetStructuredPropertyListHandler {
                         + "parameters, an HTTP Request's own parameters, or HTTP Authorization entries) with the "
                         + "given entries, in full. Each entry's expected fields depend on 'property': "
                         + "HeaderManager.headers, Arguments.arguments and HTTPsampler.Arguments expect "
-                        + "{name, value}; AuthManager.auth_list expects "
+                        + "{name, value} (header names cannot be blank); AuthManager.auth_list expects "
                         + "{url, username, password, domain, realm, mechanism} (mechanism is one of "
                         + String.join(", ", MECHANISMS) + ").")
                 .addParameter(ToolParameter.builder("element_id", ParamType.STRING)
@@ -152,6 +153,10 @@ public final class SetStructuredPropertyListHandler {
                             + "]' must be strings, not objects or arrays. Expected fields: " + fields + ".");
                 }
                 entry.put(String.valueOf(field.getKey()), value == null ? "" : String.valueOf(value));
+            }
+            if (HeaderManager.HEADERS.equals(resolvedProperty) && entry.getOrDefault("name", "").isBlank()) {
+                return ToolResult.error(ERR_INVALID_ENTRIES, "'entries[" + i
+                        + "].name' is required for HTTP headers. Supply a non-blank header name, e.g. 'Accept'.");
             }
             if (AUTH_LIST.equals(resolvedProperty) && entry.containsKey("mechanism")) {
                 String mechanism = entry.get("mechanism").trim().toUpperCase(Locale.ROOT);
