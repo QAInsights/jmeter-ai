@@ -8,6 +8,7 @@ import org.apache.jmeter.engine.StandardJMeterEngine;
 import org.apache.jmeter.gui.GuiPackage;
 import org.apache.jmeter.gui.action.ActionNames;
 import org.apache.jmeter.gui.action.ActionRouter;
+import org.apache.jmeter.gui.action.Save;
 import org.apache.jmeter.gui.action.Start;
 import org.apache.jmeter.testelement.TestStateListener;
 import org.apache.jorphan.collections.HashTree;
@@ -58,34 +59,45 @@ public final class GuiSmokeRuns {
             }
         });
         ActionRouter.getInstance().addPreActionListener(Start.class, capture::beforeAction);
+        ActionRouter.getInstance().addPostActionListener(Save.class, capture::afterSave);
         initialized = true;
     }
 
     void beforeAction(ActionEvent event) {
         if (START_ACTIONS.contains(event.getActionCommand())) {
             arm(TestPlanContext.currentForRun(), event.getSource() == TestRunController.class
-                    ? Source.AGENT : Source.MANUAL);
+                    ? Source.AGENT : Source.MANUAL, event.getSource());
         }
     }
 
-    synchronized void arm(TestPlanContext plan, Source source) {
+    synchronized void afterSave(ActionEvent event) {
+        if (armed != null && ActionNames.SAVE.equals(event.getActionCommand())
+                && event.getSource() == armed.eventSource) {
+            armed.plan = TestPlanContext.currentForRun();
+        }
+    }
+
+    synchronized void arm(TestPlanContext plan, Source source, Object eventSource) {
         if (armed == null) {
-            armed = new Hook(plan, source);
+            armed = new Hook(plan, source, eventSource);
             StandardJMeterEngine.register(armed);
         } else {
             armed.plan = plan;
             armed.source = source;
+            armed.eventSource = eventSource;
         }
     }
 
     private final class Hook implements TestStateListener {
         private TestPlanContext plan;
         private Source source;
+        private Object eventSource;
         private SmokeRunProbe probe;
 
-        private Hook(TestPlanContext plan, Source source) {
+        private Hook(TestPlanContext plan, Source source, Object eventSource) {
             this.plan = plan;
             this.source = source;
+            this.eventSource = eventSource;
         }
 
         @Override
@@ -99,7 +111,7 @@ public final class GuiSmokeRuns {
                     // JMeter 5.6.3 calls testStarted before collecting root-scoped elements for thread groups.
                     probe = tree == null ? null : SmokeRunProbe.attach(tree, plan, source);
                     if (probe == null) {
-                        armed = new Hook(plan, source);
+                        armed = new Hook(plan, source, eventSource);
                         StandardJMeterEngine.register(armed);
                         return;
                     }

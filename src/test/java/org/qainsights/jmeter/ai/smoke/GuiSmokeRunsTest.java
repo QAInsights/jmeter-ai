@@ -9,6 +9,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.apache.jmeter.control.LoopController;
 import org.apache.jmeter.engine.StandardJMeterEngine;
 import org.apache.jmeter.engine.TreeCloner;
+import org.apache.jmeter.gui.GuiPackage;
 import org.apache.jmeter.gui.action.ActionNames;
 import org.apache.jmeter.reporters.ResultCollector;
 import org.apache.jmeter.sampler.DebugSampler;
@@ -29,6 +30,7 @@ import org.qainsights.jmeter.ai.service.session.TestPlanContext;
 import org.qainsights.jmeter.ai.smoke.SmokeRunSnapshot.Source;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
 class GuiSmokeRunsTest {
     @BeforeAll
@@ -49,7 +51,7 @@ class GuiSmokeRunsTest {
                 HashTree source = plan(3, new DebugSampler(), existingListeners);
                 byte[] originalJmx = jmx(source);
                 var context = TestPlanContext.fromFilePath("run.jmx");
-                monitor.arm(context, Source.MANUAL);
+                monitor.arm(context, Source.MANUAL, this);
                 runClonedPlan(source, executionTree);
 
                 var snapshot = snapshots.poll(5, TimeUnit.SECONDS);
@@ -62,6 +64,28 @@ class GuiSmokeRunsTest {
                 assertArrayEquals(originalJmx, jmx(source));
                 assertEquals(0, snapshots.size());
             }
+        }
+    }
+
+    @Test
+    @Timeout(25)
+    void startPromptSaveUpdatesThePendingRunPlanBeforeTheEngineStarts() throws Exception {
+        var executionTree = new AtomicReference<HashTree>();
+        var monitor = new GuiSmokeRuns(executionTree::get);
+        var snapshots = new LinkedBlockingQueue<SmokeRunSnapshot>();
+        var gui = mock(GuiPackage.class);
+        var unsaved = new TestPlanContext("unsaved:previous", "My plan");
+        var saved = TestPlanContext.fromFilePath("saved-in-start-prompt.jmx");
+        try (var ignored = SmokeRunEvents.subscribe(snapshots::add); var guiLookup = mockStatic(GuiPackage.class)) {
+            guiLookup.when(GuiPackage::getInstance).thenReturn(gui);
+            monitor.arm(unsaved, Source.MANUAL, this);
+            when(gui.getTestPlanFile()).thenReturn(saved.key());
+            monitor.afterSave(new ActionEvent(this, ActionEvent.ACTION_PERFORMED, ActionNames.SAVE));
+
+            runClonedPlan(plan(1, new DebugSampler(), false), executionTree);
+            var snapshot = snapshots.poll(5, TimeUnit.SECONDS);
+            assertNotNull(snapshot);
+            assertEquals(saved, snapshot.plan());
         }
     }
 
