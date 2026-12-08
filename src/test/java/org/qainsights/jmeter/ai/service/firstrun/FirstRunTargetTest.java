@@ -17,17 +17,18 @@ class FirstRunTargetTest {
 
     @Test
     void demoTargetDefaultsToJmeterAiAndSupportsPropertyOverride() {
-        FirstRunTarget defaultDemo = FirstRunTarget.demoTarget();
-        assertEquals(FirstRunTarget.Kind.DEMO, defaultDemo.kind());
-        assertEquals("https", defaultDemo.protocol());
-        assertEquals("jmeter.ai", defaultDemo.host());
-        assertEquals(-1, defaultDemo.port());
-        assertEquals("/", defaultDemo.path());
-        assertEquals("https://jmeter.ai/", defaultDemo.displayUrl());
-
         String previous = JMeterUtils.getProperty(FirstRunTarget.DEMO_URL_PROPERTY);
-        JMeterUtils.setProperty(FirstRunTarget.DEMO_URL_PROPERTY, "http://127.0.0.1:8080/health");
+        JMeterUtils.getJMeterProperties().remove(FirstRunTarget.DEMO_URL_PROPERTY);
         try {
+            FirstRunTarget defaultDemo = FirstRunTarget.demoTarget();
+            assertEquals(FirstRunTarget.Kind.DEMO, defaultDemo.kind());
+            assertEquals("https", defaultDemo.protocol());
+            assertEquals("jmeter.ai", defaultDemo.host());
+            assertEquals(-1, defaultDemo.port());
+            assertEquals("/", defaultDemo.path());
+            assertEquals("https://jmeter.ai/", defaultDemo.displayUrl());
+
+            JMeterUtils.setProperty(FirstRunTarget.DEMO_URL_PROPERTY, "http://127.0.0.1:8080/health");
             FirstRunTarget overridden = FirstRunTarget.demoTarget();
             assertEquals(FirstRunTarget.Kind.DEMO, overridden.kind());
             assertEquals("http", overridden.protocol());
@@ -65,6 +66,31 @@ class FirstRunTargetTest {
         assertEquals("localhost", localhostPort.target().host());
         assertEquals(9090, localhostPort.target().port());
         assertEquals("/ping", localhostPort.target().path());
+
+        var bareLocalhostPort = FirstRunTarget.parseCustomUrl("localhost:8080/ready");
+        assertTrue(bareLocalhostPort.isValid());
+        assertEquals("https", bareLocalhostPort.target().protocol());
+        assertEquals("localhost", bareLocalhostPort.target().host());
+        assertEquals(8080, bareLocalhostPort.target().port());
+        assertEquals("/ready", bareLocalhostPort.target().path());
+
+        var bareHostPort = FirstRunTarget.parseCustomUrl("api.example.com:8443/v1");
+        assertTrue(bareHostPort.isValid());
+        assertEquals("https", bareHostPort.target().protocol());
+        assertEquals("api.example.com", bareHostPort.target().host());
+        assertEquals(8443, bareHostPort.target().port());
+
+        var intranetHttp = FirstRunTarget.parseCustomUrl("http://intranet:8080/health");
+        assertTrue(intranetHttp.isValid());
+        assertEquals("http", intranetHttp.target().protocol());
+        assertEquals("intranet", intranetHttp.target().host());
+        assertEquals(8080, intranetHttp.target().port());
+
+        var intranetBarePort = FirstRunTarget.parseCustomUrl("intranet:8080/health");
+        assertTrue(intranetBarePort.isValid());
+        assertEquals("https", intranetBarePort.target().protocol());
+        assertEquals("intranet", intranetBarePort.target().host());
+        assertEquals(8080, intranetBarePort.target().port());
     }
 
     @Test
@@ -80,6 +106,7 @@ class FirstRunTargetTest {
                 "https://example.com/with space",
                 "https://example.com:99999/test",
                 "not-a-domain",
+                "intranet",
                 "https://example..com/"
         }) {
             var res = FirstRunTarget.parseCustomUrl(bad);

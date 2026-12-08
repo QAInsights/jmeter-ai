@@ -112,6 +112,19 @@ class FixResultCardTest {
         assertTrue(buttons.contains("Connect a provider"), buttons.toString());
         findButtonByName(card, "Connect a provider").doClick();
         assertEquals(1, connectClicks.get());
+
+        JPanel host = new JPanel(new java.awt.BorderLayout());
+        host.add(card, java.awt.BorderLayout.NORTH);
+        host.setSize(640, 400);
+        host.doLayout();
+        int wideMaxHeight = card.getMaximumSize().height;
+
+        host.setSize(220, 400);
+        host.doLayout();
+        int narrowPrefHeight = card.getPreferredSize().height;
+        int narrowMaxHeight = card.getMaximumSize().height;
+        assertEquals(narrowPrefHeight, narrowMaxHeight);
+        assertTrue(narrowMaxHeight >= wideMaxHeight);
     }
 
     private static JButton findButtonByName(Component component, String text) {

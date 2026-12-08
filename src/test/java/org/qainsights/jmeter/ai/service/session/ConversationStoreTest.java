@@ -381,4 +381,18 @@ class ConversationStoreTest {
         assertTrue(store.restoreFromTrash("newer"));
         assertTrue(store.load("newer").isPresent());
     }
+
+    @Test
+    void hasAnySavedSessionsIgnoresCorruptAndNonSessionJsonFiles() throws Exception {
+        ConversationStore store = new ConversationStore(sessionsDir());
+        assertFalse(store.hasAnySavedSessions());
+
+        Files.createDirectories(sessionsDir());
+        Files.writeString(sessionsDir().resolve("corrupt.json"), "{not-valid-json");
+        Files.writeString(sessionsDir().resolve("notes.json"), "{\"id\":\"other-id\",\"turns\":[]}");
+        assertFalse(store.hasAnySavedSessions());
+
+        store.save(session("valid-session", 1000L));
+        assertTrue(store.hasAnySavedSessions());
+    }
 }

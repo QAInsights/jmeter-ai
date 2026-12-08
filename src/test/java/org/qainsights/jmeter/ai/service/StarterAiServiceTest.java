@@ -308,6 +308,9 @@ class StarterAiServiceTest {
         response = "{\"choices\":[{\"message\":{\"content\":\"{\\\"final\\\":\\\"ok\\\"}\"}}],"
                 + "\"usage\":{\"prompt_tokens\":42,\"completion_tokens\":18}}";
         StarterAiService service = service();
+        org.qainsights.jmeter.ai.service.usage.UsageStats stats =
+                new org.qainsights.jmeter.ai.service.usage.UsageStats();
+        service.setUsageStats(stats);
         StarterAiService.CompletionResult result = service.completeMessagesWithUsage(
                 List.of(
                         new StarterAiService.ChatMessage("system", "Tool protocol"),
@@ -317,6 +320,9 @@ class StarterAiServiceTest {
         assertEquals("{\"final\":\"ok\"}", result.content());
         assertEquals(42L, result.inputTokens());
         assertEquals(18L, result.outputTokens());
+        assertEquals(1, stats.snapshot().calls());
+        assertEquals(42L, stats.snapshot().totalInput());
+        assertEquals(18L, stats.snapshot().totalOutput());
         assertEquals("system", request.get().path("messages").path(0).path("role").asText());
         assertEquals("Tool protocol", request.get().path("messages").path(0).path("content").asText());
         assertEquals(2048, request.get().path("max_tokens").asInt());

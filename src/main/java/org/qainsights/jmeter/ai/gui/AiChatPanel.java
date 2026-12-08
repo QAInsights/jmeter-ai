@@ -1660,7 +1660,7 @@ public class AiChatPanel
         }
     }
 
-    private void requestNewConversation() {
+    private boolean requestNewConversation() {
         boolean busy = currentCancelHandle != null;
         boolean hasPendingFiles = attachmentBar != null && attachmentBar.hasAttachments();
         if (busy || hasPendingFiles) {
@@ -1671,10 +1671,11 @@ public class AiChatPanel
                     this, message, "Start new conversation",
                     JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE);
             if (choice != JOptionPane.YES_OPTION) {
-                return;
+                return false;
             }
         }
         startNewConversation();
+        return true;
     }
 
     void updateHeaderDensity(int width) {
@@ -1922,10 +1923,13 @@ public class AiChatPanel
             String confirmation = providerSaveNotice(
                     connected.displayName(), matchCount, pendingProviderVerified);
             pendingProviderVerified = true;
+            boolean welcomeShowing = transcript != null && transcript.isWelcomeShowing();
             boolean advanceWizard = firstRunWizardActive && autoAdvanceFirstRunOnConnect
-                    && providerStatus().hasAgentCapableProvider();
-            if (advanceWizard) {
+                    && welcomeShowing && providerStatus().hasAgentCapableProvider();
+            if (advanceWizard || (firstRunWizardActive && autoAdvanceFirstRunOnConnect && !welcomeShowing)) {
                 autoAdvanceFirstRunOnConnect = false;
+            }
+            if (advanceWizard) {
                 firstRunStep = FirstRunWizardCard.Step.TARGET;
             }
             if (transcript != null) {
@@ -2043,15 +2047,18 @@ public class AiChatPanel
             return;
         }
         if (firstRunWizardActive) {
+            WelcomePanel wp = transcript.welcomePanel();
+            FirstRunWizardCard existing = wp != null ? wp.wizardCard() : null;
+            String preservedUrl = existing != null && existing.urlTextField() != null
+                    ? existing.urlTextField().getText() : "";
             if (autoAdvanceFirstRunOnConnect && providerStatus().hasAgentCapableProvider()) {
                 autoAdvanceFirstRunOnConnect = false;
                 firstRunStep = FirstRunWizardCard.Step.TARGET;
                 showWelcomeForCurrentConfig();
+                restoreWizardUrl(preservedUrl);
                 return;
             }
-            WelcomePanel wp = transcript.welcomePanel();
-            FirstRunWizardCard existing = wp != null ? wp.wizardCard() : null;
-            if (existing != null && existing.urlTextField().getText().isEmpty()) {
+            if (existing != null) {
                 FirstRunWizardCard.State prev = existing.state();
                 ProviderStatus currentStatus = providerStatus();
                 boolean currentStarterEnabled = StarterAiService.isEnabled();
@@ -2063,6 +2070,7 @@ public class AiChatPanel
                         || prev.starterAgentRunUsed() != currentStarterUsed
                         || !java.util.Objects.equals(prev.activeProviderLabel(), currentProviderLabel)) {
                     showWelcomeForCurrentConfig();
+                    restoreWizardUrl(preservedUrl);
                 }
             }
             return;
@@ -2086,6 +2094,17 @@ public class AiChatPanel
         }
     }
 
+    private void restoreWizardUrl(String preservedUrl) {
+        if (preservedUrl == null || preservedUrl.isEmpty()) {
+            return;
+        }
+        WelcomePanel wp = transcript.welcomePanel();
+        FirstRunWizardCard rebuilt = wp != null ? wp.wizardCard() : null;
+        if (rebuilt != null && rebuilt.urlTextField() != null) {
+            rebuilt.urlTextField().setText(preservedUrl);
+        }
+    }
+
     private void showWelcomeForCurrentConfig() {
         boolean showConnect = !providerStatus().isReady();
         String welcome = showConnect && StarterAiService.isEnabled() ? WelcomeMessages.freeWelcome()
@@ -2104,7 +2123,9 @@ public class AiChatPanel
             recordWelcomeImpressions(currentWelcomeCards());
         }
         refreshStarterSuggestion();
-        WelcomeMessages.onShown(welcome);
+        if (wizardCard == null) {
+            WelcomeMessages.onShown(welcome);
+        }
         lastShownWelcome = welcome;
         lastWelcomeHasConnectButton = showConnect;
     }
@@ -2141,8 +2162,15 @@ public class AiChatPanel
     private void launchGuidedFirstRun(FirstRunWizardCard.ProviderChoice choice, FirstRunTarget target) {
         firstRunWizardActive = false;
         autoAdvanceFirstRunOnConnect = false;
-        if (choice == FirstRunWizardCard.ProviderChoice.CONNECTED_AGENT && interactionModeSelector != null) {
-            interactionModeSelector.selectAgentIfSupported();
+        if (choice == FirstRunWizardCard.ProviderChoice.CONNECTED_AGENT) {
+            String agentModel = resolveAgentCapableModel();
+            if (agentModel != null && modelSelectorPanel != null
+                    && !agentModel.equals(modelSelectorPanel.getSelectedModel())) {
+                modelSelectorPanel.applyIfAvailable(agentModel);
+            }
+            if (interactionModeSelector != null) {
+                interactionModeSelector.selectAgentIfSupported();
+            }
         }
         String prompt = FirstRunTools.buildUserPrompt(target);
         onUserSubmission(prompt);
@@ -2155,8 +2183,8 @@ public class AiChatPanel
         if (!messageField.isEnabled() || currentCancelHandle != null) {
             return;
         }
-        if (!transcript.isWelcomeShowing()) {
-            startNewConversation();
+        if (!transcript.isWelcomeShowing() && !requestNewConversation()) {
+            return;
         }
         firstRunWizardActive = true;
         autoAdvanceFirstRunOnConnect = false;
@@ -2170,12 +2198,31 @@ public class AiChatPanel
         return firstRunWizardActive;
     }
 
+    @Override
+    public String resolveAgentCapableModel() {
+        String selected = modelSelectorPanel == null ? null : modelSelectorPanel.getSelectedModel();
+        if (selected != null && !selected.isBlank() && CommandDispatcher.isAgentCapableModel(selected)) {
+            return selected;
+        }
+        if (modelSelectorPanel != null) {
+            for (String candidate : modelSelectorPanel.availableModels()) {
+                if (CommandDispatcher.isAgentCapableModel(candidate)) {
+                    return candidate;
+                }
+            }
+        }
+        return null;
+    }
+
     private String activeProviderDisplayName() {
-        String selectedModel = modelSelectorPanel == null ? "" : modelSelectorPanel.getSelectedModel();
-        if (selectedModel != null && !selectedModel.isBlank()) {
+        String modelToInspect = resolveAgentCapableModel();
+        if (modelToInspect == null || modelToInspect.isBlank()) {
+            modelToInspect = modelSelectorPanel == null ? "" : modelSelectorPanel.getSelectedModel();
+        }
+        if (modelToInspect != null && !modelToInspect.isBlank()) {
             for (ProviderSetupOption option : ProviderSetupOption.values()) {
                 if (option != ProviderSetupOption.SMART_ROUTING && option != ProviderSetupOption.FREE
-                        && modelBelongsToProvider(selectedModel, option)) {
+                        && modelBelongsToProvider(modelToInspect, option)) {
                     return option.displayName();
                 }
             }

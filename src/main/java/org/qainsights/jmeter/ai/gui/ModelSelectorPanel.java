@@ -87,6 +87,11 @@ class ModelSelectorPanel extends JPanel {
         return currentModel;
     }
 
+    /** Copy of all currently loaded model ids. */
+    List<String> availableModels() {
+        return List.copyOf(allModels);
+    }
+
     /** The selector button's label (visible for tests). */
     String buttonText() {
         return selectorButton.getText();

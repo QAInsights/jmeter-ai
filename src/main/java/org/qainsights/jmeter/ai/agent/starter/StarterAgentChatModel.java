@@ -33,6 +33,7 @@ public final class StarterAgentChatModel implements ChatModel {
     private static final Logger log = LoggerFactory.getLogger(StarterAgentChatModel.class);
     static final int MAX_REQUEST_BYTES = 58_000;
     static final int MAX_TOOL_OUTCOME_CHARS = 6_000;
+    static final int MAX_TOTAL_TOOL_RESULTS_CHARS = 18_000;
     static final int MAX_OUTPUT_TOKENS = 2048;
 
     private static final ObjectMapper JSON = new ObjectMapper();
@@ -48,17 +49,43 @@ public final class StarterAgentChatModel implements ChatModel {
     private int turn;
 
     public StarterAgentChatModel(StarterAiService service, List<ToolSpec> specs, String systemPrompt) {
-        this((messages, maxTokens) -> Objects.requireNonNull(service, "service must not be null")
-                .completeMessagesWithUsage(messages, maxTokens), specs, systemPrompt);
+        this(service, specs, systemPrompt, List.of());
+    }
+
+    public StarterAgentChatModel(
+            StarterAiService service,
+            List<ToolSpec> specs,
+            String systemPrompt,
+            List<String> priorTurns) {
+        this(toCompletionFn(service), specs, systemPrompt, priorTurns);
     }
 
     public StarterAgentChatModel(
             BiFunction<List<ChatMessage>, Integer, CompletionResult> completionFn,
             List<ToolSpec> specs,
             String systemPrompt) {
+        this(completionFn, specs, systemPrompt, List.of());
+    }
+
+    public StarterAgentChatModel(
+            BiFunction<List<ChatMessage>, Integer, CompletionResult> completionFn,
+            List<ToolSpec> specs,
+            String systemPrompt,
+            List<String> priorTurns) {
         this.completionFn = Objects.requireNonNull(completionFn, "completionFn must not be null");
         this.baseSystemPrompt = systemPrompt == null ? "" : systemPrompt;
         updateToolSpecs(specs == null ? List.of() : specs);
+        if (priorTurns != null) {
+            for (int i = 0; i < priorTurns.size(); i++) {
+                String text = priorTurns.get(i);
+                conversation.add(new ChatMessage(i % 2 == 0 ? "user" : "assistant", text == null ? "" : text));
+            }
+        }
+    }
+
+    private static BiFunction<List<ChatMessage>, Integer, CompletionResult> toCompletionFn(StarterAiService service) {
+        StarterAiService required = Objects.requireNonNull(service, "service must not be null");
+        return (messages, maxTokens) -> required.completeMessagesWithUsage(messages, maxTokens);
     }
 
     @Override
@@ -91,11 +118,23 @@ public final class StarterAgentChatModel implements ChatModel {
     @Override
     public AssistantTurn next(List<ToolOutcome> toolOutcomes) {
         StringBuilder results = new StringBuilder("Tool results:");
-        if (toolOutcomes != null) {
-            for (ToolOutcome outcome : toolOutcomes) {
-                results.append("\n- ").append(outcome.getName()).append(": ")
-                        .append(outcome.isError() ? "FAILED " : "")
-                        .append(truncateToolContent(outcome.getContent()));
+        if (toolOutcomes != null && !toolOutcomes.isEmpty()) {
+            int remaining = MAX_TOTAL_TOOL_RESULTS_CHARS;
+            int total = toolOutcomes.size();
+            for (int i = 0; i < total; i++) {
+                if (remaining < 64) {
+                    int omitted = total - i;
+                    results.append("\n- ... (").append(omitted)
+                            .append(" more tool result(s) omitted to stay within request limit)");
+                    break;
+                }
+                ToolOutcome outcome = toolOutcomes.get(i);
+                String prefix = "\n- " + outcome.getName() + ": " + (outcome.isError() ? "FAILED " : "");
+                int maxBody = Math.min(MAX_TOOL_OUTCOME_CHARS, Math.max(0, remaining - prefix.length()));
+                String body = truncateToolContent(outcome.getContent(), maxBody);
+                String line = prefix + body;
+                results.append(line);
+                remaining -= line.length();
             }
         }
         results.append("\n\nReply now with a single JSON object.");
@@ -141,10 +180,36 @@ public final class StarterAgentChatModel implements ChatModel {
                 trimmedHistory.remove(1);
             }
         }
+        while (trimmedHistory.size() > 1
+                && estimatePayloadBytes(systemPrompt, trimmedHistory) > MAX_REQUEST_BYTES) {
+            trimmedHistory.remove(0);
+        }
+        if (!trimmedHistory.isEmpty()
+                && estimatePayloadBytes(systemPrompt, trimmedHistory) > MAX_REQUEST_BYTES) {
+            truncateLastToFit(systemPrompt, trimmedHistory);
+        }
         List<ChatMessage> messages = new ArrayList<>(trimmedHistory.size() + 1);
         messages.add(new ChatMessage("system", systemPrompt));
         messages.addAll(trimmedHistory);
         return List.copyOf(messages);
+    }
+
+    private static void truncateLastToFit(String systemPrompt, List<ChatMessage> history) {
+        int lastIdx = history.size() - 1;
+        ChatMessage last = history.get(lastIdx);
+        String original = last.content();
+        int lo = 0;
+        int hi = original.length();
+        while (lo < hi) {
+            int mid = (lo + hi + 1) >>> 1;
+            history.set(lastIdx, new ChatMessage(last.role(), truncateToolContent(original, mid)));
+            if (estimatePayloadBytes(systemPrompt, history) <= MAX_REQUEST_BYTES) {
+                lo = mid;
+            } else {
+                hi = mid - 1;
+            }
+        }
+        history.set(lastIdx, new ChatMessage(last.role(), truncateToolContent(original, lo)));
     }
 
     private static int estimatePayloadBytes(String systemPrompt, List<ChatMessage> history) {
@@ -169,13 +234,20 @@ public final class StarterAgentChatModel implements ChatModel {
     }
 
     static String truncateToolContent(String content) {
-        if (content == null) {
+        return truncateToolContent(content, MAX_TOOL_OUTCOME_CHARS);
+    }
+
+    static String truncateToolContent(String content, int maxChars) {
+        if (content == null || maxChars <= 0) {
             return "";
         }
-        if (content.length() <= MAX_TOOL_OUTCOME_CHARS) {
+        if (content.length() <= maxChars) {
             return content;
         }
         String suffix = "... [truncated]";
-        return content.substring(0, Math.max(0, MAX_TOOL_OUTCOME_CHARS - suffix.length())) + suffix;
+        if (maxChars <= suffix.length()) {
+            return content.substring(0, maxChars);
+        }
+        return content.substring(0, maxChars - suffix.length()) + suffix;
     }
 }

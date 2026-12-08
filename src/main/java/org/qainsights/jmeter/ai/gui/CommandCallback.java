@@ -81,6 +81,10 @@ public interface CommandCallback {
 
     String getSelectedModel();
 
+    default String resolveAgentCapableModel() {
+        return getSelectedModel();
+    }
+
     default boolean isAgentModeSelected() {
         return false;
     }
@@ -153,6 +157,9 @@ public interface CommandCallback {
     default void appendFixResult(FixResult result, BooleanSupplier undo, Runnable saveAs, Runnable keep,
                                  Runnable connectProvider) {
         appendFixResult(result, undo, saveAs, keep);
+        if (connectProvider != null && result != null && result.offerConnectProvider()) {
+            appendConnectProviderAction(connectProvider);
+        }
     }
 
     default void appendConnectProviderAction(Runnable connectProvider) {

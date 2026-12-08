@@ -279,7 +279,7 @@ class GuidedFirstRunRunnerTest {
     }
 
     @Test
-    void formatRunSummaryCalculatesAverageAndP95() {
+    void formatRunSummaryCalculatesAverageAndP95AndNotesRetainedOrTimedOut() {
         List<SampleResult> samples = List.of(
                 sample("s1", 10, true),
                 sample("s2", 20, true),
@@ -287,6 +287,309 @@ class GuidedFirstRunRunnerTest {
         TestRunSummary summary = TestRunSummary.of(samples, false, 100L);
         String line = GuidedFirstRunRunner.formatRunSummary(summary, samples);
         assertEquals("Run result: 3 of 3 requests passed · avg 20 ms · p95 30 ms", line);
+
+        TestRunSummary partialTimedOut = TestRunSummary.of(
+                List.of(sample("s1", 10, true), sample("s2", 20, true)),
+                10, 10, 0, true, 30_000L);
+        assertEquals(FixResult.Status.PARTLY_FIXED,
+                GuidedFirstRunRunner.resolveStatus(false, partialTimedOut));
+        assertEquals("Run timed out",
+                GuidedFirstRunRunner.customTitleFor(FixResult.Status.PARTLY_FIXED, true));
+        String timedOutLine = GuidedFirstRunRunner.formatRunSummary(
+                partialTimedOut, List.of(sample("s1", 10, true), sample("s2", 20, true)));
+        assertTrue(timedOutLine.contains("(from 2 retained samples)"), timedOutLine);
+        assertTrue(timedOutLine.contains("(timed out)"), timedOutLine);
+
+        TestRunSummary emptyTimedOut = TestRunSummary.of(List.of(), 5, 0, 5, true, 30_000L);
+        assertEquals(FixResult.Status.NOT_FIXED,
+                GuidedFirstRunRunner.resolveStatus(false, emptyTimedOut));
+    }
+
+    @Test
+    void freeAgentScriptedRunSkipsHostModalConsumesAllowanceAndOffersConnect() throws Exception {
+        FirstRunState state = new FirstRunState(tempDir.resolve("first-run-free-scripted"));
+        RecordingCallback cb = new RecordingCallback();
+        CountDownLatch doneLatch = new CountDownLatch(1);
+        cb.onFixResultLatch = doneLatch;
+
+        FakePlanEnv env = new FakePlanEnv(createBasicTree(), tempDir);
+        env.samplesToReturn = List.of(sample("GET /", 25, true), sample("GET /", 35, true));
+
+        StarterAiService starter = org.mockito.Mockito.mock(StarterAiService.class);
+        AtomicInteger callIdx = new AtomicInteger();
+        org.mockito.Mockito.when(starter.completeMessagesWithUsage(
+                        org.mockito.Mockito.anyList(), org.mockito.Mockito.anyInt()))
+                .thenAnswer(inv -> {
+                    if (callIdx.getAndIncrement() == 0) {
+                        return new StarterAiService.CompletionResult(
+                                "{\"tool_calls\":[{\"name\":\"add_mock_sampler\",\"arguments\":{}}]}",
+                                20, 10);
+                    }
+                    return new StarterAiService.CompletionResult(
+                            "{\"final\":\"Created and ran GET sampler.\"}",
+                            20, 10);
+                });
+
+        var customTarget = FirstRunTarget.parseCustomUrl("https://api.example.com/health").target();
+        GuidedFirstRunRunner runner = new GuidedFirstRunRunner(
+                cb,
+                ignored -> null,
+                () -> starter,
+                state,
+                idleController(),
+                new TreeActivityGlowController(),
+                host -> {
+                    fail("Free run uses inline consent and validated target, must not open modal");
+                    return false;
+                },
+                () -> env);
+
+        SwingUtilities.invokeAndWait(() ->
+                runner.run(FirstRunWizardCard.ProviderChoice.FREE_AGENT, customTarget, () -> { }));
+
+        assertTrue(doneLatch.await(5, TimeUnit.SECONDS));
+        FixResult result = cb.lastFixResult.get();
+        assertNotNull(result);
+        assertEquals(FixResult.Status.FIXED, result.status());
+        assertTrue(result.offerConnectProvider());
+        assertTrue(state.isStarterAgentRunUsed());
+        assertEquals(FirstRunState.Status.COMPLETED, state.status());
+    }
+
+    @Test
+    void unknownOrRejectedToolCallDoesNotConsumeFreeAgentAllowance() throws Exception {
+        FirstRunState state = new FirstRunState(tempDir.resolve("first-run-free-no-burn"));
+        RecordingCallback cb = new RecordingCallback();
+        CountDownLatch doneLatch = new CountDownLatch(1);
+        cb.onFixResultLatch = doneLatch;
+
+        FakePlanEnv env = new FakePlanEnv(createBasicTree(), tempDir);
+        StarterAiService starter = org.mockito.Mockito.mock(StarterAiService.class);
+        AtomicInteger callIdx = new AtomicInteger();
+        org.mockito.Mockito.when(starter.completeMessagesWithUsage(
+                        org.mockito.Mockito.anyList(), org.mockito.Mockito.anyInt()))
+                .thenAnswer(inv -> {
+                    if (callIdx.getAndIncrement() == 0) {
+                        return new StarterAiService.CompletionResult(
+                                "{\"tool_calls\":[{\"name\":\"unknown_tool\",\"arguments\":{}}]}",
+                                15, 5);
+                    }
+                    return new StarterAiService.CompletionResult("{\"final\":\"Nothing valid executed.\"}", 15, 5);
+                });
+
+        GuidedFirstRunRunner runner = new GuidedFirstRunRunner(
+                cb,
+                ignored -> null,
+                () -> starter,
+                state,
+                idleController(),
+                new TreeActivityGlowController(),
+                host -> true,
+                () -> env);
+
+        SwingUtilities.invokeAndWait(() ->
+                runner.run(FirstRunWizardCard.ProviderChoice.FREE_AGENT, FirstRunTarget.demoTarget(), () -> { }));
+
+        assertTrue(doneLatch.await(5, TimeUnit.SECONDS));
+        assertFalse(state.isStarterAgentRunUsed());
+    }
+
+    @Test
+    void failureAfterPlanEditsPreservesUndoWhileFailureBeforeEditsUnpinsBackup() throws Exception {
+        FirstRunState statePreEdit = new FirstRunState(tempDir.resolve("first-run-fail-before"));
+        RecordingCallback cbBefore = new RecordingCallback();
+        CountDownLatch errLatch = new CountDownLatch(1);
+        cbBefore.onErrorLatch = errLatch;
+        FakePlanEnv envBefore = new FakePlanEnv(createBasicTree(), tempDir);
+        JMeterAgent agentBefore = new JMeterAgent(
+                (specs, sys, prior) -> new ChatModel() {
+                    @Override public AssistantTurn start(String userMessage) {
+                        throw new RuntimeException("immediate error");
+                    }
+                    @Override public AssistantTurn followUp(String userMessage) { throw new RuntimeException(); }
+                    @Override public AssistantTurn next(List<ToolOutcome> toolOutcomes) { throw new RuntimeException(); }
+                },
+                4, null, null);
+        GuidedFirstRunRunner runnerBefore = new GuidedFirstRunRunner(
+                cbBefore, ignored -> agentBefore, StarterAiService::new, statePreEdit,
+                idleController(), new TreeActivityGlowController(), host -> true, () -> envBefore);
+        SwingUtilities.invokeAndWait(() -> runnerBefore.run(
+                FirstRunWizardCard.ProviderChoice.CONNECTED_AGENT, FirstRunTarget.demoTarget(), () -> { }));
+        assertTrue(errLatch.await(5, TimeUnit.SECONDS));
+        assertTrue(envBefore.unpinCalls.get() >= 1);
+
+        FirstRunState stateAfter = new FirstRunState(tempDir.resolve("first-run-fail-after"));
+        RecordingCallback cbAfter = new RecordingCallback();
+        CountDownLatch fixLatch = new CountDownLatch(1);
+        cbAfter.onFixResultLatch = fixLatch;
+        FakePlanEnv envAfter = new FakePlanEnv(createBasicTree(), tempDir);
+        AtomicInteger turn = new AtomicInteger();
+        JMeterAgent agentAfter = new JMeterAgent(
+                (specs, sys, prior) -> new ChatModel() {
+                    @Override
+                    public AssistantTurn start(String userMessage) {
+                        turn.incrementAndGet();
+                        return new AssistantTurn("", List.of(
+                                new AssistantTurn.ToolCall("c1", "add_mock_sampler", Map.of())));
+                    }
+
+                    @Override public AssistantTurn followUp(String userMessage) {
+                        throw new RuntimeException("unexpected");
+                    }
+
+                    @Override
+                    public AssistantTurn next(List<ToolOutcome> toolOutcomes) {
+                        throw new RuntimeException("provider disconnected mid-run");
+                    }
+                },
+                4, null, null);
+
+        GuidedFirstRunRunner runnerAfter = new GuidedFirstRunRunner(
+                cbAfter, ignored -> agentAfter, StarterAiService::new, stateAfter,
+                idleController(), new TreeActivityGlowController(), host -> true, () -> envAfter);
+
+        SwingUtilities.invokeAndWait(() -> runnerAfter.run(
+                FirstRunWizardCard.ProviderChoice.CONNECTED_AGENT, FirstRunTarget.demoTarget(), () -> { }));
+
+        assertTrue(fixLatch.await(5, TimeUnit.SECONDS));
+        FixResult failureResult = cbAfter.lastFixResult.get();
+        assertNotNull(failureResult);
+        assertEquals(FixResult.Status.NOT_FIXED, failureResult.status());
+        assertEquals("Guided first run failed", failureResult.customTitle());
+        assertTrue(failureResult.hasUndoableChanges());
+        assertEquals(0, envAfter.unpinCalls.get());
+        assertEquals(FirstRunState.Status.PENDING, stateAfter.status());
+    }
+
+    @Test
+    void planEditAfterGetTestResultsTriggersVerificationRerun() throws Exception {
+        FirstRunState state = new FirstRunState(tempDir.resolve("first-run-stale-rerun"));
+        RecordingCallback cb = new RecordingCallback();
+        CountDownLatch doneLatch = new CountDownLatch(1);
+        cb.onFixResultLatch = doneLatch;
+
+        FakePlanEnv env = new FakePlanEnv(createBasicTree(), tempDir);
+        env.samplesToReturn = List.of(sample("GET /v2", 12, true));
+
+        AtomicInteger step = new AtomicInteger();
+        JMeterAgent agent = new JMeterAgent(
+                (specs, sys, prior) -> new ChatModel() {
+                    @Override
+                    public AssistantTurn start(String userMessage) {
+                        step.set(1);
+                        return new AssistantTurn("", List.of(
+                                new AssistantTurn.ToolCall("c1", "add_mock_sampler", Map.of())));
+                    }
+
+                    @Override
+                    public AssistantTurn followUp(String userMessage) {
+                        return new AssistantTurn("done", List.of());
+                    }
+
+                    @Override
+                    public AssistantTurn next(List<ToolOutcome> toolOutcomes) {
+                        int s = step.incrementAndGet();
+                        if (s == 2) {
+                            return new AssistantTurn("", List.of(
+                                    new AssistantTurn.ToolCall("c2", "mock_get_results", Map.of())));
+                        }
+                        if (s == 3) {
+                            return new AssistantTurn("", List.of(
+                                    new AssistantTurn.ToolCall("c3", "update_mock_sampler_path",
+                                            Map.of("path", "/updated-after-test"))));
+                        }
+                        return new AssistantTurn("Edited path after initial check.", List.of());
+                    }
+                },
+                6, null, null);
+
+        GuidedFirstRunRunner runner = new GuidedFirstRunRunner(
+                cb, ignored -> agent, StarterAiService::new, state,
+                idleController(), new TreeActivityGlowController(), host -> true, () -> env);
+
+        SwingUtilities.invokeAndWait(() ->
+                runner.run(FirstRunWizardCard.ProviderChoice.CONNECTED_AGENT, FirstRunTarget.demoTarget(), () -> { }));
+
+        assertTrue(doneLatch.await(5, TimeUnit.SECONDS));
+        assertEquals(2, env.scopedRunnerCalls.get());
+        assertEquals(FixResult.Status.FIXED, cb.lastFixResult.get().status());
+    }
+
+    @Test
+    void buildScopedTreeReturnsEmptyWithoutNewGroupAndValidateScopedTreeEnforcesSafety() {
+        JMeterTreeModel model = new JMeterTreeModel();
+        JMeterTreeNode root = (JMeterTreeNode) model.getRoot();
+        JMeterTreeNode planNode = (JMeterTreeNode) root.getChildAt(0);
+        JMeterTreeNode existingTg = new JMeterTreeNode(new ThreadGroup(), model);
+        existingTg.setName("Existing");
+        model.insertNodeInto(existingTg, planNode, 0);
+
+        Set<JMeterTreeNode> preExisting = GuidedFirstRunRunner.collectThreadGroupNodes(model.getTestPlan());
+        HashTree emptyScoped = GuidedFirstRunRunner.buildScopedTree(model.getTestPlan(), preExisting);
+        assertEquals(0, emptyScoped.size());
+
+        FirstRunTarget approved = FirstRunTarget.parseCustomUrl("https://api.example.com/health").target();
+
+        // Missing Thread Group rejected
+        assertThrows(org.qainsights.jmeter.ai.agent.jmeter.TestPlanRunner.TestExecutionException.class,
+                () -> GuidedFirstRunRunner.validateScopedTree(createBasicTree(), approved));
+
+        // Valid GET sampler on approved target passes
+        HashTree validTree = buildSingleSamplerTree("https", "api.example.com", "", "/health", "GET");
+        assertDoesNotThrow(() -> GuidedFirstRunRunner.validateScopedTree(validTree, approved));
+
+        // Off-target host rejected
+        HashTree offTargetTree = buildSingleSamplerTree("https", "evil.example.org", "", "/health", "GET");
+        assertThrows(org.qainsights.jmeter.ai.agent.jmeter.TestPlanRunner.TestExecutionException.class,
+                () -> GuidedFirstRunRunner.validateScopedTree(offTargetTree, approved));
+
+        // Off-target absolute URL in HTTPSampler.path rejected
+        HashTree pathUrlTree = buildSingleSamplerTree(
+                "https", "api.example.com", "", "https://evil.example.org/steal", "GET");
+        assertThrows(org.qainsights.jmeter.ai.agent.jmeter.TestPlanRunner.TestExecutionException.class,
+                () -> GuidedFirstRunRunner.validateScopedTree(pathUrlTree, approved));
+
+        // Non-GET method rejected
+        HashTree postTree = buildSingleSamplerTree("https", "api.example.com", "", "/health", "POST");
+        assertThrows(org.qainsights.jmeter.ai.agent.jmeter.TestPlanRunner.TestExecutionException.class,
+                () -> GuidedFirstRunRunner.validateScopedTree(postTree, approved));
+
+        // Disallowed function property rejected
+        HashTree fnTree = buildSingleSamplerTree(
+                "https", "api.example.com", "", "/health?q=${__groovy(1+1)}", "GET");
+        assertThrows(org.qainsights.jmeter.ai.agent.jmeter.TestPlanRunner.TestExecutionException.class,
+                () -> GuidedFirstRunRunner.validateScopedTree(fnTree, approved));
+
+        // Disallowed element class rejected
+        HashTree disallowedElementTree = buildSingleSamplerTree("https", "api.example.com", "", "/health", "GET");
+        Object planKey = disallowedElementTree.list().iterator().next();
+        disallowedElementTree.getTree(planKey).add(new org.apache.jmeter.testelement.AbstractTestElement() { });
+        assertThrows(org.qainsights.jmeter.ai.agent.jmeter.TestPlanRunner.TestExecutionException.class,
+                () -> GuidedFirstRunRunner.validateScopedTree(disallowedElementTree, approved));
+    }
+
+    private static HashTree buildSingleSamplerTree(
+            String protocol, String domain, String port, String path, String method) {
+        ListedHashTree tree = new ListedHashTree();
+        TestPlan plan = new TestPlan("Test Plan");
+        ThreadGroup tg = new ThreadGroup();
+        tg.setName("Guided");
+        LoopController loop = new LoopController();
+        loop.setLoops(1);
+        tg.setSamplerController(loop);
+        HTTPSamplerProxy sampler = new HTTPSamplerProxy();
+        sampler.setName("Req");
+        sampler.setProtocol(protocol);
+        sampler.setDomain(domain);
+        if (port != null && !port.isBlank()) {
+            sampler.setProperty(org.apache.jmeter.protocol.http.sampler.HTTPSamplerBase.PORT, port);
+        }
+        sampler.setPath(path);
+        sampler.setMethod(method);
+        HashTree planSub = tree.add(plan);
+        HashTree tgSub = planSub.add(tg);
+        tgSub.add(sampler);
+        return tree;
     }
 
     private static HashTree createBasicTree() {
@@ -309,6 +612,9 @@ class GuidedFirstRunRunnerTest {
         private final Path tempDir;
         List<SampleResult> samplesToReturn = List.of();
         boolean listenersDelivered;
+        Set<JMeterTreeNode> lastExcludedGroups = Set.of();
+        final AtomicInteger scopedRunnerCalls = new AtomicInteger();
+        final AtomicInteger unpinCalls = new AtomicInteger();
 
         FakePlanEnv(HashTree tree, Path tempDir) {
             this.tree = tree;
@@ -327,11 +633,18 @@ class GuidedFirstRunRunnerTest {
 
         @Override
         public File backup() {
-            return tempDir.resolve("backup.jmx").toFile();
+            try {
+                Path backup = tempDir.resolve("backup-" + System.nanoTime() + ".jmx");
+                java.nio.file.Files.writeString(backup, "<jmeterTestPlan/>");
+                return backup.toFile();
+            } catch (IOException e) {
+                return tempDir.resolve("backup.jmx").toFile();
+            }
         }
 
         @Override
         public void unpin(File backup) {
+            unpinCalls.incrementAndGet();
         }
 
         @Override
@@ -359,15 +672,18 @@ class GuidedFirstRunRunnerTest {
         }
 
         @Override
-        public void deliverResults() {
+        public void deliverResults(Set<JMeterTreeNode> excludedGroups) {
             listenersDelivered = true;
+            lastExcludedGroups = excludedGroups == null ? Set.of() : excludedGroups;
         }
 
         @Override
         public TestResultsRunner scopedRunner(
                 Set<JMeterTreeNode> preExistingGroups,
+                FirstRunTarget approvedTarget,
                 AtomicReference<List<SampleResult>> capturedSamples) {
             return timeout -> {
+                scopedRunnerCalls.incrementAndGet();
                 capturedSamples.set(samplesToReturn);
                 return TestRunSummary.of(samplesToReturn, false, 120L);
             };
@@ -376,7 +692,9 @@ class GuidedFirstRunRunnerTest {
         @Override
         public ToolRegistry createRegistry(
                 TestResultsRunner scopedRunner,
-                Consumer<TestRunSummary> capturedSummary) {
+                Consumer<TestRunSummary> capturedSummary,
+                Set<JMeterTreeNode> preExistingGroups,
+                Runnable onHandlerExecuted) {
             ToolRegistry reg = new ToolRegistry();
             reg.register(new Tool() {
                 @Override
@@ -389,11 +707,56 @@ class GuidedFirstRunRunnerTest {
 
                 @Override
                 public ToolResult execute(Map<String, Object> arguments) {
+                    if (onHandlerExecuted != null) {
+                        onHandlerExecuted.run();
+                    }
                     HTTPSamplerProxy sampler = new HTTPSamplerProxy();
                     sampler.setName("GET /");
+                    sampler.setPath("/");
                     Object planKey = tree.list().iterator().next();
                     tree.getTree(planKey).add(sampler);
                     return ToolResult.ok("Added HTTPSamplerProxy");
+                }
+            });
+            reg.register(new Tool() {
+                @Override
+                public ToolSpec getSpec() {
+                    return ToolSpec.builder("update_mock_sampler_path")
+                            .description("Updates sampler path")
+                            .addParameter(ToolParameter.builder("path", ParamType.STRING).build())
+                            .build();
+                }
+
+                @Override
+                public ToolResult execute(Map<String, Object> arguments) {
+                    if (onHandlerExecuted != null) {
+                        onHandlerExecuted.run();
+                    }
+                    Object planKey = tree.list().iterator().next();
+                    for (Object child : tree.getTree(planKey).list()) {
+                        if (child instanceof HTTPSamplerProxy sampler) {
+                            sampler.setPath(String.valueOf(arguments.get("path")));
+                        }
+                    }
+                    return ToolResult.ok("Updated path");
+                }
+            });
+            reg.register(new Tool() {
+                @Override
+                public ToolSpec getSpec() {
+                    return ToolSpec.builder("mock_get_results")
+                            .description("Executes scoped runner")
+                            .build();
+                }
+
+                @Override
+                public ToolResult execute(Map<String, Object> arguments) {
+                    if (onHandlerExecuted != null) {
+                        onHandlerExecuted.run();
+                    }
+                    TestRunSummary summary = scopedRunner.run(30L);
+                    capturedSummary.accept(summary);
+                    return ToolResult.ok("Ran plan");
                 }
             });
             return reg;

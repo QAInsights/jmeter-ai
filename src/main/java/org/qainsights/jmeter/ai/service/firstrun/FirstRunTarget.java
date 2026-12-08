@@ -16,6 +16,8 @@ public final class FirstRunTarget {
     public static final String DEFAULT_DEMO_URL = "https://jmeter.ai/";
 
     private static final Pattern EXPLICIT_SCHEME = Pattern.compile("^[a-zA-Z][a-zA-Z0-9+.-]*:.*");
+    private static final Pattern BARE_HOST_PORT = Pattern.compile("^[a-zA-Z0-9.-]+:\\d{1,5}(?:[/?#].*)?$");
+    private static final Pattern SINGLE_LABEL_HOST = Pattern.compile("^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$");
     private static final Pattern IPV4 = Pattern.compile(
             "^(\\d{1,3}\\.){3}\\d{1,3}$");
 
@@ -99,7 +101,9 @@ public final class FirstRunTarget {
             return new ValidationResult(null, "Include http:// or https:// at the start of the URL.");
         }
         boolean hasHttpScheme = lower.startsWith("http://") || lower.startsWith("https://");
-        if (!hasHttpScheme && EXPLICIT_SCHEME.matcher(trimmed).matches()) {
+        if (!hasHttpScheme
+                && EXPLICIT_SCHEME.matcher(trimmed).matches()
+                && !BARE_HOST_PORT.matcher(trimmed).matches()) {
             return new ValidationResult(null, "Only http:// and https:// URLs are supported.");
         }
         String candidate = hasHttpScheme ? trimmed : "https://" + trimmed;
@@ -122,10 +126,12 @@ public final class FirstRunTarget {
             return new ValidationResult(null, "Enter a valid hostname (for example https://example.com).");
         }
         int port = uri.getPort();
-        if (hasPortDelimiter(authority) && (port < 1 || port > 65535)) {
+        boolean hasPort = hasPortDelimiter(authority);
+        if (hasPort && (port < 1 || port > 65535)) {
             return new ValidationResult(null, "Port must be between 1 and 65535.");
         }
-        if (!isValidHost(host)) {
+        boolean allowSingleLabel = hasHttpScheme || hasPort;
+        if (!isValidHost(host, allowSingleLabel)) {
             return new ValidationResult(null, "Enter a valid domain (like api.example.com), IP, or localhost.");
         }
         String rawPath = uri.getRawPath();
@@ -144,7 +150,7 @@ public final class FirstRunTarget {
         return colon > bracketClose;
     }
 
-    private static boolean isValidHost(String host) {
+    private static boolean isValidHost(String host, boolean allowSingleLabel) {
         if ("localhost".equalsIgnoreCase(host)) {
             return true;
         }
@@ -165,7 +171,10 @@ public final class FirstRunTarget {
             }
             return true;
         }
-        if (!host.contains(".") || host.startsWith(".") || host.endsWith(".") || host.contains("..")) {
+        if (!host.contains(".")) {
+            return allowSingleLabel && SINGLE_LABEL_HOST.matcher(host).matches();
+        }
+        if (host.startsWith(".") || host.endsWith(".") || host.contains("..")) {
             return false;
         }
         String[] labels = host.split("\\.");

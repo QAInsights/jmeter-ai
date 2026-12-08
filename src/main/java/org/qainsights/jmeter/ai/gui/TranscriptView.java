@@ -63,6 +63,28 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
                 UiTokens.SPACE_2, UiTokens.SPACE_1, UiTokens.SPACE_2, UiTokens.SPACE_1));
         add(glue);
         timestampTimer = new javax.swing.Timer(30_000, e -> refreshRelativeTimestamps());
+        addComponentListener(new java.awt.event.ComponentAdapter() {
+            private int lastWidth = -1;
+
+            @Override
+            public void componentResized(java.awt.event.ComponentEvent e) {
+                int width = getWidth();
+                if (width > 0 && width != lastWidth) {
+                    lastWidth = width;
+                    boolean hasResultCard = false;
+                    for (Component child : getComponents()) {
+                        if (child instanceof FixResultCard) {
+                            child.revalidate();
+                            hasResultCard = true;
+                        }
+                    }
+                    if (hasResultCard) {
+                        revalidate();
+                        repaint();
+                    }
+                }
+            }
+        });
     }
 
     @Override
@@ -839,8 +861,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
      * their natural (content-driven) height.
      */
     private static void relayout(Component c) {
-        if (c instanceof javax.swing.JComponent) {
-            javax.swing.JComponent jc = (javax.swing.JComponent) c;
+        if (c instanceof javax.swing.JComponent jc && !(c instanceof FixResultCard)) {
             jc.setMaximumSize(
                 new Dimension(Integer.MAX_VALUE, jc.getPreferredSize().height)
             );

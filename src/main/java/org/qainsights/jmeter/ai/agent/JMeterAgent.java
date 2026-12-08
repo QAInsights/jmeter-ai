@@ -273,8 +273,11 @@ public final class JMeterAgent {
 
     /** Builds a factory that wires the client-side {@link StarterAgentChatModel} for the one-time Free Agent run. */
     public static AgentChatModelFactory starterFactory(org.qainsights.jmeter.ai.service.StarterAiService service) {
+        org.qainsights.jmeter.ai.service.StarterAiService required =
+                java.util.Objects.requireNonNull(service, "service must not be null");
         return (specs, systemPrompt, priorTurns) ->
-                new org.qainsights.jmeter.ai.agent.starter.StarterAgentChatModel(service, specs, systemPrompt);
+                new org.qainsights.jmeter.ai.agent.starter.StarterAgentChatModel(
+                        required, specs, systemPrompt, priorTurns);
     }
 
     /** Creates an agent for the single granted Free guided first run (no confirmation dialog or external routing). */

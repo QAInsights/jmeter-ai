@@ -129,8 +129,17 @@ public final class ConversationStore {
             return false;
         }
         try (var stream = Files.list(dir)) {
-            return stream.anyMatch(path ->
-                    Files.isRegularFile(path) && path.getFileName().toString().endsWith(".json"));
+            for (Path path : stream.filter(f -> Files.isRegularFile(f)
+                    && f.getFileName().toString().endsWith(".json")).toList()) {
+                try {
+                    if (readSummary(path, false) != null) {
+                        return true;
+                    }
+                } catch (Exception ignored) {
+                    // Ignore corrupt or non-session JSON files when deciding onboarding visibility.
+                }
+            }
+            return false;
         } catch (IOException e) {
             return false;
         }

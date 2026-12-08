@@ -8,6 +8,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
+import javax.accessibility.AccessibleContext;
+import javax.accessibility.AccessibleRole;
+import javax.accessibility.AccessibleState;
 import javax.swing.JPanel;
 import javax.swing.JTextArea;
 import javax.swing.SwingUtilities;
@@ -43,6 +46,10 @@ class FirstRunWizardCardTest {
 
             assertEquals(FirstRunWizardCard.Step.PROVIDER, card.currentStep());
             assertEquals("Continue Free", card.step1PrimaryButton().getText());
+
+            AccessibleContext freeOptionA11y = findSelectedRadioCardContext(card);
+            assertNotNull(freeOptionA11y);
+            assertTrue(freeOptionA11y.getAccessibleStateSet().contains(AccessibleState.SELECTED));
 
             card.step1PrimaryButton().doClick();
             assertEquals(FirstRunWizardCard.Step.TARGET, card.currentStep());
@@ -90,6 +97,8 @@ class FirstRunWizardCardTest {
             assertTrue(card.buildAndRunButton().isEnabled());
             assertFalse(card.urlField().isInvalid());
             assertTrue(card.urlFeedbackText().contains("jmeter.ai"));
+            assertNotNull(card.urlFeedbackArea());
+            assertEquals(Boolean.TRUE, card.urlFeedbackArea().getClientProperty("html.disable"));
 
             // Invalid URL marks DsField invalid & disables Build & Run
             card.urlTextField().setText("javascript:alert(1)");
@@ -109,10 +118,6 @@ class FirstRunWizardCardTest {
             assertTrue(card.buildAndRunButton().isEnabled());
             assertTrue(card.urlFeedbackText().contains("api.example.com"));
 
-            JTextArea feedback = findTextArea(card);
-            assertNotNull(feedback);
-            assertEquals(Boolean.TRUE, feedback.getClientProperty("html.disable"));
-
             card.buildAndRunButton().doClick();
             assertEquals(FirstRunWizardCard.ProviderChoice.FREE_AGENT, chosenMode.get());
             assertEquals("api.example.com", chosenTarget.get().host());
@@ -123,6 +128,7 @@ class FirstRunWizardCardTest {
     @Test
     void adaptsToNarrow320pxWidthZoomAndThemeSwitchesWithoutClipping() throws Exception {
         var previousLaf = UIManager.getLookAndFeel();
+        var previousTheme = LafManager.getTheme();
         try {
             SwingUtilities.invokeAndWait(() -> {
                 LafManager.install(new IntelliJTheme());
@@ -137,24 +143,34 @@ class FirstRunWizardCardTest {
                 host.add(card, BorderLayout.NORTH);
                 host.setSize(320, 700);
                 card.updateContentWidth(320);
-                host.doLayout();
-                card.doLayout();
+                layoutRecursively(host);
 
                 assertTrue(card.getWidth() <= 320);
-                assertTrue(card.buildAndRunButton().isShowing() || card.buildAndRunButton().getPreferredSize().width > 0);
-                assertTrue(card.buildAndRunButton().getX() + card.buildAndRunButton().getWidth() <= card.getWidth() + 1);
+                var btn = card.buildAndRunButton();
+                var btnInCard = SwingUtilities.convertRectangle(btn.getParent(), btn.getBounds(), card);
+                assertTrue(btnInCard.width > 0 && btnInCard.height > 0);
+                assertTrue(btnInCard.x >= 0);
+                assertTrue(btnInCard.x + btnInCard.width <= card.getWidth() + 1,
+                        "Expected Build & Run button right edge " + (btnInCard.x + btnInCard.width)
+                                + " <= card width " + card.getWidth());
 
                 card.applyFont(new Font(Font.DIALOG, Font.PLAIN, 16));
                 LafManager.install(new DarculaTheme());
                 card.applyTheme();
                 card.updateContentWidth(320);
-                host.doLayout();
+                layoutRecursively(host);
+                var zoomedBtn = SwingUtilities.convertRectangle(btn.getParent(), btn.getBounds(), card);
+                assertTrue(zoomedBtn.width > 0 && zoomedBtn.height > 0);
+                assertTrue(zoomedBtn.x + zoomedBtn.width <= card.getWidth() + 1);
                 assertTrue(card.getPreferredSize().height > 0);
             });
         } finally {
             SwingUtilities.invokeAndWait(() -> {
                 try {
-                    if (previousLaf != null) {
+                    if (previousTheme != null) {
+                        LafManager.install(previousTheme);
+                    }
+                    if (previousLaf != null && !(previousLaf instanceof com.github.weisj.darklaf.DarkLaf)) {
                         UIManager.setLookAndFeel(previousLaf);
                     }
                 } catch (Exception ignored) {
@@ -163,13 +179,24 @@ class FirstRunWizardCardTest {
         }
     }
 
-    private static JTextArea findTextArea(Container root) {
+    private static void layoutRecursively(Container root) {
+        root.doLayout();
         for (Component child : root.getComponents()) {
-            if (child instanceof JTextArea area) {
-                return area;
+            if (child instanceof Container container) {
+                layoutRecursively(container);
+            }
+        }
+    }
+
+    private static AccessibleContext findSelectedRadioCardContext(Container root) {
+        for (Component child : root.getComponents()) {
+            AccessibleContext ac = child.getAccessibleContext();
+            if (ac != null && ac.getAccessibleRole() == AccessibleRole.RADIO_BUTTON
+                    && ac.getAccessibleStateSet().contains(AccessibleState.SELECTED)) {
+                return ac;
             }
             if (child instanceof Container container) {
-                JTextArea nested = findTextArea(container);
+                AccessibleContext nested = findSelectedRadioCardContext(container);
                 if (nested != null) {
                     return nested;
                 }

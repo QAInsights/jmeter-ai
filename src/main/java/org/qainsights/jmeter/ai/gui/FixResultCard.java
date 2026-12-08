@@ -195,11 +195,18 @@ final class FixResultCard extends DsCard {
     public java.awt.Dimension getPreferredSize() {
         if (actions.getLayout() instanceof WrapLayout layout
                 && getParent() != null && getParent().getWidth() > 0) {
+            java.awt.Insets parentInsets = getParent().getInsets();
+            int parentInner = getParent().getWidth() - parentInsets.left - parentInsets.right;
             java.awt.Insets insets = getInsets();
-            int available = Math.max(120, getParent().getWidth() - insets.left - insets.right);
+            int available = Math.max(1, parentInner - insets.left - insets.right);
             actions.setPreferredSize(layout.preferredLayoutSizeForWidth(actions, available));
         }
         return super.getPreferredSize();
+    }
+
+    @Override
+    public java.awt.Dimension getMaximumSize() {
+        return new java.awt.Dimension(Integer.MAX_VALUE, getPreferredSize().height);
     }
 
     void applyTheme() {

@@ -25,6 +25,8 @@ import java.util.function.Consumer;
 import javax.accessibility.AccessibleAction;
 import javax.accessibility.AccessibleContext;
 import javax.accessibility.AccessibleRole;
+import javax.accessibility.AccessibleState;
+import javax.accessibility.AccessibleStateSet;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
@@ -204,7 +206,7 @@ final class FirstRunWizardCard extends DsCard {
             if (freeAvailable) {
                 freeBadge = "No API key";
                 freeTone = DsPill.Tone.ACCENT;
-                freeDesc = "Watch real Agent Mode build, assert, and run one test plan with no API key required.";
+                freeDesc = "Watch real Agent Mode build, assert, and run one test plan using your included Free starter allowance — no API key required.";
             } else if (!state.starterEnabled()) {
                 freeBadge = "Disabled";
                 freeTone = DsPill.Tone.NEUTRAL;
@@ -296,7 +298,7 @@ final class FirstRunWizardCard extends DsCard {
                 "Demo target (" + demo.host() + ")",
                 "Ready to run",
                 DsPill.Tone.SUCCESS,
-                "Feather Wand's live site (" + demo.displayUrl() + ") — watch Agent build and test it in seconds.",
+                "Live demo target (" + demo.displayUrl() + ") — watch Agent build and test it in seconds.",
                 true,
                 true,
                 () -> {
@@ -509,6 +511,10 @@ final class FirstRunWizardCard extends DsCard {
         return urlField;
     }
 
+    JTextArea urlFeedbackArea() {
+        return urlFeedbackArea;
+    }
+
     String urlFeedbackText() {
         return urlFeedbackArea == null ? "" : urlFeedbackArea.getText();
     }
@@ -546,6 +552,7 @@ final class FirstRunWizardCard extends DsCard {
             }
         }
         if (urlFeedbackArea != null) {
+            urlFeedbackArea.setPreferredSize(null);
             urlFeedbackArea.setSize(innerWidth, Short.MAX_VALUE);
             Dimension fbPref = urlFeedbackArea.getPreferredSize();
             urlFeedbackArea.setPreferredSize(new Dimension(innerWidth, fbPref.height));
@@ -754,6 +761,7 @@ final class FirstRunWizardCard extends DsCard {
                 Dimension topPref = layout.preferredLayoutSizeForWidth(topRow, innerWidth);
                 topRow.setPreferredSize(topPref);
             }
+            descriptionArea.setPreferredSize(null);
             descriptionArea.setSize(innerWidth, Short.MAX_VALUE);
             Dimension descPref = descriptionArea.getPreferredSize();
             descriptionArea.setPreferredSize(new Dimension(innerWidth, descPref.height));
@@ -761,7 +769,14 @@ final class FirstRunWizardCard extends DsCard {
 
         void setSelected(boolean selected) {
             if (this.selected != selected) {
+                boolean old = this.selected;
                 this.selected = selected;
+                if (accessibleContext != null) {
+                    accessibleContext.firePropertyChange(
+                            AccessibleContext.ACCESSIBLE_STATE_PROPERTY,
+                            old ? AccessibleState.SELECTED : null,
+                            selected ? AccessibleState.SELECTED : null);
+                }
                 applyTheme();
             }
         }
@@ -882,6 +897,16 @@ final class FirstRunWizardCard extends DsCard {
             @Override
             public AccessibleRole getAccessibleRole() {
                 return AccessibleRole.RADIO_BUTTON;
+            }
+
+            @Override
+            public AccessibleStateSet getAccessibleStateSet() {
+                AccessibleStateSet states = super.getAccessibleStateSet();
+                if (selected) {
+                    states.add(AccessibleState.SELECTED);
+                    states.add(AccessibleState.CHECKED);
+                }
+                return states;
             }
 
             @Override

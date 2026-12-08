@@ -3,8 +3,10 @@ package org.qainsights.jmeter.ai.service.firstrun;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.Properties;
 
 import org.slf4j.Logger;
@@ -29,6 +31,8 @@ public final class FirstRunState {
     }
 
     private final Path stateFile;
+    private volatile boolean starterAgentRunUsedInMemory;
+    private volatile Status fallbackStatusInMemory;
 
     public FirstRunState() {
         this(resolveDefaultPath());
@@ -47,37 +51,61 @@ public final class FirstRunState {
     }
 
     public synchronized Status status() {
-        Properties props = load();
+        Properties props = loadOrDefaults();
         String raw = props.getProperty(KEY_STATUS, Status.PENDING.name());
+        Status diskStatus;
         try {
-            return Status.valueOf(raw.trim());
+            diskStatus = Status.valueOf(raw.trim());
         } catch (IllegalArgumentException e) {
-            return Status.PENDING;
+            diskStatus = Status.PENDING;
         }
+        if (diskStatus == Status.PENDING && fallbackStatusInMemory != null) {
+            return fallbackStatusInMemory;
+        }
+        return diskStatus;
     }
 
     public synchronized boolean isStarterAgentRunUsed() {
-        return Boolean.parseBoolean(load().getProperty(KEY_STARTER_AGENT_USED, "false"));
+        return starterAgentRunUsedInMemory
+                || Boolean.parseBoolean(loadOrDefaults().getProperty(KEY_STARTER_AGENT_USED, "false"));
     }
 
-    public synchronized void markCompleted() {
-        update(Status.COMPLETED, null);
+    public synchronized boolean markCompleted() {
+        if (!update(Status.COMPLETED, null)) {
+            fallbackStatusInMemory = Status.COMPLETED;
+            return false;
+        }
+        fallbackStatusInMemory = null;
+        return true;
     }
 
-    public synchronized void markDismissed() {
-        update(Status.DISMISSED, null);
+    public synchronized boolean markDismissed() {
+        if (!update(Status.DISMISSED, null)) {
+            fallbackStatusInMemory = Status.DISMISSED;
+            return false;
+        }
+        fallbackStatusInMemory = null;
+        return true;
     }
 
-    public synchronized void markStarterAgentRunUsed() {
-        update(null, true);
+    public synchronized boolean markStarterAgentRunUsed() {
+        starterAgentRunUsedInMemory = true;
+        return update(null, true);
     }
 
     public boolean shouldAutoShow(boolean hasPriorSessions, boolean providerReady) {
         return status() == Status.PENDING && (!hasPriorSessions || !providerReady);
     }
 
-    private void update(Status nextStatus, Boolean starterUsed) {
-        Properties props = load();
+    private boolean update(Status nextStatus, Boolean starterUsed) {
+        Properties props;
+        try {
+            props = loadStrict();
+        } catch (IOException | IllegalArgumentException e) {
+            log.warn("Skipping first-run state update because existing state file {} could not be read",
+                    stateFile, e);
+            return false;
+        }
         if (nextStatus != null) {
             props.setProperty(KEY_STATUS, nextStatus.name());
         } else if (!props.containsKey(KEY_STATUS)) {
@@ -88,36 +116,62 @@ public final class FirstRunState {
         } else if (!props.containsKey(KEY_STARTER_AGENT_USED)) {
             props.setProperty(KEY_STARTER_AGENT_USED, "false");
         }
-        save(props);
+        return save(props);
     }
 
-    private Properties load() {
+    private Properties loadOrDefaults() {
+        try {
+            return loadStrict();
+        } catch (IOException | IllegalArgumentException e) {
+            log.warn("Could not read first-run state from {}", stateFile, e);
+            return new Properties();
+        }
+    }
+
+    private Properties loadStrict() throws IOException {
         Properties props = new Properties();
-        if (stateFile == null || !Files.isRegularFile(stateFile)) {
+        if (stateFile == null || !Files.exists(stateFile)) {
             return props;
+        }
+        if (!Files.isRegularFile(stateFile)) {
+            throw new IOException("First-run state path is not a regular file: " + stateFile);
         }
         try (InputStream in = Files.newInputStream(stateFile)) {
             props.load(in);
-        } catch (IOException | IllegalArgumentException e) {
-            log.debug("Could not read first-run state from {}", stateFile, e);
         }
         return props;
     }
 
-    private void save(Properties props) {
+    private boolean save(Properties props) {
         if (stateFile == null) {
-            return;
+            return false;
         }
+        Path tmp = null;
         try {
             Path parent = stateFile.getParent();
             if (parent != null) {
                 Files.createDirectories(parent);
             }
-            try (OutputStream out = Files.newOutputStream(stateFile)) {
+            Path tempDir = parent != null ? parent : Path.of(".");
+            tmp = Files.createTempFile(tempDir, ".first-run-state-", ".tmp");
+            try (OutputStream out = Files.newOutputStream(tmp)) {
                 props.store(out, "Feather Wand H1 first-run state");
             }
+            try {
+                Files.move(tmp, stateFile, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(tmp, stateFile, StandardCopyOption.REPLACE_EXISTING);
+            }
+            return true;
         } catch (IOException | RuntimeException e) {
-            log.debug("Could not save first-run state to {}", stateFile, e);
+            log.warn("Could not save first-run state to {}", stateFile, e);
+            if (tmp != null) {
+                try {
+                    Files.deleteIfExists(tmp);
+                } catch (IOException ignored) {
+                }
+            }
+            return false;
         }
     }
 }
