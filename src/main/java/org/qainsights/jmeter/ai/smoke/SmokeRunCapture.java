@@ -1,9 +1,13 @@
 package org.qainsights.jmeter.ai.smoke;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.Comparator;
-import java.util.HashMap;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -31,7 +35,7 @@ final class SmokeRunCapture {
     private final UUID id = UUID.randomUUID();
     private final Instant startedAt = Instant.now();
     private final Timings overall = new Timings(MAX_RUN_TIMINGS);
-    private final Map<String, SamplerStats> labels = new HashMap<>();
+    private final Map<LabelKey, SamplerStats> labels = new LinkedHashMap<>();
     private long usersStarted;
     private int activeThreads;
     private int peakActiveThreads;
@@ -62,7 +66,10 @@ final class SmokeRunCapture {
             softFailures++;
         }
         overall.record(result.getTime());
-        String label = clean(result.getSampleLabel());
+        String rawLabel = result.getSampleLabel();
+        String displayLabel = clean(rawLabel);
+        LabelKey label = new LabelKey(displayLabel,
+                rawLabel == null || rawLabel.equals(displayLabel) ? "" : fingerprint(rawLabel));
         SamplerStats sampler = labels.get(label);
         if (sampler == null) {
             if (labels.size() == MAX_LABELS) {
@@ -77,7 +84,7 @@ final class SmokeRunCapture {
 
     synchronized SmokeRunSnapshot snapshot(boolean timedOut) {
         List<Sampler> samplers = labels.entrySet().stream()
-                .map(entry -> entry.getValue().snapshot(entry.getKey()))
+                .map(entry -> entry.getValue().snapshot(entry.getKey().displayLabel()))
                 .sorted(Comparator.comparing(Sampler::label))
                 .toList();
         List<Sampler> failures = samplers.stream().filter(sampler -> sampler.failures() > 0)
@@ -95,6 +102,17 @@ final class SmokeRunCapture {
         String clean = SafeText.redactSensitiveValues(SafeText.redactUrls(value));
         return clean.substring(0, Math.min(MAX_TEXT, clean.length()));
     }
+
+    private static String fingerprint(String label) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(label.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private record LabelKey(String displayLabel, String fingerprint) { }
 
     private static final class SamplerStats {
         private final Timings timings = new Timings(MAX_SAMPLER_TIMINGS);

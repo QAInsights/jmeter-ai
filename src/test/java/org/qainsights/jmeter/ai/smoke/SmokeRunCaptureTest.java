@@ -108,6 +108,20 @@ class SmokeRunCaptureTest {
     }
 
     @Test
+    void redactedLabelsStayInSeparateSamplerBuckets() {
+        var capture = new SmokeRunCapture(TestPlanContext.NONE, Source.AGENT);
+        capture.record(sample("GET https://example.test/items?token=green", 10, false, "500"), false);
+        capture.record(sample("GET https://example.test/items?token=blue", 20, false, "403"), false);
+        capture.record(sample("GET https://example.test/items?token=blue", 30, false, "403"), false);
+
+        var summary = capture.snapshot(false);
+        assertEquals(2, summary.samplers().size());
+        assertEquals(List.of("403", "500"), summary.topFailures().stream().map(Sampler::responseCode).toList());
+        assertEquals(List.of(2L, 1L), summary.topFailures().stream().map(Sampler::samples).toList());
+        assertTrue(summary.samplers().stream().allMatch(s -> s.label().equals("GET https://example.test/items?***")));
+    }
+
+    @Test
     void subscriptionsCanBeClosedIndependently() {
         var snapshot = new SmokeRunCapture(TestPlanContext.NONE, Source.MANUAL).snapshot(false);
         var received = new ArrayList<SmokeRunSnapshot>();
