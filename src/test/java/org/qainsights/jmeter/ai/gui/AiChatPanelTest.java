@@ -830,7 +830,9 @@ class AiChatPanelTest {
             assertEquals("Rename Group C", transcript.getCard(0).getText());
             assertEquals("What is the thread count?", transcript.getCard(1).getText());
             assertEquals("Three threads.", transcript.getCard(2).getText());
-            assertEquals("Rename Group C (3 msgs)", SessionMenuButton.sessionLabel(saved));
+            var summary = org.qainsights.jmeter.ai.service.session.SessionSummary.from(saved, 0L);
+            assertEquals("Rename Group C", summary.title());
+            assertEquals(3, summary.turnCount());
             assertFalse(org.qainsights.jmeter.ai.service.session.ConversationExporter.toMarkdown(saved)
                     .contains("Reverted by user"));
             assertFalse(org.qainsights.jmeter.ai.service.session.ConversationExporter.toHtml(saved)
@@ -1499,6 +1501,54 @@ class AiChatPanelTest {
         SwingUtilities.invokeAndWait(() -> assertFalse(java.util.Arrays.stream(transcript.getComponents())
                 .filter(QuietButton.class::isInstance)
                 .map(QuietButton.class::cast).anyMatch(button -> "Connect a provider".equals(button.getText()))));
+    }
+
+    @Test
+    void sessionsSidebarTogglesVisibility() throws Exception {
+        callOnEdtWithPanelConfig(() -> {
+            AiChatPanel panel = new AiChatPanel();
+            assertNotNull(panel.sessionSidebar());
+            boolean initial = panel.isSessionsSidebarVisible();
+            panel.setSessionsSidebarVisible(!initial, false);
+            assertEquals(!initial, panel.isSessionsSidebarVisible());
+            panel.setSessionsSidebarVisible(initial, false);
+            assertEquals(initial, panel.isSessionsSidebarVisible());
+            return null;
+        });
+    }
+
+    @Test
+    void headerDensityAndDockedSplitAutoWidenAvoidCrowding() throws Exception {
+        callOnEdtWithPanelConfig(() -> {
+            AiChatPanel panel = new AiChatPanel();
+            javax.swing.JPanel titleStack = (javax.swing.JPanel) panelField(panel, "titleStack");
+            JComponent recordingControl = (JComponent) panelField(panel, "recordingControl");
+
+            // Ultra-narrow header (e.g. 500px split with sidebar open and no room to widen) hides titleStack
+            panel.updateHeaderDensity(250);
+            assertFalse(titleStack.isVisible());
+
+            // Full-width header shows both titleStack and Record chip
+            panel.updateHeaderDensity(520);
+            assertTrue(titleStack.isVisible());
+            assertTrue(recordingControl.isVisible());
+
+            // Docked inside a wide JMeter split, opening the sidebar widens the right pane and closing restores it
+            javax.swing.JPanel leftPane = new javax.swing.JPanel();
+            javax.swing.JSplitPane split = new javax.swing.JSplitPane(
+                    javax.swing.JSplitPane.HORIZONTAL_SPLIT, leftPane, panel);
+            split.setSize(1280, 720);
+            split.setDividerLocation(780);
+            split.doLayout();
+            int beforeDivider = split.getDividerLocation();
+
+            panel.setSessionsSidebarVisible(true, false);
+            assertEquals(beforeDivider - SessionSidebarPanel.PREFERRED_WIDTH, split.getDividerLocation());
+
+            panel.setSessionsSidebarVisible(false, false);
+            assertEquals(beforeDivider, split.getDividerLocation());
+            return null;
+        });
     }
 
     private TranscriptView completeLocalCommand() throws Exception {

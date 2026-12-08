@@ -50,7 +50,7 @@ class SessionMenuButtonTest {
     @Test
     void extraActionsAddHelpWhatsNewTestimonialAndSupport() {
         SessionMenuButton button = new SessionMenuButton(
-                null, () -> null, () -> { }, null, null,
+                null, () -> null, () -> { },
                 new SessionMenuButton.ExtraActions(() -> { }, () -> { }, () -> { }, () -> { }));
 
         assertEquals(14, button.menuItemCount());
@@ -60,6 +60,9 @@ class SessionMenuButtonTest {
         assertEquals("Share a testimonial", button.menuItemLabel(11));
         assertEquals("Support Feather Wand", button.menuItemLabel(12));
         assertEquals("About Feather Wand", button.menuItemLabel(13));
+        for (int i = 0; i < button.menuItemCount(); i++) {
+            assertNotEquals("Recent chats", button.menuItemLabel(i));
+        }
     }
 
     @Test
@@ -68,7 +71,7 @@ class SessionMenuButtonTest {
         AtomicInteger testimonial = new AtomicInteger();
         AtomicInteger donate = new AtomicInteger();
         SessionMenuButton button = new SessionMenuButton(
-                null, () -> null, () -> { }, null, null,
+                null, () -> null, () -> { },
                 new SessionMenuButton.ExtraActions(
                         () -> { }, whatsNew::incrementAndGet,
                         testimonial::incrementAndGet, donate::incrementAndGet));
@@ -107,11 +110,11 @@ class SessionMenuButtonTest {
             javax.swing.JFrame frame = new javax.swing.JFrame();
             try {
                 SessionMenuButton withFrameParent = new SessionMenuButton(
-                        frame, () -> null, () -> { }, null, null, null);
+                        frame, () -> null, () -> { }, null);
                 assertEquals(frame, withFrameParent.resolveOwnerWindow());
 
                 SessionMenuButton mounted = new SessionMenuButton(
-                        null, () -> null, () -> { }, null, null, null);
+                        null, () -> null, () -> { }, null);
                 frame.add(mounted);
                 assertEquals(frame, mounted.resolveOwnerWindow());
             } finally {

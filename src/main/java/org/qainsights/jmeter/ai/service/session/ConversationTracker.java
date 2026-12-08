@@ -30,21 +30,72 @@ public final class ConversationTracker {
                     + "Do not reapply the reverted changes unless the current user request explicitly asks for them.]";
 
     private final ConversationStore store;
+    private final java.util.function.Supplier<TestPlanContext> testPlanSupplier;
     private final List<String> history = new ArrayList<>();
     private final List<String> roles = new ArrayList<>();
     private final List<Long> timestamps = new ArrayList<>();
     private final List<UndoMarker> undoMarkers = new ArrayList<>();
     private String sessionId;
     private long createdAt;
+    private String title = "";
+    private boolean customTitle;
+    private boolean pinned;
+    private boolean archived;
+    private String testPlanKey = "";
+    private String testPlanName = "";
+    private volatile Runnable onChange;
 
     public ConversationTracker(ConversationStore store) {
+        this(store, TestPlanContext::current);
+    }
+
+    public ConversationTracker(ConversationStore store,
+            java.util.function.Supplier<TestPlanContext> testPlanSupplier) {
         this.store = store;
+        this.testPlanSupplier = testPlanSupplier != null ? testPlanSupplier : () -> TestPlanContext.NONE;
         resetSessionState();
+    }
+
+    /** Registers a callback invoked whenever the tracked session is saved, rotated, or adopted. */
+    public void setOnChange(Runnable onChange) {
+        this.onChange = onChange;
+    }
+
+    private void notifyChanged() {
+        Runnable listener = this.onChange;
+        if (listener != null) {
+            listener.run();
+        }
     }
 
     private void resetSessionState() {
         sessionId = ConversationStore.newSessionId();
         createdAt = System.currentTimeMillis();
+        title = "";
+        customTitle = false;
+        pinned = false;
+        archived = false;
+        testPlanKey = "";
+        testPlanName = "";
+    }
+
+    private TestPlanContext safeTestPlanContext() {
+        TestPlanContext ctx = testPlanSupplier.get();
+        return ctx == null ? TestPlanContext.NONE : ctx;
+    }
+
+    private void captureTestPlanIfNeededLocked(boolean firstTurn) {
+        if (!firstTurn && !testPlanKey.isEmpty() && !testPlanKey.startsWith("unsaved:")) {
+            return;
+        }
+        TestPlanContext ctx = safeTestPlanContext();
+        if (firstTurn) {
+            testPlanKey = ctx.key();
+            testPlanName = ctx.displayName();
+        } else if (ctx.isPresent() && (testPlanKey.isEmpty() || !ctx.key().startsWith("unsaved:"))) {
+            testPlanKey = ctx.key();
+            testPlanName = ctx.displayName();
+        }
     }
 
     /** The id of the active session (changes on {@link #rotate}). */
@@ -63,12 +114,23 @@ public final class ConversationTracker {
     }
 
     /** Appends a turn and autosaves the session. */
-    public synchronized void addTurn(String role, String entry, String model, List<Attachment> attachments) {
-        history.add(entry);
-        roles.add(role);
-        timestamps.add(System.currentTimeMillis());
-        undoMarkers.add(UndoMarker.NONE);
-        store.save(snapshotLocked(model, attachments));
+    public void addTurn(String role, String entry, String model, List<Attachment> attachments) {
+        synchronized (this) {
+            boolean firstTurn = history.isEmpty();
+            history.add(entry);
+            roles.add(role);
+            timestamps.add(System.currentTimeMillis());
+            undoMarkers.add(UndoMarker.NONE);
+            captureTestPlanIfNeededLocked(firstTurn);
+            if (!customTitle && title.isEmpty() && "user".equals(role)) {
+                String generated = SessionTitleGenerator.fromPrompt(entry);
+                if (!generated.isEmpty()) {
+                    title = generated;
+                }
+            }
+            store.save(snapshotLocked(model, attachments));
+        }
+        notifyChanged();
     }
 
     public synchronized boolean lastTurnIsUser() {
@@ -79,26 +141,33 @@ public final class ConversationTracker {
         return lastTurnIsUser() ? roles.size() - 1 : -1;
     }
 
-    public synchronized void revertAgentRun(int requestIndex, String model, List<Attachment> attachments) {
-        if (requestIndex < 0 || requestIndex >= roles.size() || !"user".equals(roles.get(requestIndex))) {
-            return;
+    public void revertAgentRun(int requestIndex, String model, List<Attachment> attachments) {
+        boolean changed;
+        synchronized (this) {
+            if (requestIndex < 0 || requestIndex >= roles.size() || !"user".equals(roles.get(requestIndex))) {
+                return;
+            }
+            int replyIndex = requestIndex + 1;
+            int nextRequest = replyIndex;
+            while (nextRequest < roles.size() && !"user".equals(roles.get(nextRequest))) {
+                nextRequest++;
+            }
+            history.set(requestIndex, REVERTED_REQUEST_PREFIX + history.get(requestIndex));
+            undoMarkers.set(requestIndex, UndoMarker.REVERTED_REQUEST);
+            history.subList(replyIndex, nextRequest).clear();
+            roles.subList(replyIndex, nextRequest).clear();
+            timestamps.subList(replyIndex, nextRequest).clear();
+            undoMarkers.subList(replyIndex, nextRequest).clear();
+            history.add(replyIndex, AGENT_UNDO_NOTE);
+            roles.add(replyIndex, "assistant");
+            timestamps.add(replyIndex, System.currentTimeMillis());
+            undoMarkers.add(replyIndex, UndoMarker.UNDO_NOTE);
+            store.save(snapshotLocked(model, attachments));
+            changed = true;
         }
-        int replyIndex = requestIndex + 1;
-        int nextRequest = replyIndex;
-        while (nextRequest < roles.size() && !"user".equals(roles.get(nextRequest))) {
-            nextRequest++;
+        if (changed) {
+            notifyChanged();
         }
-        history.set(requestIndex, REVERTED_REQUEST_PREFIX + history.get(requestIndex));
-        undoMarkers.set(requestIndex, UndoMarker.REVERTED_REQUEST);
-        history.subList(replyIndex, nextRequest).clear();
-        roles.subList(replyIndex, nextRequest).clear();
-        timestamps.subList(replyIndex, nextRequest).clear();
-        undoMarkers.subList(replyIndex, nextRequest).clear();
-        history.add(replyIndex, AGENT_UNDO_NOTE);
-        roles.add(replyIndex, "assistant");
-        timestamps.add(replyIndex, System.currentTimeMillis());
-        undoMarkers.add(replyIndex, UndoMarker.UNDO_NOTE);
-        store.save(snapshotLocked(model, attachments));
     }
 
     public synchronized String agentUndoReminder() {
@@ -139,8 +208,17 @@ public final class ConversationTracker {
     }
 
     /** Saves the current session explicitly (no-op when empty). */
-    public synchronized void save(String model, List<Attachment> attachments) {
-        store.save(snapshotLocked(model, attachments));
+    public void save(String model, List<Attachment> attachments) {
+        boolean saved;
+        synchronized (this) {
+            saved = !history.isEmpty();
+            if (saved) {
+                store.save(snapshotLocked(model, attachments));
+            }
+        }
+        if (saved) {
+            notifyChanged();
+        }
     }
 
     /**
@@ -148,27 +226,89 @@ public final class ConversationTracker {
      * but we save once more for the final state) and starts a fresh, empty
      * session with a new id.
      */
-    public synchronized void rotate(String model, List<Attachment> attachments) {
-        save(model, attachments);
-        history.clear();
-        roles.clear();
-        timestamps.clear();
-        undoMarkers.clear();
-        resetSessionState();
+    public void rotate(String model, List<Attachment> attachments) {
+        synchronized (this) {
+            if (!history.isEmpty()) {
+                store.save(snapshotLocked(model, attachments));
+            }
+            history.clear();
+            roles.clear();
+            timestamps.clear();
+            undoMarkers.clear();
+            resetSessionState();
+        }
+        notifyChanged();
     }
 
-    /** Adopts a session loaded from the store (id, history, timestamps). */
-    public synchronized void adopt(ConversationSession session) {
-        sessionId = session.id();
-        createdAt = session.createdAt();
-        history.clear();
-        history.addAll(session.toHistory());
-        roles.clear();
-        session.turns().forEach(turn -> roles.add(turn.role()));
-        timestamps.clear();
-        timestamps.addAll(session.turnTimestamps());
-        undoMarkers.clear();
-        session.turns().forEach(turn -> undoMarkers.add(turn.undoMarker()));
+    /** Discards the current session without saving it and starts a fresh empty session (used after deleting active session). */
+    public void discardAndRotate() {
+        synchronized (this) {
+            history.clear();
+            roles.clear();
+            timestamps.clear();
+            undoMarkers.clear();
+            resetSessionState();
+        }
+        notifyChanged();
+    }
+
+    /** Adopts a session loaded from the store (id, metadata, history, timestamps). */
+    public void adopt(ConversationSession session) {
+        synchronized (this) {
+            sessionId = session.id();
+            createdAt = session.createdAt();
+            title = session.title();
+            customTitle = session.customTitle();
+            if (!customTitle && title.isEmpty() && !session.turns().isEmpty()) {
+                title = SessionTitleGenerator.fromSession(session);
+            }
+            pinned = session.pinned();
+            archived = session.archived();
+            testPlanKey = session.testPlanKey();
+            testPlanName = session.testPlanName();
+            history.clear();
+            history.addAll(session.toHistory());
+            roles.clear();
+            session.turns().forEach(turn -> roles.add(turn.role()));
+            timestamps.clear();
+            timestamps.addAll(session.turnTimestamps());
+            undoMarkers.clear();
+            session.turns().forEach(turn -> undoMarkers.add(turn.undoMarker()));
+        }
+        notifyChanged();
+    }
+
+    /** Keeps in-memory metadata in sync when the user renames the currently active session in the sidebar. */
+    public synchronized void syncTitleIfActive(String id, String newTitle) {
+        if (sessionId.equals(id) && newTitle != null && !newTitle.isBlank()) {
+            title = newTitle.trim();
+            customTitle = true;
+        }
+    }
+
+    /** Keeps in-memory metadata in sync when the user pins/unpins the currently active session in the sidebar. */
+    public synchronized void syncPinnedIfActive(String id, boolean newPinned) {
+        if (sessionId.equals(id)) {
+            pinned = newPinned;
+        }
+    }
+
+    /** Keeps in-memory metadata in sync when the user archives/unarchives the currently active session. */
+    public synchronized void syncArchivedIfActive(String id, boolean newArchived) {
+        if (sessionId.equals(id)) {
+            archived = newArchived;
+            if (newArchived) {
+                pinned = false;
+            }
+        }
+    }
+
+    /** Keeps in-memory metadata in sync when the user re-links the active session to a test plan. */
+    public synchronized void syncTestPlanIfActive(String id, String key, String displayName) {
+        if (sessionId.equals(id)) {
+            testPlanKey = key == null ? "" : key.trim();
+            testPlanName = displayName == null ? "" : displayName.trim();
+        }
     }
 
     private ConversationSession snapshotLocked(String model, List<Attachment> attachments) {
@@ -177,6 +317,7 @@ public final class ConversationTracker {
             turns.add(new ConversationSession.Turn(roles.get(i), history.get(i), timestamps.get(i),
                     undoMarkers.get(i)));
         }
-        return ConversationSession.fromTurns(sessionId, createdAt, model, turns, attachments);
+        return ConversationSession.fromTurns(sessionId, createdAt, System.currentTimeMillis(),
+                model, title, customTitle, pinned, archived, testPlanKey, testPlanName, turns, attachments);
     }
 }

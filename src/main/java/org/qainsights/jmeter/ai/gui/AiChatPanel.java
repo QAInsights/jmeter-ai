@@ -173,10 +173,30 @@ public class AiChatPanel
     private final AttachmentRegistry attachmentRegistry = new AttachmentRegistry();
     private AttachmentBar attachmentBar;
 
-    // Conversation persistence (F5): the tracker owns history + session id and
+    // Conversation persistence (F5 / H4): the tracker owns history + session id and
     // autosaves after every turn; restored on open when jmeter.ai.session.restore=true.
+    static final String SIDEBAR_OPEN_PROPERTY = "jmeter.ai.sessions.sidebar.open";
+    static final int SIDEBAR_AUTO_OPEN_WIDTH = 640;
     private final ConversationStore sessionStore = ConversationStore.open();
     private final ConversationTracker conversationTracker = new ConversationTracker(sessionStore);
+    private static final java.util.concurrent.ExecutorService SIDEBAR_PREF_WRITER =
+            java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+                Thread t = new Thread(r, "feather-wand-sidebar-prefs");
+                t.setDaemon(true);
+                return t;
+            });
+    private static final java.util.concurrent.ExecutorService SESSION_IO_EXECUTOR =
+            java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+                Thread t = new Thread(r, "feather-wand-session-io");
+                t.setDaemon(true);
+                return t;
+            });
+    private SessionSidebarPanel sessionSidebar;
+    private QuietButton sidebarToggleButton;
+    private final AtomicInteger sidebarLoadGeneration = new AtomicInteger();
+    private boolean sidebarUserToggled;
+    private int sidebarAutoWidenedDelta;
+    private int sidebarAutoWidenedTargetDivider = -1;
     /** Model carried by a restored session; reselected once the model list loads. */
     private String restoredSessionModel;
     private String lastShownWelcome;
@@ -289,8 +309,15 @@ public class AiChatPanel
         modelSelectorPanel.setConnectProviderAction(this::openProviderSetup);
         modelSelectorPanel.setCliProviders(enabledCliProviders());
         loadModelsInBackground();
-        add(createChatPanel(largerFont), BorderLayout.CENTER);
-        add(createBottomPanel(largerFont), BorderLayout.SOUTH);
+        sessionSidebar = createSessionSidebar();
+        JPanel mainContentPanel = new JPanel(new BorderLayout());
+        mainContentPanel.setOpaque(false);
+        mainContentPanel.add(createChatPanel(largerFont), BorderLayout.CENTER);
+        mainContentPanel.add(createBottomPanel(largerFont), BorderLayout.SOUTH);
+        add(sessionSidebar, BorderLayout.WEST);
+        add(mainContentPanel, BorderLayout.CENTER);
+        applyInitialSidebarVisibility();
+        conversationTracker.setOnChange(this::refreshSessionsSidebarAsync);
         if (!providerStatus().isReady() && starterService != null) {
             modelSelectorPanel.setModels(List.of(StarterAiService.MODEL_ID), StarterAiService.MODEL_ID);
         }
@@ -299,10 +326,16 @@ public class AiChatPanel
         if (!restoreLastSessionIfEnabled()) {
             displayWelcomeMessage();
         }
+        refreshSessionsSidebarAsync();
         addHierarchyListener(event -> {
             if ((event.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0 && isShowing()) {
                 focusComposer();
                 maybeAutoOpenProviderSetup();
+                applyWidthBasedSidebarDefault();
+                if (isSessionsSidebarVisible() && sidebarAutoWidenedDelta == 0) {
+                    adjustDockedSplitForSidebar(true);
+                }
+                refreshSessionsSidebarAsync();
             }
         });
     }
@@ -330,7 +363,7 @@ public class AiChatPanel
 
     private void maybeAutoOpenProviderSetup() {
         SwingUtilities.invokeLater(() -> {
-            if (shouldAutoOpenProviderSetup(canChatNow(), transcript.isWelcomeShowing(),
+            if (transcript != null && shouldAutoOpenProviderSetup(canChatNow(), transcript.isWelcomeShowing(),
                     isShowing() && !GraphicsEnvironment.isHeadless() && GuiPackage.getInstance() != null,
                     modelsDiscovered, SETUP_AUTO_OPENED)) {
                 Telemetry.record(TelemetryFeature.SETUP_AUTO_OPEN);
@@ -435,16 +468,12 @@ public class AiChatPanel
         if (id.equals(origin) || !messageField.isEnabled() || currentCancelHandle != null) {
             return;
         }
-        new SwingWorker<ConversationSession, Void>() {
-            @Override
-            protected ConversationSession doInBackground() {
-                return sessionStore.load(id).orElse(null);
-            }
-
-            @Override
-            protected void done() {
-                try {
-                    ConversationSession session = get();
+        CompletableFuture.supplyAsync(() -> sessionStore.load(id).orElse(null), SESSION_IO_EXECUTOR)
+                .whenComplete((session, error) -> SwingUtilities.invokeLater(() -> {
+                    if (error != null) {
+                        log.warn("Could not open recent conversation {}", id, error);
+                        return;
+                    }
                     if (session == null || !origin.equals(conversationTracker.sessionId())
                             || !messageField.isEnabled() || currentCancelHandle != null) {
                         return;
@@ -458,13 +487,7 @@ public class AiChatPanel
                     if (origin.equals(conversationTracker.sessionId())) {
                         restoreSession(session);
                     }
-                } catch (InterruptedException ex) {
-                    Thread.currentThread().interrupt();
-                } catch (java.util.concurrent.ExecutionException ex) {
-                    log.warn("Could not open recent conversation {}", id, ex);
-                }
-            }
-        }.execute();
+                }));
     }
 
     /** Snapshots the current conversation for saving/exporting (package-private for tests). */
@@ -480,6 +503,333 @@ public class AiChatPanel
     /** The id of the active session (package-private for tests). */
     String currentSessionId() {
         return conversationTracker.sessionId();
+    }
+
+    private SessionSidebarPanel createSessionSidebar() {
+        return new SessionSidebarPanel(new SessionSidebarPanel.Callbacks() {
+            @Override
+            public void onSelectSession(String sessionId) {
+                openRecentSession(sessionId);
+            }
+
+            @Override
+            public void onNewChat() {
+                requestNewConversation();
+            }
+
+            @Override
+            public void onTogglePin(String sessionId, boolean pinned) {
+                handleSidebarTogglePin(sessionId, pinned);
+            }
+
+            @Override
+            public void onToggleArchive(String sessionId, boolean archived) {
+                handleSidebarToggleArchive(sessionId, archived);
+            }
+
+            @Override
+            public void onRenameSession(String sessionId, String newTitle) {
+                handleSidebarRename(sessionId, newTitle);
+            }
+
+            @Override
+            public void onForkSession(String sessionId) {
+                handleSidebarFork(sessionId);
+            }
+
+            @Override
+            public void onLinkToCurrentPlan(String sessionId) {
+                handleSidebarLinkToCurrentPlan(sessionId);
+            }
+
+            @Override
+            public void onExportSession(String sessionId,
+                    org.qainsights.jmeter.ai.service.session.ConversationExporter.Format format) {
+                handleSidebarExport(sessionId, format);
+            }
+
+            @Override
+            public void onDeleteSession(String sessionId) {
+                handleSidebarDelete(sessionId);
+            }
+
+            @Override
+            public void onRestoreFromTrash(String sessionId) {
+                handleSidebarRestoreFromTrash(sessionId);
+            }
+
+            @Override
+            public void onDeletePermanently(String sessionId) {
+                handleSidebarDeletePermanently(sessionId);
+            }
+
+            @Override
+            public void onEmptyTrash(List<String> confirmedIds) {
+                handleSidebarEmptyTrash(confirmedIds);
+            }
+
+            @Override
+            public void onCollapseSidebar() {
+                setSessionsSidebarVisible(false, true);
+            }
+        }, () -> org.qainsights.jmeter.ai.service.session.TestPlanContext.current().key());
+    }
+
+    private void applyInitialSidebarVisibility() {
+        String configured = AiConfig.getProperty(SIDEBAR_OPEN_PROPERTY, "");
+        if (configured != null && !configured.isBlank()) {
+            sidebarUserToggled = true;
+            setSessionsSidebarVisible(Boolean.parseBoolean(configured.trim()), false);
+        } else {
+            setSessionsSidebarVisible(false, false);
+        }
+    }
+
+    private void applyWidthBasedSidebarDefault() {
+        if (sidebarUserToggled || sessionSidebar == null || getWidth() <= 0) {
+            return;
+        }
+        setSessionsSidebarVisible(getWidth() >= SIDEBAR_AUTO_OPEN_WIDTH, false);
+    }
+
+    void toggleSessionsSidebar() {
+        if (sessionSidebar == null) {
+            return;
+        }
+        boolean next = !sessionSidebar.isVisible();
+        Telemetry.record(TelemetryFeature.SESSIONS_SIDEBAR_TOGGLE);
+        setSessionsSidebarVisible(next, true);
+        if (next) {
+            refreshSessionsSidebarAsync();
+        }
+    }
+
+    private static final int MIN_JMETER_LEFT_PANE_WIDTH = 420;
+
+    void setSessionsSidebarVisible(boolean visible, boolean persist) {
+        if (sessionSidebar == null) {
+            return;
+        }
+        boolean wasVisible = sessionSidebar.isVisible();
+        sessionSidebar.setVisible(visible);
+        if (sidebarToggleButton != null) {
+            sidebarToggleButton.setSelected(visible);
+            sidebarToggleButton.setToolTipText(
+                    (visible ? "Hide sessions sidebar (" : "Show sessions sidebar (")
+                            + shortcutHint("B") + ")");
+        }
+        if (persist) {
+            sidebarUserToggled = true;
+            persistSidebarPreference(visible);
+        }
+        if (wasVisible != visible) {
+            adjustDockedSplitForSidebar(visible);
+        }
+        revalidate();
+        repaint();
+        if (headerPanel != null) {
+            SwingUtilities.invokeLater(() -> {
+                if (headerPanel != null && headerPanel.getWidth() > 0) {
+                    updateHeaderDensity(headerPanel.getWidth());
+                }
+            });
+        }
+    }
+
+    private void adjustDockedSplitForSidebar(boolean opening) {
+        Container parent = getParent();
+        if (!(parent instanceof JSplitPane split) || split.getRightComponent() != this) {
+            sidebarAutoWidenedDelta = 0;
+            sidebarAutoWidenedTargetDivider = -1;
+            return;
+        }
+        int divider = split.getDividerLocation();
+        if (opening) {
+            if (getWidth() >= SIDEBAR_AUTO_OPEN_WIDTH || divider <= MIN_JMETER_LEFT_PANE_WIDTH) {
+                sidebarAutoWidenedDelta = 0;
+                sidebarAutoWidenedTargetDivider = -1;
+                return;
+            }
+            int desired = SessionSidebarPanel.PREFERRED_WIDTH;
+            int availableToGive = Math.max(0, divider - MIN_JMETER_LEFT_PANE_WIDTH);
+            int delta = Math.min(desired, availableToGive);
+            if (delta > 0) {
+                int target = divider - delta;
+                sidebarAutoWidenedDelta = delta;
+                sidebarAutoWidenedTargetDivider = target;
+                split.setDividerLocation(target);
+            }
+        } else if (sidebarAutoWidenedDelta > 0) {
+            int delta = sidebarAutoWidenedDelta;
+            int expected = sidebarAutoWidenedTargetDivider;
+            sidebarAutoWidenedDelta = 0;
+            sidebarAutoWidenedTargetDivider = -1;
+            // Respect manual user resizing if the divider moved since we auto-widened.
+            if (expected >= 0 && Math.abs(divider - expected) <= 4) {
+                int maxDivider = Math.max(divider, split.getWidth() - split.getDividerSize() - getMinimumSize().width);
+                int restored = Math.min(maxDivider, divider + delta);
+                split.setDividerLocation(restored);
+            }
+        }
+    }
+
+    boolean isSessionsSidebarVisible() {
+        return sessionSidebar != null && sessionSidebar.isVisible();
+    }
+
+    SessionSidebarPanel sessionSidebar() {
+        return sessionSidebar;
+    }
+
+    private void persistSidebarPreference(boolean visible) {
+        java.util.LinkedHashMap<String, String> settings = new java.util.LinkedHashMap<>();
+        settings.put(SIDEBAR_OPEN_PROPERTY, Boolean.toString(visible));
+        SIDEBAR_PREF_WRITER.execute(() -> {
+            try {
+                org.qainsights.jmeter.ai.utils.UserPropertiesWriter.apply(
+                        org.qainsights.jmeter.ai.utils.UserPropertiesWriter.resolve(), settings);
+            } catch (IOException ex) {
+                log.debug("Could not persist sessions sidebar preference", ex);
+            }
+        });
+    }
+
+    private record SidebarSnapshot(
+            List<org.qainsights.jmeter.ai.service.session.SessionSummary> sessions,
+            List<org.qainsights.jmeter.ai.service.session.SessionSummary> trash) {
+    }
+
+    void refreshSessionsSidebarAsync() {
+        if (sessionSidebar == null) {
+            return;
+        }
+        int generation = sidebarLoadGeneration.incrementAndGet();
+        CompletableFuture.supplyAsync(
+                () -> new SidebarSnapshot(sessionStore.listSummaries(), sessionStore.listTrash()),
+                SESSION_IO_EXECUTOR)
+                .whenComplete((snapshot, error) -> SwingUtilities.invokeLater(() -> {
+                    if (generation != sidebarLoadGeneration.get()) {
+                        return;
+                    }
+                    if (error != null) {
+                        log.debug("Could not refresh sessions sidebar", error);
+                        return;
+                    }
+                    String activeId = conversationTracker.sessionId();
+                    String planKey = org.qainsights.jmeter.ai.service.session.TestPlanContext.current().key();
+                    sessionSidebar.setSessions(snapshot.sessions(), snapshot.trash(), activeId, planKey);
+                }));
+    }
+
+    private void handleSidebarTogglePin(String sessionId, boolean pinned) {
+        conversationTracker.syncPinnedIfActive(sessionId, pinned);
+        CompletableFuture.supplyAsync(() -> sessionStore.setPinned(sessionId, pinned), SESSION_IO_EXECUTOR)
+                .whenComplete((ok, err) -> SwingUtilities.invokeLater(this::refreshSessionsSidebarAsync));
+    }
+
+    private void handleSidebarToggleArchive(String sessionId, boolean archived) {
+        conversationTracker.syncArchivedIfActive(sessionId, archived);
+        CompletableFuture.supplyAsync(() -> sessionStore.setArchived(sessionId, archived), SESSION_IO_EXECUTOR)
+                .whenComplete((ok, err) -> SwingUtilities.invokeLater(this::refreshSessionsSidebarAsync));
+    }
+
+    private void handleSidebarRename(String sessionId, String newTitle) {
+        conversationTracker.syncTitleIfActive(sessionId, newTitle);
+        CompletableFuture.supplyAsync(() -> sessionStore.rename(sessionId, newTitle), SESSION_IO_EXECUTOR)
+                .whenComplete((ok, err) -> SwingUtilities.invokeLater(this::refreshSessionsSidebarAsync));
+    }
+
+    private void handleSidebarFork(String sessionId) {
+        String origin = conversationTracker.sessionId();
+        CompletableFuture.supplyAsync(() -> sessionStore.fork(sessionId).orElse(null), SESSION_IO_EXECUTOR)
+                .whenComplete((forked, error) -> SwingUtilities.invokeLater(() -> {
+                    if (error != null) {
+                        log.debug("Could not fork session {}", sessionId, error);
+                    } else if (forked != null
+                            && origin.equals(conversationTracker.sessionId())
+                            && messageField.isEnabled()
+                            && currentCancelHandle == null) {
+                        boolean proceed = !attachmentBar.hasAttachments()
+                                || JOptionPane.showConfirmDialog(AiChatPanel.this,
+                                        "You have attached files not yet sent. Clear them and open the forked chat?",
+                                        "Fork chat", JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE)
+                                        == JOptionPane.YES_OPTION;
+                        if (proceed && origin.equals(conversationTracker.sessionId())) {
+                            restoreSession(forked);
+                        }
+                    }
+                    refreshSessionsSidebarAsync();
+                }));
+    }
+
+    private void handleSidebarLinkToCurrentPlan(String sessionId) {
+        org.qainsights.jmeter.ai.service.session.TestPlanContext ctx =
+                org.qainsights.jmeter.ai.service.session.TestPlanContext.current();
+        if (!ctx.isPresent()) {
+            return;
+        }
+        conversationTracker.syncTestPlanIfActive(sessionId, ctx.key(), ctx.displayName());
+        CompletableFuture.supplyAsync(
+                () -> sessionStore.setTestPlan(sessionId, ctx.key(), ctx.displayName()),
+                SESSION_IO_EXECUTOR)
+                .whenComplete((ok, err) -> SwingUtilities.invokeLater(this::refreshSessionsSidebarAsync));
+    }
+
+    private void handleSidebarExport(String sessionId,
+            org.qainsights.jmeter.ai.service.session.ConversationExporter.Format format) {
+        if (sessionId.equals(conversationTracker.sessionId())) {
+            SessionMenuButton.exportSessionWithDialog(this, buildSession(), format);
+            return;
+        }
+        CompletableFuture.supplyAsync(() -> sessionStore.load(sessionId).orElse(null), SESSION_IO_EXECUTOR)
+                .whenComplete((loaded, error) -> SwingUtilities.invokeLater(() -> {
+                    if (error != null) {
+                        log.debug("Could not load session {} for export", sessionId, error);
+                    } else if (loaded != null) {
+                        SessionMenuButton.exportSessionWithDialog(AiChatPanel.this, loaded, format);
+                    }
+                }));
+    }
+
+    private void handleSidebarDelete(String sessionId) {
+        boolean deletingActive = sessionId.equals(conversationTracker.sessionId());
+        if (deletingActive) {
+            if (!messageField.isEnabled() && currentCancelHandle == null) {
+                return;
+            }
+            stopCurrentResponse();
+            conversationTracker.discardAndRotate();
+            usageStats.reset();
+            refreshContextStats();
+            transcript.clearTranscript();
+            attachmentBar.clear();
+            attachmentRegistry.clear();
+            lastCommandType = LastCommandType.NONE;
+            onUserSubmission(null);
+            displayWelcomeMessage();
+        }
+        CompletableFuture.supplyAsync(() -> sessionStore.delete(sessionId), SESSION_IO_EXECUTOR)
+                .whenComplete((deleted, error) -> SwingUtilities.invokeLater(() -> {
+                    if (error == null && Boolean.TRUE.equals(deleted) && sessionSidebar != null) {
+                        sessionSidebar.showUndoTrashBanner(sessionId);
+                    }
+                    refreshSessionsSidebarAsync();
+                }));
+    }
+
+    private void handleSidebarRestoreFromTrash(String sessionId) {
+        CompletableFuture.supplyAsync(() -> sessionStore.restoreFromTrash(sessionId), SESSION_IO_EXECUTOR)
+                .whenComplete((ok, err) -> SwingUtilities.invokeLater(this::refreshSessionsSidebarAsync));
+    }
+
+    private void handleSidebarDeletePermanently(String sessionId) {
+        CompletableFuture.supplyAsync(() -> sessionStore.deletePermanently(sessionId), SESSION_IO_EXECUTOR)
+                .whenComplete((ok, err) -> SwingUtilities.invokeLater(this::refreshSessionsSidebarAsync));
+    }
+
+    private void handleSidebarEmptyTrash(List<String> confirmedIds) {
+        CompletableFuture.supplyAsync(() -> sessionStore.deletePermanentlyAll(confirmedIds), SESSION_IO_EXECUTOR)
+                .whenComplete((ok, err) -> SwingUtilities.invokeLater(this::refreshSessionsSidebarAsync));
     }
 
     /** Shares the session usage accumulator with every service (context-stats label). */
@@ -890,6 +1240,9 @@ public class AiChatPanel
             public void componentResized(ComponentEvent event) {
                 // The composer budget uses the chat panel's height, even when the editor hasn't changed.
                 composerViewport.revalidate();
+                if (isShowing()) {
+                    applyWidthBasedSidebarDefault();
+                }
             }
         });
         input.setContentResizeListener(() -> {
@@ -972,6 +1325,17 @@ public class AiChatPanel
         JPanel identityPanel = new JPanel();
         identityPanel.setLayout(new BoxLayout(identityPanel, BoxLayout.X_AXIS));
         identityPanel.setOpaque(false);
+
+        sidebarToggleButton = createStyledButton("", 16);
+        sidebarToggleButton.iconOnly(UiTokens.HEADER_CONTROL_HEIGHT);
+        sidebarToggleButton.setIcon(ActionIcons.sidebar(16));
+        sidebarToggleButton.setToolTipText("Show sessions sidebar (" + shortcutHint("B") + ")");
+        sidebarToggleButton.getAccessibleContext().setAccessibleName("Toggle sessions sidebar");
+        sidebarToggleButton.setAlignmentY(Component.CENTER_ALIGNMENT);
+        sidebarToggleButton.addActionListener(e -> toggleSessionsSidebar());
+        identityPanel.add(sidebarToggleButton);
+        identityPanel.add(Box.createRigidArea(new Dimension(UiTokens.SPACE_2, 0)));
+
         URL markResource = AiChatPanel.class.getResource(
                 "/org/qainsights/jmeter/ai/featherwand-32x32.png");
         JLabel mark = new JLabel(markResource == null ? null : new ImageIcon(markResource));
@@ -1148,7 +1512,6 @@ public class AiChatPanel
 
         SessionMenuButton sessionMenu = new SessionMenuButton(
                 this, this::buildSession, this::openProviderSetup,
-                () -> sessionStore.loadRecent(10), this::openRecentSession,
                 new SessionMenuButton.ExtraActions(
                         this::openHelpLink,
                         this::openWhatsNewLink,
@@ -1187,6 +1550,13 @@ public class AiChatPanel
             @Override
             public void actionPerformed(ActionEvent e) {
                 requestNewConversation();
+            }
+        });
+        panelInputs.put(KeyStroke.getKeyStroke(KeyEvent.VK_B, mask), "toggleSessionsSidebar");
+        actions.put("toggleSessionsSidebar", new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                toggleSessionsSidebar();
             }
         });
         panelInputs.put(KeyStroke.getKeyStroke(KeyEvent.VK_M, mask), "openModelPicker");
@@ -1294,7 +1664,7 @@ public class AiChatPanel
         startNewConversation();
     }
 
-    private void updateHeaderDensity(int width) {
+    void updateHeaderDensity(int width) {
         if (recordingControl == null && titleStack == null) {
             return;
         }
@@ -1307,7 +1677,9 @@ public class AiChatPanel
             recordingControl.setVisible(!narrow || recordingEnabled);
         }
         if (titleStack != null) {
-            titleStack.setVisible(!narrow || !recordingEnabled);
+            int compactWithTitle = measureCompactHeaderWidthWithTitle();
+            boolean ultraNarrow = width > 0 && width < compactWithTitle;
+            titleStack.setVisible(!ultraNarrow && (!narrow || !recordingEnabled));
         }
     }
 
@@ -1326,6 +1698,25 @@ public class AiChatPanel
         }
         if (recordingControl != null && !recordingControl.isVisible()) {
             total += recordingControl.getPreferredSize().width;
+        }
+        return total;
+    }
+
+    private int measureCompactHeaderWidthWithTitle() {
+        if (headerPanel == null || headerPanel.getComponentCount() == 0
+                || !(headerPanel.getComponent(0) instanceof JPanel titleRow)) {
+            return UiTokens.HEADER_COMPACT_WIDTH;
+        }
+        Insets insets = headerPanel.getInsets();
+        int total = insets.left + insets.right + UiTokens.SPACE_3;
+        for (Component child : titleRow.getComponents()) {
+            total += child.getPreferredSize().width;
+        }
+        if (titleStack != null && !titleStack.isVisible()) {
+            total += titleStack.getPreferredSize().width;
+        }
+        if (recordingControl != null && recordingControl.isVisible() && !recordingEnabled) {
+            total -= recordingControl.getPreferredSize().width;
         }
         return total;
     }
@@ -1707,6 +2098,10 @@ public class AiChatPanel
         starterModel = starterTree == null ? null : starterTree.getModel();
         if (starterModel != null) {
             starterModel.addTreeModelListener(starterModelListener);
+        }
+        if (sessionSidebar != null) {
+            sessionSidebar.setCurrentTestPlanKey(
+                    org.qainsights.jmeter.ai.service.session.TestPlanContext.current().key());
         }
         queueStarterRefresh();
     }
@@ -2328,6 +2723,9 @@ public class AiChatPanel
         Font newMessageFont = currentMessageFont.deriveFont(newMessageSize);
         messageField.setFont(newMessageFont);
         intellisense.applyZoom(newMessageFont, scale);
+        if (sessionSidebar != null) {
+            sessionSidebar.applyZoom(scale);
+        }
     }
 
     /**
@@ -2730,6 +3128,9 @@ public class AiChatPanel
         }
         if (intellisense != null) {
             intellisense.refreshTheme();
+        }
+        if (sessionSidebar != null) {
+            sessionSidebar.applyTheme();
         }
         if (messageField != null) {
             messageField.setBackground(ThemeColors.elevatedSurface());

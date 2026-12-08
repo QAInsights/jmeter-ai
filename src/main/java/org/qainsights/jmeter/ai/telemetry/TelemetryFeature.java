@@ -117,7 +117,16 @@ public enum TelemetryFeature {
     FIX_CONCURRENCY_FIXED("fix_concurrency_fixed"),
     FIX_CONCURRENCY_WARN("fix_concurrency_warn"),
     FEEDBACK_GOOD("feedback_good"),
-    FEEDBACK_BAD("feedback_bad");
+    FEEDBACK_BAD("feedback_bad"),
+    SESSIONS_SIDEBAR_TOGGLE("sessions_sidebar_toggle"),
+    SESSION_OPEN("session_open"),
+    SESSION_SEARCH("session_search"),
+    SESSION_PIN("session_pin"),
+    SESSION_RENAME("session_rename"),
+    SESSION_DELETE("session_delete"),
+    SESSION_ARCHIVE("session_archive"),
+    SESSION_RESTORE("session_restore"),
+    SESSION_FORK("session_fork");
 
     private final String wireName;
 

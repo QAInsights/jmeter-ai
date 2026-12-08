@@ -43,7 +43,7 @@ public final class UserPropertiesWriter {
         return Path.of(binDirectory).resolve(path).normalize();
     }
 
-    public static void apply(Path path, LinkedHashMap<String, String> values) throws IOException {
+    public static synchronized void apply(Path path, LinkedHashMap<String, String> values) throws IOException {
         if (path == null || values == null) {
             throw new IllegalArgumentException("A path and properties are required");
         }

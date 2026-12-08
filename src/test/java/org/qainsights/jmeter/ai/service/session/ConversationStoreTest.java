@@ -133,14 +133,31 @@ class ConversationStoreTest {
     }
 
     @Test
-    void pruningKeepsOnlyMaxSessions() throws Exception {
-        ConversationStore store = new ConversationStore(sessionsDir());
-        for (int i = 0; i < ConversationStore.MAX_SESSIONS + 5; i++) {
+    void pruningKeepsOnlyMaxSessionsWhenConfigured() throws Exception {
+        int cap = 5;
+        ConversationStore store = new ConversationStore(sessionsDir(), cap);
+        for (int i = 0; i < cap + 4; i++) {
             store.save(session(String.format("s%03d", i), i));
         }
         try (Stream<Path> files = Files.list(sessionsDir())) {
-            assertEquals(ConversationStore.MAX_SESSIONS,
-                    files.filter(f -> f.toString().endsWith(".json")).count());
+            assertEquals(cap, files.filter(f -> f.toString().endsWith(".json")).count());
+        }
+    }
+
+    @Test
+    void defaultRetentionIsUnlimited() {
+        String previous = System.getProperty(ConversationStore.MAX_SESSIONS_PROPERTY);
+        System.clearProperty(ConversationStore.MAX_SESSIONS_PROPERTY);
+        try {
+            ConversationStore store = new ConversationStore(sessionsDir());
+            for (int i = 0; i < 25; i++) {
+                store.save(session(String.format("u%03d", i), i));
+            }
+            assertEquals(25, store.listSummaries().size());
+        } finally {
+            if (previous != null) {
+                System.setProperty(ConversationStore.MAX_SESSIONS_PROPERTY, previous);
+            }
         }
     }
 
@@ -203,5 +220,165 @@ class ConversationStoreTest {
     @Test
     void newSessionIdsAreUnique() {
         assertNotEquals(ConversationStore.newSessionId(), ConversationStore.newSessionId());
+    }
+
+    @Test
+    void pinRenameArchiveForkLinkAndTrashRecoveryRoundTrip() throws Exception {
+        ConversationStore store = new ConversationStore(sessionsDir());
+        ConversationSession s1 = new ConversationSession("s1", 1000L, 1000L, "openai:gpt-5.1",
+                "Initial title", false, false, false, "/plans/checkout.jmx", "checkout.jmx",
+                List.of(new ConversationSession.Turn("user", "@fix 500 error in checkout", 1000L)),
+                List.of(new ConversationSession.AttachmentSnapshot("a1", "results.jtl", "smart", "csv")));
+        ConversationSession s2 = new ConversationSession("s2", 2000L, 2000L, "openai:gpt-5.1",
+                "Second chat", false, false, false, "", "",
+                List.of(new ConversationSession.Turn("user", "@load 500 users", 2000L)), List.of());
+        store.save(s1);
+        store.save(s2);
+        Files.setLastModifiedTime(sessionsDir().resolve("s1.json"),
+                java.nio.file.attribute.FileTime.fromMillis(1000L));
+        Files.setLastModifiedTime(sessionsDir().resolve("s2.json"),
+                java.nio.file.attribute.FileTime.fromMillis(2000L));
+
+        assertTrue(store.setPinned("s1", true));
+        assertTrue(store.rename("s1", "Checkout perf tuning"));
+
+        List<SessionSummary> summaries = store.listSummaries();
+        assertEquals(2, summaries.size());
+        assertEquals("s1", summaries.get(0).id());
+        assertTrue(summaries.get(0).pinned());
+        assertEquals("Checkout perf tuning", summaries.get(0).title());
+        assertTrue(summaries.get(0).customTitle());
+        assertEquals(List.of("JTL", "Fix"), summaries.get(0).tags());
+        assertEquals(List.of("Load"), summaries.get(1).tags());
+
+        // Archive / Done clears pinned and marks archived
+        assertTrue(store.setArchived("s1", true));
+        SessionSummary archived = store.listSummaries().stream()
+                .filter(s -> "s1".equals(s.id())).findFirst().orElseThrow();
+        assertTrue(archived.archived());
+        assertFalse(archived.pinned());
+
+        // Re-link s2 to checkout.jmx
+        assertTrue(store.setTestPlan("s2", "/plans/checkout.jmx", "checkout.jmx"));
+        ConversationSession relinked = store.load("s2").orElseThrow();
+        assertEquals("/plans/checkout.jmx", relinked.testPlanKey());
+        assertEquals("checkout.jmx", relinked.testPlanName());
+
+        // Fork s2 creates an independent persisted copy with its turns intact
+        ConversationSession forked = store.fork("s2").orElseThrow();
+        assertNotEquals("s2", forked.id());
+        ConversationSession reloadedFork = store.load(forked.id()).orElseThrow();
+        assertEquals("Second chat (fork)", reloadedFork.title());
+        assertEquals(List.of("@load 500 users"), reloadedFork.toHistory());
+
+        // Soft delete moves to Trash and can be restored with original updatedAt mtime
+        assertTrue(store.delete("s2"));
+        assertTrue(store.load("s2").isEmpty());
+        assertEquals(1, store.listTrash().size());
+        assertEquals("s2", store.listTrash().get(0).id());
+        assertTrue(store.listTrash().get(0).isTrashed());
+
+        assertTrue(store.restoreFromTrash("s2"));
+        assertTrue(store.load("s2").isPresent());
+        assertTrue(store.listTrash().isEmpty());
+
+        // Expired (> 30 days) trashed session cannot be restored
+        assertTrue(store.delete("s2"));
+        long expiredMillis = System.currentTimeMillis()
+                - java.util.concurrent.TimeUnit.DAYS.toMillis(ConversationStore.TRASH_RETENTION_DAYS + 2);
+        Files.setLastModifiedTime(store.trashDirectory().resolve("s2.json"),
+                java.nio.file.attribute.FileTime.fromMillis(expiredMillis));
+        assertFalse(store.restoreFromTrash("s2"));
+        assertTrue(store.listTrash().isEmpty());
+
+        // Soft delete forked + emptyTrash removes permanently
+        assertTrue(store.delete(forked.id()));
+        assertEquals(1, store.emptyTrash());
+        assertTrue(store.listTrash().isEmpty());
+        assertFalse(store.restoreFromTrash(forked.id()));
+    }
+
+    @Test
+    void workflowTagsUseTokenBoundariesAndSeparateSla() {
+        List<ConversationSession.Turn> turns = List.of(
+                new ConversationSession.Turn("user", "email user@fixme.com and @sla p95 < 500ms", 1L));
+        assertEquals(List.of("SLA"), SessionSummary.deriveWorkflowTags(turns, List.of()));
+    }
+
+    @Test
+    void pruningNeverDeletesPinnedOrArchivedSessions() {
+        int cap = 3;
+        ConversationStore store = new ConversationStore(sessionsDir(), cap);
+        store.save(session("pinned-oldest", 1L));
+        store.save(session("archived-oldest", 2L));
+        assertTrue(store.setPinned("pinned-oldest", true));
+        assertTrue(store.setArchived("archived-oldest", true));
+
+        for (int i = 0; i < cap + 3; i++) {
+            store.save(session(String.format("u%03d", i), 100L + i));
+        }
+
+        assertTrue(store.load("pinned-oldest").isPresent());
+        assertTrue(store.load("archived-oldest").isPresent());
+        long prunableCount = store.listSummaries().stream()
+                .filter(s -> !s.pinned() && !s.archived()).count();
+        assertEquals(cap, prunableCount);
+
+        // Unpinning immediately enforces the configured cap
+        assertTrue(store.setPinned("pinned-oldest", false));
+        long afterUnpin = store.listSummaries().stream()
+                .filter(s -> !s.pinned() && !s.archived()).count();
+        assertEquals(cap, afterUnpin);
+    }
+
+    @Test
+    void listSummariesSkipsMismatchedIdFiles() throws Exception {
+        ConversationStore store = new ConversationStore(sessionsDir());
+        store.save(session("valid-1", 1000L));
+        Files.writeString(sessionsDir().resolve("planted.json"), """
+                {"id":"../../evil","createdAt":1,"model":"",
+                 "turns":[{"role":"user","text":"hi","ts":1}],"attachments":[]}
+                """);
+
+        List<SessionSummary> summaries = store.listSummaries();
+        assertEquals(1, summaries.size());
+        assertEquals("valid-1", summaries.get(0).id());
+    }
+
+    @Test
+    void readSummaryHandlesStructuredFieldValuesWithoutHanging() throws Exception {
+        ConversationStore store = new ConversationStore(sessionsDir());
+        Files.createDirectories(sessionsDir());
+        Files.writeString(sessionsDir().resolve("weird.json"), """
+                {"id":"weird","createdAt":100,"model":{"nested":true},
+                 "turns":[{"role":"user","text":["not","scalar"],"ts":1}],
+                 "attachments":[{"fileName":"[file:x].jtl","content":"data"}]}
+                """);
+
+        List<SessionSummary> summaries = store.listSummaries();
+        assertEquals(1, summaries.size());
+        assertEquals("weird", summaries.get(0).id());
+        assertEquals("[file:x].jtl", summaries.get(0).title());
+    }
+
+    @Test
+    void restoringFromDoneOrTrashIsProtectedFromImmediatePruning() throws Exception {
+        ConversationStore store = new ConversationStore(sessionsDir(), 1);
+        store.save(session("older", 1000L));
+        store.save(session("newer", 2000L));
+        Files.setLastModifiedTime(sessionsDir().resolve("newer.json"),
+                java.nio.file.attribute.FileTime.fromMillis(2000L));
+
+        // Archive newer, save an even newer session, then restore newer -> newer survives
+        assertTrue(store.setArchived("newer", true));
+        store.save(session("newest", 3000L));
+        assertTrue(store.setArchived("newer", false));
+        assertTrue(store.load("newer").isPresent());
+
+        // Trash newer, save another, then restore newer from Trash -> newer survives
+        assertTrue(store.delete("newer"));
+        store.save(session("newest-2", 4000L));
+        assertTrue(store.restoreFromTrash("newer"));
+        assertTrue(store.load("newer").isPresent());
     }
 }

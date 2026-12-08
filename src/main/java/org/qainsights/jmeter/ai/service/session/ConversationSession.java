@@ -61,15 +61,44 @@ public final class ConversationSession {
 
     private final String id;
     private final long createdAt;
+    private final long updatedAt;
     private final String model;
+    private final String title;
+    private final boolean customTitle;
+    private final boolean pinned;
+    private final boolean archived;
+    private final String testPlanKey;
+    private final String testPlanName;
     private final List<Turn> turns;
     private final List<AttachmentSnapshot> attachments;
 
     public ConversationSession(String id, long createdAt, String model,
             List<Turn> turns, List<AttachmentSnapshot> attachments) {
+        this(id, createdAt, createdAt, model, "", false, false, false, "", "", turns, attachments);
+    }
+
+    public ConversationSession(String id, long createdAt, long updatedAt, String model,
+            String title, boolean customTitle, boolean pinned,
+            String testPlanKey, String testPlanName,
+            List<Turn> turns, List<AttachmentSnapshot> attachments) {
+        this(id, createdAt, updatedAt, model, title, customTitle, pinned, false,
+                testPlanKey, testPlanName, turns, attachments);
+    }
+
+    public ConversationSession(String id, long createdAt, long updatedAt, String model,
+            String title, boolean customTitle, boolean pinned, boolean archived,
+            String testPlanKey, String testPlanName,
+            List<Turn> turns, List<AttachmentSnapshot> attachments) {
         this.id = id;
         this.createdAt = createdAt;
+        this.updatedAt = updatedAt > 0 ? updatedAt : createdAt;
         this.model = model == null ? "" : model;
+        this.title = title == null ? "" : title.trim();
+        this.customTitle = customTitle;
+        this.pinned = pinned;
+        this.archived = archived;
+        this.testPlanKey = testPlanKey == null ? "" : testPlanKey.trim();
+        this.testPlanName = testPlanName == null ? "" : testPlanName.trim();
         this.turns = turns == null ? List.of() : List.copyOf(turns);
         this.attachments = attachments == null ? List.of() : List.copyOf(attachments);
     }
@@ -91,13 +120,55 @@ public final class ConversationSession {
 
     static ConversationSession fromTurns(String id, long createdAt, String model,
             List<Turn> turns, List<Attachment> attachments) {
+        return fromTurns(id, createdAt, createdAt, model, "", false, false, false, "", "", turns, attachments);
+    }
+
+    static ConversationSession fromTurns(String id, long createdAt, long updatedAt, String model,
+            String title, boolean customTitle, boolean pinned, boolean archived,
+            String testPlanKey, String testPlanName,
+            List<Turn> turns, List<Attachment> attachments) {
         List<AttachmentSnapshot> snapshots = new ArrayList<>();
         if (attachments != null) {
             for (Attachment attachment : attachments) {
                 snapshots.add(AttachmentSnapshot.of(attachment));
             }
         }
-        return new ConversationSession(id, createdAt, model, turns, snapshots);
+        return new ConversationSession(id, createdAt, updatedAt, model,
+                title, customTitle, pinned, archived, testPlanKey, testPlanName, turns, snapshots);
+    }
+
+    /** Returns a copy of this session with updated pin state. */
+    public ConversationSession withPinned(boolean newPinned) {
+        return new ConversationSession(id, createdAt, updatedAt, model,
+                title, customTitle, newPinned, archived, testPlanKey, testPlanName, turns, attachments);
+    }
+
+    /** Returns a copy of this session with updated archived (done) state. */
+    public ConversationSession withArchived(boolean newArchived) {
+        return new ConversationSession(id, createdAt, updatedAt, model,
+                title, customTitle, newArchived ? false : pinned, newArchived,
+                testPlanKey, testPlanName, turns, attachments);
+    }
+
+    /** Returns a copy of this session with a new user-edited title. */
+    public ConversationSession withCustomTitle(String newTitle) {
+        return new ConversationSession(id, createdAt, updatedAt, model,
+                newTitle == null ? "" : newTitle.trim(), true, pinned, archived,
+                testPlanKey, testPlanName, turns, attachments);
+    }
+
+    /** Returns a copy of this session linked to a different JMeter test plan. */
+    public ConversationSession withTestPlan(String newPlanKey, String newPlanName) {
+        return new ConversationSession(id, createdAt, updatedAt, model,
+                title, customTitle, pinned, archived, newPlanKey, newPlanName, turns, attachments);
+    }
+
+    /** Creates an independent forked copy of this session with a new id. */
+    public ConversationSession forkedCopy(String newId, long nowMillis) {
+        String baseTitle = effectiveTitle();
+        String forkTitle = baseTitle.endsWith(" (fork)") ? baseTitle : baseTitle + " (fork)";
+        return new ConversationSession(newId, nowMillis, nowMillis, model,
+                forkTitle, true, false, false, testPlanKey, testPlanName, turns, attachments);
     }
 
     /** The flat text history, in turn order. */
@@ -126,8 +197,44 @@ public final class ConversationSession {
         return createdAt;
     }
 
+    public long updatedAt() {
+        return updatedAt;
+    }
+
     public String model() {
         return model;
+    }
+
+    public String title() {
+        return title;
+    }
+
+    public boolean customTitle() {
+        return customTitle;
+    }
+
+    /** Resolved display title: stored title if present, otherwise auto-derived from turns. */
+    public String effectiveTitle() {
+        if (!title.isEmpty()) {
+            return title;
+        }
+        return SessionTitleGenerator.fromSession(this);
+    }
+
+    public boolean pinned() {
+        return pinned;
+    }
+
+    public boolean archived() {
+        return archived;
+    }
+
+    public String testPlanKey() {
+        return testPlanKey;
+    }
+
+    public String testPlanName() {
+        return testPlanName;
     }
 
     public List<Turn> turns() {
