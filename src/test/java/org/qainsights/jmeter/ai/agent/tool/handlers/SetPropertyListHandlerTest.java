@@ -101,6 +101,15 @@ class SetPropertyListHandlerTest {
     }
 
     @Test
+    void update_jsonEncodedArray_preservesNumericPatternSpelling() {
+        ToolResult r = tool.execute(args(
+                "Test Plan/Thread Group/Response Assertion", "Asserion.test_strings", "[1.10,1e+02,-0]"));
+
+        assertTrue(r.isSuccess(), r.getMessage());
+        assertEquals(List.of("1.10", "1e+02", "-0"), updater.lastValues);
+    }
+
+    @Test
     void update_malformedArrayOrNestedItem_doesNotReplacePatterns() {
         String id = "Test Plan/Thread Group/Response Assertion";
         String key = "Asserion.test_strings";
