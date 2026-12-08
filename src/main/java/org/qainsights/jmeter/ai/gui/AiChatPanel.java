@@ -516,13 +516,49 @@ public class AiChatPanel
             }
 
             @Override
+            public void onToggleArchive(String sessionId, boolean archived) {
+                handleSidebarToggleArchive(sessionId, archived);
+            }
+
+            @Override
             public void onRenameSession(String sessionId, String newTitle) {
                 handleSidebarRename(sessionId, newTitle);
             }
 
             @Override
+            public void onForkSession(String sessionId) {
+                handleSidebarFork(sessionId);
+            }
+
+            @Override
+            public void onLinkToCurrentPlan(String sessionId) {
+                handleSidebarLinkToCurrentPlan(sessionId);
+            }
+
+            @Override
+            public void onExportSession(String sessionId,
+                    org.qainsights.jmeter.ai.service.session.ConversationExporter.Format format) {
+                handleSidebarExport(sessionId, format);
+            }
+
+            @Override
             public void onDeleteSession(String sessionId) {
                 handleSidebarDelete(sessionId);
+            }
+
+            @Override
+            public void onRestoreFromTrash(String sessionId) {
+                handleSidebarRestoreFromTrash(sessionId);
+            }
+
+            @Override
+            public void onDeletePermanently(String sessionId) {
+                handleSidebarDeletePermanently(sessionId);
+            }
+
+            @Override
+            public void onEmptyTrash() {
+                handleSidebarEmptyTrash();
             }
 
             @Override
@@ -607,15 +643,20 @@ public class AiChatPanel
         }.execute();
     }
 
+    private record SidebarSnapshot(
+            List<org.qainsights.jmeter.ai.service.session.SessionSummary> sessions,
+            List<org.qainsights.jmeter.ai.service.session.SessionSummary> trash) {
+    }
+
     void refreshSessionsSidebarAsync() {
         if (sessionSidebar == null) {
             return;
         }
         int generation = sidebarLoadGeneration.incrementAndGet();
-        new SwingWorker<List<org.qainsights.jmeter.ai.service.session.SessionSummary>, Void>() {
+        new SwingWorker<SidebarSnapshot, Void>() {
             @Override
-            protected List<org.qainsights.jmeter.ai.service.session.SessionSummary> doInBackground() {
-                return sessionStore.listSummaries();
+            protected SidebarSnapshot doInBackground() {
+                return new SidebarSnapshot(sessionStore.listSummaries(), sessionStore.listTrash());
             }
 
             @Override
@@ -624,9 +665,10 @@ public class AiChatPanel
                     return;
                 }
                 try {
+                    SidebarSnapshot snapshot = get();
                     String activeId = conversationTracker.sessionId();
                     String planKey = org.qainsights.jmeter.ai.service.session.TestPlanContext.current().key();
-                    sessionSidebar.setSessions(get(), activeId, planKey);
+                    sessionSidebar.setSessions(snapshot.sessions(), snapshot.trash(), activeId, planKey);
                 } catch (InterruptedException ex) {
                     Thread.currentThread().interrupt();
                 } catch (java.util.concurrent.ExecutionException ex) {
@@ -651,6 +693,21 @@ public class AiChatPanel
         }.execute();
     }
 
+    private void handleSidebarToggleArchive(String sessionId, boolean archived) {
+        conversationTracker.syncArchivedIfActive(sessionId, archived);
+        new SwingWorker<Boolean, Void>() {
+            @Override
+            protected Boolean doInBackground() {
+                return sessionStore.setArchived(sessionId, archived);
+            }
+
+            @Override
+            protected void done() {
+                refreshSessionsSidebarAsync();
+            }
+        }.execute();
+    }
+
     private void handleSidebarRename(String sessionId, String newTitle) {
         conversationTracker.syncTitleIfActive(sessionId, newTitle);
         new SwingWorker<Boolean, Void>() {
@@ -662,6 +719,78 @@ public class AiChatPanel
             @Override
             protected void done() {
                 refreshSessionsSidebarAsync();
+            }
+        }.execute();
+    }
+
+    private void handleSidebarFork(String sessionId) {
+        new SwingWorker<ConversationSession, Void>() {
+            @Override
+            protected ConversationSession doInBackground() {
+                return sessionStore.fork(sessionId).orElse(null);
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    ConversationSession forked = get();
+                    if (forked != null && messageField.isEnabled() && currentCancelHandle == null) {
+                        restoreSession(forked);
+                    }
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                } catch (java.util.concurrent.ExecutionException ex) {
+                    log.debug("Could not fork session {}", sessionId, ex);
+                }
+                refreshSessionsSidebarAsync();
+            }
+        }.execute();
+    }
+
+    private void handleSidebarLinkToCurrentPlan(String sessionId) {
+        org.qainsights.jmeter.ai.service.session.TestPlanContext ctx =
+                org.qainsights.jmeter.ai.service.session.TestPlanContext.current();
+        if (!ctx.isPresent()) {
+            return;
+        }
+        conversationTracker.syncTestPlanIfActive(sessionId, ctx.key(), ctx.displayName());
+        new SwingWorker<Boolean, Void>() {
+            @Override
+            protected Boolean doInBackground() {
+                return sessionStore.setTestPlan(sessionId, ctx.key(), ctx.displayName());
+            }
+
+            @Override
+            protected void done() {
+                refreshSessionsSidebarAsync();
+            }
+        }.execute();
+    }
+
+    private void handleSidebarExport(String sessionId,
+            org.qainsights.jmeter.ai.service.session.ConversationExporter.Format format) {
+        if (sessionId.equals(conversationTracker.sessionId())) {
+            SessionMenuButton.exportSessionWithDialog(this, buildSession(), format);
+            return;
+        }
+        new SwingWorker<ConversationSession, Void>() {
+            @Override
+            protected ConversationSession doInBackground() {
+                return sessionStore.load(sessionId).orElse(null);
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    ConversationSession loaded = get();
+                    if (loaded != null) {
+                        SessionMenuButton.exportSessionWithDialog(AiChatPanel.this, loaded, format);
+                    }
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                } catch (java.util.concurrent.ExecutionException ex) {
+                    log.debug("Could not load session {} for export", sessionId, ex);
+                }
             }
         }.execute();
     }
@@ -687,6 +816,48 @@ public class AiChatPanel
             @Override
             protected Boolean doInBackground() {
                 return sessionStore.delete(sessionId);
+            }
+
+            @Override
+            protected void done() {
+                refreshSessionsSidebarAsync();
+            }
+        }.execute();
+    }
+
+    private void handleSidebarRestoreFromTrash(String sessionId) {
+        new SwingWorker<Boolean, Void>() {
+            @Override
+            protected Boolean doInBackground() {
+                return sessionStore.restoreFromTrash(sessionId);
+            }
+
+            @Override
+            protected void done() {
+                refreshSessionsSidebarAsync();
+            }
+        }.execute();
+    }
+
+    private void handleSidebarDeletePermanently(String sessionId) {
+        new SwingWorker<Boolean, Void>() {
+            @Override
+            protected Boolean doInBackground() {
+                return sessionStore.deletePermanently(sessionId);
+            }
+
+            @Override
+            protected void done() {
+                refreshSessionsSidebarAsync();
+            }
+        }.execute();
+    }
+
+    private void handleSidebarEmptyTrash() {
+        new SwingWorker<Integer, Void>() {
+            @Override
+            protected Integer doInBackground() {
+                return sessionStore.emptyTrash();
             }
 
             @Override

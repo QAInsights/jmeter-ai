@@ -3,6 +3,7 @@ package org.qainsights.jmeter.ai.gui;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
+import java.awt.Container;
 import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
@@ -11,6 +12,7 @@ import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Rectangle;
 import java.awt.RenderingHints;
+import java.awt.Window;
 import java.awt.event.ActionEvent;
 import java.awt.event.FocusAdapter;
 import java.awt.event.FocusEvent;
@@ -27,11 +29,13 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JComboBox;
+import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JMenuItem;
 import javax.swing.JPanel;
@@ -41,17 +45,20 @@ import javax.swing.JTextField;
 import javax.swing.Scrollable;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
+import javax.swing.Timer;
 import javax.swing.UIManager;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 
 import org.qainsights.jmeter.ai.gui.ds.DsButton;
+import org.qainsights.jmeter.ai.gui.ds.DsDialog;
 import org.qainsights.jmeter.ai.gui.ds.DsField;
 import org.qainsights.jmeter.ai.gui.ds.DsPill;
 import org.qainsights.jmeter.ai.gui.ds.DsPopup;
 import org.qainsights.jmeter.ai.gui.ds.DsScrollPane;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
+import org.qainsights.jmeter.ai.service.session.ConversationExporter;
 import org.qainsights.jmeter.ai.service.session.SessionSummary;
 import org.qainsights.jmeter.ai.telemetry.Telemetry;
 import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
@@ -60,19 +67,38 @@ import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
  * First-class collapsible Sessions sidebar for Feather Wand.
  * <p>
  * Displays persisted chat sessions grouped by Pinned and JMeter test plan,
- * with live search, pin/unpin, inline rename, and delete. Built on the shared
- * H3 design system ({@link ThemeColors}, {@link UiTokens}, {@code gui/ds/*}).
+ * with live search, workflow badges ({@code Fix}, {@code Load}, {@code Correlate},
+ * {@code Lint}, {@code JTL}), Done/Archive queue, 30-day soft-delete Trash
+ * recovery with inline Undo, Fork/Duplicate, Link-to-current-plan, and 1-click
+ * row export. Built strictly on the H3 design system.
  */
 final class SessionSidebarPanel extends JPanel {
 
-    static final int PREFERRED_WIDTH = 232;
-    static final int MIN_WIDTH = 196;
+    static final int PREFERRED_WIDTH = 248;
+    static final int MIN_WIDTH = 204;
+    private static final int UNDO_BANNER_TIMEOUT_MS = 8000;
 
     private static final DateTimeFormatter SHORT_DATE =
             DateTimeFormatter.ofPattern("MMM d").withZone(ZoneId.systemDefault());
 
+    enum ViewMode {
+        ACTIVE("Active"),
+        DONE("Done"),
+        TRASH("Trash");
+
+        private final String label;
+
+        ViewMode(String label) {
+            this.label = label;
+        }
+
+        String label() {
+            return label;
+        }
+    }
+
     enum Scope {
-        ALL("All"),
+        ALL("All plans"),
         CURRENT_PLAN("This plan");
 
         private final String label;
@@ -93,27 +119,41 @@ final class SessionSidebarPanel extends JPanel {
         void onRenameSession(String sessionId, String newTitle);
         void onDeleteSession(String sessionId);
         void onCollapseSidebar();
+        default void onToggleArchive(String sessionId, boolean archived) {}
+        default void onForkSession(String sessionId) {}
+        default void onLinkToCurrentPlan(String sessionId) {}
+        default void onExportSession(String sessionId, ConversationExporter.Format format) {}
+        default void onRestoreFromTrash(String sessionId) {}
+        default void onDeletePermanently(String sessionId) {}
+        default void onEmptyTrash() {}
     }
 
     private final Callbacks callbacks;
-    private final java.util.function.Supplier<String> livePlanKeySupplier;
+    private final Supplier<String> livePlanKeySupplier;
     private final JLabel headingLabel;
     private final QuietButton newChatButton;
     private final QuietButton collapseButton;
     private final PlaceholderTextField searchField;
     private final QuietButton clearSearchButton;
     private final DsField searchShell;
+    private final JComboBox<ViewMode> viewCombo;
+    private final SegmentedControl<ViewMode> viewControl;
     private final JComboBox<Scope> scopeCombo;
     private final SegmentedControl<Scope> scopeControl;
     private final JPanel scopeWrapper;
     private final ScrollableListPanel listContent;
     private final JScrollPane listScrollPane;
+    private final JPanel undoBanner;
+    private final JLabel undoLabel;
+    private final Timer undoTimer;
 
     private List<SessionSummary> allSessions = List.of();
+    private List<SessionSummary> trashedSessions = List.of();
     private String activeSessionId = "";
     private String currentTestPlanKey = "";
     private final Set<String> collapsedGroups = new HashSet<>();
     private String renamingSessionId;
+    private String lastTrashedSessionId;
     private float zoomScale = 1.0f;
     private boolean searchTelemetrySent;
 
@@ -121,7 +161,7 @@ final class SessionSidebarPanel extends JPanel {
         this(callbacks, null);
     }
 
-    SessionSidebarPanel(Callbacks callbacks, java.util.function.Supplier<String> livePlanKeySupplier) {
+    SessionSidebarPanel(Callbacks callbacks, Supplier<String> livePlanKeySupplier) {
         super(new BorderLayout());
         this.callbacks = callbacks;
         this.livePlanKeySupplier = livePlanKeySupplier;
@@ -131,7 +171,7 @@ final class SessionSidebarPanel extends JPanel {
         setBackground(ThemeColors.surface());
         setBorder(BorderFactory.createMatteBorder(0, 0, 0, 1, ThemeColors.separator()));
 
-        // Top section: heading + controls + search + scope toggle
+        // Top section: heading + controls + search + view tabs + scope toggle
         JPanel topPanel = new JPanel();
         topPanel.setLayout(new BoxLayout(topPanel, BoxLayout.Y_AXIS));
         topPanel.setOpaque(false);
@@ -181,7 +221,7 @@ final class SessionSidebarPanel extends JPanel {
         topPanel.add(Box.createRigidArea(new Dimension(0, UiTokens.SPACE_2)));
 
         searchField = new PlaceholderTextField();
-        searchField.setPlaceholder("Search chats\u2026");
+        searchField.setPlaceholder("Search chats, plans, tags\u2026");
         searchField.setFont(UiTokens.body(searchField.getFont()));
         searchField.getAccessibleContext().setAccessibleName("Search chats");
         searchField.addKeyListener(new KeyAdapter() {
@@ -211,21 +251,25 @@ final class SessionSidebarPanel extends JPanel {
         topPanel.add(searchShell);
 
         searchField.getDocument().addDocumentListener(new DocumentListener() {
-            @Override
-            public void insertUpdate(DocumentEvent e) {
-                onSearchChanged();
-            }
-
-            @Override
-            public void removeUpdate(DocumentEvent e) {
-                onSearchChanged();
-            }
-
-            @Override
-            public void changedUpdate(DocumentEvent e) {
-                onSearchChanged();
-            }
+            @Override public void insertUpdate(DocumentEvent e) { onSearchChanged(); }
+            @Override public void removeUpdate(DocumentEvent e) { onSearchChanged(); }
+            @Override public void changedUpdate(DocumentEvent e) { onSearchChanged(); }
         });
+
+        viewCombo = new JComboBox<>(ViewMode.values());
+        viewControl = new SegmentedControl<>(viewCombo, ViewMode::label,
+                FlowLayout.LEFT, UiTokens.SPACE_2, 3, 24);
+        viewCombo.addActionListener(e -> {
+            syncLivePlanKey();
+            updateScopeVisibility();
+            rebuildList();
+        });
+        JPanel viewWrapper = new JPanel(new BorderLayout());
+        viewWrapper.setOpaque(false);
+        viewWrapper.setAlignmentX(Component.LEFT_ALIGNMENT);
+        viewWrapper.setBorder(BorderFactory.createEmptyBorder(UiTokens.SPACE_2, 0, 0, 0));
+        viewWrapper.add(viewControl, BorderLayout.WEST);
+        topPanel.add(viewWrapper);
 
         scopeCombo = new JComboBox<>(Scope.values());
         scopeControl = new SegmentedControl<>(scopeCombo, Scope::label,
@@ -237,7 +281,7 @@ final class SessionSidebarPanel extends JPanel {
         scopeWrapper = new JPanel(new BorderLayout());
         scopeWrapper.setOpaque(false);
         scopeWrapper.setAlignmentX(Component.LEFT_ALIGNMENT);
-        scopeWrapper.setBorder(BorderFactory.createEmptyBorder(UiTokens.SPACE_2, 0, 0, 0));
+        scopeWrapper.setBorder(BorderFactory.createEmptyBorder(UiTokens.SPACE_1, 0, 0, 0));
         scopeWrapper.add(scopeControl, BorderLayout.WEST);
         scopeWrapper.setVisible(false);
         topPanel.add(scopeWrapper);
@@ -259,19 +303,57 @@ final class SessionSidebarPanel extends JPanel {
         listScrollPane.getViewport().setBackground(ThemeColors.surface());
         add(listScrollPane, BorderLayout.CENTER);
 
+        // Inline undo banner for soft-deleted chats
+        undoBanner = new JPanel(new BorderLayout(UiTokens.SPACE_1, 0));
+        undoBanner.setOpaque(true);
+        undoBanner.setBackground(ThemeColors.elevatedSurface());
+        undoBanner.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(1, 0, 0, 0, ThemeColors.separator()),
+                BorderFactory.createEmptyBorder(
+                        UiTokens.SPACE_1 + 2, UiTokens.SPACE_2, UiTokens.SPACE_1 + 2, UiTokens.SPACE_2)));
+        undoLabel = new JLabel("Moved to Trash");
+        undoLabel.setFont(UiTokens.caption(undoLabel.getFont()));
+        undoLabel.setForeground(ThemeColors.foreground());
+        undoBanner.add(undoLabel, BorderLayout.CENTER);
+
+        DsButton undoBtn = new DsButton("Undo", DsButton.Kind.TONAL).compact();
+        undoBtn.addActionListener(e -> {
+            String restoreId = lastTrashedSessionId;
+            hideUndoBanner();
+            if (restoreId != null && callbacks != null) {
+                Telemetry.record(TelemetryFeature.SESSION_RESTORE);
+                callbacks.onRestoreFromTrash(restoreId);
+            }
+        });
+        undoBanner.add(undoBtn, BorderLayout.EAST);
+        undoBanner.setVisible(false);
+        add(undoBanner, BorderLayout.SOUTH);
+
+        undoTimer = new Timer(UNDO_BANNER_TIMEOUT_MS, e -> hideUndoBanner());
+        undoTimer.setRepeats(false);
+
         rebuildList();
     }
 
-    /** Updates the session list, active session highlight, and currently open test plan key. */
+    @Override
+    public void removeNotify() {
+        undoTimer.stop();
+        super.removeNotify();
+    }
+
+    /** Updates active/archived sessions, active highlight, and open test plan key. */
     void setSessions(List<SessionSummary> sessions, String activeId, String testPlanKey) {
+        setSessions(sessions, this.trashedSessions, activeId, testPlanKey);
+    }
+
+    /** Updates active/archived sessions, trashed sessions, active highlight, and open test plan key. */
+    void setSessions(List<SessionSummary> sessions, List<SessionSummary> trash,
+            String activeId, String testPlanKey) {
         this.allSessions = sessions == null ? List.of() : List.copyOf(sessions);
+        this.trashedSessions = trash == null ? List.of() : List.copyOf(trash);
         this.activeSessionId = activeId == null ? "" : activeId;
         this.currentTestPlanKey = testPlanKey == null ? "" : testPlanKey.trim();
-        boolean hasPlan = !this.currentTestPlanKey.isEmpty();
-        scopeWrapper.setVisible(hasPlan);
-        if (!hasPlan && scopeCombo.getSelectedItem() == Scope.CURRENT_PLAN) {
-            scopeCombo.setSelectedItem(Scope.ALL);
-        }
+        updateScopeVisibility();
         rebuildList();
     }
 
@@ -289,13 +371,27 @@ final class SessionSidebarPanel extends JPanel {
         String normalized = testPlanKey == null ? "" : testPlanKey.trim();
         if (!normalized.equals(this.currentTestPlanKey)) {
             this.currentTestPlanKey = normalized;
-            boolean hasPlan = !this.currentTestPlanKey.isEmpty();
-            scopeWrapper.setVisible(hasPlan);
-            if (!hasPlan && scopeCombo.getSelectedItem() == Scope.CURRENT_PLAN) {
-                scopeCombo.setSelectedItem(Scope.ALL);
-            }
+            updateScopeVisibility();
             rebuildList();
         }
+    }
+
+    private void updateScopeVisibility() {
+        boolean hasPlan = !this.currentTestPlanKey.isEmpty();
+        boolean showScope = hasPlan && viewMode() != ViewMode.TRASH;
+        scopeWrapper.setVisible(showScope);
+        if (!hasPlan && scopeCombo.getSelectedItem() == Scope.CURRENT_PLAN) {
+            scopeCombo.setSelectedItem(Scope.ALL);
+        }
+    }
+
+    void setViewMode(ViewMode mode) {
+        viewCombo.setSelectedItem(mode == null ? ViewMode.ACTIVE : mode);
+    }
+
+    ViewMode viewMode() {
+        ViewMode selected = (ViewMode) viewCombo.getSelectedItem();
+        return selected == null ? ViewMode.ACTIVE : selected;
     }
 
     /** Focuses the search field (useful when opening the sidebar via shortcut). */
@@ -327,7 +423,7 @@ final class SessionSidebarPanel extends JPanel {
     int visibleSessionCount() {
         int count = 0;
         for (Component c : listContent.getComponents()) {
-            if (c instanceof SessionRowPanel) {
+            if (c instanceof SessionRowPanel || c instanceof TrashRowPanel) {
                 count++;
             }
         }
@@ -351,6 +447,22 @@ final class SessionSidebarPanel extends JPanel {
         rebuildList();
     }
 
+    void showUndoTrashBanner(String sessionId) {
+        this.lastTrashedSessionId = sessionId;
+        undoBanner.setVisible(true);
+        undoTimer.restart();
+        revalidate();
+        repaint();
+    }
+
+    private void hideUndoBanner() {
+        undoTimer.stop();
+        lastTrashedSessionId = null;
+        undoBanner.setVisible(false);
+        revalidate();
+        repaint();
+    }
+
     /** Re-applies active Look & Feel colors across the sidebar. */
     void applyTheme() {
         Color surface = ThemeColors.surface();
@@ -358,10 +470,17 @@ final class SessionSidebarPanel extends JPanel {
         setBorder(BorderFactory.createMatteBorder(0, 0, 0, 1, ThemeColors.separator()));
         headingLabel.setForeground(ThemeColors.secondaryText(surface));
         searchShell.refreshTheme();
+        viewControl.refreshTheme();
         scopeControl.refreshTheme();
         listContent.setBackground(surface);
         listScrollPane.setBackground(surface);
         listScrollPane.getViewport().setBackground(surface);
+        undoBanner.setBackground(ThemeColors.elevatedSurface());
+        undoBanner.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(1, 0, 0, 0, ThemeColors.separator()),
+                BorderFactory.createEmptyBorder(
+                        UiTokens.SPACE_1 + 2, UiTokens.SPACE_2, UiTokens.SPACE_1 + 2, UiTokens.SPACE_2)));
+        undoLabel.setForeground(ThemeColors.foreground());
         rebuildList();
         repaint();
     }
@@ -372,6 +491,8 @@ final class SessionSidebarPanel extends JPanel {
         Font base = scaledBaseFont();
         headingLabel.setFont(UiTokens.label(base));
         searchField.setFont(UiTokens.body(base));
+        undoLabel.setFont(UiTokens.caption(base));
+        viewControl.refreshFonts();
         scopeControl.refreshFonts();
         rebuildList();
         revalidate();
@@ -402,27 +523,34 @@ final class SessionSidebarPanel extends JPanel {
     private void rebuildList() {
         listContent.removeAll();
         String query = searchField.getText();
-        boolean currentOnly = isCurrentPlanOnly();
-        List<SessionGrouper.SessionGroup> groups = SessionGrouper.group(
-                allSessions, query, currentTestPlanKey, currentOnly);
+        ViewMode mode = viewMode();
 
-        if (groups.isEmpty()) {
-            listContent.add(createEmptyState(query, currentOnly));
+        if (mode == ViewMode.TRASH) {
+            rebuildTrashList(query);
         } else {
-            boolean searching = query != null && !query.isBlank();
-            for (int g = 0; g < groups.size(); g++) {
-                SessionGrouper.SessionGroup group = groups.get(g);
-                if (g > 0) {
-                    listContent.add(Box.createRigidArea(new Dimension(0, UiTokens.SPACE_2)));
-                }
-                boolean collapsed = !searching && collapsedGroups.contains(group.key());
-                listContent.add(new GroupHeaderPanel(group, collapsed));
-                if (!collapsed) {
-                    for (SessionSummary summary : group.sessions()) {
-                        listContent.add(new SessionRowPanel(
-                                summary,
-                                summary.id().equals(activeSessionId),
-                                summary.id().equals(renamingSessionId)));
+            boolean currentOnly = isCurrentPlanOnly();
+            boolean archivedOnly = mode == ViewMode.DONE;
+            List<SessionGrouper.SessionGroup> groups = SessionGrouper.group(
+                    allSessions, query, currentTestPlanKey, currentOnly, archivedOnly);
+
+            if (groups.isEmpty()) {
+                listContent.add(createEmptyState(query, currentOnly, mode));
+            } else {
+                boolean searching = query != null && !query.isBlank();
+                for (int g = 0; g < groups.size(); g++) {
+                    SessionGrouper.SessionGroup group = groups.get(g);
+                    if (g > 0) {
+                        listContent.add(Box.createRigidArea(new Dimension(0, UiTokens.SPACE_2)));
+                    }
+                    boolean collapsed = !searching && collapsedGroups.contains(group.key());
+                    listContent.add(new GroupHeaderPanel(group, collapsed));
+                    if (!collapsed) {
+                        for (SessionSummary summary : group.sessions()) {
+                            listContent.add(new SessionRowPanel(
+                                    summary,
+                                    summary.id().equals(activeSessionId),
+                                    summary.id().equals(renamingSessionId)));
+                        }
                     }
                 }
             }
@@ -432,7 +560,36 @@ final class SessionSidebarPanel extends JPanel {
         listContent.repaint();
     }
 
-    private JPanel createEmptyState(String query, boolean currentOnly) {
+    private void rebuildTrashList(String query) {
+        List<SessionSummary> matching = trashedSessions.stream()
+                .filter(s -> s.matches(query))
+                .toList();
+        if (matching.isEmpty()) {
+            listContent.add(createEmptyState(query, false, ViewMode.TRASH));
+            return;
+        }
+        JPanel trashHeader = new JPanel(new BorderLayout(UiTokens.SPACE_1, 0));
+        trashHeader.setOpaque(false);
+        trashHeader.setAlignmentX(Component.LEFT_ALIGNMENT);
+        trashHeader.setBorder(BorderFactory.createEmptyBorder(
+                UiTokens.SPACE_1, UiTokens.SPACE_1, UiTokens.SPACE_2, UiTokens.SPACE_1));
+        JLabel note = new JLabel("Kept for 30 days");
+        note.setFont(UiTokens.caption(scaledBaseFont()));
+        note.setForeground(ThemeColors.secondaryText(ThemeColors.surface()));
+        trashHeader.add(note, BorderLayout.WEST);
+
+        DsButton emptyBtn = new DsButton("Empty", DsButton.Kind.DANGER).compact();
+        emptyBtn.addActionListener(e -> confirmAndEmptyTrash());
+        trashHeader.add(emptyBtn, BorderLayout.EAST);
+        trashHeader.setMaximumSize(new Dimension(Integer.MAX_VALUE, trashHeader.getPreferredSize().height));
+        listContent.add(trashHeader);
+
+        for (SessionSummary summary : matching) {
+            listContent.add(new TrashRowPanel(summary));
+        }
+    }
+
+    private JPanel createEmptyState(String query, boolean currentOnly, ViewMode mode) {
         JPanel empty = new JPanel();
         empty.setLayout(new BoxLayout(empty, BoxLayout.Y_AXIS));
         empty.setOpaque(false);
@@ -445,6 +602,10 @@ final class SessionSidebarPanel extends JPanel {
         String message;
         if (hasQuery) {
             message = "<html><center>No chats match \"" + escapeHtml(query.trim()) + "\"</center></html>";
+        } else if (mode == ViewMode.TRASH) {
+            message = "<html><center>Trash is empty.<br>Deleted chats stay recoverable for 30 days.</center></html>";
+        } else if (mode == ViewMode.DONE) {
+            message = "<html><center>No completed chats yet.<br>Mark finished chats as done to keep them archived here.</center></html>";
         } else if (currentOnly) {
             message = "<html><center>No chats for this test plan yet.</center></html>";
         } else {
@@ -502,6 +663,15 @@ final class SessionSidebarPanel extends JPanel {
         return SHORT_DATE.format(Instant.ofEpochMilli(epochMillis));
     }
 
+    private static DsPill.Tone toneForTag(String tag) {
+        return switch (tag) {
+            case "Fix" -> DsPill.Tone.WARNING;
+            case "Load" -> DsPill.Tone.ACCENT;
+            case "JTL" -> DsPill.Tone.SUCCESS;
+            default -> DsPill.Tone.NEUTRAL;
+        };
+    }
+
     private void syncLivePlanKey() {
         if (livePlanKeySupplier == null) {
             return;
@@ -510,21 +680,17 @@ final class SessionSidebarPanel extends JPanel {
         String normalized = live == null ? "" : live.trim();
         if (!normalized.equals(this.currentTestPlanKey)) {
             this.currentTestPlanKey = normalized;
-            boolean hasPlan = !this.currentTestPlanKey.isEmpty();
-            scopeWrapper.setVisible(hasPlan);
-            if (!hasPlan && scopeCombo.getSelectedItem() == Scope.CURRENT_PLAN) {
-                scopeCombo.setSelectedItem(Scope.ALL);
-            }
+            updateScopeVisibility();
         }
     }
 
-    private static void disableHtml(javax.swing.JComponent component) {
+    private static void disableHtml(JComponent component) {
         component.putClientProperty("html.disable", Boolean.TRUE);
     }
 
     private static void installMouseRecursive(Component component, MouseAdapter listener) {
         component.addMouseListener(listener);
-        if (component instanceof java.awt.Container container) {
+        if (component instanceof Container container) {
             for (Component child : container.getComponents()) {
                 installMouseRecursive(child, listener);
             }
@@ -677,6 +843,9 @@ final class SessionSidebarPanel extends JPanel {
             if (!summary.testPlanName().isEmpty()) {
                 tooltip.append(" \u2014 ").append(summary.testPlanName());
             }
+            if (!summary.tags().isEmpty()) {
+                tooltip.append(" [").append(String.join(", ", summary.tags())).append(']');
+            }
             setToolTipText(tooltip.toString());
 
             Font base = scaledBaseFont();
@@ -714,6 +883,22 @@ final class SessionSidebarPanel extends JPanel {
             metaLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
             textStack.add(Box.createRigidArea(new Dimension(0, 1)));
             textStack.add(metaLabel);
+
+            if (summary.archived() || !summary.tags().isEmpty()) {
+                JPanel tagRow = new JPanel(new FlowLayout(FlowLayout.LEFT, UiTokens.SPACE_1, 0));
+                tagRow.setOpaque(false);
+                tagRow.setAlignmentX(Component.LEFT_ALIGNMENT);
+                tagRow.setBorder(BorderFactory.createEmptyBorder(3, 0, 0, 0));
+                if (summary.archived()) {
+                    tagRow.add(new DsPill("Done", DsPill.Tone.SUCCESS));
+                }
+                int limit = summary.archived() ? 1 : 2;
+                for (int i = 0; i < Math.min(limit, summary.tags().size()); i++) {
+                    String tag = summary.tags().get(i);
+                    tagRow.add(new DsPill(tag, toneForTag(tag)));
+                }
+                textStack.add(tagRow);
+            }
 
             add(textStack, BorderLayout.CENTER);
 
@@ -769,12 +954,7 @@ final class SessionSidebarPanel extends JPanel {
                 }
             };
             addMouseListener(mouse);
-            textStack.addMouseListener(mouse);
-            for (Component child : textStack.getComponents()) {
-                if (!(child instanceof DsField)) {
-                    child.addMouseListener(mouse);
-                }
-            }
+            installRowMouseSkippingFields(textStack, mouse);
             menuButton.addMouseListener(new MouseAdapter() {
                 @Override
                 public void mouseEntered(MouseEvent e) {
@@ -824,6 +1004,18 @@ final class SessionSidebarPanel extends JPanel {
                         repaint();
                     }
                 });
+            }
+        }
+
+        private void installRowMouseSkippingFields(Component component, MouseAdapter listener) {
+            if (component instanceof DsField || component instanceof JTextField) {
+                return;
+            }
+            component.addMouseListener(listener);
+            if (component instanceof Container container) {
+                for (Component child : container.getComponents()) {
+                    installRowMouseSkippingFields(child, listener);
+                }
             }
         }
 
@@ -884,24 +1076,80 @@ final class SessionSidebarPanel extends JPanel {
         }
 
         private void showRowMenu(Component invoker, int x, int y) {
+            syncLivePlanKey();
             JPopupMenu popup = new JPopupMenu();
-            JMenuItem pinItem = new JMenuItem(summary.pinned() ? "Unpin chat" : "Pin chat");
-            pinItem.addActionListener(e -> {
+
+            if (!summary.archived()) {
+                JMenuItem pinItem = new JMenuItem(summary.pinned() ? "Unpin chat" : "Pin chat");
+                pinItem.addActionListener(e -> {
+                    if (callbacks != null) {
+                        Telemetry.record(TelemetryFeature.SESSION_PIN);
+                        callbacks.onTogglePin(summary.id(), !summary.pinned());
+                    }
+                });
+                popup.add(pinItem);
+            }
+
+            JMenuItem archiveItem = new JMenuItem(summary.archived() ? "Restore to active" : "Mark as done");
+            archiveItem.addActionListener(e -> {
                 if (callbacks != null) {
-                    Telemetry.record(TelemetryFeature.SESSION_PIN);
-                    callbacks.onTogglePin(summary.id(), !summary.pinned());
+                    Telemetry.record(TelemetryFeature.SESSION_ARCHIVE);
+                    callbacks.onToggleArchive(summary.id(), !summary.archived());
                 }
             });
-            popup.add(pinItem);
+            popup.add(archiveItem);
 
             JMenuItem renameItem = new JMenuItem("Rename");
             renameItem.addActionListener(e -> beginInlineRename(summary.id()));
             popup.add(renameItem);
 
+            JMenuItem forkItem = new JMenuItem("Fork / Duplicate");
+            forkItem.addActionListener(e -> {
+                if (callbacks != null) {
+                    Telemetry.record(TelemetryFeature.SESSION_FORK);
+                    callbacks.onForkSession(summary.id());
+                }
+            });
+            popup.add(forkItem);
+
+            if (!currentTestPlanKey.isEmpty() && !currentTestPlanKey.equals(summary.testPlanKey())) {
+                JMenuItem linkPlanItem = new JMenuItem("Link to current plan");
+                linkPlanItem.addActionListener(e -> {
+                    if (callbacks != null) {
+                        callbacks.onLinkToCurrentPlan(summary.id());
+                    }
+                });
+                popup.add(linkPlanItem);
+            }
+
             popup.addSeparator();
 
-            JMenuItem deleteItem = new JMenuItem("Delete");
-            deleteItem.addActionListener(e -> confirmAndDelete(summary));
+            JMenuItem exportMd = new JMenuItem("Export as Markdown\u2026");
+            exportMd.addActionListener(e -> {
+                if (callbacks != null) {
+                    callbacks.onExportSession(summary.id(), ConversationExporter.Format.MARKDOWN);
+                }
+            });
+            popup.add(exportMd);
+
+            JMenuItem exportHtml = new JMenuItem("Export as HTML\u2026");
+            exportHtml.addActionListener(e -> {
+                if (callbacks != null) {
+                    callbacks.onExportSession(summary.id(), ConversationExporter.Format.HTML);
+                }
+            });
+            popup.add(exportHtml);
+
+            popup.addSeparator();
+
+            JMenuItem deleteItem = new JMenuItem("Move to Trash");
+            deleteItem.addActionListener(e -> {
+                if (callbacks != null) {
+                    Telemetry.record(TelemetryFeature.SESSION_DELETE);
+                    callbacks.onDeleteSession(summary.id());
+                    showUndoTrashBanner(summary.id());
+                }
+            });
             popup.add(deleteItem);
 
             DsPopup.styleMenu(popup);
@@ -937,21 +1185,169 @@ final class SessionSidebarPanel extends JPanel {
         }
     }
 
-    private void confirmAndDelete(SessionSummary summary) {
-        java.awt.Window owner = SwingUtilities.getWindowAncestor(this);
-        org.qainsights.jmeter.ai.gui.ds.DsDialog dialog = new org.qainsights.jmeter.ai.gui.ds.DsDialog(
-                owner,
-                "Delete chat",
-                "This action cannot be undone",
-                BrandLogo.icon("featherwand", 18),
-                true,
-                false);
+    private final class TrashRowPanel extends JPanel {
+        private boolean hovered;
+        private boolean focused;
+
+        TrashRowPanel(SessionSummary summary) {
+            super(new BorderLayout(UiTokens.SPACE_1, 0));
+            setOpaque(false);
+            setFocusable(true);
+            disableHtml(this);
+            setAlignmentX(Component.LEFT_ALIGNMENT);
+            setBorder(BorderFactory.createEmptyBorder(
+                    UiTokens.SPACE_1 + 2, UiTokens.SPACE_2, UiTokens.SPACE_1 + 2, UiTokens.SPACE_1));
+            getAccessibleContext().setAccessibleName("Trashed chat " + summary.title());
+
+            Font base = scaledBaseFont();
+            JPanel textStack = new JPanel();
+            textStack.setLayout(new BoxLayout(textStack, BoxLayout.Y_AXIS));
+            textStack.setOpaque(false);
+
+            JLabel titleLabel = new JLabel(summary.title());
+            disableHtml(titleLabel);
+            titleLabel.setFont(UiTokens.body(base));
+            titleLabel.setForeground(ThemeColors.foreground());
+            titleLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
+            textStack.add(titleLabel);
+
+            String rel = formatRelativeTime(summary.deletedAt(), System.currentTimeMillis());
+            JLabel metaLabel = new JLabel(rel.isEmpty() ? "Deleted" : "Deleted " + rel);
+            disableHtml(metaLabel);
+            metaLabel.setFont(UiTokens.caption(base));
+            metaLabel.setForeground(ThemeColors.secondaryText(ThemeColors.surface()));
+            metaLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
+            textStack.add(Box.createRigidArea(new Dimension(0, 1)));
+            textStack.add(metaLabel);
+            add(textStack, BorderLayout.CENTER);
+
+            QuietButton moreBtn = new QuietButton("");
+            moreBtn.iconOnly(22);
+            moreBtn.setIcon(ActionIcons.more(13));
+            moreBtn.setToolTipText("Trash actions");
+            moreBtn.addActionListener(e -> showTrashMenu(summary, moreBtn, 0, moreBtn.getHeight()));
+            add(moreBtn, BorderLayout.EAST);
+
+            setMaximumSize(new Dimension(Integer.MAX_VALUE, Math.max(46, getPreferredSize().height)));
+
+            installMouseRecursive(this, new MouseAdapter() {
+                @Override public void mouseEntered(MouseEvent e) { hovered = true; repaint(); }
+                @Override public void mouseExited(MouseEvent e) { hovered = false; repaint(); }
+                @Override public void mousePressed(MouseEvent e) {
+                    if (e.isPopupTrigger()) {
+                        showTrashMenu(summary, e.getComponent(), e.getX(), e.getY());
+                    }
+                }
+                @Override public void mouseReleased(MouseEvent e) {
+                    if (e.isPopupTrigger()) {
+                        showTrashMenu(summary, e.getComponent(), e.getX(), e.getY());
+                    }
+                }
+            });
+            addKeyListener(new KeyAdapter() {
+                @Override
+                public void keyPressed(KeyEvent e) {
+                    if (e.getKeyCode() == KeyEvent.VK_ENTER || e.getKeyCode() == KeyEvent.VK_SPACE) {
+                        if (callbacks != null) {
+                            Telemetry.record(TelemetryFeature.SESSION_RESTORE);
+                            callbacks.onRestoreFromTrash(summary.id());
+                        }
+                        e.consume();
+                    }
+                }
+            });
+            addFocusListener(new FocusAdapter() {
+                @Override public void focusGained(FocusEvent e) { focused = true; repaint(); }
+                @Override public void focusLost(FocusEvent e) { focused = false; repaint(); }
+            });
+        }
+
+        private void showTrashMenu(SessionSummary summary, Component invoker, int x, int y) {
+            JPopupMenu popup = new JPopupMenu();
+            JMenuItem restoreItem = new JMenuItem("Restore chat");
+            restoreItem.addActionListener(e -> {
+                if (callbacks != null) {
+                    Telemetry.record(TelemetryFeature.SESSION_RESTORE);
+                    callbacks.onRestoreFromTrash(summary.id());
+                }
+            });
+            popup.add(restoreItem);
+
+            popup.addSeparator();
+
+            JMenuItem deleteForever = new JMenuItem("Delete permanently");
+            deleteForever.addActionListener(e -> confirmPermanentDelete(summary));
+            popup.add(deleteForever);
+
+            DsPopup.styleMenu(popup);
+            deleteForever.setForeground(ThemeColors.danger());
+            popup.show(invoker, x, y);
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            super.paintComponent(g);
+            if (!hovered && !focused) {
+                return;
+            }
+            Graphics2D g2 = (Graphics2D) g.create();
+            try {
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                if (hovered) {
+                    g2.setColor(ThemeColors.hoverBackground());
+                    g2.fill(new RoundRectangle2D.Float(
+                            2f, 1f, Math.max(0f, getWidth() - 4f), Math.max(0f, getHeight() - 2f),
+                            UiTokens.RADIUS_SMALL, UiTokens.RADIUS_SMALL));
+                }
+                if (focused) {
+                    g2.setColor(ThemeColors.focusRing());
+                    g2.draw(new RoundRectangle2D.Float(
+                            2f, 1f, Math.max(0f, getWidth() - 4f), Math.max(0f, getHeight() - 2f),
+                            UiTokens.RADIUS_SMALL, UiTokens.RADIUS_SMALL));
+                }
+            } finally {
+                g2.dispose();
+            }
+        }
+    }
+
+    private void confirmPermanentDelete(SessionSummary summary) {
+        if (confirmDangerDialog("Delete permanently",
+                "This chat cannot be recovered once deleted.",
+                "Permanently delete <b>" + escapeHtml(summary.title()) + "</b>?",
+                "Delete forever")) {
+            if (callbacks != null) {
+                callbacks.onDeletePermanently(summary.id());
+            }
+        }
+    }
+
+    private void confirmAndEmptyTrash() {
+        int count = trashedSessions.size();
+        if (count == 0) {
+            return;
+        }
+        String noun = count == 1 ? "1 trashed chat" : count + " trashed chats";
+        if (confirmDangerDialog("Empty Trash",
+                "This action cannot be undone.",
+                "Permanently delete " + noun + "?",
+                "Empty Trash")) {
+            if (callbacks != null) {
+                callbacks.onEmptyTrash();
+            }
+        }
+    }
+
+    private boolean confirmDangerDialog(String title, String subtitle, String htmlBody, String confirmLabel) {
+        Window owner = SwingUtilities.getWindowAncestor(this);
+        DsDialog dialog = new DsDialog(
+                owner, title, subtitle, BrandLogo.icon("featherwand", 18), true, false);
         JPanel content = new JPanel(new BorderLayout(0, UiTokens.SPACE_4));
         content.setOpaque(false);
         content.setBorder(BorderFactory.createEmptyBorder(
                 UiTokens.SPACE_4, UiTokens.SPACE_4, UiTokens.SPACE_3, UiTokens.SPACE_4));
 
-        JLabel message = new JLabel("<html>Delete <b>" + escapeHtml(summary.title()) + "</b>?</html>");
+        JLabel message = new JLabel("<html>" + htmlBody + "</html>");
         message.setFont(UiTokens.body(scaledBaseFont()));
         message.setForeground(ThemeColors.foreground());
         content.add(message, BorderLayout.CENTER);
@@ -959,30 +1355,26 @@ final class SessionSidebarPanel extends JPanel {
         JPanel footer = new JPanel(new FlowLayout(FlowLayout.RIGHT, UiTokens.SPACE_2, 0));
         footer.setOpaque(false);
         DsButton cancel = new DsButton("Cancel", DsButton.Kind.OUTLINED).compact();
-        DsButton delete = new DsButton("Delete", DsButton.Kind.DANGER).compact();
+        DsButton confirm = new DsButton(confirmLabel, DsButton.Kind.DANGER).compact();
         final boolean[] confirmed = {false};
         cancel.addActionListener(e -> dialog.dispose());
-        delete.addActionListener(e -> {
+        confirm.addActionListener(e -> {
             confirmed[0] = true;
             dialog.dispose();
         });
         footer.add(cancel);
-        footer.add(delete);
+        footer.add(confirm);
         content.add(footer, BorderLayout.SOUTH);
 
         dialog.bodyPanel().add(content, BorderLayout.CENTER);
-        dialog.getRootPane().setDefaultButton(delete);
+        dialog.getRootPane().setDefaultButton(confirm);
         dialog.pack();
         int width = Math.max(360, dialog.getWidth());
         dialog.setMinimumSize(new Dimension(360, dialog.getPreferredSize().height));
         dialog.setSize(width, dialog.getHeight());
         dialog.setLocationRelativeTo(owner != null ? owner : this);
         dialog.setVisible(true);
-
-        if (confirmed[0] && callbacks != null) {
-            Telemetry.record(TelemetryFeature.SESSION_DELETE);
-            callbacks.onDeleteSession(summary.id());
-        }
+        return confirmed[0];
     }
 
     private static final class ScrollableListPanel extends JPanel implements Scrollable {

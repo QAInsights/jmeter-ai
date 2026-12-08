@@ -123,7 +123,10 @@ public enum TelemetryFeature {
     SESSION_SEARCH("session_search"),
     SESSION_PIN("session_pin"),
     SESSION_RENAME("session_rename"),
-    SESSION_DELETE("session_delete");
+    SESSION_DELETE("session_delete"),
+    SESSION_ARCHIVE("session_archive"),
+    SESSION_RESTORE("session_restore"),
+    SESSION_FORK("session_fork");
 
     private final String wireName;
 

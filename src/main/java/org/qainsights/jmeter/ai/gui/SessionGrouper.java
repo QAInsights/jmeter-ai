@@ -52,6 +52,15 @@ final class SessionGrouper {
             String query,
             String currentTestPlanKey,
             boolean currentPlanOnly) {
+        return group(allSessions, query, currentTestPlanKey, currentPlanOnly, false);
+    }
+
+    static List<SessionGroup> group(
+            List<SessionSummary> allSessions,
+            String query,
+            String currentTestPlanKey,
+            boolean currentPlanOnly,
+            boolean archivedOnly) {
         if (allSessions == null || allSessions.isEmpty()) {
             return List.of();
         }
@@ -63,13 +72,16 @@ final class SessionGrouper {
         List<SessionSummary> general = new ArrayList<>();
 
         for (SessionSummary summary : allSessions) {
+            if (summary.archived() != archivedOnly) {
+                continue;
+            }
             if (!summary.matches(query)) {
                 continue;
             }
             if (filterToCurrent && !normalizedCurrent.equals(summary.testPlanKey())) {
                 continue;
             }
-            if (summary.pinned()) {
+            if (!archivedOnly && summary.pinned()) {
                 pinned.add(summary);
             } else if (summary.hasTestPlan()) {
                 byPlan.computeIfAbsent(summary.testPlanKey(), k -> new ArrayList<>()).add(summary);

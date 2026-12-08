@@ -6,19 +6,24 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.FileTime;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.JsonToken;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
+import org.qainsights.jmeter.ai.service.attach.AttachmentMarkerParser;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -27,12 +32,13 @@ import org.slf4j.LoggerFactory;
  * {@code ~/.jmeter-ai/sessions/} - one file per session, following the
  * one-file-per-owner pattern set by {@code ModelSelectorPreferences}. Writes
  * go through a temp file + atomic move; a missing or corrupt file is skipped
- * on read. The directory is pruned to {@link #MAX_SESSIONS} files (oldest
- * first) on every save so long-lived installs don't accumulate history
- * forever.
+ * on read.
  * <p>
- * The panel autosaves after every turn, so "archive on new conversation" is
- * simply: the old session's file is already on disk and a fresh id starts.
+ * Retention is unlimited by default ({@code jmeter.ai.session.max=0}); when a
+ * positive cap is configured, only the oldest unpinned, non-archived sessions
+ * beyond the cap are pruned. Deleted sessions are soft-deleted into
+ * {@code .trash/} for {@value #TRASH_RETENTION_DAYS} days so users can recover
+ * accidentally deleted chats.
  */
 public final class ConversationStore {
 
@@ -45,17 +51,45 @@ public final class ConversationStore {
     /** Property enabling auto-restore of the last session on panel open. */
     public static final String RESTORE_PROPERTY = "jmeter.ai.session.restore";
 
-    /** How many unpinned session files are kept; older unpinned ones are pruned on save. */
-    static final int MAX_SESSIONS = 100;
+    /**
+     * Optional cap on retained unpinned, non-archived sessions. {@code 0} or
+     * negative means unlimited (default).
+     */
+    public static final String MAX_SESSIONS_PROPERTY = "jmeter.ai.session.max";
+
+    /** Default retention: unlimited (0). */
+    static final int DEFAULT_MAX_SESSIONS = 0;
+
+    /** Soft-deleted sessions stay recoverable in {@code .trash/} for 30 days. */
+    static final int TRASH_RETENTION_DAYS = 30;
+    static final String TRASH_DIR_NAME = ".trash";
 
     private static final Logger log = LoggerFactory.getLogger(ConversationStore.class);
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final DateTimeFormatter ID_FORMAT = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss");
 
     private final Path dir;
+    private final int maxSessions;
 
     public ConversationStore(Path dir) {
+        this(dir, parseConfiguredMaxSessions());
+    }
+
+    ConversationStore(Path dir, int maxSessions) {
         this.dir = dir;
+        this.maxSessions = Math.max(0, maxSessions);
+    }
+
+    private static int parseConfiguredMaxSessions() {
+        String raw = System.getProperty(MAX_SESSIONS_PROPERTY);
+        if (raw == null || raw.isBlank()) {
+            return DEFAULT_MAX_SESSIONS;
+        }
+        try {
+            return Math.max(0, Integer.parseInt(raw.trim()));
+        } catch (NumberFormatException e) {
+            return DEFAULT_MAX_SESSIONS;
+        }
     }
 
     /** Opens the default store ({@code ~/.jmeter-ai/sessions} or the {@link #DIR_PROPERTY} override). */
@@ -86,7 +120,11 @@ public final class ConversationStore {
         return dir;
     }
 
-    /** Persists the session atomically and prunes old unpinned sessions. No-op for empty sessions or unsafe ids. */
+    Path trashDirectory() {
+        return dir.resolve(TRASH_DIR_NAME);
+    }
+
+    /** Persists the session atomically and prunes if a positive max cap is configured. */
     public synchronized void save(ConversationSession session) {
         if (session == null || session.turns().isEmpty()) {
             return;
@@ -160,14 +198,32 @@ public final class ConversationStore {
      * that each file's JSON {@code id} matches its filename stem.
      */
     public synchronized List<SessionSummary> listSummaries() {
-        if (!Files.isDirectory(dir)) {
+        return listSummariesIn(dir, false).stream()
+                .sorted(Comparator.comparing(SessionSummary::pinned).reversed()
+                        .thenComparing(Comparator.comparingLong(SessionSummary::updatedAt).reversed())
+                        .thenComparing(Comparator.comparing(SessionSummary::id).reversed()))
+                .toList();
+    }
+
+    /** Soft-deleted sessions recoverable from Trash, newest-deleted first. */
+    public synchronized List<SessionSummary> listTrash() {
+        purgeExpiredTrash();
+        return listSummariesIn(trashDirectory(), true).stream()
+                .sorted(Comparator.comparingLong(SessionSummary::deletedAt).reversed()
+                        .thenComparing(Comparator.comparing(SessionSummary::id).reversed()))
+                .toList();
+    }
+
+    private List<SessionSummary> listSummariesIn(Path directory, boolean trashed) {
+        if (!Files.isDirectory(directory)) {
             return List.of();
         }
         List<SessionSummary> summaries = new ArrayList<>();
-        try (Stream<Path> files = Files.list(dir)) {
-            for (Path file : files.filter(f -> f.getFileName().toString().endsWith(".json")).toList()) {
+        try (Stream<Path> files = Files.list(directory)) {
+            for (Path file : files.filter(f -> Files.isRegularFile(f)
+                    && f.getFileName().toString().endsWith(".json")).toList()) {
                 try {
-                    SessionSummary summary = readSummary(file);
+                    SessionSummary summary = readSummary(file, trashed);
                     if (summary != null) {
                         summaries.add(summary);
                     }
@@ -176,15 +232,12 @@ public final class ConversationStore {
                 }
             }
         } catch (IOException e) {
-            log.warn("Could not list sessions in {}", dir, e);
+            log.warn("Could not list sessions in {}", directory, e);
         }
-        summaries.sort(Comparator.comparing(SessionSummary::pinned).reversed()
-                .thenComparing(Comparator.comparingLong(SessionSummary::updatedAt).reversed())
-                .thenComparing(Comparator.comparing(SessionSummary::id).reversed()));
-        return List.copyOf(summaries);
+        return summaries;
     }
 
-    private static SessionSummary readSummary(Path file) throws IOException {
+    private static SessionSummary readSummary(Path file, boolean trashed) throws IOException {
         String fileName = file.getFileName().toString();
         String expectedId = fileName.substring(0, fileName.length() - ".json".length());
         if (!isValidSessionId(expectedId)) {
@@ -193,21 +246,23 @@ public final class ConversationStore {
         long fileMtime = Files.getLastModifiedTime(file).toMillis();
         String id = "";
         long createdAt = 0L;
+        long jsonUpdatedAt = 0L;
         String model = "";
         String title = "";
         boolean customTitle = false;
         boolean pinned = false;
+        boolean archived = false;
         String testPlanKey = "";
         String testPlanName = "";
         List<ConversationSession.Turn> displayTurns = new ArrayList<>();
-        String firstAttachmentName = "";
+        List<String> attachmentNames = new ArrayList<>();
         int turnIndex = 0;
 
-        try (com.fasterxml.jackson.core.JsonParser parser = MAPPER.getFactory().createParser(file.toFile())) {
-            if (parser.nextToken() != com.fasterxml.jackson.core.JsonToken.START_OBJECT) {
+        try (JsonParser parser = MAPPER.getFactory().createParser(file.toFile())) {
+            if (parser.nextToken() != JsonToken.START_OBJECT) {
                 return null;
             }
-            while (parser.nextToken() != com.fasterxml.jackson.core.JsonToken.END_OBJECT) {
+            while (parser.nextToken() != JsonToken.END_OBJECT) {
                 String field = parser.currentName();
                 parser.nextToken();
                 if (field == null) {
@@ -217,16 +272,18 @@ public final class ConversationStore {
                 switch (field) {
                     case "id" -> id = parser.getValueAsString("");
                     case "createdAt" -> createdAt = parser.getValueAsLong(0L);
+                    case "updatedAt" -> jsonUpdatedAt = parser.getValueAsLong(0L);
                     case "model" -> model = parser.getValueAsString("");
                     case "title" -> title = parser.getValueAsString("");
                     case "customTitle" -> customTitle = parser.getValueAsBoolean(false);
                     case "pinned" -> pinned = parser.getValueAsBoolean(false);
+                    case "archived" -> archived = parser.getValueAsBoolean(false);
                     case "testPlanKey" -> testPlanKey = parser.getValueAsString("");
                     case "testPlanName" -> testPlanName = parser.getValueAsString("");
                     case "turns" -> {
-                        if (parser.currentToken() == com.fasterxml.jackson.core.JsonToken.START_ARRAY) {
-                            while (parser.nextToken() != com.fasterxml.jackson.core.JsonToken.END_ARRAY) {
-                                if (parser.currentToken() != com.fasterxml.jackson.core.JsonToken.START_OBJECT) {
+                        if (parser.currentToken() == JsonToken.START_ARRAY) {
+                            while (parser.nextToken() != JsonToken.END_ARRAY) {
+                                if (parser.currentToken() != JsonToken.START_OBJECT) {
                                     parser.skipChildren();
                                     continue;
                                 }
@@ -234,7 +291,7 @@ public final class ConversationStore {
                                 String text = "";
                                 long ts = 0L;
                                 String marker = "";
-                                while (parser.nextToken() != com.fasterxml.jackson.core.JsonToken.END_OBJECT) {
+                                while (parser.nextToken() != JsonToken.END_OBJECT) {
                                     String tf = parser.currentName();
                                     parser.nextToken();
                                     if ("role".equals(tf)) {
@@ -267,16 +324,18 @@ public final class ConversationStore {
                         }
                     }
                     case "attachments" -> {
-                        // Skip large attachment content payloads; only capture the first fileName for fallback titling.
-                        if (parser.currentToken() == com.fasterxml.jackson.core.JsonToken.START_ARRAY) {
-                            while (parser.nextToken() != com.fasterxml.jackson.core.JsonToken.END_ARRAY) {
-                                if (firstAttachmentName.isEmpty()
-                                        && parser.currentToken() == com.fasterxml.jackson.core.JsonToken.START_OBJECT) {
-                                    while (parser.nextToken() != com.fasterxml.jackson.core.JsonToken.END_OBJECT) {
+                        // Skip large attachment content payloads; only capture fileNames for tags/fallback titling.
+                        if (parser.currentToken() == JsonToken.START_ARRAY) {
+                            while (parser.nextToken() != JsonToken.END_ARRAY) {
+                                if (parser.currentToken() == JsonToken.START_OBJECT) {
+                                    while (parser.nextToken() != JsonToken.END_OBJECT) {
                                         String af = parser.currentName();
                                         parser.nextToken();
                                         if ("fileName".equals(af)) {
-                                            firstAttachmentName = parser.getValueAsString("");
+                                            String name = parser.getValueAsString("");
+                                            if (!name.isBlank()) {
+                                                attachmentNames.add(name);
+                                            }
                                         } else {
                                             parser.skipChildren();
                                         }
@@ -299,28 +358,34 @@ public final class ConversationStore {
         String resolvedTitle = title == null ? "" : title.trim();
         if (resolvedTitle.isEmpty()) {
             resolvedTitle = SessionTitleGenerator.fromTurns(displayTurns);
-            if (resolvedTitle.isEmpty() && !firstAttachmentName.isBlank()) {
-                resolvedTitle = SessionTitleGenerator.fromPrompt(firstAttachmentName);
+            if (resolvedTitle.isEmpty() && !attachmentNames.isEmpty()) {
+                resolvedTitle = SessionTitleGenerator.fromPrompt(attachmentNames.get(0));
             }
             if (resolvedTitle.isEmpty()) {
                 resolvedTitle = SessionTitleGenerator.DEFAULT_TITLE;
             }
         }
+        List<String> tags = SessionSummary.deriveWorkflowTags(displayTurns, attachmentNames);
         StringBuilder search = new StringBuilder();
         search.append(resolvedTitle).append(' ');
         if (testPlanName != null && !testPlanName.isBlank()) {
             search.append(testPlanName).append(' ');
         }
+        for (String tag : tags) {
+            search.append(tag).append(' ');
+        }
         for (ConversationSession.Turn turn : displayTurns) {
-            String stripped = org.qainsights.jmeter.ai.service.attach.AttachmentMarkerParser.stripMarkers(turn.text());
+            String stripped = AttachmentMarkerParser.stripMarkers(turn.text());
             if (!stripped.isBlank()) {
                 search.append(stripped).append(' ');
             }
         }
+        long effectiveUpdated = trashed ? (jsonUpdatedAt > 0 ? jsonUpdatedAt : createdAt) : fileMtime;
+        long deletedAt = trashed ? fileMtime : 0L;
         return new SessionSummary(
-                id, resolvedTitle, customTitle, pinned,
-                createdAt, fileMtime, model, displayTurns.size(),
-                testPlanKey, testPlanName, search.toString());
+                id, resolvedTitle, customTitle, pinned, archived,
+                createdAt, effectiveUpdated, deletedAt, model, displayTurns.size(),
+                testPlanKey, testPlanName, tags, search.toString());
     }
 
     /** Updates the pinned flag of a persisted session without changing its recency timestamp. */
@@ -332,6 +397,20 @@ public final class ConversationStore {
         return updated;
     }
 
+    /** Marks a persisted session as Done/Archived or restores it to Active. */
+    public synchronized boolean setArchived(String id, boolean archived) {
+        boolean updated = updateMetadataPreservingTime(id, session -> session.withArchived(archived));
+        if (updated && !archived) {
+            prune();
+        }
+        return updated;
+    }
+
+    /** Re-links a persisted session to a different JMeter test plan. */
+    public synchronized boolean setTestPlan(String id, String testPlanKey, String testPlanName) {
+        return updateMetadataPreservingTime(id, session -> session.withTestPlan(testPlanKey, testPlanName));
+    }
+
     /** Renames a persisted session without changing its recency timestamp. */
     public synchronized boolean rename(String id, String newTitle) {
         if (newTitle == null || newTitle.isBlank()) {
@@ -341,17 +420,123 @@ public final class ConversationStore {
         return updateMetadataPreservingTime(id, session -> session.withCustomTitle(trimmed));
     }
 
-    /** Deletes a persisted session file. Returns true when a file was deleted. */
+    /** Creates an independent forked copy of an existing session with a fresh id. */
+    public synchronized Optional<ConversationSession> fork(String id) {
+        Optional<ConversationSession> existing = load(id);
+        if (existing.isEmpty()) {
+            return Optional.empty();
+        }
+        ConversationSession forked = existing.get().forkedCopy(newSessionId(), System.currentTimeMillis());
+        save(forked);
+        return Optional.of(forked);
+    }
+
+    /**
+     * Soft-deletes a session by moving it to {@code .trash/} (recoverable for
+     * {@value #TRASH_RETENTION_DAYS} days). Returns true when a file was moved.
+     */
     public synchronized boolean delete(String id) {
         if (!isValidSessionId(id)) {
             return false;
         }
-        Path target = dir.resolve(id + ".json");
-        try {
-            return Files.deleteIfExists(target);
-        } catch (IOException e) {
-            log.warn("Could not delete session {}", id, e);
+        Path source = dir.resolve(id + ".json");
+        if (!Files.isRegularFile(source)) {
             return false;
+        }
+        try {
+            Path trashDir = trashDirectory();
+            Files.createDirectories(trashDir);
+            Path destination = trashDir.resolve(id + ".json");
+            moveReplacing(source, destination);
+            try {
+                Files.setLastModifiedTime(destination, FileTime.fromMillis(System.currentTimeMillis()));
+            } catch (IOException ignored) {
+                // Best-effort deletion timestamp
+            }
+            purgeExpiredTrash();
+            return true;
+        } catch (IOException e) {
+            log.warn("Could not move session {} to trash", id, e);
+            return false;
+        }
+    }
+
+    /** Restores a soft-deleted session from {@code .trash/} back to the active sessions directory. */
+    public synchronized boolean restoreFromTrash(String id) {
+        if (!isValidSessionId(id)) {
+            return false;
+        }
+        Path source = trashDirectory().resolve(id + ".json");
+        if (!Files.isRegularFile(source)) {
+            return false;
+        }
+        try {
+            Files.createDirectories(dir);
+            Path destination = dir.resolve(id + ".json");
+            moveReplacing(source, destination);
+            return true;
+        } catch (IOException e) {
+            log.warn("Could not restore session {} from trash", id, e);
+            return false;
+        }
+    }
+
+    /** Permanently deletes a single session from {@code .trash/}. */
+    public synchronized boolean deletePermanently(String id) {
+        if (!isValidSessionId(id)) {
+            return false;
+        }
+        try {
+            return Files.deleteIfExists(trashDirectory().resolve(id + ".json"));
+        } catch (IOException e) {
+            log.warn("Could not permanently delete session {}", id, e);
+            return false;
+        }
+    }
+
+    /** Permanently deletes all sessions in {@code .trash/}. */
+    public synchronized int emptyTrash() {
+        Path trashDir = trashDirectory();
+        if (!Files.isDirectory(trashDir)) {
+            return 0;
+        }
+        int deleted = 0;
+        try (Stream<Path> files = Files.list(trashDir)) {
+            for (Path file : files.filter(f -> Files.isRegularFile(f)
+                    && f.getFileName().toString().endsWith(".json")).toList()) {
+                try {
+                    if (Files.deleteIfExists(file)) {
+                        deleted++;
+                    }
+                } catch (IOException e) {
+                    log.warn("Could not delete trashed session {}", file, e);
+                }
+            }
+        } catch (IOException e) {
+            log.warn("Could not list trash directory {}", trashDir, e);
+        }
+        return deleted;
+    }
+
+    void purgeExpiredTrash() {
+        Path trashDir = trashDirectory();
+        if (!Files.isDirectory(trashDir)) {
+            return;
+        }
+        long cutoff = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(TRASH_RETENTION_DAYS);
+        try (Stream<Path> files = Files.list(trashDir)) {
+            for (Path file : files.filter(f -> Files.isRegularFile(f)
+                    && f.getFileName().toString().endsWith(".json")).toList()) {
+                try {
+                    if (Files.getLastModifiedTime(file).toMillis() < cutoff) {
+                        Files.deleteIfExists(file);
+                    }
+                } catch (IOException e) {
+                    log.debug("Could not purge expired trash file {}", file, e);
+                }
+            }
+        } catch (IOException e) {
+            log.debug("Could not scan trash directory {}", trashDir, e);
         }
     }
 
@@ -365,7 +550,7 @@ public final class ConversationStore {
             return false;
         }
         try {
-            java.nio.file.attribute.FileTime previousMtime = Files.getLastModifiedTime(target);
+            FileTime previousMtime = Files.getLastModifiedTime(target);
             ConversationSession existing = fromJson(MAPPER.readTree(target.toFile()));
             if (!id.equals(existing.id())) {
                 return false;
@@ -392,7 +577,8 @@ public final class ConversationStore {
         }
         List<SessionFile> sessions = new ArrayList<>();
         try (Stream<Path> files = Files.list(dir)) {
-            for (Path file : files.filter(f -> f.getFileName().toString().endsWith(".json")).toList()) {
+            for (Path file : files.filter(f -> Files.isRegularFile(f)
+                    && f.getFileName().toString().endsWith(".json")).toList()) {
                 try {
                     sessions.add(new SessionFile(fromJson(MAPPER.readTree(file.toFile())),
                             Files.getLastModifiedTime(file).toMillis(), file));
@@ -408,18 +594,21 @@ public final class ConversationStore {
     }
 
     /**
-     * Deletes the oldest unpinned sessions beyond {@link #MAX_SESSIONS} by
-     * their on-disk path (never by JSON content). Pinned sessions are exempt.
+     * When a positive {@code maxSessions} cap is configured, deletes the oldest
+     * unpinned, non-archived sessions beyond the cap. Unlimited when {@code <= 0}.
      */
     private void prune() {
-        List<SessionFile> unpinned = loadAll().stream()
-                .filter(f -> !f.session().pinned())
+        if (maxSessions <= 0) {
+            return;
+        }
+        List<SessionFile> prunable = loadAll().stream()
+                .filter(f -> !f.session().pinned() && !f.session().archived())
                 .toList();
-        for (int i = 0; i < unpinned.size() - MAX_SESSIONS; i++) {
+        for (int i = 0; i < prunable.size() - maxSessions; i++) {
             try {
-                Files.deleteIfExists(unpinned.get(i).path());
+                Files.deleteIfExists(prunable.get(i).path());
             } catch (IOException e) {
-                log.warn("Could not prune session {}", unpinned.get(i).session().id());
+                log.warn("Could not prune session {}", prunable.get(i).session().id());
             }
         }
     }
@@ -441,6 +630,9 @@ public final class ConversationStore {
         }
         if (session.pinned()) {
             root.put("pinned", true);
+        }
+        if (session.archived()) {
+            root.put("archived", true);
         }
         if (!session.testPlanKey().isEmpty()) {
             root.put("testPlanKey", session.testPlanKey());
@@ -516,6 +708,7 @@ public final class ConversationStore {
                 root.path("title").asText(""),
                 root.path("customTitle").asBoolean(false),
                 root.path("pinned").asBoolean(false),
+                root.path("archived").asBoolean(false),
                 root.path("testPlanKey").asText(""),
                 root.path("testPlanName").asText(""),
                 turns, attachments);

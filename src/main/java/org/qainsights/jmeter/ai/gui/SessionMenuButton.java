@@ -285,7 +285,11 @@ class SessionMenuButton extends QuietButton {
     }
 
     private void exportWithDialog(ConversationExporter.Format format) {
-        ConversationSession session = sessionSupplier.get();
+        exportSessionWithDialog(dialogParent, sessionSupplier.get(), format);
+    }
+
+    static void exportSessionWithDialog(
+            Component dialogParent, ConversationSession session, ConversationExporter.Format format) {
         if (session == null || session.turns().isEmpty()) {
             JOptionPane.showMessageDialog(dialogParent,
                     "There's nothing to export yet - send a message first.",

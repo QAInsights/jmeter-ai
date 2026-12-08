@@ -40,6 +40,7 @@ public final class ConversationTracker {
     private String title = "";
     private boolean customTitle;
     private boolean pinned;
+    private boolean archived;
     private String testPlanKey = "";
     private String testPlanName = "";
     private volatile Runnable onChange;
@@ -73,6 +74,7 @@ public final class ConversationTracker {
         title = "";
         customTitle = false;
         pinned = false;
+        archived = false;
         testPlanKey = "";
         testPlanName = "";
     }
@@ -261,6 +263,7 @@ public final class ConversationTracker {
                 title = SessionTitleGenerator.fromSession(session);
             }
             pinned = session.pinned();
+            archived = session.archived();
             testPlanKey = session.testPlanKey();
             testPlanName = session.testPlanName();
             history.clear();
@@ -290,6 +293,24 @@ public final class ConversationTracker {
         }
     }
 
+    /** Keeps in-memory metadata in sync when the user archives/unarchives the currently active session. */
+    public synchronized void syncArchivedIfActive(String id, boolean newArchived) {
+        if (sessionId.equals(id)) {
+            archived = newArchived;
+            if (newArchived) {
+                pinned = false;
+            }
+        }
+    }
+
+    /** Keeps in-memory metadata in sync when the user re-links the active session to a test plan. */
+    public synchronized void syncTestPlanIfActive(String id, String key, String displayName) {
+        if (sessionId.equals(id)) {
+            testPlanKey = key == null ? "" : key.trim();
+            testPlanName = displayName == null ? "" : displayName.trim();
+        }
+    }
+
     private ConversationSession snapshotLocked(String model, List<Attachment> attachments) {
         List<ConversationSession.Turn> turns = new ArrayList<>(history.size());
         for (int i = 0; i < history.size(); i++) {
@@ -297,6 +318,6 @@ public final class ConversationTracker {
                     undoMarkers.get(i)));
         }
         return ConversationSession.fromTurns(sessionId, createdAt, System.currentTimeMillis(),
-                model, title, customTitle, pinned, testPlanKey, testPlanName, turns, attachments);
+                model, title, customTitle, pinned, archived, testPlanKey, testPlanName, turns, attachments);
     }
 }

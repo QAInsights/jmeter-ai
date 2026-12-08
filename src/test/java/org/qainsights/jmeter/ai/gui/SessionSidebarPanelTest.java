@@ -50,6 +50,30 @@ class SessionSidebarPanelTest {
     }
 
     @Test
+    void switchesBetweenActiveDoneAndTrashViews() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            SessionSidebarPanel sidebar = new SessionSidebarPanel(null);
+            long now = System.currentTimeMillis();
+            SessionSummary active = new SessionSummary("a1", "Active fix", false, false, false,
+                    now, now, 0L, "openai:gpt-5.1", 2, "", "", List.of("Fix"), "active fix");
+            SessionSummary done = new SessionSummary("d1", "Completed load", false, false, true,
+                    now, now, 0L, "openai:gpt-5.1", 4, "", "", List.of("Load"), "completed load");
+            SessionSummary trashed = new SessionSummary("t1", "Deleted chat", false, false, false,
+                    now, now, now, "openai:gpt-5.1", 1, "", "", List.of(), "deleted chat");
+
+            sidebar.setSessions(List.of(active, done), List.of(trashed), "a1", "");
+            assertEquals(SessionSidebarPanel.ViewMode.ACTIVE, sidebar.viewMode());
+            assertEquals(1, sidebar.visibleSessionCount());
+
+            sidebar.setViewMode(SessionSidebarPanel.ViewMode.DONE);
+            assertEquals(1, sidebar.visibleSessionCount());
+
+            sidebar.setViewMode(SessionSidebarPanel.ViewMode.TRASH);
+            assertEquals(1, sidebar.visibleSessionCount());
+        });
+    }
+
+    @Test
     void formatsRelativeTimestamps() {
         long now = 1_700_000_000_000L;
         assertEquals("Just now", SessionSidebarPanel.formatRelativeTime(now - 10_000L, now));

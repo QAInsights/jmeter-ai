@@ -133,15 +133,24 @@ class ConversationStoreTest {
     }
 
     @Test
-    void pruningKeepsOnlyMaxSessions() throws Exception {
-        ConversationStore store = new ConversationStore(sessionsDir());
-        for (int i = 0; i < ConversationStore.MAX_SESSIONS + 5; i++) {
+    void pruningKeepsOnlyMaxSessionsWhenConfigured() throws Exception {
+        int cap = 5;
+        ConversationStore store = new ConversationStore(sessionsDir(), cap);
+        for (int i = 0; i < cap + 4; i++) {
             store.save(session(String.format("s%03d", i), i));
         }
         try (Stream<Path> files = Files.list(sessionsDir())) {
-            assertEquals(ConversationStore.MAX_SESSIONS,
-                    files.filter(f -> f.toString().endsWith(".json")).count());
+            assertEquals(cap, files.filter(f -> f.toString().endsWith(".json")).count());
         }
+    }
+
+    @Test
+    void defaultRetentionIsUnlimited() {
+        ConversationStore store = new ConversationStore(sessionsDir());
+        for (int i = 0; i < 25; i++) {
+            store.save(session(String.format("u%03d", i), i));
+        }
+        assertEquals(25, store.listSummaries().size());
     }
 
     @Test
@@ -206,14 +215,15 @@ class ConversationStoreTest {
     }
 
     @Test
-    void pinRenameDeleteAndListSummariesRoundTrip() throws Exception {
+    void pinRenameArchiveForkLinkAndTrashRecoveryRoundTrip() throws Exception {
         ConversationStore store = new ConversationStore(sessionsDir());
         ConversationSession s1 = new ConversationSession("s1", 1000L, 1000L, "openai:gpt-5.1",
-                "Initial title", false, false, "/plans/checkout.jmx", "checkout.jmx",
-                List.of(new ConversationSession.Turn("user", "Optimize checkout", 1000L)), List.of());
+                "Initial title", false, false, false, "/plans/checkout.jmx", "checkout.jmx",
+                List.of(new ConversationSession.Turn("user", "@fix 500 error in checkout", 1000L)),
+                List.of(new ConversationSession.AttachmentSnapshot("a1", "results.jtl", "smart", "csv")));
         ConversationSession s2 = new ConversationSession("s2", 2000L, 2000L, "openai:gpt-5.1",
-                "Second chat", false, false, "", "",
-                List.of(new ConversationSession.Turn("user", "Hello", 2000L)), List.of());
+                "Second chat", false, false, false, "", "",
+                List.of(new ConversationSession.Turn("user", "@load 500 users", 2000L)), List.of());
         store.save(s1);
         store.save(s2);
         Files.setLastModifiedTime(sessionsDir().resolve("s1.json"),
@@ -226,37 +236,72 @@ class ConversationStoreTest {
 
         List<SessionSummary> summaries = store.listSummaries();
         assertEquals(2, summaries.size());
-        // Pinned session sorts first despite older mtime
         assertEquals("s1", summaries.get(0).id());
         assertTrue(summaries.get(0).pinned());
         assertEquals("Checkout perf tuning", summaries.get(0).title());
         assertTrue(summaries.get(0).customTitle());
-        assertEquals("/plans/checkout.jmx", summaries.get(0).testPlanKey());
-        assertEquals("checkout.jmx", summaries.get(0).testPlanName());
+        assertEquals(List.of("JTL", "Fix"), summaries.get(0).tags());
+        assertEquals(List.of("Load"), summaries.get(1).tags());
 
-        assertFalse(store.rename("s1", "   "));
+        // Archive / Done clears pinned and marks archived
+        assertTrue(store.setArchived("s1", true));
+        SessionSummary archived = store.listSummaries().stream()
+                .filter(s -> "s1".equals(s.id())).findFirst().orElseThrow();
+        assertTrue(archived.archived());
+        assertFalse(archived.pinned());
+
+        // Re-link s2 to checkout.jmx
+        assertTrue(store.setTestPlan("s2", "/plans/checkout.jmx", "checkout.jmx"));
+        assertEquals("checkout.jmx", store.load("s2").orElseThrow().testPlanName());
+
+        // Fork s2 creates an independent copy
+        ConversationSession forked = store.fork("s2").orElseThrow();
+        assertNotEquals("s2", forked.id());
+        assertEquals("Second chat (fork)", forked.title());
+        assertEquals(1, forked.turns().size());
+
+        // Soft delete moves to Trash and can be restored
         assertTrue(store.delete("s2"));
-        assertFalse(store.delete("s2"));
-        assertEquals(1, store.listSummaries().size());
+        assertTrue(store.load("s2").isEmpty());
+        assertEquals(1, store.listTrash().size());
+        assertEquals("s2", store.listTrash().get(0).id());
+        assertTrue(store.listTrash().get(0).isTrashed());
+
+        assertTrue(store.restoreFromTrash("s2"));
+        assertTrue(store.load("s2").isPresent());
+        assertTrue(store.listTrash().isEmpty());
+
+        // Soft delete again + emptyTrash removes permanently
+        assertTrue(store.delete("s2"));
+        assertEquals(1, store.emptyTrash());
+        assertTrue(store.listTrash().isEmpty());
+        assertFalse(store.restoreFromTrash("s2"));
     }
 
     @Test
-    void pruningNeverDeletesPinnedSessions() {
-        ConversationStore store = new ConversationStore(sessionsDir());
+    void pruningNeverDeletesPinnedOrArchivedSessions() {
+        int cap = 3;
+        ConversationStore store = new ConversationStore(sessionsDir(), cap);
         store.save(session("pinned-oldest", 1L));
+        store.save(session("archived-oldest", 2L));
         assertTrue(store.setPinned("pinned-oldest", true));
+        assertTrue(store.setArchived("archived-oldest", true));
 
-        for (int i = 0; i < ConversationStore.MAX_SESSIONS + 3; i++) {
+        for (int i = 0; i < cap + 3; i++) {
             store.save(session(String.format("u%03d", i), 100L + i));
         }
 
         assertTrue(store.load("pinned-oldest").isPresent());
-        long unpinnedCount = store.listSummaries().stream().filter(s -> !s.pinned()).count();
-        assertEquals(ConversationStore.MAX_SESSIONS, unpinnedCount);
+        assertTrue(store.load("archived-oldest").isPresent());
+        long prunableCount = store.listSummaries().stream()
+                .filter(s -> !s.pinned() && !s.archived()).count();
+        assertEquals(cap, prunableCount);
 
-        // Unpinning immediately enforces MAX_SESSIONS
+        // Unpinning immediately enforces the configured cap
         assertTrue(store.setPinned("pinned-oldest", false));
-        assertEquals(ConversationStore.MAX_SESSIONS, store.listSummaries().size());
+        long afterUnpin = store.listSummaries().stream()
+                .filter(s -> !s.pinned() && !s.archived()).count();
+        assertEquals(cap, afterUnpin);
     }
 
     @Test
