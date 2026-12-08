@@ -111,6 +111,16 @@ class DsComponentsTest {
                 card.refreshTheme();
                 paintToImage(card, 260, 120);
             }
+
+            // Narrow DsCard header must never overlap title and caption.
+            DsCard timing = new DsCard(DsCard.Variant.FLAT, "Timing", "Blank fields use the defaults shown");
+            timing.setSize(220, 80);
+            timing.doLayout();
+            java.awt.Container header = timing.titleLabel().getParent();
+            header.doLayout();
+            java.awt.Component caption = header.getComponent(1);
+            assertTrue(caption.getX() >= timing.titleLabel().getX() + timing.titleLabel().getWidth(),
+                    "Caption should start to the right of the title without overlap");
         });
     }
 
@@ -225,6 +235,31 @@ class DsComponentsTest {
             } finally {
                 dialog.dispose();
                 fixedDialog.dispose();
+            }
+        });
+    }
+
+    @Test
+    void dsDialogFocusesFirstBodyInputBeforeHeaderButtons() throws Exception {
+        Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "Requires display (Xvfb) for JDialog");
+        SwingUtilities.invokeAndWait(() -> {
+            DsDialog dialog = new DsDialog(null, "Form", "Subtitle", null, false, true);
+            JTextField firstInput = new JTextField(16);
+            DsButton save = new DsButton("Save", DsButton.Kind.PRIMARY);
+            javax.swing.JPanel form = new javax.swing.JPanel();
+            form.add(new DsField(firstInput));
+            form.add(save);
+            dialog.bodyPanel().add(form, java.awt.BorderLayout.CENTER);
+            try {
+                dialog.pack();
+                dialog.setVisible(true);
+                assertEquals(firstInput, dialog.getFocusTraversalPolicy().getInitialComponent(dialog));
+                // Header buttons remain reachable via normal Tab traversal.
+                java.awt.Component afterSave = dialog.getFocusTraversalPolicy().getComponentAfter(dialog, save);
+                assertTrue(afterSave == dialog.dialogHeader().maximizeButton()
+                        || afterSave == dialog.dialogHeader().closeButton());
+            } finally {
+                dialog.dispose();
             }
         });
     }

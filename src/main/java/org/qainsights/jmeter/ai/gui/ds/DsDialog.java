@@ -90,6 +90,7 @@ public class DsDialog extends JDialog {
         super.setContentPane(chromeRoot);
 
         installEscapeToClose();
+        installBodyFirstFocusPolicy();
         if (resizable) {
             edgeResizeListener = new EdgeResizeListener();
             chromeRoot.addMouseListener(edgeResizeListener);
@@ -100,6 +101,61 @@ public class DsDialog extends JDialog {
             edgeResizeListener = null;
         }
         refreshTheme();
+    }
+
+    /**
+     * Keeps {@link DsDialogHeader} buttons in the normal Tab traversal order,
+     * but chooses the first focusable component inside {@link #bodyPanel()} as
+     * the dialog's default/initial focus target when opening so forms don't
+     * open with focus stuck on Maximize or Close.
+     */
+    private void installBodyFirstFocusPolicy() {
+        java.awt.FocusTraversalPolicy base = getFocusTraversalPolicy();
+        if (base == null) {
+            base = new javax.swing.LayoutFocusTraversalPolicy();
+        }
+        final java.awt.FocusTraversalPolicy delegate = base;
+        setFocusTraversalPolicy(new java.awt.FocusTraversalPolicy() {
+            @Override
+            public Component getComponentAfter(java.awt.Container aContainer, Component aComponent) {
+                return delegate.getComponentAfter(aContainer, aComponent);
+            }
+
+            @Override
+            public Component getComponentBefore(java.awt.Container aContainer, Component aComponent) {
+                return delegate.getComponentBefore(aContainer, aComponent);
+            }
+
+            @Override
+            public Component getFirstComponent(java.awt.Container aContainer) {
+                return delegate.getFirstComponent(aContainer);
+            }
+
+            @Override
+            public Component getLastComponent(java.awt.Container aContainer) {
+                return delegate.getLastComponent(aContainer);
+            }
+
+            @Override
+            public Component getDefaultComponent(java.awt.Container aContainer) {
+                Component first = delegate.getFirstComponent(aContainer);
+                if (first != null) {
+                    Component current = first;
+                    do {
+                        if (SwingUtilities.isDescendingFrom(current, bodyContainer)) {
+                            return current;
+                        }
+                        current = delegate.getComponentAfter(aContainer, current);
+                    } while (current != null && current != first);
+                }
+                return delegate.getDefaultComponent(aContainer);
+            }
+
+            @Override
+            public Component getInitialComponent(Window window) {
+                return getDefaultComponent(window);
+            }
+        });
     }
 
     public DsDialogHeader dialogHeader() {

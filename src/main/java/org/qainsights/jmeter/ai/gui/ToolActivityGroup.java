@@ -53,7 +53,7 @@ class ToolActivityGroup extends JPanel {
 
         headerLabel = new JLabel();
         headerLabel.setFont(UiTokens.label(headerLabel.getFont()));
-        headerLabel.setForeground(ThemeColors.secondaryText());
+        headerLabel.setForeground(ThemeColors.secondaryText(ThemeColors.subtleSurface()));
         headerLabel.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         headerLabel.setBorder(BorderFactory.createEmptyBorder(
                 UiTokens.SPACE_2, UiTokens.SPACE_3,
@@ -75,7 +75,7 @@ class ToolActivityGroup extends JPanel {
         bodyArea.setLineWrap(true);
         bodyArea.setWrapStyleWord(true);
         bodyArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 11));
-        bodyArea.setForeground(ThemeColors.secondaryText());
+        bodyArea.setForeground(ThemeColors.secondaryText(ThemeColors.subtleSurface()));
         bodyArea.setBorder(BorderFactory.createEmptyBorder(
                 0, UiTokens.SPACE_4, UiTokens.SPACE_3, UiTokens.SPACE_3));
 
@@ -100,8 +100,16 @@ class ToolActivityGroup extends JPanel {
         bodyWrapper.add(bodyScroll, BorderLayout.CENTER);
         add(bodyWrapper, BorderLayout.CENTER);
 
-        spinnerTimer = new Timer(SPINNER_DELAY_MS, e -> {
-            spinner.advance();
+        int initialDelay = MotionPreference.isReduceMotionEnabled() ? 1000 : SPINNER_DELAY_MS;
+        spinnerTimer = new Timer(initialDelay, e -> {
+            boolean reduceMotion = MotionPreference.isReduceMotionEnabled();
+            int targetDelay = reduceMotion ? 1000 : SPINNER_DELAY_MS;
+            if (e.getSource() instanceof Timer timer && timer.getDelay() != targetDelay) {
+                timer.setDelay(targetDelay);
+            }
+            if (!reduceMotion) {
+                spinner.advance();
+            }
             updateHeader();
             headerLabel.repaint();
         });
@@ -206,8 +214,19 @@ class ToolActivityGroup extends JPanel {
         return bodyArea.getText();
     }
 
+    void applyFont(Font font) {
+        if (font == null) {
+            return;
+        }
+        headerLabel.setFont(UiTokens.label(font));
+        int monoSize = Math.max(9, Math.round(font.getSize2D() - 2f));
+        bodyArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, monoSize));
+        revalidate();
+        repaint();
+    }
+
     void applyTheme() {
-        bodyArea.setForeground(ThemeColors.secondaryText());
+        bodyArea.setForeground(ThemeColors.secondaryText(ThemeColors.subtleSurface()));
         updateHeader();
         repaint();
     }
@@ -240,7 +259,8 @@ class ToolActivityGroup extends JPanel {
     private void updateHeader() {
         String chevron = collapsed ? "▸ " : "▾ ";
         int displayCount = toolCallCount > 0 ? toolCallCount : lineCount;
-        headerLabel.setForeground(running ? ThemeColors.accent() : ThemeColors.secondaryText());
+        headerLabel.setForeground(running
+                ? ThemeColors.accent() : ThemeColors.secondaryText(ThemeColors.subtleSurface()));
         if (running) {
             long seconds = java.util.concurrent.TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - startedAtNanos);
             headerLabel.setIcon(spinner);

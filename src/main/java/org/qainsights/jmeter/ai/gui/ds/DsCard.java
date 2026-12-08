@@ -65,7 +65,7 @@ public class DsCard extends JPanel {
         header.setOpaque(false);
         header.add(titleLabel, BorderLayout.WEST);
         captionLabel.setHorizontalAlignment(JLabel.RIGHT);
-        header.add(captionLabel, BorderLayout.EAST);
+        header.add(captionLabel, BorderLayout.CENTER);
 
         body.setOpaque(false);
         footer.setOpaque(false);
@@ -130,7 +130,7 @@ public class DsCard extends JPanel {
             header.remove(captionLabel);
             header.add(trailing, BorderLayout.EAST);
         } else {
-            header.add(captionLabel, BorderLayout.EAST);
+            header.add(captionLabel, BorderLayout.CENTER);
         }
         updateHeaderVisibility();
         revalidate();

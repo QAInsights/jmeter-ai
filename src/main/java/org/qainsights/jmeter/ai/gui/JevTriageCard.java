@@ -34,6 +34,7 @@ class JevTriageCard extends DsCard {
     private final JTextArea advisoryText = new JTextArea();
     private final JTextArea detailsArea = new JTextArea();
     private boolean expanded;
+    private Font customFont;
 
     JevTriageCard(TriageNotice notice, String modelId) {
         super(Variant.SUBTLE);
@@ -127,9 +128,22 @@ class JevTriageCard extends DsCard {
         return detailsArea.getText();
     }
 
+    void applyFont(Font font) {
+        if (font == null) {
+            return;
+        }
+        this.customFont = font;
+        headerLabel.setFont(UiTokens.label(font));
+        summaryLabel.setFont(UiTokens.body(font));
+        advisoryText.setFont(UiTokens.caption(font));
+        detailsArea.setFont(UiTokens.mono(font));
+        revalidate();
+        repaint();
+    }
+
     void applyTheme() {
         refreshTheme();
-        Font base = javax.swing.UIManager.getFont("Label.font");
+        Font base = customFont != null ? customFont : javax.swing.UIManager.getFont("Label.font");
         headerLabel.setFont(UiTokens.label(base));
         summaryLabel.setFont(UiTokens.body(base));
         advisoryText.setFont(UiTokens.caption(base));

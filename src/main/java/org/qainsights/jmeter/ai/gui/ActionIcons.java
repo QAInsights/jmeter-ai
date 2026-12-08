@@ -75,6 +75,19 @@ public final class ActionIcons {
         });
     }
 
+    static Icon check(int size) {
+        return icon(size, (g2, x, y, s) -> {
+            int x1 = x + Math.round(s * 0.18f);
+            int y1 = y + Math.round(s * 0.54f);
+            int x2 = x + Math.round(s * 0.42f);
+            int y2 = y + Math.round(s * 0.78f);
+            int x3 = x + Math.round(s * 0.84f);
+            int y3 = y + Math.round(s * 0.24f);
+            g2.drawLine(x1, y1, x2, y2);
+            g2.drawLine(x2, y2, x3, y3);
+        });
+    }
+
     static Icon benchmark(int size) {
         return icon(size, (g2, x, y, s) -> {
             g2.drawLine(x + 2, y + 2, x + 2, y + s - 2);

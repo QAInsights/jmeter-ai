@@ -44,10 +44,12 @@ class MessageActionsBarTest {
         javax.swing.JButton copy = (javax.swing.JButton) bar.getComponent(0);
         copy.doClick();
         assertTrue(bar.isActionsVisible());
-        assertTrue(copy.getText().contains("Copied"));
+        assertEquals("Copied", copy.getToolTipText());
+        assertEquals("Copied message", copy.getAccessibleContext().getAccessibleName());
 
         bar.stopTimers();
-        assertEquals("Copy", copy.getText());
+        assertEquals("Copy this message", copy.getToolTipText());
+        assertEquals("Copy message", copy.getAccessibleContext().getAccessibleName());
         assertFalse(bar.isActionsVisible());
     }
 
@@ -59,5 +61,25 @@ class MessageActionsBarTest {
         assertNull(bar.goodButton());
         assertNull(bar.badButton());
         assertFalse(bar.isActionsVisible());
+    }
+
+    @Test
+    void idleActionsMeetContrastInDarkDarculaPalette() {
+        Object oldBg = javax.swing.UIManager.put("Panel.background", new java.awt.Color(0x2B, 0x2B, 0x2B));
+        Object oldFg = javax.swing.UIManager.put("Label.foreground", new java.awt.Color(0xBB, 0xBB, 0xBB));
+        Object oldDisabled = javax.swing.UIManager.put("Label.disabledForeground", new java.awt.Color(0x55, 0x55, 0x55));
+        try {
+            MessageActionsBar bar = new MessageActionsBar(
+                    MessageCard.Role.ASSISTANT, () -> "reply", () -> "reply", () -> "reply");
+            bar.applyTheme();
+            java.awt.Color canvas = org.qainsights.jmeter.ai.gui.theme.ThemeColors.canvas();
+            javax.swing.JButton copy = (javax.swing.JButton) bar.getComponent(0);
+            assertTrue(org.qainsights.jmeter.ai.gui.theme.ThemeColors.contrastRatio(
+                    copy.getForeground(), canvas) >= 4.5);
+        } finally {
+            javax.swing.UIManager.put("Panel.background", oldBg);
+            javax.swing.UIManager.put("Label.foreground", oldFg);
+            javax.swing.UIManager.put("Label.disabledForeground", oldDisabled);
+        }
     }
 }

@@ -2,7 +2,13 @@ package org.qainsights.jmeter.ai.correlation;
 
 import org.apache.jmeter.gui.GuiPackage;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
+import org.qainsights.jmeter.ai.gui.ds.DsButton;
+import org.qainsights.jmeter.ai.gui.ds.DsDialog;
+import org.qainsights.jmeter.ai.gui.ds.DsPopup;
+import org.qainsights.jmeter.ai.gui.ds.DsScrollPane;
+import org.qainsights.jmeter.ai.gui.ds.DsTable;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
+import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -23,7 +29,7 @@ import java.util.concurrent.ExecutionException;
 import org.qainsights.jmeter.ai.telemetry.Telemetry;
 import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
 
-public class CorrelationReviewDialog extends JDialog {
+public class CorrelationReviewDialog extends DsDialog {
 
     private static final Logger log = LoggerFactory.getLogger(CorrelationReviewDialog.class);
 
@@ -47,22 +53,35 @@ public class CorrelationReviewDialog extends JDialog {
     private SwingWorker<List<CorrelationCandidate>, Void> activeWorker;
 
     public CorrelationReviewDialog(Frame owner) {
-        super(owner, "Correlation Studio", false);
+        super(owner,
+                "Correlation Studio",
+                "Detect dynamic tokens and apply extractors across samplers",
+                null,
+                false,
+                true);
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
-        setLayout(new BorderLayout());
-        setSize(1000, 550);
+        setSize(1000, 560);
+        setMinimumSize(new Dimension(720, 420));
         setLocationRelativeTo(owner);
 
-        JPanel top = new JPanel(new FlowLayout(FlowLayout.LEFT));
-        correlateBtn = new JButton("Run & Correlate");
-        loadJtlBtn = new JButton("Load JTL");
-        cancelBtn = new JButton("Stop");
+        JPanel root = new JPanel(new BorderLayout(0, UiTokens.SPACE_2));
+        root.setOpaque(false);
+        root.setBorder(BorderFactory.createEmptyBorder(
+                UiTokens.SPACE_3, UiTokens.SPACE_4, UiTokens.SPACE_3, UiTokens.SPACE_4));
+
+        JPanel top = new JPanel(new FlowLayout(FlowLayout.LEFT, UiTokens.SPACE_2, 0));
+        top.setOpaque(false);
+        correlateBtn = new DsButton("Run & Correlate", DsButton.Kind.PRIMARY).compact();
+        loadJtlBtn = new DsButton("Load JTL", DsButton.Kind.OUTLINED).compact();
+        cancelBtn = new DsButton("Stop", DsButton.Kind.DANGER).compact();
         cancelBtn.setVisible(false);
         progressBar = new JProgressBar();
         progressBar.setIndeterminate(false);
         progressBar.setVisible(false);
-        progressBar.setPreferredSize(new Dimension(150, 22));
+        progressBar.setPreferredSize(new Dimension(150, 20));
         timerLabel = new JLabel("");
+        timerLabel.setFont(UiTokens.mono(timerLabel.getFont()));
+        timerLabel.setForeground(ThemeColors.secondaryText());
         timerLabel.setVisible(false);
         timerLabel.setPreferredSize(new Dimension(60, 22));
 
@@ -75,10 +94,10 @@ public class CorrelationReviewDialog extends JDialog {
         top.add(cancelBtn);
         top.add(progressBar);
         top.add(timerLabel);
-        add(top, BorderLayout.NORTH);
+        root.add(top, BorderLayout.NORTH);
 
         tableModel = new CandidateTableModel();
-        table = new JTable(tableModel);
+        table = DsTable.style(new JTable(tableModel));
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         table.getColumnModel().getColumn(0).setMaxWidth(40);
         table.getColumnModel().getColumn(1).setPreferredWidth(200);
@@ -87,10 +106,6 @@ public class CorrelationReviewDialog extends JDialog {
         table.getColumnModel().getColumn(4).setPreferredWidth(300);
         table.getColumnModel().getColumn(5).setPreferredWidth(150);
         table.getColumnModel().getColumn(6).setPreferredWidth(60);
-        table.setRowHeight(24);
-        table.setShowGrid(false);
-        table.setIntercellSpacing(new Dimension(8, 4));
-        table.setFillsViewportHeight(true);
 
         table.getSelectionModel().addListSelectionListener(e -> {
             if (e.getValueIsAdjusting()) return;
@@ -107,6 +122,7 @@ public class CorrelationReviewDialog extends JDialog {
         rowMenu.add(approveItem);
         rowMenu.add(rejectItem);
         rowMenu.add(goToItem);
+        DsPopup.styleMenu(rowMenu);
         table.addMouseListener(new MouseAdapter() {
             @Override
             public void mousePressed(MouseEvent e) {
@@ -123,6 +139,7 @@ public class CorrelationReviewDialog extends JDialog {
                 int row = table.rowAtPoint(e.getPoint());
                 if (row >= 0) {
                     table.setRowSelectionInterval(row, row);
+                    DsPopup.styleMenu(rowMenu);
                     rowMenu.show(table, e.getX(), e.getY());
                     e.consume();
                 }
@@ -130,35 +147,39 @@ public class CorrelationReviewDialog extends JDialog {
         });
         tableModel.addTableModelListener(e -> updateActionStates());
 
-        add(new JScrollPane(table), BorderLayout.CENTER);
+        root.add(DsScrollPane.style(new JScrollPane(table)), BorderLayout.CENTER);
 
-        JPanel bottom = new JPanel(new BorderLayout());
-        JPanel statusPanel = new JPanel(new BorderLayout());
-        statusLabel = new JLabel(" Click 'Run & Correlate' to replay the test plan, or 'Load JTL' to use an existing results file.");
+        JPanel bottom = new JPanel(new BorderLayout(UiTokens.SPACE_3, 0));
+        bottom.setOpaque(false);
+        JPanel statusPanel = new JPanel(new BorderLayout(0, 2));
+        statusPanel.setOpaque(false);
+        statusLabel = new JLabel("Click 'Run & Correlate' to replay the test plan, or 'Load JTL' to use an existing results file.");
+        statusLabel.setFont(UiTokens.caption(statusLabel.getFont()));
+        statusLabel.setForeground(ThemeColors.secondaryText());
         detailLabel = new JLabel("");
+        detailLabel.setFont(UiTokens.caption(detailLabel.getFont()));
         detailLabel.setForeground(ThemeColors.success());
         statusPanel.add(statusLabel, BorderLayout.NORTH);
         statusPanel.add(detailLabel, BorderLayout.SOUTH);
-        bottom.add(statusPanel, BorderLayout.WEST);
+        bottom.add(statusPanel, BorderLayout.CENTER);
 
-        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT));
-        selectAllBtn = new JButton("Select All");
-        deselectAllBtn = new JButton("Deselect All");
-        applyBtn = new JButton("Apply Approved");
+        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, UiTokens.SPACE_2, 0));
+        buttons.setOpaque(false);
+        selectAllBtn = new DsButton("Select All", DsButton.Kind.GHOST).compact();
+        deselectAllBtn = new DsButton("Deselect All", DsButton.Kind.GHOST).compact();
+        applyBtn = new DsButton("Apply Approved", DsButton.Kind.PRIMARY).compact();
 
-        selectAllBtn.addActionListener(e -> {
-            setAllApproved(true);
-        });
-        deselectAllBtn.addActionListener(e -> {
-            setAllApproved(false);
-        });
+        selectAllBtn.addActionListener(e -> setAllApproved(true));
+        deselectAllBtn.addActionListener(e -> setAllApproved(false));
         applyBtn.addActionListener(e -> applyCorrelation());
 
         buttons.add(selectAllBtn);
         buttons.add(deselectAllBtn);
         buttons.add(applyBtn);
         bottom.add(buttons, BorderLayout.EAST);
-        add(bottom, BorderLayout.SOUTH);
+        root.add(bottom, BorderLayout.SOUTH);
+        bodyPanel().add(root, BorderLayout.CENTER);
+
         updateActionStates();
         getRootPane().setDefaultButton(applyBtn);
         table.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
@@ -171,8 +192,6 @@ public class CorrelationReviewDialog extends JDialog {
                 }
             }
         });
-        getRootPane().registerKeyboardAction(e -> dispose(),
-                KeyStroke.getKeyStroke("ESCAPE"), JComponent.WHEN_IN_FOCUSED_WINDOW);
     }
 
     private void cancelActiveRun() {

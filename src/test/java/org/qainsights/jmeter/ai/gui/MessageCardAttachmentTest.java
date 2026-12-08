@@ -92,19 +92,17 @@ class MessageCardAttachmentTest {
         assertEquals(Boolean.TRUE, chip.getClientProperty("html.disable"));
     }
 
-    private static JLabel findChipLabel(MessageCard card) {
+    private static JLabel findChipLabel(java.awt.Container container) {
         // walk the component tree; chip labels are the JLabels WITH an icon
         // (the header's sender label has none)
-        for (java.awt.Component area : card.getComponents()) {
-            if (area instanceof javax.swing.JPanel) {
-                for (java.awt.Component inner : ((javax.swing.JPanel) area).getComponents()) {
-                    if (inner instanceof javax.swing.JPanel) {
-                        for (java.awt.Component chip : ((javax.swing.JPanel) inner).getComponents()) {
-                            if (chip instanceof JLabel && ((JLabel) chip).getIcon() != null) {
-                                return (JLabel) chip;
-                            }
-                        }
-                    }
+        for (java.awt.Component child : container.getComponents()) {
+            if (child instanceof JLabel label && label.getIcon() != null) {
+                return label;
+            }
+            if (child instanceof java.awt.Container nested) {
+                JLabel found = findChipLabel(nested);
+                if (found != null) {
+                    return found;
                 }
             }
         }

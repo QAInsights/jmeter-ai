@@ -250,12 +250,29 @@ public final class LoadShapeChart extends JComponent {
         g.setFont(UIManager.getFont("Label.font"));
         g.setColor(ThemeColors.secondaryText());
         List<Long> ticks = WorkloadChartModel.timeTicks(plan.durationSeconds());
-        for (long seconds : ticks) {
+        java.awt.FontMetrics metrics = g.getFontMetrics();
+        int minGap = 8;
+        int lastDrawnRight = Integer.MIN_VALUE;
+        int lastIndex = ticks.size() - 1;
+        int reservedLastLeft = Integer.MAX_VALUE;
+        if (lastIndex >= 0) {
+            String lastLabel = WorkloadChartModel.formatTime(ticks.get(lastIndex), plan.durationSeconds());
+            reservedLastLeft = right - metrics.stringWidth(lastLabel) - minGap;
+        }
+        for (int i = 0; i < ticks.size(); i++) {
+            long seconds = ticks.get(i);
             int x = left + (int) Math.round((right - left) * seconds / (double) plan.durationSeconds());
             String label = WorkloadChartModel.formatTime(seconds, plan.durationSeconds());
-            int labelWidth = g.getFontMetrics().stringWidth(label);
+            int labelWidth = metrics.stringWidth(label);
             int labelX = Math.max(left, Math.min(x - labelWidth / 2, right - labelWidth));
+            if (i > 0 && labelX < lastDrawnRight + minGap) {
+                continue;
+            }
+            if (i > 0 && i < lastIndex && labelX + labelWidth > reservedLastLeft) {
+                continue;
+            }
             g.drawString(label, labelX, bottom + 18);
+            lastDrawnRight = labelX + labelWidth;
         }
     }
 }

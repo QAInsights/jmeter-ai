@@ -14,6 +14,9 @@ import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
 
+import org.qainsights.jmeter.ai.gui.ds.DsDialog;
+import org.qainsights.jmeter.ai.gui.ds.DsField;
+import org.qainsights.jmeter.ai.gui.ds.DsScrollPane;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 import org.qainsights.jmeter.ai.service.prompts.PromptLibrary;
@@ -26,7 +29,7 @@ import org.qainsights.jmeter.ai.service.prompts.PromptLibrary;
  * name-derivation rules live in static package-private methods so they are
  * unit-testable without showing a modal dialog.
  */
-public final class PromptEditDialog extends JDialog {
+public final class PromptEditDialog extends DsDialog {
 
     private final PromptLibrary library;
     private final String editingOriginal;
@@ -37,30 +40,15 @@ public final class PromptEditDialog extends JDialog {
 
     private PromptEditDialog(Window owner, PromptLibrary library, String title,
             String initialName, String initialBody, String editingOriginal) {
-        super(owner, title, ModalityType.APPLICATION_MODAL);
+        super(owner, title, "Name the prompt and refine the text before saving it.", null, true, true);
         this.library = library;
         this.editingOriginal = editingOriginal;
 
         JPanel form = new JPanel(new BorderLayout(UiTokens.SPACE_3, UiTokens.SPACE_3));
-        form.setBackground(ThemeColors.surface());
+        form.setOpaque(false);
         form.setBorder(BorderFactory.createEmptyBorder(
                 UiTokens.SPACE_4, UiTokens.SPACE_4,
                 UiTokens.SPACE_4, UiTokens.SPACE_4));
-
-        JPanel heading = new JPanel();
-        heading.setLayout(new javax.swing.BoxLayout(heading, javax.swing.BoxLayout.Y_AXIS));
-        heading.setOpaque(false);
-        JLabel headingLabel = new JLabel(title);
-        headingLabel.setFont(UiTokens.title(headingLabel.getFont()));
-        headingLabel.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
-        JLabel subtitle = new JLabel("Name the prompt and refine the text before saving it.");
-        subtitle.setFont(UiTokens.caption(subtitle.getFont()));
-        subtitle.setForeground(ThemeColors.secondaryText());
-        subtitle.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
-        heading.add(headingLabel);
-        heading.add(javax.swing.Box.createVerticalStrut(UiTokens.SPACE_1));
-        heading.add(subtitle);
-        form.add(heading, BorderLayout.NORTH);
 
         JPanel editor = new JPanel(new BorderLayout(UiTokens.SPACE_2, UiTokens.SPACE_2));
         editor.setOpaque(false);
@@ -70,7 +58,7 @@ public final class PromptEditDialog extends JDialog {
         JLabel nameLabel = new JLabel("Name");
         nameLabel.setFont(UiTokens.label(nameLabel.getFont()));
         nameRow.add(nameLabel, BorderLayout.WEST);
-        nameRow.add(nameField, BorderLayout.CENTER);
+        nameRow.add(new DsField(nameField), BorderLayout.CENTER);
         editor.add(nameRow, BorderLayout.NORTH);
 
         bodyArea = new JTextArea(initialBody, 8, 40);
@@ -79,8 +67,7 @@ public final class PromptEditDialog extends JDialog {
         bodyArea.setBorder(BorderFactory.createEmptyBorder(
                 UiTokens.SPACE_2, UiTokens.SPACE_2,
                 UiTokens.SPACE_2, UiTokens.SPACE_2));
-        JScrollPane bodyScroll = new JScrollPane(bodyArea);
-        bodyScroll.setBorder(BorderFactory.createLineBorder(ThemeColors.separator(), 1, true));
+        JScrollPane bodyScroll = DsScrollPane.style(new JScrollPane(bodyArea));
         editor.add(bodyScroll, BorderLayout.CENTER);
         form.add(editor, BorderLayout.CENTER);
 
@@ -101,11 +88,7 @@ public final class PromptEditDialog extends JDialog {
         south.add(buttons, BorderLayout.EAST);
         form.add(south, BorderLayout.SOUTH);
 
-        setContentPane(form);
-        getRootPane().registerKeyboardAction(
-                e -> dispose(),
-                javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ESCAPE, 0),
-                javax.swing.JComponent.WHEN_IN_FOCUSED_WINDOW);
+        bodyPanel().add(form, BorderLayout.CENTER);
         getRootPane().setDefaultButton(save);
         setMinimumSize(new java.awt.Dimension(
                 UiTokens.PROMPT_DIALOG_MIN_WIDTH, UiTokens.PROMPT_DIALOG_MIN_HEIGHT));

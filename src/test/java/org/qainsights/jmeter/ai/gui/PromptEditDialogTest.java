@@ -26,16 +26,23 @@ class PromptEditDialogTest {
     @Test
     @org.junit.jupiter.api.condition.DisabledIfSystemProperty(
             named = "java.awt.headless", matches = "true")
-    void dialogPacksAtOrAboveItsMinimumSize() {
-        PromptEditDialog dialog = PromptEditDialog.forNew(null, library(), "body");
-        try {
-            assertTrue(dialog.getWidth()
-                    >= org.qainsights.jmeter.ai.gui.theme.UiTokens.PROMPT_DIALOG_MIN_WIDTH);
-            assertTrue(dialog.getHeight()
-                    >= org.qainsights.jmeter.ai.gui.theme.UiTokens.PROMPT_DIALOG_MIN_HEIGHT);
-        } finally {
-            dialog.dispose();
-        }
+    void dialogPacksAtOrAboveItsMinimumSize() throws Exception {
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            PromptEditDialog dialog = PromptEditDialog.forNew(null, library(), "body");
+            try {
+                assertTrue(dialog.getWidth()
+                        >= org.qainsights.jmeter.ai.gui.theme.UiTokens.PROMPT_DIALOG_MIN_WIDTH);
+                assertTrue(dialog.getHeight()
+                        >= org.qainsights.jmeter.ai.gui.theme.UiTokens.PROMPT_DIALOG_MIN_HEIGHT);
+                dialog.setModal(false);
+                dialog.setVisible(true);
+                java.awt.Component initialFocus = dialog.getFocusTraversalPolicy().getInitialComponent(dialog);
+                assertTrue(initialFocus instanceof javax.swing.JTextField,
+                        "Expected initial focus on name JTextField, got: " + initialFocus);
+            } finally {
+                dialog.dispose();
+            }
+        });
     }
 
     @Test

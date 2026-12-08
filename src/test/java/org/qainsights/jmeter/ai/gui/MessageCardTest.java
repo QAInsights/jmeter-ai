@@ -43,10 +43,14 @@ class MessageCardTest {
     void userBubblePaintsRoundedBackground() {
         MessageCard card = card(MessageCard.Role.USER);
         card.setPlainContent("hello");
-        card.setSize(300, 80);
+        card.setSize(400, 100);
+        card.doLayout();
+        for (Component c : card.getComponents()) {
+            c.doLayout();
+        }
 
         java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(
-            300, 80, java.awt.image.BufferedImage.TYPE_INT_ARGB
+            400, 100, java.awt.image.BufferedImage.TYPE_INT_ARGB
         );
         java.awt.Graphics2D g2 = img.createGraphics();
         card.paint(g2);
@@ -54,8 +58,12 @@ class MessageCardTest {
 
         int bubble = org.qainsights.jmeter.ai.gui.theme.ThemeColors
             .userBubbleBackground().getRGB();
-        // Center of the card is filled with the bubble color
-        assertEquals(bubble, img.getRGB(150, 40));
+        // Inside the right-aligned bubble (near right edge, top half) is filled with the bubble color
+        assertEquals(bubble, img.getRGB(340, 18));
+        // Left side of a short user message stays transparent (bubble is right-aligned)
+        assertEquals(0, img.getRGB(20, 18) >>> 24);
+        // Bottom band where MessageActionsBar sits is outside the bubble (stays transparent)
+        assertEquals(0, img.getRGB(300, 92) >>> 24);
         // The outer corner (inside the spacing margin) stays transparent
         assertEquals(0, img.getRGB(1, 1) >>> 24);
     }
@@ -180,17 +188,43 @@ class MessageCardTest {
     }
 
     @Test
-    void zoomScalesCopyAndSavePromptAndKeepsRoomForCopyFeedback() {
+    void zoomScalesEditAndSavePromptButtons() {
         MessageCard card = card(MessageCard.Role.USER);
-        JButton copy = action(card, "Copy");
-        int initialWidth = copy.getPreferredSize().width;
+        JButton savePrompt = action(card, "Save prompt");
+        int initialWidth = savePrompt.getPreferredSize().width;
         Font zoom = new Font(Font.DIALOG, Font.PLAIN, 24);
 
         card.applyFont(zoom);
 
-        assertEquals(UiTokens.caption(zoom), copy.getFont());
-        assertEquals(UiTokens.caption(zoom), action(card, "Save prompt").getFont());
-        assertTrue(copy.getPreferredSize().width > initialWidth);
+        assertEquals(UiTokens.caption(zoom), action(card, "Edit").getFont());
+        assertEquals(UiTokens.caption(zoom), savePrompt.getFont());
+        assertTrue(savePrompt.getPreferredSize().width > initialWidth);
+    }
+
+    @Test
+    void newlyRenderedAttachmentChipsUseCurrentZoomFont() {
+        Font zoom = new Font(Font.DIALOG, Font.PLAIN, 22);
+        MessageCard user = new MessageCard(MessageCard.Role.USER, zoom, new MessageProcessor());
+        user.setPlainContent("See [file:sample]");
+
+        JLabel chip = descendants(user).filter(JLabel.class::isInstance).map(JLabel.class::cast)
+                .filter(label -> "[file:sample]".equals(label.getText())).findFirst().orElseThrow();
+        assertEquals(UiTokens.caption(zoom), chip.getFont());
+    }
+
+    @Test
+    void zoomDuringActiveSelectionKeepsDeferredStreamTokensPending() {
+        MessageCard assistant = card(MessageCard.Role.ASSISTANT);
+        assistant.setMarkdownContent("hello world");
+        var body = findBody(assistant);
+        body.select(0, 5);
+
+        assistant.appendRawText(" **bold**");
+        assistant.applyFont(new Font(Font.DIALOG, Font.PLAIN, 20));
+
+        assertTrue(bodyText(assistant).contains("**bold**"),
+                "deferred stream tokens should stay raw while selection is active");
+        assertEquals("hello", body.getSelectedText());
     }
 
     private static JButton action(MessageCard card, String text) {
@@ -209,6 +243,32 @@ class MessageCardTest {
         MessageCard card = card(MessageCard.Role.ASSISTANT);
         card.applyFont(null); // must be tolerated
         card.applyFont(new java.awt.Font(java.awt.Font.DIALOG, java.awt.Font.PLAIN, 14));
+    }
+
+    @Test
+    void relativeTimestampFormatsAndShowsFullDateTimeInTooltip() {
+        java.time.ZoneId utc = java.time.ZoneId.of("UTC");
+        java.time.Instant base = java.time.Instant.parse("2026-12-07T14:00:00Z");
+
+        assertEquals("just now", MessageCard.formatRelativeTime(base, base.plusSeconds(30), utc));
+        assertEquals("1m ago", MessageCard.formatRelativeTime(base, base.plusSeconds(60), utc));
+        assertEquals("2h ago", MessageCard.formatRelativeTime(base, base.plusSeconds(2 * 3600 + 10), utc));
+        assertEquals("3d ago", MessageCard.formatRelativeTime(base, base.plusSeconds(3 * 86400L), utc));
+        assertEquals("Dec 7, 2026", MessageCard.formatRelativeTime(base, base.plusSeconds(10 * 86400L), utc));
+
+        MessageCard user = card(MessageCard.Role.USER);
+        user.setTimestamp(base, null);
+        user.refreshRelativeTimestamp(base.plusSeconds(120), utc);
+        JLabel userMeta = descendants(user).filter(JLabel.class::isInstance).map(JLabel.class::cast)
+                .filter(l -> l.getText().contains("2m ago")).findFirst().orElseThrow();
+        assertEquals("Dec 7, 2026, 2:00:00 PM", userMeta.getToolTipText());
+
+        MessageCard assistant = card(MessageCard.Role.ASSISTANT);
+        assistant.setTimestamp(base, "gpt-4o \u00B7 Chat");
+        assistant.refreshRelativeTimestamp(base.plusSeconds(7200), utc);
+        JLabel asstMeta = descendants(assistant).filter(JLabel.class::isInstance).map(JLabel.class::cast)
+                .filter(l -> l.getText().contains("gpt-4o") && l.getText().contains("2h ago")).findFirst().orElseThrow();
+        assertEquals("gpt-4o \u00B7 Chat \u00B7 Dec 7, 2026, 2:00:00 PM", asstMeta.getToolTipText());
     }
 
     private static String bodyText(MessageCard card) {

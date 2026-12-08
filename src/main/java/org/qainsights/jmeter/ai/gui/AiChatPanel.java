@@ -1298,7 +1298,8 @@ public class AiChatPanel
         if (recordingControl == null && titleStack == null) {
             return;
         }
-        boolean narrow = width < UiTokens.HEADER_COMPACT_WIDTH;
+        int requiredFullWidth = Math.max(UiTokens.HEADER_COMPACT_WIDTH, measureFullHeaderWidth());
+        boolean narrow = width < requiredFullWidth;
         if (recordingControl != null) {
             if (recordingControl instanceof org.qainsights.jmeter.ai.record.RecordingControlPanel recordingPanel) {
                 recordingPanel.setCompact(narrow);
@@ -1308,6 +1309,25 @@ public class AiChatPanel
         if (titleStack != null) {
             titleStack.setVisible(!narrow || !recordingEnabled);
         }
+    }
+
+    private int measureFullHeaderWidth() {
+        if (headerPanel == null || headerPanel.getComponentCount() == 0
+                || !(headerPanel.getComponent(0) instanceof JPanel titleRow)) {
+            return UiTokens.HEADER_COMPACT_WIDTH;
+        }
+        Insets insets = headerPanel.getInsets();
+        int total = insets.left + insets.right + UiTokens.SPACE_3;
+        for (Component child : titleRow.getComponents()) {
+            total += child.getPreferredSize().width;
+        }
+        if (titleStack != null && !titleStack.isVisible()) {
+            total += titleStack.getPreferredSize().width;
+        }
+        if (recordingControl != null && !recordingControl.isVisible()) {
+            total += recordingControl.getPreferredSize().width;
+        }
+        return total;
     }
 
     /**

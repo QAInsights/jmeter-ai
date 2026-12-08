@@ -93,7 +93,8 @@ final class WelcomePanel extends JPanel {
 
         String firstLine = this.markdown.lines().findFirst().orElse("");
         heading = (!cards.isEmpty() || onUseCaseClick != null) && firstLine.startsWith("# ")
-                ? new JLabel(firstLine.substring(2)) : null;
+                ? new JLabel("<html>" + WelcomeCardSpec.escapeHtml(firstLine.substring(2)) + "</html>")
+                : null;
         String contentMarkdown = heading == null ? this.markdown
                 : this.markdown.substring(firstLine.length()).stripLeading();
         if (heading != null) {
@@ -121,7 +122,10 @@ final class WelcomePanel extends JPanel {
                 }
             }
         });
-        applyFont(font);
+        if (font != null) {
+            content.setFont(font);
+            content.getStyledDocument().putProperty("featherwand.baseFont", font);
+        }
         render(contentMarkdown);
         body.add(content);
         if (connect != null) {
@@ -166,6 +170,7 @@ final class WelcomePanel extends JPanel {
         constraints.anchor = GridBagConstraints.NORTHWEST;
         constraints.insets = new Insets(0, 0, 0, 0);
         add(body, constraints);
+        applyFont(font);
         updateContentSize(UiTokens.WELCOME_DEFAULT_WIDTH);
     }
 
@@ -204,9 +209,20 @@ final class WelcomePanel extends JPanel {
 
     void applyFont(Font font) {
         if (font != null) {
+            Font previousBase = (Font) content.getStyledDocument().getProperty("featherwand.baseFont");
             content.setFont(font);
+            content.getStyledDocument().putProperty("featherwand.baseFont", font);
             if (heading != null) {
                 heading.setFont(UiTokens.title(font));
+            }
+            if (actionRow != null) {
+                for (Component child : actionRow.getComponents()) {
+                    if (child == connectButton) {
+                        child.setFont(UiTokens.label(font));
+                    } else if (child instanceof javax.swing.JButton button) {
+                        button.setFont(UiTokens.caption(font));
+                    }
+                }
             }
             if (useCaseGrid != null) {
                 useCaseGrid.applyFont(font);
@@ -214,8 +230,17 @@ final class WelcomePanel extends JPanel {
             for (WelcomeLinkCard card : cards) {
                 card.applyFont(font);
             }
+            if (!font.equals(previousBase) && content.getStyledDocument().getLength() > 0) {
+                render(contentMarkdown());
+            }
             revalidate();
         }
+    }
+
+    private String contentMarkdown() {
+        String firstLine = this.markdown.lines().findFirst().orElse("");
+        return heading == null ? this.markdown
+                : this.markdown.substring(firstLine.length()).stripLeading();
     }
 
     void applyTheme() {
@@ -231,6 +256,10 @@ final class WelcomePanel extends JPanel {
         if (style != null) {
             StyleConstants.setForeground(style, ThemeColors.foreground());
         }
+        String firstLine = this.markdown.lines().findFirst().orElse("");
+        String contentMarkdown = heading == null ? this.markdown
+                : this.markdown.substring(firstLine.length()).stripLeading();
+        render(contentMarkdown);
         for (WelcomeLinkCard card : cards) {
             card.applyTheme();
         }
@@ -239,6 +268,15 @@ final class WelcomePanel extends JPanel {
 
     private void updateContentSize(int width) {
         int resolvedWidth = Math.max(UiTokens.WELCOME_MIN_WIDTH, width);
+        if (heading != null) {
+            Object view = heading.getClientProperty(javax.swing.plaf.basic.BasicHTML.propertyKey);
+            if (view instanceof javax.swing.text.View htmlView) {
+                htmlView.setSize(resolvedWidth, Short.MAX_VALUE);
+                int headingHeight = (int) Math.ceil(htmlView.getPreferredSpan(javax.swing.text.View.Y_AXIS));
+                heading.setPreferredSize(new Dimension(resolvedWidth, headingHeight));
+                heading.setMaximumSize(new Dimension(resolvedWidth, headingHeight));
+            }
+        }
         updateActionRowSize(Math.max(1, width));
         Insets contentInsets = content.getInsets();
         javax.swing.text.View rootView = content.getUI().getRootView(content);
@@ -311,6 +349,7 @@ final class WelcomePanel extends JPanel {
     private void render(String contentMarkdown) {
         try {
             StyledDocument document = content.getStyledDocument();
+            document.remove(0, document.getLength());
             Style style = document.getStyle("default");
             if (style != null) {
                 StyleConstants.setForeground(style, ThemeColors.foreground());

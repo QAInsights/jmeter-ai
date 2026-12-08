@@ -53,6 +53,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
     private Consumer<FollowUpChipsPanel.Suggestion> followUpHandler;
     private FollowUpChipsPanel followUpChipsPanel;
     private javax.swing.JLabel inlineNotice;
+    private final javax.swing.Timer timestampTimer;
 
     TranscriptView(Font baseFont) {
         this.baseFont = baseFont;
@@ -61,6 +62,25 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         setBorder(BorderFactory.createEmptyBorder(
                 UiTokens.SPACE_2, UiTokens.SPACE_1, UiTokens.SPACE_2, UiTokens.SPACE_1));
         add(glue);
+        timestampTimer = new javax.swing.Timer(30_000, e -> refreshRelativeTimestamps());
+    }
+
+    @Override
+    public void addNotify() {
+        super.addNotify();
+        timestampTimer.start();
+    }
+
+    @Override
+    public void removeNotify() {
+        timestampTimer.stop();
+        super.removeNotify();
+    }
+
+    private void refreshRelativeTimestamps() {
+        for (MessageCard card : cards) {
+            card.refreshRelativeTimestamp();
+        }
     }
 
     // --- Messages -----------------------------------------------------------
@@ -171,7 +191,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         card.setAttachmentLookup(attachmentLookup);
         card.setSavePromptHandler(savePromptHandler);
         card.setEditHandler(editPromptHandler);
-        card.setMetadata(currentTimeLabel());
+        card.setTimestamp(java.time.Instant.now(), null);
         card.setPlainContent(text);
         addCard(card);
         if (javax.swing.SwingUtilities.getAncestorOfClass(TranscriptScrollContainer.class, this)
@@ -186,7 +206,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         MessageCard card = new MessageCard(
             MessageCard.Role.ASSISTANT, baseFont, messageProcessor
         );
-        card.setMetadata(assistantMetadata());
+        card.setTimestamp(java.time.Instant.now(), assistantMetadataPrefix());
         card.setMarkdownContent(markdown);
         addCard(card);
         attachRetryToLatestAssistant(card);
@@ -208,7 +228,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         Color bg = ThemeColors.subtleSurface();
         Color tone = color != null ? color : ThemeColors.secondaryText(bg);
         styleSystemNote(note, tone, bg);
-        note.setFont(UiTokens.caption(note.getFont()));
+        note.setFont(UiTokens.caption(baseFont != null ? baseFont : note.getFont()));
         note.setAlignmentX(Component.LEFT_ALIGNMENT);
         insertBeforeGlue(note);
         relayout(note);
@@ -294,7 +314,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         streamingCard = new MessageCard(
             MessageCard.Role.ASSISTANT, baseFont, messageProcessor
         );
-        streamingCard.setMetadata(assistantMetadata());
+        streamingCard.setTimestamp(java.time.Instant.now(), assistantMetadataPrefix());
         addCard(streamingCard);
     }
 
@@ -369,6 +389,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         dismissWelcome();
         if (activityGroup == null || !activityGroup.isRunning()) {
             activityGroup = new ToolActivityGroup();
+            activityGroup.applyFont(baseFont);
             activityGroup.setAlignmentX(Component.LEFT_ALIGNMENT);
             insertBeforeGlue(activityGroup);
         }
@@ -380,6 +401,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         dismissWelcome();
         finishActivityIfRunning();
         JevRouteCard card = new JevRouteCard(notice, modelId);
+        card.applyFont(baseFont);
         routeCards.add(card);
         insertBeforeGlue(card);
         relayout(card);
@@ -390,6 +412,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         dismissWelcome();
         finishActivityIfRunning();
         JevTriageCard card = new JevTriageCard(notice, modelId);
+        card.applyFont(baseFont);
         triageCards.add(card);
         insertBeforeGlue(card);
         relayout(card);
@@ -449,6 +472,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
     QuietButton addAgentUndoFooter(String summary, Runnable undoAction) {
         dismissWelcome();
         JPanel footer = new JPanel(new java.awt.BorderLayout(UiTokens.SPACE_2, 0));
+        footer.putClientProperty("featherwand.undoFooter", Boolean.TRUE);
         footer.setOpaque(true);
         footer.setBackground(ThemeColors.accentSoft());
         footer.setBorder(BorderFactory.createCompoundBorder(
@@ -460,11 +484,12 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
 
         javax.swing.JLabel summaryLabel = new javax.swing.JLabel(
                 summary == null || summary.isBlank() ? "Test plan updated" : summary);
-        summaryLabel.setFont(UiTokens.caption(summaryLabel.getFont()));
+        summaryLabel.setFont(UiTokens.caption(baseFont != null ? baseFont : summaryLabel.getFont()));
         summaryLabel.setForeground(ThemeColors.foreground());
         footer.add(summaryLabel, java.awt.BorderLayout.CENTER);
 
         QuietButton undoBtn = new QuietButton("Undo changes", QuietButton.Kind.OUTLINED).compact();
+        undoBtn.setFont(UiTokens.caption(baseFont != null ? baseFont : undoBtn.getFont()));
         undoBtn.addActionListener(e -> undoAction.run());
         footer.add(undoBtn, java.awt.BorderLayout.EAST);
 
@@ -487,6 +512,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         if (thinkingCard == null || !thinkingCard.isRunning()) {
             finishReasoningIfRunning();
             thinkingCard = new ThinkingCard();
+            thinkingCard.applyFont(baseFont);
             thinkingCard.setAlignmentX(Component.LEFT_ALIGNMENT);
             insertBeforeGlue(thinkingCard);
         }
@@ -507,6 +533,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         dismissWelcome();
         finishReasoningIfRunning();
         ThinkingCard card = new ThinkingCard();
+        card.applyFont(baseFont);
         card.setAlignmentX(Component.LEFT_ALIGNMENT);
         insertBeforeGlue(card);
         card.appendText(reasoning);
@@ -530,6 +557,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         }
         dismissWelcome();
         thinkingRow = new ThinkingRow();
+        thinkingRow.applyFont(baseFont);
         insertBeforeGlue(thinkingRow);
         relayout(thinkingRow);
     }
@@ -570,18 +598,56 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         repaint();
     }
 
-    /** Propagates a new base font to all message cards (zoom support). */
+    /** Propagates a new base font to all transcript items (zoom support). */
     void applyFont(Font font) {
         this.baseFont = font;
-        for (MessageCard card : cards) {
-            card.applyFont(font);
+        for (Component child : getComponents()) {
+            if (child instanceof MessageCard card) {
+                card.applyFont(font);
+                relayout(card);
+            } else if (child instanceof ThinkingCard card) {
+                card.applyFont(font);
+                relayout(card);
+            } else if (child instanceof ThinkingRow row) {
+                row.applyFont(font);
+                relayout(row);
+            } else if (child instanceof ToolActivityGroup group) {
+                group.applyFont(font);
+                relayout(group);
+            } else if (child instanceof FixResultCard card) {
+                card.applyFont(font);
+                relayout(card);
+            } else if (child instanceof JevRouteCard card) {
+                card.applyFont(font);
+                relayout(card);
+            } else if (child instanceof JevTriageCard card) {
+                card.applyFont(font);
+                relayout(card);
+            } else if (child instanceof WelcomePanel welcome) {
+                welcome.applyFont(font);
+                relayout(welcome);
+            } else if (child instanceof FollowUpChipsPanel chips) {
+                chips.applyFont(font);
+                relayout(chips);
+            } else if (child instanceof JPanel panel
+                    && Boolean.TRUE.equals(panel.getClientProperty("featherwand.undoFooter"))
+                    && font != null) {
+                Font caption = UiTokens.caption(font);
+                for (Component sub : panel.getComponents()) {
+                    sub.setFont(caption);
+                }
+                relayout(panel);
+            } else if (child instanceof JTextArea note && font != null) {
+                note.setFont(UiTokens.caption(font));
+                relayout(note);
+            }
         }
-        if (welcomePanel != null) {
-            welcomePanel.applyFont(font);
+        if (inlineNotice != null) {
+            styleInlineNotice(inlineNotice);
+            relayout(inlineNotice);
         }
-        if (followUpChipsPanel != null) {
-            followUpChipsPanel.applyFont(font);
-        }
+        revalidate();
+        repaint();
     }
 
     /** Re-applies theme-derived colors on look-and-feel changes. */
@@ -603,8 +669,25 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
                 card.applyTheme();
             } else if (child instanceof JevTriageCard card) {
                 card.applyTheme();
+            } else if (child instanceof FixResultCard card) {
+                card.applyTheme();
             } else if (child instanceof MakeItPassOffer offer) {
                 offer.applyTheme();
+            } else if (child instanceof JPanel panel
+                    && Boolean.TRUE.equals(panel.getClientProperty("featherwand.undoFooter"))) {
+                panel.setBackground(ThemeColors.accentSoft());
+                panel.setBorder(BorderFactory.createCompoundBorder(
+                        BorderFactory.createMatteBorder(0, 3, 0, 0, ThemeColors.accent()),
+                        BorderFactory.createEmptyBorder(
+                                UiTokens.SPACE_2, UiTokens.SPACE_3,
+                                UiTokens.SPACE_2, UiTokens.SPACE_3)));
+                for (Component sub : panel.getComponents()) {
+                    if (sub instanceof javax.swing.JLabel lbl) {
+                        lbl.setForeground(ThemeColors.foreground());
+                    } else if (sub instanceof javax.swing.AbstractButton btn) {
+                        btn.setEnabled(btn.isEnabled());
+                    }
+                }
             } else if (child instanceof JTextArea note) {
                 Color bg = ThemeColors.subtleSurface();
                 String toneKind = (String) note.getClientProperty(SYSTEM_NOTE_TONE_KEY);
@@ -618,12 +701,13 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         repaint();
     }
 
-    private static void styleInlineNotice(javax.swing.JLabel notice) {
+    private void styleInlineNotice(javax.swing.JLabel notice) {
         Color tone = ThemeColors.success();
         notice.setOpaque(true);
         notice.setForeground(tone);
         notice.setBackground(ThemeColors.subtleSurface());
-        notice.setFont(UiTokens.caption(notice.getFont()));
+        Font sourceFont = baseFont != null ? baseFont : javax.swing.UIManager.getFont("Label.font");
+        notice.setFont(UiTokens.caption(sourceFont != null ? sourceFont : notice.getFont()));
         notice.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createMatteBorder(0, 3, 0, 0, tone),
                 BorderFactory.createEmptyBorder(
@@ -727,17 +811,9 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         }
     }
 
-    private String assistantMetadata() {
+    private String assistantMetadataPrefix() {
         String base = assistantMetadataSupplier == null ? null : assistantMetadataSupplier.get();
-        String time = currentTimeLabel();
-        if (base == null || base.isBlank()) {
-            return time;
-        }
-        return base + " \u00B7 " + time;
-    }
-
-    private static String currentTimeLabel() {
-        return java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"));
+        return (base == null || base.isBlank()) ? null : base;
     }
 
     /**

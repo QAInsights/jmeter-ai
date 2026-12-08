@@ -109,4 +109,26 @@ class ToolActivityGroupTest {
             group.dispose();
         }
     }
+
+    @Test
+    void bodyAndHeaderMeetContrastInDarkDarculaPalette() {
+        Object oldBg = javax.swing.UIManager.put("Panel.background", new java.awt.Color(0x2B, 0x2B, 0x2B));
+        Object oldFg = javax.swing.UIManager.put("Label.foreground", new java.awt.Color(0xBB, 0xBB, 0xBB));
+        Object oldDisabled = javax.swing.UIManager.put("Label.disabledForeground", new java.awt.Color(0x55, 0x55, 0x55));
+        ToolActivityGroup group = new ToolActivityGroup();
+        try {
+            group.addLine("→ tool_call");
+            group.finish();
+            group.applyTheme();
+            java.awt.Color surface = org.qainsights.jmeter.ai.gui.theme.ThemeColors.subtleSurface();
+            javax.swing.JLabel header = (javax.swing.JLabel) group.getComponent(0);
+            assertTrue(org.qainsights.jmeter.ai.gui.theme.ThemeColors.contrastRatio(
+                    header.getForeground(), surface) >= 4.5);
+        } finally {
+            group.dispose();
+            javax.swing.UIManager.put("Panel.background", oldBg);
+            javax.swing.UIManager.put("Label.foreground", oldFg);
+            javax.swing.UIManager.put("Label.disabledForeground", oldDisabled);
+        }
+    }
 }

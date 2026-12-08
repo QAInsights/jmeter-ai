@@ -119,9 +119,11 @@ class MarkdownRenderer {
         SimpleAttributeSet italic = new SimpleAttributeSet(normal);
         StyleConstants.setItalic(italic, true);
 
-        SimpleAttributeSet heading1 = headingOf(bold, 6);
-        SimpleAttributeSet heading2 = headingOf(bold, 4);
-        SimpleAttributeSet heading3 = headingOf(bold, 2);
+        Object baseFontProp = doc.getProperty("featherwand.baseFont");
+        int baseFontSize = baseFontProp instanceof Font f ? f.getSize() : 12;
+        SimpleAttributeSet heading1 = headingOf(bold, baseFontSize, 6);
+        SimpleAttributeSet heading2 = headingOf(bold, baseFontSize, 4);
+        SimpleAttributeSet heading3 = headingOf(bold, baseFontSize, 2);
 
         SimpleAttributeSet codeStyle = new SimpleAttributeSet();
         StyleConstants.setFontFamily(codeStyle, "Monospaced");
@@ -229,12 +231,9 @@ class MarkdownRenderer {
         return sb.toString();
     }
 
-    private static SimpleAttributeSet headingOf(SimpleAttributeSet base, int plus) {
+    private static SimpleAttributeSet headingOf(SimpleAttributeSet base, int baseSize, int plus) {
         SimpleAttributeSet heading = new SimpleAttributeSet(base);
-        StyleConstants.setFontSize(
-            heading,
-            StyleConstants.getFontSize(base) + plus
-        );
+        StyleConstants.setFontSize(heading, baseSize + plus);
         return heading;
     }
 

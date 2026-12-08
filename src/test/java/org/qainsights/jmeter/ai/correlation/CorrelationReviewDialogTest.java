@@ -92,11 +92,25 @@ class CorrelationReviewDialogTest {
     }
 
     private static JTable candidateTable(CorrelationReviewDialog dialog) {
-        return Arrays.stream(dialog.getContentPane().getComponents())
-                .filter(JScrollPane.class::isInstance)
-                .map(JScrollPane.class::cast)
-                .map(pane -> (JTable) pane.getViewport().getView())
-                .findFirst().orElseThrow();
+        return findTable(dialog.getContentPane());
+    }
+
+    private static JTable findTable(java.awt.Container container) {
+        for (java.awt.Component child : container.getComponents()) {
+            if (child instanceof JTable table) {
+                return table;
+            }
+            if (child instanceof JScrollPane pane && pane.getViewport().getView() instanceof JTable table) {
+                return table;
+            }
+            if (child instanceof java.awt.Container nested) {
+                JTable found = findTable(nested);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
     }
 
     private static void pressTableEnter(JTable table) {

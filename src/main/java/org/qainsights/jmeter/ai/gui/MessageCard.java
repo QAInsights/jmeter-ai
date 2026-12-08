@@ -92,6 +92,12 @@ class MessageCard extends JPanel {
     };
     private String pendingMarkdown;
     private boolean markdownRendered;
+    private boolean streamTokensDeferred;
+    private final javax.swing.event.CaretListener selectionCollapseListener = event -> {
+        if (event.getDot() == event.getMark()) {
+            flushDeferredMarkdownIfUnselected();
+        }
+    };
     private final StreamingMarkdownController streamMarkdown =
             new StreamingMarkdownController(this::renderStreamedMarkdown);
 
@@ -101,31 +107,30 @@ class MessageCard extends JPanel {
         this.messageProcessor = messageProcessor;
 
         // Always non-opaque: the user bubble's rounded background is painted
-        // manually in paintComponent (a JPanel background fill is rectangular).
+        // manually on the inner bubble panel (a JPanel fill is rectangular).
         setOpaque(false);
-        setBorder(
-            BorderFactory.createCompoundBorder(
-                BorderFactory.createEmptyBorder(
-                        UiTokens.SPACE_1, UiTokens.SPACE_2,
-                        UiTokens.SPACE_1, UiTokens.SPACE_2),
-                BorderFactory.createEmptyBorder(
-                        UiTokens.SPACE_2, UiTokens.SPACE_3,
-                        UiTokens.SPACE_3, UiTokens.SPACE_3)
-            )
-        );
+        if (role == Role.USER) {
+            setBorder(BorderFactory.createEmptyBorder(
+                    UiTokens.SPACE_1, UiTokens.SPACE_2,
+                    UiTokens.SPACE_1, UiTokens.SPACE_2));
+        } else {
+            setBorder(BorderFactory.createEmptyBorder(
+                    UiTokens.SPACE_2, UiTokens.SPACE_3,
+                    UiTokens.SPACE_1, UiTokens.SPACE_3));
+        }
 
         JPanel top = new JPanel();
         top.setLayout(new BoxLayout(top, BoxLayout.Y_AXIS));
         top.setOpaque(false);
         top.add(createHeader());
-        chipsPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
+        chipsPanel = new JPanel(new WrapLayout(FlowLayout.LEFT, 4, 2));
         chipsPanel.setOpaque(false);
         chipsPanel.setVisible(false);
         top.add(chipsPanel);
-        add(top, BorderLayout.NORTH);
 
         body = MarkdownLinkSupport.createPane();
         body.setEditable(false);
+        body.setCaretColor(new Color(0, 0, 0, 0));
         ((DefaultCaret) body.getCaret()).setUpdatePolicy(DefaultCaret.NEVER_UPDATE);
         body.addMouseMotionListener(new MouseMotionAdapter() {
             @Override
@@ -138,13 +143,18 @@ class MessageCard extends JPanel {
                 }
             }
         });
-        body.addCaretListener(event -> {
-            if (event.getDot() == event.getMark() && pendingMarkdown != null) {
-                SwingUtilities.invokeLater(this::renderPendingMarkdown);
-            }
-        });
+        body.addCaretListener(selectionCollapseListener);
         body.setOpaque(false);
-        add(body, BorderLayout.CENTER);
+        body.setMargin(role == Role.USER
+                ? new Insets(UiTokens.SPACE_1, 0, 0, 0)
+                : new Insets(6, 0, 4, 0));
+        if (role == Role.USER) {
+            JPanel bubblePanel = createUserBubblePanel(top, body);
+            add(new UserBubbleRow(bubblePanel, top, body), BorderLayout.CENTER);
+        } else {
+            add(top, BorderLayout.NORTH);
+            add(body, BorderLayout.CENTER);
+        }
         actionsBar = new MessageActionsBar(
                 role,
                 () -> role == Role.USER ? textWithAttachmentNames() : getText(),
@@ -193,13 +203,80 @@ class MessageCard extends JPanel {
         actionsBar.setRetryHandler(handler);
     }
 
+    private java.time.Instant createdAt;
+    private String metadataPrefix;
+
     void setMetadata(String metadata) {
+        this.createdAt = null;
+        this.metadataPrefix = null;
         if (metaLabel != null) {
             boolean hasMeta = metadata != null && !metadata.isBlank();
             metaLabel.setText(hasMeta ? "\u00B7 " + metadata : "");
             metaLabel.setToolTipText(hasMeta ? metadata : null);
             metaLabel.setVisible(hasMeta);
         }
+    }
+
+    /**
+     * Displays a relative timestamp ({@code just now}, {@code 1m ago}, {@code 2h ago}, ...)
+     * alongside optional prefix metadata (e.g. model and mode), while setting the
+     * hover tooltip to the full date and timestamp.
+     */
+    void setTimestamp(java.time.Instant createdAt, String prefixMetadata) {
+        this.createdAt = createdAt;
+        this.metadataPrefix = prefixMetadata;
+        refreshRelativeTimestamp(java.time.Instant.now(), java.time.ZoneId.systemDefault());
+    }
+
+    void refreshRelativeTimestamp() {
+        if (createdAt != null) {
+            refreshRelativeTimestamp(java.time.Instant.now(), java.time.ZoneId.systemDefault());
+        }
+    }
+
+    void refreshRelativeTimestamp(java.time.Instant now, java.time.ZoneId zone) {
+        if (createdAt == null || metaLabel == null) {
+            return;
+        }
+        String relative = formatRelativeTime(createdAt, now, zone);
+        String full = formatFullTimestamp(createdAt, zone);
+        boolean hasPrefix = metadataPrefix != null && !metadataPrefix.isBlank();
+        String display = hasPrefix ? metadataPrefix + " \u00B7 " + relative : relative;
+        String tooltip = hasPrefix ? metadataPrefix + " \u00B7 " + full : full;
+        metaLabel.setText("\u00B7 " + display);
+        metaLabel.setToolTipText(tooltip);
+        metaLabel.setVisible(true);
+        if (senderLabel != null) {
+            senderLabel.setToolTipText(full);
+        }
+    }
+
+    static String formatRelativeTime(java.time.Instant createdAt, java.time.Instant now, java.time.ZoneId zone) {
+        long seconds = Math.max(0L, java.time.Duration.between(createdAt, now).getSeconds());
+        if (seconds < 60) {
+            return "just now";
+        }
+        long minutes = seconds / 60;
+        if (minutes < 60) {
+            return minutes + "m ago";
+        }
+        long hours = minutes / 60;
+        if (hours < 24) {
+            return hours + "h ago";
+        }
+        long days = hours / 24;
+        if (days < 7) {
+            return days + "d ago";
+        }
+        return java.time.format.DateTimeFormatter.ofPattern("MMM d, yyyy", java.util.Locale.US)
+                .withZone(zone)
+                .format(createdAt);
+    }
+
+    static String formatFullTimestamp(java.time.Instant createdAt, java.time.ZoneId zone) {
+        return java.time.format.DateTimeFormatter.ofPattern("MMM d, yyyy, h:mm:ss a", java.util.Locale.US)
+                .withZone(zone)
+                .format(createdAt);
     }
 
     /**
@@ -303,6 +380,7 @@ class MessageCard extends JPanel {
     void setMarkdownContent(String markdown) {
         streamMarkdown.stop();
         pendingMarkdown = null;
+        streamTokensDeferred = false;
         rawText.setLength(0);
         rawText.append(markdown);
         markdownRendered = true;
@@ -318,12 +396,34 @@ class MessageCard extends JPanel {
                 StyleConstants.setForeground(defaultStyle, ThemeColors.foreground());
             }
             messageProcessor.appendMessage(doc, markdown, null, true);
+            while (doc.getLength() > 0 && "\n".equals(doc.getText(doc.getLength() - 1, 1))) {
+                doc.remove(doc.getLength() - 1, 1);
+            }
         } catch (BadLocationException e) {
             log.error("Error rendering message markdown", e);
         }
         installHoverTracking(body);
+        attachEmbeddedSelectionListeners(body.getStyledDocument());
         revalidate();
         repaint();
+    }
+
+    private void attachEmbeddedSelectionListeners(StyledDocument doc) {
+        for (JTextArea area : embeddedTextAreas(doc)) {
+            area.removeCaretListener(selectionCollapseListener);
+            area.addCaretListener(selectionCollapseListener);
+        }
+    }
+
+    private void flushDeferredMarkdownIfUnselected() {
+        if (hasActiveSelection()) {
+            return;
+        }
+        if (pendingMarkdown != null) {
+            SwingUtilities.invokeLater(this::renderPendingMarkdown);
+        } else if (streamTokensDeferred) {
+            SwingUtilities.invokeLater(this::renderStreamedMarkdown);
+        }
     }
 
     void finishStreamingText(String markdown) {
@@ -346,6 +446,7 @@ class MessageCard extends JPanel {
 
     private void fitRenderedHeight() {
         setMaximumSize(new Dimension(Integer.MAX_VALUE, getPreferredSize().height));
+        revalidate();
     }
 
     private record Selection(int dot, int mark, boolean visible) {
@@ -387,6 +488,7 @@ class MessageCard extends JPanel {
             streamMarkdown.onToken(rawText.length());
             return;
         }
+        streamTokensDeferred = true;
         try {
             StyledDocument doc = body.getStyledDocument();
             doc.insertString(doc.getLength(), token, new SimpleAttributeSet());
@@ -397,6 +499,7 @@ class MessageCard extends JPanel {
 
     private void renderStreamedMarkdown() {
         if (!hasActiveSelection()) {
+            streamTokensDeferred = false;
             markdownRendered = true;
             renderMarkdown(rawText.toString());
             fitRenderedHeight();
@@ -426,6 +529,7 @@ class MessageCard extends JPanel {
     /** Shows plain text without markdown parsing (e.g. user messages). */
     void setPlainContent(String text) {
         markdownRendered = false;
+        streamTokensDeferred = false;
         rawText.setLength(0);
         rawText.append(text);
         java.util.List<String> markerIds =
@@ -441,7 +545,7 @@ class MessageCard extends JPanel {
         } catch (BadLocationException e) {
             log.error("Error rendering plain message", e);
         }
-        revalidate();
+        fitRenderedHeight();
         repaint();
     }
 
@@ -462,7 +566,8 @@ class MessageCard extends JPanel {
             }
             // File names come from disk - never render them as HTML.
             JLabel chip = LabelUtils.plain(label, AttachIcons.document(11), JLabel.LEFT);
-            chip.setFont(chip.getFont().deriveFont(Font.PLAIN, 10f));
+            Font base = body != null && body.getFont() != null ? body.getFont() : chip.getFont();
+            chip.setFont(UiTokens.caption(base));
             chip.setForeground(ThemeColors.secondaryText());
             chipsPanel.add(chip);
         }
@@ -479,10 +584,24 @@ class MessageCard extends JPanel {
     void applyFont(Font font) {
         if (font != null) {
             body.setFont(font);
+            body.getStyledDocument().putProperty("featherwand.baseFont", font);
             if (senderLabel != null) {
                 senderLabel.setFont(UiTokens.label(font));
             }
+            if (metaLabel != null) {
+                metaLabel.setFont(UiTokens.caption(font));
+            }
+            if (chipsPanel != null) {
+                Font chipFont = UiTokens.caption(font);
+                for (Component chip : chipsPanel.getComponents()) {
+                    chip.setFont(chipFont);
+                }
+            }
             actionsBar.applyFont(font);
+            if (markdownRendered && pendingMarkdown == null && !streamTokensDeferred) {
+                rebuildMarkdownPreservingSelection();
+            }
+            fitRenderedHeight();
         }
     }
 
@@ -509,23 +628,28 @@ class MessageCard extends JPanel {
                 StyleConstants.setForeground(defaultStyle, fg);
             }
             if (markdownRendered && pendingMarkdown == null) {
-                int dot = body.getCaret().getDot();
-                int mark = body.getCaret().getMark();
-                List<Selection> codeSelections = embeddedTextAreas(doc).stream()
-                        .map(area -> new Selection(area.getCaret())).toList();
-                renderMarkdown(rawText.toString());
-                body.getCaret().setDot(Math.min(mark, doc.getLength()));
-                body.getCaret().moveDot(Math.min(dot, doc.getLength()));
-                if (!codeSelections.isEmpty()) {
-                    List<JTextArea> codeAreas = embeddedTextAreas(doc);
-                    for (int i = 0; i < Math.min(codeSelections.size(), codeAreas.size()); i++) {
-                        codeSelections.get(i).restore(codeAreas.get(i).getCaret());
-                    }
-                }
+                rebuildMarkdownPreservingSelection();
                 fitRenderedHeight();
             }
         }
         repaint();
+    }
+
+    private void rebuildMarkdownPreservingSelection() {
+        StyledDocument doc = body.getStyledDocument();
+        int dot = body.getCaret().getDot();
+        int mark = body.getCaret().getMark();
+        List<Selection> codeSelections = embeddedTextAreas(doc).stream()
+                .map(area -> new Selection(area.getCaret())).toList();
+        renderMarkdown(rawText.toString());
+        body.getCaret().setDot(Math.min(mark, doc.getLength()));
+        body.getCaret().moveDot(Math.min(dot, doc.getLength()));
+        if (!codeSelections.isEmpty()) {
+            List<JTextArea> codeAreas = embeddedTextAreas(doc);
+            for (int i = 0; i < Math.min(codeSelections.size(), codeAreas.size()); i++) {
+                codeSelections.get(i).restore(codeAreas.get(i).getCaret());
+            }
+        }
     }
 
     private void applySenderTheme() {
@@ -538,36 +662,178 @@ class MessageCard extends JPanel {
         }
     }
 
+    private static final double USER_BUBBLE_MAX_WIDTH_RATIO = 0.85;
+    private static final int USER_BUBBLE_MIN_WIDTH = 120;
+
     /**
-     * Paints the user bubble as a rounded card (fill + subtle 1px border)
-     * inside the outer spacing margin. Assistant cards paint nothing here
-     * and stay flat.
+     * Wraps a user message's header and body in a rounded card (fill + subtle
+     * 1px border) so the bubble hugs the text while {@link MessageActionsBar}
+     * sits cleanly underneath outside the bubble.
      */
-    @Override
-    protected void paintComponent(java.awt.Graphics g) {
-        if (role == Role.USER) {
-            java.awt.Graphics2D g2 = (java.awt.Graphics2D) g.create();
-            try {
-                g2.setRenderingHint(
-                    java.awt.RenderingHints.KEY_ANTIALIASING,
-                    java.awt.RenderingHints.VALUE_ANTIALIAS_ON
-                );
-                Insets outer = new Insets(
-                        UiTokens.SPACE_1, UiTokens.SPACE_2,
-                        UiTokens.SPACE_1, UiTokens.SPACE_2);
-                int x = outer.left;
-                int y = outer.top;
-                int w = getWidth() - outer.left - outer.right - 1;
-                int h = getHeight() - outer.top - outer.bottom - 1;
-                g2.setColor(getBackground());
-                g2.fillRoundRect(x, y, w, h, BUBBLE_ARC, BUBBLE_ARC);
-                g2.setColor(ThemeColors.blend(
-                        ThemeColors.accent(), ThemeColors.separator(), 0.22f));
-                g2.drawRoundRect(x, y, w, h, BUBBLE_ARC, BUBBLE_ARC);
-            } finally {
-                g2.dispose();
+    private JPanel createUserBubblePanel(JPanel top, JTextPane body) {
+        JPanel bubble = new JPanel(new BorderLayout()) {
+            @Override
+            protected void paintComponent(java.awt.Graphics g) {
+                java.awt.Graphics2D g2 = (java.awt.Graphics2D) g.create();
+                try {
+                    g2.setRenderingHint(
+                            java.awt.RenderingHints.KEY_ANTIALIASING,
+                            java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+                    int w = getWidth() - 1;
+                    int h = getHeight() - 1;
+                    if (w > 0 && h > 0) {
+                        g2.setColor(MessageCard.this.getBackground());
+                        g2.fillRoundRect(0, 0, w, h, BUBBLE_ARC, BUBBLE_ARC);
+                        g2.setColor(ThemeColors.blend(
+                                ThemeColors.accent(), ThemeColors.separator(), 0.22f));
+                        g2.drawRoundRect(0, 0, w, h, BUBBLE_ARC, BUBBLE_ARC);
+                    }
+                } finally {
+                    g2.dispose();
+                }
+                super.paintComponent(g);
+            }
+        };
+        bubble.setOpaque(false);
+        bubble.setBorder(BorderFactory.createEmptyBorder(
+                UiTokens.SPACE_2, UiTokens.SPACE_3,
+                UiTokens.SPACE_2, UiTokens.SPACE_3));
+        bubble.add(top, BorderLayout.NORTH);
+        bubble.add(body, BorderLayout.CENTER);
+        return bubble;
+    }
+
+    /**
+     * Right-aligns the user bubble within the transcript row, sizing it snugly
+     * to its content up to {@link #USER_BUBBLE_MAX_WIDTH_RATIO} of the row width.
+     */
+    private final class UserBubbleRow extends JPanel {
+        private final JPanel bubblePanel;
+        private final JPanel top;
+        private final JTextPane body;
+        private int lastLayoutWidth = -1;
+
+        UserBubbleRow(JPanel bubblePanel, JPanel top, JTextPane body) {
+            super(null);
+            this.bubblePanel = bubblePanel;
+            this.top = top;
+            this.body = body;
+            setOpaque(false);
+            add(bubblePanel);
+        }
+
+        private int availableRowWidth() {
+            if (getWidth() > 0) {
+                return getWidth();
+            }
+            Insets cardInsets = MessageCard.this.getInsets();
+            int cardInsetsH = cardInsets.left + cardInsets.right;
+            if (MessageCard.this.getWidth() > 0) {
+                return Math.max(0, MessageCard.this.getWidth() - cardInsetsH);
+            }
+            Container parent = MessageCard.this.getParent();
+            if (parent != null && parent.getWidth() > 0) {
+                return Math.max(0, parent.getWidth() - cardInsetsH);
+            }
+            return 0;
+        }
+
+        private int unwrappedBodyWidth() {
+            Insets bodyInsets = body.getInsets();
+            Font font = body.getFont();
+            if (font == null) {
+                return body.getPreferredSize().width;
+            }
+            java.awt.FontMetrics fm = body.getFontMetrics(font);
+            String text = body.getText();
+            int maxLine = 0;
+            if (text != null && !text.isEmpty()) {
+                for (String line : text.split("\n", -1)) {
+                    maxLine = Math.max(maxLine, fm.stringWidth(line));
+                }
+            }
+            return maxLine + bodyInsets.left + bodyInsets.right + 4;
+        }
+
+        private int unwrappedTopWidth() {
+            int headerW = top.getComponentCount() > 0 ? top.getComponent(0).getPreferredSize().width : 0;
+            if (!chipsPanel.isVisible()) {
+                return headerW;
+            }
+            int chipsW = chipsPanel.getLayout() instanceof WrapLayout wrap
+                    ? wrap.preferredLayoutSizeForWidth(chipsPanel, Integer.MAX_VALUE).width
+                    : chipsPanel.getPreferredSize().width;
+            return Math.max(headerW, chipsW);
+        }
+
+        private int bubbleWidthForRow(int rowW) {
+            Insets bi = bubblePanel.getInsets();
+            int naturalW = Math.max(unwrappedTopWidth(), unwrappedBodyWidth())
+                    + bi.left + bi.right;
+            if (rowW <= 0) {
+                return naturalW;
+            }
+            int minW = Math.min(rowW, USER_BUBBLE_MIN_WIDTH);
+            int maxW = Math.max(minW, (int) Math.round(rowW * USER_BUBBLE_MAX_WIDTH_RATIO));
+            return Math.min(maxW, Math.max(minW, naturalW));
+        }
+
+        private int bubbleHeightForWidth(int bubbleW) {
+            Insets bi = bubblePanel.getInsets();
+            int contentW = Math.max(1, bubbleW - bi.left - bi.right);
+            int topH = topHeightForWidth(contentW);
+            Insets bodyInsets = body.getInsets();
+            int textW = Math.max(1, contentW - bodyInsets.left - bodyInsets.right);
+            javax.swing.text.View rootView = body.getUI().getRootView(body);
+            rootView.setSize(textW, Short.MAX_VALUE);
+            int bodyH = (int) Math.ceil(rootView.getPreferredSpan(javax.swing.text.View.Y_AXIS))
+                    + bodyInsets.top + bodyInsets.bottom + 2;
+            return bi.top + topH + bodyH + bi.bottom;
+        }
+
+        private int topHeightForWidth(int contentW) {
+            int headerH = top.getComponentCount() > 0 ? top.getComponent(0).getPreferredSize().height : 0;
+            if (!chipsPanel.isVisible()) {
+                return headerH;
+            }
+            int chipsH = chipsPanel.getLayout() instanceof WrapLayout wrap
+                    ? wrap.preferredLayoutSizeForWidth(chipsPanel, contentW).height
+                    : chipsPanel.getPreferredSize().height;
+            return headerH + chipsH;
+        }
+
+        @Override
+        public Dimension getPreferredSize() {
+            int rowW = availableRowWidth();
+            int bubbleW = bubbleWidthForRow(rowW);
+            int bubbleH = bubbleHeightForWidth(bubbleW);
+            return new Dimension(rowW > 0 ? rowW : bubbleW, bubbleH);
+        }
+
+        @Override
+        public void doLayout() {
+            int rowW = getWidth();
+            if (rowW <= 0) {
+                return;
+            }
+            int bubbleW = bubbleWidthForRow(rowW);
+            int bubbleH = bubbleHeightForWidth(bubbleW);
+            int h = getHeight() > 0 ? Math.min(getHeight(), bubbleH) : bubbleH;
+            int x = Math.max(0, rowW - bubbleW);
+            Insets bi = bubblePanel.getInsets();
+            int contentW = Math.max(1, bubbleW - bi.left - bi.right);
+            if (chipsPanel.isVisible() && chipsPanel.getLayout() instanceof WrapLayout wrap) {
+                int chipsH = wrap.preferredLayoutSizeForWidth(chipsPanel, contentW).height;
+                chipsPanel.setSize(contentW, Math.max(1, chipsH));
+            }
+            bubblePanel.setBounds(x, 0, bubbleW, h);
+            bubblePanel.doLayout();
+            if (rowW != lastLayoutWidth) {
+                lastLayoutWidth = rowW;
+                if (getHeight() > 0 && bubbleH != getHeight()) {
+                    SwingUtilities.invokeLater(MessageCard.this::fitRenderedHeight);
+                }
             }
         }
-        super.paintComponent(g);
     }
 }

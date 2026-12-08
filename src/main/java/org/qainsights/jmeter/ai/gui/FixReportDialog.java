@@ -1,47 +1,59 @@
 package org.qainsights.jmeter.ai.gui;
 
 import java.awt.BorderLayout;
+import java.awt.Component;
+import java.awt.Container;
 import java.awt.Desktop;
 import java.awt.FlowLayout;
 import java.awt.HeadlessException;
+import java.awt.Point;
 import java.awt.Toolkit;
 import java.awt.datatransfer.StringSelection;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Consumer;
 
-import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
-import javax.swing.JComponent;
-import javax.swing.JDialog;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
+import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.JTextPane;
-import javax.swing.KeyStroke;
+import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 import javax.swing.UIManager;
 import javax.swing.text.BadLocationException;
+import javax.swing.text.Caret;
+import javax.swing.text.Element;
+import javax.swing.text.StyleConstants;
+import javax.swing.text.StyledDocument;
 
 import org.apache.jmeter.gui.GuiPackage;
+import org.qainsights.jmeter.ai.gui.ds.DsButton;
+import org.qainsights.jmeter.ai.gui.ds.DsDialog;
+import org.qainsights.jmeter.ai.gui.ds.DsScrollPane;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 
 /** Displays a Make it pass Markdown report inside JMeter. */
-final class FixReportDialog extends JDialog {
+final class FixReportDialog extends DsDialog {
     private static final String READ_ERROR = "The report file could not be read.";
 
     private final File reportFile;
     private final Consumer<String> reportFallback;
     private final JTextPane reportPane = MarkdownLinkSupport.createPane();
-    private final JButton copyButton = new JButton("Copy");
+    private final JButton copyButton = new DsButton("Copy", DsButton.Kind.OUTLINED).compact();
     private final String markdown;
+    private JScrollPane reportScrollPane;
+    private JTextField pathField;
 
     FixReportDialog(File reportFile, Consumer<String> reportFallback) {
-        super(mainFrame(), "Make it pass report", ModalityType.MODELESS);
+        super(mainFrame(), "Make it pass report", null, null, false, true);
         this.reportFile = reportFile;
         this.reportFallback = reportFallback == null ? ignored -> { } : reportFallback;
 
@@ -60,18 +72,17 @@ final class FixReportDialog extends JDialog {
         markdown = content;
         copyButton.setEnabled(readable);
 
-        setContentPane(buildContent(path));
+        bodyPanel().add(buildContent(path), BorderLayout.CENTER);
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
-        configureEscape();
         setSize(780, 640);
         setLocationRelativeTo(getOwner());
     }
 
     private JPanel buildContent(String path) {
         JPanel root = new JPanel(new BorderLayout(0, UiTokens.SPACE_3));
-        root.setBackground(ThemeColors.canvas());
+        root.setOpaque(false);
         root.setBorder(BorderFactory.createEmptyBorder(
-                UiTokens.SPACE_4, UiTokens.SPACE_4, UiTokens.SPACE_3, UiTokens.SPACE_4));
+                UiTokens.SPACE_3, UiTokens.SPACE_4, UiTokens.SPACE_3, UiTokens.SPACE_4));
 
         reportPane.setEditable(false);
         reportPane.setBackground(ThemeColors.canvas());
@@ -81,6 +92,9 @@ final class FixReportDialog extends JDialog {
         if (textFont != null) {
             reportPane.setFont(textFont);
         }
+        if (reportPane.getFont() != null) {
+            reportPane.getStyledDocument().putProperty("featherwand.baseFont", reportPane.getFont());
+        }
         try {
             new MarkdownRenderer().process(reportPane.getStyledDocument(), markdown);
         } catch (BadLocationException e) {
@@ -88,12 +102,10 @@ final class FixReportDialog extends JDialog {
         }
         reportPane.setCaretPosition(0);
 
-        JScrollPane scrollPane = new JScrollPane(reportPane);
-        scrollPane.setBorder(BorderFactory.createLineBorder(ThemeColors.border()));
-        scrollPane.getViewport().setBackground(ThemeColors.canvas());
-        root.add(scrollPane, BorderLayout.CENTER);
+        reportScrollPane = DsScrollPane.style(new JScrollPane(reportPane));
+        root.add(reportScrollPane, BorderLayout.CENTER);
 
-        JTextField pathField = new JTextField(path);
+        pathField = new JTextField(path);
         pathField.setEditable(false);
         pathField.setOpaque(false);
         pathField.setBorder(BorderFactory.createEmptyBorder());
@@ -101,9 +113,9 @@ final class FixReportDialog extends JDialog {
         pathField.setForeground(ThemeColors.secondaryText());
         pathField.setToolTipText(path);
 
-        JButton openButton = new JButton("Open file");
+        JButton openButton = new DsButton("Open file", DsButton.Kind.OUTLINED).compact();
         openButton.addActionListener(event -> openFile());
-        JButton closeButton = new JButton("Close");
+        JButton closeButton = new DsButton("Close", DsButton.Kind.PRIMARY).compact();
         closeButton.addActionListener(event -> dispose());
 
         JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, UiTokens.SPACE_2, 0));
@@ -122,15 +134,93 @@ final class FixReportDialog extends JDialog {
         return root;
     }
 
-    private void configureEscape() {
-        getRootPane().getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW)
-                .put(KeyStroke.getKeyStroke("ESCAPE"), "close");
-        getRootPane().getActionMap().put("close", new AbstractAction() {
-            @Override
-            public void actionPerformed(java.awt.event.ActionEvent event) {
-                dispose();
+    @Override
+    public void refreshTheme() {
+        super.refreshTheme();
+        if (reportPane != null) {
+            reportPane.setBackground(ThemeColors.canvas());
+            reportPane.setForeground(ThemeColors.foreground());
+            reportPane.setCaretColor(ThemeColors.canvas());
+            if (markdown != null) {
+                rebuildReportPreservingSelectionAndScroll();
+            }
+        }
+        if (pathField != null) {
+            pathField.setForeground(ThemeColors.secondaryText());
+        }
+    }
+
+    private void rebuildReportPreservingSelectionAndScroll() {
+        Point viewPos = reportScrollPane != null
+                ? reportScrollPane.getViewport().getViewPosition() : null;
+        StyledDocument doc = reportPane.getStyledDocument();
+        int dot = reportPane.getCaret().getDot();
+        int mark = reportPane.getCaret().getMark();
+        List<Selection> codeSelections = embeddedTextAreas(doc).stream()
+                .map(area -> new Selection(area.getCaret())).toList();
+        reportPane.setText("");
+        if (reportPane.getFont() != null) {
+            doc.putProperty("featherwand.baseFont", reportPane.getFont());
+        }
+        try {
+            new MarkdownRenderer().process(doc, markdown);
+        } catch (BadLocationException e) {
+            reportPane.setText(markdown);
+        }
+        int len = doc.getLength();
+        reportPane.getCaret().setDot(Math.min(mark, len));
+        reportPane.getCaret().moveDot(Math.min(dot, len));
+        List<JTextArea> codeAreas = embeddedTextAreas(doc);
+        for (int i = 0; i < Math.min(codeSelections.size(), codeAreas.size()); i++) {
+            codeSelections.get(i).restore(codeAreas.get(i).getCaret());
+        }
+        restoreScrollPosition(viewPos);
+    }
+
+    private void restoreScrollPosition(Point viewPos) {
+        if (viewPos == null || reportScrollPane == null) {
+            return;
+        }
+        SwingUtilities.invokeLater(() -> {
+            if (reportScrollPane != null) {
+                var vp = reportScrollPane.getViewport();
+                int maxX = Math.max(0, reportPane.getPreferredSize().width - vp.getExtentSize().width);
+                int maxY = Math.max(0, reportPane.getPreferredSize().height - vp.getExtentSize().height);
+                vp.setViewPosition(new Point(Math.min(viewPos.x, maxX), Math.min(viewPos.y, maxY)));
             }
         });
+    }
+
+    private record Selection(int dot, int mark, boolean visible) {
+        Selection(Caret caret) {
+            this(caret.getDot(), caret.getMark(), caret.isSelectionVisible());
+        }
+
+        void restore(Caret caret) {
+            caret.setDot(mark);
+            caret.moveDot(dot);
+            caret.setSelectionVisible(visible);
+        }
+    }
+
+    private static List<JTextArea> embeddedTextAreas(StyledDocument doc) {
+        List<JTextArea> areas = new ArrayList<>();
+        for (int offset = 0; offset < doc.getLength();) {
+            Element run = doc.getCharacterElement(offset);
+            collectTextAreas(StyleConstants.getComponent(run.getAttributes()), areas);
+            offset = run.getEndOffset();
+        }
+        return areas;
+    }
+
+    private static void collectTextAreas(Component component, List<JTextArea> areas) {
+        if (component instanceof JTextArea area) {
+            areas.add(area);
+        } else if (component instanceof Container container) {
+            for (Component child : container.getComponents()) {
+                collectTextAreas(child, areas);
+            }
+        }
     }
 
     private void copyMarkdown() {

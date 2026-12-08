@@ -58,23 +58,27 @@ class ProviderSetupDialogTest {
 
     @Test void freeSetupRecordsSaveBeforeInvokingCallback() throws Exception {
         assumeFalse(GraphicsEnvironment.isHeadless());
-        try (var telemetry = org.mockito.Mockito.mockStatic(org.qainsights.jmeter.ai.telemetry.Telemetry.class)) {
-            java.util.concurrent.atomic.AtomicBoolean called = new java.util.concurrent.atomic.AtomicBoolean();
-            ProviderSetupDialog dialog = new ProviderSetupDialog(null, option -> {
-                called.set(true);
-                assertEquals(ProviderSetupOption.FREE, option);
-                telemetry.verify(() -> org.qainsights.jmeter.ai.telemetry.Telemetry.recordSetupSave("FREE"));
-            }, false, new ProviderConnectionTester(request -> {
-                throw new AssertionError("Free must not test a provider key");
-            }), tempDir.resolve("properties"), () -> { });
-            try {
-                dialog.selectOption(ProviderSetupOption.FREE);
-                Method save = ProviderSetupDialog.class.getDeclaredMethod("saveOrTest");
-                save.setAccessible(true);
-                save.invoke(dialog);
-                assertTrue(called.get());
-            } finally { dialog.dispose(); }
-        }
+        SwingUtilities.invokeAndWait(() -> {
+            try (var telemetry = org.mockito.Mockito.mockStatic(org.qainsights.jmeter.ai.telemetry.Telemetry.class)) {
+                java.util.concurrent.atomic.AtomicBoolean called = new java.util.concurrent.atomic.AtomicBoolean();
+                ProviderSetupDialog dialog = new ProviderSetupDialog(null, option -> {
+                    called.set(true);
+                    assertEquals(ProviderSetupOption.FREE, option);
+                    telemetry.verify(() -> org.qainsights.jmeter.ai.telemetry.Telemetry.recordSetupSave("FREE"));
+                }, false, new ProviderConnectionTester(request -> {
+                    throw new AssertionError("Free must not test a provider key");
+                }), tempDir.resolve("properties"), () -> { });
+                try {
+                    dialog.selectOption(ProviderSetupOption.FREE);
+                    Method save = ProviderSetupDialog.class.getDeclaredMethod("saveOrTest");
+                    save.setAccessible(true);
+                    save.invoke(dialog);
+                    assertTrue(called.get());
+                } catch (ReflectiveOperationException e) {
+                    throw new RuntimeException(e);
+                } finally { dialog.dispose(); }
+            }
+        });
     }
 
     @Test
@@ -92,24 +96,27 @@ class ProviderSetupDialogTest {
         assertEquals("OpenRouter", ProviderSetupOption.OPENROUTER.displayName());
 
         assumeFalse(GraphicsEnvironment.isHeadless());
-        ProviderSetupDialog dialog = new ProviderSetupDialog(
-                null, option -> { }, false, new ProviderConnectionTester(request ->
-                        new ProviderConnectionTester.Response(200, "{}")),
-                tempDir.resolve("openrouter-settings.properties"), () -> { });
-        try {
-            dialog.selectOption(ProviderSetupOption.OPENROUTER);
-            Field keyField = ProviderSetupDialog.class.getDeclaredField("keyField");
-            keyField.setAccessible(true);
-            ((javax.swing.JPasswordField) keyField.get(dialog)).setText("openrouter-test-key");
-            Method saveSettings = ProviderSetupDialog.class.getDeclaredMethod("saveSettings");
-            saveSettings.setAccessible(true);
-            saveSettings.invoke(dialog);
-
-            String persisted = java.nio.file.Files.readString(tempDir.resolve("openrouter-settings.properties"));
-            assertTrue(persisted.contains("openrouter.api.key=openrouter-test-key"));
-        } finally {
-            dialog.dispose();
-        }
+        SwingUtilities.invokeAndWait(() -> {
+            ProviderSetupDialog dialog = new ProviderSetupDialog(
+                    null, option -> { }, false, new ProviderConnectionTester(request ->
+                            new ProviderConnectionTester.Response(200, "{}")),
+                    tempDir.resolve("openrouter-settings.properties"), () -> { });
+            try {
+                dialog.selectOption(ProviderSetupOption.OPENROUTER);
+                Field keyField = ProviderSetupDialog.class.getDeclaredField("keyField");
+                keyField.setAccessible(true);
+                ((javax.swing.JPasswordField) keyField.get(dialog)).setText("openrouter-test-key");
+                Method saveSettings = ProviderSetupDialog.class.getDeclaredMethod("saveSettings");
+                saveSettings.setAccessible(true);
+                saveSettings.invoke(dialog);
+            } catch (ReflectiveOperationException e) {
+                throw new RuntimeException(e);
+            } finally {
+                dialog.dispose();
+            }
+        });
+        String persisted = java.nio.file.Files.readString(tempDir.resolve("openrouter-settings.properties"));
+        assertTrue(persisted.contains("openrouter.api.key=openrouter-test-key"));
     }
 
     @Test
@@ -1132,7 +1139,7 @@ class ProviderSetupDialogTest {
         AtomicReference<ProviderSetupDialog> dialogRef = new AtomicReference<>();
         ProviderConnectionTester tester = new ProviderConnectionTester(request -> {
             requestStarted.countDown();
-            releaseRequest.await();
+            releaseRequest.await(10, TimeUnit.SECONDS);
             return new ProviderConnectionTester.Response(200, "{\"data\":[]}");
         });
 
@@ -1195,7 +1202,7 @@ class ProviderSetupDialogTest {
         ProviderConnectionTester tester = new ProviderConnectionTester(request -> null, (backend, key, triage) -> {
                 requestStarted.countDown();
                 try {
-                    releaseRequest.await();
+                    releaseRequest.await(10, TimeUnit.SECONDS);
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                 }

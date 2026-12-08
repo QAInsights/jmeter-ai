@@ -202,10 +202,13 @@ public class JSR223ContextMenu {
                     new ActionEvent(e.getSource(), e.getID(), ActionNames.FUNCTIONS));
         });
         popupMenu.add(functionsDialogItem);
+        final JPopupMenu styledPopup = popupMenu;
+        org.qainsights.jmeter.ai.gui.ds.DsPopup.styleMenu(styledPopup);
 
-        popupMenu.addPopupMenuListener(new PopupMenuListener() {
+        styledPopup.addPopupMenuListener(new PopupMenuListener() {
             @Override
             public void popupMenuWillBecomeVisible(PopupMenuEvent e) {
+                org.qainsights.jmeter.ai.gui.ds.DsPopup.styleMenu(styledPopup);
                 boolean hasSelection = textArea.getSelectedText() != null && !textArea.getSelectedText().isEmpty();
                 AiService active = serviceSupplier.get();
                 boolean aiActionsEnabled = hasSelection && active != null;

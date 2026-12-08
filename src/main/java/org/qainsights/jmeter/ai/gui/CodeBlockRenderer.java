@@ -48,19 +48,35 @@ final class CodeBlockRenderer {
         throws BadLocationException {
         Color codeBg = ThemeColors.codeBackground();
 
-        JPanel codePanel = new JPanel(new BorderLayout());
+        JPanel codePanel = new JPanel(new BorderLayout()) {
+            @Override
+            protected void paintComponent(java.awt.Graphics g) {
+                java.awt.Graphics2D g2 = (java.awt.Graphics2D) g.create();
+                try {
+                    g2.setRenderingHint(
+                            java.awt.RenderingHints.KEY_ANTIALIASING,
+                            java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+                    int arc = UiTokens.RADIUS_MEDIUM * 2;
+                    int w = getWidth() - 1;
+                    int h = getHeight() - 1;
+                    if (w > 0 && h > 0) {
+                        g2.setColor(getBackground());
+                        g2.fillRoundRect(0, 0, w, h, arc, arc);
+                        g2.setColor(ThemeColors.separator());
+                        g2.drawRoundRect(0, 0, w, h, arc, arc);
+                    }
+                } finally {
+                    g2.dispose();
+                }
+                super.paintComponent(g);
+            }
+        };
+        codePanel.setOpaque(false);
         codePanel.setBackground(codeBg);
-        codePanel.setBorder(
-            BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(ThemeColors.separator(), 1, true),
-                BorderFactory.createEmptyBorder(
-                        UiTokens.SPACE_1, UiTokens.SPACE_1,
-                        UiTokens.SPACE_1, UiTokens.SPACE_1)
-            )
-        );
+        codePanel.setBorder(BorderFactory.createEmptyBorder(1, 1, 1, 1));
 
         codePanel.add(createHeader(code, language, codeBg), BorderLayout.NORTH);
-        codePanel.add(createCodeArea(code, codeBg), BorderLayout.CENTER);
+        codePanel.add(createCodeArea(doc, code, codeBg), BorderLayout.CENTER);
 
         // Insert the code panel into the document
         SimpleAttributeSet panelStyle = new SimpleAttributeSet();
@@ -76,19 +92,22 @@ final class CodeBlockRenderer {
     /** Header bar: language label on the left, Copy button on the right. */
     private static JPanel createHeader(String code, String language, Color codeBg) {
         JPanel headerPanel = new JPanel(new BorderLayout());
+        headerPanel.setOpaque(false);
         headerPanel.setBackground(codeBg);
-        headerPanel.setBorder(BorderFactory.createEmptyBorder(
-                UiTokens.SPACE_1, UiTokens.SPACE_2,
-                UiTokens.SPACE_1, UiTokens.SPACE_1));
+        headerPanel.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 0, 1, 0, ThemeColors.separator()),
+                BorderFactory.createEmptyBorder(
+                        UiTokens.SPACE_1, UiTokens.SPACE_3,
+                        UiTokens.SPACE_1, UiTokens.SPACE_2)));
 
         JLabel languageLabel = new JLabel(
             language.isEmpty() ? "code" : language.toLowerCase()
         );
-        languageLabel.setFont(UiTokens.label(languageLabel.getFont()));
+        languageLabel.setFont(UiTokens.caption(languageLabel.getFont()));
         languageLabel.setForeground(ThemeColors.secondaryText());
         headerPanel.add(languageLabel, BorderLayout.WEST);
 
-        JButton copyButton = new QuietButton("Copy");
+        JButton copyButton = new QuietButton("Copy").compact();
         copyButton.setIcon(ActionIcons.copy(12));
         copyButton.setIconTextGap(UiTokens.SPACE_1);
         copyButton.setToolTipText("Copy code to clipboard");
@@ -126,19 +145,24 @@ final class CodeBlockRenderer {
     }
 
     /** Read-only monospaced code body sized to the current UI font. */
-    private static Component createCodeArea(String code, Color codeBg) {
+    private static Component createCodeArea(StyledDocument doc, String code, Color codeBg) {
         JTextArea codeArea = new CodeTextArea(code.trim()); // Trim to remove extra lines
-        Font base = UIManager.getFont("TextField.font");
-        float size = base != null ? base.getSize2D() : 12f;
+        Object baseProp = doc.getProperty("featherwand.baseFont");
+        Font base = baseProp instanceof Font f ? f : UIManager.getFont("TextField.font");
+        float size = base != null ? Math.max(10f, base.getSize2D() - (baseProp instanceof Font ? 1f : 0f)) : 12f;
         codeArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, Math.round(size)));
         codeArea.setEditable(false);
+        codeArea.setOpaque(false);
+        codeArea.setCaretColor(new Color(0, 0, 0, 0));
         codeArea.setBackground(codeBg);
         codeArea.setForeground(ThemeColors.themeColor("TextArea.foreground", ThemeColors.foreground()));
         codeArea.setBorder(BorderFactory.createEmptyBorder(
-                UiTokens.SPACE_1, UiTokens.SPACE_2,
-                UiTokens.SPACE_2, UiTokens.SPACE_2));
+                UiTokens.SPACE_2, UiTokens.SPACE_3,
+                UiTokens.SPACE_2, UiTokens.SPACE_3));
         var scroll = new HorizontalBlockScrollPane(codeArea);
         scroll.setBorder(BorderFactory.createEmptyBorder());
+        scroll.setOpaque(false);
+        scroll.getViewport().setOpaque(false);
         scroll.setBackground(codeBg);
         scroll.getViewport().setBackground(codeBg);
         return scroll;

@@ -98,4 +98,25 @@ class SessionMenuButtonTest {
         }
         fail("No menu item labeled " + label);
     }
+
+    @Test
+    @org.junit.jupiter.api.condition.DisabledIfSystemProperty(
+            named = "java.awt.headless", matches = "true")
+    void resolveOwnerWindowFindsAncestorWindowEvenWhenDialogParentIsNullOrWindow() throws Exception {
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            javax.swing.JFrame frame = new javax.swing.JFrame();
+            try {
+                SessionMenuButton withFrameParent = new SessionMenuButton(
+                        frame, () -> null, () -> { }, null, null, null);
+                assertEquals(frame, withFrameParent.resolveOwnerWindow());
+
+                SessionMenuButton mounted = new SessionMenuButton(
+                        null, () -> null, () -> { }, null, null, null);
+                frame.add(mounted);
+                assertEquals(frame, mounted.resolveOwnerWindow());
+            } finally {
+                frame.dispose();
+            }
+        });
+    }
 }

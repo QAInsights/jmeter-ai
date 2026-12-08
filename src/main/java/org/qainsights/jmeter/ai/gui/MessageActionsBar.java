@@ -56,9 +56,8 @@ final class MessageActionsBar extends JPanel {
         setOpaque(false);
         setBorder(BorderFactory.createEmptyBorder(UiTokens.SPACE_1, 0, 0, 0));
 
-        copyButton = new QuietButton("Copy").compact();
-        copyButton.setIcon(ActionIcons.copy(12));
-        copyButton.setIconTextGap(UiTokens.SPACE_1);
+        copyButton = new QuietButton("").compact().iconOnly(24);
+        copyButton.setIcon(ActionIcons.copy(14));
         copyButton.setToolTipText("Copy this message");
         copyButton.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         copyButton.getAccessibleContext().setAccessibleName("Copy message");
@@ -94,7 +93,7 @@ final class MessageActionsBar extends JPanel {
             add(copyButton);
 
             retryButton = new QuietButton("Retry").compact();
-            retryButton.setIcon(ActionIcons.regenerate(12));
+            retryButton.setIcon(ActionIcons.regenerate(14));
             retryButton.setIconTextGap(UiTokens.SPACE_1);
             retryButton.setToolTipText("Regenerate the last response");
             retryButton.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
@@ -107,41 +106,48 @@ final class MessageActionsBar extends JPanel {
             attachFocusTracking(retryButton);
             add(retryButton);
 
-            goodButton = new QuietButton("").compact().iconOnly(22);
-            goodButton.setIcon(ActionIcons.thumbUp(12));
+            goodButton = new QuietButton("").compact().iconOnly(24);
+            goodButton.setIcon(ActionIcons.thumbUp(14));
             goodButton.setToolTipText("Good response");
             goodButton.getAccessibleContext().setAccessibleName("Good response");
             goodButton.addActionListener(e -> setRating(Rating.GOOD));
             attachFocusTracking(goodButton);
             add(goodButton);
 
-            badButton = new QuietButton("").compact().iconOnly(22);
-            badButton.setIcon(ActionIcons.thumbDown(12));
+            badButton = new QuietButton("").compact().iconOnly(24);
+            badButton.setIcon(ActionIcons.thumbDown(14));
             badButton.setToolTipText("Bad response");
             badButton.getAccessibleContext().setAccessibleName("Bad response");
             badButton.addActionListener(e -> setRating(Rating.BAD));
             attachFocusTracking(badButton);
             add(badButton);
         }
-        sizeCopyButton();
     }
 
     private void copyToClipboard(String text) {
         Toolkit.getDefaultToolkit()
                 .getSystemClipboard()
                 .setContents(new StringSelection(text), null);
-        copyButton.setText("Copied \u2713");
+        copyButton.setIcon(ActionIcons.check(14));
+        copyButton.setForeground(ThemeColors.success());
+        copyButton.setToolTipText("Copied");
+        copyButton.getAccessibleContext().setAccessibleName("Copied message");
         copiedFeedbackActive = true;
         repaint();
         if (copyResetTimer == null) {
-            copyResetTimer = new Timer(2000, ev -> {
-                copyButton.setText("Copy");
-                copiedFeedbackActive = false;
-                repaint();
-            });
+            copyResetTimer = new Timer(2000, ev -> resetCopyFeedback());
             copyResetTimer.setRepeats(false);
         }
         copyResetTimer.restart();
+    }
+
+    private void resetCopyFeedback() {
+        copyButton.setIcon(ActionIcons.copy(14));
+        copyButton.setForeground(ThemeColors.secondaryText());
+        copyButton.setToolTipText("Copy this message");
+        copyButton.getAccessibleContext().setAccessibleName("Copy message");
+        copiedFeedbackActive = false;
+        repaint();
     }
 
     private void setRating(Rating next) {
@@ -215,6 +221,8 @@ final class MessageActionsBar extends JPanel {
         this.editHandler = handler;
         if (editButton != null) {
             editButton.setVisible(handler != null);
+            revalidate();
+            repaint();
         }
     }
 
@@ -222,6 +230,8 @@ final class MessageActionsBar extends JPanel {
         this.savePromptHandler = handler;
         if (savePromptButton != null) {
             savePromptButton.setVisible(handler != null);
+            revalidate();
+            repaint();
         }
     }
 
@@ -229,6 +239,8 @@ final class MessageActionsBar extends JPanel {
         this.retryHandler = handler;
         if (retryButton != null) {
             retryButton.setVisible(handler != null);
+            revalidate();
+            repaint();
         }
     }
 
@@ -237,8 +249,6 @@ final class MessageActionsBar extends JPanel {
             return;
         }
         Font actionFont = UiTokens.caption(font);
-        copyButton.setFont(actionFont);
-        sizeCopyButton();
         for (JButton action : new JButton[] {savePromptButton, editButton, retryButton}) {
             if (action != null) {
                 action.setFont(actionFont);
@@ -247,17 +257,18 @@ final class MessageActionsBar extends JPanel {
     }
 
     void applyTheme() {
-        java.awt.Color defaultFg = ThemeColors.foreground();
-        for (JButton action : new JButton[] {copyButton, retryButton, editButton, savePromptButton}) {
+        java.awt.Color defaultFg = ThemeColors.secondaryText(ThemeColors.canvas());
+        copyButton.setForeground(copiedFeedbackActive ? ThemeColors.success() : defaultFg);
+        for (JButton action : new JButton[] {retryButton, editButton, savePromptButton}) {
             if (action != null) {
                 action.setForeground(defaultFg);
             }
         }
         if (goodButton != null) {
-            goodButton.setForeground(rating == Rating.GOOD ? ThemeColors.success() : ThemeColors.secondaryText());
+            goodButton.setForeground(rating == Rating.GOOD ? ThemeColors.success() : defaultFg);
         }
         if (badButton != null) {
-            badButton.setForeground(rating == Rating.BAD ? ThemeColors.error() : ThemeColors.secondaryText());
+            badButton.setForeground(rating == Rating.BAD ? ThemeColors.error() : defaultFg);
         }
         repaint();
     }
@@ -267,26 +278,21 @@ final class MessageActionsBar extends JPanel {
             copyResetTimer.stop();
         }
         if (copiedFeedbackActive) {
-            copiedFeedbackActive = false;
-            copyButton.setText("Copy");
+            resetCopyFeedback();
         }
-    }
-
-    private void sizeCopyButton() {
-        String label = copyButton.getText();
-        copyButton.setPreferredSize(null);
-        copyButton.setText("Copy");
-        Dimension normal = copyButton.getPreferredSize();
-        copyButton.setText("Copied \u2713");
-        Dimension copied = copyButton.getPreferredSize();
-        copyButton.setText(label);
-        copyButton.setPreferredSize(new Dimension(
-                Math.max(normal.width, copied.width), Math.max(normal.height, copied.height)));
     }
 
     @Override
     public void paint(Graphics g) {
-        if (!isActionsVisible()) {
+        if (!isActionsVisible() && g instanceof java.awt.Graphics2D g2d) {
+            java.awt.Graphics2D muted = (java.awt.Graphics2D) g2d.create();
+            try {
+                muted.setComposite(java.awt.AlphaComposite.getInstance(
+                        java.awt.AlphaComposite.SRC_OVER, 0.80f));
+                super.paint(muted);
+            } finally {
+                muted.dispose();
+            }
             return;
         }
         super.paint(g);
