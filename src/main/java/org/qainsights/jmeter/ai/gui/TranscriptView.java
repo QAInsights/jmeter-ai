@@ -17,6 +17,7 @@ import org.qainsights.jmeter.ai.agent.AgentRequestRouter;
 import org.qainsights.jmeter.ai.agent.TriageNotice;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
+import org.qainsights.jmeter.ai.smoke.SmokeRunSnapshot;
 
 /**
  * The chat transcript as a vertical list of message cards, replacing the
@@ -73,7 +74,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
                     lastWidth = width;
                     boolean hasResultCard = false;
                     for (Component child : getComponents()) {
-                        if (child instanceof FixResultCard) {
+                        if (child instanceof FixResultCard || child instanceof SmokeRunCard) {
                             child.revalidate();
                             hasResultCard = true;
                         }
@@ -483,6 +484,27 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         relayout(card);
     }
 
+    void addSmokeRun(SmokeRunSnapshot run) {
+        dismissWelcome();
+        SmokeRunCard card = new SmokeRunCard(run, baseFont);
+        insertBeforeGlue(card);
+        relayout(card);
+    }
+
+    void retainSmokeRunsForPlan(String planKey) {
+        boolean removed = false;
+        for (Component child : getComponents()) {
+            if (child instanceof SmokeRunCard card && !planKey.equals(card.planKey())) {
+                remove(card);
+                removed = true;
+            }
+        }
+        if (removed) {
+            revalidate();
+            repaint();
+        }
+    }
+
     void addMakeItPassOffer(Runnable onClick) {
         dismissWelcome();
         JPanel offer = new MakeItPassOffer(onClick);
@@ -656,6 +678,9 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
             } else if (child instanceof FixResultCard card) {
                 card.applyFont(font);
                 relayout(card);
+            } else if (child instanceof SmokeRunCard card) {
+                card.applyFont(font);
+                relayout(card);
             } else if (child instanceof JevRouteCard card) {
                 card.applyFont(font);
                 relayout(card);
@@ -709,6 +734,8 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
             } else if (child instanceof JevTriageCard card) {
                 card.applyTheme();
             } else if (child instanceof FixResultCard card) {
+                card.applyTheme();
+            } else if (child instanceof SmokeRunCard card) {
                 card.applyTheme();
             } else if (child instanceof MakeItPassOffer offer) {
                 offer.applyTheme();
@@ -861,7 +888,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
      * their natural (content-driven) height.
      */
     private static void relayout(Component c) {
-        if (c instanceof javax.swing.JComponent jc && !(c instanceof FixResultCard)) {
+        if (c instanceof javax.swing.JComponent jc && !(c instanceof FixResultCard || c instanceof SmokeRunCard)) {
             jc.setMaximumSize(
                 new Dimension(Integer.MAX_VALUE, jc.getPreferredSize().height)
             );

@@ -103,6 +103,10 @@ public final class ConversationTracker {
         return sessionId;
     }
 
+    public synchronized String testPlanKey() {
+        return testPlanKey;
+    }
+
     /** The live history list (legacy contract - see class javadoc). */
     public List<String> history() {
         return history;

@@ -52,6 +52,9 @@ import org.qainsights.jmeter.ai.record.RecordingControlPanel;
 import org.qainsights.jmeter.ai.service.ProviderSetupOption;
 import org.qainsights.jmeter.ai.service.prefs.ModelSelectorPreferences;
 import org.qainsights.jmeter.ai.service.session.ConversationStore;
+import org.qainsights.jmeter.ai.service.session.ConversationTracker;
+import org.qainsights.jmeter.ai.service.session.TestPlanContext;
+import org.qainsights.jmeter.ai.smoke.SmokeRunEvents;
 import org.qainsights.jmeter.ai.utils.AiConfig;
 import org.qainsights.jmeter.ai.utils.Constants;
 
@@ -66,6 +69,52 @@ import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class AiChatPanelTest {
+    @Test
+    void smokeRunEventsAreLiveOnlyAndScopedToTheActivePlanAndChat() throws Exception {
+        onEdtWithPanelConfig(() -> {
+            var plan = SmokeRunCardTest.PLAN;
+            var other = new TestPlanContext("other", "Other plan");
+            try (var context = mockStatic(TestPlanContext.class); var gui = mockStatic(GuiPackage.class)) {
+                context.when(TestPlanContext::current).thenReturn(plan);
+                context.when(TestPlanContext::currentForRun).thenReturn(plan);
+                AiChatPanel panel = new AiChatPanel();
+                var transcript = (TranscriptView) panelField(panel, "transcript");
+                var tracker = (ConversationTracker) panelField(panel, "conversationTracker");
+                var run = SmokeRunCardTest.example(plan, false);
+                panel.addNotify();
+                try {
+                    tracker.syncTestPlanIfActive(tracker.sessionId(), other.key(), other.displayName());
+                    SmokeRunEvents.publish(run);
+                    assertEquals(0, smokeCardCount(transcript));
+
+                    tracker.syncTestPlanIfActive(tracker.sessionId(), plan.key(), plan.displayName());
+                    SmokeRunEvents.publish(SmokeRunCardTest.example(other, false));
+                    assertEquals(0, smokeCardCount(transcript));
+                    SmokeRunEvents.publish(run);
+                    assertEquals(1, smokeCardCount(transcript));
+                    assertTrue(tracker.snapshot("model", List.of()).turns().isEmpty());
+                } finally {
+                    panel.removeNotify();
+                }
+                SmokeRunEvents.publish(run);
+                assertEquals(1, smokeCardCount(transcript));
+                context.when(TestPlanContext::currentForRun).thenReturn(other);
+                panel.addNotify();
+                try {
+                    assertEquals(0, smokeCardCount(transcript));
+                    SmokeRunEvents.publish(run);
+                    assertEquals(0, smokeCardCount(transcript));
+                } finally {
+                    panel.removeNotify();
+                }
+            }
+        });
+    }
+
+    private static long smokeCardCount(TranscriptView transcript) {
+        return Arrays.stream(transcript.getComponents()).filter(SmokeRunCard.class::isInstance).count();
+    }
+
     @Test
     void linkFailuresRequestManualLinkDialogButSuccessDoesNot() {
         String url = "https://example.test/help";

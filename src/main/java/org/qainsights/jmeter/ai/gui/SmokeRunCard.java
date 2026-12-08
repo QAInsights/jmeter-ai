@@ -1,0 +1,258 @@
+package org.qainsights.jmeter.ai.gui;
+
+import java.awt.Color;
+import java.awt.Component;
+import java.awt.Dimension;
+import java.awt.Font;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
+import java.text.NumberFormat;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.OptionalLong;
+import javax.swing.BorderFactory;
+import javax.swing.Box;
+import javax.swing.BoxLayout;
+import javax.swing.JPanel;
+import javax.swing.JTextArea;
+import javax.swing.text.View;
+import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
+import org.qainsights.jmeter.ai.gui.theme.UiTokens;
+import org.qainsights.jmeter.ai.smoke.SmokeRunSnapshot;
+import org.qainsights.jmeter.ai.smoke.SmokeRunSnapshot.Sampler;
+
+final class SmokeRunCard extends JPanel {
+    private enum Style { TITLE, HEADING, BODY, CAPTION, STATUS }
+
+    private final SmokeRunSnapshot run;
+    private final List<CardText> text = new ArrayList<>();
+
+    SmokeRunCard(SmokeRunSnapshot run, Font font) {
+        this.run = run;
+        setOpaque(true);
+        setAlignmentX(Component.LEFT_ALIGNMENT);
+        setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
+
+        line("Smoke run · " + count(run.usersStarted(), "user") + " · " + count(run.samples(), "sample"),
+                Style.TITLE);
+        if (run.source() == SmokeRunSnapshot.Source.FIX_INTERMEDIATE) {
+            line("Make it pass · Intermediate check", Style.CAPTION);
+        } else if (run.source() == SmokeRunSnapshot.Source.FIX_FINAL) {
+            line("Make it pass · Final check", Style.CAPTION);
+        }
+        gap(UiTokens.SPACE_2);
+        NumberFormat rate = NumberFormat.getPercentInstance();
+        rate.setMaximumFractionDigits(2);
+        rate.setMinimumFractionDigits(2);
+        String errorRate = run.jmeterErrors() > 0 && run.errorRate() < 0.0001
+                ? "< " + rate.format(0.0001) : rate.format(run.errorRate());
+        line(outcome() + " · JMeter error rate: " + (run.samples() == 0 ? "—" : errorRate)
+                + " (" + run.jmeterErrors() + "/" + run.samples() + ")", Style.STATUS);
+        if (run.softFailures() > 0) {
+            line("Feather Wand soft failures: " + run.softFailures(), Style.BODY);
+        }
+        if (!run.topFailures().isEmpty()) {
+            gap(UiTokens.SPACE_2);
+            line("Top failing samplers", Style.HEADING);
+            for (Sampler sampler : run.topFailures()) {
+                gap(UiTokens.SPACE_1);
+                line(sampler.label() + " · " + count(sampler.failures(), "failure"), Style.BODY);
+                String code = sampler.responseCode();
+                String assertion = sampler.firstAssertionMessage();
+                if (!code.isBlank() || !assertion.isBlank()) {
+                    line((code.isBlank() ? "" : "Response " + code)
+                            + (!code.isBlank() && !assertion.isBlank() ? " · " : "") + assertion, Style.CAPTION);
+                }
+            }
+        }
+        run.latency().percentiles().ifPresent(p -> {
+            gap(UiTokens.SPACE_2);
+            line("Overall: p50 " + p.p50Millis() + " ms · p95 " + p.p95Millis()
+                    + " ms · p99 " + p.p99Millis() + " ms"
+                    + (run.latency().estimated() ? " (estimated)" : ""), Style.BODY);
+        });
+        if (!run.samplers().isEmpty()) {
+            gap(UiTokens.SPACE_3);
+            line("Sampler response times", Style.HEADING);
+            line("Median and max on a shared scale", Style.CAPTION);
+            long scale = run.samplers().stream().mapToLong(s -> s.latency().maxMillis().orElse(0)).max().orElse(0);
+            for (Sampler sampler : run.samplers()) {
+                gap(UiTokens.SPACE_1);
+                line(sampler.label(), Style.BODY);
+                var latency = sampler.latency();
+                line("Median " + (latency.estimated() ? "≈" : "") + millis(latency.medianMillis())
+                        + " · Max " + millis(latency.maxMillis()), Style.CAPTION);
+                if (latency.maxMillis().isPresent()) {
+                    add(new ResponseTimeStrip(latency.medianMillis().orElse(0), latency.maxMillis().getAsLong(), scale));
+                }
+            }
+        }
+        if (run.untrackedSamplerSamples() > 0) {
+            gap(UiTokens.SPACE_1);
+            line(count(run.untrackedSamplerSamples(), "sample") + " not shown in sampler breakdown.", Style.CAPTION);
+        }
+        gap(UiTokens.SPACE_2);
+        line("Smoke check only. Not load test results.", Style.CAPTION);
+        applyFont(font);
+        applyTheme();
+    }
+
+    String planKey() {
+        return run.plan().key();
+    }
+
+    private String outcome() {
+        if (run.timedOut()) return "Timed out";
+        if (run.samples() == 0) return "No samples";
+        return failed() ? "Failed" : "Passed";
+    }
+
+    private boolean failed() {
+        return run.jmeterErrors() > 0 || run.softFailures() > 0;
+    }
+
+    private static String count(long value, String singular) {
+        return value + " " + singular + (value == 1 ? "" : "s");
+    }
+
+    private static String millis(OptionalLong value) {
+        return value.isPresent() ? value.getAsLong() + " ms" : "—";
+    }
+
+    private void gap(int height) {
+        add(Box.createVerticalStrut(height));
+    }
+
+    private void line(String content, Style style) {
+        CardText line = new CardText(content, style);
+        text.add(line);
+        add(line);
+    }
+
+    void applyFont(Font font) {
+        for (CardText line : text) {
+            line.setFont(switch (line.style) {
+                case TITLE -> UiTokens.heading(font);
+                case HEADING, STATUS -> UiTokens.label(font);
+                case BODY -> UiTokens.body(font);
+                case CAPTION -> UiTokens.caption(font);
+            });
+        }
+        revalidate();
+    }
+
+    void applyTheme() {
+        Color background = ThemeColors.surface();
+        setBackground(background);
+        setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, ThemeColors.separator()),
+                BorderFactory.createEmptyBorder(UiTokens.SPACE_3, UiTokens.SPACE_3,
+                        UiTokens.SPACE_3, UiTokens.SPACE_3)));
+        for (CardText line : text) {
+            line.setForeground(switch (line.style) {
+                case CAPTION -> ThemeColors.secondaryText(background);
+                case STATUS -> run.timedOut() || run.samples() == 0 ? ThemeColors.warning()
+                        : failed() ? ThemeColors.error() : ThemeColors.success();
+                default -> ThemeColors.foreground();
+            });
+        }
+        repaint();
+    }
+
+    private int contentWidth() {
+        int width = getWidth() > 0 ? getWidth() : UiTokens.WELCOME_DEFAULT_WIDTH;
+        if (getParent() != null && getParent().getWidth() > 0) {
+            var parentInsets = getParent().getInsets();
+            width = getParent().getWidth() - parentInsets.left - parentInsets.right;
+        }
+        var insets = getInsets();
+        return Math.max(1, width - insets.left - insets.right);
+    }
+
+    @Override
+    public Dimension getPreferredSize() {
+        int height = getInsets().top + getInsets().bottom;
+        for (Component child : getComponents()) {
+            height += child.getPreferredSize().height;
+        }
+        return new Dimension(0, height);
+    }
+
+    @Override
+    public Dimension getMaximumSize() {
+        return new Dimension(Integer.MAX_VALUE, getPreferredSize().height);
+    }
+
+    private final class CardText extends JTextArea {
+        private final Style style;
+
+        CardText(String content, Style style) {
+            super(content);
+            this.style = style;
+            setEditable(false);
+            setFocusable(false);
+            setOpaque(false);
+            setBorder(BorderFactory.createEmptyBorder());
+            setLineWrap(true);
+            setWrapStyleWord(true);
+            setAlignmentX(Component.LEFT_ALIGNMENT);
+        }
+
+        @Override
+        public Dimension getPreferredSize() {
+            var view = getUI().getRootView(this);
+            var insets = getInsets();
+            view.setSize(Math.max(1, contentWidth() - insets.left - insets.right), Integer.MAX_VALUE);
+            return new Dimension(0, (int) Math.ceil(view.getPreferredSpan(View.Y_AXIS)) + insets.top + insets.bottom);
+        }
+
+        @Override
+        public Dimension getMinimumSize() {
+            return getPreferredSize();
+        }
+
+        @Override
+        public Dimension getMaximumSize() {
+            return new Dimension(Integer.MAX_VALUE, getPreferredSize().height);
+        }
+    }
+
+    private static final class ResponseTimeStrip extends JPanel {
+        private final long median;
+        private final long max;
+        private final long scale;
+
+        ResponseTimeStrip(long median, long max, long scale) {
+            this.median = median;
+            this.max = max;
+            this.scale = scale;
+            setAlignmentX(Component.LEFT_ALIGNMENT);
+            setOpaque(false);
+            setPreferredSize(new Dimension(0, UiTokens.SPACE_2));
+            setMaximumSize(new Dimension(Integer.MAX_VALUE, UiTokens.SPACE_2));
+        }
+
+        @Override
+        protected void paintComponent(Graphics graphics) {
+            super.paintComponent(graphics);
+            Graphics2D g = (Graphics2D) graphics.create();
+            try {
+                g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                int thickness = UiTokens.SPACE_1;
+                int y = (getHeight() - thickness) / 2;
+                g.setColor(ThemeColors.separator());
+                g.fillRoundRect(0, y, getWidth(), thickness, thickness, thickness);
+                g.setColor(ThemeColors.blend(ThemeColors.accent(), ThemeColors.surface(), 0.45f));
+                g.fillRoundRect(0, y, length(max), thickness, thickness, thickness);
+                g.setColor(ThemeColors.accent());
+                g.fillRoundRect(0, y, length(median), thickness, thickness, thickness);
+            } finally {
+                g.dispose();
+            }
+        }
+
+        private int length(long value) {
+            return scale == 0 ? 0 : (int) Math.round(getWidth() * (value / (double) scale));
+        }
+    }
+}

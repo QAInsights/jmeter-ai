@@ -44,6 +44,24 @@ public record TestPlanContext(String key, String displayName) {
         return current(true);
     }
 
+    /** Matches a chat linked to the same in-memory plan before its first save. */
+    public boolean matchesChatPlan(String chatPlanKey) {
+        if (!isPresent()) {
+            return false;
+        }
+        if (chatPlanKey.isEmpty() || key.equals(chatPlanKey)) {
+            return true;
+        }
+        if (!chatPlanKey.startsWith("unsaved:") || key.startsWith("unsaved:")) {
+            return false;
+        }
+        GuiPackage gui = GuiPackage.getInstance();
+        JMeterTreeNode root = gui == null ? null : resolveRootTestPlan(gui.getTreeModel());
+        synchronized (UNSAVED_PLAN_KEYS) {
+            return chatPlanKey.equals(UNSAVED_PLAN_KEYS.get(root));
+        }
+    }
+
     private static TestPlanContext current(boolean includeUntitled) {
         try {
             GuiPackage gui = GuiPackage.getInstance();

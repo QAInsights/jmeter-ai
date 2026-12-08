@@ -10,6 +10,21 @@ import static org.mockito.Mockito.*;
 
 class TestPlanContextTest {
     @Test
+    void firstSaveStillMatchesTheSamePlansUnsavedChat() {
+        var gui = mock(GuiPackage.class);
+        when(gui.getTreeModel()).thenReturn(new JMeterTreeModel());
+        try (var guiLookup = mockStatic(GuiPackage.class)) {
+            guiLookup.when(GuiPackage::getInstance).thenReturn(gui);
+            var unsaved = TestPlanContext.currentForRun();
+            when(gui.getTestPlanFile()).thenReturn("saved.jmx");
+            assertTrue(TestPlanContext.currentForRun().matchesChatPlan(unsaved.key()));
+
+            when(gui.getTreeModel()).thenReturn(new JMeterTreeModel());
+            assertFalse(TestPlanContext.currentForRun().matchesChatPlan(unsaved.key()));
+        }
+    }
+
+    @Test
     void unsavedRunIdentitySurvivesRenameButNotReplacingThePlan() {
         var gui = mock(GuiPackage.class);
         var model = new JMeterTreeModel();
