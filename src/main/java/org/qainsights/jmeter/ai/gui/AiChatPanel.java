@@ -182,6 +182,12 @@ public class AiChatPanel
     private SessionSidebarPanel sessionSidebar;
     private QuietButton sidebarToggleButton;
     private final AtomicInteger sidebarLoadGeneration = new AtomicInteger();
+    private final java.util.concurrent.ExecutorService sidebarPrefWriter =
+            java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+                Thread t = new Thread(r, "feather-wand-sidebar-prefs");
+                t.setDaemon(true);
+                return t;
+            });
     private boolean sidebarUserToggled;
     /** Model carried by a restored session; reselected once the model list loads. */
     private String restoredSessionModel;
@@ -629,18 +635,14 @@ public class AiChatPanel
     private void persistSidebarPreference(boolean visible) {
         java.util.LinkedHashMap<String, String> settings = new java.util.LinkedHashMap<>();
         settings.put(SIDEBAR_OPEN_PROPERTY, Boolean.toString(visible));
-        new SwingWorker<Void, Void>() {
-            @Override
-            protected Void doInBackground() {
-                try {
-                    org.qainsights.jmeter.ai.utils.UserPropertiesWriter.apply(
-                            org.qainsights.jmeter.ai.utils.UserPropertiesWriter.resolve(), settings);
-                } catch (IOException ex) {
-                    log.debug("Could not persist sessions sidebar preference", ex);
-                }
-                return null;
+        sidebarPrefWriter.execute(() -> {
+            try {
+                org.qainsights.jmeter.ai.utils.UserPropertiesWriter.apply(
+                        org.qainsights.jmeter.ai.utils.UserPropertiesWriter.resolve(), settings);
+            } catch (IOException ex) {
+                log.debug("Could not persist sessions sidebar preference", ex);
             }
-        }.execute();
+        });
     }
 
     private record SidebarSnapshot(
@@ -1275,6 +1277,9 @@ public class AiChatPanel
             public void componentResized(ComponentEvent event) {
                 // The composer budget uses the chat panel's height, even when the editor hasn't changed.
                 composerViewport.revalidate();
+                if (isShowing()) {
+                    applyWidthBasedSidebarDefault();
+                }
             }
         });
         input.setContentResizeListener(() -> {
