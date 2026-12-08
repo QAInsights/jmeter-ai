@@ -24,6 +24,11 @@ import org.apache.jmeter.visualizers.Visualizer;
 import org.apache.jorphan.collections.HashTree;
 import org.apache.jorphan.collections.ListedHashTree;
 import org.qainsights.jmeter.ai.fix.SoftFailureDetector;
+import org.qainsights.jmeter.ai.service.session.TestPlanContext;
+import org.qainsights.jmeter.ai.smoke.SmokeRunEvents;
+import org.qainsights.jmeter.ai.smoke.SmokeRunProbe;
+import org.qainsights.jmeter.ai.smoke.SmokeRunSnapshot;
+import org.qainsights.jmeter.ai.smoke.SmokeRunSnapshot.Source;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -40,6 +45,15 @@ import org.slf4j.LoggerFactory;
  * thread/loop overrides).
  */
 public final class TestPlanRunner {
+    private final Source smokeSource;
+
+    public TestPlanRunner() {
+        this(Source.AGENT);
+    }
+
+    public TestPlanRunner(Source smokeSource) {
+        this.smokeSource = smokeSource;
+    }
 
     private static final Logger log = LoggerFactory.getLogger(TestPlanRunner.class);
     private static volatile StandardJMeterEngine active;
@@ -128,9 +142,11 @@ public final class TestPlanRunner {
         HashTree execTree;
         CountDownLatch done;
         StandardJMeterEngine engine;
+        SmokeRunProbe smokeProbe;
         long start;
         try {
             execTree = prepareExecutionTree(testPlanTree, threads, loops);
+            smokeProbe = SmokeRunProbe.attach(execTree, TestPlanContext.currentForRun(), smokeSource);
 
             // JMeter reflectively clones per-thread SampleListener/TestStateListener test elements
             // via their no-arg constructor (see AbstractTestElement.clone()) - any instance field set
@@ -208,8 +224,13 @@ public final class TestPlanRunner {
         List<SampleResult> results = collected.results();
         lastSampleResults = Collections.unmodifiableList(new ArrayList<>(
                 results.subList(0, Math.min(results.size(), 1000))));
-        return TestRunSummary.of(results, collected.totalSamples(), collected.successCount(),
-                collected.failureCount(), timedOut, elapsed);
+        SmokeRunSnapshot smoke = smokeProbe == null ? null : smokeProbe.snapshot(timedOut);
+        TestRunSummary summary = TestRunSummary.of(results, collected.totalSamples(), collected.successCount(),
+                collected.failureCount(), timedOut, elapsed, smoke);
+        if (smoke != null && smokeSource != Source.FIX_INTERMEDIATE) {
+            SmokeRunEvents.publish(smoke);
+        }
+        return summary;
     }
 
     private static void ensureNoActiveRun() {

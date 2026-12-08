@@ -13,6 +13,7 @@ import org.qainsights.jmeter.ai.agent.dev.UpdateElementPropertyDevMenuItem;
 import org.qainsights.jmeter.ai.claudecode.ClaudeCodeMenuItem;
 import org.qainsights.jmeter.ai.correlation.CorrelationMenuItem;
 import org.qainsights.jmeter.ai.pet.PetBootstrap;
+import org.qainsights.jmeter.ai.smoke.GuiSmokeRuns;
 import org.qainsights.jmeter.ai.telemetry.Telemetry;
 import org.qainsights.jmeter.ai.utils.AiConfig;
 
@@ -27,6 +28,11 @@ public class AiMenuCreator implements MenuCreator {
     public static final String DEV_MENU_PROPERTY = "jmeter.ai.dev.menu";
 
     public AiMenuCreator() {
+        try {
+            GuiSmokeRuns.initialize();
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            log.warn("Failed to initialize JMeter GUI smoke run capture", e);
+        }
         try {
             PetBootstrap.initialize();
         } catch (Throwable e) {

@@ -1,0 +1,186 @@
+package org.qainsights.jmeter.ai.smoke;
+
+import java.awt.event.ActionEvent;
+import java.io.ByteArrayOutputStream;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import org.apache.jmeter.control.LoopController;
+import org.apache.jmeter.engine.StandardJMeterEngine;
+import org.apache.jmeter.engine.TreeCloner;
+import org.apache.jmeter.gui.GuiPackage;
+import org.apache.jmeter.gui.action.ActionNames;
+import org.apache.jmeter.reporters.ResultCollector;
+import org.apache.jmeter.sampler.DebugSampler;
+import org.apache.jmeter.samplers.Entry;
+import org.apache.jmeter.samplers.Interruptible;
+import org.apache.jmeter.samplers.SampleResult;
+import org.apache.jmeter.save.SaveService;
+import org.apache.jmeter.testelement.TestPlan;
+import org.apache.jmeter.threads.ThreadGroup;
+import org.apache.jmeter.util.JMeterUtils;
+import org.apache.jorphan.collections.HashTree;
+import org.apache.jorphan.collections.ListedHashTree;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.qainsights.jmeter.ai.agent.jmeter.TestRunController;
+import org.qainsights.jmeter.ai.service.session.TestPlanContext;
+import org.qainsights.jmeter.ai.smoke.SmokeRunSnapshot.Source;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+class GuiSmokeRunsTest {
+    @BeforeAll
+    static void initProperties() {
+        if (JMeterUtils.getJMeterProperties() == null) {
+            JMeterUtils.loadJMeterProperties("nonexistent.properties");
+        }
+    }
+
+    @Test
+    @Timeout(25)
+    void capturesListenerlessAndListenerRichRunsWithoutChangingSavedPlan() throws Exception {
+        var executionTree = new AtomicReference<HashTree>();
+        var monitor = new GuiSmokeRuns(executionTree::get);
+        var snapshots = new LinkedBlockingQueue<SmokeRunSnapshot>();
+        try (var ignored = SmokeRunEvents.subscribe(snapshots::add)) {
+            for (boolean existingListeners : new boolean[]{false, true}) {
+                HashTree source = plan(3, new DebugSampler(), existingListeners);
+                byte[] originalJmx = jmx(source);
+                var context = TestPlanContext.fromFilePath("run.jmx");
+                monitor.arm(context, Source.MANUAL, this);
+                runClonedPlan(source, executionTree);
+
+                var snapshot = snapshots.poll(5, TimeUnit.SECONDS);
+                assertNotNull(snapshot);
+                assertEquals(context, snapshot.plan());
+                assertEquals(Source.MANUAL, snapshot.source());
+                assertEquals(3, snapshot.samples());
+                assertEquals(1, snapshot.usersStarted());
+                assertEquals(1, snapshot.peakActiveThreads());
+                assertArrayEquals(originalJmx, jmx(source));
+                assertEquals(0, snapshots.size());
+            }
+        }
+    }
+
+    @Test
+    @Timeout(25)
+    void startPromptSaveUpdatesThePendingRunPlanBeforeTheEngineStarts() throws Exception {
+        var executionTree = new AtomicReference<HashTree>();
+        var monitor = new GuiSmokeRuns(executionTree::get);
+        var snapshots = new LinkedBlockingQueue<SmokeRunSnapshot>();
+        var gui = mock(GuiPackage.class);
+        var unsaved = new TestPlanContext("unsaved:previous", "My plan");
+        var saved = TestPlanContext.fromFilePath("saved-in-start-prompt.jmx");
+        try (var ignored = SmokeRunEvents.subscribe(snapshots::add); var guiLookup = mockStatic(GuiPackage.class)) {
+            guiLookup.when(GuiPackage::getInstance).thenReturn(gui);
+            monitor.arm(unsaved, Source.MANUAL, this);
+            when(gui.getTestPlanFile()).thenReturn(saved.key());
+            monitor.afterSave(new ActionEvent(this, ActionEvent.ACTION_PERFORMED, ActionNames.SAVE));
+
+            runClonedPlan(plan(1, new DebugSampler(), false), executionTree);
+            var snapshot = snapshots.poll(5, TimeUnit.SECONDS);
+            assertNotNull(snapshot);
+            assertEquals(saved, snapshot.plan());
+        }
+    }
+
+    @Test
+    @Timeout(25)
+    void capturesStopAndASeparateRestartAndDistinguishesAgentStart() throws Exception {
+        var executionTree = new AtomicReference<HashTree>();
+        var monitor = new GuiSmokeRuns(executionTree::get);
+        var snapshots = new LinkedBlockingQueue<SmokeRunSnapshot>();
+        try (var ignored = SmokeRunEvents.subscribe(snapshots::add)) {
+            BlockingSampler.entered = new CountDownLatch(1);
+            BlockingSampler.release = new CountDownLatch(1);
+            monitor.beforeAction(new ActionEvent(this, ActionEvent.ACTION_PERFORMED, ActionNames.ACTION_START));
+            var firstEngine = runClonedPlan(plan(1000, new BlockingSampler(), false), executionTree);
+            SmokeRunSnapshot first;
+            try {
+                assertTrue(BlockingSampler.entered.await(5, TimeUnit.SECONDS));
+                firstEngine.stopTest(true);
+                first = snapshots.poll(5, TimeUnit.SECONDS);
+            } finally {
+                BlockingSampler.release.countDown();
+            }
+            assertNotNull(first);
+            assertEquals(Source.MANUAL, first.source());
+            assertTrue(first.samples() < 1000);
+
+            monitor.beforeAction(new ActionEvent(TestRunController.class, ActionEvent.ACTION_PERFORMED,
+                    ActionNames.ACTION_START));
+            runClonedPlan(plan(2, new DebugSampler(), false), executionTree);
+            var second = snapshots.poll(5, TimeUnit.SECONDS);
+            assertNotNull(second);
+            assertEquals(Source.AGENT, second.source());
+            assertNotEquals(first.runId(), second.runId());
+            assertEquals(2, second.samples());
+        }
+    }
+
+    private static StandardJMeterEngine runClonedPlan(HashTree source, AtomicReference<HashTree> executionTree)
+            throws Exception {
+        var cloner = new TreeCloner(false);
+        source.traverse(cloner);
+        var cloned = cloner.getClonedTree();
+        executionTree.set(cloned);
+        var engine = new StandardJMeterEngine();
+        engine.configure(cloned);
+        engine.runTest();
+        return engine;
+    }
+
+    private static HashTree plan(int loops, DebugSampler sampler, boolean listeners) {
+        var controller = new LoopController();
+        controller.setLoops(loops);
+        controller.setFirst(true);
+        controller.initialize();
+        var group = new ThreadGroup();
+        group.setName("Users");
+        group.setNumThreads(1);
+        group.setSamplerController(controller);
+        sampler.setName("Debug sampler");
+        var source = new ListedHashTree();
+        var body = source.add(new TestPlan("Smoke test"));
+        var groupTree = body.add(group);
+        groupTree.add(sampler);
+        if (listeners) {
+            body.add(new ResultCollector());
+            groupTree.add(new ResultCollector());
+        }
+        return source;
+    }
+
+    private static byte[] jmx(HashTree tree) throws Exception {
+        var output = new ByteArrayOutputStream();
+        SaveService.saveTree(tree, output);
+        return output.toByteArray();
+    }
+
+    public static final class BlockingSampler extends DebugSampler implements Interruptible {
+        private static CountDownLatch entered;
+        private static CountDownLatch release;
+
+        @Override
+        public SampleResult sample(Entry entry) {
+            entered.countDown();
+            try {
+                release.await(10, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return super.sample(entry);
+        }
+
+        @Override
+        public boolean interrupt() {
+            release.countDown();
+            return true;
+        }
+    }
+}

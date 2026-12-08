@@ -21,6 +21,9 @@ import org.qainsights.jmeter.ai.agent.jmeter.TestRunSummary;
 import org.qainsights.jmeter.ai.agent.jmeter.TestRunSummary.Failure;
 import org.qainsights.jmeter.ai.agent.jmeter.TestRunSummary.Observation;
 import org.qainsights.jmeter.ai.utils.ProviderErrors;
+import org.qainsights.jmeter.ai.smoke.SmokeRunEvents;
+import org.qainsights.jmeter.ai.smoke.SmokeRunSnapshot;
+import org.qainsights.jmeter.ai.smoke.SmokeRunSnapshot.Source;
 import org.qainsights.jmeter.ai.telemetry.Telemetry;
 import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
 import org.qainsights.jmeter.ai.utils.SafeText;
@@ -91,6 +94,8 @@ public final class FixLoop {
     private boolean assertionTelemetryRecorded;
     private boolean softFailureTelemetryRecorded;
     private boolean concurrencyFixedTelemetryRecorded;
+    private final List<SmokeRunSnapshot> smokeChecks = new ArrayList<>();
+    private SmokeRunSnapshot finalSmokeCheck;
 
     public FixLoop(SingleIterationRunner runner, BackupStore backups, Supplier<PlanCensus> census,
                    Function<String, AgentLoop.AgentResult> fixRound, BooleanSupplier cancelled) {
@@ -115,6 +120,20 @@ public final class FixLoop {
     }
 
     public FixResult run(FixRequest request, Consumer<String> progress) {
+        try {
+            return runFix(request, progress);
+        } finally {
+            List<SmokeRunSnapshot> checks = List.copyOf(smokeChecks);
+            SmokeRunSnapshot finalCheck = finalSmokeCheck;
+            smokeChecks.clear();
+            finalSmokeCheck = null;
+            for (SmokeRunSnapshot check : checks) {
+                SmokeRunEvents.publish(check == finalCheck ? check.asFinalFixCheck() : check);
+            }
+        }
+    }
+
+    private FixResult runFix(FixRequest request, Consumer<String> progress) {
         Consumer<String> sink = progress == null ? ignored -> { } : progress;
         File overall = backups.backup();
         startSnapshot = PlanDiff.liveSnapshot();
@@ -413,7 +432,7 @@ public final class FixLoop {
 
     private TestRunSummary runConcurrencyCheck(FixRequest request) {
         TestRunSummary summary = runner.runIterations(request.timeoutSeconds(), 2, 2);
-        recordSoftFailures(summary);
+        recordCheck(summary);
         if (concurrencyBefore == null) {
             concurrencyBefore = summary;
         }
@@ -438,11 +457,15 @@ public final class FixLoop {
 
     private TestRunSummary runSingleCheck(long timeoutSeconds) {
         TestRunSummary summary = runner.run(timeoutSeconds);
-        recordSoftFailures(summary);
+        recordCheck(summary);
         return summary;
     }
 
-    private void recordSoftFailures(TestRunSummary summary) {
+    private void recordCheck(TestRunSummary summary) {
+        SmokeRunSnapshot smoke = summary.smokeRun();
+        if (smoke != null && smoke.source() == Source.FIX_INTERMEDIATE) {
+            smokeChecks.add(smoke);
+        }
         if (!softFailureTelemetryRecorded && summary.getObservations().stream()
                 .anyMatch(observation -> observation.getSoftFailureReason() != null)) {
             Telemetry.record(TelemetryFeature.FIX_SOFT_FAILURE);
@@ -528,6 +551,9 @@ public final class FixLoop {
             result.setConcurrencyReason(concurrencyReason);
             result.setDeterministicHints(deterministicHints(before));
             result.setSkippedPageChecks(skippedPageChecks);
+            if (after != null && status != FixResult.Status.CANCELLED) {
+                finalSmokeCheck = after.smokeRun();
+            }
             return result;
         } finally {
             if (interrupted) {
