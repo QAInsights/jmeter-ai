@@ -2,6 +2,7 @@ package org.qainsights.jmeter.ai.fix;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.apache.jmeter.assertions.AssertionResult;
@@ -70,6 +71,10 @@ public final class FixListeners {
     }
 
     public static void deliverLastResults() {
+        deliverLastResultsExcluding(Set.of());
+    }
+
+    public static void deliverLastResultsExcluding(Set<JMeterTreeNode> excludedNodes) {
         List<SampleResult> results = TestPlanRunner.takeLastSampleResults();
         GuiPackage gui = GuiPackage.getInstance();
         if (gui == null || gui.getTreeModel() == null) {
@@ -78,15 +83,26 @@ public final class FixListeners {
         results.forEach(FixListeners::markSoftFailure);
         EdtExecutor.swing().run(() -> {
             HashTree tree = gui.getTreeModel().getTestPlan();
-            deliver(tree, gui, results);
+            deliverExcluding(tree, gui, results, excludedNodes);
         });
     }
 
     static void deliver(HashTree tree, GuiPackage gui, List<SampleResult> results) {
+        deliverExcluding(tree, gui, results, Set.of());
+    }
+
+    static void deliverExcluding(
+            HashTree tree,
+            GuiPackage gui,
+            List<SampleResult> results,
+            Set<JMeterTreeNode> excludedNodes) {
         if (tree == null) {
             return;
         }
         for (Object key : tree.list()) {
+            if (excludedNodes != null && key instanceof JMeterTreeNode node && excludedNodes.contains(node)) {
+                continue;
+            }
             TestElement element = element(key);
             if (isVisualizerElement(element) && gui.getGui(element) instanceof Visualizer visualizer) {
                 if (element.getName() != null && element.getName().startsWith(OWNED_LISTENER_PREFIX)
@@ -95,7 +111,7 @@ public final class FixListeners {
                 }
                 results.forEach(visualizer::add);
             }
-            deliver(tree.getTree(key), gui, results);
+            deliverExcluding(tree.getTree(key), gui, results, excludedNodes);
         }
     }
 

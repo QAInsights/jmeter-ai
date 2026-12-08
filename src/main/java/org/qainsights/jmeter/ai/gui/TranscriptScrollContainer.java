@@ -75,6 +75,29 @@ final class TranscriptScrollContainer extends JPanel {
             bar.getModel().addChangeListener(e -> scrollRangeChanged(bar));
             updateJumpVisibility();
         }
+        if (scrollPane.getViewport().getView() instanceof TranscriptView view) {
+            view.addPropertyChangeListener("welcomeShowing", e -> {
+                if (Boolean.TRUE.equals(e.getNewValue())) {
+                    following = false;
+                    scrollToTop();
+                    SwingUtilities.invokeLater(this::scrollToTop);
+                } else {
+                    following = true;
+                }
+                updateJumpVisibility();
+            });
+        }
+    }
+
+    private boolean welcomeShowing() {
+        return scrollPane.getViewport().getView() instanceof TranscriptView view && view.isWelcomeShowing();
+    }
+
+    private void scrollToTop() {
+        if (welcomeShowing()) {
+            scrollPane.getViewport().setViewPosition(new Point(0, 0));
+            updateJumpVisibility();
+        }
     }
 
     @Override
@@ -108,6 +131,12 @@ final class TranscriptScrollContainer extends JPanel {
         boolean positionChanged = bar.getValue() != previousValue;
         rememberScrollRange(bar);
         boolean atBottom = ChatScroller.isPinnedToBottom(scrollPane);
+        if (welcomeShowing()) {
+            // The welcome / guided first-run view reads top-down; never auto-follow it to the bottom.
+            following = false;
+            updateJumpVisibility();
+            return;
+        }
         if (!geometryChanged && positionChanged && isScrollInput(bar)) {
             following = atBottom;
         }
@@ -141,7 +170,7 @@ final class TranscriptScrollContainer extends JPanel {
     }
 
     private void updateJumpVisibility() {
-        boolean shouldShow = !following && !ChatScroller.isPinnedToBottom(scrollPane);
+        boolean shouldShow = !welcomeShowing() && !following && !ChatScroller.isPinnedToBottom(scrollPane);
         if (jumpButton.isVisible() != shouldShow) {
             jumpButton.setVisible(shouldShow);
             revalidate();

@@ -66,6 +66,20 @@ public final class StarterAiService implements AiService {
         private Failure(String message, Throwable cause) { super(message, cause); }
     }
 
+    public record ChatMessage(String role, String content) {
+        public ChatMessage {
+            if (!"system".equals(role) && !"user".equals(role) && !"assistant".equals(role)) {
+                throw new IllegalArgumentException("role must be system, user, or assistant");
+            }
+            if (content == null) {
+                throw new IllegalArgumentException("content must not be null");
+            }
+        }
+    }
+
+    public record CompletionResult(String content, long inputTokens, long outputTokens) {
+    }
+
     public static boolean isEnabled() {
         return Boolean.parseBoolean(AiConfig.getProperty("jmeter.ai.starter.enabled", "true"));
     }
@@ -92,6 +106,39 @@ public final class StarterAiService implements AiService {
         StringBuilder answer = new StringBuilder();
         request(conversation, false, answer::append, new AtomicReference<>());
         return answer.toString();
+    }
+
+    public String completeMessages(List<ChatMessage> messages, int maxTokens) {
+        return completeMessagesWithUsage(messages, maxTokens).content();
+    }
+
+    public CompletionResult completeMessagesWithUsage(List<ChatMessage> messages, int maxTokens) {
+        remainingMessage = "";
+        if (!isEnabled()) throw new Failure(UNAVAILABLE, null);
+        if (messages == null || messages.isEmpty()) {
+            throw new IllegalArgumentException("messages must not be empty");
+        }
+        int clampedMax = Math.max(1, Math.min(2048, maxTokens));
+        byte[] encoded;
+        try {
+            ObjectNode body = mapper.createObjectNode();
+            body.put("model", "feather-wand");
+            body.put("stream", false);
+            body.put("max_tokens", clampedMax);
+            ArrayNode array = body.putArray("messages");
+            for (ChatMessage message : messages) {
+                array.addObject()
+                        .put("role", message.role())
+                        .put("content", message.content());
+            }
+            encoded = mapper.writeValueAsBytes(body);
+        } catch (Exception e) {
+            throw new Failure(UNAVAILABLE, e);
+        }
+        if (encoded.length > 65_536) {
+            throw new Failure(errorMessage(400, "invalid_request"), null);
+        }
+        return executeEncodedRequest(encoded, false, ignored -> { }, new AtomicReference<>());
     }
 
     @Override public Runnable generateStreamResponse(List<String> conversation, String model,
@@ -122,6 +169,7 @@ public final class StarterAiService implements AiService {
     private void request(List<String> conversation, boolean stream, Consumer<String> output, AtomicReference<InputStream> activeBody) {
         remainingMessage = "";
         if (!isEnabled()) throw new Failure(UNAVAILABLE, null);
+        byte[] encoded;
         try {
             ObjectNode body = mapper.createObjectNode();
             body.put("model", "feather-wand");
@@ -135,13 +183,26 @@ public final class StarterAiService implements AiService {
                 messages.addObject().put("role", i % 2 == 0 ? "user" : "assistant")
                         .put("content", history.get(i));
             }
-            byte[] encoded = mapper.writeValueAsBytes(body);
+            encoded = mapper.writeValueAsBytes(body);
             while (encoded.length > 65_536 && messages.size() > 1) {
                 int remove = Math.min(2, messages.size() - 1);
                 for (int i = 0; i < remove; i++) messages.remove(0);
                 encoded = mapper.writeValueAsBytes(body);
             }
             if (encoded.length > 65_536) throw new Failure(errorMessage(400, "invalid_request"), null);
+        } catch (Failure e) {
+            remainingMessage = "";
+            throw e;
+        } catch (Exception e) {
+            remainingMessage = "";
+            throw new Failure(UNAVAILABLE, e);
+        }
+        executeEncodedRequest(encoded, stream, output, activeBody);
+    }
+
+    private CompletionResult executeEncodedRequest(byte[] encoded, boolean stream, Consumer<String> output,
+                                                     AtomicReference<InputStream> activeBody) {
+        try {
             HttpRequest request = HttpRequest.newBuilder(URI.create(baseUrl + "/chat/completions"))
                     .timeout(Duration.ofSeconds(120))
                     .header("Authorization", "Bearer " + StarterId.load(idPath))
@@ -165,6 +226,7 @@ public final class StarterAiService implements AiService {
                 }
                 if (stream) {
                     boolean answered = false;
+                    StringBuilder fullContent = new StringBuilder();
                     try (BufferedReader reader = new BufferedReader(new InputStreamReader(input, StandardCharsets.UTF_8))) {
                         String line;
                         while ((line = reader.readLine()) != null) {
@@ -176,19 +238,28 @@ public final class StarterAiService implements AiService {
                             if (event.has("error")) throw new Failure(UNAVAILABLE, null);
                             String content = event.path("choices").path(0).path("delta").path("content").asText("");
                             if (!content.isBlank()) answered = true;
-                            if (!content.isEmpty()) output.accept(content);
+                            if (!content.isEmpty()) {
+                                fullContent.append(content);
+                                output.accept(content);
+                            }
                             recordUsage(event);
                         }
                     }
                     if (!answered) throw new Failure(UNAVAILABLE, null);
+                    if (expired.get()) throw new Failure(UNAVAILABLE, null);
+                    return new CompletionResult(fullContent.toString(), 0L, 0L);
                 } else {
                     JsonNode completion = mapper.readTree(input);
                     String content = completion.path("choices").path(0).path("message").path("content").asText("");
                     if (completion.has("error") || content.isBlank()) throw new Failure(UNAVAILABLE, null);
+                    if (expired.get()) throw new Failure(UNAVAILABLE, null);
                     output.accept(content);
                     recordUsage(completion);
+                    JsonNode usage = completion.path("usage");
+                    long inputTokens = usage.isObject() ? Math.max(0L, usage.path("prompt_tokens").asLong()) : 0L;
+                    long outputTokens = usage.isObject() ? Math.max(0L, usage.path("completion_tokens").asLong()) : 0L;
+                    return new CompletionResult(content, inputTokens, outputTokens);
                 }
-                if (expired.get()) throw new Failure(UNAVAILABLE, null);
             } finally {
                 deadline.cancel(false);
                 activeBody.set(null);

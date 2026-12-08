@@ -66,7 +66,12 @@ public final class GetTestResultsHandler {
 
     public GetTestResultsHandler(Supplier<JMeterTreeNode> rootSupplier, TestRunController controller,
                                   TestResultsRunner runner) {
-        this(rootSupplier, controller, runner, null, null);
+        this(rootSupplier, controller, runner, null, null, null);
+    }
+
+    public GetTestResultsHandler(Supplier<JMeterTreeNode> rootSupplier, TestRunController controller,
+                                  TestResultsRunner runner, Consumer<TestRunSummary> testResults) {
+        this(rootSupplier, controller, runner, null, null, testResults);
     }
 
     GetTestResultsHandler(Supplier<JMeterTreeNode> rootSupplier, TestRunController controller,

@@ -102,6 +102,19 @@ class FixReportTest {
         assertFalse(markdown.contains("`TestElement.test_class`"));
     }
 
+    @Test
+    void markdownIncludesCustomTitleAndRunResultWhenPopulated() {
+        FixResult result = new FixResult(FixResult.Status.FIXED, 0, 0, 0, 2,
+                2, 0, null, List.of(), List.of(), "", null, List.of());
+        result.setCustomTitle("Guided first run");
+        result.setRunSummaryLine("Run result: 2 of 2 requests passed · avg 19 ms · p95 22 ms");
+
+        String markdown = FixReport.markdown(result);
+
+        assertTrue(markdown.startsWith("# Guided first run report"));
+        assertTrue(markdown.contains("## Run result\n\nRun result: 2 of 2 requests passed · avg 19 ms · p95 22 ms"));
+    }
+
     private static ResultCollector listener(String name, String guiClass) {
         ResultCollector listener = new ResultCollector();
         listener.setName(name);

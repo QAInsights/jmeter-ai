@@ -70,6 +70,9 @@ import org.qainsights.jmeter.ai.service.AppleFoundationAiService;
 import org.qainsights.jmeter.ai.service.StarterAiService;
 import org.qainsights.jmeter.ai.service.attach.AttachmentRegistry;
 import org.qainsights.jmeter.ai.service.attach.FileContentPreparer;
+import org.qainsights.jmeter.ai.service.firstrun.FirstRunState;
+import org.qainsights.jmeter.ai.service.firstrun.FirstRunTarget;
+import org.qainsights.jmeter.ai.service.firstrun.FirstRunTools;
 import org.qainsights.jmeter.ai.service.prefs.ModelSelectorPreferences;
 import org.qainsights.jmeter.ai.service.session.ConversationSession;
 import org.qainsights.jmeter.ai.service.session.ConversationStore;
@@ -214,6 +217,12 @@ public class AiChatPanel
     private ProviderSetupOption pendingProviderSelection;
     private boolean pendingProviderVerified = true;
     private final AtomicInteger modelLoadGeneration = new AtomicInteger();
+    private final FirstRunState firstRunState = new FirstRunState();
+    private boolean firstRunWizardActive;
+    private boolean firstRunShownRecorded;
+    private FirstRunWizardCard.Step firstRunStep = FirstRunWizardCard.Step.PROVIDER;
+    private boolean autoAdvanceFirstRunOnConnect;
+    private GuidedFirstRunRunner guidedFirstRunRunner;
 
     // Context stats (F9): session token/cost accumulator injected into every
     // service; the label renders in the input options row.
@@ -273,6 +282,8 @@ public class AiChatPanel
 
         elementInfoProvider = new ElementInfoProvider();
         commandDispatcher = new CommandDispatcher(this);
+        guidedFirstRunRunner = new GuidedFirstRunRunner(
+                this, JMeterAgent::forService, firstRunState, commandDispatcher.glowController());
         undoRedoDispatcher = new UndoRedoDispatcher(this);
 
         // Initialize tree navigation buttons with action listeners
@@ -363,9 +374,10 @@ public class AiChatPanel
 
     private void maybeAutoOpenProviderSetup() {
         SwingUtilities.invokeLater(() -> {
-            if (transcript != null && shouldAutoOpenProviderSetup(canChatNow(), transcript.isWelcomeShowing(),
-                    isShowing() && !GraphicsEnvironment.isHeadless() && GuiPackage.getInstance() != null,
-                    modelsDiscovered, SETUP_AUTO_OPENED)) {
+            if (transcript != null && !firstRunWizardActive
+                    && shouldAutoOpenProviderSetup(canChatNow(), transcript.isWelcomeShowing(),
+                            isShowing() && !GraphicsEnvironment.isHeadless() && GuiPackage.getInstance() != null,
+                            modelsDiscovered, SETUP_AUTO_OPENED)) {
                 Telemetry.record(TelemetryFeature.SETUP_AUTO_OPEN);
                 openProviderSetup();
             }
@@ -1516,7 +1528,8 @@ public class AiChatPanel
                         this::openHelpLink,
                         this::openWhatsNewLink,
                         this::openTestimonialLink,
-                        this::openDonateLink));
+                        this::openDonateLink,
+                        this::startGuidedFirstRun));
         panel.add(sessionMenu);
 
         QuietButton newChatButton = createStyledButton("", 16);
@@ -1647,7 +1660,7 @@ public class AiChatPanel
         }
     }
 
-    private void requestNewConversation() {
+    private boolean requestNewConversation() {
         boolean busy = currentCancelHandle != null;
         boolean hasPendingFiles = attachmentBar != null && attachmentBar.hasAttachments();
         if (busy || hasPendingFiles) {
@@ -1658,10 +1671,11 @@ public class AiChatPanel
                     this, message, "Start new conversation",
                     JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE);
             if (choice != JOptionPane.YES_OPTION) {
-                return;
+                return false;
             }
         }
         startNewConversation();
+        return true;
     }
 
     void updateHeaderDensity(int width) {
@@ -1909,8 +1923,21 @@ public class AiChatPanel
             String confirmation = providerSaveNotice(
                     connected.displayName(), matchCount, pendingProviderVerified);
             pendingProviderVerified = true;
+            boolean welcomeShowing = transcript != null && transcript.isWelcomeShowing();
+            boolean advanceWizard = firstRunWizardActive && autoAdvanceFirstRunOnConnect
+                    && welcomeShowing && providerStatus().hasAgentCapableProvider();
+            if (advanceWizard || (firstRunWizardActive && autoAdvanceFirstRunOnConnect && !welcomeShowing)) {
+                autoAdvanceFirstRunOnConnect = false;
+            }
+            if (advanceWizard) {
+                firstRunStep = FirstRunWizardCard.Step.TARGET;
+            }
             if (transcript != null) {
                 transcript.showInlineNotice(confirmation);
+                if (advanceWizard) {
+                    showWelcomeForCurrentConfig();
+                    return;
+                }
             }
             focusComposer();
         }
@@ -1963,6 +1990,11 @@ public class AiChatPanel
         welcomeRefreshPending = welcomeCardStore.refreshAsync(updated ->
                 SwingUtilities.invokeLater(() -> applyRemoteWelcomeCards(generation, updated)));
         activeWelcomeCards = welcomeCardStore.currentCards();
+        firstRunWizardActive = firstRunState.shouldAutoShow(
+                sessionStore.hasAnySavedSessions(), providerStatus().isReady());
+        autoAdvanceFirstRunOnConnect = false;
+        firstRunStep = providerStatus().hasAgentCapableProvider()
+                ? FirstRunWizardCard.Step.TARGET : FirstRunWizardCard.Step.PROVIDER;
         showWelcomeForCurrentConfig();
         if (!providerStatus().isReady()) {
             probeOllamaAvailability();
@@ -1980,9 +2012,15 @@ public class AiChatPanel
             return;
         }
         if (changed) {
+            FirstRunWizardCard wizardCard = null;
+            if (firstRunWizardActive) {
+                WelcomePanel existingWelcome = transcript.welcomePanel();
+                FirstRunWizardCard existingWizard = existingWelcome != null ? existingWelcome.wizardCard() : null;
+                wizardCard = existingWizard != null ? existingWizard : createFirstRunWizardCard();
+            }
             transcript.showWelcome(lastShownWelcome,
                     lastWelcomeHasConnectButton ? this::openProviderSetup : null,
-                    activeWelcomeCards, this::openWelcomeCard);
+                    activeWelcomeCards, this::openWelcomeCard, wizardCard);
         }
         recordWelcomeImpressions(activeWelcomeCards);
     }
@@ -2008,6 +2046,35 @@ public class AiChatPanel
         if (!transcript.isWelcomeShowing()) {
             return;
         }
+        if (firstRunWizardActive) {
+            WelcomePanel wp = transcript.welcomePanel();
+            FirstRunWizardCard existing = wp != null ? wp.wizardCard() : null;
+            String preservedUrl = existing != null && existing.urlTextField() != null
+                    ? existing.urlTextField().getText() : "";
+            if (autoAdvanceFirstRunOnConnect && providerStatus().hasAgentCapableProvider()) {
+                autoAdvanceFirstRunOnConnect = false;
+                firstRunStep = FirstRunWizardCard.Step.TARGET;
+                showWelcomeForCurrentConfig();
+                restoreWizardUrl(preservedUrl);
+                return;
+            }
+            if (existing != null) {
+                FirstRunWizardCard.State prev = existing.state();
+                ProviderStatus currentStatus = providerStatus();
+                boolean currentStarterEnabled = StarterAiService.isEnabled();
+                boolean currentStarterUsed = firstRunState.isStarterAgentRunUsed();
+                String currentProviderLabel = activeProviderDisplayName();
+                if (prev.providerReady() != currentStatus.isReady()
+                        || prev.agentCapableProvider() != currentStatus.hasAgentCapableProvider()
+                        || prev.starterEnabled() != currentStarterEnabled
+                        || prev.starterAgentRunUsed() != currentStarterUsed
+                        || !java.util.Objects.equals(prev.activeProviderLabel(), currentProviderLabel)) {
+                    showWelcomeForCurrentConfig();
+                    restoreWizardUrl(preservedUrl);
+                }
+            }
+            return;
+        }
         boolean showConnect = !providerStatus().isReady();
         String welcome = showConnect && StarterAiService.isEnabled() ? WelcomeMessages.freeWelcome()
                 : WelcomeMessages.forCurrentConfig(ollamaDetected, cliProviderReady);
@@ -2016,7 +2083,7 @@ public class AiChatPanel
                 Telemetry.record(TelemetryFeature.WELCOME_NO_PROVIDER);
             }
             transcript.showWelcome(welcome, showConnect ? this::openProviderSetup : null,
-                    currentWelcomeCards(), this::openWelcomeCard);
+                    currentWelcomeCards(), this::openWelcomeCard, null);
             if (!welcomeRefreshPending) {
                 recordWelcomeImpressions(currentWelcomeCards());
             }
@@ -2027,6 +2094,17 @@ public class AiChatPanel
         }
     }
 
+    private void restoreWizardUrl(String preservedUrl) {
+        if (preservedUrl == null || preservedUrl.isEmpty()) {
+            return;
+        }
+        WelcomePanel wp = transcript.welcomePanel();
+        FirstRunWizardCard rebuilt = wp != null ? wp.wizardCard() : null;
+        if (rebuilt != null && rebuilt.urlTextField() != null) {
+            rebuilt.urlTextField().setText(preservedUrl);
+        }
+    }
+
     private void showWelcomeForCurrentConfig() {
         boolean showConnect = !providerStatus().isReady();
         String welcome = showConnect && StarterAiService.isEnabled() ? WelcomeMessages.freeWelcome()
@@ -2034,15 +2112,122 @@ public class AiChatPanel
         if (showConnect) {
             Telemetry.record(TelemetryFeature.WELCOME_NO_PROVIDER);
         }
+        FirstRunWizardCard wizardCard = firstRunWizardActive ? createFirstRunWizardCard() : null;
+        if (wizardCard != null && !firstRunShownRecorded) {
+            firstRunShownRecorded = true;
+            Telemetry.record(TelemetryFeature.FIRST_RUN_SHOWN);
+        }
         transcript.showWelcome(welcome, showConnect ? this::openProviderSetup : null,
-                currentWelcomeCards(), this::openWelcomeCard);
+                currentWelcomeCards(), this::openWelcomeCard, wizardCard);
         if (!welcomeRefreshPending) {
             recordWelcomeImpressions(currentWelcomeCards());
         }
         refreshStarterSuggestion();
-        WelcomeMessages.onShown(welcome);
+        if (wizardCard == null) {
+            WelcomeMessages.onShown(welcome);
+        }
         lastShownWelcome = welcome;
         lastWelcomeHasConnectButton = showConnect;
+    }
+
+    private FirstRunWizardCard createFirstRunWizardCard() {
+        ProviderStatus status = providerStatus();
+        FirstRunWizardCard.State wizardState = new FirstRunWizardCard.State(
+                firstRunStep,
+                status.isReady(),
+                status.hasAgentCapableProvider(),
+                activeProviderDisplayName(),
+                StarterAiService.isEnabled(),
+                firstRunState.isStarterAgentRunUsed(),
+                FirstRunTarget.demoTarget());
+        Font cardBaseFont = messageField != null ? messageField.getFont() : UIManager.getFont("Label.font");
+        return new FirstRunWizardCard(
+                wizardState,
+                cardBaseFont,
+                () -> {
+                    autoAdvanceFirstRunOnConnect = true;
+                    openProviderSetup();
+                },
+                () -> {
+                    firstRunState.markDismissed();
+                    firstRunWizardActive = false;
+                    autoAdvanceFirstRunOnConnect = false;
+                    Telemetry.record(TelemetryFeature.FIRST_RUN_SKIPPED);
+                    showWelcomeForCurrentConfig();
+                },
+                step -> firstRunStep = step,
+                (choice, target) -> launchGuidedFirstRun(choice, target));
+    }
+
+    private void launchGuidedFirstRun(FirstRunWizardCard.ProviderChoice choice, FirstRunTarget target) {
+        firstRunWizardActive = false;
+        autoAdvanceFirstRunOnConnect = false;
+        if (choice == FirstRunWizardCard.ProviderChoice.CONNECTED_AGENT) {
+            String agentModel = resolveAgentCapableModel();
+            if (agentModel != null && modelSelectorPanel != null
+                    && !agentModel.equals(modelSelectorPanel.getSelectedModel())) {
+                modelSelectorPanel.applyIfAvailable(agentModel);
+            }
+            if (interactionModeSelector != null) {
+                interactionModeSelector.selectAgentIfSupported();
+            }
+        }
+        String prompt = FirstRunTools.buildUserPrompt(target);
+        onUserSubmission(prompt);
+        addUserToConversationHistory(prompt);
+        appendUserMessage(prompt);
+        guidedFirstRunRunner.run(choice, target, this::openProviderSetup);
+    }
+
+    void startGuidedFirstRun() {
+        if (!messageField.isEnabled() || currentCancelHandle != null) {
+            return;
+        }
+        if (!transcript.isWelcomeShowing() && !requestNewConversation()) {
+            return;
+        }
+        firstRunWizardActive = true;
+        autoAdvanceFirstRunOnConnect = false;
+        firstRunStep = providerStatus().hasAgentCapableProvider()
+                ? FirstRunWizardCard.Step.TARGET : FirstRunWizardCard.Step.PROVIDER;
+        Telemetry.record(TelemetryFeature.FIRST_RUN_REPLAYED);
+        showWelcomeForCurrentConfig();
+    }
+
+    boolean isFirstRunWizardActive() {
+        return firstRunWizardActive;
+    }
+
+    @Override
+    public String resolveAgentCapableModel() {
+        String selected = modelSelectorPanel == null ? null : modelSelectorPanel.getSelectedModel();
+        if (selected != null && !selected.isBlank() && CommandDispatcher.isAgentCapableModel(selected)) {
+            return selected;
+        }
+        if (modelSelectorPanel != null) {
+            for (String candidate : modelSelectorPanel.availableModels()) {
+                if (CommandDispatcher.isAgentCapableModel(candidate)) {
+                    return candidate;
+                }
+            }
+        }
+        return null;
+    }
+
+    private String activeProviderDisplayName() {
+        String modelToInspect = resolveAgentCapableModel();
+        if (modelToInspect == null || modelToInspect.isBlank()) {
+            modelToInspect = modelSelectorPanel == null ? "" : modelSelectorPanel.getSelectedModel();
+        }
+        if (modelToInspect != null && !modelToInspect.isBlank()) {
+            for (ProviderSetupOption option : ProviderSetupOption.values()) {
+                if (option != ProviderSetupOption.SMART_ROUTING && option != ProviderSetupOption.FREE
+                        && modelBelongsToProvider(modelToInspect, option)) {
+                    return option.displayName();
+                }
+            }
+        }
+        return providerStatus().hasAgentCapableProvider() ? "Connected provider" : "Free";
     }
 
     private List<WelcomeCardSpec> currentWelcomeCards() {
@@ -2784,9 +2969,24 @@ public class AiChatPanel
     @Override
     public void appendFixResult(org.qainsights.jmeter.ai.fix.FixResult result, BooleanSupplier undo,
                                 Runnable saveAs, Runnable keep) {
+        appendFixResult(result, undo, saveAs, keep, null);
+    }
+
+    @Override
+    public void appendFixResult(org.qainsights.jmeter.ai.fix.FixResult result, BooleanSupplier undo,
+                                Runnable saveAs, Runnable keep, Runnable connectProvider) {
+        String reportLabel = result.customTitle() != null && !result.customTitle().isBlank()
+                ? "Guided First Run report" : "Make it pass report";
         runOnEdt(() -> transcript.addFixResult(result, undo, saveAs, keep,
-                path -> transcript.addSystemMessage("Open the Make it pass report at: " + path,
-                        ThemeColors.error())));
+                path -> transcript.addSystemMessage("Open the " + reportLabel + " at: " + path,
+                        ThemeColors.error()),
+                connectProvider));
+    }
+
+    @Override
+    public void appendConnectProviderAction(Runnable connectProvider) {
+        runOnEdt(() -> transcript.addConnectProviderAction(
+                connectProvider != null ? connectProvider : this::openProviderSetup));
     }
 
     @Override

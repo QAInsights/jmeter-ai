@@ -63,6 +63,28 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
                 UiTokens.SPACE_2, UiTokens.SPACE_1, UiTokens.SPACE_2, UiTokens.SPACE_1));
         add(glue);
         timestampTimer = new javax.swing.Timer(30_000, e -> refreshRelativeTimestamps());
+        addComponentListener(new java.awt.event.ComponentAdapter() {
+            private int lastWidth = -1;
+
+            @Override
+            public void componentResized(java.awt.event.ComponentEvent e) {
+                int width = getWidth();
+                if (width > 0 && width != lastWidth) {
+                    lastWidth = width;
+                    boolean hasResultCard = false;
+                    for (Component child : getComponents()) {
+                        if (child instanceof FixResultCard) {
+                            child.revalidate();
+                            hasResultCard = true;
+                        }
+                    }
+                    if (hasResultCard) {
+                        revalidate();
+                        repaint();
+                    }
+                }
+            }
+        });
     }
 
     @Override
@@ -103,11 +125,22 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
 
     void showWelcome(String markdown, Runnable connect,
                      List<WelcomeCardSpec> cards, Consumer<WelcomeCardSpec> onCardClick) {
+        showWelcome(markdown, connect, cards, onCardClick, null);
+    }
+
+    void showWelcome(String markdown, Runnable connect,
+                     List<WelcomeCardSpec> cards, Consumer<WelcomeCardSpec> onCardClick,
+                     FirstRunWizardCard wizardCard) {
         dismissWelcome();
-        welcomePanel = new WelcomePanel(markdown, baseFont, connect, cards, onCardClick, welcomeUseCaseHandler);
+        welcomePanel = new WelcomePanel(markdown, baseFont, connect, cards, onCardClick,
+                welcomeUseCaseHandler, wizardCard);
         welcomePanel.setAlignmentX(Component.LEFT_ALIGNMENT);
         insertBeforeGlue(welcomePanel);
         firePropertyChange("welcomeShowing", false, true);
+    }
+
+    WelcomePanel welcomePanel() {
+        return welcomePanel;
     }
 
     boolean isWelcomeShowing() {
@@ -436,9 +469,15 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
 
     void addFixResult(org.qainsights.jmeter.ai.fix.FixResult result, BooleanSupplier undo,
                       Runnable saveAs, Runnable keep, Consumer<String> reportFallback) {
+        addFixResult(result, undo, saveAs, keep, reportFallback, null);
+    }
+
+    void addFixResult(org.qainsights.jmeter.ai.fix.FixResult result, BooleanSupplier undo,
+                      Runnable saveAs, Runnable keep, Consumer<String> reportFallback,
+                      Runnable connectProvider) {
         dismissWelcome();
         finishActivityIfRunning();
-        FixResultCard card = new FixResultCard(result, undo, saveAs, keep, reportFallback);
+        FixResultCard card = new FixResultCard(result, undo, saveAs, keep, reportFallback, connectProvider);
         card.setAlignmentX(Component.LEFT_ALIGNMENT);
         insertBeforeGlue(card);
         relayout(card);
@@ -822,8 +861,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
      * their natural (content-driven) height.
      */
     private static void relayout(Component c) {
-        if (c instanceof javax.swing.JComponent) {
-            javax.swing.JComponent jc = (javax.swing.JComponent) c;
+        if (c instanceof javax.swing.JComponent jc && !(c instanceof FixResultCard)) {
             jc.setMaximumSize(
                 new Dimension(Integer.MAX_VALUE, jc.getPreferredSize().height)
             );

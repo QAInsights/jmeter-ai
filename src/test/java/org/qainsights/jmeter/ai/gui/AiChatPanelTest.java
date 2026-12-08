@@ -258,6 +258,7 @@ class AiChatPanelTest {
     private String previousOpenAiKey;
     private String previousPreferencesPath;
     private String previousSessionsDir;
+    private String previousFirstRunStatePath;
 
     @BeforeEach
     void setUp() {
@@ -268,11 +269,15 @@ class AiChatPanelTest {
         previousOpenAiKey = org.apache.jmeter.util.JMeterUtils.getProperty("openai.api.key");
         previousPreferencesPath = System.getProperty(ModelSelectorPreferences.PATH_PROPERTY);
         previousSessionsDir = System.getProperty(ConversationStore.DIR_PROPERTY);
+        previousFirstRunStatePath = System.getProperty(
+                org.qainsights.jmeter.ai.service.firstrun.FirstRunState.STATE_FILE_PROPERTY);
         // keep the panel's model-selector preferences out of the real user home
         System.setProperty(ModelSelectorPreferences.PATH_PROPERTY,
                 tempDir.resolve("preferences.json").toString());
         System.setProperty(ConversationStore.DIR_PROPERTY,
                 tempDir.resolve("sessions").toString());
+        System.setProperty(org.qainsights.jmeter.ai.service.firstrun.FirstRunState.STATE_FILE_PROPERTY,
+                tempDir.resolve("first-run-state").toString());
         restoreSessions = false;
         aiConfigMockedStatic = mockPanelConfig();
     }
@@ -302,11 +307,62 @@ class AiChatPanelTest {
         }
         restoreSystemProperty(ModelSelectorPreferences.PATH_PROPERTY, previousPreferencesPath);
         restoreSystemProperty(ConversationStore.DIR_PROPERTY, previousSessionsDir);
+        restoreSystemProperty(
+                org.qainsights.jmeter.ai.service.firstrun.FirstRunState.STATE_FILE_PROPERTY,
+                previousFirstRunStatePath);
         if (aiConfigMockedStatic != null) {
             aiConfigMockedStatic.close();
         }
         System.clearProperty(ConversationStore.DIR_PROPERTY);
         System.clearProperty(ModelSelectorPreferences.PATH_PROPERTY);
+    }
+
+    @Test
+    void freshPanelDisplaysFirstRunWizardInsideWelcomePanel() throws Exception {
+        onEdtWithPanelConfig(() -> {
+            AiChatPanel panel = new AiChatPanel();
+            assertTrue(panel.isFirstRunWizardActive());
+            WelcomePanel welcome = findComponent(panel, WelcomePanel.class);
+            assertNotNull(welcome);
+            assertNotNull(welcome.wizardCard());
+        });
+    }
+
+    @Test
+    void skippingFirstRunWizardDismissesStateAndRestoresUseCaseGrid() throws Exception {
+        onEdtWithPanelConfig(() -> {
+            AiChatPanel panel = new AiChatPanel();
+            WelcomePanel welcome = findComponent(panel, WelcomePanel.class);
+            assertNotNull(welcome);
+            FirstRunWizardCard wizard = welcome.wizardCard();
+            assertNotNull(wizard);
+
+            wizard.skipButton().doClick();
+
+            assertFalse(panel.isFirstRunWizardActive());
+            assertEquals(org.qainsights.jmeter.ai.service.firstrun.FirstRunState.Status.DISMISSED,
+                    new org.qainsights.jmeter.ai.service.firstrun.FirstRunState().status());
+            WelcomePanel refreshedWelcome = findComponent(panel, WelcomePanel.class);
+            assertNotNull(refreshedWelcome);
+            assertNull(refreshedWelcome.wizardCard());
+            assertNotNull(findComponent(panel, WelcomeUseCaseGrid.class));
+        });
+    }
+
+    @Test
+    void startGuidedFirstRunReplaysWizardAfterDismissal() throws Exception {
+        onEdtWithPanelConfig(() -> {
+            new org.qainsights.jmeter.ai.service.firstrun.FirstRunState().markDismissed();
+            AiChatPanel panel = new AiChatPanel();
+            assertFalse(panel.isFirstRunWizardActive());
+
+            panel.startGuidedFirstRun();
+
+            assertTrue(panel.isFirstRunWizardActive());
+            WelcomePanel welcome = findComponent(panel, WelcomePanel.class);
+            assertNotNull(welcome);
+            assertNotNull(welcome.wizardCard());
+        });
     }
 
     private static void restoreSystemProperty(String key, String value) {

@@ -92,6 +92,19 @@ class SessionMenuButtonTest {
         assertEquals(1, donate.get());
     }
 
+    @Test
+    void guidedFirstRunExtraActionAddsAndInvokesMenuItem() {
+        AtomicInteger replay = new AtomicInteger();
+        SessionMenuButton button = new SessionMenuButton(
+                null, () -> null, () -> { },
+                new SessionMenuButton.ExtraActions(
+                        () -> { }, () -> { }, () -> { }, () -> { },
+                        replay::incrementAndGet));
+
+        activateByLabel(button, "Guided first run (60s demo)");
+        assertEquals(1, replay.get());
+    }
+
     private static void activateByLabel(SessionMenuButton button, String label) {
         for (int index = 0; index < button.menuItemCount(); index++) {
             if (label.equals(button.menuItemLabel(index))) {

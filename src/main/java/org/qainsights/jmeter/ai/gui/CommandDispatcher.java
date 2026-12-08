@@ -48,6 +48,10 @@ public class CommandDispatcher {
         this.agentFactory = agentFactory;
     }
 
+    TreeActivityGlowController glowController() {
+        return glowController;
+    }
+
     private static String chatErrorMessage(Exception e) {
         return ProviderErrors.describe(e);
     }

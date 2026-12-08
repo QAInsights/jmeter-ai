@@ -29,24 +29,36 @@ final class FixResultCard extends DsCard {
     private final JPanel actions = new JPanel();
 
     FixResultCard(FixResult result, BooleanSupplier undo, Runnable saveAs, Runnable keepAction) {
-        this(result, undo, saveAs, keepAction, ignored -> { });
+        this(result, undo, saveAs, keepAction, ignored -> { }, null);
     }
 
     FixResultCard(FixResult result, BooleanSupplier undo, Runnable saveAs, Runnable keepAction,
                   Consumer<String> reportFallback) {
+        this(result, undo, saveAs, keepAction, reportFallback, null);
+    }
+
+    FixResultCard(FixResult result, BooleanSupplier undo, Runnable saveAs, Runnable keepAction,
+                  Consumer<String> reportFallback, Runnable connectProvider) {
         super(Variant.SUBTLE);
         this.status = result.status();
         setAlignmentX(Component.LEFT_ALIGNMENT);
         JPanel content = new JPanel();
         content.setOpaque(false);
         content.setLayout(new BoxLayout(content, BoxLayout.Y_AXIS));
-        titleLabel = new JLabel(title(result.status()));
+        String resolvedTitle = result.customTitle().isBlank() ? title(result.status()) : result.customTitle();
+        titleLabel = new JLabel(resolvedTitle);
+        titleLabel.putClientProperty("html.disable", Boolean.TRUE);
         titleLabel.setFont(UiTokens.label(titleLabel.getFont()));
         titleLabel.setForeground(color(result.status()));
         content.add(titleLabel);
         if (result.beforeTotal() > 0) {
             content.add(label("Before: " + result.beforeFailed() + " of " + result.beforeTotal()
                     + " requests failing → after: " + result.afterFailed() + " of " + result.afterTotal()));
+        } else if (!result.runSummaryLine().isBlank()) {
+            content.add(label(result.runSummaryLine()));
+        } else if (result.afterTotal() > 0) {
+            int passed = Math.max(0, result.afterTotal() - result.afterFailed());
+            content.add(label("Run result: " + passed + " of " + result.afterTotal() + " requests passed"));
         }
         if (result.planDiff() != null) {
             org.qainsights.jmeter.ai.fix.PlanDiff diff = result.planDiff();
@@ -122,9 +134,9 @@ final class FixResultCard extends DsCard {
         }
         body().add(content, BorderLayout.CENTER);
         actions.setOpaque(false);
-        actions.setLayout(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, UiTokens.SPACE_2, 0));
+        actions.setLayout(new WrapLayout(java.awt.FlowLayout.LEFT, UiTokens.SPACE_2, UiTokens.SPACE_1));
         resolutionLabel.setFont(UiTokens.caption(resolutionLabel.getFont()));
-        resolutionLabel.setForeground(ThemeColors.secondaryText());
+        resolutionLabel.setForeground(ThemeColors.secondaryText(ThemeColors.surface()));
         resolutionLabel.setVisible(false);
 
         JButton keep = new QuietButton("Keep", QuietButton.Kind.PRIMARY).compact();
@@ -170,13 +182,37 @@ final class FixResultCard extends DsCard {
             actions.add(undoButton);
             actions.add(save);
         }
-        footer().add(actions, BorderLayout.WEST);
+        if (result.offerConnectProvider() && connectProvider != null) {
+            JButton connectBtn = new org.qainsights.jmeter.ai.gui.ds.DsButton(
+                    "Connect a provider", org.qainsights.jmeter.ai.gui.ds.DsButton.Kind.OUTLINED).compact();
+            connectBtn.addActionListener(event -> connectProvider.run());
+            actions.add(connectBtn);
+        }
+        footer().add(actions, BorderLayout.CENTER);
+    }
+
+    @Override
+    public java.awt.Dimension getPreferredSize() {
+        if (actions.getLayout() instanceof WrapLayout layout
+                && getParent() != null && getParent().getWidth() > 0) {
+            java.awt.Insets parentInsets = getParent().getInsets();
+            int parentInner = getParent().getWidth() - parentInsets.left - parentInsets.right;
+            java.awt.Insets insets = getInsets();
+            int available = Math.max(1, parentInner - insets.left - insets.right);
+            actions.setPreferredSize(layout.preferredLayoutSizeForWidth(actions, available));
+        }
+        return super.getPreferredSize();
+    }
+
+    @Override
+    public java.awt.Dimension getMaximumSize() {
+        return new java.awt.Dimension(Integer.MAX_VALUE, getPreferredSize().height);
     }
 
     void applyTheme() {
         refreshTheme();
         titleLabel.setForeground(color(status));
-        resolutionLabel.setForeground(ThemeColors.secondaryText());
+        resolutionLabel.setForeground(ThemeColors.secondaryText(ThemeColors.surface()));
         for (JLabel item : bodyLabels) {
             item.setForeground(ThemeColors.foreground());
         }

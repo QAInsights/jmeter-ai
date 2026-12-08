@@ -91,6 +91,57 @@ class FixResultCardTest {
                 label.contains("Inconclusive: The multi-user check did not finish")));
     }
 
+    @Test
+    void newPlanRunShowsSummaryCustomTitleAndConnectProviderCta() throws Exception {
+        FixResult result = new FixResult(FixResult.Status.FIXED, 0, 0, 0, 2,
+                2, 0, File.createTempFile("h1-backup", ".jmx"), List.of("Built test plan"), List.of(),
+                "", null, List.of());
+        result.setCustomTitle("Plan passes");
+        result.setRunSummaryLine("Run result: 2 of 2 requests passed · avg 18 ms · p95 25 ms");
+        result.setOfferConnectProvider(true);
+        java.util.concurrent.atomic.AtomicInteger connectClicks = new java.util.concurrent.atomic.AtomicInteger();
+
+        FixResultCard card = new FixResultCard(
+                result, () -> true, () -> { }, () -> { },
+                ignored -> { }, connectClicks::incrementAndGet);
+
+        List<String> labels = labelTexts(card);
+        assertTrue(labels.contains("Plan passes"), labels.toString());
+        assertTrue(labels.stream().anyMatch(l -> l.contains("avg 18 ms")), labels.toString());
+        List<String> buttons = buttonNames(card);
+        assertTrue(buttons.contains("Connect a provider"), buttons.toString());
+        findButtonByName(card, "Connect a provider").doClick();
+        assertEquals(1, connectClicks.get());
+
+        JPanel host = new JPanel(new java.awt.BorderLayout());
+        host.add(card, java.awt.BorderLayout.NORTH);
+        host.setSize(640, 400);
+        host.doLayout();
+        int wideMaxHeight = card.getMaximumSize().height;
+
+        host.setSize(220, 400);
+        host.doLayout();
+        int narrowPrefHeight = card.getPreferredSize().height;
+        int narrowMaxHeight = card.getMaximumSize().height;
+        assertEquals(narrowPrefHeight, narrowMaxHeight);
+        assertTrue(narrowMaxHeight >= wideMaxHeight);
+    }
+
+    private static JButton findButtonByName(Component component, String text) {
+        if (component instanceof JButton button && text.equals(button.getText())) {
+            return button;
+        }
+        if (component instanceof java.awt.Container container) {
+            for (Component child : container.getComponents()) {
+                JButton found = findButtonByName(child, text);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+
     private static List<String> buttonNames(JPanel panel) {
         List<String> names = new ArrayList<>();
         collectButtons(panel, names);

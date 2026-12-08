@@ -124,6 +124,27 @@ public final class ConversationStore {
         return dir.resolve(TRASH_DIR_NAME);
     }
 
+    public synchronized boolean hasAnySavedSessions() {
+        if (!Files.isDirectory(dir)) {
+            return false;
+        }
+        try (var stream = Files.list(dir)) {
+            for (Path path : stream.filter(f -> Files.isRegularFile(f)
+                    && f.getFileName().toString().endsWith(".json")).toList()) {
+                try {
+                    if (readSummary(path, false) != null) {
+                        return true;
+                    }
+                } catch (Exception ignored) {
+                    // Ignore corrupt or non-session JSON files when deciding onboarding visibility.
+                }
+            }
+            return false;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
     /** Persists the session atomically and prunes if a positive max cap is configured. */
     public synchronized void save(ConversationSession session) {
         if (session == null || session.turns().isEmpty()) {

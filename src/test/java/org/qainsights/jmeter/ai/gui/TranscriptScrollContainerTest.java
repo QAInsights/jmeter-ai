@@ -376,4 +376,39 @@ class TranscriptScrollContainerTest {
             SwingUtilities.invokeAndWait(frame::dispose);
         }
     }
+
+    @Test
+    void wizardWelcomeStaysAtTopAndHidesLatestPillEvenWhenContentOverflows() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        JFrame frame = new JFrame();
+        TranscriptView transcript = new TranscriptView(new Font(Font.DIALOG, Font.PLAIN, 14));
+        JScrollPane scrollPane = new JScrollPane(transcript);
+        TranscriptScrollContainer container = new TranscriptScrollContainer(scrollPane);
+        Robot robot = new Robot();
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                frame.add(container, BorderLayout.CENTER);
+                frame.setBounds(25, 25, 420, 220);
+                frame.setVisible(true);
+                FirstRunWizardCard wizard = new FirstRunWizardCard(
+                        new FirstRunWizardCard.State(FirstRunWizardCard.Step.PROVIDER, false, false, "Free",
+                                true, false, org.qainsights.jmeter.ai.service.firstrun.FirstRunTarget.demoTarget()),
+                        new Font(Font.DIALOG, Font.PLAIN, 13),
+                        () -> { }, () -> { }, step -> { }, (choice, target) -> { });
+                transcript.showWelcome("# Welcome", null, java.util.List.of(), null, wizard);
+            });
+            robot.waitForIdle();
+            SwingUtilities.invokeAndWait(() -> { });
+            robot.waitForIdle();
+            SwingUtilities.invokeAndWait(() -> {
+                assertTrue(transcript.isWelcomeShowing());
+                assertTrue(transcript.getPreferredSize().height > scrollPane.getViewport().getHeight(),
+                        "content must overflow for this test to be meaningful");
+                assertEquals(0, scrollPane.getViewport().getViewPosition().y);
+                assertFalse(container.jumpButton().isVisible());
+            });
+        } finally {
+            SwingUtilities.invokeAndWait(frame::dispose);
+        }
+    }
 }
