@@ -80,6 +80,14 @@ final class InteractionModeSelector extends JPanel {
         applyTheme();
     }
 
+    void selectAgentIfSupported() {
+        if (agentAvailable && agentButton().isEnabled()) {
+            model.setSelectedItem(Mode.AGENT);
+            agentWasSelected = false;
+            applyTheme();
+        }
+    }
+
     AbstractButton chatButton() {
         return segmentedControl.buttonFor(Mode.CHAT);
     }

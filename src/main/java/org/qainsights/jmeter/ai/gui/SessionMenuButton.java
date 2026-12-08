@@ -37,8 +37,13 @@ class SessionMenuButton extends QuietButton {
     private final transient Supplier<ConversationSession> sessionSupplier;
     private final JPopupMenu menu;
 
-    record ExtraActions(Runnable help, Runnable whatsNew, Runnable testimonial, Runnable donate) {
-        static final ExtraActions NONE = new ExtraActions(null, null, null, null);
+    record ExtraActions(Runnable help, Runnable whatsNew, Runnable testimonial, Runnable donate,
+                        Runnable guidedFirstRun) {
+        static final ExtraActions NONE = new ExtraActions(null, null, null, null, null);
+
+        ExtraActions(Runnable help, Runnable whatsNew, Runnable testimonial, Runnable donate) {
+            this(help, whatsNew, testimonial, donate, null);
+        }
     }
 
     SessionMenuButton(
@@ -120,6 +125,11 @@ class SessionMenuButton extends QuietButton {
 
     private void addExtraActions(ExtraActions actions) {
         menu.addSeparator();
+        if (actions.guidedFirstRun() != null) {
+            JMenuItem guided = new JMenuItem("Guided first run (60s demo)");
+            guided.addActionListener(e -> actions.guidedFirstRun().run());
+            menu.add(guided);
+        }
         if (actions.help() != null) {
             JMenuItem help = new JMenuItem("Help & docs");
             help.addActionListener(e -> actions.help().run());

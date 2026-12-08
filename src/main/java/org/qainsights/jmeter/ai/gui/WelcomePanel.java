@@ -38,6 +38,7 @@ final class WelcomePanel extends JPanel {
     private final QuietButton connectButton;
     private final JPanel actionRow;
     private final WelcomeUseCaseGrid useCaseGrid;
+    private final FirstRunWizardCard wizardCard;
     private final List<WelcomeLinkCard> cards = new ArrayList<>();
     private final boolean compactSetup;
 
@@ -73,9 +74,17 @@ final class WelcomePanel extends JPanel {
     WelcomePanel(String markdown, Font font, Runnable connect,
                  List<WelcomeCardSpec> cardSpecs, Consumer<WelcomeCardSpec> onCardClick,
                  Consumer<WelcomeUseCaseGrid.UseCase> onUseCaseClick) {
+        this(markdown, font, connect, cardSpecs, onCardClick, onUseCaseClick, null);
+    }
+
+    WelcomePanel(String markdown, Font font, Runnable connect,
+                 List<WelcomeCardSpec> cardSpecs, Consumer<WelcomeCardSpec> onCardClick,
+                 Consumer<WelcomeUseCaseGrid.UseCase> onUseCaseClick,
+                 FirstRunWizardCard wizardCard) {
         super(new GridBagLayout());
         this.markdown = markdown == null ? "" : markdown;
-        compactSetup = connect != null;
+        this.wizardCard = wizardCard;
+        compactSetup = connect != null || wizardCard != null;
         if (cardSpecs != null && onCardClick != null) {
             for (WelcomeCardSpec spec : cardSpecs) {
                 cards.add(new WelcomeLinkCard(
@@ -92,11 +101,10 @@ final class WelcomePanel extends JPanel {
         body.setOpaque(false);
 
         String firstLine = this.markdown.lines().findFirst().orElse("");
-        heading = (!cards.isEmpty() || onUseCaseClick != null) && firstLine.startsWith("# ")
+        heading = (!cards.isEmpty() || onUseCaseClick != null || wizardCard != null) && firstLine.startsWith("# ")
                 ? new JLabel("<html>" + WelcomeCardSpec.escapeHtml(firstLine.substring(2)) + "</html>")
                 : null;
-        String contentMarkdown = heading == null ? this.markdown
-                : this.markdown.substring(firstLine.length()).stripLeading();
+        String contentMarkdown = computeContentMarkdown(firstLine);
         if (heading != null) {
             heading.setForeground(ThemeColors.foreground());
             heading.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -127,35 +135,48 @@ final class WelcomePanel extends JPanel {
             content.getStyledDocument().putProperty("featherwand.baseFont", font);
         }
         render(contentMarkdown);
-        body.add(content);
-        if (connect != null) {
-            body.add(Box.createVerticalStrut(UiTokens.SPACE_3));
-            actionRow = new JPanel(new WrapLayout(
-                    java.awt.FlowLayout.LEFT, UiTokens.SPACE_2, 0));
-            actionRow.setOpaque(false);
-            actionRow.setAlignmentX(Component.LEFT_ALIGNMENT);
-            connectButton = new QuietButton("Connect a provider", QuietButton.Kind.PRIMARY);
-            connectButton.addActionListener(event -> connect.run());
-            actionRow.add(connectButton);
-            if (WelcomeMessages.freeWelcome().equals(this.markdown)) {
-                QuietButton howFreeWorks = new QuietButton("How Free works", QuietButton.Kind.GHOST).compact();
-                howFreeWorks.addActionListener(event -> javax.swing.JOptionPane.showMessageDialog(
-                        this, WelcomeMessages.freeDetails(),
-                        "How Feather Wand Free works",
-                        javax.swing.JOptionPane.INFORMATION_MESSAGE));
-                actionRow.add(howFreeWorks);
+
+        if (wizardCard != null) {
+            wizardCard.setAlignmentX(Component.LEFT_ALIGNMENT);
+            body.add(wizardCard);
+            if (!contentMarkdown.isBlank()) {
+                body.add(Box.createVerticalStrut(UiTokens.SPACE_3));
+                body.add(content);
             }
-            body.add(actionRow);
-        } else {
             connectButton = null;
             actionRow = null;
-        }
-        if (onUseCaseClick != null) {
-            body.add(Box.createVerticalStrut(UiTokens.SPACE_4));
-            useCaseGrid = new WelcomeUseCaseGrid(font, onUseCaseClick);
-            body.add(useCaseGrid);
-        } else {
             useCaseGrid = null;
+        } else {
+            body.add(content);
+            if (connect != null) {
+                body.add(Box.createVerticalStrut(UiTokens.SPACE_3));
+                actionRow = new JPanel(new WrapLayout(
+                        java.awt.FlowLayout.LEFT, UiTokens.SPACE_2, 0));
+                actionRow.setOpaque(false);
+                actionRow.setAlignmentX(Component.LEFT_ALIGNMENT);
+                connectButton = new QuietButton("Connect a provider", QuietButton.Kind.PRIMARY);
+                connectButton.addActionListener(event -> connect.run());
+                actionRow.add(connectButton);
+                if (WelcomeMessages.freeWelcome().equals(this.markdown)) {
+                    QuietButton howFreeWorks = new QuietButton("How Free works", QuietButton.Kind.GHOST).compact();
+                    howFreeWorks.addActionListener(event -> javax.swing.JOptionPane.showMessageDialog(
+                            this, WelcomeMessages.freeDetails(),
+                            "How Feather Wand Free works",
+                            javax.swing.JOptionPane.INFORMATION_MESSAGE));
+                    actionRow.add(howFreeWorks);
+                }
+                body.add(actionRow);
+            } else {
+                connectButton = null;
+                actionRow = null;
+            }
+            if (onUseCaseClick != null) {
+                body.add(Box.createVerticalStrut(UiTokens.SPACE_4));
+                useCaseGrid = new WelcomeUseCaseGrid(font, onUseCaseClick);
+                body.add(useCaseGrid);
+            } else {
+                useCaseGrid = null;
+            }
         }
         for (int i = 0; i < cards.size(); i++) {
             body.add(Box.createVerticalStrut(i == 0 ? UiTokens.SPACE_5 : UiTokens.SPACE_3));
@@ -203,6 +224,10 @@ final class WelcomePanel extends JPanel {
         return useCaseGrid;
     }
 
+    FirstRunWizardCard wizardCard() {
+        return wizardCard;
+    }
+
     List<WelcomeLinkCard> linkCards() {
         return List.copyOf(cards);
     }
@@ -224,6 +249,9 @@ final class WelcomePanel extends JPanel {
                     }
                 }
             }
+            if (wizardCard != null) {
+                wizardCard.applyFont(font);
+            }
             if (useCaseGrid != null) {
                 useCaseGrid.applyFont(font);
             }
@@ -239,6 +267,15 @@ final class WelcomePanel extends JPanel {
 
     private String contentMarkdown() {
         String firstLine = this.markdown.lines().findFirst().orElse("");
+        return computeContentMarkdown(firstLine);
+    }
+
+    private String computeContentMarkdown(String firstLine) {
+        if (wizardCard != null) {
+            return WelcomeMessages.freeWelcome().equals(this.markdown)
+                    ? org.qainsights.jmeter.ai.service.StarterAiService.PRIVACY_NOTICE
+                    : "";
+        }
         return heading == null ? this.markdown
                 : this.markdown.substring(firstLine.length()).stripLeading();
     }
@@ -248,6 +285,9 @@ final class WelcomePanel extends JPanel {
         if (heading != null) {
             heading.setForeground(ThemeColors.foreground());
         }
+        if (wizardCard != null) {
+            wizardCard.applyTheme();
+        }
         if (useCaseGrid != null) {
             useCaseGrid.applyTheme();
         }
@@ -256,10 +296,7 @@ final class WelcomePanel extends JPanel {
         if (style != null) {
             StyleConstants.setForeground(style, ThemeColors.foreground());
         }
-        String firstLine = this.markdown.lines().findFirst().orElse("");
-        String contentMarkdown = heading == null ? this.markdown
-                : this.markdown.substring(firstLine.length()).stripLeading();
-        render(contentMarkdown);
+        render(contentMarkdown());
         for (WelcomeLinkCard card : cards) {
             card.applyTheme();
         }
@@ -311,6 +348,9 @@ final class WelcomePanel extends JPanel {
         content.setMaximumSize(new Dimension(Integer.MAX_VALUE, height));
         for (WelcomeLinkCard card : cards) {
             card.updateContentWidth(resolvedWidth);
+        }
+        if (wizardCard != null) {
+            wizardCard.updateContentWidth(resolvedWidth);
         }
         if (useCaseGrid != null) {
             useCaseGrid.updateContentWidth(resolvedWidth);

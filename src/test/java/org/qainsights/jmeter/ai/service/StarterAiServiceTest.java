@@ -303,4 +303,28 @@ class StarterAiServiceTest {
             assertTrue(done.await(3, TimeUnit.SECONDS));
         } finally { release.countDown(); }
     }
+
+    @Test void completeMessagesWithUsagePreservesSystemRoleClampsTokensAndRecordsUsage() {
+        response = "{\"choices\":[{\"message\":{\"content\":\"{\\\"final\\\":\\\"ok\\\"}\"}}],"
+                + "\"usage\":{\"prompt_tokens\":42,\"completion_tokens\":18}}";
+        StarterAiService service = service();
+        StarterAiService.CompletionResult result = service.completeMessagesWithUsage(
+                List.of(
+                        new StarterAiService.ChatMessage("system", "Tool protocol"),
+                        new StarterAiService.ChatMessage("user", "Build plan")),
+                9999);
+
+        assertEquals("{\"final\":\"ok\"}", result.content());
+        assertEquals(42L, result.inputTokens());
+        assertEquals(18L, result.outputTokens());
+        assertEquals("system", request.get().path("messages").path(0).path("role").asText());
+        assertEquals("Tool protocol", request.get().path("messages").path(0).path("content").asText());
+        assertEquals(2048, request.get().path("max_tokens").asInt());
+
+        var tooLarge = assertThrows(StarterAiService.Failure.class, () ->
+                service.completeMessagesWithUsage(
+                        List.of(new StarterAiService.ChatMessage("user", "x".repeat(70_000))),
+                        512));
+        assertTrue(tooLarge.getMessage().contains("too long"));
+    }
 }

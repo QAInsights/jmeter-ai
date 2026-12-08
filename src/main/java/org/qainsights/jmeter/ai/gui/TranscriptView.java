@@ -103,11 +103,22 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
 
     void showWelcome(String markdown, Runnable connect,
                      List<WelcomeCardSpec> cards, Consumer<WelcomeCardSpec> onCardClick) {
+        showWelcome(markdown, connect, cards, onCardClick, null);
+    }
+
+    void showWelcome(String markdown, Runnable connect,
+                     List<WelcomeCardSpec> cards, Consumer<WelcomeCardSpec> onCardClick,
+                     FirstRunWizardCard wizardCard) {
         dismissWelcome();
-        welcomePanel = new WelcomePanel(markdown, baseFont, connect, cards, onCardClick, welcomeUseCaseHandler);
+        welcomePanel = new WelcomePanel(markdown, baseFont, connect, cards, onCardClick,
+                welcomeUseCaseHandler, wizardCard);
         welcomePanel.setAlignmentX(Component.LEFT_ALIGNMENT);
         insertBeforeGlue(welcomePanel);
         firePropertyChange("welcomeShowing", false, true);
+    }
+
+    WelcomePanel welcomePanel() {
+        return welcomePanel;
     }
 
     boolean isWelcomeShowing() {
@@ -436,9 +447,15 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
 
     void addFixResult(org.qainsights.jmeter.ai.fix.FixResult result, BooleanSupplier undo,
                       Runnable saveAs, Runnable keep, Consumer<String> reportFallback) {
+        addFixResult(result, undo, saveAs, keep, reportFallback, null);
+    }
+
+    void addFixResult(org.qainsights.jmeter.ai.fix.FixResult result, BooleanSupplier undo,
+                      Runnable saveAs, Runnable keep, Consumer<String> reportFallback,
+                      Runnable connectProvider) {
         dismissWelcome();
         finishActivityIfRunning();
-        FixResultCard card = new FixResultCard(result, undo, saveAs, keep, reportFallback);
+        FixResultCard card = new FixResultCard(result, undo, saveAs, keep, reportFallback, connectProvider);
         card.setAlignmentX(Component.LEFT_ALIGNMENT);
         insertBeforeGlue(card);
         relayout(card);

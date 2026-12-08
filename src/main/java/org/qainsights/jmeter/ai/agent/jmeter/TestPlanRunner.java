@@ -88,6 +88,14 @@ public final class TestPlanRunner {
         return run(timeoutSeconds, threads, loops);
     }
 
+    /** Runs a specific detached/filtered test plan subtree without disturbing existing Thread Groups. */
+    public TestRunSummary runSubtree(HashTree testPlanTree, long timeoutSeconds, int threads, int loops) {
+        if (testPlanTree == null || testPlanTree.size() == 0) {
+            throw new TestExecutionException("No test plan subtree provided.");
+        }
+        return runTree(testPlanTree, timeoutSeconds, threads, loops);
+    }
+
     private TestRunSummary run(long timeoutSeconds, int threads, int loops) {
         GuiPackage gui = GuiPackage.getInstance();
         if (gui == null) {

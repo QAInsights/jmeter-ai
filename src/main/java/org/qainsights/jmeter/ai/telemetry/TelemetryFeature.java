@@ -126,7 +126,13 @@ public enum TelemetryFeature {
     SESSION_DELETE("session_delete"),
     SESSION_ARCHIVE("session_archive"),
     SESSION_RESTORE("session_restore"),
-    SESSION_FORK("session_fork");
+    SESSION_FORK("session_fork"),
+    FIRST_RUN_SHOWN("first_run_shown"),
+    FIRST_RUN_STARTED_DEMO("first_run_started_demo"),
+    FIRST_RUN_STARTED_URL("first_run_started_url"),
+    FIRST_RUN_COMPLETED("first_run_completed"),
+    FIRST_RUN_SKIPPED("first_run_skipped"),
+    FIRST_RUN_REPLAYED("first_run_replayed");
 
     private final String wireName;
 

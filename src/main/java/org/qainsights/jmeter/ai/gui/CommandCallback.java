@@ -150,6 +150,14 @@ public interface CommandCallback {
         appendFixResult(result, (Runnable) () -> undo.getAsBoolean(), saveAs, keep);
     }
 
+    default void appendFixResult(FixResult result, BooleanSupplier undo, Runnable saveAs, Runnable keep,
+                                 Runnable connectProvider) {
+        appendFixResult(result, undo, saveAs, keep);
+    }
+
+    default void appendConnectProviderAction(Runnable connectProvider) {
+    }
+
     default void offerMakeItPass() {
     }
 

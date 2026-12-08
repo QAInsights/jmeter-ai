@@ -36,6 +36,9 @@ public final class FixResult {
     private List<String> agentUsage = List.of();
     private List<String> deterministicHints = List.of();
     private List<String> skippedPageChecks = List.of();
+    private String customTitle = "";
+    private String runSummaryLine = "";
+    private boolean offerConnectProvider;
 
     public FixResult(Status status, int beforeFailed, int beforeTotal, int afterFailed, int afterTotal,
                      int roundsUsed, int guardRollbacks, File backupFile, List<String> agentSummaries,
@@ -122,6 +125,18 @@ public final class FixResult {
     public List<String> skippedPageChecks() { return skippedPageChecks; }
     public void setSkippedPageChecks(List<String> skippedPageChecks) {
         this.skippedPageChecks = List.copyOf(skippedPageChecks);
+    }
+    public String customTitle() { return customTitle; }
+    public void setCustomTitle(String customTitle) {
+        this.customTitle = customTitle == null ? "" : customTitle;
+    }
+    public String runSummaryLine() { return runSummaryLine; }
+    public void setRunSummaryLine(String runSummaryLine) {
+        this.runSummaryLine = runSummaryLine == null ? "" : runSummaryLine;
+    }
+    public boolean offerConnectProvider() { return offerConnectProvider; }
+    public void setOfferConnectProvider(boolean offerConnectProvider) {
+        this.offerConnectProvider = offerConnectProvider;
     }
 
     public boolean hasUndoableChanges() {

@@ -35,8 +35,13 @@ public final class FixReport {
     }
 
     public static String markdown(FixResult result) {
-        StringBuilder text = new StringBuilder("# Make it pass report\n\n")
-                .append("## Before\n\n")
+        String heading = result.customTitle().isBlank() ? "# Make it pass report\n\n"
+                : "# " + result.customTitle() + " report\n\n";
+        StringBuilder text = new StringBuilder(heading);
+        if (!result.runSummaryLine().isBlank()) {
+            text.append("## Run result\n\n").append(result.runSummaryLine()).append("\n\n");
+        }
+        text.append("## Before\n\n")
                 .append(result.beforeFailed()).append(" of ").append(result.beforeTotal())
                 .append(" requests failed before repair.\n");
         if (result.beforeFailures().isEmpty()) {
