@@ -106,8 +106,8 @@ import org.slf4j.LoggerFactory;
 
 /** Modal, deterministic workload editor with a live load-shape preview. */
 public final class WorkloadDesignerDialog extends DsDialog {
-    private static final double WIDE_FORM_COLUMN_WEIGHT = 0.44;
-    private static final double WIDE_PREVIEW_COLUMN_WEIGHT = 0.56;
+    private static final double WIDE_FORM_COLUMN_WEIGHT = 0.48;
+    private static final double WIDE_PREVIEW_COLUMN_WEIGHT = 0.52;
 
     private static final int MAX_CUSTOM_ROWS = 10;
     private static final String OPEN_MODEL_ASK_AI_TOOLTIP = "Ask AI fills Load and Endurance workloads.";
@@ -388,7 +388,7 @@ public final class WorkloadDesignerDialog extends DsDialog {
             }
         });
         installZoomBindings();
-        setPreferredSize(new Dimension(1140, 840));
+        setPreferredSize(new Dimension(1200, 860));
         GraphicsConfiguration configuration = getGraphicsConfiguration();
         Rectangle bounds = configuration.getBounds();
         Insets insets = Toolkit.getDefaultToolkit().getScreenInsets(configuration);
@@ -906,9 +906,9 @@ public final class WorkloadDesignerDialog extends DsDialog {
         addFormRow(timingCard, "Average response time", fieldShell(response, "ms"));
         addFormRow(timingCard, "Think time per sample", fieldShell(think, "ms"));
         rampUnitControl = new SegmentedControl<>(rampUnit, Function.identity(),
-                FlowLayout.RIGHT, UiTokens.SPACE_2, 2, UiTokens.CONTROL_HEIGHT - UiTokens.SPACE_2);
+                FlowLayout.RIGHT, 6, 2, UiTokens.CONTROL_HEIGHT - UiTokens.SPACE_2);
         holdUnitControl = new SegmentedControl<>(holdUnit, Function.identity(),
-                FlowLayout.RIGHT, UiTokens.SPACE_2, 2, UiTokens.CONTROL_HEIGHT - UiTokens.SPACE_2);
+                FlowLayout.RIGHT, 6, 2, UiTokens.CONTROL_HEIGHT - UiTokens.SPACE_2);
         rampRow = addFormRow(timingCard, "Ramp-up", fieldShell(ramp, rampUnitControl));
         holdRow = addFormRow(timingCard, "Hold", fieldShell(hold, holdUnitControl));
 

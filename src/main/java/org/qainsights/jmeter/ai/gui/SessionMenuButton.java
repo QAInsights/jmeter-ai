@@ -238,8 +238,21 @@ class SessionMenuButton extends QuietButton {
         org.qainsights.jmeter.ai.gui.ds.DsPopup.styleMenu(menu);
     }
 
+    java.awt.Window resolveOwnerWindow() {
+        java.awt.Component anchor = dialogParent != null ? dialogParent : this;
+        if (anchor instanceof java.awt.Window window) {
+            return window;
+        }
+        java.awt.Window ancestor = javax.swing.SwingUtilities.getWindowAncestor(anchor);
+        if (ancestor != null) {
+            return ancestor;
+        }
+        org.apache.jmeter.gui.GuiPackage gui = org.apache.jmeter.gui.GuiPackage.getInstance();
+        return gui == null ? null : gui.getMainFrame();
+    }
+
     private void showShortcutsDialog() {
-        java.awt.Window owner = dialogParent == null ? null : javax.swing.SwingUtilities.getWindowAncestor(dialogParent);
+        java.awt.Window owner = resolveOwnerWindow();
         org.qainsights.jmeter.ai.gui.ds.DsDialog dialog = new org.qainsights.jmeter.ai.gui.ds.DsDialog(
                 owner,
                 "Keyboard shortcuts",
@@ -277,8 +290,10 @@ class SessionMenuButton extends QuietButton {
         dialog.bodyPanel().add(content, java.awt.BorderLayout.CENTER);
         dialog.getRootPane().setDefaultButton(done);
         dialog.pack();
+        int width = Math.max(440, dialog.getWidth());
         dialog.setMinimumSize(new java.awt.Dimension(440, dialog.getPreferredSize().height));
-        dialog.setLocationRelativeTo(dialogParent);
+        dialog.setSize(width, dialog.getHeight());
+        dialog.setLocationRelativeTo(owner);
         dialog.setVisible(true);
     }
 
@@ -298,7 +313,7 @@ class SessionMenuButton extends QuietButton {
 
     private void showAboutDialog() {
         String version = org.qainsights.jmeter.ai.utils.VersionUtils.getVersion();
-        java.awt.Window owner = dialogParent == null ? null : javax.swing.SwingUtilities.getWindowAncestor(dialogParent);
+        java.awt.Window owner = resolveOwnerWindow();
         org.qainsights.jmeter.ai.gui.ds.DsDialog dialog = new org.qainsights.jmeter.ai.gui.ds.DsDialog(
                 owner,
                 "About Feather Wand",
@@ -328,8 +343,10 @@ class SessionMenuButton extends QuietButton {
         dialog.bodyPanel().add(content, java.awt.BorderLayout.CENTER);
         dialog.getRootPane().setDefaultButton(close);
         dialog.pack();
+        int width = Math.max(360, dialog.getWidth());
         dialog.setMinimumSize(new java.awt.Dimension(360, dialog.getPreferredSize().height));
-        dialog.setLocationRelativeTo(dialogParent);
+        dialog.setSize(width, dialog.getHeight());
+        dialog.setLocationRelativeTo(owner);
         dialog.setVisible(true);
     }
 

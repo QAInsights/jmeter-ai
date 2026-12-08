@@ -53,7 +53,7 @@ class ToolActivityGroup extends JPanel {
 
         headerLabel = new JLabel();
         headerLabel.setFont(UiTokens.label(headerLabel.getFont()));
-        headerLabel.setForeground(ThemeColors.secondaryText());
+        headerLabel.setForeground(ThemeColors.secondaryText(ThemeColors.subtleSurface()));
         headerLabel.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         headerLabel.setBorder(BorderFactory.createEmptyBorder(
                 UiTokens.SPACE_2, UiTokens.SPACE_3,
@@ -75,7 +75,7 @@ class ToolActivityGroup extends JPanel {
         bodyArea.setLineWrap(true);
         bodyArea.setWrapStyleWord(true);
         bodyArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 11));
-        bodyArea.setForeground(ThemeColors.secondaryText());
+        bodyArea.setForeground(ThemeColors.secondaryText(ThemeColors.subtleSurface()));
         bodyArea.setBorder(BorderFactory.createEmptyBorder(
                 0, UiTokens.SPACE_4, UiTokens.SPACE_3, UiTokens.SPACE_3));
 
@@ -226,7 +226,7 @@ class ToolActivityGroup extends JPanel {
     }
 
     void applyTheme() {
-        bodyArea.setForeground(ThemeColors.secondaryText());
+        bodyArea.setForeground(ThemeColors.secondaryText(ThemeColors.subtleSurface()));
         updateHeader();
         repaint();
     }
@@ -259,7 +259,8 @@ class ToolActivityGroup extends JPanel {
     private void updateHeader() {
         String chevron = collapsed ? "▸ " : "▾ ";
         int displayCount = toolCallCount > 0 ? toolCallCount : lineCount;
-        headerLabel.setForeground(running ? ThemeColors.accent() : ThemeColors.secondaryText());
+        headerLabel.setForeground(running
+                ? ThemeColors.accent() : ThemeColors.secondaryText(ThemeColors.subtleSurface()));
         if (running) {
             long seconds = java.util.concurrent.TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - startedAtNanos);
             headerLabel.setIcon(spinner);

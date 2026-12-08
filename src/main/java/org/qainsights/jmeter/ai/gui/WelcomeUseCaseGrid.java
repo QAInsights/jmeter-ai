@@ -63,6 +63,8 @@ final class WelcomeUseCaseGrid extends JPanel {
                     "Calculate threads, ramp-up, and pacing for an SLA",
                     "@load 100 rps for 10 minutes with 2 min ramp-up"));
 
+    static final int SINGLE_COLUMN_THRESHOLD = 360;
+
     private final List<UseCaseCard> cards = new ArrayList<>();
 
     WelcomeUseCaseGrid(Font font, Consumer<UseCase> onSelect) {
@@ -81,7 +83,13 @@ final class WelcomeUseCaseGrid extends JPanel {
     }
 
     void updateContentWidth(int totalWidth) {
-        int cardWidth = Math.max(80, (totalWidth - UiTokens.SPACE_2) / 2);
+        int columns = totalWidth < SINGLE_COLUMN_THRESHOLD ? 1 : 2;
+        if (getLayout() instanceof GridLayout grid && grid.getColumns() != columns) {
+            grid.setColumns(columns);
+        }
+        int cardWidth = columns == 1
+                ? Math.max(120, totalWidth)
+                : Math.max(80, (totalWidth - UiTokens.SPACE_2) / 2);
         for (UseCaseCard card : cards) {
             card.updateContentWidth(cardWidth);
         }

@@ -257,7 +257,7 @@ final class MessageActionsBar extends JPanel {
     }
 
     void applyTheme() {
-        java.awt.Color defaultFg = ThemeColors.secondaryText();
+        java.awt.Color defaultFg = ThemeColors.secondaryText(ThemeColors.canvas());
         copyButton.setForeground(copiedFeedbackActive ? ThemeColors.success() : defaultFg);
         for (JButton action : new JButton[] {retryButton, editButton, savePromptButton}) {
             if (action != null) {
@@ -288,7 +288,7 @@ final class MessageActionsBar extends JPanel {
             java.awt.Graphics2D muted = (java.awt.Graphics2D) g2d.create();
             try {
                 muted.setComposite(java.awt.AlphaComposite.getInstance(
-                        java.awt.AlphaComposite.SRC_OVER, 0.65f));
+                        java.awt.AlphaComposite.SRC_OVER, 0.80f));
                 super.paint(muted);
             } finally {
                 muted.dispose();

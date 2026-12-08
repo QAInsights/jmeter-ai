@@ -111,6 +111,16 @@ class DsComponentsTest {
                 card.refreshTheme();
                 paintToImage(card, 260, 120);
             }
+
+            // Narrow DsCard header must never overlap title and caption.
+            DsCard timing = new DsCard(DsCard.Variant.FLAT, "Timing", "Blank fields use the defaults shown");
+            timing.setSize(220, 80);
+            timing.doLayout();
+            java.awt.Container header = timing.titleLabel().getParent();
+            header.doLayout();
+            java.awt.Component caption = header.getComponent(1);
+            assertTrue(caption.getX() >= timing.titleLabel().getX() + timing.titleLabel().getWidth(),
+                    "Caption should start to the right of the title without overlap");
         });
     }
 

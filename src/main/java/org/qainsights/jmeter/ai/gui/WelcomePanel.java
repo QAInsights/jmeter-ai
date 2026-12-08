@@ -93,7 +93,8 @@ final class WelcomePanel extends JPanel {
 
         String firstLine = this.markdown.lines().findFirst().orElse("");
         heading = (!cards.isEmpty() || onUseCaseClick != null) && firstLine.startsWith("# ")
-                ? new JLabel(firstLine.substring(2)) : null;
+                ? new JLabel("<html>" + WelcomeCardSpec.escapeHtml(firstLine.substring(2)) + "</html>")
+                : null;
         String contentMarkdown = heading == null ? this.markdown
                 : this.markdown.substring(firstLine.length()).stripLeading();
         if (heading != null) {
@@ -267,6 +268,15 @@ final class WelcomePanel extends JPanel {
 
     private void updateContentSize(int width) {
         int resolvedWidth = Math.max(UiTokens.WELCOME_MIN_WIDTH, width);
+        if (heading != null) {
+            Object view = heading.getClientProperty(javax.swing.plaf.basic.BasicHTML.propertyKey);
+            if (view instanceof javax.swing.text.View htmlView) {
+                htmlView.setSize(resolvedWidth, Short.MAX_VALUE);
+                int headingHeight = (int) Math.ceil(htmlView.getPreferredSpan(javax.swing.text.View.Y_AXIS));
+                heading.setPreferredSize(new Dimension(resolvedWidth, headingHeight));
+                heading.setMaximumSize(new Dimension(resolvedWidth, headingHeight));
+            }
+        }
         updateActionRowSize(Math.max(1, width));
         Insets contentInsets = content.getInsets();
         javax.swing.text.View rootView = content.getUI().getRootView(content);

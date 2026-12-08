@@ -78,6 +78,52 @@ class WelcomeUseCaseGridTest {
         assertEquals(promo, clicked.get());
     }
 
+    @Test
+    void welcomeZoomDoesNotDuplicateIntroLines() {
+        WelcomePanel panel = new WelcomePanel(
+                "# Welcome to Feather Wand\n\nAsk about your test plan.\nSecond intro line.",
+                new Font(Font.DIALOG, Font.PLAIN, 13),
+                null, List.of(), ignored -> { }, ignored -> { });
+
+        panel.applyFont(new Font(Font.DIALOG, Font.PLAIN, 16));
+        panel.applyFont(new Font(Font.DIALOG, Font.PLAIN, 18));
+
+        javax.swing.JTextPane pane = findTextPane(panel);
+        assertNotNull(pane);
+        String text = pane.getText();
+        assertEquals(text.indexOf("Ask about your test plan."),
+                text.lastIndexOf("Ask about your test plan."),
+                "Zooming WelcomePanel must not duplicate intro lines: " + text);
+    }
+
+    @Test
+    void useCaseGridCollapsesToSingleColumnBelowThreshold() {
+        WelcomeUseCaseGrid grid = new WelcomeUseCaseGrid(
+                new Font(Font.DIALOG, Font.PLAIN, 13), ignored -> { });
+        java.awt.GridLayout layout = (java.awt.GridLayout) grid.getLayout();
+
+        grid.updateContentWidth(300);
+        assertEquals(1, layout.getColumns());
+
+        grid.updateContentWidth(440);
+        assertEquals(2, layout.getColumns());
+    }
+
+    private static javax.swing.JTextPane findTextPane(java.awt.Container root) {
+        for (java.awt.Component c : root.getComponents()) {
+            if (c instanceof javax.swing.JTextPane pane) {
+                return pane;
+            }
+            if (c instanceof java.awt.Container child) {
+                javax.swing.JTextPane found = findTextPane(child);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+
     private static javax.swing.JButton findButton(java.awt.Container root, String text) {
         for (java.awt.Component c : root.getComponents()) {
             if (c instanceof javax.swing.JButton b && text.equals(b.getText())) {
