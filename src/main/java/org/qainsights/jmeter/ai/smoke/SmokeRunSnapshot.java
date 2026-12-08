@@ -9,7 +9,7 @@ import org.qainsights.jmeter.ai.service.session.TestPlanContext;
 
 public record SmokeRunSnapshot(UUID runId, TestPlanContext plan, Source source, Instant startedAt,
                                long samples, long usersStarted, int peakActiveThreads,
-                               long jmeterErrors, long softFailures, boolean timedOut,
+                               long jmeterErrors, long softFailures, boolean timedOut, boolean stopped,
                                Latency latency, List<Sampler> samplers, List<Sampler> topFailures,
                                long untrackedSamplerSamples) {
     public SmokeRunSnapshot {
@@ -40,7 +40,7 @@ public record SmokeRunSnapshot(UUID runId, TestPlanContext plan, Source source, 
 
     public SmokeRunSnapshot asFinalFixCheck() {
         return new SmokeRunSnapshot(runId, plan, Source.FIX_FINAL, startedAt, samples, usersStarted,
-                peakActiveThreads, jmeterErrors, softFailures, timedOut, latency, samplers, topFailures,
+                peakActiveThreads, jmeterErrors, softFailures, timedOut, stopped, latency, samplers, topFailures,
                 untrackedSamplerSamples);
     }
 }

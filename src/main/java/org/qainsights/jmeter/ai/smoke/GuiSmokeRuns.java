@@ -27,6 +27,7 @@ public final class GuiSmokeRuns {
 
     private final Supplier<HashTree> executionTree;
     private Hook armed;
+    private Hook active;
 
     GuiSmokeRuns(Supplier<HashTree> executionTree) {
         this.executionTree = executionTree;
@@ -63,10 +64,13 @@ public final class GuiSmokeRuns {
         initialized = true;
     }
 
-    void beforeAction(ActionEvent event) {
+    synchronized void beforeAction(ActionEvent event) {
         if (START_ACTIONS.contains(event.getActionCommand())) {
             arm(TestPlanContext.currentForRun(), event.getSource() == TestRunController.class
                     ? Source.AGENT : Source.MANUAL, event.getSource());
+        } else if (active != null && (ActionNames.ACTION_STOP.equals(event.getActionCommand())
+                || ActionNames.ACTION_SHUTDOWN.equals(event.getActionCommand()))) {
+            active.stopped = true;
         }
     }
 
@@ -93,6 +97,7 @@ public final class GuiSmokeRuns {
         private Source source;
         private Object eventSource;
         private SmokeRunProbe probe;
+        private boolean stopped;
 
         private Hook(TestPlanContext plan, Source source, Object eventSource) {
             this.plan = plan;
@@ -115,6 +120,7 @@ public final class GuiSmokeRuns {
                         StandardJMeterEngine.register(armed);
                         return;
                     }
+                    active = this;
                 } catch (RuntimeException e) {
                     log.warn("Could not attach smoke capture to the JMeter execution tree", e);
                 }
@@ -124,10 +130,18 @@ public final class GuiSmokeRuns {
 
         @Override
         public void testEnded() {
-            if (probe != null) {
-                SmokeRunEvents.publish(probe.snapshot(false));
+            SmokeRunSnapshot snapshot;
+            synchronized (GuiSmokeRuns.this) {
+                if (probe == null) {
+                    return;
+                }
+                snapshot = probe.stoppedSnapshot(stopped);
+                if (active == this) {
+                    active = null;
+                }
                 probe = null;
             }
+            SmokeRunEvents.publish(snapshot);
         }
 
         @Override

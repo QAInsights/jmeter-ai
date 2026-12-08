@@ -103,6 +103,7 @@ class GuiSmokeRunsTest {
             SmokeRunSnapshot first;
             try {
                 assertTrue(BlockingSampler.entered.await(5, TimeUnit.SECONDS));
+                monitor.beforeAction(new ActionEvent(this, ActionEvent.ACTION_PERFORMED, ActionNames.ACTION_STOP));
                 firstEngine.stopTest(true);
                 first = snapshots.poll(5, TimeUnit.SECONDS);
             } finally {
@@ -110,6 +111,7 @@ class GuiSmokeRunsTest {
             }
             assertNotNull(first);
             assertEquals(Source.MANUAL, first.source());
+            assertTrue(first.stopped());
             assertTrue(first.samples() < 1000);
 
             monitor.beforeAction(new ActionEvent(TestRunController.class, ActionEvent.ACTION_PERFORMED,
@@ -120,6 +122,7 @@ class GuiSmokeRunsTest {
             assertEquals(Source.AGENT, second.source());
             assertNotEquals(first.runId(), second.runId());
             assertEquals(2, second.samples());
+            assertFalse(second.stopped());
         }
     }
 

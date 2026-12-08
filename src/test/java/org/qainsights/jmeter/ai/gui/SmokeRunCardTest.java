@@ -36,6 +36,16 @@ class SmokeRunCardTest {
     static final TestPlanContext PLAN = new TestPlanContext("plan", "Checkout");
 
     @Test
+    void partialRunWithZeroErrorsDoesNotPassWhenStopped() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            var run = example(PLAN, false, true);
+            String text = text(new SmokeRunCard(run, FONT));
+            assertTrue(text.contains("Stopped · JMeter error rate:"));
+            assertFalse(text.contains("Passed"));
+        });
+    }
+
+    @Test
     void failuresLeadWithSeparateRatesAndAssertionDetails() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             Locale previous = Locale.getDefault(Locale.Category.FORMAT);
@@ -133,12 +143,16 @@ class SmokeRunCardTest {
     }
 
     static SmokeRunSnapshot example(TestPlanContext plan, boolean failures) {
+        return example(plan, failures, false);
+    }
+
+    private static SmokeRunSnapshot example(TestPlanContext plan, boolean failures, boolean stopped) {
         Sampler auth = new Sampler("Sign in", 40, 0, 0, latency(42, 96), "", "");
         Sampler cart = new Sampler("Load cart", 40, 0, 0, latency(74, 262), "", "");
         Sampler checkout = new Sampler("Submit checkout", 40, 6, 2, latency(118, 510),
                 "503", "Expected status 200 from the checkout service.");
         return new SmokeRunSnapshot(UUID.randomUUID(), plan, failures ? Source.FIX_INTERMEDIATE : Source.MANUAL,
-                Instant.EPOCH, failures ? 120 : 80, 2, 2, failures ? 6 : 0, failures ? 2 : 0, false,
+                Instant.EPOCH, failures ? 120 : 80, 2, 2, failures ? 6 : 0, failures ? 2 : 0, false, stopped,
                 new Latency(OptionalLong.of(74), OptionalLong.of(failures ? 510 : 262),
                         failures ? Optional.of(new Percentiles(74, 262, 481)) : Optional.empty(), false),
                 failures ? List.of(auth, cart, checkout) : List.of(auth, cart),

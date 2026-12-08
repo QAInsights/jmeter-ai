@@ -76,6 +76,10 @@ final class SmokeRunCapture {
     }
 
     synchronized SmokeRunSnapshot snapshot(boolean timedOut) {
+        return snapshot(timedOut, false);
+    }
+
+    synchronized SmokeRunSnapshot snapshot(boolean timedOut, boolean stopped) {
         List<Sampler> samplers = labels.entrySet().stream()
                 .map(entry -> entry.getValue().snapshot(entry.getKey()))
                 .sorted(Comparator.comparing(Sampler::label))
@@ -84,7 +88,7 @@ final class SmokeRunCapture {
                 .sorted(Comparator.comparingLong(Sampler::failures).reversed().thenComparing(Sampler::label))
                 .limit(5).toList();
         return new SmokeRunSnapshot(id, plan, source, startedAt, overall.count, usersStarted,
-                peakActiveThreads, jmeterErrors, softFailures, timedOut, overall.snapshot(true), samplers,
+                peakActiveThreads, jmeterErrors, softFailures, timedOut, stopped, overall.snapshot(true), samplers,
                 failures, untrackedSamples);
     }
 

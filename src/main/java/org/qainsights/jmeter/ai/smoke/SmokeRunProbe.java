@@ -71,4 +71,8 @@ public final class SmokeRunProbe extends AbstractTestElement implements SampleLi
     public SmokeRunSnapshot snapshot(boolean timedOut) {
         return capture.snapshot(timedOut);
     }
+
+    SmokeRunSnapshot stoppedSnapshot(boolean stopped) {
+        return capture.snapshot(false, stopped);
+    }
 }

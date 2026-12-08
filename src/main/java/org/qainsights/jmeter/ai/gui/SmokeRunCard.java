@@ -104,6 +104,7 @@ final class SmokeRunCard extends JPanel {
 
     private String outcome() {
         if (run.timedOut()) return "Timed out";
+        if (run.stopped()) return "Stopped";
         if (run.samples() == 0) return "No samples";
         return failed() ? "Failed" : "Passed";
     }
@@ -151,7 +152,7 @@ final class SmokeRunCard extends JPanel {
         for (CardText line : text) {
             line.setForeground(switch (line.style) {
                 case CAPTION -> ThemeColors.secondaryText(background);
-                case STATUS -> run.timedOut() || run.samples() == 0 ? ThemeColors.warning()
+                case STATUS -> run.timedOut() || run.stopped() || run.samples() == 0 ? ThemeColors.warning()
                         : failed() ? ThemeColors.error() : ThemeColors.success();
                 default -> ThemeColors.foreground();
             });
