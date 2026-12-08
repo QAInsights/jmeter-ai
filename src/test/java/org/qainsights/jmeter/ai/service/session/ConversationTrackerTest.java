@@ -8,10 +8,14 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
+import org.apache.jmeter.gui.GuiPackage;
+import org.apache.jmeter.gui.tree.JMeterTreeModel;
+import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
 /**
  * Unit tests for {@link ConversationTracker}: autosave per turn, snapshot
@@ -21,25 +25,25 @@ import static org.junit.jupiter.api.Assertions.*;
 class ConversationTrackerTest {
     @Test
     void defaultTrackerLinksUntitledChatAndDoesNotRelinkItToAnotherPlan() {
-        var gui = org.mockito.Mockito.mock(org.apache.jmeter.gui.GuiPackage.class);
-        org.mockito.Mockito.when(gui.getTreeModel()).thenReturn(new org.apache.jmeter.gui.tree.JMeterTreeModel());
-        try (var lookup = org.mockito.Mockito.mockStatic(org.apache.jmeter.gui.GuiPackage.class)) {
-            lookup.when(org.apache.jmeter.gui.GuiPackage::getInstance).thenReturn(gui);
+        var gui = mock(GuiPackage.class);
+        var model = new JMeterTreeModel();
+        ((JMeterTreeNode) model.getTestPlan().getArray()[0]).setName("Test Plan");
+        when(gui.getTreeModel()).thenReturn(model);
+        try (var lookup = mockStatic(GuiPackage.class)) {
+            lookup.when(GuiPackage::getInstance).thenReturn(gui);
             var untitled = TestPlanContext.currentForRun();
-            assertEquals("Test Plan", untitled.displayName());
+            assertFalse(TestPlanContext.current().isPresent());
             var tracker = new ConversationTracker(new ConversationStore(tempDir.resolve("sessions")));
             tracker.addTurn("user", "Inspect this plan", "m", List.of());
             assertEquals(untitled.key(), tracker.testPlanKey());
 
-            org.mockito.Mockito.when(gui.getTreeModel()).thenReturn(new org.apache.jmeter.gui.tree.JMeterTreeModel());
-            org.mockito.Mockito.when(gui.getTestPlanFile()).thenReturn("another.jmx");
+            when(gui.getTreeModel()).thenReturn(new JMeterTreeModel());
+            when(gui.getTestPlanFile()).thenReturn("another.jmx");
             tracker.addTurn("assistant", "The original plan had one sampler.", "m", List.of());
             assertEquals(untitled.key(), tracker.testPlanKey());
             assertFalse(TestPlanContext.currentForRun().matchesChatPlan(tracker.testPlanKey()));
         }
     }
-
-
     @TempDir
     Path tempDir;
 

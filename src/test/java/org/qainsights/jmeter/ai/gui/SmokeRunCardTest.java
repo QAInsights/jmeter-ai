@@ -87,6 +87,7 @@ class SmokeRunCardTest {
         SwingUtilities.invokeAndWait(() -> {
             var previousLaf = UIManager.getLookAndFeel();
             var previousTheme = LafManager.getTheme();
+            Object previousPanelBackground = UIManager.put("Panel.background", null);
             try {
                 for (boolean dark : new boolean[]{true, false}) {
                     LafManager.install(dark ? new DarculaTheme() : new IntelliJTheme());
@@ -132,6 +133,7 @@ class SmokeRunCardTest {
                 if (!(previousLaf instanceof com.github.weisj.darklaf.DarkLaf)) {
                     assertDoesNotThrow(() -> UIManager.setLookAndFeel(previousLaf));
                 }
+                UIManager.put("Panel.background", previousPanelBackground);
             }
         });
     }
