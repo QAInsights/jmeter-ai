@@ -28,6 +28,7 @@ class JevRouteCard extends DsCard {
     private final JTextArea responsibilityText = new JTextArea();
     private final JTextArea detailsArea = new JTextArea();
     private boolean expanded;
+    private Font customFont;
 
     JevRouteCard(AgentRequestRouter.Notice notice, String modelId) {
         super(Variant.SUBTLE);
@@ -135,11 +136,12 @@ class JevRouteCard extends DsCard {
         if (font == null) {
             return;
         }
+        this.customFont = font;
         headerLabel.setFont(UiTokens.label(font));
         summaryLabel.setFont(UiTokens.body(font));
         statusText.setFont(UiTokens.caption(font));
         responsibilityText.setFont(UiTokens.caption(font));
-        detailsArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, Math.max(10, font.getSize() - 1)));
+        detailsArea.setFont(UiTokens.mono(font));
         revalidate();
         repaint();
     }
@@ -162,7 +164,7 @@ class JevRouteCard extends DsCard {
 
     void applyTheme() {
         refreshTheme();
-        Font base = javax.swing.UIManager.getFont("Label.font");
+        Font base = customFont != null ? customFont : javax.swing.UIManager.getFont("Label.font");
         headerLabel.setFont(UiTokens.label(base));
         summaryLabel.setFont(UiTokens.body(base));
         statusText.setFont(UiTokens.caption(base));

@@ -93,6 +93,11 @@ class MessageCard extends JPanel {
     private String pendingMarkdown;
     private boolean markdownRendered;
     private boolean streamTokensDeferred;
+    private final javax.swing.event.CaretListener selectionCollapseListener = event -> {
+        if (event.getDot() == event.getMark()) {
+            flushDeferredMarkdownIfUnselected();
+        }
+    };
     private final StreamingMarkdownController streamMarkdown =
             new StreamingMarkdownController(this::renderStreamedMarkdown);
 
@@ -138,15 +143,7 @@ class MessageCard extends JPanel {
                 }
             }
         });
-        body.addCaretListener(event -> {
-            if (event.getDot() == event.getMark()) {
-                if (pendingMarkdown != null) {
-                    SwingUtilities.invokeLater(this::renderPendingMarkdown);
-                } else if (streamTokensDeferred) {
-                    SwingUtilities.invokeLater(this::renderStreamedMarkdown);
-                }
-            }
-        });
+        body.addCaretListener(selectionCollapseListener);
         body.setOpaque(false);
         body.setMargin(role == Role.USER
                 ? new Insets(UiTokens.SPACE_1, 0, 0, 0)
@@ -406,8 +403,27 @@ class MessageCard extends JPanel {
             log.error("Error rendering message markdown", e);
         }
         installHoverTracking(body);
+        attachEmbeddedSelectionListeners(body.getStyledDocument());
         revalidate();
         repaint();
+    }
+
+    private void attachEmbeddedSelectionListeners(StyledDocument doc) {
+        for (JTextArea area : embeddedTextAreas(doc)) {
+            area.removeCaretListener(selectionCollapseListener);
+            area.addCaretListener(selectionCollapseListener);
+        }
+    }
+
+    private void flushDeferredMarkdownIfUnselected() {
+        if (hasActiveSelection()) {
+            return;
+        }
+        if (pendingMarkdown != null) {
+            SwingUtilities.invokeLater(this::renderPendingMarkdown);
+        } else if (streamTokensDeferred) {
+            SwingUtilities.invokeLater(this::renderStreamedMarkdown);
+        }
     }
 
     void finishStreamingText(String markdown) {
@@ -739,9 +755,20 @@ class MessageCard extends JPanel {
             return maxLine + bodyInsets.left + bodyInsets.right + 4;
         }
 
+        private int unwrappedTopWidth() {
+            int headerW = top.getComponentCount() > 0 ? top.getComponent(0).getPreferredSize().width : 0;
+            if (!chipsPanel.isVisible()) {
+                return headerW;
+            }
+            int chipsW = chipsPanel.getLayout() instanceof WrapLayout wrap
+                    ? wrap.preferredLayoutSizeForWidth(chipsPanel, Integer.MAX_VALUE).width
+                    : chipsPanel.getPreferredSize().width;
+            return Math.max(headerW, chipsW);
+        }
+
         private int bubbleWidthForRow(int rowW) {
             Insets bi = bubblePanel.getInsets();
-            int naturalW = Math.max(top.getPreferredSize().width, unwrappedBodyWidth())
+            int naturalW = Math.max(unwrappedTopWidth(), unwrappedBodyWidth())
                     + bi.left + bi.right;
             if (rowW <= 0) {
                 return naturalW;
