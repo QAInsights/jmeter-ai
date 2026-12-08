@@ -430,6 +430,19 @@ final class SessionSidebarPanel extends JPanel {
         return count;
     }
 
+    /** Ordered titles of rendered session rows (package-private for tests). */
+    List<String> visibleSessionTitles() {
+        List<String> titles = new ArrayList<>();
+        for (Component c : listContent.getComponents()) {
+            if (c instanceof SessionRowPanel row) {
+                titles.add(row.summary.title());
+            } else if (c instanceof TrashRowPanel row) {
+                titles.add(row.summary.title());
+            }
+        }
+        return titles;
+    }
+
     /** Ordered list of rendered group labels (package-private for tests). */
     List<String> visibleGroupLabels() {
         List<String> labels = new ArrayList<>();
@@ -1147,7 +1160,6 @@ final class SessionSidebarPanel extends JPanel {
                 if (callbacks != null) {
                     Telemetry.record(TelemetryFeature.SESSION_DELETE);
                     callbacks.onDeleteSession(summary.id());
-                    showUndoTrashBanner(summary.id());
                 }
             });
             popup.add(deleteItem);
@@ -1186,11 +1198,13 @@ final class SessionSidebarPanel extends JPanel {
     }
 
     private final class TrashRowPanel extends JPanel {
+        private final SessionSummary summary;
         private boolean hovered;
         private boolean focused;
 
         TrashRowPanel(SessionSummary summary) {
             super(new BorderLayout(UiTokens.SPACE_1, 0));
+            this.summary = summary;
             setOpaque(false);
             setFocusable(true);
             disableHtml(this);
@@ -1225,6 +1239,7 @@ final class SessionSidebarPanel extends JPanel {
             moreBtn.iconOnly(22);
             moreBtn.setIcon(ActionIcons.more(13));
             moreBtn.setToolTipText("Trash actions");
+            moreBtn.getAccessibleContext().setAccessibleName("Trash actions for " + summary.title());
             moreBtn.addActionListener(e -> showTrashMenu(summary, moreBtn, 0, moreBtn.getHeight()));
             add(moreBtn, BorderLayout.EAST);
 

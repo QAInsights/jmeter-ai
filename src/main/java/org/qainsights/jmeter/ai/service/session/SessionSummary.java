@@ -90,10 +90,20 @@ public record SessionSummary(
                 search.toString());
     }
 
+    private static final java.util.regex.Pattern CMD_FIX = commandPattern("fix");
+    private static final java.util.regex.Pattern CMD_LOAD = commandPattern("load");
+    private static final java.util.regex.Pattern CMD_SLA = commandPattern("sla");
+    private static final java.util.regex.Pattern CMD_CORRELATE = commandPattern("correlate");
+    private static final java.util.regex.Pattern CMD_LINT = commandPattern("lint");
+
+    private static java.util.regex.Pattern commandPattern(String cmd) {
+        return java.util.regex.Pattern.compile("(?<![\\w@])@" + cmd + "(?![\\w-])");
+    }
+
     /**
      * Derives up to 3 JMeter-native workflow badges ({@code Fix}, {@code Load},
-     * {@code Correlate}, {@code Lint}, {@code JTL}) from session turns and
-     * attachment filenames.
+     * {@code SLA}, {@code Correlate}, {@code Lint}, {@code JTL}) from session
+     * turns and attachment filenames.
      */
     public static List<String> deriveWorkflowTags(
             List<ConversationSession.Turn> turns, List<String> attachmentFileNames) {
@@ -116,17 +126,20 @@ public record SessionSummary(
                     continue;
                 }
                 String lower = text.toLowerCase(Locale.ROOT);
-                if (lower.contains("@fix") || lower.contains("fix report")) {
+                if (CMD_FIX.matcher(lower).find() || lower.contains("fix report")) {
                     tags.add("Fix");
                 }
-                if (lower.contains("@load") || lower.contains("workload designer") || lower.contains("@sla")) {
+                if (CMD_LOAD.matcher(lower).find() || lower.contains("workload designer")) {
                     tags.add("Load");
                 }
-                if (lower.contains("@correlate") || lower.contains("correlation studio")
+                if (CMD_SLA.matcher(lower).find()) {
+                    tags.add("SLA");
+                }
+                if (CMD_CORRELATE.matcher(lower).find() || lower.contains("correlation studio")
                         || lower.contains("json extractor") || lower.contains("regex extractor")) {
                     tags.add("Correlate");
                 }
-                if (lower.contains("@lint")) {
+                if (CMD_LINT.matcher(lower).find()) {
                     tags.add("Lint");
                 }
             }

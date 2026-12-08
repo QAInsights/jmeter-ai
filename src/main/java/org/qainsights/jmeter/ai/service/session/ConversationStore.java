@@ -466,14 +466,30 @@ public final class ConversationStore {
         if (!isValidSessionId(id)) {
             return false;
         }
+        purgeExpiredTrash();
         Path source = trashDirectory().resolve(id + ".json");
         if (!Files.isRegularFile(source)) {
             return false;
         }
         try {
+            long persistedUpdatedAt = 0L;
+            try {
+                ConversationSession parsed = fromJson(MAPPER.readTree(source.toFile()));
+                persistedUpdatedAt = parsed.updatedAt() > 0 ? parsed.updatedAt() : parsed.createdAt();
+            } catch (Exception ignored) {
+                // Fall back to existing file mtime if unreadable
+            }
             Files.createDirectories(dir);
             Path destination = dir.resolve(id + ".json");
             moveReplacing(source, destination);
+            if (persistedUpdatedAt > 0L) {
+                try {
+                    Files.setLastModifiedTime(destination, FileTime.fromMillis(persistedUpdatedAt));
+                } catch (IOException ignored) {
+                    // Best-effort mtime restoration
+                }
+            }
+            prune();
             return true;
         } catch (IOException e) {
             log.warn("Could not restore session {} from trash", id, e);

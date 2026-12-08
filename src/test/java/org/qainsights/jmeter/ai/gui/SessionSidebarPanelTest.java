@@ -63,13 +63,13 @@ class SessionSidebarPanelTest {
 
             sidebar.setSessions(List.of(active, done), List.of(trashed), "a1", "");
             assertEquals(SessionSidebarPanel.ViewMode.ACTIVE, sidebar.viewMode());
-            assertEquals(1, sidebar.visibleSessionCount());
+            assertEquals(List.of("Active fix"), sidebar.visibleSessionTitles());
 
             sidebar.setViewMode(SessionSidebarPanel.ViewMode.DONE);
-            assertEquals(1, sidebar.visibleSessionCount());
+            assertEquals(List.of("Completed load"), sidebar.visibleSessionTitles());
 
             sidebar.setViewMode(SessionSidebarPanel.ViewMode.TRASH);
-            assertEquals(1, sidebar.visibleSessionCount());
+            assertEquals(List.of("Deleted chat"), sidebar.visibleSessionTitles());
         });
     }
 

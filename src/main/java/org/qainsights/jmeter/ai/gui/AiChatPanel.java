@@ -179,15 +179,21 @@ public class AiChatPanel
     static final int SIDEBAR_AUTO_OPEN_WIDTH = 640;
     private final ConversationStore sessionStore = ConversationStore.open();
     private final ConversationTracker conversationTracker = new ConversationTracker(sessionStore);
-    private SessionSidebarPanel sessionSidebar;
-    private QuietButton sidebarToggleButton;
-    private final AtomicInteger sidebarLoadGeneration = new AtomicInteger();
-    private final java.util.concurrent.ExecutorService sidebarPrefWriter =
+    private static final java.util.concurrent.ExecutorService SIDEBAR_PREF_WRITER =
             java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
                 Thread t = new Thread(r, "feather-wand-sidebar-prefs");
                 t.setDaemon(true);
                 return t;
             });
+    private static final java.util.concurrent.ExecutorService SESSION_IO_EXECUTOR =
+            java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+                Thread t = new Thread(r, "feather-wand-session-io");
+                t.setDaemon(true);
+                return t;
+            });
+    private SessionSidebarPanel sessionSidebar;
+    private QuietButton sidebarToggleButton;
+    private final AtomicInteger sidebarLoadGeneration = new AtomicInteger();
     private boolean sidebarUserToggled;
     /** Model carried by a restored session; reselected once the model list loads. */
     private String restoredSessionModel;
@@ -457,16 +463,12 @@ public class AiChatPanel
         if (id.equals(origin) || !messageField.isEnabled() || currentCancelHandle != null) {
             return;
         }
-        new SwingWorker<ConversationSession, Void>() {
-            @Override
-            protected ConversationSession doInBackground() {
-                return sessionStore.load(id).orElse(null);
-            }
-
-            @Override
-            protected void done() {
-                try {
-                    ConversationSession session = get();
+        CompletableFuture.supplyAsync(() -> sessionStore.load(id).orElse(null), SESSION_IO_EXECUTOR)
+                .whenComplete((session, error) -> SwingUtilities.invokeLater(() -> {
+                    if (error != null) {
+                        log.warn("Could not open recent conversation {}", id, error);
+                        return;
+                    }
                     if (session == null || !origin.equals(conversationTracker.sessionId())
                             || !messageField.isEnabled() || currentCancelHandle != null) {
                         return;
@@ -480,13 +482,7 @@ public class AiChatPanel
                     if (origin.equals(conversationTracker.sessionId())) {
                         restoreSession(session);
                     }
-                } catch (InterruptedException ex) {
-                    Thread.currentThread().interrupt();
-                } catch (java.util.concurrent.ExecutionException ex) {
-                    log.warn("Could not open recent conversation {}", id, ex);
-                }
-            }
-        }.execute();
+                }));
     }
 
     /** Snapshots the current conversation for saving/exporting (package-private for tests). */
@@ -585,12 +581,10 @@ public class AiChatPanel
     }
 
     private void applyWidthBasedSidebarDefault() {
-        if (sidebarUserToggled || sessionSidebar == null) {
+        if (sidebarUserToggled || sessionSidebar == null || getWidth() <= 0) {
             return;
         }
-        if (getWidth() >= SIDEBAR_AUTO_OPEN_WIDTH) {
-            setSessionsSidebarVisible(true, false);
-        }
+        setSessionsSidebarVisible(getWidth() >= SIDEBAR_AUTO_OPEN_WIDTH, false);
     }
 
     void toggleSessionsSidebar() {
@@ -635,7 +629,7 @@ public class AiChatPanel
     private void persistSidebarPreference(boolean visible) {
         java.util.LinkedHashMap<String, String> settings = new java.util.LinkedHashMap<>();
         settings.put(SIDEBAR_OPEN_PROPERTY, Boolean.toString(visible));
-        sidebarPrefWriter.execute(() -> {
+        SIDEBAR_PREF_WRITER.execute(() -> {
             try {
                 org.qainsights.jmeter.ai.utils.UserPropertiesWriter.apply(
                         org.qainsights.jmeter.ai.utils.UserPropertiesWriter.resolve(), settings);
@@ -655,98 +649,62 @@ public class AiChatPanel
             return;
         }
         int generation = sidebarLoadGeneration.incrementAndGet();
-        new SwingWorker<SidebarSnapshot, Void>() {
-            @Override
-            protected SidebarSnapshot doInBackground() {
-                return new SidebarSnapshot(sessionStore.listSummaries(), sessionStore.listTrash());
-            }
-
-            @Override
-            protected void done() {
-                if (generation != sidebarLoadGeneration.get()) {
-                    return;
-                }
-                try {
-                    SidebarSnapshot snapshot = get();
+        CompletableFuture.supplyAsync(
+                () -> new SidebarSnapshot(sessionStore.listSummaries(), sessionStore.listTrash()),
+                SESSION_IO_EXECUTOR)
+                .whenComplete((snapshot, error) -> SwingUtilities.invokeLater(() -> {
+                    if (generation != sidebarLoadGeneration.get()) {
+                        return;
+                    }
+                    if (error != null) {
+                        log.debug("Could not refresh sessions sidebar", error);
+                        return;
+                    }
                     String activeId = conversationTracker.sessionId();
                     String planKey = org.qainsights.jmeter.ai.service.session.TestPlanContext.current().key();
                     sessionSidebar.setSessions(snapshot.sessions(), snapshot.trash(), activeId, planKey);
-                } catch (InterruptedException ex) {
-                    Thread.currentThread().interrupt();
-                } catch (java.util.concurrent.ExecutionException ex) {
-                    log.debug("Could not refresh sessions sidebar", ex);
-                }
-            }
-        }.execute();
+                }));
     }
 
     private void handleSidebarTogglePin(String sessionId, boolean pinned) {
         conversationTracker.syncPinnedIfActive(sessionId, pinned);
-        new SwingWorker<Boolean, Void>() {
-            @Override
-            protected Boolean doInBackground() {
-                return sessionStore.setPinned(sessionId, pinned);
-            }
-
-            @Override
-            protected void done() {
-                refreshSessionsSidebarAsync();
-            }
-        }.execute();
+        CompletableFuture.supplyAsync(() -> sessionStore.setPinned(sessionId, pinned), SESSION_IO_EXECUTOR)
+                .whenComplete((ok, err) -> SwingUtilities.invokeLater(this::refreshSessionsSidebarAsync));
     }
 
     private void handleSidebarToggleArchive(String sessionId, boolean archived) {
         conversationTracker.syncArchivedIfActive(sessionId, archived);
-        new SwingWorker<Boolean, Void>() {
-            @Override
-            protected Boolean doInBackground() {
-                return sessionStore.setArchived(sessionId, archived);
-            }
-
-            @Override
-            protected void done() {
-                refreshSessionsSidebarAsync();
-            }
-        }.execute();
+        CompletableFuture.supplyAsync(() -> sessionStore.setArchived(sessionId, archived), SESSION_IO_EXECUTOR)
+                .whenComplete((ok, err) -> SwingUtilities.invokeLater(this::refreshSessionsSidebarAsync));
     }
 
     private void handleSidebarRename(String sessionId, String newTitle) {
         conversationTracker.syncTitleIfActive(sessionId, newTitle);
-        new SwingWorker<Boolean, Void>() {
-            @Override
-            protected Boolean doInBackground() {
-                return sessionStore.rename(sessionId, newTitle);
-            }
-
-            @Override
-            protected void done() {
-                refreshSessionsSidebarAsync();
-            }
-        }.execute();
+        CompletableFuture.supplyAsync(() -> sessionStore.rename(sessionId, newTitle), SESSION_IO_EXECUTOR)
+                .whenComplete((ok, err) -> SwingUtilities.invokeLater(this::refreshSessionsSidebarAsync));
     }
 
     private void handleSidebarFork(String sessionId) {
-        new SwingWorker<ConversationSession, Void>() {
-            @Override
-            protected ConversationSession doInBackground() {
-                return sessionStore.fork(sessionId).orElse(null);
-            }
-
-            @Override
-            protected void done() {
-                try {
-                    ConversationSession forked = get();
-                    if (forked != null && messageField.isEnabled() && currentCancelHandle == null) {
-                        restoreSession(forked);
+        String origin = conversationTracker.sessionId();
+        CompletableFuture.supplyAsync(() -> sessionStore.fork(sessionId).orElse(null), SESSION_IO_EXECUTOR)
+                .whenComplete((forked, error) -> SwingUtilities.invokeLater(() -> {
+                    if (error != null) {
+                        log.debug("Could not fork session {}", sessionId, error);
+                    } else if (forked != null
+                            && origin.equals(conversationTracker.sessionId())
+                            && messageField.isEnabled()
+                            && currentCancelHandle == null) {
+                        boolean proceed = !attachmentBar.hasAttachments()
+                                || JOptionPane.showConfirmDialog(AiChatPanel.this,
+                                        "You have attached files not yet sent. Clear them and open the forked chat?",
+                                        "Fork chat", JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE)
+                                        == JOptionPane.YES_OPTION;
+                        if (proceed && origin.equals(conversationTracker.sessionId())) {
+                            restoreSession(forked);
+                        }
                     }
-                } catch (InterruptedException ex) {
-                    Thread.currentThread().interrupt();
-                } catch (java.util.concurrent.ExecutionException ex) {
-                    log.debug("Could not fork session {}", sessionId, ex);
-                }
-                refreshSessionsSidebarAsync();
-            }
-        }.execute();
+                    refreshSessionsSidebarAsync();
+                }));
     }
 
     private void handleSidebarLinkToCurrentPlan(String sessionId) {
@@ -756,17 +714,10 @@ public class AiChatPanel
             return;
         }
         conversationTracker.syncTestPlanIfActive(sessionId, ctx.key(), ctx.displayName());
-        new SwingWorker<Boolean, Void>() {
-            @Override
-            protected Boolean doInBackground() {
-                return sessionStore.setTestPlan(sessionId, ctx.key(), ctx.displayName());
-            }
-
-            @Override
-            protected void done() {
-                refreshSessionsSidebarAsync();
-            }
-        }.execute();
+        CompletableFuture.supplyAsync(
+                () -> sessionStore.setTestPlan(sessionId, ctx.key(), ctx.displayName()),
+                SESSION_IO_EXECUTOR)
+                .whenComplete((ok, err) -> SwingUtilities.invokeLater(this::refreshSessionsSidebarAsync));
     }
 
     private void handleSidebarExport(String sessionId,
@@ -775,26 +726,14 @@ public class AiChatPanel
             SessionMenuButton.exportSessionWithDialog(this, buildSession(), format);
             return;
         }
-        new SwingWorker<ConversationSession, Void>() {
-            @Override
-            protected ConversationSession doInBackground() {
-                return sessionStore.load(sessionId).orElse(null);
-            }
-
-            @Override
-            protected void done() {
-                try {
-                    ConversationSession loaded = get();
-                    if (loaded != null) {
+        CompletableFuture.supplyAsync(() -> sessionStore.load(sessionId).orElse(null), SESSION_IO_EXECUTOR)
+                .whenComplete((loaded, error) -> SwingUtilities.invokeLater(() -> {
+                    if (error != null) {
+                        log.debug("Could not load session {} for export", sessionId, error);
+                    } else if (loaded != null) {
                         SessionMenuButton.exportSessionWithDialog(AiChatPanel.this, loaded, format);
                     }
-                } catch (InterruptedException ex) {
-                    Thread.currentThread().interrupt();
-                } catch (java.util.concurrent.ExecutionException ex) {
-                    log.debug("Could not load session {} for export", sessionId, ex);
-                }
-            }
-        }.execute();
+                }));
     }
 
     private void handleSidebarDelete(String sessionId) {
@@ -814,59 +753,28 @@ public class AiChatPanel
             onUserSubmission(null);
             displayWelcomeMessage();
         }
-        new SwingWorker<Boolean, Void>() {
-            @Override
-            protected Boolean doInBackground() {
-                return sessionStore.delete(sessionId);
-            }
-
-            @Override
-            protected void done() {
-                refreshSessionsSidebarAsync();
-            }
-        }.execute();
+        CompletableFuture.supplyAsync(() -> sessionStore.delete(sessionId), SESSION_IO_EXECUTOR)
+                .whenComplete((deleted, error) -> SwingUtilities.invokeLater(() -> {
+                    if (error == null && Boolean.TRUE.equals(deleted) && sessionSidebar != null) {
+                        sessionSidebar.showUndoTrashBanner(sessionId);
+                    }
+                    refreshSessionsSidebarAsync();
+                }));
     }
 
     private void handleSidebarRestoreFromTrash(String sessionId) {
-        new SwingWorker<Boolean, Void>() {
-            @Override
-            protected Boolean doInBackground() {
-                return sessionStore.restoreFromTrash(sessionId);
-            }
-
-            @Override
-            protected void done() {
-                refreshSessionsSidebarAsync();
-            }
-        }.execute();
+        CompletableFuture.supplyAsync(() -> sessionStore.restoreFromTrash(sessionId), SESSION_IO_EXECUTOR)
+                .whenComplete((ok, err) -> SwingUtilities.invokeLater(this::refreshSessionsSidebarAsync));
     }
 
     private void handleSidebarDeletePermanently(String sessionId) {
-        new SwingWorker<Boolean, Void>() {
-            @Override
-            protected Boolean doInBackground() {
-                return sessionStore.deletePermanently(sessionId);
-            }
-
-            @Override
-            protected void done() {
-                refreshSessionsSidebarAsync();
-            }
-        }.execute();
+        CompletableFuture.supplyAsync(() -> sessionStore.deletePermanently(sessionId), SESSION_IO_EXECUTOR)
+                .whenComplete((ok, err) -> SwingUtilities.invokeLater(this::refreshSessionsSidebarAsync));
     }
 
     private void handleSidebarEmptyTrash() {
-        new SwingWorker<Integer, Void>() {
-            @Override
-            protected Integer doInBackground() {
-                return sessionStore.emptyTrash();
-            }
-
-            @Override
-            protected void done() {
-                refreshSessionsSidebarAsync();
-            }
-        }.execute();
+        CompletableFuture.supplyAsync(sessionStore::emptyTrash, SESSION_IO_EXECUTOR)
+                .whenComplete((ok, err) -> SwingUtilities.invokeLater(this::refreshSessionsSidebarAsync));
     }
 
     /** Shares the session usage accumulator with every service (context-stats label). */

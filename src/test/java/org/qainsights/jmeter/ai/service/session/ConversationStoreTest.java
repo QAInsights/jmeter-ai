@@ -252,15 +252,18 @@ class ConversationStoreTest {
 
         // Re-link s2 to checkout.jmx
         assertTrue(store.setTestPlan("s2", "/plans/checkout.jmx", "checkout.jmx"));
-        assertEquals("checkout.jmx", store.load("s2").orElseThrow().testPlanName());
+        ConversationSession relinked = store.load("s2").orElseThrow();
+        assertEquals("/plans/checkout.jmx", relinked.testPlanKey());
+        assertEquals("checkout.jmx", relinked.testPlanName());
 
-        // Fork s2 creates an independent copy
+        // Fork s2 creates an independent persisted copy with its turns intact
         ConversationSession forked = store.fork("s2").orElseThrow();
         assertNotEquals("s2", forked.id());
-        assertEquals("Second chat (fork)", forked.title());
-        assertEquals(1, forked.turns().size());
+        ConversationSession reloadedFork = store.load(forked.id()).orElseThrow();
+        assertEquals("Second chat (fork)", reloadedFork.title());
+        assertEquals(List.of("@load 500 users"), reloadedFork.toHistory());
 
-        // Soft delete moves to Trash and can be restored
+        // Soft delete moves to Trash and can be restored with original updatedAt mtime
         assertTrue(store.delete("s2"));
         assertTrue(store.load("s2").isEmpty());
         assertEquals(1, store.listTrash().size());
@@ -271,11 +274,27 @@ class ConversationStoreTest {
         assertTrue(store.load("s2").isPresent());
         assertTrue(store.listTrash().isEmpty());
 
-        // Soft delete again + emptyTrash removes permanently
+        // Expired (> 30 days) trashed session cannot be restored
         assertTrue(store.delete("s2"));
+        long expiredMillis = System.currentTimeMillis()
+                - java.util.concurrent.TimeUnit.DAYS.toMillis(ConversationStore.TRASH_RETENTION_DAYS + 2);
+        Files.setLastModifiedTime(store.trashDirectory().resolve("s2.json"),
+                java.nio.file.attribute.FileTime.fromMillis(expiredMillis));
+        assertFalse(store.restoreFromTrash("s2"));
+        assertTrue(store.listTrash().isEmpty());
+
+        // Soft delete forked + emptyTrash removes permanently
+        assertTrue(store.delete(forked.id()));
         assertEquals(1, store.emptyTrash());
         assertTrue(store.listTrash().isEmpty());
-        assertFalse(store.restoreFromTrash("s2"));
+        assertFalse(store.restoreFromTrash(forked.id()));
+    }
+
+    @Test
+    void workflowTagsUseTokenBoundariesAndSeparateSla() {
+        List<ConversationSession.Turn> turns = List.of(
+                new ConversationSession.Turn("user", "email user@fixme.com and @sla p95 < 500ms", 1L));
+        assertEquals(List.of("SLA"), SessionSummary.deriveWorkflowTags(turns, List.of()));
     }
 
     @Test
