@@ -262,28 +262,33 @@ public final class ConversationStore {
             if (parser.nextToken() != JsonToken.START_OBJECT) {
                 return null;
             }
-            while (parser.nextToken() != JsonToken.END_OBJECT) {
-                String field = parser.currentName();
-                parser.nextToken();
-                if (field == null) {
+            JsonToken token;
+            while ((token = parser.nextToken()) != null && token != JsonToken.END_OBJECT) {
+                if (token != JsonToken.FIELD_NAME) {
                     parser.skipChildren();
                     continue;
                 }
+                String field = parser.currentName();
+                JsonToken valueToken = parser.nextToken();
+                if (valueToken == null) {
+                    break;
+                }
                 switch (field) {
-                    case "id" -> id = parser.getValueAsString("");
-                    case "createdAt" -> createdAt = parser.getValueAsLong(0L);
-                    case "updatedAt" -> jsonUpdatedAt = parser.getValueAsLong(0L);
-                    case "model" -> model = parser.getValueAsString("");
-                    case "title" -> title = parser.getValueAsString("");
-                    case "customTitle" -> customTitle = parser.getValueAsBoolean(false);
-                    case "pinned" -> pinned = parser.getValueAsBoolean(false);
-                    case "archived" -> archived = parser.getValueAsBoolean(false);
-                    case "testPlanKey" -> testPlanKey = parser.getValueAsString("");
-                    case "testPlanName" -> testPlanName = parser.getValueAsString("");
+                    case "id" -> id = readStringScalar(parser);
+                    case "createdAt" -> createdAt = readLongScalar(parser);
+                    case "updatedAt" -> jsonUpdatedAt = readLongScalar(parser);
+                    case "model" -> model = readStringScalar(parser);
+                    case "title" -> title = readStringScalar(parser);
+                    case "customTitle" -> customTitle = readBooleanScalar(parser);
+                    case "pinned" -> pinned = readBooleanScalar(parser);
+                    case "archived" -> archived = readBooleanScalar(parser);
+                    case "testPlanKey" -> testPlanKey = readStringScalar(parser);
+                    case "testPlanName" -> testPlanName = readStringScalar(parser);
                     case "turns" -> {
-                        if (parser.currentToken() == JsonToken.START_ARRAY) {
-                            while (parser.nextToken() != JsonToken.END_ARRAY) {
-                                if (parser.currentToken() != JsonToken.START_OBJECT) {
+                        if (valueToken == JsonToken.START_ARRAY) {
+                            JsonToken elem;
+                            while ((elem = parser.nextToken()) != null && elem != JsonToken.END_ARRAY) {
+                                if (elem != JsonToken.START_OBJECT) {
                                     parser.skipChildren();
                                     continue;
                                 }
@@ -291,17 +296,24 @@ public final class ConversationStore {
                                 String text = "";
                                 long ts = 0L;
                                 String marker = "";
-                                while (parser.nextToken() != JsonToken.END_OBJECT) {
+                                JsonToken tfToken;
+                                while ((tfToken = parser.nextToken()) != null && tfToken != JsonToken.END_OBJECT) {
+                                    if (tfToken != JsonToken.FIELD_NAME) {
+                                        parser.skipChildren();
+                                        continue;
+                                    }
                                     String tf = parser.currentName();
-                                    parser.nextToken();
+                                    if (parser.nextToken() == null) {
+                                        break;
+                                    }
                                     if ("role".equals(tf)) {
-                                        role = parser.getValueAsString(null);
+                                        role = readNullableStringScalar(parser);
                                     } else if ("text".equals(tf)) {
-                                        text = parser.getValueAsString("");
+                                        text = readStringScalar(parser);
                                     } else if ("ts".equals(tf)) {
-                                        ts = parser.getValueAsLong(0L);
+                                        ts = readLongScalar(parser);
                                     } else if ("undoMarker".equals(tf)) {
-                                        marker = parser.getValueAsString("");
+                                        marker = readStringScalar(parser);
                                     } else {
                                         parser.skipChildren();
                                     }
@@ -325,14 +337,22 @@ public final class ConversationStore {
                     }
                     case "attachments" -> {
                         // Skip large attachment content payloads; only capture fileNames for tags/fallback titling.
-                        if (parser.currentToken() == JsonToken.START_ARRAY) {
-                            while (parser.nextToken() != JsonToken.END_ARRAY) {
-                                if (parser.currentToken() == JsonToken.START_OBJECT) {
-                                    while (parser.nextToken() != JsonToken.END_OBJECT) {
+                        if (valueToken == JsonToken.START_ARRAY) {
+                            JsonToken elem;
+                            while ((elem = parser.nextToken()) != null && elem != JsonToken.END_ARRAY) {
+                                if (elem == JsonToken.START_OBJECT) {
+                                    JsonToken afToken;
+                                    while ((afToken = parser.nextToken()) != null && afToken != JsonToken.END_OBJECT) {
+                                        if (afToken != JsonToken.FIELD_NAME) {
+                                            parser.skipChildren();
+                                            continue;
+                                        }
                                         String af = parser.currentName();
-                                        parser.nextToken();
+                                        if (parser.nextToken() == null) {
+                                            break;
+                                        }
                                         if ("fileName".equals(af)) {
-                                            String name = parser.getValueAsString("");
+                                            String name = readStringScalar(parser);
                                             if (!name.isBlank()) {
                                                 attachmentNames.add(name);
                                             }
@@ -359,7 +379,7 @@ public final class ConversationStore {
         if (resolvedTitle.isEmpty()) {
             resolvedTitle = SessionTitleGenerator.fromTurns(displayTurns);
             if (resolvedTitle.isEmpty() && !attachmentNames.isEmpty()) {
-                resolvedTitle = SessionTitleGenerator.fromPrompt(attachmentNames.get(0));
+                resolvedTitle = SessionTitleGenerator.fromFileName(attachmentNames.get(0));
             }
             if (resolvedTitle.isEmpty()) {
                 resolvedTitle = SessionTitleGenerator.DEFAULT_TITLE;
@@ -388,11 +408,59 @@ public final class ConversationStore {
                 testPlanKey, testPlanName, tags, search.toString());
     }
 
+    private static String readStringScalar(JsonParser parser) throws IOException {
+        JsonToken t = parser.currentToken();
+        if (t == null) {
+            return "";
+        }
+        if (t.isStructStart()) {
+            parser.skipChildren();
+            return "";
+        }
+        return parser.getValueAsString("");
+    }
+
+    private static String readNullableStringScalar(JsonParser parser) throws IOException {
+        JsonToken t = parser.currentToken();
+        if (t == null) {
+            return null;
+        }
+        if (t.isStructStart()) {
+            parser.skipChildren();
+            return null;
+        }
+        return parser.getValueAsString(null);
+    }
+
+    private static long readLongScalar(JsonParser parser) throws IOException {
+        JsonToken t = parser.currentToken();
+        if (t == null) {
+            return 0L;
+        }
+        if (t.isStructStart()) {
+            parser.skipChildren();
+            return 0L;
+        }
+        return parser.getValueAsLong(0L);
+    }
+
+    private static boolean readBooleanScalar(JsonParser parser) throws IOException {
+        JsonToken t = parser.currentToken();
+        if (t == null) {
+            return false;
+        }
+        if (t.isStructStart()) {
+            parser.skipChildren();
+            return false;
+        }
+        return parser.getValueAsBoolean(false);
+    }
+
     /** Updates the pinned flag of a persisted session without changing its recency timestamp. */
     public synchronized boolean setPinned(String id, boolean pinned) {
         boolean updated = updateMetadataPreservingTime(id, session -> session.withPinned(pinned));
         if (updated && !pinned) {
-            prune();
+            prune(null);
         }
         return updated;
     }
@@ -401,7 +469,8 @@ public final class ConversationStore {
     public synchronized boolean setArchived(String id, boolean archived) {
         boolean updated = updateMetadataPreservingTime(id, session -> session.withArchived(archived));
         if (updated && !archived) {
-            prune();
+            // Never immediately prune the session the user just explicitly restored to Active.
+            prune(id);
         }
         return updated;
     }
@@ -423,12 +492,19 @@ public final class ConversationStore {
     /** Creates an independent forked copy of an existing session with a fresh id. */
     public synchronized Optional<ConversationSession> fork(String id) {
         Optional<ConversationSession> existing = load(id);
-        if (existing.isEmpty()) {
+        if (existing.isEmpty() || existing.get().turns().isEmpty()) {
             return Optional.empty();
         }
-        ConversationSession forked = existing.get().forkedCopy(newSessionId(), System.currentTimeMillis());
-        save(forked);
-        return Optional.of(forked);
+        long now = System.currentTimeMillis();
+        ConversationSession forked = existing.get().forkedCopy(newSessionId(), now);
+        try {
+            writeAtomic(forked, now);
+            prune(forked.id());
+            return Optional.of(forked);
+        } catch (IOException e) {
+            log.warn("Could not write forked session {} to {}", forked.id(), dir, e);
+            return Optional.empty();
+        }
     }
 
     /**
@@ -444,6 +520,7 @@ public final class ConversationStore {
             return false;
         }
         try {
+            purgeExpiredTrash();
             Path trashDir = trashDirectory();
             Files.createDirectories(trashDir);
             Path destination = trashDir.resolve(id + ".json");
@@ -451,9 +528,8 @@ public final class ConversationStore {
             try {
                 Files.setLastModifiedTime(destination, FileTime.fromMillis(System.currentTimeMillis()));
             } catch (IOException ignored) {
-                // Best-effort deletion timestamp
+                // Best-effort deletion timestamp; purging ran before move so file stays safe
             }
-            purgeExpiredTrash();
             return true;
         } catch (IOException e) {
             log.warn("Could not move session {} to trash", id, e);
@@ -489,7 +565,8 @@ public final class ConversationStore {
                     // Best-effort mtime restoration
                 }
             }
-            prune();
+            // Protect the just-restored session so a tight retention cap never immediately deletes it.
+            prune(id);
             return true;
         } catch (IOException e) {
             log.warn("Could not restore session {} from trash", id, e);
@@ -508,6 +585,20 @@ public final class ConversationStore {
             log.warn("Could not permanently delete session {}", id, e);
             return false;
         }
+    }
+
+    /** Permanently deletes only the specified session IDs from {@code .trash/}. */
+    public synchronized int deletePermanentlyAll(List<String> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return 0;
+        }
+        int deleted = 0;
+        for (String id : ids) {
+            if (deletePermanently(id)) {
+                deleted++;
+            }
+        }
+        return deleted;
     }
 
     /** Permanently deletes all sessions in {@code .trash/}. */
@@ -614,17 +705,31 @@ public final class ConversationStore {
      * unpinned, non-archived sessions beyond the cap. Unlimited when {@code <= 0}.
      */
     private void prune() {
+        prune(null);
+    }
+
+    private void prune(String protectedId) {
         if (maxSessions <= 0) {
             return;
         }
         List<SessionFile> prunable = loadAll().stream()
                 .filter(f -> !f.session().pinned() && !f.session().archived())
                 .toList();
-        for (int i = 0; i < prunable.size() - maxSessions; i++) {
+        int toRemove = prunable.size() - maxSessions;
+        int removed = 0;
+        for (SessionFile candidate : prunable) {
+            if (removed >= toRemove) {
+                break;
+            }
+            if (protectedId != null && protectedId.equals(candidate.session().id())) {
+                continue;
+            }
             try {
-                Files.deleteIfExists(prunable.get(i).path());
+                if (Files.deleteIfExists(candidate.path())) {
+                    removed++;
+                }
             } catch (IOException e) {
-                log.warn("Could not prune session {}", prunable.get(i).session().id());
+                log.warn("Could not prune session {}", candidate.session().id());
             }
         }
     }

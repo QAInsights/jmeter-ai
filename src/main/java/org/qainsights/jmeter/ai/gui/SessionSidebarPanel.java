@@ -67,10 +67,11 @@ import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
  * First-class collapsible Sessions sidebar for Feather Wand.
  * <p>
  * Displays persisted chat sessions grouped by Pinned and JMeter test plan,
- * with live search, workflow badges ({@code Fix}, {@code Load}, {@code Correlate},
- * {@code Lint}, {@code JTL}), Done/Archive queue, 30-day soft-delete Trash
- * recovery with inline Undo, Fork/Duplicate, Link-to-current-plan, and 1-click
- * row export. Built strictly on the H3 design system.
+ * with live search, workflow badges ({@code Fix}, {@code Load}, {@code SLA},
+ * {@code Correlate}, {@code Lint}, {@code JTL}), Done/Archive queue, 30-day
+ * soft-delete Trash recovery with inline Undo, Fork/Duplicate,
+ * Link-to-current-plan, and 1-click row export. Built strictly on the H3 design
+ * system.
  */
 final class SessionSidebarPanel extends JPanel {
 
@@ -125,7 +126,7 @@ final class SessionSidebarPanel extends JPanel {
         default void onExportSession(String sessionId, ConversationExporter.Format format) {}
         default void onRestoreFromTrash(String sessionId) {}
         default void onDeletePermanently(String sessionId) {}
-        default void onEmptyTrash() {}
+        default void onEmptyTrash(List<String> confirmedIds) {}
     }
 
     private final Callbacks callbacks;
@@ -337,7 +338,7 @@ final class SessionSidebarPanel extends JPanel {
 
     @Override
     public void removeNotify() {
-        undoTimer.stop();
+        hideUndoBanner();
         super.removeNotify();
     }
 
@@ -1338,7 +1339,10 @@ final class SessionSidebarPanel extends JPanel {
     }
 
     private void confirmAndEmptyTrash() {
-        int count = trashedSessions.size();
+        List<String> confirmedIds = trashedSessions.stream()
+                .map(SessionSummary::id)
+                .toList();
+        int count = confirmedIds.size();
         if (count == 0) {
             return;
         }
@@ -1348,7 +1352,7 @@ final class SessionSidebarPanel extends JPanel {
                 "Permanently delete " + noun + "?",
                 "Empty Trash")) {
             if (callbacks != null) {
-                callbacks.onEmptyTrash();
+                callbacks.onEmptyTrash(confirmedIds);
             }
         }
     }

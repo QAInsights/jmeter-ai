@@ -146,11 +146,19 @@ class ConversationStoreTest {
 
     @Test
     void defaultRetentionIsUnlimited() {
-        ConversationStore store = new ConversationStore(sessionsDir());
-        for (int i = 0; i < 25; i++) {
-            store.save(session(String.format("u%03d", i), i));
+        String previous = System.getProperty(ConversationStore.MAX_SESSIONS_PROPERTY);
+        System.clearProperty(ConversationStore.MAX_SESSIONS_PROPERTY);
+        try {
+            ConversationStore store = new ConversationStore(sessionsDir());
+            for (int i = 0; i < 25; i++) {
+                store.save(session(String.format("u%03d", i), i));
+            }
+            assertEquals(25, store.listSummaries().size());
+        } finally {
+            if (previous != null) {
+                System.setProperty(ConversationStore.MAX_SESSIONS_PROPERTY, previous);
+            }
         }
-        assertEquals(25, store.listSummaries().size());
     }
 
     @Test
@@ -335,5 +343,42 @@ class ConversationStoreTest {
         List<SessionSummary> summaries = store.listSummaries();
         assertEquals(1, summaries.size());
         assertEquals("valid-1", summaries.get(0).id());
+    }
+
+    @Test
+    void readSummaryHandlesStructuredFieldValuesWithoutHanging() throws Exception {
+        ConversationStore store = new ConversationStore(sessionsDir());
+        Files.createDirectories(sessionsDir());
+        Files.writeString(sessionsDir().resolve("weird.json"), """
+                {"id":"weird","createdAt":100,"model":{"nested":true},
+                 "turns":[{"role":"user","text":["not","scalar"],"ts":1}],
+                 "attachments":[{"fileName":"[file:x].jtl","content":"data"}]}
+                """);
+
+        List<SessionSummary> summaries = store.listSummaries();
+        assertEquals(1, summaries.size());
+        assertEquals("weird", summaries.get(0).id());
+        assertEquals("[file:x].jtl", summaries.get(0).title());
+    }
+
+    @Test
+    void restoringFromDoneOrTrashIsProtectedFromImmediatePruning() throws Exception {
+        ConversationStore store = new ConversationStore(sessionsDir(), 1);
+        store.save(session("older", 1000L));
+        store.save(session("newer", 2000L));
+        Files.setLastModifiedTime(sessionsDir().resolve("newer.json"),
+                java.nio.file.attribute.FileTime.fromMillis(2000L));
+
+        // Archive newer, save an even newer session, then restore newer -> newer survives
+        assertTrue(store.setArchived("newer", true));
+        store.save(session("newest", 3000L));
+        assertTrue(store.setArchived("newer", false));
+        assertTrue(store.load("newer").isPresent());
+
+        // Trash newer, save another, then restore newer from Trash -> newer survives
+        assertTrue(store.delete("newer"));
+        store.save(session("newest-2", 4000L));
+        assertTrue(store.restoreFromTrash("newer"));
+        assertTrue(store.load("newer").isPresent());
     }
 }

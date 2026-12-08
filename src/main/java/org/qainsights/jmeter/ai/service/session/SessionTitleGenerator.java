@@ -28,12 +28,21 @@ public final class SessionTitleGenerator {
         }
         List<ConversationSession.AttachmentSnapshot> attachments = session.attachments();
         if (attachments != null && !attachments.isEmpty()) {
-            String fileName = attachments.get(0).fileName();
-            if (fileName != null && !fileName.isBlank()) {
-                return truncate(clean(fileName));
+            String fromFile = fromFileName(attachments.get(0).fileName());
+            if (!fromFile.isEmpty()) {
+                return fromFile;
             }
         }
         return DEFAULT_TITLE;
+    }
+
+    /** Derives a compact title directly from an attachment filename without stripping prompt markers. */
+    public static String fromFileName(String fileName) {
+        if (fileName == null || fileName.isBlank()) {
+            return "";
+        }
+        String cleaned = clean(fileName);
+        return cleaned.isEmpty() ? "" : truncate(cleaned);
     }
 
     /** Generates an auto-title from display turns, or empty string if none is usable. */

@@ -196,6 +196,7 @@ public class AiChatPanel
     private final AtomicInteger sidebarLoadGeneration = new AtomicInteger();
     private boolean sidebarUserToggled;
     private int sidebarAutoWidenedDelta;
+    private int sidebarAutoWidenedTargetDivider = -1;
     /** Model carried by a restored session; reselected once the model list loads. */
     private String restoredSessionModel;
     private String lastShownWelcome;
@@ -331,6 +332,9 @@ public class AiChatPanel
                 focusComposer();
                 maybeAutoOpenProviderSetup();
                 applyWidthBasedSidebarDefault();
+                if (isSessionsSidebarVisible() && sidebarAutoWidenedDelta == 0) {
+                    adjustDockedSplitForSidebar(true);
+                }
                 refreshSessionsSidebarAsync();
             }
         });
@@ -560,8 +564,8 @@ public class AiChatPanel
             }
 
             @Override
-            public void onEmptyTrash() {
-                handleSidebarEmptyTrash();
+            public void onEmptyTrash(List<String> confirmedIds) {
+                handleSidebarEmptyTrash(confirmedIds);
             }
 
             @Override
@@ -636,26 +640,36 @@ public class AiChatPanel
         Container parent = getParent();
         if (!(parent instanceof JSplitPane split) || split.getRightComponent() != this) {
             sidebarAutoWidenedDelta = 0;
+            sidebarAutoWidenedTargetDivider = -1;
             return;
         }
         int divider = split.getDividerLocation();
         if (opening) {
             if (getWidth() >= SIDEBAR_AUTO_OPEN_WIDTH || divider <= MIN_JMETER_LEFT_PANE_WIDTH) {
                 sidebarAutoWidenedDelta = 0;
+                sidebarAutoWidenedTargetDivider = -1;
                 return;
             }
             int desired = SessionSidebarPanel.PREFERRED_WIDTH;
             int availableToGive = Math.max(0, divider - MIN_JMETER_LEFT_PANE_WIDTH);
             int delta = Math.min(desired, availableToGive);
             if (delta > 0) {
+                int target = divider - delta;
                 sidebarAutoWidenedDelta = delta;
-                split.setDividerLocation(divider - delta);
+                sidebarAutoWidenedTargetDivider = target;
+                split.setDividerLocation(target);
             }
         } else if (sidebarAutoWidenedDelta > 0) {
-            int maxDivider = Math.max(divider, split.getWidth() - split.getDividerSize() - getMinimumSize().width);
-            int restored = Math.min(maxDivider, divider + sidebarAutoWidenedDelta);
+            int delta = sidebarAutoWidenedDelta;
+            int expected = sidebarAutoWidenedTargetDivider;
             sidebarAutoWidenedDelta = 0;
-            split.setDividerLocation(restored);
+            sidebarAutoWidenedTargetDivider = -1;
+            // Respect manual user resizing if the divider moved since we auto-widened.
+            if (expected >= 0 && Math.abs(divider - expected) <= 4) {
+                int maxDivider = Math.max(divider, split.getWidth() - split.getDividerSize() - getMinimumSize().width);
+                int restored = Math.min(maxDivider, divider + delta);
+                split.setDividerLocation(restored);
+            }
         }
     }
 
@@ -813,8 +827,8 @@ public class AiChatPanel
                 .whenComplete((ok, err) -> SwingUtilities.invokeLater(this::refreshSessionsSidebarAsync));
     }
 
-    private void handleSidebarEmptyTrash() {
-        CompletableFuture.supplyAsync(sessionStore::emptyTrash, SESSION_IO_EXECUTOR)
+    private void handleSidebarEmptyTrash(List<String> confirmedIds) {
+        CompletableFuture.supplyAsync(() -> sessionStore.deletePermanentlyAll(confirmedIds), SESSION_IO_EXECUTOR)
                 .whenComplete((ok, err) -> SwingUtilities.invokeLater(this::refreshSessionsSidebarAsync));
     }
 
