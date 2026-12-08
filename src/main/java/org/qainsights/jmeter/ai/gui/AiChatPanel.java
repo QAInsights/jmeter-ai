@@ -27,7 +27,6 @@ import javax.swing.*;
 import javax.swing.text.JTextComponent;
 import org.apache.jmeter.control.TransactionController;
 import org.apache.jmeter.gui.GuiPackage;
-import org.apache.jmeter.gui.TestPlanListener;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.apache.jorphan.gui.JMeterUIDefaults;
 import org.qainsights.jmeter.ai.agent.AgentRequestRouter;
@@ -78,7 +77,6 @@ import org.qainsights.jmeter.ai.service.prefs.ModelSelectorPreferences;
 import org.qainsights.jmeter.ai.service.session.ConversationSession;
 import org.qainsights.jmeter.ai.service.session.ConversationStore;
 import org.qainsights.jmeter.ai.service.session.ConversationTracker;
-import org.qainsights.jmeter.ai.service.session.TestPlanContext;
 import org.qainsights.jmeter.ai.service.usage.ContextEstimator;
 import org.qainsights.jmeter.ai.service.usage.UsageStats;
 import org.qainsights.jmeter.ai.service.reasoning.ModelCapabilityCatalog;
@@ -116,12 +114,6 @@ public class AiChatPanel
     // UI components (kept for backward compatibility)
     private TranscriptView transcript;
     private SmokeRunEvents.Subscription smokeRuns;
-    private GuiPackage smokeRunGui;
-    private final TestPlanListener smokePlanListener = new TestPlanListener() {
-        @Override public void beforeTestPlanCleared() { }
-        @Override public void afterTestPlanCleared() { SwingUtilities.invokeLater(AiChatPanel.this::refreshSmokeRunPlan); }
-        @Override public void testPlanLoaded() { SwingUtilities.invokeLater(AiChatPanel.this::refreshSmokeRunPlan); }
-    };
 
     /**
      * Built on first use rather than in the constructor: it reads
@@ -792,7 +784,6 @@ public class AiChatPanel
             return;
         }
         conversationTracker.syncTestPlanIfActive(sessionId, ctx.key(), ctx.displayName());
-        refreshSmokeRunPlan();
         CompletableFuture.supplyAsync(
                 () -> sessionStore.setTestPlan(sessionId, ctx.key(), ctx.displayName()),
                 SESSION_IO_EXECUTOR)
@@ -2255,11 +2246,6 @@ public class AiChatPanel
         GuiPackage gui = GuiPackage.getInstance();
         if (smokeRuns == null) {
             smokeRuns = SmokeRunEvents.subscribe(this::appendSmokeRun);
-            smokeRunGui = gui;
-            if (smokeRunGui != null) {
-                smokeRunGui.addTestPlanListener(smokePlanListener);
-            }
-            refreshSmokeRunPlan();
         }
         if (gui != null && starterTree == null) {
             starterTree = gui.getTreeListener().getJTree();
@@ -2277,10 +2263,6 @@ public class AiChatPanel
         if (smokeRuns != null) {
             smokeRuns.close();
             smokeRuns = null;
-        }
-        if (smokeRunGui != null) {
-            smokeRunGui.removeTestPlanListener(smokePlanListener);
-            smokeRunGui = null;
         }
         if (!hidingFromDock) {
             agentUndoScope++;
@@ -2984,21 +2966,10 @@ public class AiChatPanel
     }
 
     private void appendSmokeRun(SmokeRunSnapshot run) {
-        String sessionId = conversationTracker.sessionId();
         runOnEdt(() -> {
-            TestPlanContext plan = TestPlanContext.currentForRun();
-            if (smokeRuns != null && sessionId.equals(conversationTracker.sessionId())
-                    && plan.key().equals(run.plan().key()) && plan.matchesChatPlan(conversationTracker.testPlanKey())) {
+            if (smokeRuns != null) {
                 transcript.addSmokeRun(run);
             }
-        });
-    }
-
-    private void refreshSmokeRunPlan() {
-        runOnEdt(() -> {
-            TestPlanContext plan = TestPlanContext.currentForRun();
-            transcript.retainSmokeRunsForPlan(
-                    plan.matchesChatPlan(conversationTracker.testPlanKey()) ? plan : TestPlanContext.NONE);
         });
     }
 

@@ -53,7 +53,6 @@ import org.qainsights.jmeter.ai.service.ProviderSetupOption;
 import org.qainsights.jmeter.ai.service.prefs.ModelSelectorPreferences;
 import org.qainsights.jmeter.ai.service.session.ConversationStore;
 import org.qainsights.jmeter.ai.service.session.ConversationTracker;
-import org.qainsights.jmeter.ai.service.session.TestPlanContext;
 import org.qainsights.jmeter.ai.smoke.SmokeRunEvents;
 import org.qainsights.jmeter.ai.utils.AiConfig;
 import org.qainsights.jmeter.ai.utils.Constants;
@@ -70,49 +69,37 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class AiChatPanelTest {
     @Test
-    void smokeRunEventsAreLiveOnlyAndScopedToTheActivePlanAndChat() throws Exception {
-        onEdtWithPanelConfig(() -> {
-            var plan = SmokeRunCardTest.PLAN;
-            var other = new TestPlanContext("other", "Other plan");
-            try (var context = mockStatic(TestPlanContext.class); var gui = mockStatic(GuiPackage.class)) {
-                context.when(TestPlanContext::current).thenReturn(plan);
-                context.when(TestPlanContext::currentForRun).thenReturn(plan);
-                AiChatPanel panel = new AiChatPanel();
-                var transcript = (TranscriptView) panelField(panel, "transcript");
-                var tracker = (ConversationTracker) panelField(panel, "conversationTracker");
-                var run = SmokeRunCardTest.example(plan, false);
-                panel.addNotify();
-                try {
-                    tracker.syncTestPlanIfActive(tracker.sessionId(), other.key(), other.displayName());
-                    SmokeRunEvents.publish(run);
-                    assertEquals(0, smokeCardCount(transcript));
-
-                    tracker.syncTestPlanIfActive(tracker.sessionId(), plan.key(), plan.displayName());
-                    SmokeRunEvents.publish(SmokeRunCardTest.example(other, false));
-                    assertEquals(0, smokeCardCount(transcript));
-                    SmokeRunEvents.publish(run);
-                    assertEquals(1, smokeCardCount(transcript));
-                    assertTrue(tracker.snapshot("model", List.of()).turns().isEmpty());
-                } finally {
-                    panel.removeNotify();
-                }
-                SmokeRunEvents.publish(run);
-                assertEquals(1, smokeCardCount(transcript));
-                context.when(TestPlanContext::currentForRun).thenReturn(other);
-                panel.addNotify();
-                try {
-                    assertEquals(0, smokeCardCount(transcript));
-                    SmokeRunEvents.publish(run);
-                    assertEquals(0, smokeCardCount(transcript));
-                } finally {
-                    panel.removeNotify();
-                }
+    void smokeRunEventsAppendToTheOpenChatWithoutLinkingOrPersisting() throws Exception {
+        var run = SmokeRunCardTest.example(SmokeRunCardTest.PLAN, false);
+        AiChatPanel panel = callOnEdtWithPanelConfig(() -> {
+            try (var gui = mockStatic(GuiPackage.class)) {
+                AiChatPanel mounted = new AiChatPanel();
+                var tracker = (ConversationTracker) panelField(mounted, "conversationTracker");
+                tracker.syncTestPlanIfActive(tracker.sessionId(), "other", "Other plan");
+                mounted.addNotify();
+                return mounted;
             }
         });
-    }
+        try {
+            SmokeRunEvents.publish(run);
+            onEdtWithPanelConfig(() -> {
+                var transcript = (TranscriptView) panelField(panel, "transcript");
+                var cards = Arrays.stream(transcript.getComponents()).filter(SmokeRunCard.class::isInstance)
+                        .map(SmokeRunCard.class::cast).toList();
+                assertEquals(1, cards.size());
+                assertEquals(run.plan().key(), cards.get(0).planKey());
+                assertEquals("other", panel.buildSession().testPlanKey());
+                assertTrue(panel.buildSession().turns().isEmpty());
+            });
+        } finally {
+            SwingUtilities.invokeAndWait(panel::removeNotify);
+        }
 
-    private static long smokeCardCount(TranscriptView transcript) {
-        return Arrays.stream(transcript.getComponents()).filter(SmokeRunCard.class::isInstance).count();
+        SmokeRunEvents.publish(run);
+        onEdtWithPanelConfig(() -> {
+            var transcript = (TranscriptView) panelField(panel, "transcript");
+            assertEquals(1, Arrays.stream(transcript.getComponents()).filter(SmokeRunCard.class::isInstance).count());
+        });
     }
 
     @Test

@@ -46,7 +46,7 @@ public final class ConversationTracker {
     private volatile Runnable onChange;
 
     public ConversationTracker(ConversationStore store) {
-        this(store, TestPlanContext::currentForRun);
+        this(store, TestPlanContext::current);
     }
 
     public ConversationTracker(ConversationStore store,
@@ -92,8 +92,7 @@ public final class ConversationTracker {
         if (firstTurn) {
             testPlanKey = ctx.key();
             testPlanName = ctx.displayName();
-        } else if (ctx.isPresent() && (testPlanKey.isEmpty()
-                || (!ctx.key().startsWith("unsaved:") && ctx.matchesChatPlan(testPlanKey)))) {
+        } else if (ctx.isPresent() && (testPlanKey.isEmpty() || !ctx.key().startsWith("unsaved:"))) {
             testPlanKey = ctx.key();
             testPlanName = ctx.displayName();
         }
@@ -102,10 +101,6 @@ public final class ConversationTracker {
     /** The id of the active session (changes on {@link #rotate}). */
     public synchronized String sessionId() {
         return sessionId;
-    }
-
-    public synchronized String testPlanKey() {
-        return testPlanKey;
     }
 
     /** The live history list (legacy contract - see class javadoc). */

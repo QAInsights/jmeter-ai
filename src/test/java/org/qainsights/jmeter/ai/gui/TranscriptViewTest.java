@@ -1,45 +1,16 @@
 package org.qainsights.jmeter.ai.gui;
 
 import java.awt.Font;
-import org.apache.jmeter.gui.GuiPackage;
-import org.apache.jmeter.gui.tree.JMeterTreeModel;
 
 import org.junit.jupiter.api.Test;
 import org.qainsights.jmeter.ai.agent.AgentRequestRouter;
 import org.qainsights.jmeter.ai.agent.TriageNotice;
-import org.qainsights.jmeter.ai.service.session.TestPlanContext;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.mockStatic;
-import static org.mockito.Mockito.when;
 
 class TranscriptViewTest {
-    @Test
-    void firstSaveRetainsEarlierSmokeCardsForTheSamePlan() throws Exception {
-        javax.swing.SwingUtilities.invokeAndWait(() -> {
-            var gui = mock(GuiPackage.class);
-            when(gui.getTreeModel()).thenReturn(new JMeterTreeModel());
-            try (var lookup = mockStatic(GuiPackage.class)) {
-                lookup.when(GuiPackage::getInstance).thenReturn(gui);
-                TranscriptView transcript = view();
-                transcript.addSmokeRun(SmokeRunCardTest.example(TestPlanContext.currentForRun(), false));
-                when(gui.getTestPlanFile()).thenReturn("first-save.jmx");
-                transcript.retainSmokeRunsForPlan(TestPlanContext.currentForRun());
-                assertEquals(1, java.util.Arrays.stream(transcript.getComponents())
-                        .filter(SmokeRunCard.class::isInstance).count());
-
-                when(gui.getTreeModel()).thenReturn(new JMeterTreeModel());
-                when(gui.getTestPlanFile()).thenReturn("different-plan.jmx");
-                transcript.retainSmokeRunsForPlan(TestPlanContext.currentForRun());
-                assertEquals(0, java.util.Arrays.stream(transcript.getComponents())
-                        .filter(SmokeRunCard.class::isInstance).count());
-            }
-        });
-    }
-
 
     @Test
     void stoppedReplyCanBeRetriedAndOldCardLosesRetry() {

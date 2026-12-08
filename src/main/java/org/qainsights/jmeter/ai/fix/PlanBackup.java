@@ -29,7 +29,6 @@ import org.apache.jorphan.collections.ListedHashTree;
 import org.qainsights.jmeter.ai.agent.jmeter.EdtExecutor;
 import org.qainsights.jmeter.ai.agent.jmeter.ElementLoader;
 import org.qainsights.jmeter.ai.agent.jmeter.ElementSaver;
-import org.qainsights.jmeter.ai.service.session.TestPlanContext;
 
 /** Saves and restores plan snapshots without changing the GUI's associated file on backup. */
 public class PlanBackup implements FixLoop.BackupStore {
@@ -44,13 +43,9 @@ public class PlanBackup implements FixLoop.BackupStore {
     private final Map<String, PlanState> states = new HashMap<>();
 
     public PlanBackup() {
-        this(ElementLoader.live(),
+        this(PlanBackup::liveSnapshot, ElementLoader.live(),
                 Path.of(System.getProperty("user.home"), ".jmeter-ai", "fix-backups"),
                 ElementSaver::writeTree);
-    }
-
-    PlanBackup(ElementLoader loader, Path directory, TreeWriter treeWriter) {
-        this(PlanBackup::liveSnapshot, loader, directory, treeWriter);
     }
 
     public PlanBackup(Supplier<HashTree> treeSupplier, ElementLoader loader, Path directory) {
@@ -166,20 +161,29 @@ public class PlanBackup implements FixLoop.BackupStore {
 
         RuntimeException restoreFailure = null;
         try {
-            PlanState state = states.get(key(file));
-            boolean savedFileChanged = state != null && savedFileChanged(state.filePath, state.sha256);
             try {
-                loadAndRestore(file, state == null ? null : state.withDirty(state.dirty || savedFileChanged));
+                if (!loader.load(file)) {
+                    throw new IllegalStateException("No live JMeter GUI available to restore the plan.");
+                }
             } catch (IOException | IllegalUserActionException | RuntimeException e) {
                 restoreFailure = new IllegalStateException("Could not restore the test plan backup.", e);
                 if (safetyFile != null) {
                     try {
-                        loadAndRestore(safetyFile, safetySnapshot.state);
+                        if (!loader.load(safetyFile)) {
+                            throw new IllegalStateException("No live JMeter GUI available to recover the plan.");
+                        }
+                        EdtExecutor.swing().run(() -> restoreState(safetySnapshot.state));
                     } catch (IOException | IllegalUserActionException | RuntimeException recoveryFailure) {
                         e.addSuppressed(recoveryFailure);
                     }
                 }
                 throw restoreFailure;
+            }
+            PlanState state = states.get(key(file));
+            boolean savedFileChanged = state != null && savedFileChanged(state.filePath, state.sha256);
+            if (state != null) {
+                PlanState restoredState = state.withDirty(state.dirty || savedFileChanged);
+                EdtExecutor.swing().run(() -> restoreState(restoredState));
             }
             return savedFileChanged;
         } finally {
@@ -194,34 +198,6 @@ public class PlanBackup implements FixLoop.BackupStore {
                     }
                 }
             }
-        }
-    }
-
-    private void loadAndRestore(File file, PlanState state) throws IOException, IllegalUserActionException {
-        if (state == null || !state.guiCaptured) {
-            loadBackup(file);
-            if (state != null) {
-                EdtExecutor.swing().run(() -> restoreState(state));
-            }
-            return;
-        }
-        AtomicReference<Exception> failure = new AtomicReference<>();
-        EdtExecutor.swing().run(() -> {
-            try {
-                loadBackup(file);
-                restoreState(state);
-            } catch (IOException | IllegalUserActionException | RuntimeException e) {
-                failure.set(e);
-            }
-        });
-        if (failure.get() instanceof IOException e) throw e;
-        if (failure.get() instanceof IllegalUserActionException e) throw e;
-        if (failure.get() instanceof RuntimeException e) throw e;
-    }
-
-    private void loadBackup(File file) throws IOException, IllegalUserActionException {
-        if (!loader.load(file)) {
-            throw new IllegalStateException("No live JMeter GUI available to restore the plan.");
         }
     }
 
@@ -317,8 +293,7 @@ public class PlanBackup implements FixLoop.BackupStore {
         String filePath = gui == null ? null : gui.getTestPlanFile();
         return new PlanState(filePath, gui != null && gui.isDirty(),
                 FileServer.getFileServer().getBaseDir(), gui != null, sha256(filePath),
-                gui == null || gui.getTreeModel() == null ? null : rootName(gui.getTreeModel().getTestPlan()),
-                gui == null ? TestPlanContext.NONE : TestPlanContext.currentForRun());
+                gui == null || gui.getTreeModel() == null ? null : rootName(gui.getTreeModel().getTestPlan()));
     }
 
     private static String rootName(HashTree tree) {
@@ -380,7 +355,6 @@ public class PlanBackup implements FixLoop.BackupStore {
         }
         GuiPackage gui = GuiPackage.getInstance();
         if (gui != null && state.guiCaptured) {
-            state.planIdentity.restoreUnsavedIdentity();
             gui.setTestPlanFile(state.filePath);
             gui.setDirty(state.dirty);
         }
@@ -428,21 +402,19 @@ public class PlanBackup implements FixLoop.BackupStore {
         private final boolean guiCaptured;
         private final String sha256;
         private final String rootName;
-        private final TestPlanContext planIdentity;
 
         private PlanState(String filePath, boolean dirty, String baseDirectory, boolean guiCaptured,
-                          String sha256, String rootName, TestPlanContext planIdentity) {
+                          String sha256, String rootName) {
             this.filePath = filePath;
             this.dirty = dirty;
             this.baseDirectory = baseDirectory;
             this.guiCaptured = guiCaptured;
             this.sha256 = sha256;
             this.rootName = rootName;
-            this.planIdentity = planIdentity;
         }
 
         private PlanState withDirty(boolean newDirty) {
-            return new PlanState(filePath, newDirty, baseDirectory, guiCaptured, sha256, rootName, planIdentity);
+            return new PlanState(filePath, newDirty, baseDirectory, guiCaptured, sha256, rootName);
         }
     }
 }

@@ -17,7 +17,6 @@ import org.qainsights.jmeter.ai.agent.AgentRequestRouter;
 import org.qainsights.jmeter.ai.agent.TriageNotice;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
-import org.qainsights.jmeter.ai.service.session.TestPlanContext;
 import org.qainsights.jmeter.ai.smoke.SmokeRunSnapshot;
 
 /**
@@ -490,20 +489,6 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         SmokeRunCard card = new SmokeRunCard(run, baseFont);
         insertBeforeGlue(card);
         relayout(card);
-    }
-
-    void retainSmokeRunsForPlan(TestPlanContext plan) {
-        boolean removed = false;
-        for (Component child : getComponents()) {
-            if (child instanceof SmokeRunCard card && !plan.matchesChatPlan(card.planKey())) {
-                remove(card);
-                removed = true;
-            }
-        }
-        if (removed) {
-            revalidate();
-            repaint();
-        }
     }
 
     void addMakeItPassOffer(Runnable onClick) {
