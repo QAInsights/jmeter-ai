@@ -2997,7 +2997,8 @@ public class AiChatPanel
     private void refreshSmokeRunPlan() {
         runOnEdt(() -> {
             TestPlanContext plan = TestPlanContext.currentForRun();
-            transcript.retainSmokeRunsForPlan(plan.matchesChatPlan(conversationTracker.testPlanKey()) ? plan.key() : "");
+            transcript.retainSmokeRunsForPlan(
+                    plan.matchesChatPlan(conversationTracker.testPlanKey()) ? plan : TestPlanContext.NONE);
         });
     }
 
