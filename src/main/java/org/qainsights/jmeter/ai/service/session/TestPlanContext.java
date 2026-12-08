@@ -20,7 +20,7 @@ public record TestPlanContext(String key, String displayName) {
 
     public static final TestPlanContext NONE = new TestPlanContext("", "");
 
-    private static final Map<TestPlan, String> UNSAVED_PLAN_KEYS = new WeakHashMap<>();
+    private static final Map<JMeterTreeNode, String> UNSAVED_PLAN_KEYS = new WeakHashMap<>();
 
     public TestPlanContext {
         key = key == null ? "" : key.trim();
@@ -54,7 +54,7 @@ public record TestPlanContext(String key, String displayName) {
             if (filePath != null && !filePath.isBlank()) {
                 return fromFilePath(filePath);
             }
-            TestPlan rootPlan = resolveRootTestPlan(gui.getTreeModel());
+            JMeterTreeNode rootPlan = resolveRootTestPlan(gui.getTreeModel());
             if (rootPlan != null) {
                 String rootName = rootPlan.getName();
                 if (rootName != null && !rootName.isBlank() && !"Test Plan".equals(rootName)) {
@@ -88,13 +88,13 @@ public record TestPlanContext(String key, String displayName) {
         }
     }
 
-    private static String unsavedKeyFor(TestPlan plan) {
+    private static String unsavedKeyFor(JMeterTreeNode plan) {
         synchronized (UNSAVED_PLAN_KEYS) {
             return UNSAVED_PLAN_KEYS.computeIfAbsent(plan, ignored -> "unsaved:" + UUID.randomUUID());
         }
     }
 
-    private static TestPlan resolveRootTestPlan(JMeterTreeModel treeModel) {
+    private static JMeterTreeNode resolveRootTestPlan(JMeterTreeModel treeModel) {
         if (treeModel == null) {
             return null;
         }
@@ -103,8 +103,8 @@ public record TestPlanContext(String key, String displayName) {
             return null;
         }
         for (Object key : plan.list()) {
-            if (key instanceof JMeterTreeNode node && node.getTestElement() instanceof TestPlan tp) {
-                return tp;
+            if (key instanceof JMeterTreeNode node && node.getTestElement() instanceof TestPlan) {
+                return node;
             }
         }
         return null;
