@@ -121,16 +121,20 @@ public final class ReadToolHandlers {
 
     private Tool elementSchemaTool() {
         ToolSpec spec = ToolSpec.builder(GET_ELEMENT_SCHEMA)
-                .description("Returns the category, valid parents and description for an element type.")
+                .description("Returns valid parents and common property keys for a catalogued JMeter element type.")
                 .addParameter(ToolParameter.builder("element_type", ParamType.STRING)
-                        .description("Logical element type, e.g. HTTPSamplerProxy.").required(true).build())
+                        .description("Type from the schema hierarchy, e.g. HTTPSamplerProxy (HTTP Request), "
+                                + "not an element name or tree-path id. For an existing element's actual "
+                                + "properties, use get_element_config with its element_id.").required(true).build())
                 .build();
         return tool(spec, args -> {
             String type = string(args.get("element_type"));
             String detail = schema.schemaFor(type);
             if (detail == null) {
                 return ToolResult.error(ERR_UNKNOWN_ELEMENT_TYPE,
-                        "Unknown element type '" + type + "'. Choose a type from the provided hierarchy.");
+                        "Unknown element type '" + type + "'. Use a type from the schema hierarchy "
+                                + "(e.g. HTTPSamplerProxy, ThreadGroup, ResponseAssertion), not a tree-path id. "
+                                + "For an existing element outside the catalog, call get_element_config with its element_id.");
             }
             return ToolResult.ok(detail);
         });

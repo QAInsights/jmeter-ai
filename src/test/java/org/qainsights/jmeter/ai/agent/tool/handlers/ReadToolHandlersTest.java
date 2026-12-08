@@ -126,9 +126,19 @@ class ReadToolHandlersTest {
     }
 
     @Test
+    void getElementSchema_qualifiedClassNameAndListGuidance() {
+        ToolResult r = toolNamed(ReadToolHandlers.GET_ELEMENT_SCHEMA)
+                .execute(args("element_type", "org.apache.jmeter.assertions.ResponseAssertion"));
+        assertTrue(r.isSuccess(), r.getMessage());
+        assertTrue(r.getData().contains("set_property_list"));
+        assertTrue(r.getData().contains("Use update_element_property for scalar values only"));
+    }
+
+    @Test
     void getElementSchema_unknownType_returnsError() {
         ToolResult r = toolNamed(ReadToolHandlers.GET_ELEMENT_SCHEMA).execute(args("element_type", "Nope"));
         assertFalse(r.isSuccess());
         assertEquals(ReadToolHandlers.ERR_UNKNOWN_ELEMENT_TYPE, r.getErrorCode());
+        assertTrue(r.getMessage().contains("get_element_config"));
     }
 }

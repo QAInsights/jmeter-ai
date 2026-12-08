@@ -92,6 +92,27 @@ class SetPropertyListHandlerTest {
     }
 
     @Test
+    void update_jsonEncodedArray_coercesScalarPatterns() {
+        ToolResult r = tool.execute(args(
+                "Test Plan/Thread Group/Response Assertion", "Asserion.test_strings", "[200,\"^2[0-9]+$\"]"));
+
+        assertTrue(r.isSuccess(), r.getMessage());
+        assertEquals(List.of("200", "^2[0-9]+$"), updater.lastValues);
+    }
+
+    @Test
+    void update_malformedArrayOrNestedItem_doesNotReplacePatterns() {
+        String id = "Test Plan/Thread Group/Response Assertion";
+        String key = "Asserion.test_strings";
+        ToolResult malformed = tool.execute(args(id, key, "[] []"));
+        assertEquals(SetPropertyListHandler.ERR_INVALID_VALUES, malformed.getErrorCode());
+        ToolResult nested = tool.execute(args(id, key, List.of("200", Map.of("pattern", "201"))));
+        assertEquals(SetPropertyListHandler.ERR_INVALID_VALUES, nested.getErrorCode());
+        assertTrue(nested.getMessage().contains("values[1]"), nested.getMessage());
+        assertNull(updater.lastNode);
+    }
+
+    @Test
     void update_unsupportedProperty_returnsUnsupportedPropertyErrorAndDoesNotDelegate() {
         ToolResult r = tool.execute(args(
                 "Test Plan/Thread Group/Response Assertion", "HeaderManager.headers", Arrays.asList("x")));

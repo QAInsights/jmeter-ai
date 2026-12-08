@@ -4,6 +4,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.apache.jmeter.assertions.ResponseAssertion;
 import org.apache.jmeter.assertions.SizeAssertion;
 import org.apache.jmeter.config.CSVDataSet;
 import org.apache.jmeter.config.ConfigTestElement;
@@ -14,6 +15,7 @@ import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.apache.jmeter.protocol.http.config.gui.HttpDefaultsGui;
 import org.apache.jmeter.protocol.http.control.gui.HttpTestSampleGui;
 import org.apache.jmeter.protocol.http.sampler.HTTPSamplerBase;
+import org.apache.jmeter.protocol.http.sampler.HTTPSamplerProxy;
 import org.apache.jmeter.testelement.TestElement;
 import org.apache.jmeter.testelement.property.BooleanProperty;
 import org.apache.jmeter.testelement.property.NullProperty;
@@ -167,6 +169,38 @@ class UpdateElementPropertyHandlerTest {
         assertTrue(r.isSuccess());
         assertSame(realThreadGroup, updater.lastNode);
         assertEquals("LoopController.loops", updater.lastProperty);
+    }
+
+    @Test
+    void update_knownCaseInsensitiveScalarKey_delegatesWithCanonicalKey() {
+        ToolResult r = tool.execute(args("Test Plan/Real Thread Group", "threadgroup.NUM_THREADS", 3));
+
+        assertTrue(r.isSuccess(), r.getMessage());
+        assertSame(realThreadGroup, updater.lastNode);
+        assertEquals("ThreadGroup.num_threads", updater.lastProperty);
+        assertEquals("3", updater.lastValue);
+    }
+
+    @Test
+    void update_listPropertiesRedirectToTheirToolsWithoutMutating() {
+        ResponseAssertion assertion = new ResponseAssertion();
+        assertion.setName("Assertion");
+        root.add(new JMeterTreeNode(assertion, null));
+        HTTPSamplerProxy sampler = new HTTPSamplerProxy();
+        sampler.setName("Sampler");
+        root.add(new JMeterTreeNode(sampler, null));
+
+        ToolResult flat = tool.execute(args("Test Plan/Assertion", "Assertion.test_strings", List.of("200")));
+        assertFalse(flat.isSuccess());
+        assertTrue(flat.getMessage().contains("set_property_list") && flat.getMessage().contains("Asserion.test_strings"),
+                flat.getMessage());
+        ToolResult structured = tool.execute(args("Test Plan/Sampler", "HTTPsampler.Arguments", List.of()));
+        assertFalse(structured.isSuccess());
+        assertTrue(structured.getMessage().contains("set_structured_property_list"), structured.getMessage());
+        ToolResult scalar = tool.execute(args("Test Plan/Sampler", "HTTPSampler.path", List.of("/x")));
+        assertFalse(scalar.isSuccess());
+        assertTrue(scalar.getMessage().contains("must be a scalar"), scalar.getMessage());
+        assertNull(updater.lastNode);
     }
 
     @Test

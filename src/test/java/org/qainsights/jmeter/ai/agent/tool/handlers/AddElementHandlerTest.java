@@ -97,6 +97,14 @@ class AddElementHandlerTest {
     }
 
     @Test
+    void add_flowControlActionDisplayName_delegatesWithAlias() {
+        ToolResult r = tool.execute(args("Flow Control Action", "Test Plan/Thread Group", null));
+
+        assertTrue(r.isSuccess(), r.getMessage());
+        assertEquals("flowcontrolaction", adder.lastAlias);
+    }
+
+    @Test
     void add_withoutName_passesNullNameToAdder() {
         ToolResult r = tool.execute(args("ConstantTimer", "Test Plan/Thread Group", null));
         assertTrue(r.isSuccess());
@@ -138,5 +146,7 @@ class AddElementHandlerTest {
         ToolResult r = tool.execute(args("HTTPSamplerProxy", "Test Plan/Thread Group", null));
         assertFalse(r.isSuccess());
         assertEquals(AddElementHandler.ERR_ADD_FAILED, r.getErrorCode());
+        assertTrue(r.getMessage().contains("ThreadGroup, Controller"), r.getMessage());
+        assertTrue(r.getMessage().contains("get_tree_state"), r.getMessage());
     }
 }

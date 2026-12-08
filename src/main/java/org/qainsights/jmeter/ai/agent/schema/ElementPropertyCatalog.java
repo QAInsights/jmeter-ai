@@ -284,7 +284,8 @@ public final class ElementPropertyCatalog {
             }
             sb.append('\n');
         }
-        sb.append("Set any of these with update_element_property; keys are case-sensitive.");
+        sb.append("Use update_element_property for scalar values only. For lists, use the tool named in "
+                + "the property's description. Use the exact property keys above.");
         return sb.toString();
     }
 
@@ -456,7 +457,7 @@ public final class ElementPropertyCatalog {
                 p("AuthManager.auth_list", "list<object>",
                         "Per-URL credentials. Not settable via update_element_property - use "
                                 + "set_structured_property_list with entries shaped {url, username, password, "
-                                + "domain, realm, mechanism}; mechanism is one of BASIC, DIGEST, KERBEROS."));
+                                + "domain, realm, mechanism}; mechanism is one of BASIC_DIGEST, BASIC, DIGEST, KERBEROS."));
 
         return Collections.unmodifiableMap(map);
     }

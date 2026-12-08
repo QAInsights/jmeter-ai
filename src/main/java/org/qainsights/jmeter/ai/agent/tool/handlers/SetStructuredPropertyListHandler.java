@@ -1,8 +1,10 @@
 package org.qainsights.jmeter.ai.agent.tool.handlers;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Supplier;
@@ -10,6 +12,7 @@ import java.util.function.Supplier;
 import org.apache.jmeter.gui.GuiPackage;
 import org.apache.jmeter.gui.JMeterGUIComponent;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
+import org.apache.jmeter.protocol.http.control.AuthManager;
 import org.qainsights.jmeter.ai.agent.jmeter.EdtExecutor;
 import org.qainsights.jmeter.ai.agent.jmeter.ElementIdResolver;
 import org.qainsights.jmeter.ai.agent.jmeter.JMeterTreeMutator;
@@ -44,6 +47,10 @@ public final class SetStructuredPropertyListHandler {
     public static final String ERR_INVALID_ENTRIES = "invalid_entries";
     public static final String ERR_UPDATE_FAILED = "update_failed";
 
+    private static final String AUTH_LIST = "AuthManager.auth_list";
+    private static final List<String> MECHANISMS = Arrays.stream(AuthManager.Mechanism.values())
+            .map(Enum::name).toList();
+
     private final Supplier<JMeterTreeNode> rootSupplier;
     private final ElementIdResolver resolver;
     private final StructuredPropertyListUpdater updater;
@@ -68,7 +75,7 @@ public final class SetStructuredPropertyListHandler {
                         + "HeaderManager.headers, Arguments.arguments and HTTPsampler.Arguments expect "
                         + "{name, value}; AuthManager.auth_list expects "
                         + "{url, username, password, domain, realm, mechanism} (mechanism is one of "
-                        + "BASIC, DIGEST, KERBEROS).")
+                        + String.join(", ", MECHANISMS) + ").")
                 .addParameter(ToolParameter.builder("element_id", ParamType.STRING)
                         .description("Tree-path id of the element, e.g. "
                                 + "'Test Plan/Thread Group/HTTP Request/HTTP Header Manager'.")
@@ -77,8 +84,9 @@ public final class SetStructuredPropertyListHandler {
                         .description("JMeter structured list property key, e.g. HeaderManager.headers.")
                         .required(true).build())
                 .addParameter(ToolParameter.builder("entries", ParamType.OBJECT_ARRAY)
-                        .description("The full list of entries; replaces any existing ones. An empty array "
-                                + "clears it. See the tool description for the fields each entry needs.")
+                        .description("A JSON array of objects, e.g. [{\"name\":\"Accept\",\"value\":\"application/json\"}] "
+                                + "for headers. Replaces existing entries; [] clears the list. See the tool "
+                                + "description for the fields each entry needs.")
                         .required(true).build())
                 .addPrecondition("element_id must reference an element returned by get_tree_state")
                 .addPrecondition("property must be a supported structured list property for that element type "
@@ -124,14 +132,37 @@ public final class SetStructuredPropertyListHandler {
         }
 
         String resolvedProperty = canonical.get();
-        if (!(args.get("entries") instanceof List<?> rawEntries)) {
-            return ToolResult.error(ERR_INVALID_ENTRIES, "'entries' must be an array of objects; use [] to clear the list.");
+        List<?> rawEntries = PlanEditArguments.array(args.get("entries"));
+        String fields = AUTH_LIST.equals(resolvedProperty)
+                ? "{url, username, password, domain, realm, mechanism}" : "{name, value}";
+        if (rawEntries == null) {
+            return ToolResult.error(ERR_INVALID_ENTRIES, "'entries' must be a JSON array of objects shaped "
+                    + fields + "; use [] to clear the list.");
         }
-        Optional<List<Map<String, String>>> parsedEntries = objectList(rawEntries);
-        if (parsedEntries.isEmpty()) {
-            return ToolResult.error(ERR_INVALID_ENTRIES, "Each item in 'entries' must be an object.");
+        List<Map<String, String>> entries = new ArrayList<>();
+        for (int i = 0; i < rawEntries.size(); i++) {
+            if (!(rawEntries.get(i) instanceof Map<?, ?> rawEntry)) {
+                return ToolResult.error(ERR_INVALID_ENTRIES, "'entries[" + i + "]' must be an object shaped " + fields + ".");
+            }
+            Map<String, String> entry = new LinkedHashMap<>();
+            for (Map.Entry<?, ?> field : rawEntry.entrySet()) {
+                Object value = field.getValue();
+                if (value != null && !PlanEditArguments.isScalar(value)) {
+                    return ToolResult.error(ERR_INVALID_ENTRIES, "Fields in 'entries[" + i
+                            + "]' must be strings, not objects or arrays. Expected fields: " + fields + ".");
+                }
+                entry.put(String.valueOf(field.getKey()), value == null ? "" : String.valueOf(value));
+            }
+            if (AUTH_LIST.equals(resolvedProperty) && entry.containsKey("mechanism")) {
+                String mechanism = entry.get("mechanism").trim().toUpperCase(Locale.ROOT);
+                if (!mechanism.isEmpty() && !MECHANISMS.contains(mechanism)) {
+                    return ToolResult.error(ERR_INVALID_ENTRIES, "'entries[" + i + "].mechanism' must be one of: "
+                            + String.join(", ", MECHANISMS) + ".");
+                }
+                entry.put("mechanism", mechanism);
+            }
+            entries.add(entry);
         }
-        List<Map<String, String>> entries = parsedEntries.get();
 
         if (!updater.update(node, resolvedProperty, entries)) {
             return ToolResult.error(ERR_UPDATE_FAILED,
@@ -209,20 +240,5 @@ public final class SetStructuredPropertyListHandler {
 
     private static String string(Object value) {
         return value == null ? "" : String.valueOf(value);
-    }
-
-    private static Optional<List<Map<String, String>>> objectList(List<?> values) {
-        List<Map<String, String>> result = new ArrayList<>();
-        for (Object item : values) {
-            if (!(item instanceof Map<?, ?> entryValues)) {
-                return Optional.empty();
-            }
-            Map<String, String> entry = new LinkedHashMap<>();
-            for (Map.Entry<?, ?> e : entryValues.entrySet()) {
-                entry.put(String.valueOf(e.getKey()), e.getValue() == null ? "" : String.valueOf(e.getValue()));
-            }
-            result.add(entry);
-        }
-        return Optional.of(result);
     }
 }

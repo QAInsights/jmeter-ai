@@ -10,6 +10,7 @@ import java.util.Map;
 
 import org.apache.jmeter.config.ConfigTestElement;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
+import org.apache.jmeter.protocol.http.control.AuthManager;
 import org.apache.jmeter.protocol.http.control.HeaderManager;
 import org.apache.jmeter.protocol.http.sampler.HTTPSamplerProxy;
 import org.junit.jupiter.api.BeforeEach;
@@ -101,6 +102,44 @@ class SetStructuredPropertyListHandlerTest {
         assertSame(headerManagerNode, updater.lastNode);
         assertEquals("HeaderManager.headers", updater.lastProperty);
         assertEquals(entries, updater.lastEntries);
+    }
+
+    @Test
+    void update_jsonEncodedObjectArray_coercesScalarFields() {
+        ToolResult r = tool.execute(args("Test Plan/Thread Group/HTTP Header Manager", "HeaderManager.headers",
+                "[{\"name\":\"X-Count\",\"value\":42}]"));
+
+        assertTrue(r.isSuccess(), r.getMessage());
+        assertEquals(List.of(nameValue("X-Count", "42")), updater.lastEntries);
+    }
+
+    @Test
+    void update_rejectsNestedValuesWithExpectedShape() {
+        ToolResult r = tool.execute(args("Test Plan/Thread Group/HTTP Header Manager", "HeaderManager.headers",
+                List.of(Map.of("name", "Accept", "value", List.of("application/json")))));
+
+        assertEquals(SetStructuredPropertyListHandler.ERR_INVALID_ENTRIES, r.getErrorCode());
+        assertTrue(r.getMessage().contains("entries[0]"), r.getMessage());
+        assertTrue(r.getMessage().contains("{name, value}"), r.getMessage());
+        assertNull(updater.lastNode);
+    }
+
+    @Test
+    void update_normalizesAuthorizationMechanismAndSuggestsValidLiterals() {
+        AuthManager auth = new AuthManager();
+        auth.setName("HTTP Authorization Manager");
+        root.add(new JMeterTreeNode(auth, null));
+        String id = "Test Plan/HTTP Authorization Manager";
+        String key = "AuthManager.auth_list";
+        ToolResult invalid = tool.execute(args(id, key, List.of(Map.of("mechanism", "Bearer"))));
+        assertEquals(SetStructuredPropertyListHandler.ERR_INVALID_ENTRIES, invalid.getErrorCode());
+        assertTrue(invalid.getMessage().contains("entries[0].mechanism"), invalid.getMessage());
+        assertTrue(invalid.getMessage().contains("BASIC_DIGEST"), invalid.getMessage());
+        assertNull(updater.lastNode);
+
+        ToolResult valid = tool.execute(args(id, key, List.of(Map.of("mechanism", " basic_digest "))));
+        assertTrue(valid.isSuccess(), valid.getMessage());
+        assertEquals(List.of(Map.of("mechanism", "BASIC_DIGEST")), updater.lastEntries);
     }
 
     @Test
