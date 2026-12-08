@@ -96,6 +96,7 @@ final class SessionSidebarPanel extends JPanel {
     }
 
     private final Callbacks callbacks;
+    private final java.util.function.Supplier<String> livePlanKeySupplier;
     private final JLabel headingLabel;
     private final QuietButton newChatButton;
     private final QuietButton collapseButton;
@@ -117,8 +118,13 @@ final class SessionSidebarPanel extends JPanel {
     private boolean searchTelemetrySent;
 
     SessionSidebarPanel(Callbacks callbacks) {
+        this(callbacks, null);
+    }
+
+    SessionSidebarPanel(Callbacks callbacks, java.util.function.Supplier<String> livePlanKeySupplier) {
         super(new BorderLayout());
         this.callbacks = callbacks;
+        this.livePlanKeySupplier = livePlanKeySupplier;
 
         setPreferredSize(new Dimension(PREFERRED_WIDTH, 0));
         setMinimumSize(new Dimension(MIN_WIDTH, 0));
@@ -224,7 +230,10 @@ final class SessionSidebarPanel extends JPanel {
         scopeCombo = new JComboBox<>(Scope.values());
         scopeControl = new SegmentedControl<>(scopeCombo, Scope::label,
                 FlowLayout.LEFT, UiTokens.SPACE_2, 3, 24);
-        scopeCombo.addActionListener(e -> rebuildList());
+        scopeCombo.addActionListener(e -> {
+            syncLivePlanKey();
+            rebuildList();
+        });
         scopeWrapper = new JPanel(new BorderLayout());
         scopeWrapper.setOpaque(false);
         scopeWrapper.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -493,17 +502,50 @@ final class SessionSidebarPanel extends JPanel {
         return SHORT_DATE.format(Instant.ofEpochMilli(epochMillis));
     }
 
+    private void syncLivePlanKey() {
+        if (livePlanKeySupplier == null) {
+            return;
+        }
+        String live = livePlanKeySupplier.get();
+        String normalized = live == null ? "" : live.trim();
+        if (!normalized.equals(this.currentTestPlanKey)) {
+            this.currentTestPlanKey = normalized;
+            boolean hasPlan = !this.currentTestPlanKey.isEmpty();
+            scopeWrapper.setVisible(hasPlan);
+            if (!hasPlan && scopeCombo.getSelectedItem() == Scope.CURRENT_PLAN) {
+                scopeCombo.setSelectedItem(Scope.ALL);
+            }
+        }
+    }
+
+    private static void disableHtml(javax.swing.JComponent component) {
+        component.putClientProperty("html.disable", Boolean.TRUE);
+    }
+
+    private static void installMouseRecursive(Component component, MouseAdapter listener) {
+        component.addMouseListener(listener);
+        if (component instanceof java.awt.Container container) {
+            for (Component child : container.getComponents()) {
+                installMouseRecursive(child, listener);
+            }
+        }
+    }
+
     private final class GroupHeaderPanel extends JPanel {
         private final String labelText;
+        private boolean focused;
 
         GroupHeaderPanel(SessionGrouper.SessionGroup group, boolean collapsed) {
             super(new BorderLayout(UiTokens.SPACE_1, 0));
             this.labelText = group.label();
             setOpaque(false);
+            setFocusable(true);
+            disableHtml(this);
             setAlignmentX(Component.LEFT_ALIGNMENT);
             setBorder(BorderFactory.createEmptyBorder(
                     UiTokens.SPACE_1, UiTokens.SPACE_1, UiTokens.SPACE_1, UiTokens.SPACE_1));
             setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            getAccessibleContext().setAccessibleName(group.label() + " group");
             if (group.tooltip() != null && !group.tooltip().isEmpty()) {
                 setToolTipText(group.tooltip());
             }
@@ -527,6 +569,7 @@ final class SessionSidebarPanel extends JPanel {
             }
 
             JLabel name = new JLabel(group.label());
+            disableHtml(name);
             name.setFont(UiTokens.label(base));
             name.setForeground(muted);
             left.add(name);
@@ -545,23 +588,68 @@ final class SessionSidebarPanel extends JPanel {
 
             setMaximumSize(new Dimension(Integer.MAX_VALUE, getPreferredSize().height));
 
-            addMouseListener(new MouseAdapter() {
+            Runnable toggleCollapse = () -> {
+                if (collapsedGroups.contains(group.key())) {
+                    collapsedGroups.remove(group.key());
+                } else {
+                    collapsedGroups.add(group.key());
+                }
+                rebuildList();
+            };
+
+            installMouseRecursive(this, new MouseAdapter() {
                 @Override
                 public void mouseClicked(MouseEvent e) {
                     if (SwingUtilities.isLeftMouseButton(e)) {
-                        if (collapsedGroups.contains(group.key())) {
-                            collapsedGroups.remove(group.key());
-                        } else {
-                            collapsedGroups.add(group.key());
-                        }
-                        rebuildList();
+                        toggleCollapse.run();
                     }
+                }
+            });
+
+            addKeyListener(new KeyAdapter() {
+                @Override
+                public void keyPressed(KeyEvent e) {
+                    if (e.getKeyCode() == KeyEvent.VK_ENTER || e.getKeyCode() == KeyEvent.VK_SPACE) {
+                        toggleCollapse.run();
+                        e.consume();
+                    }
+                }
+            });
+            addFocusListener(new FocusAdapter() {
+                @Override
+                public void focusGained(FocusEvent e) {
+                    focused = true;
+                    repaint();
+                }
+
+                @Override
+                public void focusLost(FocusEvent e) {
+                    focused = false;
+                    repaint();
                 }
             });
         }
 
         String labelText() {
             return labelText;
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            super.paintComponent(g);
+            if (!focused) {
+                return;
+            }
+            Graphics2D g2 = (Graphics2D) g.create();
+            try {
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setColor(ThemeColors.focusRing());
+                g2.draw(new RoundRectangle2D.Float(
+                        1.5f, 1f, Math.max(0f, getWidth() - 3f), Math.max(0f, getHeight() - 2f),
+                        UiTokens.RADIUS_SMALL, UiTokens.RADIUS_SMALL));
+            } finally {
+                g2.dispose();
+            }
         }
     }
 
@@ -570,16 +658,20 @@ final class SessionSidebarPanel extends JPanel {
         private final boolean active;
         private final QuietButton menuButton;
         private boolean hovered;
+        private boolean focused;
 
         SessionRowPanel(SessionSummary summary, boolean active, boolean renaming) {
             super(new BorderLayout(UiTokens.SPACE_1, 0));
             this.summary = summary;
             this.active = active;
             setOpaque(false);
+            setFocusable(!renaming);
+            disableHtml(this);
             setAlignmentX(Component.LEFT_ALIGNMENT);
             setBorder(BorderFactory.createEmptyBorder(
                     UiTokens.SPACE_1 + 2, UiTokens.SPACE_2, UiTokens.SPACE_1 + 2, UiTokens.SPACE_1));
             setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            getAccessibleContext().setAccessibleName(summary.title());
 
             StringBuilder tooltip = new StringBuilder(summary.title());
             if (!summary.testPlanName().isEmpty()) {
@@ -605,6 +697,7 @@ final class SessionSidebarPanel extends JPanel {
                 });
             } else {
                 JLabel titleLabel = new JLabel(summary.title());
+                disableHtml(titleLabel);
                 titleLabel.setFont(active ? UiTokens.body(base).deriveFont(Font.BOLD) : UiTokens.body(base));
                 titleLabel.setForeground(ThemeColors.foreground());
                 titleLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -615,6 +708,7 @@ final class SessionSidebarPanel extends JPanel {
             String turnsText = summary.turnCount() + (summary.turnCount() == 1 ? " msg" : " msgs");
             String meta = rel.isEmpty() ? turnsText : rel + " \u00B7 " + turnsText;
             JLabel metaLabel = new JLabel(meta);
+            disableHtml(metaLabel);
             metaLabel.setFont(UiTokens.caption(base));
             metaLabel.setForeground(ThemeColors.secondaryText(rowBg));
             metaLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -627,7 +721,7 @@ final class SessionSidebarPanel extends JPanel {
             menuButton.iconOnly(22);
             menuButton.setIcon(ActionIcons.more(13));
             menuButton.setToolTipText("Chat actions");
-            menuButton.getAccessibleContext().setAccessibleName("Chat actions");
+            menuButton.getAccessibleContext().setAccessibleName("Chat actions for " + summary.title());
             menuButton.setVisible(active);
             menuButton.addActionListener(e -> showRowMenu(menuButton, 0, menuButton.getHeight()));
             add(menuButton, BorderLayout.EAST);
@@ -694,6 +788,43 @@ final class SessionSidebarPanel extends JPanel {
                     }
                 }
             });
+
+            if (!renaming) {
+                addKeyListener(new KeyAdapter() {
+                    @Override
+                    public void keyPressed(KeyEvent e) {
+                        if (e.getKeyCode() == KeyEvent.VK_ENTER || e.getKeyCode() == KeyEvent.VK_SPACE) {
+                            if (callbacks != null) {
+                                Telemetry.record(TelemetryFeature.SESSION_OPEN);
+                                callbacks.onSelectSession(summary.id());
+                            }
+                            e.consume();
+                        } else if (e.getKeyCode() == KeyEvent.VK_F2) {
+                            beginInlineRename(summary.id());
+                            e.consume();
+                        } else if (e.getKeyCode() == KeyEvent.VK_CONTEXT_MENU
+                                || (e.getKeyCode() == KeyEvent.VK_F10 && e.isShiftDown())) {
+                            showRowMenu(SessionRowPanel.this, getWidth() - UiTokens.SPACE_4, getHeight() / 2);
+                            e.consume();
+                        }
+                    }
+                });
+                addFocusListener(new FocusAdapter() {
+                    @Override
+                    public void focusGained(FocusEvent e) {
+                        focused = true;
+                        menuButton.setVisible(true);
+                        repaint();
+                    }
+
+                    @Override
+                    public void focusLost(FocusEvent e) {
+                        focused = false;
+                        menuButton.setVisible(active || hovered);
+                        repaint();
+                    }
+                });
+            }
         }
 
         private JTextField createInlineRenameField(SessionSummary target, Font base) {
@@ -747,7 +878,7 @@ final class SessionSidebarPanel extends JPanel {
         private void setHovered(boolean value) {
             if (hovered != value) {
                 hovered = value;
-                menuButton.setVisible(active || hovered);
+                menuButton.setVisible(active || hovered || focused);
                 repaint();
             }
         }
@@ -781,17 +912,25 @@ final class SessionSidebarPanel extends JPanel {
         @Override
         protected void paintComponent(Graphics g) {
             super.paintComponent(g);
-            if (!active && !hovered) {
+            if (!active && !hovered && !focused) {
                 return;
             }
             Graphics2D g2 = (Graphics2D) g.create();
             try {
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                Color fill = active ? ThemeColors.selectedBackground() : ThemeColors.hoverBackground();
-                g2.setColor(fill);
-                g2.fill(new RoundRectangle2D.Float(
-                        2f, 1f, Math.max(0f, getWidth() - 4f), Math.max(0f, getHeight() - 2f),
-                        UiTokens.RADIUS_SMALL, UiTokens.RADIUS_SMALL));
+                if (active || hovered) {
+                    Color fill = active ? ThemeColors.selectedBackground() : ThemeColors.hoverBackground();
+                    g2.setColor(fill);
+                    g2.fill(new RoundRectangle2D.Float(
+                            2f, 1f, Math.max(0f, getWidth() - 4f), Math.max(0f, getHeight() - 2f),
+                            UiTokens.RADIUS_SMALL, UiTokens.RADIUS_SMALL));
+                }
+                if (focused) {
+                    g2.setColor(ThemeColors.focusRing());
+                    g2.draw(new RoundRectangle2D.Float(
+                            2f, 1f, Math.max(0f, getWidth() - 4f), Math.max(0f, getHeight() - 2f),
+                            UiTokens.RADIUS_SMALL, UiTokens.RADIUS_SMALL));
+                }
             } finally {
                 g2.dispose();
             }

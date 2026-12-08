@@ -156,19 +156,180 @@ public final class ConversationStore {
     /**
      * Lightweight summaries for the sessions sidebar, ordered with pinned
      * sessions first and then by most recently updated descending.
+     * Uses a streaming parser that skips attachment payloads and verifies
+     * that each file's JSON {@code id} matches its filename stem.
      */
     public synchronized List<SessionSummary> listSummaries() {
-        return loadAll().stream()
-                .map(f -> SessionSummary.from(f.session(), f.updatedAt()))
-                .sorted(Comparator.comparing(SessionSummary::pinned).reversed()
-                        .thenComparing(Comparator.comparingLong(SessionSummary::updatedAt).reversed())
-                        .thenComparing(Comparator.comparing(SessionSummary::id).reversed()))
-                .toList();
+        if (!Files.isDirectory(dir)) {
+            return List.of();
+        }
+        List<SessionSummary> summaries = new ArrayList<>();
+        try (Stream<Path> files = Files.list(dir)) {
+            for (Path file : files.filter(f -> f.getFileName().toString().endsWith(".json")).toList()) {
+                try {
+                    SessionSummary summary = readSummary(file);
+                    if (summary != null) {
+                        summaries.add(summary);
+                    }
+                } catch (Exception e) {
+                    log.warn("Skipping unreadable session file {}", file);
+                }
+            }
+        } catch (IOException e) {
+            log.warn("Could not list sessions in {}", dir, e);
+        }
+        summaries.sort(Comparator.comparing(SessionSummary::pinned).reversed()
+                .thenComparing(Comparator.comparingLong(SessionSummary::updatedAt).reversed())
+                .thenComparing(Comparator.comparing(SessionSummary::id).reversed()));
+        return List.copyOf(summaries);
+    }
+
+    private static SessionSummary readSummary(Path file) throws IOException {
+        String fileName = file.getFileName().toString();
+        String expectedId = fileName.substring(0, fileName.length() - ".json".length());
+        if (!isValidSessionId(expectedId)) {
+            return null;
+        }
+        long fileMtime = Files.getLastModifiedTime(file).toMillis();
+        String id = "";
+        long createdAt = 0L;
+        String model = "";
+        String title = "";
+        boolean customTitle = false;
+        boolean pinned = false;
+        String testPlanKey = "";
+        String testPlanName = "";
+        List<ConversationSession.Turn> displayTurns = new ArrayList<>();
+        String firstAttachmentName = "";
+        int turnIndex = 0;
+
+        try (com.fasterxml.jackson.core.JsonParser parser = MAPPER.getFactory().createParser(file.toFile())) {
+            if (parser.nextToken() != com.fasterxml.jackson.core.JsonToken.START_OBJECT) {
+                return null;
+            }
+            while (parser.nextToken() != com.fasterxml.jackson.core.JsonToken.END_OBJECT) {
+                String field = parser.currentName();
+                parser.nextToken();
+                if (field == null) {
+                    parser.skipChildren();
+                    continue;
+                }
+                switch (field) {
+                    case "id" -> id = parser.getValueAsString("");
+                    case "createdAt" -> createdAt = parser.getValueAsLong(0L);
+                    case "model" -> model = parser.getValueAsString("");
+                    case "title" -> title = parser.getValueAsString("");
+                    case "customTitle" -> customTitle = parser.getValueAsBoolean(false);
+                    case "pinned" -> pinned = parser.getValueAsBoolean(false);
+                    case "testPlanKey" -> testPlanKey = parser.getValueAsString("");
+                    case "testPlanName" -> testPlanName = parser.getValueAsString("");
+                    case "turns" -> {
+                        if (parser.currentToken() == com.fasterxml.jackson.core.JsonToken.START_ARRAY) {
+                            while (parser.nextToken() != com.fasterxml.jackson.core.JsonToken.END_ARRAY) {
+                                if (parser.currentToken() != com.fasterxml.jackson.core.JsonToken.START_OBJECT) {
+                                    parser.skipChildren();
+                                    continue;
+                                }
+                                String role = null;
+                                String text = "";
+                                long ts = 0L;
+                                String marker = "";
+                                while (parser.nextToken() != com.fasterxml.jackson.core.JsonToken.END_OBJECT) {
+                                    String tf = parser.currentName();
+                                    parser.nextToken();
+                                    if ("role".equals(tf)) {
+                                        role = parser.getValueAsString(null);
+                                    } else if ("text".equals(tf)) {
+                                        text = parser.getValueAsString("");
+                                    } else if ("ts".equals(tf)) {
+                                        ts = parser.getValueAsLong(0L);
+                                    } else if ("undoMarker".equals(tf)) {
+                                        marker = parser.getValueAsString("");
+                                    } else {
+                                        parser.skipChildren();
+                                    }
+                                }
+                                if (role == null) {
+                                    role = turnIndex % 2 == 0 ? "user" : "assistant";
+                                }
+                                turnIndex++;
+                                if ("UNDO_NOTE".equals(marker)) {
+                                    continue;
+                                }
+                                if ("REVERTED_REQUEST".equals(marker)
+                                        && text.startsWith(ConversationTracker.REVERTED_REQUEST_PREFIX)) {
+                                    text = text.substring(ConversationTracker.REVERTED_REQUEST_PREFIX.length());
+                                }
+                                displayTurns.add(new ConversationSession.Turn(role, text, ts));
+                            }
+                        } else {
+                            parser.skipChildren();
+                        }
+                    }
+                    case "attachments" -> {
+                        // Skip large attachment content payloads; only capture the first fileName for fallback titling.
+                        if (parser.currentToken() == com.fasterxml.jackson.core.JsonToken.START_ARRAY) {
+                            while (parser.nextToken() != com.fasterxml.jackson.core.JsonToken.END_ARRAY) {
+                                if (firstAttachmentName.isEmpty()
+                                        && parser.currentToken() == com.fasterxml.jackson.core.JsonToken.START_OBJECT) {
+                                    while (parser.nextToken() != com.fasterxml.jackson.core.JsonToken.END_OBJECT) {
+                                        String af = parser.currentName();
+                                        parser.nextToken();
+                                        if ("fileName".equals(af)) {
+                                            firstAttachmentName = parser.getValueAsString("");
+                                        } else {
+                                            parser.skipChildren();
+                                        }
+                                    }
+                                } else {
+                                    parser.skipChildren();
+                                }
+                            }
+                        } else {
+                            parser.skipChildren();
+                        }
+                    }
+                    default -> parser.skipChildren();
+                }
+            }
+        }
+        if (!expectedId.equals(id)) {
+            return null;
+        }
+        String resolvedTitle = title == null ? "" : title.trim();
+        if (resolvedTitle.isEmpty()) {
+            resolvedTitle = SessionTitleGenerator.fromTurns(displayTurns);
+            if (resolvedTitle.isEmpty() && !firstAttachmentName.isBlank()) {
+                resolvedTitle = SessionTitleGenerator.fromPrompt(firstAttachmentName);
+            }
+            if (resolvedTitle.isEmpty()) {
+                resolvedTitle = SessionTitleGenerator.DEFAULT_TITLE;
+            }
+        }
+        StringBuilder search = new StringBuilder();
+        search.append(resolvedTitle).append(' ');
+        if (testPlanName != null && !testPlanName.isBlank()) {
+            search.append(testPlanName).append(' ');
+        }
+        for (ConversationSession.Turn turn : displayTurns) {
+            String stripped = org.qainsights.jmeter.ai.service.attach.AttachmentMarkerParser.stripMarkers(turn.text());
+            if (!stripped.isBlank()) {
+                search.append(stripped).append(' ');
+            }
+        }
+        return new SessionSummary(
+                id, resolvedTitle, customTitle, pinned,
+                createdAt, fileMtime, model, displayTurns.size(),
+                testPlanKey, testPlanName, search.toString());
     }
 
     /** Updates the pinned flag of a persisted session without changing its recency timestamp. */
     public synchronized boolean setPinned(String id, boolean pinned) {
-        return updateMetadataPreservingTime(id, session -> session.withPinned(pinned));
+        boolean updated = updateMetadataPreservingTime(id, session -> session.withPinned(pinned));
+        if (updated && !pinned) {
+            prune();
+        }
+        return updated;
     }
 
     /** Renames a persisted session without changing its recency timestamp. */

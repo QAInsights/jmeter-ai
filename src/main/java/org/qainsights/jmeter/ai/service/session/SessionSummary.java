@@ -28,7 +28,7 @@ public record SessionSummary(
         model = model == null ? "" : model;
         testPlanKey = testPlanKey == null ? "" : testPlanKey;
         testPlanName = testPlanName == null ? "" : testPlanName;
-        searchableText = searchableText == null ? "" : searchableText;
+        searchableText = searchableText == null ? "" : searchableText.toLowerCase(Locale.ROOT);
     }
 
     /** Builds a summary from a full session and its effective last-updated timestamp. */

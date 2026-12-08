@@ -2,6 +2,9 @@ package org.qainsights.jmeter.ai.service.session;
 
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.Map;
+import java.util.UUID;
+import java.util.WeakHashMap;
 
 import org.apache.jmeter.gui.GuiPackage;
 import org.apache.jmeter.gui.tree.JMeterTreeModel;
@@ -16,6 +19,8 @@ import org.apache.jorphan.collections.HashTree;
 public record TestPlanContext(String key, String displayName) {
 
     public static final TestPlanContext NONE = new TestPlanContext("", "");
+
+    private static final Map<TestPlan, String> UNSAVED_PLAN_KEYS = new WeakHashMap<>();
 
     public TestPlanContext {
         key = key == null ? "" : key.trim();
@@ -40,12 +45,15 @@ public record TestPlanContext(String key, String displayName) {
             if (filePath != null && !filePath.isBlank()) {
                 return fromFilePath(filePath);
             }
-            String rootName = resolveRootTestPlanName(gui.getTreeModel());
-            if (rootName != null && !rootName.isBlank() && !"Test Plan".equals(rootName)) {
-                return new TestPlanContext("unsaved:" + rootName, rootName);
+            TestPlan rootPlan = resolveRootTestPlan(gui.getTreeModel());
+            if (rootPlan != null) {
+                String rootName = rootPlan.getName();
+                if (rootName != null && !rootName.isBlank() && !"Test Plan".equals(rootName)) {
+                    return new TestPlanContext(unsavedKeyFor(rootPlan), rootName);
+                }
             }
             return NONE;
-        } catch (Throwable t) {
+        } catch (Exception e) {
             return NONE;
         }
     }
@@ -68,7 +76,13 @@ public record TestPlanContext(String key, String displayName) {
         }
     }
 
-    private static String resolveRootTestPlanName(JMeterTreeModel treeModel) {
+    private static String unsavedKeyFor(TestPlan plan) {
+        synchronized (UNSAVED_PLAN_KEYS) {
+            return UNSAVED_PLAN_KEYS.computeIfAbsent(plan, ignored -> "unsaved:" + UUID.randomUUID());
+        }
+    }
+
+    private static TestPlan resolveRootTestPlan(JMeterTreeModel treeModel) {
         if (treeModel == null) {
             return null;
         }
@@ -78,7 +92,7 @@ public record TestPlanContext(String key, String displayName) {
         }
         for (Object key : plan.list()) {
             if (key instanceof JMeterTreeNode node && node.getTestElement() instanceof TestPlan tp) {
-                return tp.getName();
+                return tp;
             }
         }
         return null;

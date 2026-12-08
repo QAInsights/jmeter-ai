@@ -9,9 +9,12 @@ import static org.junit.jupiter.api.Assertions.*;
 class SessionTitleGeneratorTest {
 
     @Test
-    void derivesCleanTitleFromFirstUserPrompt() {
-        assertEquals("Build a checkout load test",
-                SessionTitleGenerator.fromPrompt("  Build a checkout\n\tload   test  "));
+    void derivesCleanTitleFromFirstUserTurn() {
+        List<ConversationSession.Turn> turns = List.of(
+                new ConversationSession.Turn("assistant", "Welcome!", 1L),
+                new ConversationSession.Turn("user", "  Build a checkout\n\tload   test  ", 2L),
+                new ConversationSession.Turn("user", "Second follow-up prompt", 3L));
+        assertEquals("Build a checkout load test", SessionTitleGenerator.fromTurns(turns));
     }
 
     @Test
@@ -25,10 +28,8 @@ class SessionTitleGeneratorTest {
     @Test
     void truncatesLongPromptsAtWordBoundary() {
         String longPrompt = "Create a distributed JMeter test plan with ramp-up stages and assertions for checkout";
-        String title = SessionTitleGenerator.fromPrompt(longPrompt);
-        assertTrue(title.endsWith("\u2026"));
-        assertTrue(title.length() <= SessionTitleGenerator.MAX_TITLE_LENGTH + 1);
-        assertFalse(title.endsWith(" \u2026"));
+        assertEquals("Create a distributed JMeter test plan with\u2026",
+                SessionTitleGenerator.fromPrompt(longPrompt));
     }
 
     @Test

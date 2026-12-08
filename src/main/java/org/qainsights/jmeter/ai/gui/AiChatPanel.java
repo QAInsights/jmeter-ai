@@ -346,7 +346,7 @@ public class AiChatPanel
 
     private void maybeAutoOpenProviderSetup() {
         SwingUtilities.invokeLater(() -> {
-            if (shouldAutoOpenProviderSetup(canChatNow(), transcript.isWelcomeShowing(),
+            if (transcript != null && shouldAutoOpenProviderSetup(canChatNow(), transcript.isWelcomeShowing(),
                     isShowing() && !GraphicsEnvironment.isHeadless() && GuiPackage.getInstance() != null,
                     modelsDiscovered, SETUP_AUTO_OPENED)) {
                 Telemetry.record(TelemetryFeature.SETUP_AUTO_OPEN);
@@ -529,7 +529,7 @@ public class AiChatPanel
             public void onCollapseSidebar() {
                 setSessionsSidebarVisible(false, true);
             }
-        });
+        }, () -> org.qainsights.jmeter.ai.service.session.TestPlanContext.current().key());
     }
 
     private void applyInitialSidebarVisibility() {
@@ -612,8 +612,6 @@ public class AiChatPanel
             return;
         }
         int generation = sidebarLoadGeneration.incrementAndGet();
-        String activeId = conversationTracker.sessionId();
-        String planKey = org.qainsights.jmeter.ai.service.session.TestPlanContext.current().key();
         new SwingWorker<List<org.qainsights.jmeter.ai.service.session.SessionSummary>, Void>() {
             @Override
             protected List<org.qainsights.jmeter.ai.service.session.SessionSummary> doInBackground() {
@@ -626,6 +624,8 @@ public class AiChatPanel
                     return;
                 }
                 try {
+                    String activeId = conversationTracker.sessionId();
+                    String planKey = org.qainsights.jmeter.ai.service.session.TestPlanContext.current().key();
                     sessionSidebar.setSessions(get(), activeId, planKey);
                 } catch (InterruptedException ex) {
                     Thread.currentThread().interrupt();
@@ -669,6 +669,9 @@ public class AiChatPanel
     private void handleSidebarDelete(String sessionId) {
         boolean deletingActive = sessionId.equals(conversationTracker.sessionId());
         if (deletingActive) {
+            if (!messageField.isEnabled() && currentCancelHandle == null) {
+                return;
+            }
             stopCurrentResponse();
             conversationTracker.discardAndRotate();
             usageStats.reset();

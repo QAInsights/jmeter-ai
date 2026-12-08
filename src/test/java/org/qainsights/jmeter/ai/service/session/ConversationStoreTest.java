@@ -253,5 +253,23 @@ class ConversationStoreTest {
         assertTrue(store.load("pinned-oldest").isPresent());
         long unpinnedCount = store.listSummaries().stream().filter(s -> !s.pinned()).count();
         assertEquals(ConversationStore.MAX_SESSIONS, unpinnedCount);
+
+        // Unpinning immediately enforces MAX_SESSIONS
+        assertTrue(store.setPinned("pinned-oldest", false));
+        assertEquals(ConversationStore.MAX_SESSIONS, store.listSummaries().size());
+    }
+
+    @Test
+    void listSummariesSkipsMismatchedIdFiles() throws Exception {
+        ConversationStore store = new ConversationStore(sessionsDir());
+        store.save(session("valid-1", 1000L));
+        Files.writeString(sessionsDir().resolve("planted.json"), """
+                {"id":"../../evil","createdAt":1,"model":"",
+                 "turns":[{"role":"user","text":"hi","ts":1}],"attachments":[]}
+                """);
+
+        List<SessionSummary> summaries = store.listSummaries();
+        assertEquals(1, summaries.size());
+        assertEquals("valid-1", summaries.get(0).id());
     }
 }

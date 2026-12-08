@@ -1505,7 +1505,7 @@ class AiChatPanelTest {
 
     @Test
     void sessionsSidebarTogglesVisibility() throws Exception {
-        SwingUtilities.invokeAndWait(() -> {
+        callOnEdtWithPanelConfig(() -> {
             AiChatPanel panel = new AiChatPanel();
             assertNotNull(panel.sessionSidebar());
             boolean initial = panel.isSessionsSidebarVisible();
@@ -1513,6 +1513,7 @@ class AiChatPanelTest {
             assertEquals(!initial, panel.isSessionsSidebarVisible());
             panel.setSessionsSidebarVisible(initial, false);
             assertEquals(initial, panel.isSessionsSidebarVisible());
+            return null;
         });
     }
 

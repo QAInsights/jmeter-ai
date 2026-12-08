@@ -73,9 +73,8 @@ public final class ConversationTracker {
         title = "";
         customTitle = false;
         pinned = false;
-        TestPlanContext ctx = safeTestPlanContext();
-        testPlanKey = ctx.key();
-        testPlanName = ctx.displayName();
+        testPlanKey = "";
+        testPlanName = "";
     }
 
     private TestPlanContext safeTestPlanContext() {
@@ -83,12 +82,15 @@ public final class ConversationTracker {
         return ctx == null ? TestPlanContext.NONE : ctx;
     }
 
-    private void captureTestPlanIfNeededLocked() {
-        if (!testPlanKey.isEmpty() && !testPlanKey.startsWith("unsaved:")) {
+    private void captureTestPlanIfNeededLocked(boolean firstTurn) {
+        if (!firstTurn && !testPlanKey.isEmpty() && !testPlanKey.startsWith("unsaved:")) {
             return;
         }
         TestPlanContext ctx = safeTestPlanContext();
-        if (ctx.isPresent() && (testPlanKey.isEmpty() || !ctx.key().startsWith("unsaved:"))) {
+        if (firstTurn) {
+            testPlanKey = ctx.key();
+            testPlanName = ctx.displayName();
+        } else if (ctx.isPresent() && (testPlanKey.isEmpty() || !ctx.key().startsWith("unsaved:"))) {
             testPlanKey = ctx.key();
             testPlanName = ctx.displayName();
         }
@@ -112,11 +114,12 @@ public final class ConversationTracker {
     /** Appends a turn and autosaves the session. */
     public void addTurn(String role, String entry, String model, List<Attachment> attachments) {
         synchronized (this) {
+            boolean firstTurn = history.isEmpty();
             history.add(entry);
             roles.add(role);
             timestamps.add(System.currentTimeMillis());
             undoMarkers.add(UndoMarker.NONE);
-            captureTestPlanIfNeededLocked();
+            captureTestPlanIfNeededLocked(firstTurn);
             if (!customTitle && title.isEmpty() && "user".equals(role)) {
                 String generated = SessionTitleGenerator.fromPrompt(entry);
                 if (!generated.isEmpty()) {
@@ -203,8 +206,17 @@ public final class ConversationTracker {
     }
 
     /** Saves the current session explicitly (no-op when empty). */
-    public synchronized void save(String model, List<Attachment> attachments) {
-        store.save(snapshotLocked(model, attachments));
+    public void save(String model, List<Attachment> attachments) {
+        boolean saved;
+        synchronized (this) {
+            saved = !history.isEmpty();
+            if (saved) {
+                store.save(snapshotLocked(model, attachments));
+            }
+        }
+        if (saved) {
+            notifyChanged();
+        }
     }
 
     /**
@@ -214,7 +226,9 @@ public final class ConversationTracker {
      */
     public void rotate(String model, List<Attachment> attachments) {
         synchronized (this) {
-            save(model, attachments);
+            if (!history.isEmpty()) {
+                store.save(snapshotLocked(model, attachments));
+            }
             history.clear();
             roles.clear();
             timestamps.clear();
@@ -243,6 +257,9 @@ public final class ConversationTracker {
             createdAt = session.createdAt();
             title = session.title();
             customTitle = session.customTitle();
+            if (!customTitle && title.isEmpty() && !session.turns().isEmpty()) {
+                title = SessionTitleGenerator.fromSession(session);
+            }
             pinned = session.pinned();
             testPlanKey = session.testPlanKey();
             testPlanName = session.testPlanName();

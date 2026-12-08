@@ -182,4 +182,26 @@ class ConversationTrackerTest {
         assertTrue(loaded.pinned());
         assertEquals(2, changes.get());
     }
+
+    @Test
+    void resolvesPlanOnFirstTurnAfterPlanSwitchAndPreservesLegacyAdoptTitle() {
+        var store = new ConversationStore(tempDir.resolve("sessions"));
+        var activePlan = new java.util.concurrent.atomic.AtomicReference<>(
+                new TestPlanContext("/plans/checkout.jmx", "checkout.jmx"));
+        var tracker = new ConversationTracker(store, activePlan::get);
+
+        // User switches plans before sending the first message
+        activePlan.set(new TestPlanContext("/plans/login.jmx", "login.jmx"));
+        tracker.addTurn("user", "Test login endpoint", "openai:gpt-5.1", List.of());
+        var snap = tracker.snapshot("openai:gpt-5.1", List.of());
+        assertEquals("/plans/login.jmx", snap.testPlanKey());
+        assertEquals("login.jmx", snap.testPlanName());
+
+        // Adopting a legacy session without a stored title preserves its original first-turn title
+        ConversationSession legacy = new ConversationSession("legacy-1", 100L, "openai:gpt-4o",
+                List.of(new ConversationSession.Turn("user", "Original legacy prompt", 100L)), List.of());
+        tracker.adopt(legacy);
+        tracker.addTurn("user", "Follow-up prompt", "openai:gpt-4o", List.of());
+        assertEquals("Original legacy prompt", tracker.snapshot("openai:gpt-4o", List.of()).title());
+    }
 }
