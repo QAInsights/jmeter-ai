@@ -119,8 +119,8 @@ public class AiChatPanel
     private GuiPackage smokeRunGui;
     private final TestPlanListener smokePlanListener = new TestPlanListener() {
         @Override public void beforeTestPlanCleared() { }
-        @Override public void afterTestPlanCleared() { refreshSmokeRunPlan(); }
-        @Override public void testPlanLoaded() { refreshSmokeRunPlan(); }
+        @Override public void afterTestPlanCleared() { SwingUtilities.invokeLater(AiChatPanel.this::refreshSmokeRunPlan); }
+        @Override public void testPlanLoaded() { SwingUtilities.invokeLater(AiChatPanel.this::refreshSmokeRunPlan); }
     };
 
     /**

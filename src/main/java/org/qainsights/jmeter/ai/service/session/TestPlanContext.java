@@ -44,6 +44,20 @@ public record TestPlanContext(String key, String displayName) {
         return current(true);
     }
 
+    /** Rebinds the captured identity after restoring the same unsaved plan into a new tree node. */
+    public void restoreUnsavedIdentity() {
+        if (!key.startsWith("unsaved:")) {
+            return;
+        }
+        GuiPackage gui = GuiPackage.getInstance();
+        JMeterTreeNode root = gui == null ? null : resolveRootTestPlan(gui.getTreeModel());
+        if (root != null) {
+            synchronized (UNSAVED_PLAN_KEYS) {
+                UNSAVED_PLAN_KEYS.put(root, key);
+            }
+        }
+    }
+
     /** Matches a chat linked to the same in-memory plan before its first save. */
     public boolean matchesChatPlan(String chatPlanKey) {
         if (!isPresent()) {

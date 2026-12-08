@@ -5,7 +5,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import javax.swing.SwingUtilities;
 
+import org.apache.jmeter.gui.GuiPackage;
+import org.apache.jmeter.gui.tree.JMeterTreeModel;
+import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.apache.jmeter.sampler.DebugSampler;
 import org.apache.jmeter.save.SaveService;
 import org.apache.jmeter.services.FileServer;
@@ -15,12 +19,14 @@ import org.apache.jorphan.collections.HashTree;
 import org.apache.jorphan.collections.ListedHashTree;
 import org.apache.jmeter.exceptions.IllegalUserActionException;
 import org.qainsights.jmeter.ai.agent.jmeter.ElementLoader;
+import org.qainsights.jmeter.ai.service.session.TestPlanContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
 class PlanBackupTest {
     @TempDir
@@ -28,6 +34,35 @@ class PlanBackupTest {
 
     private String originalBaseDirectory;
     private String priorBaseDirectory;
+
+    @Test
+    void roundRollbackKeepsTheUnsavedPlanIdentityAcrossRootReplacement() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            var gui = mock(GuiPackage.class);
+            var original = new JMeterTreeModel();
+            ((JMeterTreeNode) original.getTestPlan().getArray()[0]).setName("Checkout");
+            when(gui.getTreeModel()).thenReturn(original);
+            try (var lookup = mockStatic(GuiPackage.class)) {
+                lookup.when(GuiPackage::getInstance).thenReturn(gui);
+                var plan = TestPlanContext.currentForRun();
+                var replacement = new JMeterTreeModel();
+                ((JMeterTreeNode) replacement.getTestPlan().getArray()[0]).setName("Checkout");
+                ElementLoader loader = new ElementLoader() {
+                    @Override public void validate(File file) { }
+                    @Override public boolean load(File file) {
+                        when(gui.getTreeModel()).thenReturn(replacement);
+                        assertNotEquals(plan.key(), TestPlanContext.currentForRun().key());
+                        return true;
+                    }
+                };
+                var backups = new PlanBackup(loader, directory,
+                        (tree, file) -> Files.writeString(file.toPath(), "plan"));
+                backups.restore(backups.roundBackup());
+                assertSame(replacement, gui.getTreeModel());
+                assertEquals(plan, TestPlanContext.currentForRun());
+            }
+        });
+    }
 
     @BeforeAll
     static void initSaveService() throws Exception {
