@@ -8,6 +8,7 @@ import java.awt.GraphicsEnvironment;
 import java.awt.Insets;
 import java.awt.Robot;
 import java.awt.Window;
+import java.awt.image.BufferedImage;
 import java.awt.event.ComponentEvent;
 import java.awt.event.FocusAdapter;
 import java.awt.event.FocusEvent;
@@ -21,6 +22,9 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import javax.imageio.ImageIO;
 import javax.swing.JComponent;
 import javax.swing.JFrame;
 import javax.swing.KeyStroke;
@@ -528,30 +532,12 @@ class AiChatPanelTest {
     }
 
     @Test
-    void freeIsSelectedBeforeFirstRunStartersAppear() throws Exception {
+    void freeIsSelectedForNewPanelsWithoutAProvider() throws Exception {
         freeOnly = true;
         onEdtWithPanelConfig(() -> {
             AiChatPanel panel = new AiChatPanel();
             assertEquals(org.qainsights.jmeter.ai.service.StarterAiService.MODEL_ID, panel.getSelectedModel());
-            assertTrue(((ChatStartersPanel) panelField(panel, "starterSuggestions")).isVisible());
             assertTrue(ModelSelectorPreferences.load().recents().isEmpty());
-        });
-    }
-
-    @Test
-    void switchingModelsRefreshesFreeStarterVisibility() throws Exception {
-        freeOnly = true;
-        onEdtWithPanelConfig(() -> {
-            AiChatPanel panel = new AiChatPanel();
-            var selector = (ModelSelectorPanel) panelField(panel, "modelSelectorPanel");
-            var starters = (ChatStartersPanel) panelField(panel, "starterSuggestions");
-            String free = panel.getSelectedModel();
-            assertTrue(starters.isVisible());
-
-            selector.select("openai:gpt-4o");
-            assertFalse(starters.isVisible());
-            selector.select(free);
-            assertTrue(starters.isVisible());
         });
     }
 
@@ -600,81 +586,6 @@ class AiChatPanelTest {
             assertNotNull(findButtonByText(panel, current.action().label()));
             assertEquals(List.of("latest"), impressions);
         });
-    }
-
-    @Test
-    void startersLiveOutsideTranscriptAndFollowWelcomeLifecycle() throws Exception {
-        onEdtWithPanelConfig(this::verifyStarterLifecycle);
-    }
-
-    private void verifyStarterLifecycle() throws Exception {
-        AiChatPanel panel = new AiChatPanel();
-        java.lang.reflect.Field startersField = AiChatPanel.class.getDeclaredField("starterSuggestions");
-        startersField.setAccessible(true);
-        ChatStartersPanel starters = (ChatStartersPanel) startersField.get(panel);
-        java.lang.reflect.Field transcriptField = AiChatPanel.class.getDeclaredField("transcript");
-        transcriptField.setAccessible(true);
-        TranscriptView transcript = (TranscriptView) transcriptField.get(panel);
-        assertTrue(starters.isVisible());
-        assertEquals(3, starters.suggestionButtons().size());
-        assertFalse(javax.swing.SwingUtilities.isDescendingFrom(starters, transcript));
-        transcript.clearTranscript();
-        assertFalse(starters.isVisible());
-        transcript.showWelcome("# Welcome");
-        assertTrue(starters.isVisible());
-        transcript.addSystemMessage("Conversation started", java.awt.Color.GRAY);
-        assertFalse(starters.isVisible());
-        transcript.showWelcome("# Welcome");
-        assertTrue(starters.isVisible());
-    }
-
-    @Test
-    void starterPrefillsWithoutSendingOrOverwritingADraft() throws Exception {
-        onEdtWithPanelConfig(this::verifyStarterPrefill);
-    }
-
-    private void verifyStarterPrefill() throws Exception {
-        try (MockedStatic<GuiPackage> gui = mockStatic(GuiPackage.class);
-             MockedStatic<org.qainsights.jmeter.ai.telemetry.Telemetry> telemetry =
-                mockStatic(org.qainsights.jmeter.ai.telemetry.Telemetry.class)) {
-            AiChatPanel panel = new AiChatPanel();
-            java.lang.reflect.Field field = AiChatPanel.class.getDeclaredField("messageField");
-            field.setAccessible(true);
-            javax.swing.text.JTextComponent input = (javax.swing.text.JTextComponent) field.get(panel);
-            java.lang.reflect.Method use = AiChatPanel.class.getDeclaredMethod(
-                    "useStarterSuggestion", ChatStarterSuggestion.class);
-            use.setAccessible(true);
-            java.util.List<ChatStarterSuggestion> suggestions = ChatStarterSuggestion.optionsFromTree(null, null);
-            for (ChatStarterSuggestion option : suggestions) {
-                input.setText("");
-                use.invoke(panel, option);
-                assertEquals(option.prompt(), input.getText());
-                assertTrue(panel.getConversationHistory().isEmpty());
-            }
-            telemetry.verify(() -> org.qainsights.jmeter.ai.telemetry.Telemetry.record(
-                    org.qainsights.jmeter.ai.telemetry.TelemetryFeature.CHAT_STARTER_PICK),
-                    org.mockito.Mockito.times(3));
-            telemetry.clearInvocations();
-            ChatStarterSuggestion suggestion = suggestions.get(0);
-            input.setText("My own draft");
-            use.invoke(panel, suggestion);
-            assertEquals("My own draft", input.getText());
-            input.setText("");
-            panel.setInputEnabled(false);
-            use.invoke(panel, suggestion);
-            assertEquals("", input.getText());
-            panel.setInputEnabled(true);
-            use.invoke(panel, new ChatStarterSuggestion("Stale", "No longer offered"));
-            assertEquals("", input.getText());
-            java.lang.reflect.Field transcriptField = AiChatPanel.class.getDeclaredField("transcript");
-            transcriptField.setAccessible(true);
-            ((TranscriptView) transcriptField.get(panel)).clearTranscript();
-            use.invoke(panel, suggestion);
-            assertEquals("", input.getText());
-            telemetry.verify(() -> org.qainsights.jmeter.ai.telemetry.Telemetry.record(
-                    org.qainsights.jmeter.ai.telemetry.TelemetryFeature.CHAT_STARTER_PICK),
-                    org.mockito.Mockito.never());
-        }
     }
 
     @Test
@@ -1204,6 +1115,70 @@ class AiChatPanelTest {
             AiChatPanel panel = new AiChatPanel();
             assertNotNull(findComponent(panel, WelcomePanel.class));
         });
+    }
+
+    @Test
+    void connectedWelcomeKeepsUseCaseCardsWithoutTheComposerChipStrip() throws Exception {
+        new org.qainsights.jmeter.ai.service.firstrun.FirstRunState().markDismissed();
+        String screenshots = System.getProperty("welcome.screenshots");
+        if (screenshots == null) {
+            onEdtWithPanelConfig(() -> verifyAndRenderWelcome(null));
+            return;
+        }
+        var previousLaf = UIManager.getLookAndFeel();
+        var previousTheme = LafManager.getTheme();
+        Path directory = Files.createDirectories(Path.of(screenshots));
+        try {
+            onEdtWithPanelConfig(() -> {
+                LafManager.setTheme(new DarculaTheme());
+                JFactory.refreshUI(DarkLaf.class.getName());
+                verifyAndRenderWelcome(directory.resolve("darcula-welcome.png"));
+                LafManager.setTheme(new IntelliJTheme());
+                JFactory.refreshUI(DarkLaf.class.getName());
+                verifyAndRenderWelcome(directory.resolve("light-welcome.png"));
+            });
+        } finally {
+            SwingUtilities.invokeAndWait(() -> LafManager.setTheme(previousTheme));
+            onEdtWithPanelConfig(() -> UIManager.setLookAndFeel(previousLaf));
+        }
+    }
+
+    private void verifyAndRenderWelcome(Path screenshot) throws IOException {
+        AiChatPanel panel = new AiChatPanel();
+        try {
+            WelcomePanel welcome = findComponent(panel, WelcomePanel.class);
+            assertNotNull(welcome);
+            assertEquals(4, welcome.useCaseGrid().cards().size());
+            assertTrue(welcome.getMarkdown().contains("Start with your open test plan."));
+            assertTrue(welcome.getMarkdown().contains("Type `@` for commands"));
+            assertFalse(welcome.getMarkdown().contains("above the message box"));
+            assertFalse(hasLabel(panel, "Try with your test plan"));
+            if (screenshot != null) {
+                panel.setSize(560, 640);
+                layoutRecursively(panel);
+                layoutRecursively(panel);
+                var image = new BufferedImage(panel.getWidth(), panel.getHeight(), BufferedImage.TYPE_INT_ARGB);
+                var graphics = image.createGraphics();
+                try {
+                    panel.printAll(graphics);
+                } finally {
+                    graphics.dispose();
+                }
+                ImageIO.write(image, "png", screenshot.toFile());
+            }
+        } finally {
+            panel.cleanup();
+        }
+    }
+
+    private static boolean hasLabel(java.awt.Container root, String text) {
+        for (var child : root.getComponents()) {
+            if ((child instanceof javax.swing.JLabel label && text.equals(label.getText()))
+                    || (child instanceof java.awt.Container container && hasLabel(container, text))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Test

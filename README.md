@@ -168,9 +168,9 @@ anthropic.api.key=YOUR_ANTHROPIC_API_KEY
 
 That is all Feather Wand needs; every other setting has a default. [`jmeter-ai-sample.properties`](jmeter-ai-sample.properties) is the full reference: copy only the settings you want to change from it into `user.properties` (or `jmeter.properties`). The tables below list each setting and its default.
 
-### Chat starters
+### Welcome screen
 
-An empty chat offers three contextual suggestions from the open plan, in rounded-rectangle buttons just above the message box. The first suggests creating a Thread Group, adding a request, adding a CSV data set, or reviewing an existing group. CSV data under child controllers counts when it covers every enabled sampler. If the selected group is disabled, or the plan has groups but none are enabled, suggestions are plan-wide and the first option is **Review this test plan** instead. A plan without any Thread Groups offers **Create a Thread Group**. The other options offer relevant plan review, response-check review, or workload-planning prompts. For enabled selections, they follow the containing Thread Group; selections outside a group use the first enabled group. Duplicate enabled group names are disambiguated by tree position in the draft. Suggestions refresh as the plan changes. Click any option to fill the message box, review the draft, then press Enter to send. Clicking never overwrites a draft, calls AI, or changes the plan on its own. Suggestions disappear when the conversation starts and return on New Chat. Provider setup remains the first step when no provider is connected.
+The welcome screen includes use-case cards. Prompt cards fill the message box without sending; review the draft and press Enter when ready. **Record a browser flow** opens Record Mode setup when available. You can also type your own question or use `@` commands such as `@this` and `@testplan`.
 
 ### General Settings
 
@@ -1490,7 +1490,7 @@ These counters are also sent, again as counts only:
 | `agent_steps_1_5`, `agent_steps_6_15`, `agent_steps_16p` | Agent run size grouped into iteration buckets. |
 | `setup_open`, `setup_auto_open`, `setup_test_<option>_<outcome>`, `setup_save_<option>`, `welcome_no_provider` | Provider setup funnel counts, including automatic setup opens. Options and outcomes come from fixed code enums. |
 | `first_chat_message`, `first_agent_run` | First chat message and first Agent run, each counted once per install ID using local persisted flags. No message content is collected. |
-| `chat_starter_pick` | A contextual suggestion successfully filled an empty composer. Showing or refreshing suggestions, and clicks blocked by an existing draft, do not count. No suggestion text or plan data is collected. In PostHog, filter `feature_used` by `feature = chat_starter_pick` and sum `count`; counts arrive with the daily ping, not per click. |
+| `chat_starter_pick` | A welcome use-case card was selected. No prompt text or plan data is collected. In PostHog, filter `feature_used` by `feature = chat_starter_pick` and sum `count`; counts arrive with the daily ping, not per click. |
 | `decide_ok_<backend>`, `decide_fail_<backend>_<type>`, `decide_slow_<backend>` | Smart routing and triage Decisions call results, error category, and calls taking over two seconds. |
 | `picker_*` | Model picker opens, searches, pins, selections, and custom-id selections. |
 | `reasoning_set`, `attach_*`, `export_md`, `export_html`, `undo`, `redo`, `intellisense_pick`, `jsr223_trycatch`, `jsr223_format`, `extract_opened`, `correlation_run`, `correlation_apply` | UI action counts. |
