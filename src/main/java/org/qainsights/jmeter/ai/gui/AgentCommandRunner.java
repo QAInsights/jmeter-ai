@@ -239,6 +239,11 @@ final class AgentCommandRunner {
                         if (undoReminder != null && !undoReminder.isBlank()) {
                             resolvedMessage = undoReminder + "\n\n" + resolvedMessage;
                         }
+                        Telemetry.record(switch (review.mode()) {
+                            case REVIEW -> TelemetryFeature.AGENTRUN_MODE_REVIEW;
+                            case AUTO_EDITS -> TelemetryFeature.AGENTRUN_MODE_AUTO_EDITS;
+                            case FULL_AUTO -> TelemetryFeature.AGENTRUN_MODE_FULL_AUTO;
+                        });
                         result = agent.run(resolvedMessage, message, priorTurns,
                                 new AgentRunListeners(
                                         line -> publish(AgentChunk.progress(line)),
@@ -432,7 +437,13 @@ final class AgentCommandRunner {
         }
         if (summary != null) {
             JMeterTreeNode completedRoot = currentPlanRoot();
-            BooleanSupplier undo = () -> restoreBackup(backups, backupFile, completedHash, completedRoot);
+            BooleanSupplier undo = () -> {
+                boolean restored = restoreBackup(backups, backupFile, completedHash, completedRoot);
+                if (restored) {
+                    Telemetry.record(TelemetryFeature.REVIEW_RUN_UNDO);
+                }
+                return restored;
+            };
             Runnable release = () -> releaseBackup(backups, backupFile);
             reviewer.useRunUndo();
             if (review.mode() == AgentReviewMode.FULL_AUTO) {

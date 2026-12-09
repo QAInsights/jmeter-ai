@@ -236,6 +236,7 @@ class SessionMenuButton extends QuietButton {
     }
 
     private void showAboutDialog() {
+        Telemetry.record(TelemetryFeature.ABOUT_OPEN);
         String version = org.qainsights.jmeter.ai.utils.VersionUtils.getVersion();
         java.awt.Window owner = resolveOwnerWindow();
         org.qainsights.jmeter.ai.gui.ds.DsDialog dialog = new org.qainsights.jmeter.ai.gui.ds.DsDialog(
@@ -285,7 +286,10 @@ class SessionMenuButton extends QuietButton {
     static DsButton aboutSiteLink(Consumer<String> openLink) {
         DsButton site = new DsButton("QAInsights.com", DsButton.Kind.GHOST).compact();
         site.setForeground(ThemeColors.accent());
-        site.addActionListener(e -> openLink.accept("https://qainsights.com"));
+        site.addActionListener(e -> {
+            Telemetry.record(TelemetryFeature.ABOUT_SITE_CLICK);
+            openLink.accept("https://qainsights.com");
+        });
         return site;
     }
 

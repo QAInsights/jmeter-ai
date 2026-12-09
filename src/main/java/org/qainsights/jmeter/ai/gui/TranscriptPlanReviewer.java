@@ -16,6 +16,8 @@ import org.qainsights.jmeter.ai.agent.jmeter.InteractivePlanReview.Decision;
 import org.qainsights.jmeter.ai.agent.jmeter.InteractivePlanReview.Reviewer;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanEditProposal;
+import org.qainsights.jmeter.ai.telemetry.Telemetry;
+import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
 
 final class TranscriptPlanReviewer implements Reviewer {
     private final CommandCallback callback;
@@ -75,6 +77,10 @@ final class TranscriptPlanReviewer implements Reviewer {
                 }
             }));
             callback.appendPlanReview(card);
+            Telemetry.record(TelemetryFeature.REVIEW_CARD_SHOWN);
+            int groups = changes.groups().size();
+            Telemetry.record(groups == 1 ? TelemetryFeature.REVIEW_CHANGES_1
+                    : groups <= 5 ? TelemetryFeature.REVIEW_CHANGES_2_5 : TelemetryFeature.REVIEW_CHANGES_6P);
         });
         try {
             return answer.get();

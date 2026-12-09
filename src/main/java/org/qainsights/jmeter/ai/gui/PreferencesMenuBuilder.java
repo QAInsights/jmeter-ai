@@ -12,6 +12,8 @@ import javax.swing.JOptionPane;
 import javax.swing.JRadioButtonMenuItem;
 
 import org.qainsights.jmeter.ai.agent.AgentReviewMode;
+import org.qainsights.jmeter.ai.telemetry.Telemetry;
+import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
 import org.qainsights.jmeter.ai.utils.AiConfig;
 import org.qainsights.jmeter.ai.utils.UserPropertiesWriter;
 import org.slf4j.Logger;
@@ -42,19 +44,23 @@ final class PreferencesMenuBuilder {
         menu.add(toggle(dialogParent, propertiesPath,
                 "Stream responses",
                 STREAMING_KEY, true,
+                TelemetryFeature.PREF_STREAMING_ON, TelemetryFeature.PREF_STREAMING_OFF,
                 "Show tokens as they arrive (disable behind proxies that buffer SSE streams)"));
         menu.add(defaultAgentMode(dialogParent, propertiesPath));
         menu.add(toggle(dialogParent, propertiesPath,
                 "Restore last chat on open",
                 SESSION_RESTORE_KEY, false,
+                TelemetryFeature.PREF_SESSION_RESTORE_ON, TelemetryFeature.PREF_SESSION_RESTORE_OFF,
                 "Automatically restore your previous chat when JMeter opens"));
         menu.add(toggle(dialogParent, propertiesPath,
                 "Response chime",
                 RESPONSE_CHIME_KEY, false,
+                TelemetryFeature.PREF_RESPONSE_CHIME_ON, TelemetryFeature.PREF_RESPONSE_CHIME_OFF,
                 "Play a subtle chime when a response finishes"));
         menu.add(toggle(dialogParent, propertiesPath,
                 "Reduce motion",
                 MotionPreference.REDUCE_MOTION_KEY, false,
+                TelemetryFeature.PREF_REDUCE_MOTION_ON, TelemetryFeature.PREF_REDUCE_MOTION_OFF,
                 "Replace rotating borders and tree glow animations with static indicators"));
         return menu;
     }
@@ -75,6 +81,13 @@ final class PreferencesMenuBuilder {
                 settings.put(AgentReviewMode.KEY, mode.value());
                 try {
                     UserPropertiesWriter.apply(propertiesPath, settings);
+                    if (mode != previous) {
+                        Telemetry.record(switch (mode) {
+                            case REVIEW -> TelemetryFeature.REVIEW_MODE_DEFAULT_REVIEW;
+                            case AUTO_EDITS -> TelemetryFeature.REVIEW_MODE_DEFAULT_AUTO_EDITS;
+                            case FULL_AUTO -> TelemetryFeature.REVIEW_MODE_DEFAULT_FULL_AUTO;
+                        });
+                    }
                 } catch (IOException ex) {
                     group.getElements().asIterator().forEachRemaining(button -> {
                         if (previous.value().equals(button.getActionCommand())) {
@@ -93,7 +106,8 @@ final class PreferencesMenuBuilder {
 
     private static JCheckBoxMenuItem toggle(
             Component dialogParent, Path propertiesPath,
-            String label, String propertyKey, boolean defaultValue, String tooltip) {
+            String label, String propertyKey, boolean defaultValue,
+            TelemetryFeature enabledCounter, TelemetryFeature disabledCounter, String tooltip) {
         boolean current = Boolean.parseBoolean(
                 AiConfig.getProperty(propertyKey, Boolean.toString(defaultValue)));
         JCheckBoxMenuItem item = new JCheckBoxMenuItem(label, current);
@@ -104,6 +118,7 @@ final class PreferencesMenuBuilder {
             settings.put(propertyKey, Boolean.toString(enabled));
             try {
                 UserPropertiesWriter.apply(propertiesPath, settings);
+                Telemetry.record(enabled ? enabledCounter : disabledCounter);
             } catch (IOException ex) {
                 item.setSelected(!enabled);
                 log.warn("Could not update preference {}", propertyKey, ex);
