@@ -1,9 +1,19 @@
 package org.qainsights.jmeter.ai.gui;
 
+import java.awt.Component;
+import java.awt.Container;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
+
+import javax.swing.JLabel;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.qainsights.jmeter.ai.gui.ds.DsButton;
 import org.qainsights.jmeter.ai.service.session.ConversationSession;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -45,6 +55,59 @@ class SessionMenuButtonTest {
         assertEquals("QAInsights.com", link.getText());
         link.doClick();
         assertEquals(List.of("https://qainsights.com"), visited);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"2025,2025", "2028,2025–2028"})
+    void aboutCopyrightUsesTheCurrentYear(int currentYear, String expectedYears) {
+        var content = SessionMenuButton.aboutContent("1.2.3", () -> currentYear, url -> { }, text -> { },
+                new DsButton("Close"));
+
+        assertTrue(labels(content).contains("·  © " + expectedYears + " NaveenKumar Namachivayam"));
+    }
+
+    @Test
+    void aboutLinksOpenTheirDestinationsAndCopyIncludesProductAndVersion() {
+        var visited = new ArrayList<String>();
+        var clipboard = new ArrayList<String>();
+        var content = SessionMenuButton.aboutContent("1.2.3", () -> 2025, visited::add, clipboard::add,
+                new DsButton("Close"));
+
+        for (String label : List.of("jmeter.ai", "QAInsights.com", "GitHub", "Donate", "MIT")) {
+            aboutButton(content, label).doClick();
+        }
+        assertEquals(List.of("https://jmeter.ai", "https://qainsights.com",
+                "https://github.com/QAInsights/jmeter-ai", "https://www.buymeacoffee.com/qainsights",
+                "https://github.com/QAInsights/jmeter-ai/blob/main/LICENSE"), visited);
+        assertTrue(labels(content).contains("Version 1.2.3"));
+        aboutButton(content, "Copy version info").doClick();
+        assertEquals(List.of("Feather Wand 1.2.3"), clipboard);
+        assertTrue(labels(content).contains("Copied"));
+    }
+
+    @Test
+    void aboutReportsWhenTheClipboardIsUnavailable() {
+        var content = SessionMenuButton.aboutContent("1.2.3", () -> 2025, url -> { }, text -> {
+            throw new IllegalStateException();
+        }, new DsButton("Close"));
+
+        aboutButton(content, "Copy version info").doClick();
+        assertTrue(labels(content).contains("Copy failed"));
+    }
+
+    private static List<String> labels(Container content) {
+        return descendants(content).filter(JLabel.class::isInstance).map(JLabel.class::cast)
+                .map(JLabel::getText).toList();
+    }
+
+    private static DsButton aboutButton(Container content, String text) {
+        return descendants(content).filter(DsButton.class::isInstance).map(DsButton.class::cast)
+                .filter(button -> text.equals(button.getText())).findFirst().orElseThrow();
+    }
+
+    private static Stream<Component> descendants(Container parent) {
+        return Arrays.stream(parent.getComponents()).flatMap(component -> component instanceof Container child
+                ? Stream.concat(Stream.of(component), descendants(child)) : Stream.of(component));
     }
 
     @Test
