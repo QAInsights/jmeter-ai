@@ -1,12 +1,17 @@
 package org.qainsights.jmeter.ai.agent.jmeter;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
+import org.apache.jmeter.testelement.property.CollectionProperty;
 import org.apache.jmeter.testelement.property.JMeterProperty;
 import org.apache.jmeter.testelement.property.MultiProperty;
+import org.apache.jmeter.testelement.property.StringProperty;
+import org.qainsights.jmeter.ai.agent.schema.ElementPropertyCatalog;
 import org.qainsights.jmeter.ai.fix.PlanDiff;
+import org.qainsights.jmeter.ai.utils.SafeText;
 
 /** A review snapshot; group IDs are the units of selection. */
 public record PlanChangeSet(List<Group> groups) {
@@ -14,9 +19,15 @@ public record PlanChangeSet(List<Group> groups) {
         groups = List.copyOf(groups);
     }
 
+    public List<Group> selected(Set<NodeId> requested) {
+        return PlanProposalChanges.selected(this, requested);
+    }
+
     public record NodeId(UUID value) { }
 
     public record Position(NodeId parent, int index) { }
+
+    public record PathEntry(NodeId id, String name, String guiClass) { }
 
     public enum Kind { ADDED, REMOVED, CHANGED, MOVED }
 
@@ -27,10 +38,13 @@ public record PlanChangeSet(List<Group> groups) {
         }
     }
 
-    public record NodeChange(NodeId id, Set<Kind> kinds, String className, Position before, Position after,
+    public record NodeChange(NodeId id, Set<Kind> kinds, String name, String className,
+                             Position before, Position after, List<PathEntry> beforePath, List<PathEntry> afterPath,
                              List<PropertyChange> properties) {
         public NodeChange {
             kinds = Set.copyOf(kinds);
+            beforePath = List.copyOf(beforePath);
+            afterPath = List.copyOf(afterPath);
             properties = List.copyOf(properties);
         }
     }
@@ -59,6 +73,18 @@ public record PlanChangeSet(List<Group> groups) {
         private static String display(JMeterProperty property) {
             if (property == null) {
                 return null;
+            }
+            if (property instanceof CollectionProperty list
+                    && ElementPropertyCatalog.flatStringListPropertiesFor("ResponseAssertion")
+                    .contains(property.getName())) {
+                List<String> patterns = new ArrayList<>();
+                for (JMeterProperty entry : list) {
+                    if (!(entry instanceof StringProperty)) {
+                        return "[structured value]";
+                    }
+                    patterns.add(SafeText.redactUrls(PlanDiff.displayProperty(entry)));
+                }
+                return String.join("\n", patterns);
             }
             // Nested lists can store a credential's name and value in separate fields.
             return property instanceof MultiProperty ? "[structured value]" : PlanDiff.displayProperty(property);

@@ -12,12 +12,15 @@ import org.qainsights.jmeter.ai.agent.tool.handlers.AddElementHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.ApplyCorrelationHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.DeleteElementHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.DuplicateElementHandler;
+import org.qainsights.jmeter.ai.agent.tool.handlers.FindCorrelationCandidatesHandler;
+import org.qainsights.jmeter.ai.agent.tool.handlers.GetTestResultsHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.ImportPlanContentHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.MoveElementHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.OpenPlanHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.ReadToolHandlers;
 import org.qainsights.jmeter.ai.agent.tool.handlers.RenameElementHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.ReorderElementHandler;
+import org.qainsights.jmeter.ai.agent.tool.handlers.RunTestHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.SetPropertyListHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.SetStructuredPropertyListHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.ToggleElementHandler;
@@ -38,6 +41,8 @@ public final class AgentLoop {
 
     private static final Logger log = LoggerFactory.getLogger(AgentLoop.class);
     private static final int MIN_REPEATABLE_TREE_CHARS = 2048;
+    private static final Set<String> PLAN_EXECUTION_TOOLS = Set.of(RunTestHandler.RUN_TEST,
+            GetTestResultsHandler.GET_TEST_RESULTS, FindCorrelationCandidatesHandler.FIND_CORRELATION_CANDIDATES);
     private static final Set<String> PLAN_EDITING_TOOLS = Set.of(
             AddElementHandler.ADD_ELEMENT,
             ApplyCorrelationHandler.APPLY_CORRELATION,
@@ -216,15 +221,40 @@ public final class AgentLoop {
             }
 
             List<ToolOutcome> outcomes = new ArrayList<>();
-            for (AssistantTurn.ToolCall call : turn.getToolCalls()) {
+            List<AssistantTurn.ToolCall> calls = turn.getToolCalls();
+            List<ToolResult> batch = List.of();
+            int end = 0;
+            boolean stalePlan = false;
+            boolean planReviewDeclined = false;
+            for (int index = 0; index < calls.size(); index++) {
                 if (stopped()) {
                     return AgentResult.exhausted(turn.getText(), iterations);
                 }
-                toolSink.accept(call);
-                sink.accept(AgentActivityFormatter.formatCall(call));
-                ToolResult result = executor.execute(call.getName(), call.getArguments(), this::stopped);
+                if (index == end) {
+                    end = executor.batchEnd(calls, index);
+                    var pending = calls.subList(index, end);
+                    if (stalePlan) {
+                        batch = pending.stream().map(call -> ToolResult.error("stale_plan",
+                                "Skipped because an earlier proposal became stale. Read the live plan before retrying."))
+                                .toList();
+                    } else if (planReviewDeclined && PLAN_EXECUTION_TOOLS.contains(pending.get(0).getName())) {
+                        batch = List.of(ToolResult.error("plan_edits_declined",
+                                "Skipped running the test because earlier plan edits in this reply were not approved. "
+                                + "Read the live plan before deciding how to proceed."));
+                    } else {
+                        for (var call : pending) {
+                            toolSink.accept(call);
+                            sink.accept(AgentActivityFormatter.formatCall(call));
+                        }
+                        batch = executor.executeBatch(pending, this::stopped);
+                    }
+                }
+                var call = calls.get(index);
+                ToolResult result = batch.get(batch.size() - (end - index));
+                stalePlan |= "stale_plan".equals(result.getErrorCode());
                 if (ToolExecutor.ERR_DECLINED.equals(result.getErrorCode())) {
                     userDeclinedTool = true;
+                    planReviewDeclined |= executor.reviewsPlanTool(call.getName());
                 }
                 ToolOutcome outcome = ToolOutcome.from(call, result);
                 if (toolCompleted != null) {

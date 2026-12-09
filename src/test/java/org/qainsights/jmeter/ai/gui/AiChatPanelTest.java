@@ -52,6 +52,9 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.qainsights.jmeter.ai.agent.JMeterAgent;
+import org.qainsights.jmeter.ai.agent.jmeter.InteractivePlanReview.Decision;
+import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet;
+import org.qainsights.jmeter.ai.agent.jmeter.PlanEditProposal;
 import org.qainsights.jmeter.ai.gui.composer.RichComposerPane;
 import org.qainsights.jmeter.ai.record.RecordingControlPanel;
 import org.qainsights.jmeter.ai.record.RecordingPromptRouter;
@@ -267,6 +270,47 @@ class AiChatPanelTest {
             assertFalse(newScope.getAsBoolean());
             assertEquals(3, releases.get());
             return null;
+        });
+    }
+
+    @Test
+    void cardUndoUpdatesProviderHistoryOnlyAfterSuccessfulUndo() throws Exception {
+        var proposal = mock(PlanEditProposal.class);
+        when(proposal.undo()).thenReturn(false, true);
+        var id = new PlanChangeSet.NodeId(java.util.UUID.randomUUID());
+        var path = List.of(new PlanChangeSet.PathEntry(id, "Renamed sampler", ""));
+        var node = new PlanChangeSet.NodeChange(id, java.util.Set.of(PlanChangeSet.Kind.CHANGED),
+                "Renamed sampler", "TestElement", null, null, path, path, List.of());
+        var group = new PlanChangeSet.Group(id, List.of(node), java.util.Set.of());
+        var changes = new PlanChangeSet(List.of(group));
+        var card = new CompletableFuture<PlanReviewCard>();
+        var panel = callOnEdtWithPanelConfig(() -> {
+            var chat = new AiChatPanel() {
+                @Override public void appendPlanReview(PlanReviewCard review) {
+                    super.appendPlanReview(review);
+                    card.complete(review);
+                }
+            };
+            chat.addUserToConversationHistory("Rename the sampler and set the timeout.");
+            chat.addToConversationHistory("Renamed the sampler and set the timeout.");
+            return chat;
+        });
+        var reviewer = new TranscriptPlanReviewer(panel);
+        var decision = CompletableFuture.supplyAsync(() -> reviewer.decide(proposal, changes, () -> false));
+        var review = card.get(5, TimeUnit.SECONDS);
+        SwingUtilities.invokeAndWait(() -> findButtonByText(review, "Accept").doClick(0));
+        assertEquals(new Decision(java.util.Set.of(id), false), decision.get(5, TimeUnit.SECONDS));
+        reviewer.completed(new PlanEditProposal.CommitResult(PlanEditProposal.Status.APPLIED,
+                List.of(group), Map.of()));
+        SwingUtilities.invokeAndWait(() -> {
+            var undo = findButtonByText(review, "Undo");
+            undo.doClick(0);
+            assertEquals(2, panel.getConversationHistory().size());
+            undo.doClick(0);
+            panel.addUserToConversationHistory("What changed?");
+            String previousReply = panel.getPriorProviderHistory().get(1);
+            assertTrue(previousReply.contains("Renamed the sampler and set the timeout."));
+            assertTrue(previousReply.contains("The user undid a plan review card"));
         });
     }
 

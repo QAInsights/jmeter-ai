@@ -13,6 +13,7 @@ import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.Group;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.Kind;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.NodeChange;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.NodeId;
+import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.PathEntry;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.PropertyChange;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanTreeSnapshot.Node;
 
@@ -46,9 +47,11 @@ final class PlanProposalChanges {
             }
             if (!kinds.isEmpty()) {
                 groupIds.put(id, groupId);
+                var element = (next == null ? old : next).element();
                 changes.computeIfAbsent(groupId, key -> new ArrayList<>()).add(new NodeChange(id, kinds,
-                        (next == null ? old : next).element().getClass().getName(),
-                        old == null ? null : old.position(), next == null ? null : next.position(), properties));
+                        element.getName(), element.getClass().getName(),
+                        old == null ? null : old.position(), next == null ? null : next.position(),
+                        path(id, before), path(id, after), properties));
             }
         }
 
@@ -98,6 +101,18 @@ final class PlanProposalChanges {
         return new PlanChangeSet(changes.entrySet().stream()
                 .map(e -> new Group(e.getKey(), e.getValue(), requires.getOrDefault(e.getKey(), Set.of())))
                 .toList());
+    }
+
+    private static List<PathEntry> path(NodeId id, Map<NodeId, Node> nodes) {
+        java.util.ArrayDeque<PathEntry> path = new java.util.ArrayDeque<>();
+        Node node = nodes.get(id);
+        while (node != null && node.position().parent() != null) {
+            path.addFirst(new PathEntry(id, node.element().getName(),
+                    node.element().getPropertyAsString("TestElement.gui_class")));
+            id = node.position().parent();
+            node = nodes.get(id);
+        }
+        return List.copyOf(path);
     }
 
     private static boolean moved(NodeId id, Map<NodeId, Node> before, Map<NodeId, Node> after) {

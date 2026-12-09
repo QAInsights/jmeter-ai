@@ -14,6 +14,7 @@ import javax.swing.SwingUtilities;
 
 import org.apache.jmeter.assertions.ResponseAssertion;
 import org.apache.jmeter.control.GenericController;
+import org.apache.jmeter.control.LoopController;
 import org.apache.jmeter.gui.GuiPackage;
 import org.apache.jmeter.gui.tree.JMeterTreeModel;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
@@ -28,18 +29,33 @@ import org.apache.jmeter.threads.ThreadGroup;
 import org.apache.jmeter.util.JMeterUtils;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.qainsights.jmeter.ai.agent.AgentReviewMode;
+import org.qainsights.jmeter.ai.agent.jmeter.InteractivePlanReview.Decision;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.Group;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.Kind;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.NodeId;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanEditProposal.LivePlan;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanEditProposal.Status;
+import org.qainsights.jmeter.ai.agent.loop.AgentLoop;
+import org.qainsights.jmeter.ai.agent.loop.AssistantTurn;
+import org.qainsights.jmeter.ai.agent.loop.ChatModel;
+import org.qainsights.jmeter.ai.agent.loop.ToolOutcome;
+import org.qainsights.jmeter.ai.agent.tool.ToolExecutor;
+import org.qainsights.jmeter.ai.agent.tool.ToolRegistry;
 import org.qainsights.jmeter.ai.agent.tool.ToolResult;
+import org.qainsights.jmeter.ai.agent.tool.handlers.RenameElementHandler;
+import org.qainsights.jmeter.ai.agent.tool.handlers.FindCorrelationCandidatesHandler;
+import org.qainsights.jmeter.ai.agent.tool.handlers.GetTestResultsHandler;
+import org.qainsights.jmeter.ai.agent.tool.handlers.RunTestHandler;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.when;
 
 class PlanEditProposalTest {
     private final JMeterTreeModel model = new JMeterTreeModel(new Object());
@@ -54,6 +70,258 @@ class PlanEditProposalTest {
         if (JMeterUtils.getJMeterProperties() == null) {
             JMeterUtils.loadJMeterProperties("nonexistent.properties");
         }
+    }
+
+    @Test
+    void loopReportsRejectionWithoutDispatchingTheRegisteredLiveTool() {
+        final String name = "rename_element";
+        ToolRegistry registry = new ToolRegistry();
+        registry.register(new RenameElementHandler(() -> (JMeterTreeNode) model.getRoot(), ids,
+                (node, label) -> fail("Staged tool must not dispatch the live handler")).tool());
+        var reviewer = mock(InteractivePlanReview.Reviewer.class);
+        var review = new InteractivePlanReview(AgentReviewMode.REVIEW, reviewer, this::capture);
+        ChatModel chat = new ChatModel() {
+            @Override
+            public AssistantTurn start(String prompt) {
+                return new AssistantTurn("", List.of(new AssistantTurn.ToolCall("rename", name,
+                        Map.of("element_id", id(request), "new_name", "Declined"))));
+            }
+
+            @Override
+            public AssistantTurn next(List<ToolOutcome> outcomes) {
+                assertEquals(1, outcomes.size());
+                assertTrue(outcomes.get(0).isError());
+                assertTrue(outcomes.get(0).getContent().contains("Nothing applied"));
+                assertEquals("Login", request.getName());
+                return new AssistantTurn("No changes made.", List.of());
+            }
+        };
+        var executor = new ToolExecutor(registry, Set.of(name),
+                (tool, args) -> fail("Staged tool must not show the legacy gate"), review);
+        assertTrue(new AgentLoop(chat, executor, 2).run("Rename sampler", null).isCompleted());
+    }
+
+    @Test
+    void loopReviewsOneBatchWithDetachedReadsAndRunsTheBarrierAfterApproval() {
+        var registry = new ToolRegistry();
+        registry.register(new RenameElementHandler(() -> (JMeterTreeNode) model.getRoot(), ids,
+                (node, label) -> fail("Live rename handler dispatched")).tool());
+        new org.qainsights.jmeter.ai.agent.tool.handlers.ReadToolHandlers(
+                () -> fail("Read did not use the proposal"), ids, null).tools().forEach(registry::register);
+        registry.register(new org.qainsights.jmeter.ai.agent.tool.Tool() {
+            @Override public org.qainsights.jmeter.ai.agent.tool.ToolSpec getSpec() {
+                return org.qainsights.jmeter.ai.agent.tool.ToolSpec.builder("save_plan").description("Save").build();
+            }
+
+            @Override public ToolResult execute(Map<String, Object> arguments) {
+                assertEquals("Approved", request.getName());
+                assertEquals("Users", users.getName());
+                return ToolResult.ok("Saved");
+            }
+        });
+        var reviewer = mock(InteractivePlanReview.Reviewer.class);
+        when(reviewer.decide(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any())).thenAnswer(invocation -> {
+                    assertEquals("Login", request.getName());
+                    assertEquals("Users", users.getName());
+                    PlanChangeSet changes = invocation.getArgument(1);
+                    assertEquals(2, changes.groups().size());
+                    return new Decision(changes.groups().stream().filter(group ->
+                            group.nodes().get(0).name().equals("Approved")).map(Group::id)
+                            .collect(Collectors.toSet()), false);
+                });
+        var review = new InteractivePlanReview(AgentReviewMode.REVIEW, reviewer, this::capture);
+        ChatModel chat = new ChatModel() {
+            @Override public AssistantTurn start(String prompt) {
+                return new AssistantTurn("", List.of(
+                        new AssistantTurn.ToolCall("first", "rename_element",
+                                Map.of("element_id", id(request), "new_name", "Approved")),
+                        new AssistantTurn.ToolCall("second", "rename_element",
+                                Map.of("element_id", id(users), "new_name", "Skipped")),
+                        new AssistantTurn.ToolCall("inspect", "get_tree_state", Map.of("depth", -1)),
+                        new AssistantTurn.ToolCall("save", "save_plan", Map.of())));
+            }
+
+            @Override public AssistantTurn next(List<ToolOutcome> outcomes) {
+                assertEquals(List.of("first", "second", "inspect", "save"),
+                        outcomes.stream().map(ToolOutcome::getToolCallId).toList());
+                assertTrue(outcomes.get(0).getContent().contains("Applied 1 of 2 changes"));
+                assertTrue(outcomes.get(1).isError());
+                assertTrue(outcomes.get(2).getContent().contains("Skipped/Approved"));
+                assertEquals("Saved", outcomes.get(3).getContent());
+                return new AssistantTurn("Done", List.of());
+            }
+        };
+        assertTrue(new AgentLoop(chat, new ToolExecutor(registry, Set.of(), null, review), 2)
+                .run("Batch", null).isCompleted());
+        assertFalse(review.appliedWithoutReview());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { RunTestHandler.RUN_TEST, GetTestResultsHandler.GET_TEST_RESULTS,
+            FindCorrelationCandidatesHandler.FIND_CORRELATION_CANDIDATES })
+    void rejectedEditsPreventRunningTheTestBeforeTheModelSeesTheDecision(String toolName) {
+        var registry = new ToolRegistry();
+        registry.register(new RenameElementHandler(() -> (JMeterTreeNode) model.getRoot(), ids,
+                (node, label) -> fail("Live rename handler dispatched")).tool());
+        var testStarts = new AtomicInteger();
+        registry.register(new org.qainsights.jmeter.ai.agent.tool.Tool() {
+            @Override public org.qainsights.jmeter.ai.agent.tool.ToolSpec getSpec() {
+                return org.qainsights.jmeter.ai.agent.tool.ToolSpec.builder(toolName)
+                        .description("Run the test").build();
+            }
+
+            @Override public ToolResult execute(Map<String, Object> arguments) {
+                testStarts.incrementAndGet();
+                return ToolResult.ok("Started the test");
+            }
+        });
+        var review = new InteractivePlanReview(AgentReviewMode.REVIEW,
+                mock(InteractivePlanReview.Reviewer.class), this::capture);
+        ChatModel chat = new ChatModel() {
+            @Override public AssistantTurn start(String prompt) {
+                return new AssistantTurn("", List.of(
+                        new AssistantTurn.ToolCall("edit", "rename_element",
+                                Map.of("element_id", id(request), "new_name", "Rejected")),
+                        new AssistantTurn.ToolCall("run", toolName, Map.of())));
+            }
+
+            @Override public AssistantTurn next(List<ToolOutcome> outcomes) {
+                assertEquals(0, testStarts.get());
+                assertEquals("Login", request.getName());
+                assertTrue(outcomes.get(0).isError());
+                assertTrue(outcomes.get(1).isError());
+                assertTrue(outcomes.get(1).getContent().contains("earlier plan edits"));
+                return new AssistantTurn("Edits rejected; test not started.", List.of());
+            }
+        };
+        assertTrue(new AgentLoop(chat, new ToolExecutor(registry, Set.of(), null, review), 2)
+                .run("Rename and run", null).isCompleted());
+    }
+
+    @Test
+    void undoOnlyRestoresTheApprovedProposalAndRefusesAStalePlan() {
+        PlanEditProposal first = capture();
+        stage(first, "rename_element", request, "new_name", "Earlier");
+        commitAll(first);
+        PlanEditProposal second = capture();
+        stage(second, "delete_element", request, "force", true);
+        commitAll(second);
+        assertFalse(first.undo());
+        assertTrue(second.undo());
+        assertEquals("Earlier", ((JMeterTreeNode) users.getChildAt(0)).getName());
+        assertFalse(second.undo());
+    }
+
+    @Test
+    void interactiveReviewOnlyReportsTheGroupsActuallyApplied() {
+        JMeterTreeNode second = add(users, new HTTPSamplerProxy(), "Second");
+        PlanEditProposal proposal = capture();
+        stage(proposal, "rename_element", second, "new_name", "Skipped");
+        var reviewer = mock(InteractivePlanReview.Reviewer.class);
+        var stopped = (java.util.function.BooleanSupplier) () -> false;
+        when(reviewer.decide(org.mockito.ArgumentMatchers.eq(proposal), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.eq(stopped))).thenAnswer(invocation -> {
+                    assertEquals("Login", request.getName());
+                    assertEquals("Second", second.getName());
+                    PlanChangeSet review = invocation.getArgument(1);
+                    return new Decision(Set.of(review.groups().get(0).id()), false);
+                });
+        var run = new InteractivePlanReview(AgentReviewMode.REVIEW, reviewer, () -> proposal);
+        ToolResult result = run.execute("rename_element",
+                Map.of("element_id", id(request), "new_name", "Approved"), stopped);
+        assertTrue(result.isSuccess());
+        assertTrue(result.getData().contains("Applied 1 of 2 changes."));
+        assertTrue(result.getData().contains("Applied: [CHANGED] Approved"));
+        assertTrue(result.getData().contains("Not applied: [CHANGED] Skipped"));
+        assertEquals("Approved", request.getName());
+        assertEquals("Second", second.getName());
+    }
+
+    @Test
+    void interactiveAutoEditsStagesDeletesButAppliesRoutineEditsWithoutPrompt() {
+        var reviewer = mock(InteractivePlanReview.Reviewer.class);
+        var run = new InteractivePlanReview(AgentReviewMode.AUTO_EDITS, reviewer, this::capture);
+        assertTrue(run.execute("rename_element", Map.of("element_id", id(request),
+                "new_name", "Automatic"), () -> false).isSuccess());
+        assertEquals("Automatic", request.getName());
+        assertEquals("declined_by_user", run.execute("delete_element",
+                Map.of("element_id", id(request), "force", true), () -> false).getErrorCode());
+        assertSame(users, request.getParent());
+        assertEquals(1, run.appliedGroups());
+        assertTrue(run.appliedWithoutReview());
+    }
+
+    @Test
+    void batchAttributesSeparateNestedLoopPropertiesToTheirOwnCalls() {
+        var loop = new LoopController();
+        loop.setLoops(1);
+        loop.setContinueForever(false);
+        ((ThreadGroup) users.getTestElement()).setSamplerController(loop);
+        var run = new InteractivePlanReview(AgentReviewMode.FULL_AUTO, null, this::capture);
+        var results = run.execute(List.of(
+                new AssistantTurn.ToolCall("count", "update_element_property", Map.of("element_id", id(users),
+                        "property", "LoopController.loops", "value", "3")),
+                new AssistantTurn.ToolCall("forever", "update_element_property", Map.of("element_id", id(users),
+                        "property", "LoopController.continue_forever", "value", "true"))), () -> false);
+        assertTrue(results.get(0).getData().contains("This call applied: Test Plan / Users: "
+                + "ThreadGroup.main_controller / LoopController.loops"), results.get(0)::getData);
+        assertTrue(results.get(1).getData().contains("ThreadGroup.main_controller / LoopController.continue_forever"),
+                results.get(1)::getData);
+    }
+
+    @Test
+    void creditsAnAddedThreadGroupsLoopCountToTheUpdateCall() {
+        var run = new InteractivePlanReview(AgentReviewMode.FULL_AUTO, null, this::capture);
+        var results = run.execute(List.of(
+                new AssistantTurn.ToolCall("add", "add_element", Map.of("element_type", "ThreadGroup",
+                        "parent_id", id(plan), "name", "Extra")),
+                new AssistantTurn.ToolCall("count", "update_element_property", Map.of(
+                        "element_id", id(plan) + "/Extra", "property", "LoopController.loops", "value", "3"))),
+                () -> false);
+        assertTrue(results.get(0).getData().contains("This call applied: ADDED Test Plan / Extra"),
+                results.get(0)::getData);
+        assertTrue(results.get(1).getData().contains("This call applied: Test Plan / Extra: "
+                + "ThreadGroup.main_controller / LoopController.loops"), results.get(1)::getData);
+        assertEquals(3, ((LoopController) ((ThreadGroup) ((JMeterTreeNode) plan.getChildAt(1))
+                .getTestElement()).getSamplerController()).getLoops());
+    }
+
+    @Test
+    void fullAutoAppliesStructuralChangesWithoutAReviewer() {
+        var run = new InteractivePlanReview(AgentReviewMode.FULL_AUTO, null, this::capture);
+        assertTrue(run.execute("delete_element", Map.of("element_id", id(request), "force", true),
+                () -> false).isSuccess());
+        assertNull(request.getParent());
+        assertEquals(1, run.appliedGroups());
+    }
+
+    @Test
+    void interactiveReviewAppliesNothingAfterStopOrAStalePlan() {
+        var action = new AtomicReference<Runnable>();
+        var stop = new java.util.concurrent.atomic.AtomicBoolean();
+        var reviewer = new InteractivePlanReview.Reviewer() {
+            @Override
+            public Decision decide(PlanEditProposal proposal, PlanChangeSet changes,
+                                   java.util.function.BooleanSupplier stopped) {
+                action.get().run();
+                return new Decision(Set.of(changes.groups().get(0).id()), false);
+            }
+
+            @Override
+            public void completed(PlanEditProposal.CommitResult result) {
+            }
+        };
+        var run = new InteractivePlanReview(AgentReviewMode.REVIEW, reviewer, this::capture);
+        var args = Map.<String, Object>of("element_id", id(request), "new_name", "Proposed");
+        action.set(() -> stop.set(true));
+        assertEquals("cancelled", run.execute("rename_element", args, stop::get).getErrorCode());
+        stop.set(false);
+        action.set(() -> request.getTestElement().setComment("External edit"));
+        assertEquals("stale_plan", run.execute("rename_element", args, stop::get).getErrorCode());
+        assertEquals("Login", request.getName());
+        assertEquals("External edit", request.getTestElement().getComment());
+        assertEquals(0, run.appliedGroups());
     }
 
     @Test
@@ -178,17 +446,22 @@ class PlanEditProposalTest {
     @Test
     void commitsFlatAndStructuredListsAndTogglePreservingTypesAndRedactingDisplay() {
         JMeterTreeNode assertion = add(request, new ResponseAssertion(), "Response");
+        ((ResponseAssertion) assertion.getTestElement()).addTestString("previous");
         JMeterTreeNode headers = add(request, new HeaderManager(), "Headers");
         request.getTestElement().setEnabled(true);
         PlanEditProposal proposal = capture();
         stage(proposal, "set_property_list", assertion, "property", "Asserion.test_strings",
-                "values", List.of("ok", "next"));
+                "values", List.of("ok", "next", "token=private", "https://example.test/?key=private"));
         stage(proposal, "set_structured_property_list", headers, "property", HeaderManager.HEADERS,
                 "entries", List.of(Map.of("name", "X-Private-Token", "value", "very-sensitive")));
         stage(proposal, "toggle_element", request, "enabled", false);
 
         PlanChangeSet review = proposal.review();
         var properties = review.groups().stream().flatMap(g -> g.nodes().get(0).properties().stream()).toList();
+        var patterns = properties.stream().filter(p -> p.name().equals("Asserion.test_strings"))
+                .findFirst().orElseThrow();
+        assertEquals("previous", patterns.displayBefore());
+        assertEquals("ok\nnext\ntoken=***\nhttps://example.test/?***", patterns.displayAfter());
         var headerChange = properties.stream().filter(p -> p.name().equals(HeaderManager.HEADERS))
                 .findFirst().orElseThrow();
         assertFalse(headerChange.displayAfter().contains("very-sensitive"));
@@ -310,6 +583,18 @@ class PlanEditProposalTest {
         flush.set(() -> fail("must not flush a different plan"));
         file.set("different.jmx");
         assertEquals(Status.STALE, commitAll(proposal).status());
+    }
+
+    @Test
+    void canUndoTheSameCommittedPlanAfterItsFirstSave() {
+        var file = new AtomicReference<String>();
+        PlanEditProposal proposal = PlanEditProposal.capture(EdtExecutor.direct(),
+                () -> new LivePlan(model, this, file.get(), () -> { }, commits::incrementAndGet));
+        stage(proposal, "rename_element", request, "new_name", "Changed");
+        assertEquals(Status.APPLIED, commitAll(proposal).status());
+        file.set("first-save.jmx");
+        assertTrue(proposal.undo());
+        assertEquals("Login", request.getName());
     }
 
     @Test

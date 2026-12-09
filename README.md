@@ -793,7 +793,7 @@ Agent Mode lets the AI **autonomously edit your live JMeter test plan** through 
 
 ### Enabling Agent Mode
 
-Agent Mode is **on by default**: with a supported model selected, **Agent** is preselected under the message box, and you can switch to **Chat** at any time for questions and snippets (plain chat costs far fewer tokens, see [token quotas](#token-quotas-and-429-errors)). By default, delete, move, open plan, import plan content, apply correlation and CSV parameterization writes ask for confirmation in JMeter; set `jmeter.ai.agent.confirm.destructive=false` to disable these prompts. If a cloud provider key is set and you have switched Agent Mode off, the welcome message shows a one-time tip explaining how to turn it back on (it never changes the setting for you; the marker lives at `~/.jmeter-ai/agent-mode-tip-shown`). To switch it off for everyone on the machine:
+Agent Mode is **on by default**: with a supported model selected, **Agent** is preselected under the message box, and you can switch to **Chat** at any time for questions and snippets (plain chat costs far fewer tokens, see [token quotas](#token-quotas-and-429-errors)). If a cloud provider key is set and you have switched Agent Mode off, the welcome message shows a one-time tip explaining how to turn it back on (it never changes the setting for you; the marker lives at `~/.jmeter-ai/agent-mode-tip-shown`). To switch it off for everyone on the machine:
 
 ```properties
 # In user.properties or jmeter.properties
@@ -801,6 +801,20 @@ jmeter.ai.agent.enabled=false
 ```
 
 To turn Agent Mode back on, remove that override or set it to `true`, then restart JMeter.
+
+### Plan review and approval modes
+
+The approval chip next to **Chat / Agent** changes the mode for the current chat. Chat mode does not edit the test plan, so the chip is disabled in Chat.
+
+| Mode | What Agent Mode does |
+| --- | --- |
+| **Review** (default) | Shows a **Plan review** card before applying additions, removals, moves, reorders, and property edits. |
+| **Auto-accept edits** | Applies additions, duplicates, renames, toggles, and property edits immediately. Removals, moves, and reorders still go through review. |
+| **Full auto** | Applies changes without approval prompts. The end-of-run summary includes **Undo run** when a backup is available. |
+
+Each review groups consecutive edits from one model response. Plan reads within that group see the proposed changes; other tool calls, such as running or saving a plan, wait for the decision first. Use the checkboxes to select individual changes; related nodes that must change together share a checkbox. Choose **Accept**, **Accept all**, **Accept N of M**, or **Reject**. **Accept all for the rest of this run** skips later plan cards for this run only. **Stop** discards the pending proposal. If the plan changed while you were reviewing, ask the agent to review the current plan again. After approval, expand **View diff** or use **Undo** while the plan still matches the result of that approval.
+
+Set the default in **Feather Wand → Preferences → Default agent mode**, or set `jmeter.ai.agent.review.mode` to `review`, `auto-edits`, or `full-auto` in `user.properties`. If the new key is missing, the legacy setting `jmeter.ai.agent.confirm.destructive=false` maps to Full auto. Opening or importing a plan, applying correlation, and writing parameter CSV files still use the existing confirmation dialog in Review and Auto-accept edits.
 
 Select a **Claude**, **OpenAI**, **Google Gemini**, **DeepSeek**, **Grok**, **OpenRouter**, or **Meta Muse** model from the dropdown. Then just type your request naturally in the chat box; if Agent Mode is enabled and a supported model is selected, the agent loop activates automatically.
 
@@ -971,7 +985,7 @@ Feather Wand already talks to more providers than Agent Mode currently supports;
 | `jmeter.ai.agent.enabled` | Enable the agent tool-calling loop (set `false` to keep the Agent option off) | `true` |
 | `jmeter.ai.agent.max.tokens` | Max tokens per agent response | `4096` |
 | `jmeter.ai.agent.max.iterations` | Max reason-act iterations per request | `500` |
-| `jmeter.ai.agent.confirm.destructive` | Show confirmation dialog before destructive ops | `true` |
+| `jmeter.ai.agent.review.mode` | Default approval mode: `review`, `auto-edits`, or `full-auto` | `review` |
 | `jmeter.ai.typesafe.enabled` | Master switch for TypeSafe/Jev integrations | `false` |
 | `jmeter.ai.typesafe.agent.routing.enabled` | Use Jev to select a focused Agent Mode tool pack | `false` |
 | `jmeter.ai.typesafe.agent.routing.min.confidence` | Minimum confidence for using a focused pack; lower values use all tools | `0.75` |
@@ -1088,7 +1102,7 @@ Each tool call and result is streamed to the chat in real time, so you can follo
 
 ### Safety
 
-- **Destructive operations** (`delete_element`, `move_element`, `open_plan`, `import_plan_content`, `apply_correlation` and file-writing `parameterize_values`) show an **Allow/Deny confirmation dialog** before executing - with an impact preview, not just a tool name: deletes list the subtree (child count + names, force flag), moves show from → to, `open_plan` shows the file and warns about unsaved changes, `import_plan_content` shows the content size, correlation lists how many candidates it will touch and explains empty correlation stores, and parameterization previews the CSV write. Disable with `jmeter.ai.agent.confirm.destructive=false`.
+- **Plan review**: Interactive Agent Mode stages supported edits before applying them, according to its [approval mode](#plan-review-and-approval-modes). Whole-plan replacements, correlation, and CSV writes still show an **Allow/Deny** impact preview outside Full auto.
 - **Bounded iterations**: The agent stops after `jmeter.ai.agent.max.iterations` (default 500) even if the task isn't complete.
 - **Graceful degradation**: If the agent loop fails (API error, malformed response, etc.), it falls back to a plain-text answer describing what it attempted.
 - **Undo**: All agent mutations fire the same JMeter tree-model events as GUI actions, so they're undoable with Ctrl+Z when `undo.history.size > 0`. After an undo, the agent history is rewritten so the next request reasons about the restored plan.
@@ -1173,7 +1187,7 @@ Then ask the client something like *"Open checkout.jmx in JMeter, add a Response
 - **Loopback only.** The server binds `127.0.0.1`, so other machines on your network cannot reach it.
 - **Token required.** Every request needs `Authorization: Bearer <token>`. The token is a random 256-bit value stored in `~/.jmeter-ai/mcp-token` (readable only by you on macOS and Linux). Click **New token** to replace it; clients set up with the old one stop working.
 - **No browser access.** Requests carrying a non-local `Origin` header are refused, so a web page cannot talk to the server even through DNS rebinding.
-- **Same confirmations as Agent Mode.** `delete_element`, `move_element`, `open_plan`, `import_plan_content`, `apply_correlation` and file-writing `parameterize_values` calls wait for you to click **Allow** in JMeter, unless `jmeter.ai.agent.confirm.destructive=false`. Tool annotations tell the client which tools are read-only and which are destructive.
+- **Destructive tool confirmations.** `delete_element`, `move_element`, `open_plan`, `import_plan_content`, `apply_correlation` and file-writing `parameterize_values` calls wait for you to click **Allow** in JMeter, unless the default agent mode is Full auto. MCP does not use interactive plan review cards or the composer override. Tool annotations tell the client which tools are read-only and which are destructive.
 - **Nothing is saved behind your back.** Edits stay in the open plan until the client calls `save_plan` or you save in JMeter.
 
 ### Limits

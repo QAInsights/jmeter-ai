@@ -24,6 +24,8 @@ import org.qainsights.jmeter.ai.agent.openai.OpenAiToolAdapter;
 import org.qainsights.jmeter.ai.agent.schema.SchemaGrounding;
 import org.qainsights.jmeter.ai.agent.tool.AgentToolRegistry;
 import org.qainsights.jmeter.ai.agent.tool.ToolConfirmationGate;
+import org.qainsights.jmeter.ai.agent.jmeter.InteractivePlanReview;
+import org.qainsights.jmeter.ai.agent.jmeter.SwingToolConfirmationGate;
 import org.qainsights.jmeter.ai.agent.tool.ToolExecutor;
 import org.qainsights.jmeter.ai.agent.tool.ToolRegistry;
 import org.qainsights.jmeter.ai.agent.tool.ToolSpec;
@@ -295,7 +297,7 @@ public final class JMeterAgent {
      * Wires an agent against an existing {@link ClaudeService}'s client and model. Destructive
      * tools (delete/move/open_plan/import_plan_content/apply_correlation/parameterize_values) are gated behind
      * a confirmation dialog
-     * unless {@code jmeter.ai.agent.confirm.destructive} is set to {@code false}.
+     * unless the default agent mode is Full auto.
      * Parameterization is gated only when writing a file, not on candidate scans.
      */
     public static JMeterAgent forClaude(ClaudeService claude) {
@@ -457,7 +459,8 @@ public final class JMeterAgent {
                     .filter(name -> !ExpandToolsTool.EXPAND_TOOLS.equals(name)).toList();
             sinks.routingNotice().accept(new AgentRequestRouter.Notice(decision, toolNames, fullRegistry.size()));
         }
-        return runShared(userMessage, priorConversationTurns, sinks, registry, expander, "", stopRequested);
+        return runShared(userMessage, priorConversationTurns, sinks, registry, expander, "", stopRequested,
+                sinks.planReview());
     }
 
     /** Runs one agent loop using only the supplied tools and no Jev routing. */
@@ -473,16 +476,29 @@ public final class JMeterAgent {
             throw new IllegalArgumentException("registry must not be null");
         }
         AgentRunListeners sinks = AgentRunListeners.orEmpty(listeners);
-        return runShared(message, Collections.emptyList(), sinks, registry, null, extraInstructions, stopRequested);
+        return runShared(message, Collections.emptyList(), sinks, registry, null, extraInstructions,
+                stopRequested, null);
     }
 
     private AgentLoop.AgentResult runShared(String userMessage, List<String> priorConversationTurns,
                                             AgentRunListeners sinks, ToolRegistry registry,
                                             AgentToolExpander expander, String extraInstructions,
-                                            BooleanSupplier stopRequested) {
-        ToolExecutor executor = new ToolExecutor(registry, DESTRUCTIVE_TOOLS, confirmationGate);
+                                            BooleanSupplier stopRequested, InteractivePlanReview review) {
+        ToolConfirmationGate gate = confirmationGate;
+        if (review != null) {
+            gate = review.mode().confirmsDestructive()
+                    ? (gate == null ? new SwingToolConfirmationGate() : gate)
+                    : null;
+        }
+        ToolExecutor executor = new ToolExecutor(registry, DESTRUCTIVE_TOOLS, gate, review);
         List<ToolSpec> specs = registry.getSpecs();
         String systemPrompt = AgentSystemPrompt.build(new SchemaGrounding());
+        if (review != null) {
+            systemPrompt += "\n\nWhen the target IDs are known, send related plan edits together in one response "
+                    + "so the user can review them together. Tools execute in order: when editing and renaming "
+                    + "the same element, edit its properties before renaming it. Later reads in the same batch "
+                    + "see the proposal, not the live plan. Do not reuse proposal IDs after partial approval.";
+        }
         if (extraInstructions != null && !extraInstructions.isBlank()) {
             systemPrompt += "\n\n" + extraInstructions.trim();
         }

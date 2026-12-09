@@ -1,12 +1,25 @@
 package org.qainsights.jmeter.ai.gui;
 
 import org.junit.jupiter.api.Test;
+import org.qainsights.jmeter.ai.gui.ds.DsButton;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class InteractionModeSelectorTest {
+
+    @Test
+    void approvalChipIsDisabledWithExplanationInChat() {
+        InteractionModeSelector selector = new InteractionModeSelector(true);
+        var chip = (DsButton) selector.getComponent(1);
+        assertTrue(chip.isEnabled());
+        selector.chatButton().doClick();
+        assertFalse(chip.isEnabled());
+        assertEquals("Approval modes apply to Agent mode", chip.getToolTipText());
+        selector.agentButton().doClick();
+        assertTrue(chip.isEnabled());
+    }
 
     @Test
     void defaultsToAgentAndSwitchesImmediately() {

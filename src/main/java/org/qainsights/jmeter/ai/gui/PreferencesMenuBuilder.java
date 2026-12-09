@@ -5,10 +5,13 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 
+import javax.swing.ButtonGroup;
 import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JMenu;
 import javax.swing.JOptionPane;
+import javax.swing.JRadioButtonMenuItem;
 
+import org.qainsights.jmeter.ai.agent.AgentReviewMode;
 import org.qainsights.jmeter.ai.utils.AiConfig;
 import org.qainsights.jmeter.ai.utils.UserPropertiesWriter;
 import org.slf4j.Logger;
@@ -24,7 +27,6 @@ final class PreferencesMenuBuilder {
     private static final Logger log = LoggerFactory.getLogger(PreferencesMenuBuilder.class);
 
     static final String STREAMING_KEY = "jmeter.ai.streaming.enabled";
-    static final String CONFIRM_DESTRUCTIVE_KEY = "jmeter.ai.agent.confirm.destructive";
     static final String SESSION_RESTORE_KEY = "jmeter.ai.session.restore";
     static final String RESPONSE_CHIME_KEY = "jmeter.ai.response.chime";
 
@@ -41,10 +43,7 @@ final class PreferencesMenuBuilder {
                 "Stream responses",
                 STREAMING_KEY, true,
                 "Show tokens as they arrive (disable behind proxies that buffer SSE streams)"));
-        menu.add(toggle(dialogParent, propertiesPath,
-                "Confirm destructive agent actions",
-                CONFIRM_DESTRUCTIVE_KEY, true,
-                "Ask before Agent Mode deletes, moves, opens plans, or applies correlations"));
+        menu.add(defaultAgentMode(dialogParent, propertiesPath));
         menu.add(toggle(dialogParent, propertiesPath,
                 "Restore last chat on open",
                 SESSION_RESTORE_KEY, false,
@@ -57,6 +56,38 @@ final class PreferencesMenuBuilder {
                 "Reduce motion",
                 MotionPreference.REDUCE_MOTION_KEY, false,
                 "Replace rotating borders and tree glow animations with static indicators"));
+        return menu;
+    }
+
+    private static JMenu defaultAgentMode(Component dialogParent, Path propertiesPath) {
+        JMenu menu = new JMenu("Default agent mode");
+        ButtonGroup group = new ButtonGroup();
+        for (AgentReviewMode mode : AgentReviewMode.values()) {
+            JRadioButtonMenuItem item = new JRadioButtonMenuItem(mode.label());
+            item.setActionCommand(mode.value());
+            item.setToolTipText(mode.description());
+            group.add(item);
+            menu.add(item);
+            item.setSelected(mode == AgentReviewMode.configured());
+            item.addActionListener(e -> {
+                AgentReviewMode previous = AgentReviewMode.configured();
+                LinkedHashMap<String, String> settings = new LinkedHashMap<>();
+                settings.put(AgentReviewMode.KEY, mode.value());
+                try {
+                    UserPropertiesWriter.apply(propertiesPath, settings);
+                } catch (IOException ex) {
+                    group.getElements().asIterator().forEachRemaining(button -> {
+                        if (previous.value().equals(button.getActionCommand())) {
+                            button.setSelected(true);
+                        }
+                    });
+                    log.warn("Could not update preference {}", AgentReviewMode.KEY, ex);
+                    JOptionPane.showMessageDialog(dialogParent,
+                            "Could not save preference to user.properties:\n" + ex.getMessage(),
+                            "Preferences", JOptionPane.ERROR_MESSAGE);
+                }
+            });
+        }
         return menu;
     }
 

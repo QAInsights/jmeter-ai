@@ -14,9 +14,11 @@ import javax.swing.SwingWorker;
 
 import org.apache.jmeter.gui.GuiPackage;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
+import org.qainsights.jmeter.ai.agent.AgentReviewMode;
 import org.qainsights.jmeter.ai.agent.AgentRunListeners;
 import org.qainsights.jmeter.ai.agent.JMeterAgent;
 import org.qainsights.jmeter.ai.agent.jmeter.EdtExecutor;
+import org.qainsights.jmeter.ai.agent.jmeter.InteractivePlanReview;
 import org.qainsights.jmeter.ai.agent.jmeter.OwnedGuiTestRun;
 import org.qainsights.jmeter.ai.agent.jmeter.TestRunController;
 import org.qainsights.jmeter.ai.agent.loop.AgentLoop;
@@ -183,7 +185,12 @@ final class AgentCommandRunner {
         AtomicBoolean offeredFix = new AtomicBoolean();
         AtomicBoolean cancelled = new AtomicBoolean();
         AtomicBoolean attemptedPlanEdit = new AtomicBoolean();
+        AtomicBoolean attemptedUnstagedEdit = new AtomicBoolean();
         AtomicBoolean editedPlan = new AtomicBoolean();
+        AgentReviewMode mode = cb.getAgentReviewMode();
+        TranscriptPlanReviewer reviewer = new TranscriptPlanReviewer(cb);
+        InteractivePlanReview review = new InteractivePlanReview(
+                mode == null ? AgentReviewMode.configured() : mode, reviewer);
         org.qainsights.jmeter.ai.fix.PlanBackup backups = new org.qainsights.jmeter.ai.fix.PlanBackup();
         AtomicReference<Thread> runningThread = new AtomicReference<>();
 
@@ -239,7 +246,12 @@ final class AgentCommandRunner {
                                             if (changesPlan(call)) {
                                                 attemptedPlanEdit.set(true);
                                             }
-                                            glowController.onToolCallStarted(elementIdOf(call));
+                                            if (!InteractivePlanReview.stages(call.getName())) {
+                                                if (changesPlan(call)) {
+                                                    attemptedUnstagedEdit.set(true);
+                                                }
+                                                glowController.onToolCallStarted(elementIdOf(call));
+                                            }
                                         },
                                         reasoning -> {
                                             if (!cancelled.get()) {
@@ -264,7 +276,7 @@ final class AgentCommandRunner {
                                             if (changesPlan(call)) {
                                                 editedPlan.set(true);
                                             }
-                                        }, testRunController),
+                                        }, testRunController, review),
                                 cancelled::get);
                     } finally {
                         glowController.onRunFinished();
@@ -368,14 +380,14 @@ final class AgentCommandRunner {
                             errorMessage, selectedModel);
                 } finally {
                     boolean current = stillCurrent == null || stillCurrent.getAsBoolean();
+                    boolean needsRunUndo = attemptedUnstagedEdit.get() || review.appliedWithoutReview();
                     if (backupFile != null) {
-                        if (attemptedPlanEdit.get() && current) {
-                            attachUndoFooterIfChanged(backups, backupFile, beforeSnapshot, beforeHash,
-                                    attemptedPlanEdit.get());
+                        if (needsRunUndo && current) {
+                            attachUndoFooterIfChanged(backups, backupFile, beforeSnapshot, beforeHash, review, reviewer);
                         } else {
                             releaseBackup(backups, backupFile);
                         }
-                    } else if (editedPlan.get() && current) {
+                    } else if (editedPlan.get() && current && (needsRunUndo || review.appliedGroups() == 0)) {
                         cb.appendMessageToChat("The agent changed the test plan, but a backup could not be created. "
                                 + "Undo is unavailable for this run.");
                     }
@@ -402,25 +414,33 @@ final class AgentCommandRunner {
             java.io.File backupFile,
             java.util.Map<String, org.qainsights.jmeter.ai.fix.PlanDiff.ElementSnapshot> beforeSnapshot,
             String beforeHash,
-            boolean mutatedPlan) {
+            InteractivePlanReview review, TranscriptPlanReviewer reviewer) {
         String completedHash = FixCommandRunner.currentPlanTreeHash();
         String summary = null;
+        int changedNodes = 0;
         java.util.Map<String, org.qainsights.jmeter.ai.fix.PlanDiff.ElementSnapshot> afterSnapshot = captureTreeSnapshot();
         if (beforeSnapshot != null && afterSnapshot != null) {
             org.qainsights.jmeter.ai.fix.PlanDiff diff =
                     org.qainsights.jmeter.ai.fix.PlanDiff.between(beforeSnapshot, afterSnapshot);
+            changedNodes = diff.added().size() + diff.removed().size() + diff.modified().size();
             if (!diff.added().isEmpty() || !diff.removed().isEmpty() || !diff.modified().isEmpty()) {
                 summary = formatDiffSummary(diff);
             }
         }
-        if (summary == null && (beforeHash != null && completedHash != null
-                ? !beforeHash.equals(completedHash) : mutatedPlan)) {
+        if (summary == null && (beforeHash == null || completedHash == null || !beforeHash.equals(completedHash))) {
             summary = "Test plan modified by agent";
         }
         if (summary != null) {
             JMeterTreeNode completedRoot = currentPlanRoot();
-            cb.appendAgentUndoFooter(summary, () -> restoreBackup(backups, backupFile, completedHash, completedRoot),
-                    () -> releaseBackup(backups, backupFile));
+            BooleanSupplier undo = () -> restoreBackup(backups, backupFile, completedHash, completedRoot);
+            Runnable release = () -> releaseBackup(backups, backupFile);
+            reviewer.useRunUndo();
+            if (review.mode() == AgentReviewMode.FULL_AUTO) {
+                cb.appendAgentRunSummary(Math.max(1, Math.max(changedNodes, review.appliedGroups())),
+                        summary, undo, release);
+            } else {
+                cb.appendAgentUndoFooter(summary, undo, release);
+            }
         } else {
             releaseBackup(backups, backupFile);
         }
