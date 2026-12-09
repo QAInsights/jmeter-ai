@@ -1,0 +1,366 @@
+package org.qainsights.jmeter.ai.agent.jmeter;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Collectors;
+
+import javax.swing.SwingUtilities;
+
+import org.apache.jmeter.assertions.ResponseAssertion;
+import org.apache.jmeter.control.GenericController;
+import org.apache.jmeter.gui.GuiPackage;
+import org.apache.jmeter.gui.tree.JMeterTreeModel;
+import org.apache.jmeter.gui.tree.JMeterTreeNode;
+import org.apache.jmeter.protocol.http.control.HeaderManager;
+import org.apache.jmeter.protocol.http.sampler.HTTPSamplerBase;
+import org.apache.jmeter.protocol.http.sampler.HTTPSamplerProxy;
+import org.apache.jmeter.testelement.TestElement;
+import org.apache.jmeter.testelement.property.BooleanProperty;
+import org.apache.jmeter.testelement.property.CollectionProperty;
+import org.apache.jmeter.testelement.property.IntegerProperty;
+import org.apache.jmeter.threads.ThreadGroup;
+import org.apache.jmeter.util.JMeterUtils;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.Group;
+import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.Kind;
+import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.NodeId;
+import org.qainsights.jmeter.ai.agent.jmeter.PlanEditProposal.LivePlan;
+import org.qainsights.jmeter.ai.agent.jmeter.PlanEditProposal.Status;
+import org.qainsights.jmeter.ai.agent.tool.ToolResult;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mockStatic;
+
+class PlanEditProposalTest {
+    private final JMeterTreeModel model = new JMeterTreeModel(new Object());
+    private final JMeterTreeNode plan = namedPlan();
+    private final JMeterTreeNode users = add(plan, new ThreadGroup(), "Users");
+    private final JMeterTreeNode request = add(users, new HTTPSamplerProxy(), "Login");
+    private final ElementIdResolver ids = new ElementIdResolver();
+    private final AtomicInteger commits = new AtomicInteger();
+
+    @BeforeAll
+    static void initJMeter() {
+        if (JMeterUtils.getJMeterProperties() == null) {
+            JMeterUtils.loadJMeterProperties("nonexistent.properties");
+        }
+    }
+
+    @Test
+    void stagesRenameTypedUpdateAndToggleButAppliesOnlyTheChosenNode() {
+        HTTPSamplerBase sampler = (HTTPSamplerBase) request.getTestElement();
+        sampler.setProperty(new IntegerProperty(HTTPSamplerBase.RESPONSE_TIMEOUT, 5000));
+        JMeterTreeNode other = add(users, new HTTPSamplerProxy(), "Other");
+        other.getTestElement().setEnabled(true);
+        PlanEditProposal proposal = capture();
+        stage(proposal, "rename_element", request, "new_name", "Sign in");
+        NodeId stableId = proposal.review().groups().get(0).id();
+        stage(proposal, "update_element_property", id(users) + "/Sign in", "property",
+                HTTPSamplerBase.RESPONSE_TIMEOUT, "value", 30000);
+        stage(proposal, "toggle_element", other, "enabled", false);
+
+        PlanChangeSet review = proposal.review();
+        Group changed = review.groups().get(0);
+        assertEquals(stableId, changed.id());
+        var timeout = changed.nodes().get(0).properties().stream()
+                .filter(p -> p.name().equals(HTTPSamplerBase.RESPONSE_TIMEOUT)).findFirst().orElseThrow();
+        assertEquals(5000, assertInstanceOf(IntegerProperty.class, timeout.before()).getIntValue());
+        assertEquals(30000, assertInstanceOf(IntegerProperty.class, timeout.after()).getIntValue());
+        timeout.after().setObjectValue(10);
+        assertEquals(30000, timeout.after().getIntValue());
+        assertEquals("Login", request.getName());
+        assertEquals(5000, sampler.getPropertyAsInt(HTTPSamplerBase.RESPONSE_TIMEOUT));
+        assertTrue(other.isEnabled());
+
+        var committed = proposal.commit(review, Set.of(stableId));
+        assertEquals(Status.APPLIED, committed.status());
+        assertEquals(List.of(changed), committed.applied());
+        assertSame(request, committed.survivingNodes().get(stableId));
+        assertSame(sampler, request.getTestElement());
+        assertEquals("Sign in", request.getName());
+        assertEquals(30000, sampler.getPropertyAsInt(HTTPSamplerBase.RESPONSE_TIMEOUT));
+        assertTrue(other.isEnabled());
+        assertEquals(1, commits.get());
+        assertEquals(Status.CLOSED, proposal.commit(review, Set.of(stableId)).status());
+    }
+
+    @Test
+    void commitsFlatAndStructuredListsAndTogglePreservingTypesAndRedactingDisplay() {
+        JMeterTreeNode assertion = add(request, new ResponseAssertion(), "Response");
+        JMeterTreeNode headers = add(request, new HeaderManager(), "Headers");
+        request.getTestElement().setEnabled(true);
+        PlanEditProposal proposal = capture();
+        stage(proposal, "set_property_list", assertion, "property", "Asserion.test_strings",
+                "values", List.of("ok", "next"));
+        stage(proposal, "set_structured_property_list", headers, "property", HeaderManager.HEADERS,
+                "entries", List.of(Map.of("name", "X-Private-Token", "value", "very-sensitive")));
+        stage(proposal, "toggle_element", request, "enabled", false);
+
+        PlanChangeSet review = proposal.review();
+        var properties = review.groups().stream().flatMap(g -> g.nodes().get(0).properties().stream()).toList();
+        var headerChange = properties.stream().filter(p -> p.name().equals(HeaderManager.HEADERS))
+                .findFirst().orElseThrow();
+        assertFalse(headerChange.displayAfter().contains("very-sensitive"));
+        assertInstanceOf(CollectionProperty.class, headerChange.after());
+        assertInstanceOf(BooleanProperty.class, properties.stream().filter(p -> p.name().equals(TestElement.ENABLED))
+                .findFirst().orElseThrow().after());
+        assertEquals(0, ((HeaderManager) headers.getTestElement()).size());
+        assertEquals(3, commitAll(proposal).applied().size());
+        assertEquals("next", ((ResponseAssertion) assertion.getTestElement()).getTestStrings().get(1).getStringValue());
+        assertEquals("very-sensitive", ((HeaderManager) headers.getTestElement()).get(0).getValue());
+        assertFalse(request.isEnabled());
+    }
+
+    @Test
+    void acceptsAddedParentAndChildWithNativeDefaults() {
+        try (var gui = mockStatic(GuiPackage.class)) {
+            PlanEditProposal proposal = capture();
+            stage(proposal, "add_element", Map.of("element_type", "ThreadGroup", "parent_id", id(plan),
+                    "name", "Extra"));
+            stage(proposal, "add_element", Map.of("element_type", "GenericController", "parent_id", id(plan) + "/Extra",
+                    "name", "Container"));
+            assertEquals(1, plan.getChildCount());
+            var result = commitAll(proposal);
+            assertEquals(1, result.applied().size());
+            assertEquals(2, result.applied().get(0).nodes().size());
+            JMeterTreeNode extra = (JMeterTreeNode) plan.getChildAt(1);
+            ThreadGroup group = assertInstanceOf(ThreadGroup.class, extra.getTestElement());
+            assertEquals(1, group.getNumThreads());
+            assertNotNull(group.getSamplerController());
+            assertEquals("Container", ((JMeterTreeNode) extra.getChildAt(0)).getName());
+            gui.verifyNoInteractions();
+        }
+    }
+
+    @Test
+    void addingGroupingAndDependentMoveDoNotTouchGuiPackage() {
+        try (var gui = mockStatic(GuiPackage.class)) {
+            PlanEditProposal proposal = capture();
+            String container = id(users) + "/Container";
+            stage(proposal, "add_element", Map.of("element_type", "GenericController", "parent_id", id(users),
+                    "name", "Container"));
+            stage(proposal, "add_element", Map.of("element_type", "GenericController", "parent_id", container,
+                    "name", "Nested"));
+            stage(proposal, "move_element", request, "new_parent_id", container);
+            stage(proposal, "add_element", Map.of("element_type", "JSONPostProcessor", "parent_id", container + "/Login",
+                    "name", "Extract"));
+            PlanChangeSet review = proposal.review();
+            Group parent = review.groups().get(0);
+            Group move = review.groups().get(1);
+            assertEquals(2, parent.nodes().size());
+            assertTrue(move.requires().contains(parent.id()));
+            assertEquals(1, users.getChildCount());
+            assertTrue(proposal.commit(review, Set.of(parent.nodes().get(1).id(), move.id())).applied().isEmpty());
+            assertSame(users, request.getParent());
+            assertEquals(0, commits.get());
+            gui.verifyNoInteractions();
+        }
+    }
+
+    @Test
+    void acceptsAddedSubtreeReorderedSiblingAndRemovedOriginalSubtree() {
+        JMeterTreeNode child = add(request, new ResponseAssertion(), "Response");
+        JMeterTreeNode kept = add(users, new HTTPSamplerProxy(), "Kept");
+        JMeterTreeNode other = add(users, new HTTPSamplerProxy(), "Other");
+        PlanEditProposal proposal = capture();
+        stage(proposal, "duplicate_element", request);
+        stage(proposal, "reorder_element", other, "new_index", 0);
+        stage(proposal, "delete_element", id(users) + "/Login[1]", "force", true);
+
+        PlanChangeSet review = proposal.review();
+        assertEquals(3, review.groups().size());
+        assertEquals(List.of(1, 2, 2), review.groups().stream().map(g -> g.nodes().size()).toList());
+        assertEquals(Set.of(Kind.MOVED), review.groups().get(0).nodes().get(0).kinds());
+        assertEquals(2, review.groups().get(0).nodes().get(0).before().index());
+        assertEquals(0, review.groups().get(0).nodes().get(0).after().index());
+        assertSame(request, users.getChildAt(0));
+        assertSame(child, request.getChildAt(0));
+
+        assertEquals(review.groups(), commitAll(proposal).applied());
+        assertSame(other, users.getChildAt(0));
+        JMeterTreeNode copy = (JMeterTreeNode) users.getChildAt(1);
+        assertNotSame(request, copy);
+        assertEquals("Login", copy.getName());
+        assertNotSame(child, copy.getChildAt(0));
+        assertSame(kept, users.getChildAt(2));
+        assertNull(request.getParent());
+    }
+
+    @Test
+    void acceptsMovePreservingIdentityAndAddsExtractorUnderTheMovedNode() {
+        JMeterTreeNode container = add(users, new GenericController(), "Container");
+        PlanEditProposal proposal = capture();
+        stage(proposal, "move_element", request, "new_parent_id", id(container));
+        stage(proposal, "add_element", Map.of("element_type", "JSONPostProcessor",
+                "parent_id", id(container) + "/Login", "name", "Extract"));
+        Group move = proposal.review().groups().get(0);
+        assertNotEquals(move.nodes().get(0).before().parent(), move.nodes().get(0).after().parent());
+        assertEquals(Set.of(move.id()), proposal.review().groups().get(1).requires());
+        assertEquals(2, commitAll(proposal).applied().size());
+        assertSame(request, container.getChildAt(0));
+        assertEquals("Extract", ((JMeterTreeNode) request.getChildAt(0)).getName());
+    }
+
+    @Test
+    void refusesIfFlushChangesTheBaselineOrPlanIdentityChanges() {
+        AtomicReference<Runnable> flush = new AtomicReference<>(() -> request.getTestElement().setComment("editor"));
+        AtomicReference<String> file = new AtomicReference<>("original.jmx");
+        PlanEditProposal proposal = PlanEditProposal.capture(EdtExecutor.swing(), () ->
+                new LivePlan(model, this, file.get(), () -> {
+                    assertTrue(SwingUtilities.isEventDispatchThread());
+                    flush.get().run();
+                }, () -> fail("stale proposal must not commit")));
+        assertEquals("editor", request.getTestElement().getComment());
+        stage(proposal, "rename_element", request, "new_name", "New");
+        flush.set(() -> request.getTestElement().setComment("new editor value"));
+        assertEquals(Status.STALE, commitAll(proposal).status());
+        assertEquals("Login", request.getName());
+
+        flush.set(() -> fail("must not flush a different plan"));
+        file.set("different.jmx");
+        assertEquals(Status.STALE, commitAll(proposal).status());
+    }
+
+    @Test
+    void refusesEqualLookingReplacementAndReviewFromAnEarlierStage() {
+        PlanEditProposal proposal = capture();
+        stage(proposal, "rename_element", request, "new_name", "New");
+        PlanChangeSet earlier = proposal.review();
+        stage(proposal, "toggle_element", id(users) + "/New", "enabled", false);
+        assertEquals(Status.REVIEW_CHANGED, proposal.commit(earlier, Set.of(earlier.groups().get(0).id())).status());
+        JMeterTreeNode replacement = TreeNodeCloner.cloneSubtree(request);
+        model.removeNodeFromParent(request);
+        model.insertNodeInto(replacement, users, 0);
+        assertEquals(Status.STALE, commitAll(proposal).status());
+    }
+
+    @Test
+    void rejectsFileToolsAndKeepsExistingArgumentValidation() {
+        PlanEditProposal proposal = capture();
+        for (String tool : List.of("open_plan", "import_plan_content", "parameterize_values")) {
+            assertEquals("not_stageable", proposal.stage(tool, Map.of()).getErrorCode());
+        }
+        assertEquals("missing_parameter", proposal.stage("rename_element", Map.of()).getErrorCode());
+        assertTrue(proposal.review().groups().isEmpty());
+    }
+
+    @Test
+    void acceptsEmptySelectionOnEmptyPlanWithoutChanges() {
+        model.removeNodeFromParent(users);
+        PlanEditProposal proposal = capture();
+        assertTrue(proposal.review().groups().isEmpty());
+        assertTrue(commitAll(proposal).applied().isEmpty());
+        assertEquals(0, plan.getChildCount());
+        assertEquals(0, commits.get());
+    }
+
+    @Test
+    void deleteAndReaddSameNameProducesTwoIdentitiesAndDoesNotRetargetDuplicateSibling() {
+        JMeterTreeNode same = add(users, new HTTPSamplerProxy(), "Login");
+        PlanEditProposal proposal = capture();
+        stage(proposal, "delete_element", id(request));
+        stage(proposal, "add_element", Map.of("element_type", "HTTPSamplerProxy", "parent_id", id(users),
+                "name", "Login"));
+        PlanChangeSet review = proposal.review();
+        Group added = review.groups().get(0);
+        Group removed = review.groups().get(1);
+        assertNotEquals(added.id(), removed.id());
+        assertEquals(List.of(added), proposal.commit(review, Set.of(added.id())).applied());
+        assertSame(request, users.getChildAt(0));
+        assertSame(same, users.getChildAt(1));
+        assertEquals("Login", ((JMeterTreeNode) users.getChildAt(2)).getName());
+    }
+
+    @Test
+    void rejectsCyclesAndOutOfBoundsReordersButAllowsLastIndex() {
+        JMeterTreeNode controller = add(users, new GenericController(), "Outer");
+        JMeterTreeNode nested = add(controller, new GenericController(), "Inner");
+        PlanEditProposal proposal = capture();
+        assertFalse(proposal.stage("move_element", Map.of("element_id", id(controller),
+                "new_parent_id", id(nested))).isSuccess());
+        assertFalse(proposal.stage("reorder_element", Map.of("element_id", id(request), "new_index", 2)).isSuccess());
+        assertTrue(proposal.review().groups().isEmpty());
+        stage(proposal, "reorder_element", request, "new_index", 1);
+        assertEquals(1, commitAll(proposal).applied().size());
+        assertSame(request, users.getChildAt(1));
+        assertSame(nested, controller.getChildAt(0));
+    }
+
+    @Test
+    void preservesLongUnicodeValuesAndDoesNotExposePasswordInDisplay() {
+        request.getTestElement().setProperty("example.password", "old-password");
+        String comment = "測試 🔐 ".repeat(4000);
+        PlanEditProposal proposal = capture();
+        stage(proposal, "update_element_property", request, "property", TestElement.COMMENTS, "value", comment);
+        stage(proposal, "update_element_property", request, "property", "example.password", "value", "new-password");
+        var change = proposal.review().groups().get(0).nodes().get(0);
+        var password = change.properties().stream().filter(p -> p.name().equals("example.password"))
+                .findFirst().orElseThrow();
+        assertEquals("[REDACTED]", password.displayBefore());
+        assertEquals("[REDACTED]", password.displayAfter());
+        assertEquals("new-password", password.after().getStringValue());
+        assertEquals(1, commitAll(proposal).applied().size());
+        assertEquals("new-password", request.getTestElement().getPropertyAsString("example.password"));
+        assertEquals(comment, request.getTestElement().getComment());
+    }
+
+    @Test
+    void stageAndCommitKeepDisabledNodeDisabled() {
+        request.setEnabled(false);
+        PlanEditProposal proposal = capture();
+        stage(proposal, "rename_element", request, "new_name", "Disabled");
+        assertEquals(1, commitAll(proposal).applied().size());
+        assertEquals("Disabled", request.getName());
+        assertFalse(request.isEnabled());
+    }
+
+    private PlanEditProposal capture() {
+        return PlanEditProposal.capture(EdtExecutor.direct(),
+                () -> new LivePlan(model, this, "plan.jmx", () -> { }, commits::incrementAndGet));
+    }
+
+    private static PlanEditProposal.CommitResult commitAll(PlanEditProposal proposal) {
+        PlanChangeSet review = proposal.review();
+        return proposal.commit(review, review.groups().stream().map(Group::id).collect(Collectors.toSet()));
+    }
+
+    private void stage(PlanEditProposal proposal, String tool, JMeterTreeNode node, Object... args) {
+        stage(proposal, tool, id(node), args);
+    }
+
+    private static void stage(PlanEditProposal proposal, String tool, String id, Object... args) {
+        Map<String, Object> arguments = new HashMap<>();
+        arguments.put("element_id", id);
+        for (int i = 0; i < args.length; i += 2) {
+            arguments.put((String) args[i], args[i + 1]);
+        }
+        stage(proposal, tool, arguments);
+    }
+
+    private static void stage(PlanEditProposal proposal, String tool, Map<String, Object> args) {
+        ToolResult result = proposal.stage(tool, args);
+        assertTrue(result.isSuccess(), () -> String.valueOf(result));
+    }
+
+    private String id(JMeterTreeNode node) {
+        return ids.idOf(node);
+    }
+
+    private JMeterTreeNode add(JMeterTreeNode parent, TestElement element, String name) {
+        element.setName(name);
+        JMeterTreeNode node = new JMeterTreeNode(element, model);
+        model.insertNodeInto(node, parent, parent.getChildCount());
+        return node;
+    }
+
+    private JMeterTreeNode namedPlan() {
+        JMeterTreeNode node = (JMeterTreeNode) model.getChild(model.getRoot(), 0);
+        node.setName("Test Plan");
+        return node;
+    }
+}

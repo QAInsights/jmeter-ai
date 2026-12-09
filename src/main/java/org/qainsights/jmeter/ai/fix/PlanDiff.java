@@ -184,10 +184,15 @@ public final class PlanDiff {
         while (iterator.hasNext()) {
             JMeterProperty property = iterator.next();
             String name = property.getName();
-            String value = isSensitive(name) ? "[REDACTED]" : SafeText.redactSensitiveValues(property.getStringValue());
+            String value = displayProperty(property);
             properties.put(name, value == null ? "" : value);
         }
         return orderedMap(properties);
+    }
+
+    public static String displayProperty(JMeterProperty property) {
+        return isSensitive(property.getName()) ? "[REDACTED]"
+                : SafeText.redactSensitiveValues(property.getStringValue());
     }
 
     private static <K, V> Map<K, V> orderedMap(Map<K, V> values) {

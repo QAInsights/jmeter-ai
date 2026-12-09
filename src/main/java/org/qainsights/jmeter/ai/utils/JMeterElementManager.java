@@ -11,6 +11,7 @@ import org.apache.jmeter.samplers.Sampler;
 import org.apache.jmeter.testelement.NonTestElement;
 import org.apache.jmeter.testelement.TestElement;
 import org.apache.jmeter.testelement.TestPlan;
+import org.apache.jmeter.testbeans.gui.TestBeanGUI;
 import org.apache.jmeter.threads.AbstractThreadGroup;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -471,28 +472,8 @@ public class JMeterElementManager {
                 Class<? extends JMeterGUIComponent> guiClass = Class.forName(classInfo.guiClassName)
                         .asSubclass(JMeterGUIComponent.class);
                 guiPackage.updateCurrentNode();
-                TestElement newElement = guiPackage.createTestElement(guiClass, elementClass);
-                newElement.setProperty(TestElement.TEST_CLASS, elementClass.getName());
-                newElement.setProperty(TestElement.GUI_CLASS, guiClass.getName());
-
-                // Special handling for Thread Group to ensure it has a controller
-                // This is necessary because JMeter requires a loop controller for Thread Groups
-                if (normalizedType.equals("threadgroup")) {
-                    log.info("Initializing Thread Group with a Loop Controller");
-                    initializeThreadGroupDefaults((org.apache.jmeter.threads.ThreadGroup) newElement);
-                    log.info("Loop Controller initialized for Thread Group");
-                }
-                if (newElement instanceof HTTPSamplerBase) {
-                    initializeHttpSamplerDefaults((HTTPSamplerBase) newElement);
-                }
-
-                // Set a name for the element
-                if (elementName != null && !elementName.isEmpty()) {
-                    newElement.setName(elementName);
-                } else {
-                    // Use a default name based on the element type
-                    newElement.setName(getDefaultNameForElement(normalizedType));
-                }
+                TestElement newElement = configureNewElement(guiPackage.createTestElement(guiClass, elementClass),
+                        normalizedType, elementName, classInfo);
 
                 log.info("Adding element to node: {}", currentNode.getName());
 
@@ -515,6 +496,42 @@ public class JMeterElementManager {
             log.error("Error adding element to the test plan", e);
             return false;
         }
+    }
+
+    /** Creates an element with the normal add defaults, without selecting a node or accessing GuiPackage. */
+    public static TestElement createDetachedElement(JMeterTreeNode parent, String elementType, String name)
+            throws ReflectiveOperationException {
+        String normalizedType = normalizeElementType(elementType);
+        ElementClassInfo info = ELEMENT_CLASS_MAP.get(normalizedType);
+        if (info == null || !isNodeCompatible(parent, elementType)) {
+            return null;
+        }
+        Class<? extends JMeterGUIComponent> guiClass =
+                Class.forName(info.guiClassName).asSubclass(JMeterGUIComponent.class);
+        JMeterGUIComponent gui = guiClass == TestBeanGUI.class
+                ? new TestBeanGUI(Class.forName(info.modelClassName))
+                : guiClass.getDeclaredConstructor().newInstance();
+        gui.clearGui();
+        TestElement element = configureNewElement(gui.createTestElement(), normalizedType, name, info);
+        gui.clearGui();
+        gui.configure(element);
+        gui.modifyTestElement(element);
+        element.setEnabled(element.isEnabled());
+        return element;
+    }
+
+    private static TestElement configureNewElement(TestElement element, String normalizedType, String name,
+                                                   ElementClassInfo info) {
+        element.setProperty(TestElement.TEST_CLASS, info.modelClassName);
+        element.setProperty(TestElement.GUI_CLASS, info.guiClassName);
+        if (normalizedType.equals("threadgroup")) {
+            initializeThreadGroupDefaults((org.apache.jmeter.threads.ThreadGroup) element);
+        }
+        if (element instanceof HTTPSamplerBase) {
+            initializeHttpSamplerDefaults((HTTPSamplerBase) element);
+        }
+        element.setName(name == null || name.isEmpty() ? getDefaultNameForElement(normalizedType) : name);
+        return element;
     }
 
     /**

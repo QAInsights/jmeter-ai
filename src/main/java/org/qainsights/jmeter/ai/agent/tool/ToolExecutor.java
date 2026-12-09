@@ -75,12 +75,10 @@ public final class ToolExecutor {
 
         Map<String, Object> args = arguments == null ? Collections.emptyMap() : arguments;
 
-        for (ToolParameter required : tool.getSpec().getRequiredParameters()) {
-            if (!args.containsKey(required.getName()) || args.get(required.getName()) == null) {
-                Telemetry.recordTool(toolName, false);
-                return ToolResult.error(ERR_MISSING_PARAMETER,
-                        "Missing required parameter '" + required.getName() + "' for tool '" + toolName + "'");
-            }
+        ToolResult validationError = validateRequiredArguments(tool, args);
+        if (validationError != null) {
+            Telemetry.recordTool(toolName, false);
+            return validationError;
         }
 
         if (stopRequested.getAsBoolean()) {
@@ -117,5 +115,16 @@ public final class ToolExecutor {
             return ToolResult.error(ERR_TOOL_EXCEPTION,
                     "Tool '" + toolName + "' failed: " + e.getMessage());
         }
+    }
+
+    /** Returns a validation error, or null for a complete argument map. */
+    public static ToolResult validateRequiredArguments(Tool tool, Map<String, Object> arguments) {
+        for (ToolParameter required : tool.getSpec().getRequiredParameters()) {
+            if (arguments.get(required.getName()) == null) {
+                return ToolResult.error(ERR_MISSING_PARAMETER, "Missing required parameter '" + required.getName()
+                        + "' for tool '" + tool.getSpec().getName() + "'");
+            }
+        }
+        return null;
     }
 }
