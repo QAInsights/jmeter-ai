@@ -42,6 +42,7 @@ public final class InteractivePlanReview {
     private final Reviewer reviewer;
     private final Supplier<PlanEditProposal> capture;
     private boolean acceptForRun;
+    private boolean appliedWithoutReview;
     private int appliedGroups;
 
     public InteractivePlanReview(AgentReviewMode mode, Reviewer reviewer) {
@@ -60,6 +61,10 @@ public final class InteractivePlanReview {
 
     public int appliedGroups() {
         return appliedGroups;
+    }
+
+    public boolean appliedWithoutReview() {
+        return appliedWithoutReview;
     }
 
     public static boolean stages(String toolName) {
@@ -127,6 +132,7 @@ public final class InteractivePlanReview {
             return outcomes(calls, staged, changes, List.of(), stale());
         }
         appliedGroups += result.applied().size();
+        appliedWithoutReview |= !prompts && !result.applied().isEmpty();
         acceptForRun |= decision.acceptForRun() && result.applied().size() == changes.groups().size();
         return outcomes(calls, staged, changes, result.applied(), null);
     }

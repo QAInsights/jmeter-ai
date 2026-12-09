@@ -1,5 +1,7 @@
 package org.qainsights.jmeter.ai.gui;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.function.BooleanSupplier;
@@ -17,6 +19,7 @@ import org.qainsights.jmeter.ai.agent.jmeter.PlanEditProposal;
 
 final class TranscriptPlanReviewer implements Reviewer {
     private final CommandCallback callback;
+    private final List<PlanReviewCard> applied = new ArrayList<>();
     private PlanReviewCard active;
 
     TranscriptPlanReviewer(CommandCallback callback) {
@@ -88,12 +91,19 @@ final class TranscriptPlanReviewer implements Reviewer {
         SwingUtilities.invokeLater(() -> {
             if (active != null) {
                 switch (result.status()) {
-                    case APPLIED -> active.applied(result.applied());
+                    case APPLIED -> {
+                        active.applied(result.applied());
+                        applied.add(active);
+                    }
                     case CANCELLED -> active.stopped();
                     default -> active.stale();
                 }
                 active = null;
             }
         });
+    }
+
+    void useRunUndo() {
+        applied.forEach(PlanReviewCard::useRunUndo);
     }
 }

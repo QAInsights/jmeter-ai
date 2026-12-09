@@ -22,7 +22,7 @@ public record PlanChangeSet(List<Group> groups) {
 
     public record Position(NodeId parent, int index) { }
 
-    public record PathEntry(String name, String guiClass) { }
+    public record PathEntry(NodeId id, String name, String guiClass) { }
 
     public enum Kind { ADDED, REMOVED, CHANGED, MOVED }
 

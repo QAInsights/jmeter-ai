@@ -4,6 +4,7 @@ import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
+import java.awt.Graphics;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -14,7 +15,6 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 import javax.swing.BorderFactory;
-import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JCheckBox;
 import javax.swing.Icon;
@@ -61,13 +61,13 @@ final class PlanReviewCard extends DsCard {
         }
     };
     private final Map<NodeId, JCheckBox> choices = new LinkedHashMap<>();
-    private final Map<NodeId, JPanel> groupRows = new LinkedHashMap<>();
     private final List<JLabel> labels = new ArrayList<>();
     private final List<DiffText> values = new ArrayList<>();
     private final DsButton reject = button("Reject", DsButton.Kind.GHOST);
     private final DsButton acceptRun = button("Accept all for the rest of this run", DsButton.Kind.GHOST);
     private final DsButton acceptSelected = button("Accept selected", DsButton.Kind.OUTLINED);
     private final DsButton acceptAll = button("Accept all", DsButton.Kind.PRIMARY);
+    private final DsButton undoButton = button("Undo", DsButton.Kind.OUTLINED);
     private boolean pending = true;
 
     PlanReviewCard(PlanChangeSet changes, Consumer<Decision> decide, BooleanSupplier undo) {
@@ -88,8 +88,14 @@ final class PlanReviewCard extends DsCard {
         actions.setOpaque(false);
         footer().add(actions, BorderLayout.CENTER);
         for (Group group : changes.groups()) {
-            addGroup(group);
+            JCheckBox check = new JCheckBox();
+            check.setOpaque(false);
+            check.setSelected(true);
+            check.getAccessibleContext().setAccessibleName("Select " + group.nodes().get(0).name());
+            check.addActionListener(event -> updateChoices());
+            choices.put(group.id(), check);
         }
+        renderTree(changes.groups(), changes.groups().size() > 1);
         reject.addActionListener(event -> {
             stopWaiting();
             rejected();
@@ -110,56 +116,83 @@ final class PlanReviewCard extends DsCard {
         applyTheme();
     }
 
-    private void addGroup(Group group) {
+    private void renderTree(List<Group> groups, boolean selectable) {
+        rows.removeAll();
+        labels.clear();
+        values.clear();
+        Map<NodeId, DiffBranch> branches = new LinkedHashMap<>();
+        groups.stream().flatMap(group -> group.nodes().stream()).filter(node -> node.afterPath().isEmpty())
+                .forEach(node -> addPath(branches, node.beforePath()));
+        groups.stream().flatMap(group -> group.nodes().stream())
+                .forEach(node -> addPath(branches, node.afterPath()));
+        for (Group group : groups) {
+            boolean first = true;
+            for (NodeChange node : group.nodes()) {
+                DiffBranch branch = branches.computeIfAbsent(node.id(),
+                        id -> new DiffBranch(new PathEntry(id, node.name(), "")));
+                branch.change = node;
+                branch.check = selectable && first ? choices.get(group.id()) : null;
+                first = false;
+            }
+        }
+        Map<NodeId, DiffBranch> roots = new LinkedHashMap<>();
+        branches.forEach((id, branch) -> {
+            Map<NodeId, DiffBranch> siblings = branch.parent == null
+                    ? roots : branches.get(branch.parent).children;
+            siblings.put(id, branch);
+        });
+        renderBranches(roots, List.of());
+    }
+
+    private static void addPath(Map<NodeId, DiffBranch> branches, List<PathEntry> path) {
+        NodeId parent = null;
+        for (PathEntry part : path) {
+            DiffBranch branch = branches.computeIfAbsent(part.id(), ignored -> new DiffBranch(part));
+            branch.path = part;
+            branch.parent = parent;
+            parent = part.id();
+        }
+    }
+
+    private void renderBranches(Map<NodeId, DiffBranch> branches, List<Boolean> ancestors) {
+        int remaining = branches.size();
+        for (DiffBranch branch : branches.values()) {
+            List<Boolean> guides = new ArrayList<>(ancestors);
+            guides.add(--remaining > 0);
+            renderRow(branch, guides);
+            renderBranches(branch.children, guides);
+        }
+    }
+
+    private void renderRow(DiffBranch branch, List<Boolean> guides) {
+        int depth = guides.size() - 1;
+        int indentation = indent(depth);
+        JPanel heading = new JPanel(new WrapLayout(FlowLayout.LEFT, UiTokens.SPACE_1, UiTokens.SPACE_1));
+        heading.setOpaque(false);
+        heading.setBorder(BorderFactory.createEmptyBorder(0, indentation, 0, 0));
+        heading.setAlignmentX(Component.LEFT_ALIGNMENT);
         JPanel entry = column();
-        entry.setBorder(BorderFactory.createEmptyBorder(UiTokens.SPACE_2, 0, UiTokens.SPACE_2, 0));
-        groupRows.put(group.id(), entry);
-        JCheckBox check = new JCheckBox();
-        check.setOpaque(false);
-        check.setSelected(true);
-        check.getAccessibleContext().setAccessibleName("Select " + group.nodes().get(0).name());
-        check.addActionListener(event -> updateChoices());
-        choices.put(group.id(), check);
-        List<PathEntry> previous = List.of();
-        for (int i = 0; i < group.nodes().size(); i++) {
-            NodeChange node = group.nodes().get(i);
-            List<PathEntry> path = node.afterPath().isEmpty() ? node.beforePath() : node.afterPath();
-            int depth = Math.max(0, path.size() - 1);
-            boolean shared = true;
-            for (int j = 0; j < depth; j++) {
-                PathEntry ancestor = path.get(j);
-                shared &= j < previous.size() && previous.get(j).equals(ancestor);
-                if (!shared) {
-                    JLabel context = text(ancestor.name());
-                    context.setIcon(icon(ancestor));
-                    context.setBorder(BorderFactory.createEmptyBorder(0, indent(j), 0, 0));
-                    entry.add(context);
-                }
-            }
-            previous = path;
-            JPanel heading = new JPanel(new WrapLayout(FlowLayout.LEFT, UiTokens.SPACE_1, 0));
-            heading.setOpaque(false);
-            heading.setBorder(BorderFactory.createEmptyBorder(0, indent(depth), 0, 0));
-            heading.setAlignmentX(Component.LEFT_ALIGNMENT);
-            if (i == 0 && changes.groups().size() > 1) {
-                heading.add(check);
-            } else if (changes.groups().size() > 1) {
-                heading.add(Box.createHorizontalStrut(UiTokens.SPACE_4));
-            }
-            JLabel name = plainLabel(node.name());
-            if (!path.isEmpty()) {
-                name.setIcon(icon(path.get(depth)));
-            }
-            heading.add(name);
+        NodeChange node = branch.change;
+        if (branch.check != null) {
+            heading.add(branch.check);
+        }
+        JLabel name = node == null ? text(branch.path.name()) : plainLabel(node.name());
+        name.setIcon(icon(branch.path));
+        heading.add(name);
+        if (node != null) {
             for (Kind kind : Kind.values()) {
                 if (node.kinds().contains(kind)) {
                     heading.add(pill(kind));
                 }
             }
-            entry.add(heading);
+        }
+        entry.add(heading);
+        if (node != null) {
             if (node.kinds().contains(Kind.MOVED)) {
-                entry.add(text(position(node.beforePath(), node.before().index()) + " → "
-                        + position(node.afterPath(), node.after().index())));
+                JLabel movement = text(position(node.beforePath(), node.before().index()) + " → "
+                        + position(node.afterPath(), node.after().index()));
+                movement.setBorder(BorderFactory.createEmptyBorder(0, indentation + UiTokens.SPACE_4, 0, 0));
+                entry.add(movement);
             }
             node.properties().stream()
                     .filter(property -> !"TestElement.gui_class".equals(property.name())
@@ -168,7 +201,43 @@ final class PlanReviewCard extends DsCard {
                     .forEach(property -> addValue(entry, indent(depth) + UiTokens.SPACE_4, propertyLabel(property.name()),
                             property.displayBefore(), property.displayAfter()));
         }
-        rows.add(entry);
+        JPanel row = new JPanel(new BorderLayout()) {
+            @Override
+            protected void paintComponent(Graphics graphics) {
+                super.paintComponent(graphics);
+                int visibleDepth = Math.min(depth, 4);
+                if (visibleDepth == 0) {
+                    return;
+                }
+                graphics.setColor(ThemeColors.border());
+                for (int i = 1; i < visibleDepth; i++) {
+                    if (guides.get(i)) {
+                        int x = indent(i - 1) + UiTokens.SPACE_2;
+                        graphics.drawLine(x, 0, x, getHeight() - 1);
+                    }
+                }
+                int x = indent(visibleDepth - 1) + UiTokens.SPACE_2;
+                int y = heading.getHeight() / 2;
+                graphics.drawLine(x, 0, x, guides.get(depth) ? getHeight() - 1 : y);
+                graphics.drawLine(x, y, indentation, y);
+            }
+        };
+        row.setOpaque(false);
+        row.setAlignmentX(Component.LEFT_ALIGNMENT);
+        row.add(entry);
+        rows.add(row);
+    }
+
+    private static final class DiffBranch {
+        private PathEntry path;
+        private NodeId parent;
+        private final Map<NodeId, DiffBranch> children = new LinkedHashMap<>();
+        private NodeChange change;
+        private JCheckBox check;
+
+        private DiffBranch(PathEntry path) {
+            this.path = path;
+        }
     }
 
     private static int indent(int depth) {
@@ -389,9 +458,8 @@ final class PlanReviewCard extends DsCard {
             return;
         }
         collapse("Applied " + applied.size() + " of " + changes.groups().size() + " changes");
-        groupRows.values().forEach(row -> row.setVisible(false));
-        applied.forEach(group -> groupRows.get(group.id()).setVisible(true));
-        choices.values().forEach(check -> check.setVisible(false));
+        renderTree(applied, false);
+        applyTheme();
         DsButton view = button("View diff", DsButton.Kind.GHOST);
         view.addActionListener(event -> {
             scroll.setVisible(!scroll.isVisible());
@@ -399,7 +467,6 @@ final class PlanReviewCard extends DsCard {
             revalidate();
             repaint();
         });
-        DsButton undoButton = button("Undo", DsButton.Kind.OUTLINED);
         undoButton.addActionListener(event -> {
             if (undo.getAsBoolean()) {
                 collapse("Undone");
@@ -411,6 +478,12 @@ final class PlanReviewCard extends DsCard {
         actions.add(view);
         actions.add(undoButton);
         footer();
+    }
+
+    void useRunUndo() {
+        actions.remove(undoButton);
+        actions.revalidate();
+        actions.repaint();
     }
 
     private void collapse(String title) {

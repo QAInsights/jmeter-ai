@@ -12,6 +12,7 @@ import java.util.stream.Stream;
 
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
+import javax.swing.JLabel;
 import javax.swing.SwingUtilities;
 
 import org.junit.jupiter.api.Test;
@@ -21,16 +22,46 @@ import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.Group;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.Kind;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.NodeChange;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.NodeId;
+import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.PathEntry;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PlanReviewCardTest {
+    private static final PathEntry ROOT = pathEntry("Test Plan");
     private final Group parent = group("Controller", Set.of());
     private final Group child = group("Sampler", Set.of(parent.id()));
     private final Group other = group("Timer", Set.of());
     private final PlanChangeSet changes = new PlanChangeSet(List.of(parent, child, other));
+
+    @Test
+    void mergesSharedAncestorsButKeepsSameNamedSiblingsAndFiltersAppliedTree() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            var left = pathEntry("Controller");
+            var right = pathEntry("Controller");
+            var first = group(List.of(ROOT, left, pathEntry("First")), Set.of());
+            var second = group(List.of(ROOT, right, pathEntry("Second")), Set.of());
+            var third = group(List.of(ROOT, left, pathEntry("Third")), Set.of());
+            var card = new PlanReviewCard(new PlanChangeSet(List.of(first, second, third)), ignored -> { }, () -> true);
+            assertEquals(List.of("Test Plan", "Controller", "First", "Third", "Controller", "Second"),
+                    treeLabels(card));
+            card.applied(List.of(second));
+            button(card, "View diff").doClick(0);
+            assertEquals(List.of("Test Plan", "Controller", "Second"), treeLabels(card));
+            assertFalse(children(card).anyMatch(JCheckBox.class::isInstance));
+            card.useRunUndo();
+            assertFalse(children(card).filter(JButton.class::isInstance).map(JButton.class::cast)
+                    .anyMatch(button -> "Undo".equals(button.getText())));
+            assertTrue(button(card, "Hide diff").isVisible());
+        });
+    }
+
+    private static List<String> treeLabels(PlanReviewCard card) {
+        return children(card).filter(JLabel.class::isInstance).map(JLabel.class::cast)
+                .map(JLabel::getText)
+                .filter(List.of("Test Plan", "Controller", "First", "Second", "Third")::contains).toList();
+    }
 
     @Test
     void filtersDependentGroupsAndShowsOnlyAppliedChanges() throws Exception {
@@ -110,11 +141,18 @@ class PlanReviewCardTest {
     }
 
     private static Group group(String name, Set<NodeId> requires) {
-        NodeId id = new NodeId(UUID.randomUUID());
-        var path = List.of(new PlanChangeSet.PathEntry("Test Plan", ""), new PlanChangeSet.PathEntry(name, ""));
-        NodeChange node = new NodeChange(id, Set.of(Kind.CHANGED), name, "TestElement",
+        return group(List.of(ROOT, pathEntry(name)), requires);
+    }
+
+    private static PathEntry pathEntry(String name) {
+        return new PathEntry(new NodeId(UUID.randomUUID()), name, "");
+    }
+
+    private static Group group(List<PathEntry> path, Set<NodeId> requires) {
+        PathEntry leaf = path.get(path.size() - 1);
+        NodeChange node = new NodeChange(leaf.id(), Set.of(Kind.CHANGED), leaf.name(), "TestElement",
                 null, null, path, path, List.of());
-        return new Group(id, List.of(node), requires);
+        return new Group(leaf.id(), List.of(node), requires);
     }
 
     private static JButton button(Container root, String name) {

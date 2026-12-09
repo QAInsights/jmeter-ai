@@ -148,6 +148,7 @@ class PlanEditProposalTest {
         };
         assertTrue(new AgentLoop(chat, new ToolExecutor(registry, Set.of(), null, review), 2)
                 .run("Batch", null).isCompleted());
+        assertFalse(review.appliedWithoutReview());
     }
 
     @Test
@@ -200,6 +201,7 @@ class PlanEditProposalTest {
                 Map.of("element_id", id(request), "force", true), () -> false).getErrorCode());
         assertSame(users, request.getParent());
         assertEquals(1, run.appliedGroups());
+        assertTrue(run.appliedWithoutReview());
     }
 
     @Test

@@ -51,7 +51,7 @@ final class PlanProposalChanges {
                 changes.computeIfAbsent(groupId, key -> new ArrayList<>()).add(new NodeChange(id, kinds,
                         element.getName(), element.getClass().getName(),
                         old == null ? null : old.position(), next == null ? null : next.position(),
-                        path(old, before), path(next, after), properties));
+                        path(id, before), path(id, after), properties));
             }
         }
 
@@ -103,12 +103,14 @@ final class PlanProposalChanges {
                 .toList());
     }
 
-    private static List<PathEntry> path(Node node, Map<NodeId, Node> nodes) {
+    private static List<PathEntry> path(NodeId id, Map<NodeId, Node> nodes) {
         java.util.ArrayDeque<PathEntry> path = new java.util.ArrayDeque<>();
+        Node node = nodes.get(id);
         while (node != null && node.position().parent() != null) {
-            path.addFirst(new PathEntry(node.element().getName(),
+            path.addFirst(new PathEntry(id, node.element().getName(),
                     node.element().getPropertyAsString("TestElement.gui_class")));
-            node = nodes.get(node.position().parent());
+            id = node.position().parent();
+            node = nodes.get(id);
         }
         return List.copyOf(path);
     }
