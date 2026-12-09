@@ -10,6 +10,8 @@ import javax.swing.ButtonGroup;
 import javax.swing.JPopupMenu;
 import javax.swing.JRadioButtonMenuItem;
 import org.qainsights.jmeter.ai.agent.AgentReviewMode;
+import org.qainsights.jmeter.ai.telemetry.Telemetry;
+import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
 import org.qainsights.jmeter.ai.gui.ds.DsButton;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 
@@ -53,6 +55,8 @@ final class InteractionModeSelector extends JPanel {
         segmentedControl.setItemEnabled(Mode.AGENT, agentAvailable);
         chatButton().getAccessibleContext().setAccessibleName("Chat mode");
         agentButton().getAccessibleContext().setAccessibleName("Agent mode");
+        chatButton().addActionListener(event -> recordModeSwitch(Mode.CHAT));
+        agentButton().addActionListener(event -> recordModeSwitch(Mode.AGENT));
 
         add(segmentedControl);
         approval.setIcon(ChevronIcons.down(10));
@@ -70,6 +74,13 @@ final class InteractionModeSelector extends JPanel {
 
     boolean isAgentSelected() {
         return model.getSelectedItem() == Mode.AGENT;
+    }
+
+    private void recordModeSwitch(Mode target) {
+        if (model.getSelectedItem() != target) {
+            Telemetry.record(target == Mode.CHAT ? TelemetryFeature.MODE_SWITCH_CHAT
+                    : TelemetryFeature.MODE_SWITCH_AGENT);
+        }
     }
 
     AgentReviewMode reviewMode() {
@@ -104,6 +115,13 @@ final class InteractionModeSelector extends JPanel {
             group.add(item);
             menu.add(item);
             item.addActionListener(event -> {
+                if (mode != reviewMode()) {
+                    Telemetry.record(switch (mode) {
+                        case REVIEW -> TelemetryFeature.REVIEW_MODE_CHIP_REVIEW;
+                        case AUTO_EDITS -> TelemetryFeature.REVIEW_MODE_CHIP_AUTO_EDITS;
+                        case FULL_AUTO -> TelemetryFeature.REVIEW_MODE_CHIP_FULL_AUTO;
+                    });
+                }
                 override = mode;
                 refreshApproval();
             });

@@ -24,11 +24,14 @@ import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.Kind;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.NodeChange;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.NodeId;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.PathEntry;
+import org.qainsights.jmeter.ai.telemetry.Telemetry;
+import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mockStatic;
 
 class PlanReviewCardTest {
     private static final PathEntry ROOT = pathEntry("Test Plan");
@@ -116,6 +119,25 @@ class PlanReviewCardTest {
             var accepted = new PlanReviewCard(changes, decision::set, () -> false);
             button(accepted, "Accept all for the rest of this run").doClick(0);
             assertEquals(new Decision(Set.of(parent.id(), child.id(), other.id()), true), decision.get());
+        });
+    }
+
+    @Test
+    void telemetryRecordsResolvedDecisionsWithoutPlanData() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            try (var telemetry = mockStatic(Telemetry.class)) {
+                var rejected = new PlanReviewCard(changes, ignored -> { }, () -> false);
+                button(rejected, "Reject").doClick(0);
+                var accepted = new PlanReviewCard(changes, ignored -> { }, () -> true);
+                button(accepted, "Accept all for the rest of this run").doClick(0);
+                telemetry.verify(() -> Telemetry.record(TelemetryFeature.REVIEW_REJECT));
+                telemetry.verifyNoMoreInteractions();
+                accepted.applied(changes.groups());
+                button(accepted, "Undo").doClick(0);
+                telemetry.verify(() -> Telemetry.record(TelemetryFeature.REVIEW_ACCEPT_REST_OF_RUN));
+                telemetry.verify(() -> Telemetry.record(TelemetryFeature.REVIEW_UNDO));
+                telemetry.verifyNoMoreInteractions();
+            }
         });
     }
 

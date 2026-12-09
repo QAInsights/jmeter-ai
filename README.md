@@ -1490,6 +1490,13 @@ Counted features: panel opens, chat messages, agent runs, recording runs, `@this
 
 These counters are also sent, again as counts only:
 
+| Area | Counters |
+|---|---|
+| Plan review | `review_card_shown`; `review_accept_all`, `review_accept_partial`, `review_accept_rest_of_run`, `review_reject`, `review_stale`, `review_stopped`, `review_undo`, `review_run_undo`; card-size buckets `review_changes_1`, `review_changes_2_5`, `review_changes_6p` |
+| Agent approval modes | `agentrun_mode_*` per interactive Agent run; `review_mode_chip_*` and `review_mode_default_*` on changes. Each suffix is one of `review`, `auto_edits`, or `full_auto`. |
+| Side panel | `panel_close`, `panel_toggle_shortcut` (keyboard only), `sidebar_toggle`, `new_chat`, `session_reopen`, `mode_switch_chat`, `mode_switch_agent` |
+| Preferences and About | `pref_streaming_on/off`, `pref_session_restore_on/off`, `pref_response_chime_on/off`, `pref_reduce_motion_on/off` (each sends a fixed `_on` or `_off` counter); `about_open`, `about_site_click` |
+
 | Counter | Meaning |
 | --- | --- |
 | `outcome_completed`, `outcome_step_limit`, `outcome_error`, `outcome_fallback` | How each Agent run ended: finished, stopped at the step limit, failed with a provider or configuration error, or fell back to a plain AI response. |

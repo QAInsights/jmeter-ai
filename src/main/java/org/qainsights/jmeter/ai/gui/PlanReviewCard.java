@@ -40,6 +40,8 @@ import org.qainsights.jmeter.ai.gui.ds.DsCard;
 import org.qainsights.jmeter.ai.gui.ds.DsPill;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
+import org.qainsights.jmeter.ai.telemetry.Telemetry;
+import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
 
 final class PlanReviewCard extends DsCard {
     private final PlanChangeSet changes;
@@ -69,6 +71,7 @@ final class PlanReviewCard extends DsCard {
     private final DsButton acceptAll = button("Accept all", DsButton.Kind.PRIMARY);
     private final DsButton undoButton = button("Undo", DsButton.Kind.OUTLINED);
     private boolean pending = true;
+    private boolean acceptForRun;
 
     PlanReviewCard(PlanChangeSet changes, Consumer<Decision> decide, BooleanSupplier undo) {
         super(Variant.SUBTLE, "Plan review", null);
@@ -99,6 +102,7 @@ final class PlanReviewCard extends DsCard {
         reject.addActionListener(event -> {
             stopWaiting();
             rejected();
+            Telemetry.record(TelemetryFeature.REVIEW_REJECT);
             decide.accept(null);
         });
         acceptRun.addActionListener(event -> accept(choices.keySet(), true));
@@ -347,6 +351,7 @@ final class PlanReviewCard extends DsCard {
 
     private void accept(Set<NodeId> selected, boolean forRun) {
         if (pending) {
+            acceptForRun = forRun;
             stopWaiting();
             notice.setText("Checking the current test plan…");
             decide.accept(new Decision(selected, forRun));
@@ -370,10 +375,12 @@ final class PlanReviewCard extends DsCard {
     }
 
     void stopped() {
+        Telemetry.record(TelemetryFeature.REVIEW_STOPPED);
         collapse("Stopped, no changes made");
     }
 
     void stale() {
+        Telemetry.record(TelemetryFeature.REVIEW_STALE);
         stopWaiting();
         setTitle("Plan changed");
         setHeaderTrailing(null);
@@ -457,6 +464,8 @@ final class PlanReviewCard extends DsCard {
             rejected();
             return;
         }
+        Telemetry.record(applied.size() != changes.groups().size() ? TelemetryFeature.REVIEW_ACCEPT_PARTIAL
+                : acceptForRun ? TelemetryFeature.REVIEW_ACCEPT_REST_OF_RUN : TelemetryFeature.REVIEW_ACCEPT_ALL);
         collapse("Applied " + applied.size() + " of " + changes.groups().size() + " changes");
         renderTree(applied, false);
         applyTheme();
@@ -469,6 +478,7 @@ final class PlanReviewCard extends DsCard {
         });
         undoButton.addActionListener(event -> {
             if (undo.getAsBoolean()) {
+                Telemetry.record(TelemetryFeature.REVIEW_UNDO);
                 collapse("Undone");
             } else {
                 result.setText("Undo unavailable while an agent is running or after the plan changes.");

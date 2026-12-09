@@ -189,7 +189,10 @@ public class AiMenuItem extends JMenuItem implements ActionListener {
         if (mainFrame == null) {
             return;
         }
-        FeatherWandToolbar.installToggleBinding(mainFrame.getRootPane(), this::openAiChatPanel);
+        FeatherWandToolbar.installToggleBinding(mainFrame.getRootPane(), () -> {
+            Telemetry.record(TelemetryFeature.PANEL_TOGGLE_SHORTCUT);
+            openAiChatPanel();
+        });
     }
 
     private int getPositionForIcon(Component[] toolbarComponents) {
@@ -336,6 +339,7 @@ public class AiMenuItem extends JMenuItem implements ActionListener {
         if (currentChatPanel != null && splitPane != null && splitPane.isShowing()) {
             currentChatPanel.hideFromDock(splitPane);
             splitPane = null;
+            Telemetry.record(TelemetryFeature.PANEL_CLOSE);
             log.info("AI Chat Panel hidden");
         } else {
             ensureAiChatPanelOpen();

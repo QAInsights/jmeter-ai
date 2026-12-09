@@ -493,6 +493,7 @@ public class AiChatPanel
                     }
                     if (origin.equals(conversationTracker.sessionId())) {
                         restoreSession(session);
+                        Telemetry.record(TelemetryFeature.SESSION_REOPEN);
                     }
                 }));
     }
@@ -605,6 +606,7 @@ public class AiChatPanel
         }
         boolean next = !sessionSidebar.isVisible();
         Telemetry.record(TelemetryFeature.SESSIONS_SIDEBAR_TOGGLE);
+        Telemetry.record(TelemetryFeature.SIDEBAR_TOGGLE);
         setSessionsSidebarVisible(next, true);
         if (next) {
             refreshSessionsSidebarAsync();
@@ -2317,6 +2319,7 @@ public class AiChatPanel
             return;
         }
         log.info("Starting new conversation");
+        Telemetry.record(TelemetryFeature.NEW_CHAT);
         // a reply still streaming belongs to the outgoing session, not the new one
         stopCurrentResponse();
 
