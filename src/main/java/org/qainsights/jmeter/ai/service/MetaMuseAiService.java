@@ -35,6 +35,7 @@ import java.util.stream.Collectors;
  * reasons, so there is no off-switch ({@code "none"} returns HTTP 400).
  */
 public class MetaMuseAiService implements AiService {
+    public static final String MISSING_KEY = "Add your Meta API key in Connect a provider (Meta Muse).";
 
     private static final Logger log = LoggerFactory.getLogger(MetaMuseAiService.class);
 
@@ -64,9 +65,9 @@ public class MetaMuseAiService implements AiService {
         this.systemPrompt = (configuredPrompt != null && !configuredPrompt.isEmpty())
                 ? configuredPrompt : Constants.DEFAULT_JMETER_SYSTEM_PROMPT;
 
-        if (apiKey != null && !apiKey.isEmpty() && !"YOUR_META_API_KEY".equals(apiKey)) {
+        if (ProviderStatus.isUsableSecret(apiKey)) {
             this.client = OpenAIOkHttpClient.builder()
-                    .apiKey(apiKey)
+                    .apiKey(apiKey.trim())
                     .baseUrl(baseUrl)
                     .build();
         } else {
@@ -134,7 +135,7 @@ public class MetaMuseAiService implements AiService {
     @Override
     public String generateResponse(List<String> conversation, String model) {
         if (client == null) {
-            return "Error: Meta Muse client not initialized. Set meta.api.key in jmeter.properties.";
+            return "Error: " + MISSING_KEY;
         }
         try {
             String modelToUse = (model != null && !model.isEmpty()) ? model : this.model;
@@ -167,6 +168,7 @@ public class MetaMuseAiService implements AiService {
                                            Runnable onComplete,
                                            Consumer<Exception> onError) {
         if (client == null) {
+            javax.swing.SwingUtilities.invokeLater(() -> onError.accept(new ProviderCredentialsException(MISSING_KEY)));
             return () -> {};
         }
         String modelToUse = (model != null && !model.isEmpty()) ? model : this.model;
@@ -318,20 +320,21 @@ public class MetaMuseAiService implements AiService {
     }
 
     public List<String> listModels() {
+        if (client == null) {
+            return List.of();
+        }
         List<String> models = new ArrayList<>();
-        if (client != null) {
-            try {
-                com.openai.models.models.ModelListPage page = client.models().list();
-                if (page != null && page.data() != null) {
-                    models = page.data().stream()
-                            .map(Model::id)
-                            .filter(MetaMuseAiService::isChatModel)
-                            .collect(Collectors.toList());
-                }
-                log.info("Retrieved {} Meta Muse models", models.size());
-            } catch (Exception e) {
-                log.error("Error listing Meta Muse models: {}", e.getMessage(), e);
+        try {
+            com.openai.models.models.ModelListPage page = client.models().list();
+            if (page != null && page.data() != null) {
+                models = page.data().stream()
+                        .map(Model::id)
+                        .filter(MetaMuseAiService::isChatModel)
+                        .collect(Collectors.toList());
             }
+            log.info("Retrieved {} Meta Muse models", models.size());
+        } catch (Exception e) {
+            log.error("Error listing Meta Muse models: {}", e.getMessage(), e);
         }
         if (models.isEmpty()) {
             models.add("muse-spark-1.1");
@@ -339,10 +342,14 @@ public class MetaMuseAiService implements AiService {
         return models;
     }
 
-    private static boolean isChatModel(String modelId) {
-        String lower = modelId.toLowerCase();
+    static boolean isChatModel(String modelId) {
+        String lower = modelId.toLowerCase(java.util.Locale.ROOT);
         return (lower.contains("muse") || lower.contains("spark"))
                 && !lower.contains("embedding")
-                && !lower.contains("image");
+                && !lower.contains("image")
+                && !lower.contains("voice")
+                && !lower.contains("transcrib")
+                && !lower.contains("audio")
+                && !lower.contains("speech");
     }
 }

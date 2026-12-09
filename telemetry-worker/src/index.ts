@@ -30,7 +30,7 @@ const STRING_FIELDS = [
 ] as const;
 const ERROR_CATEGORIES = [
 	"auth", "forbidden", "not_found", "bad_request", "rate_limit",
-	"server", "timeout", "unreachable", "other",
+	"server", "timeout", "unreachable", "credentials", "other",
 ] as const;
 
 function json(body: unknown, status = 200): Response {
@@ -833,7 +833,8 @@ function statsPage(s: Record<string, unknown>): string {
 	const picker = features.filter(r => name(r).startsWith("picker_"));
 	const fixUsage = features.filter(r => name(r).startsWith("fix_"));
 	const loadUsage = features.filter(r => name(r).startsWith("load_"));
-	const setupOutcomes = ["auth_rejected", "rate_limited", "network_error", "http_error", "ok"];
+	const setupOutcomes = ["auth_rejected", "rate_limited", "network_error", "http_error",
+		"refused", "timeout", "invalid_body", "no_models", "ok"];
 	const setupRows = setup.map(r => {
 		const feature = name(r);
 		if (feature === "welcome_no_provider") {

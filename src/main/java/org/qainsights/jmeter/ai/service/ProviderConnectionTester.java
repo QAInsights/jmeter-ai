@@ -3,10 +3,13 @@ package org.qainsights.jmeter.ai.service;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
+import java.net.ConnectException;
+import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -30,7 +33,11 @@ public final class ProviderConnectionTester {
         AUTH_REJECTED,
         RATE_LIMITED,
         HTTP_ERROR,
-        NETWORK_ERROR
+        NETWORK_ERROR,
+        REFUSED,
+        TIMEOUT,
+        INVALID_BODY,
+        NO_MODELS
     }
 
     public record Result(
@@ -119,6 +126,14 @@ public final class ProviderConnectionTester {
             }
             return parseSuccess(option, response.body(), code);
         } catch (IOException e) {
+            if (option == ProviderSetupOption.OLLAMA) {
+                if (e instanceof HttpTimeoutException || e instanceof SocketTimeoutException) {
+                    return new Result(Outcome.TIMEOUT, 0, List.of(), 0, null);
+                }
+                if (e instanceof ConnectException && !hasUnresolvedAddress(e)) {
+                    return new Result(Outcome.REFUSED, 0, List.of(), 0, null);
+                }
+            }
             return networkError(e, key);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -126,6 +141,15 @@ public final class ProviderConnectionTester {
         } catch (RuntimeException e) {
             return networkError(e, key);
         }
+    }
+
+    private static boolean hasUnresolvedAddress(Throwable error) {
+        for (Throwable cause = error; cause != null; cause = cause.getCause()) {
+            if (cause instanceof java.nio.channels.UnresolvedAddressException) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public Result testSmartRouting(String backend, String key) {
@@ -227,33 +251,29 @@ public final class ProviderConnectionTester {
         }
         URI uri = URI.create(hostValue);
         String scheme = uri.getScheme();
+        String path = uri.getRawPath() == null ? "" : uri.getRawPath().replaceFirst("/+$", "");
         if (!("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))
                 || uri.getHost() == null
+                || uri.getRawUserInfo() != null
                 || uri.getRawQuery() != null
                 || uri.getRawFragment() != null
-                || (uri.getRawPath() != null
-                        && !uri.getRawPath().isEmpty()
-                        && !"/".equals(uri.getRawPath()))) {
+                || !(path.isEmpty() || "/api".equals(path) || "/v1".equals(path))) {
             throw new IllegalArgumentException("Invalid Ollama host");
         }
 
-        String authority = uri.getRawAuthority();
         String port = uri.getPort() < 0 ? null : Integer.toString(uri.getPort());
-        if (port != null) {
-            authority = authority.substring(0, authority.length() - port.length() - 1);
-        }
-        String path = uri.getRawPath() == null ? "" : uri.getRawPath();
-        String normalizedHost = scheme.toLowerCase(Locale.ROOT) + "://" + authority + path;
-        while (normalizedHost.endsWith("/")) {
-            normalizedHost = normalizedHost.substring(0, normalizedHost.length() - 1);
-        }
+        String normalizedHost = scheme.toLowerCase(Locale.ROOT) + "://" + uri.getHost();
         return new OllamaEndpoint(normalizedHost, port);
     }
 
     public static String ollamaBaseUrl(String host, String port) {
         OllamaEndpoint endpoint = normalizeOllamaHost(host);
         String resolvedPort = endpoint.port() == null ? port : endpoint.port();
-        return OllamaAiService.buildHost(endpoint.host(), resolvedPort);
+        int number = resolvedPort == null || resolvedPort.isBlank() ? 11434 : Integer.parseInt(resolvedPort.trim());
+        if (number < 1 || number > 65535) {
+            throw new IllegalArgumentException("Invalid Ollama port");
+        }
+        return endpoint.host() + ":" + number;
     }
 
     private static HttpRequest requestFor(
@@ -354,11 +374,11 @@ public final class ProviderConnectionTester {
         try {
             JsonNode root = JSON.readTree(body == null ? "{}" : body);
             JsonNode models = root.path("models");
-            if (!models.isArray()) {
+            if (!models.isArray() && option != ProviderSetupOption.OLLAMA) {
                 models = root.path("data");
             }
             if (!models.isArray()) {
-                return new Result(Outcome.HTTP_ERROR, 0, List.of(), code, "Unexpected model-list response");
+                return unexpectedModelList(option, code);
             }
             if (option == ProviderSetupOption.OLLAMA) {
                 List<String> names = new ArrayList<>();
@@ -368,12 +388,21 @@ public final class ProviderConnectionTester {
                         names.add(name);
                     }
                 }
+                if (names.isEmpty()) {
+                    return models.isEmpty() ? new Result(Outcome.NO_MODELS, 0, List.of(), code, null)
+                            : unexpectedModelList(option, code);
+                }
                 return new Result(Outcome.OK, names.size(), names, code, null);
             }
             return new Result(Outcome.OK, models.size(), List.of(), code, null);
         } catch (IOException | RuntimeException e) {
-            return new Result(Outcome.HTTP_ERROR, 0, List.of(), code, "Unexpected model-list response");
+            return unexpectedModelList(option, code);
         }
+    }
+
+    private static Result unexpectedModelList(ProviderSetupOption option, int code) {
+        return new Result(option == ProviderSetupOption.OLLAMA ? Outcome.INVALID_BODY : Outcome.HTTP_ERROR,
+                0, List.of(), code, "Unexpected model-list response");
     }
 
     private static boolean isGeminiKeyRejected(String body) {

@@ -161,13 +161,21 @@ class BedrockAiServiceTest {
     // ==================== Model Listing (Null Client) ====================
 
     @Test
-    void testListModels_withNullClient_returnsDefaultModel() {
+    void testListModels_withNullClientHidesUnusableModels() {
         List<String> models = bedrockService.listModels();
         assertNotNull(models, "Model list should not be null");
-        assertEquals(1, models.size(),
-                "Model list should contain the default model when client is null");
-        assertEquals("anthropic.claude-3-5-sonnet-20241022-v2:0", models.get(0),
-                "Default model should be returned when client is null");
+        assertTrue(models.isEmpty(), "Discovery should not advertise a model without a client");
+    }
+
+    @Test
+    void discoveryDoesNotFallBackAfterCredentialFailure() {
+        BedrockClient client = mock(BedrockClient.class);
+        when(client.listFoundationModels(org.mockito.ArgumentMatchers
+                .<java.util.function.Consumer<software.amazon.awssdk.services.bedrock.model.ListFoundationModelsRequest.Builder>>any()))
+                .thenThrow(software.amazon.awssdk.core.exception.SdkClientException.create("Unable to load credentials"));
+        var service = new BedrockAiService(null, null, client,
+                BedrockAiService.DEFAULT_MODEL, 0.5f, 10, 4096L, "test");
+        assertTrue(service.listModels().isEmpty());
     }
 
     @Test

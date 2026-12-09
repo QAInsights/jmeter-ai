@@ -30,12 +30,13 @@ public final class Telemetry {
             "anthropic", "openai", "gemini", "deepseek", "grok", "metamuse",
             "openrouter", "opencode", "codex", "claudecode", "ollama", "smartrouting", "appleondevice", "free");
     private static final Set<String> SETUP_OUTCOMES = Set.of(
-            "ok", "auth_rejected", "rate_limited", "http_error", "network_error");
+            "ok", "auth_rejected", "rate_limited", "http_error", "network_error",
+            "refused", "timeout", "invalid_body", "no_models");
     private static final Set<String> DECISION_BACKENDS = Set.of("typesafe", "openai", "openrouter");
     private static final Set<String> DECISION_RESULTS = Set.of("ok", "fail", "slow");
     private static final Set<String> ERROR_CATEGORIES = Set.of(
             "auth", "forbidden", "not_found", "bad_request", "rate_limit",
-            "server", "timeout", "unreachable", "other");
+            "server", "timeout", "unreachable", "credentials", "other");
     /** Failure key for calls to a tool name that is not registered; the model's name is never sent. */
     static final String UNKNOWN_TOOL_FAIL_KEY = "toolfail__unknown";
 

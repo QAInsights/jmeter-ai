@@ -210,8 +210,6 @@ public class Models {
                 OpenRouterAiService.MODEL_PREFIX, () -> serviceHolder.getOpenRouterService().getCurrentModel());
         addConfiguredFallback(allModels, serviceHolder.getMetaMuseService() != null && ProviderStatus.isApiKeyConfigured("meta.api.key"),
                 "meta:", () -> serviceHolder.getMetaMuseService().getCurrentModel());
-        addConfiguredFallback(allModels, serviceHolder.getBedrockService() != null && ProviderStatus.isBedrockConfigured(),
-                "bedrock:", () -> serviceHolder.getBedrockService().getCurrentModel());
         addConfiguredFallback(allModels, serviceHolder.getOllamaService() != null
                         && "ollama".equalsIgnoreCase(AiConfig.getProperty("jmeter.ai.service.type", "")),
                 "ollama:", () -> AiConfig.getProperty("ollama.default.model", "deepseek-r1:1.5b"));

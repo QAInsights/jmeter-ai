@@ -41,7 +41,7 @@ public class OllamaAiService implements AiService {
 
 
     public OllamaAiService() {
-        this.host = buildHost(
+        this.host = ProviderConnectionTester.ollamaBaseUrl(
                 AiConfig.getProperty("ollama.host", "http://localhost"),
                 AiConfig.getProperty("ollama.port", "11434"));
 
@@ -59,17 +59,6 @@ public class OllamaAiService implements AiService {
 
         logger.info("Initialized Ollama service with host: {}, model: {}, thinking mode: {}, timeout: {}s",
                 this.host, this.model, this.isThinkingModeEnabled ? this.thinkingMode : "DISABLED", this.requestTimeoutSeconds);
-    }
-
-    static String buildHost(String hostValue, String portValue) {
-        if (hostValue == null || hostValue.isEmpty()) {
-            return "http://localhost:11434";
-        }
-        if (portValue != null && !portValue.isEmpty() && !hostValue.matches(".*:\\d+/?$")) {
-            hostValue = hostValue.endsWith("/") ? hostValue.substring(0, hostValue.length() - 1) : hostValue;
-            return hostValue + ":" + portValue;
-        }
-        return hostValue;
     }
 
     private static float parseTemperature(String value) {

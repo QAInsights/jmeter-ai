@@ -55,7 +55,7 @@ public final class OllamaEmbeddingClient {
     /** Client for the configured Ollama server and embedding model. */
     public static OllamaEmbeddingClient fromConfig(Duration timeout) {
         return new OllamaEmbeddingClient(
-                OllamaAiService.buildHost(AiConfig.getProperty("ollama.host", "http://localhost"),
+                ProviderConnectionTester.ollamaBaseUrl(AiConfig.getProperty("ollama.host", "http://localhost"),
                         AiConfig.getProperty("ollama.port", "11434")),
                 AiConfig.getProperty(MODEL_KEY, DEFAULT_MODEL), timeout);
     }

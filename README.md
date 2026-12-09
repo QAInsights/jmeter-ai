@@ -407,7 +407,7 @@ Feather Wand uses Bedrock's standardized **Converse** and **ConverseStream** API
 | `bedrock.aws.access.key` | IAM access key; used when no Bedrock API key is set | *(empty)* |
 | `bedrock.aws.secret.key` | IAM secret key | *(empty)* |
 | `bedrock.aws.region` | AWS Region used for discovery and inference | `us-east-1` |
-| `bedrock.default.model` | Default Bedrock model ID | `anthropic.claude-3-5-sonnet-20241022-v2:0` |
+| `bedrock.default.model` | Default Bedrock model ID or inference profile | `global.anthropic.claude-sonnet-4-6` |
 | `bedrock.model.providers` | Comma-separated provider filter | `Anthropic` |
 | `bedrock.temperature` | Temperature | `0.5` |
 | `bedrock.max.tokens` | Maximum response tokens | `4096` |
@@ -1459,7 +1459,7 @@ Feather Wand automatically hides non-chat models so you only see useful options:
 - **AWS Bedrock**: shows text-capable foundation models and active, account-authorized inference profiles matching `bedrock.model.providers`; unavailable profiles are hidden.
 - **Corporate gateways**: with `openai.base.url` or `anthropic.base.url` set, gateway-specific model names are kept (audio, embedding, moderation, image and other non-chat models are still hidden), or listed verbatim from `openai.models` / `anthropic.models`.
 
-Default models: `claude-sonnet-4-6` · `gpt-4o` · `gemini-3.5-flash` · `deepseek-chat` · `deepseek-r1:1.5b` · `grok-4.5` · `anthropic/claude-sonnet-5.5` · `anthropic.claude-3-5-sonnet-20241022-v2:0`
+Default models: `claude-sonnet-4-6` · `gpt-4o` · `gemini-3.5-flash` · `deepseek-chat` · `deepseek-r1:1.5b` · `grok-4.5` · `anthropic/claude-sonnet-5.5` · `global.anthropic.claude-sonnet-4-6`
 
 ---
 
@@ -1522,7 +1522,7 @@ These counters are also sent, again as counts only:
 | `toolfail_<name>` | Agent tool calls per built-in tool that returned an error (including a missing required parameter), for example `toolfail_update_element_property`. Calls to a tool name that does not exist count as `toolfail__unknown`, and the requested name is not sent. The error message is never sent. |
 | `route_focused`, `route_all_tools`, `route_unavailable`, `route_expanded` | Smart routing cards: a focused tool pack, all tools (low confidence), backend unavailable, and mid-run tool expansion. |
 | `triage_run`, `triage_unclassified` | Failure triage advisories, and those where no failure could be classified. |
-| `err_<provider>_<type>` | Provider errors, for example `err_openai_auth`. Types: `auth`, `forbidden`, `not_found`, `bad_request`, `rate_limit`, `server`, `timeout`, `unreachable`, `other`. The error message is never sent. |
+| `err_<provider>_<type>` | Provider errors, for example `err_openai_auth`. Types: `auth`, `forbidden`, `not_found`, `bad_request`, `rate_limit`, `server`, `timeout`, `unreachable`, `credentials`, `other`. The error message is never sent. |
 
 At most 100 counters go in one ping; any extra ones wait for the next day's ping.
 

@@ -1,5 +1,7 @@
 package org.qainsights.jmeter.ai.utils;
 
+import org.qainsights.jmeter.ai.service.ProviderCredentialsException;
+import org.qainsights.jmeter.ai.service.BedrockAiService;
 import org.qainsights.jmeter.ai.telemetry.Telemetry;
 import java.io.InterruptedIOException;
 import java.net.ConnectException;
@@ -13,6 +15,8 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.TimeoutException;
+import software.amazon.awssdk.core.exception.SdkClientException;
+import software.amazon.awssdk.services.bedrockruntime.model.*;
 
 /**
  * Turns provider failures (OpenAI-compatible, Anthropic and Google GenAI SDKs, plain
@@ -44,9 +48,15 @@ public final class ProviderErrors {
     public static String describe(Throwable error, String action, boolean agentMode, String provider) {
         Telemetry.recordError(error);
         for (Throwable cause : chain(error)) {
+            if (cause instanceof ProviderCredentialsException) {
+                return "Error: " + cause.getMessage();
+            }
             if (cause instanceof org.qainsights.jmeter.ai.service.StarterAiService.Failure) {
                 return cause.getMessage();
             }
+        }
+        if (isBedrockCredentialFailure(error)) {
+            return "Error: " + BedrockAiService.MISSING_CREDENTIALS;
         }
         if (RateLimitErrors.isRateLimited(error)) {
             return "Error: " + RateLimitErrors.describe(error, agentMode);
@@ -89,8 +99,11 @@ public final class ProviderErrors {
         return "Error: " + text + "\n\n" + LOG_HINT;
     }
 
-    /** Telemetry bucket for a failure: auth, forbidden, not_found, bad_request, rate_limit, server, timeout, unreachable or other. */
+    /** Telemetry bucket for a failure. */
     public static String category(Throwable error) {
+        if (hasCredentialFailure(error)) {
+            return "credentials";
+        }
         if (RateLimitErrors.isRateLimited(error)) {
             return "rate_limit";
         }
@@ -127,8 +140,28 @@ public final class ProviderErrors {
 
     public static boolean isConfigurationError(Throwable error, String provider) {
         int status = statusCode(error);
-        return status == 401 || status == 403 || status == 404
+        return hasCredentialFailure(error) || status == 401 || status == 403 || status == 404
                 || isOpenRouterToolUnsupported(provider, status, detail(error), true);
+    }
+
+    private static boolean hasCredentialFailure(Throwable error) {
+        for (Throwable cause : chain(error)) {
+            if (cause instanceof ProviderCredentialsException) {
+                return true;
+            }
+        }
+        return isBedrockCredentialFailure(error);
+    }
+
+    public static boolean isBedrockCredentialFailure(Throwable error) {
+        for (Throwable cause : chain(error)) {
+            if (cause instanceof SdkClientException && cause.getMessage() != null
+                    && (cause.getMessage().startsWith("Unable to load credentials")
+                    || cause.getMessage().startsWith("Failed to load credentials"))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean isOpenRouterToolUnsupported(
@@ -152,7 +185,13 @@ public final class ProviderErrors {
                 return ((com.google.genai.errors.ApiException) t).code();
             }
             if (t instanceof software.amazon.awssdk.awscore.exception.AwsServiceException) {
-                return ((software.amazon.awssdk.awscore.exception.AwsServiceException) t).statusCode();
+                int status = ((software.amazon.awssdk.awscore.exception.AwsServiceException) t).statusCode();
+                if (t instanceof BedrockRuntimeException bedrock) {
+                    status = bedrockStatus(bedrock, status);
+                }
+                if (status > 0) {
+                    return status;
+                }
             }
             if (t instanceof org.qainsights.jmeter.ai.service.TypeSafeJudgmentProvider.JudgmentException) {
                 int status = ((org.qainsights.jmeter.ai.service.TypeSafeJudgmentProvider.JudgmentException) t)
@@ -163,6 +202,28 @@ public final class ProviderErrors {
             }
         }
         return -1;
+    }
+
+    private static int bedrockStatus(BedrockRuntimeException error, int status) {
+        if (error instanceof ModelStreamErrorException stream) {
+            Integer original = stream.originalStatusCode();
+            return original != null && original >= 400 && original <= 599 ? original : 502;
+        }
+        if (error instanceof ModelErrorException modelError) {
+            Integer original = modelError.originalStatusCode();
+            return original != null && original >= 400 && original <= 599 ? original : 502;
+        }
+        if (status >= 400) {
+            return status;
+        }
+        if (error instanceof ValidationException) return 400;
+        if (error instanceof AccessDeniedException) return 403;
+        if (error instanceof ResourceNotFoundException) return 404;
+        if (error instanceof ModelTimeoutException) return 408;
+        if (error instanceof ThrottlingException || error instanceof ModelNotReadyException) return 429;
+        if (error instanceof ServiceUnavailableException) return 503;
+        if (error instanceof InternalServerException) return 500;
+        return status;
     }
 
     private static boolean isTimeout(Throwable error) {
