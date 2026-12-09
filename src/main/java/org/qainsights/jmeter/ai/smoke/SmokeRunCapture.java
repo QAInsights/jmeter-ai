@@ -44,6 +44,7 @@ final class SmokeRunCapture {
     private long softFailures;
     private long untrackedSamples;
     private long untrackedTransactions;
+    private boolean hasTransactionFailures;
 
     SmokeRunCapture(TestPlanContext plan, Source source) {
         this.plan = plan;
@@ -86,19 +87,22 @@ final class SmokeRunCapture {
     }
 
     synchronized void recordTransaction(SampleResult result, FailingRequest failure) {
+        boolean failed = !result.isSuccessful() || failure != null;
+        hasTransactionFailures |= failed;
         TransactionStats transaction = transactionStats(result);
         if (transaction == null) {
             untrackedTransactions++;
             return;
         }
         transaction.timings.record(result.getTime());
-        if (!result.isSuccessful() || failure != null) {
+        if (failed) {
             transaction.errors++;
         }
         transaction.recordFailure(failure);
     }
 
     synchronized void recordTransactionFailure(SampleResult result, FailingRequest failure) {
+        hasTransactionFailures = true;
         TransactionStats transaction = transactionStats(result);
         if (transaction != null) {
             // In mixed nesting JMeter can emit a successful default wrapper around a failed request.
@@ -150,7 +154,8 @@ final class SmokeRunCapture {
                 failures, untrackedSamples, transactions.entrySet().stream()
                         .filter(entry -> entry.getValue().timings.count > 0)
                         .map(entry -> entry.getValue().snapshot(entry.getKey()))
-                        .sorted(Comparator.comparing(Transaction::label)).toList(), untrackedTransactions);
+                        .sorted(Comparator.comparing(Transaction::label)).toList(), untrackedTransactions,
+                hasTransactionFailures);
     }
 
     private static String clean(String value) {

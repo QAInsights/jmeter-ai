@@ -123,12 +123,12 @@ final class SmokeRunCard extends JPanel {
     private String outcome() {
         if (run.timedOut()) return "Timed out";
         if (run.stopped()) return "Stopped";
-        if (run.samples() == 0) return "No samples";
-        return failed() ? "Failed" : "Passed";
+        if (failed()) return "Failed";
+        return run.samples() == 0 ? "No samples" : "Passed";
     }
 
     private boolean failed() {
-        return run.jmeterErrors() > 0 || run.softFailures() > 0;
+        return run.jmeterErrors() > 0 || run.softFailures() > 0 || run.hasTransactionFailures();
     }
 
     private static String count(long value, String singular) {
@@ -175,8 +175,9 @@ final class SmokeRunCard extends JPanel {
         for (CardText line : text) {
             line.setForeground(switch (line.style) {
                 case CAPTION -> ThemeColors.secondaryText(background);
-                case STATUS -> run.timedOut() || run.stopped() || run.samples() == 0 ? ThemeColors.warning()
-                        : failed() ? ThemeColors.error() : ThemeColors.success();
+                case STATUS -> run.timedOut() || run.stopped() ? ThemeColors.warning()
+                        : failed() ? ThemeColors.error()
+                        : run.samples() == 0 ? ThemeColors.warning() : ThemeColors.success();
                 default -> ThemeColors.foreground();
             });
         }

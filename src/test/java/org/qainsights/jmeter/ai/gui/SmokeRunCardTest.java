@@ -93,6 +93,17 @@ class SmokeRunCardTest {
     }
 
     @Test
+    void failedTransactionFailsRunWithoutChangingRequestErrorRate() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            var transaction = new Transaction("Checkout SLA", 1, 1, latency(214, 214), Optional.empty());
+            String text = text(new SmokeRunCard(example(PLAN, false, false, List.of(transaction)), FONT));
+            assertTrue(text.contains("Failed · JMeter error rate:"));
+            assertTrue(text.contains("(0/80)"));
+            assertTrue(text.contains("Checkout SLA · Failed"));
+        });
+    }
+
+    @Test
     void paintsMedianAndMaxAtSharedScaleInBothThemes() throws Exception {
         Path screenshots = Optional.ofNullable(System.getProperty("smoke.card.screenshots")).map(Path::of).orElse(null);
         if (screenshots != null) {
@@ -178,7 +189,8 @@ class SmokeRunCardTest {
                 new Latency(OptionalLong.of(74), OptionalLong.of(failures ? 510 : 262),
                         failures ? Optional.of(new Percentiles(74, 262, 481)) : Optional.empty(), false),
                 failures ? List.of(auth, cart, checkout) : List.of(auth, cart),
-                failures ? List.of(checkout) : List.of(), 0, transactions, 0);
+                failures ? List.of(checkout) : List.of(), 0, transactions, 0,
+                transactions.stream().anyMatch(transaction -> transaction.failed() > 0));
     }
 
     private static List<Transaction> transactions() {

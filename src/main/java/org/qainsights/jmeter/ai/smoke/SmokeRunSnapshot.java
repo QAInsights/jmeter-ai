@@ -12,7 +12,7 @@ public record SmokeRunSnapshot(UUID runId, TestPlanContext plan, Source source, 
                                long jmeterErrors, long softFailures, boolean timedOut, boolean stopped,
                                Latency latency, List<Sampler> samplers, List<Sampler> topFailures,
                                long untrackedSamplerSamples, List<Transaction> transactions,
-                               long untrackedTransactionSamples) {
+                               long untrackedTransactionSamples, boolean hasTransactionFailures) {
     public SmokeRunSnapshot {
         samplers = List.copyOf(samplers);
         topFailures = List.copyOf(topFailures);
@@ -48,6 +48,6 @@ public record SmokeRunSnapshot(UUID runId, TestPlanContext plan, Source source, 
     public SmokeRunSnapshot asFinalFixCheck() {
         return new SmokeRunSnapshot(runId, plan, Source.FIX_FINAL, startedAt, samples, usersStarted,
                 peakActiveThreads, jmeterErrors, softFailures, timedOut, stopped, latency, samplers, topFailures,
-                untrackedSamplerSamples, transactions, untrackedTransactionSamples);
+                untrackedSamplerSamples, transactions, untrackedTransactionSamples, hasTransactionFailures);
     }
 }

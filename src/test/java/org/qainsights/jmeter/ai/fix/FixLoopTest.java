@@ -61,7 +61,7 @@ class FixLoopTest {
                 Optional.empty(), false);
         doReturn(new SmokeRunSnapshot(UUID.randomUUID(), TestPlanContext.NONE, Source.FIX_INTERMEDIATE,
                 Instant.now(), samples, 1, 1, 0, 0, false, false, latency, List.of(), List.of(), 0,
-                List.of(), 0)).when(run).smokeRun();
+                List.of(), 0, false)).when(run).smokeRun();
         return run;
     }
 
