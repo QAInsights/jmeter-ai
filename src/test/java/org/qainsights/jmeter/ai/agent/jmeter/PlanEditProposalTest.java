@@ -34,7 +34,10 @@ import org.qainsights.jmeter.ai.agent.jmeter.PlanEditProposal.Status;
 import org.qainsights.jmeter.ai.agent.tool.ToolResult;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.spy;
 
 class PlanEditProposalTest {
     private final JMeterTreeModel model = new JMeterTreeModel(new Object());
@@ -49,6 +52,23 @@ class PlanEditProposalTest {
         if (JMeterUtils.getJMeterProperties() == null) {
             JMeterUtils.loadJMeterProperties("nonexistent.properties");
         }
+    }
+
+    @Test
+    void marksPlanDirtyBeforeUndoHistoryCapturesTheApprovedEdit() {
+        GuiPackage gui = mock(GuiPackage.class);
+        JMeterTreeModel observedModel = spy(model);
+        PlanEditProposal proposal = PlanEditProposal.capture(EdtExecutor.direct(),
+                () -> new LivePlan(observedModel, gui, "plan.jmx", () -> { }, gui::refreshCurrentGui));
+        stage(proposal, "rename_element", request, "new_name", "Approved");
+        assertEquals(1, commitAll(proposal).applied().size());
+
+        var order = inOrder(gui, observedModel);
+        order.verify(gui).beginUndoTransaction();
+        order.verify(gui).setDirty(true);
+        order.verify(observedModel).nodeChanged(request);
+        order.verify(gui).endUndoTransaction();
+        order.verify(gui).refreshCurrentGui();
     }
 
     @Test

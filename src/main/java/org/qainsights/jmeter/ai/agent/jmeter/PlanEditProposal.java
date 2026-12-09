@@ -34,6 +34,7 @@ public final class PlanEditProposal {
             if (owner instanceof GuiPackage gui) {
                 gui.beginUndoTransaction();
                 try {
+                    gui.setDirty(true);
                     edits.run();
                 } finally {
                     gui.endUndoTransaction();
@@ -65,10 +66,7 @@ public final class PlanEditProposal {
                         gui.updateCurrentNode();
                         // Keep JMeter tracking edits to the open editor after a programmatic flush.
                         gui.refreshCurrentGui();
-                    }, () -> {
-                        gui.setDirty(true);
-                        gui.refreshCurrentGui();
-                    });
+                    }, gui::refreshCurrentGui);
         });
     }
 
