@@ -38,6 +38,16 @@ class SessionMenuButtonTest {
     }
 
     @Test
+    void aboutSiteLinkOpensQAInsights() {
+        var visited = new java.util.ArrayList<String>();
+        var link = SessionMenuButton.aboutSiteLink(visited::add);
+
+        assertEquals("QAInsights.com", link.getText());
+        link.doClick();
+        assertEquals(List.of("https://qainsights.com"), visited);
+    }
+
+    @Test
     void firstMenuItemInvokesProviderSetupAction() {
         AtomicInteger invoked = new AtomicInteger();
         SessionMenuButton button = new SessionMenuButton(null, () -> null, invoked::incrementAndGet);

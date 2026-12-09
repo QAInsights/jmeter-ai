@@ -4,6 +4,7 @@ import java.awt.Component;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 import javax.swing.JCheckBoxMenuItem;
@@ -15,6 +16,7 @@ import javax.swing.filechooser.FileNameExtensionFilter;
 
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
+import org.qainsights.jmeter.ai.gui.ds.DsButton;
 import org.qainsights.jmeter.ai.service.session.ConversationExporter;
 import org.qainsights.jmeter.ai.service.session.ConversationSession;
 import org.qainsights.jmeter.ai.telemetry.Telemetry;
@@ -248,10 +250,18 @@ class SessionMenuButton extends QuietButton {
         content.setBorder(javax.swing.BorderFactory.createEmptyBorder(
                 UiTokens.SPACE_4, UiTokens.SPACE_4, UiTokens.SPACE_3, UiTokens.SPACE_4));
         javax.swing.JLabel info = new javax.swing.JLabel(
-                "<html>AI Agent for Apache JMeter by QAInsights<br>https://jmeter.ai</html>");
+                "<html>AI Agent for Apache JMeter by QAInsights<br>https://jmeter.ai"
+                        + "<br><br>Created by NaveenKumar Namachivayam</html>");
         info.setFont(UiTokens.body(info.getFont()));
         info.setForeground(ThemeColors.foreground());
-        content.add(info, java.awt.BorderLayout.CENTER);
+        javax.swing.JPanel details = new javax.swing.JPanel(new java.awt.BorderLayout(0, UiTokens.SPACE_2));
+        details.setOpaque(false);
+        details.add(info, java.awt.BorderLayout.NORTH);
+        javax.swing.JPanel links = new javax.swing.JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 0, 0));
+        links.setOpaque(false);
+        links.add(aboutSiteLink(MarkdownLinkSupport::openUrl));
+        details.add(links, java.awt.BorderLayout.CENTER);
+        content.add(details, java.awt.BorderLayout.CENTER);
 
         javax.swing.JPanel footer = new javax.swing.JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 0, 0));
         footer.setOpaque(false);
@@ -270,6 +280,13 @@ class SessionMenuButton extends QuietButton {
         dialog.setSize(width, dialog.getHeight());
         dialog.setLocationRelativeTo(owner);
         dialog.setVisible(true);
+    }
+
+    static DsButton aboutSiteLink(Consumer<String> openLink) {
+        DsButton site = new DsButton("QAInsights.com", DsButton.Kind.GHOST).compact();
+        site.setForeground(ThemeColors.accent());
+        site.addActionListener(e -> openLink.accept("https://qainsights.com"));
+        return site;
     }
 
     private JMenuItem exportItem(String label, ConversationExporter.Format format) {
