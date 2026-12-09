@@ -50,6 +50,10 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.qainsights.jmeter.ai.agent.JMeterAgent;
 import org.qainsights.jmeter.ai.gui.composer.RichComposerPane;
 import org.qainsights.jmeter.ai.record.RecordingControlPanel;
+import org.qainsights.jmeter.ai.record.RecordingPromptRouter;
+import org.qainsights.jmeter.ai.record.RecordingSessionController;
+import org.qainsights.jmeter.ai.record.RecordingSessionSnapshot;
+import org.qainsights.jmeter.ai.record.RecordingSessionState;
 import org.qainsights.jmeter.ai.service.ProviderSetupOption;
 import org.qainsights.jmeter.ai.service.prefs.ModelSelectorPreferences;
 import org.qainsights.jmeter.ai.service.session.ConversationStore;
@@ -140,7 +144,7 @@ class AiChatPanelTest {
                             .anyMatch(area -> area.getText().contains("plan that produced this card")));
                     verifyNoInteractions(dispatcher);
                     fix.doClick(0);
-                    verify(dispatcher).dispatch("@fix");
+                    verify(dispatcher).submitFix();
 
                     SmokeRunCardTest.action(card, "Explain").doClick(0);
                     var prompt = ArgumentCaptor.forClass(String.class);
@@ -157,6 +161,38 @@ class AiChatPanelTest {
                     assertFalse(prompt.getValue().contains("Sign-in journey"));
                     assertFalse(prompt.getValue().contains(path));
                     assertTrue(composer.getText().startsWith("@sla"));
+                } finally {
+                    panel.removeNotify();
+                }
+            }
+        });
+    }
+
+    @Test
+    void smokeCardFixReachesGuardedRunnerWhileRecordModeIsArmed() throws Exception {
+        onEdtWithPanelConfig(() -> {
+            var path = "/plans/checkout.jmx";
+            var run = SmokeRunCardTest.example(TestPlanContext.fromFilePath(path), true);
+            var open = mock(GuiPackage.class);
+            when(open.getTestPlanFile()).thenReturn(path);
+            var recording = mock(RecordingSessionController.class);
+            when(recording.getSnapshot()).thenReturn(
+                    new RecordingSessionSnapshot(RecordingSessionState.ARMED, 0L, null, null, null));
+            try (var gui = mockStatic(GuiPackage.class);
+                 var controller = mockStatic(RecordingSessionController.class);
+                 var routers = mockConstruction(RecordingPromptRouter.class,
+                         (router, context) -> when(router.route(eq("@fix"), any())).thenReturn(true));
+                 var runners = mockConstruction(FixCommandRunner.class)) {
+                controller.when(RecordingSessionController::getInstance).thenReturn(recording);
+                AiChatPanel panel = new AiChatPanel();
+                panel.addNotify();
+                try {
+                    gui.when(GuiPackage::getInstance).thenReturn(open);
+                    SmokeRunEvents.publish(run.asFinalFixCheck());
+                    SmokeRunCardTest.action(findComponent(panel, SmokeRunCard.class), "Fix failures").doClick(0);
+                    assertEquals(0, routers.constructed().size(), "Fix failures must not start Record Mode");
+                    assertEquals(1, runners.constructed().size());
+                    verify(runners.constructed().get(0)).run();
                 } finally {
                     panel.removeNotify();
                 }

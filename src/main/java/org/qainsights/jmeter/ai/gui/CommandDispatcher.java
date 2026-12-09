@@ -152,8 +152,7 @@ public class CommandDispatcher {
                 handleTestPlanCommand(message);
                 return;
             case "@fix":
-                Telemetry.record(TelemetryFeature.CMD_FIX);
-                new FixCommandRunner(cb, agentFactory, glowController).run();
+                runFix();
                 return;
             default:
                 break;
@@ -184,6 +183,16 @@ public class CommandDispatcher {
         }
 
         requestChatResponse(displayMessage, message);
+    }
+
+    void submitFix() {
+        appendSubmission("@fix", "@fix");
+        runFix();
+    }
+
+    private void runFix() {
+        Telemetry.record(TelemetryFeature.CMD_FIX);
+        new FixCommandRunner(cb, agentFactory, glowController).run();
     }
 
     void submitChat(String displayMessage, String modelMessage) {

@@ -2989,7 +2989,7 @@ public class AiChatPanel
             return;
         }
         if (smokeActionReady()) {
-            commandDispatcher.dispatch("@fix");
+            commandDispatcher.submitFix();
         }
     }
 
