@@ -12,6 +12,8 @@ import org.qainsights.jmeter.ai.agent.tool.handlers.AddElementHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.ApplyCorrelationHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.DeleteElementHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.DuplicateElementHandler;
+import org.qainsights.jmeter.ai.agent.tool.handlers.FindCorrelationCandidatesHandler;
+import org.qainsights.jmeter.ai.agent.tool.handlers.GetTestResultsHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.ImportPlanContentHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.MoveElementHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.OpenPlanHandler;
@@ -39,6 +41,8 @@ public final class AgentLoop {
 
     private static final Logger log = LoggerFactory.getLogger(AgentLoop.class);
     private static final int MIN_REPEATABLE_TREE_CHARS = 2048;
+    private static final Set<String> PLAN_EXECUTION_TOOLS = Set.of(RunTestHandler.RUN_TEST,
+            GetTestResultsHandler.GET_TEST_RESULTS, FindCorrelationCandidatesHandler.FIND_CORRELATION_CANDIDATES);
     private static final Set<String> PLAN_EDITING_TOOLS = Set.of(
             AddElementHandler.ADD_ELEMENT,
             ApplyCorrelationHandler.APPLY_CORRELATION,
@@ -233,7 +237,7 @@ public final class AgentLoop {
                         batch = pending.stream().map(call -> ToolResult.error("stale_plan",
                                 "Skipped because an earlier proposal became stale. Read the live plan before retrying."))
                                 .toList();
-                    } else if (planReviewDeclined && RunTestHandler.RUN_TEST.equals(pending.get(0).getName())) {
+                    } else if (planReviewDeclined && PLAN_EXECUTION_TOOLS.contains(pending.get(0).getName())) {
                         batch = List.of(ToolResult.error("plan_edits_declined",
                                 "Skipped running the test because earlier plan edits in this reply were not approved. "
                                 + "Read the live plan before deciding how to proceed."));

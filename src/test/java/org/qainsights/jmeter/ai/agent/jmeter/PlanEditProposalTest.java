@@ -29,6 +29,8 @@ import org.apache.jmeter.threads.ThreadGroup;
 import org.apache.jmeter.util.JMeterUtils;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.qainsights.jmeter.ai.agent.AgentReviewMode;
 import org.qainsights.jmeter.ai.agent.jmeter.InteractivePlanReview.Decision;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.Group;
@@ -44,6 +46,8 @@ import org.qainsights.jmeter.ai.agent.tool.ToolExecutor;
 import org.qainsights.jmeter.ai.agent.tool.ToolRegistry;
 import org.qainsights.jmeter.ai.agent.tool.ToolResult;
 import org.qainsights.jmeter.ai.agent.tool.handlers.RenameElementHandler;
+import org.qainsights.jmeter.ai.agent.tool.handlers.FindCorrelationCandidatesHandler;
+import org.qainsights.jmeter.ai.agent.tool.handlers.GetTestResultsHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.RunTestHandler;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -153,15 +157,17 @@ class PlanEditProposalTest {
         assertFalse(review.appliedWithoutReview());
     }
 
-    @Test
-    void rejectedEditsPreventRunningTheTestBeforeTheModelSeesTheDecision() {
+    @ParameterizedTest
+    @ValueSource(strings = { RunTestHandler.RUN_TEST, GetTestResultsHandler.GET_TEST_RESULTS,
+            FindCorrelationCandidatesHandler.FIND_CORRELATION_CANDIDATES })
+    void rejectedEditsPreventRunningTheTestBeforeTheModelSeesTheDecision(String toolName) {
         var registry = new ToolRegistry();
         registry.register(new RenameElementHandler(() -> (JMeterTreeNode) model.getRoot(), ids,
                 (node, label) -> fail("Live rename handler dispatched")).tool());
         var testStarts = new AtomicInteger();
         registry.register(new org.qainsights.jmeter.ai.agent.tool.Tool() {
             @Override public org.qainsights.jmeter.ai.agent.tool.ToolSpec getSpec() {
-                return org.qainsights.jmeter.ai.agent.tool.ToolSpec.builder(RunTestHandler.RUN_TEST)
+                return org.qainsights.jmeter.ai.agent.tool.ToolSpec.builder(toolName)
                         .description("Run the test").build();
             }
 
@@ -177,7 +183,7 @@ class PlanEditProposalTest {
                 return new AssistantTurn("", List.of(
                         new AssistantTurn.ToolCall("edit", "rename_element",
                                 Map.of("element_id", id(request), "new_name", "Rejected")),
-                        new AssistantTurn.ToolCall("run", RunTestHandler.RUN_TEST, Map.of())));
+                        new AssistantTurn.ToolCall("run", toolName, Map.of())));
             }
 
             @Override public AssistantTurn next(List<ToolOutcome> outcomes) {
