@@ -2982,14 +2982,13 @@ public class AiChatPanel
     }
 
     private void fixSmokeRun(SmokeRunSnapshot run) {
-        TestPlanContext open = TestPlanContext.currentForRun();
-        if (!run.plan().isPresent() || !run.plan().key().equals(open.key())) {
+        if (!run.plan().matchesOpenPlan()) {
             appendRedMessage("Fix failures can only run on the plan that produced this card. "
                     + "Open that plan or rerun the smoke check on the current plan.");
             return;
         }
         if (smokeActionReady()) {
-            commandDispatcher.submitFix();
+            commandDispatcher.submitFix(run.plan());
         }
     }
 

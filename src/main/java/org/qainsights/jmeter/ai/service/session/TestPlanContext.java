@@ -31,6 +31,10 @@ public record TestPlanContext(String key, String displayName) {
         return !key.isEmpty();
     }
 
+    public boolean matchesOpenPlan() {
+        return isPresent() && key.equals(currentForRun().key());
+    }
+
     /**
      * Resolves the currently open JMeter test plan from {@link GuiPackage}.
      * Safe to call in headless tests (returns {@link #NONE} when no GUI is active).

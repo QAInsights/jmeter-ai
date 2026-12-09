@@ -144,7 +144,7 @@ class AiChatPanelTest {
                             .anyMatch(area -> area.getText().contains("plan that produced this card")));
                     verifyNoInteractions(dispatcher);
                     fix.doClick(0);
-                    verify(dispatcher).submitFix();
+                    verify(dispatcher).submitFix(plan);
 
                     SmokeRunCardTest.action(card, "Explain").doClick(0);
                     var prompt = ArgumentCaptor.forClass(String.class);
@@ -192,7 +192,7 @@ class AiChatPanelTest {
                     SmokeRunCardTest.action(findComponent(panel, SmokeRunCard.class), "Fix failures").doClick(0);
                     assertEquals(0, routers.constructed().size(), "Fix failures must not start Record Mode");
                     assertEquals(1, runners.constructed().size());
-                    verify(runners.constructed().get(0)).run();
+                    verify(runners.constructed().get(0)).run(run.plan());
                 } finally {
                     panel.removeNotify();
                 }
