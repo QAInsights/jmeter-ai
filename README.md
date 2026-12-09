@@ -1495,7 +1495,7 @@ These counters are also sent, again as counts only:
 | Plan review | `review_card_shown`; `review_accept_all`, `review_accept_partial`, `review_accept_rest_of_run`, `review_reject`, `review_stale`, `review_stopped`, `review_undo`, `review_run_undo`; card-size buckets `review_changes_1`, `review_changes_2_5`, `review_changes_6p` |
 | Agent approval modes | `agentrun_mode_*` per interactive Agent run; `review_mode_chip_*` and `review_mode_default_*` on changes. Each suffix is one of `review`, `auto_edits`, or `full_auto`. |
 | Side panel | `panel_close`, `panel_toggle_shortcut` (keyboard only), `sidebar_toggle`, `new_chat`, `session_reopen`, `mode_switch_chat`, `mode_switch_agent` |
-| Preferences and About | `pref_streaming_on/off`, `pref_session_restore_on/off`, `pref_response_chime_on/off`, `pref_reduce_motion_on/off` (each sends a fixed `_on` or `_off` counter); `about_open`, `about_site_click` |
+| Preferences and About | `pref_streaming_on/off`, `pref_session_restore_on/off`, `pref_response_chime_on/off`, `pref_reduce_motion_on/off` (each sends a fixed `_on` or `_off` counter); `about_open`, `about_site_click` (QAInsights.com), `about_project_site_click`, `about_github_click`, `about_donate_click`, `about_license_click` |
 
 | Counter | Meaning |
 | --- | --- |

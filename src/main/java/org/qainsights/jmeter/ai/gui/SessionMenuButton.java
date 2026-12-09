@@ -1,28 +1,45 @@
 package org.qainsights.jmeter.ai.gui;
 
+import java.awt.BorderLayout;
 import java.awt.Component;
+import java.awt.Dimension;
+import java.awt.FlowLayout;
+import java.awt.GridLayout;
+import java.awt.Toolkit;
+import java.awt.datatransfer.StringSelection;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.time.Year;
 import java.util.LinkedHashMap;
 import java.util.function.Consumer;
+import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 
+import javax.swing.BorderFactory;
+import javax.swing.Box;
+import javax.swing.BoxLayout;
 import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JFileChooser;
+import javax.swing.JLabel;
 import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
+import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
+import javax.swing.SwingConstants;
 import javax.swing.filechooser.FileNameExtensionFilter;
 
+import org.qainsights.jmeter.ai.gui.ds.DsButton;
+import org.qainsights.jmeter.ai.gui.ds.DsDialog;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
-import org.qainsights.jmeter.ai.gui.ds.DsButton;
 import org.qainsights.jmeter.ai.service.session.ConversationExporter;
 import org.qainsights.jmeter.ai.service.session.ConversationSession;
 import org.qainsights.jmeter.ai.telemetry.Telemetry;
 import org.qainsights.jmeter.ai.telemetry.TelemetryConfig;
 import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
+import org.qainsights.jmeter.ai.utils.Constants;
 import org.qainsights.jmeter.ai.utils.UserPropertiesWriter;
+import org.qainsights.jmeter.ai.utils.VersionUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -34,6 +51,9 @@ import org.slf4j.LoggerFactory;
 class SessionMenuButton extends QuietButton {
 
     private static final Logger log = LoggerFactory.getLogger(SessionMenuButton.class);
+    private static final int COPYRIGHT_START_YEAR = 2025;
+    private static final String CREATOR = "NaveenKumar Namachivayam";
+    private static final String PROJECT_URL = "https://github.com/QAInsights/jmeter-ai";
 
     private final transient Component dialogParent;
     private final transient Supplier<ConversationSession> sessionSupplier;
@@ -237,60 +257,150 @@ class SessionMenuButton extends QuietButton {
 
     private void showAboutDialog() {
         Telemetry.record(TelemetryFeature.ABOUT_OPEN);
-        String version = org.qainsights.jmeter.ai.utils.VersionUtils.getVersion();
-        java.awt.Window owner = resolveOwnerWindow();
-        org.qainsights.jmeter.ai.gui.ds.DsDialog dialog = new org.qainsights.jmeter.ai.gui.ds.DsDialog(
-                owner,
-                "About Feather Wand",
-                "Version " + version,
-                BrandLogo.icon("featherwand", 20),
-                false,
-                false);
-        javax.swing.JPanel content = new javax.swing.JPanel(new java.awt.BorderLayout(0, UiTokens.SPACE_3));
-        content.setOpaque(false);
-        content.setBorder(javax.swing.BorderFactory.createEmptyBorder(
-                UiTokens.SPACE_4, UiTokens.SPACE_4, UiTokens.SPACE_3, UiTokens.SPACE_4));
-        javax.swing.JLabel info = new javax.swing.JLabel(
-                "<html>AI Agent for Apache JMeter by QAInsights<br>https://jmeter.ai"
-                        + "<br><br>Created by NaveenKumar Namachivayam</html>");
-        info.setFont(UiTokens.body(info.getFont()));
-        info.setForeground(ThemeColors.foreground());
-        javax.swing.JPanel details = new javax.swing.JPanel(new java.awt.BorderLayout(0, UiTokens.SPACE_2));
-        details.setOpaque(false);
-        details.add(info, java.awt.BorderLayout.NORTH);
-        javax.swing.JPanel links = new javax.swing.JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 0, 0));
-        links.setOpaque(false);
-        links.add(aboutSiteLink(MarkdownLinkSupport::openUrl));
-        details.add(links, java.awt.BorderLayout.CENTER);
-        content.add(details, java.awt.BorderLayout.CENTER);
-
-        javax.swing.JPanel footer = new javax.swing.JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 0, 0));
-        footer.setOpaque(false);
-        org.qainsights.jmeter.ai.gui.ds.DsButton close =
-                new org.qainsights.jmeter.ai.gui.ds.DsButton("Close", org.qainsights.jmeter.ai.gui.ds.DsButton.Kind.PRIMARY)
-                        .compact();
+        var owner = resolveOwnerWindow();
+        DsDialog dialog = new DsDialog(owner, "About Feather Wand", null, null, false, false);
+        dialog.dialogHeader().setTitleText("About");
+        DsButton close = new DsButton("Close", DsButton.Kind.PRIMARY);
         close.addActionListener(e -> dialog.dispose());
-        footer.add(close);
-        content.add(footer, java.awt.BorderLayout.SOUTH);
-
-        dialog.bodyPanel().add(content, java.awt.BorderLayout.CENTER);
+        dialog.bodyPanel().add(aboutContent(VersionUtils.getVersion(), () -> Year.now().getValue(),
+                MarkdownLinkSupport::openUrl, text -> Toolkit.getDefaultToolkit().getSystemClipboard()
+                        .setContents(new StringSelection(text), null), close), BorderLayout.CENTER);
         dialog.getRootPane().setDefaultButton(close);
         dialog.pack();
-        int width = Math.max(360, dialog.getWidth());
-        dialog.setMinimumSize(new java.awt.Dimension(360, dialog.getPreferredSize().height));
-        dialog.setSize(width, dialog.getHeight());
         dialog.setLocationRelativeTo(owner);
         dialog.setVisible(true);
     }
 
-    static DsButton aboutSiteLink(Consumer<String> openLink) {
-        DsButton site = new DsButton("QAInsights.com", DsButton.Kind.GHOST).compact();
-        site.setForeground(ThemeColors.accent());
-        site.addActionListener(e -> {
-            Telemetry.record(TelemetryFeature.ABOUT_SITE_CLICK);
-            openLink.accept("https://qainsights.com");
+    static JPanel aboutContent(String version, IntSupplier currentYear, Consumer<String> openLink,
+                               Consumer<String> copyText, DsButton close) {
+        JPanel content = new JPanel(new BorderLayout());
+        content.setOpaque(false);
+        JPanel details = aboutStack();
+        details.setBorder(BorderFactory.createEmptyBorder(
+                UiTokens.SPACE_5, UiTokens.SPACE_5, UiTokens.SPACE_4, UiTokens.SPACE_5));
+        JPanel identity = new JPanel(new BorderLayout(UiTokens.SPACE_3, 0));
+        identity.setOpaque(false);
+        identity.add(new JLabel(BrandLogo.icon("featherwand", 36)), BorderLayout.WEST);
+        JPanel name = aboutStack();
+        JLabel title = aboutLabel("Feather Wand");
+        title.setFont(UiTokens.title(title.getFont()));
+        name.add(title);
+        name.add(Box.createVerticalStrut(UiTokens.SPACE_1));
+        JLabel versionLabel = aboutLabel("Version " + version);
+        versionLabel.setFont(UiTokens.mono(versionLabel.getFont()));
+        versionLabel.setForeground(ThemeColors.secondaryText(ThemeColors.canvas()));
+        name.add(versionLabel);
+        identity.add(name, BorderLayout.CENTER);
+        identity.setAlignmentX(Component.LEFT_ALIGNMENT);
+        details.add(identity);
+        details.add(Box.createVerticalStrut(UiTokens.SPACE_4));
+        details.add(aboutLabel("AI agent for Apache JMeter"));
+        details.add(Box.createVerticalStrut(UiTokens.SPACE_1));
+        JLabel creator = aboutLabel("Created by " + CREATOR);
+        creator.setForeground(ThemeColors.secondaryText(ThemeColors.canvas()));
+        details.add(creator);
+        details.add(Box.createVerticalStrut(UiTokens.SPACE_4));
+
+        JLabel resources = aboutLabel("Project links");
+        resources.setFont(UiTokens.label(resources.getFont()));
+        details.add(resources);
+        details.add(Box.createVerticalStrut(UiTokens.SPACE_2));
+        JPanel links = new JPanel(new GridLayout(0, 2, UiTokens.SPACE_2, UiTokens.SPACE_2));
+        links.setOpaque(false);
+        links.setAlignmentX(Component.LEFT_ALIGNMENT);
+        links.add(aboutLink("jmeter.ai", "https://jmeter.ai", TelemetryFeature.ABOUT_PROJECT_SITE_CLICK, openLink));
+        links.add(aboutSiteLink(openLink));
+        links.add(aboutLink("GitHub", PROJECT_URL, TelemetryFeature.ABOUT_GITHUB_CLICK, openLink));
+        links.add(aboutLink("Donate", Constants.DONATE_LINK, TelemetryFeature.ABOUT_DONATE_CLICK, openLink));
+        details.add(links);
+        details.add(Box.createVerticalStrut(UiTokens.SPACE_4));
+
+        JPanel legal = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        legal.setOpaque(false);
+        legal.setAlignmentX(Component.LEFT_ALIGNMENT);
+        legal.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(1, 0, 0, 0, ThemeColors.separator()),
+                BorderFactory.createEmptyBorder(UiTokens.SPACE_2, 0, 0, 0)));
+        legal.add(aboutSecondaryLabel("License:"));
+        DsButton license = new DsButton("MIT", DsButton.Kind.GHOST).compact();
+        license.setForeground(ThemeColors.accent());
+        license.getAccessibleContext().setAccessibleName("MIT license");
+        configureAboutLink(license, PROJECT_URL + "/blob/main/LICENSE", TelemetryFeature.ABOUT_LICENSE_CLICK, openLink);
+        legal.add(license);
+        int endYear = currentYear.getAsInt();
+        String years = endYear <= COPYRIGHT_START_YEAR ? Integer.toString(COPYRIGHT_START_YEAR)
+                : COPYRIGHT_START_YEAR + "–" + endYear;
+        legal.add(aboutSecondaryLabel("·  © " + years + " " + CREATOR));
+        details.add(legal);
+        content.add(details, BorderLayout.CENTER);
+
+        JPanel footer = new JPanel(new BorderLayout(UiTokens.SPACE_3, 0));
+        footer.setBackground(ThemeColors.subtleSurface());
+        footer.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(1, 0, 0, 0, ThemeColors.separator()),
+                BorderFactory.createEmptyBorder(
+                        UiTokens.SPACE_3, UiTokens.SPACE_5, UiTokens.SPACE_3, UiTokens.SPACE_5)));
+        DsButton copy = new DsButton("Copy version info", DsButton.Kind.OUTLINED);
+        copy.setIcon(ActionIcons.copy(14));
+        JLabel feedback = aboutSecondaryLabel(" ");
+        feedback.setForeground(ThemeColors.secondaryText(footer.getBackground()));
+        copy.addActionListener(e -> {
+            try {
+                copyText.accept("Feather Wand " + version);
+                feedback.setText("Copied");
+            } catch (IllegalStateException | SecurityException ex) {
+                feedback.setText("Copy failed");
+            }
         });
-        return site;
+        footer.add(copy, BorderLayout.WEST);
+        footer.add(feedback, BorderLayout.CENTER);
+        footer.add(close, BorderLayout.EAST);
+        content.add(footer, BorderLayout.SOUTH);
+        Dimension preferred = content.getPreferredSize();
+        content.setPreferredSize(new Dimension(Math.max(448, preferred.width), preferred.height));
+        return content;
+    }
+
+    private static JPanel aboutStack() {
+        JPanel panel = new JPanel();
+        panel.setLayout(new BoxLayout(panel, BoxLayout.PAGE_AXIS));
+        panel.setOpaque(false);
+        return panel;
+    }
+
+    private static JLabel aboutLabel(String text) {
+        JLabel label = new JLabel(text);
+        label.setFont(UiTokens.body(label.getFont()));
+        label.setForeground(ThemeColors.foreground());
+        return label;
+    }
+
+    private static JLabel aboutSecondaryLabel(String text) {
+        JLabel label = aboutLabel(text);
+        label.setFont(UiTokens.caption(label.getFont()));
+        label.setForeground(ThemeColors.secondaryText(ThemeColors.canvas()));
+        return label;
+    }
+
+    static DsButton aboutSiteLink(Consumer<String> openLink) {
+        return aboutLink("QAInsights.com", "https://qainsights.com", TelemetryFeature.ABOUT_SITE_CLICK, openLink);
+    }
+
+    private static DsButton aboutLink(String label, String url, TelemetryFeature event, Consumer<String> openLink) {
+        DsButton link = new DsButton(label, DsButton.Kind.TONAL).bodyFont();
+        link.setIcon(ActionIcons.externalLink(14));
+        link.setHorizontalAlignment(SwingConstants.LEADING);
+        configureAboutLink(link, url, event, openLink);
+        return link;
+    }
+
+    private static void configureAboutLink(DsButton button, String url, TelemetryFeature event,
+                                           Consumer<String> openLink) {
+        button.setToolTipText(url);
+        button.addActionListener(e -> {
+            Telemetry.record(event);
+            openLink.accept(url);
+        });
     }
 
     private JMenuItem exportItem(String label, ConversationExporter.Format format) {

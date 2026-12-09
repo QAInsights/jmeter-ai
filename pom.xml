@@ -15,8 +15,8 @@
     </description>
     <licenses>
         <license>
-            <name>The Apache Software License, Version 2.0</name>
-            <url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
+            <name>MIT License</name>
+            <url>https://github.com/QAInsights/jmeter-ai/blob/main/LICENSE</url>
             <distribution>repo</distribution>
         </license>
     </licenses>
