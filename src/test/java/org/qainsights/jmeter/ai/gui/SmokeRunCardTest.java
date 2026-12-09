@@ -66,7 +66,7 @@ class SmokeRunCardTest {
                 assertEquals(List.of(DsPill.Tone.ERROR, DsPill.Tone.NEUTRAL),
                         pills.stream().map(DsPill::tone).toList());
                 assertTrue(text.startsWith("Smoke run · 2 users · 120 samples"));
-                assertTrue(text.contains("Make it pass · Intermediate check"));
+                assertTrue(text.contains("Make it pass\nIntermediate"));
                 assertTrue(text.contains("JMeter error rate: 5.00% (6/120)"));
                 assertTrue(text.contains("\nFailed\n"));
                 assertTrue(text.contains("Feather Wand soft failures: 2"));
@@ -116,6 +116,27 @@ class SmokeRunCardTest {
     }
 
     @Test
+    void narrowCardWrapsTitleAndKeepsCheckPhaseVisibleAfterResize() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            var intermediate = example(PLAN, true);
+            for (var run : List.of(intermediate, intermediate.asFinalFixCheck())) {
+                var card = new SmokeRunCard(run, FONT);
+                var title = (JTextArea) card.body().getComponent(0);
+                render(card);
+                int titleHeight = title.getHeight();
+                render(card, 160, 2);
+                assertTrue(title.getHeight() > titleHeight);
+                assertTrue(title.getText().endsWith("2 users · 120 samples"));
+                assertTextFits(card);
+                var phase = Arrays.stream(card.body().getComponents()).filter(DsPill.class::isInstance)
+                        .map(DsPill.class::cast).skip(1).findFirst().orElseThrow();
+                assertEquals(run == intermediate ? "Intermediate" : "Final", phase.getText());
+                assertTrue(phase.getWidth() >= phase.getPreferredSize().width);
+            }
+        });
+    }
+
+    @Test
     void paintsMedianAndMaxAtSharedScaleInBothThemes() throws Exception {
         Path screenshots = Optional.ofNullable(System.getProperty("smoke.card.screenshots")).map(Path::of).orElse(null);
         if (screenshots != null) {
@@ -134,12 +155,7 @@ class SmokeRunCardTest {
                         SmokeRunCard card = new SmokeRunCard(example(PLAN, !variant.equals("all-pass"), false,
                                 variant.equals("transactions") ? transactions() : List.of()), FONT);
                         var image = render(card);
-                        for (Component child : card.body().getComponents()) {
-                            if (child instanceof JTextArea area) {
-                                assertTrue(area.modelToView2D(area.getDocument().getLength()).getMaxY()
-                                        <= area.getHeight() - area.getInsets().bottom, area.getText());
-                            }
-                        }
+                        assertTextFits(card);
                         Component strip = Arrays.stream(card.body().getComponents())
                                 .filter(JPanel.class::isInstance).findFirst().orElseThrow();
                         var origin = SwingUtilities.convertPoint(strip, 0, strip.getHeight() / 2, card);
@@ -149,6 +165,14 @@ class SmokeRunCardTest {
                         assertNotEquals(image.getRGB(x + 10, y), image.getRGB(x + strip.getWidth() / 2, y));
                         if (screenshots != null) {
                             ImageIO.write(image, "png", screenshots.resolve(theme + variant + ".png").toFile());
+                            if (variant.equals("transactions")) {
+                                ImageIO.write(render(card, 160, 2), "png",
+                                        screenshots.resolve(theme + "narrow-transactions.png").toFile());
+                                var finalCard = new SmokeRunCard(example(PLAN, true, false, transactions())
+                                        .asFinalFixCheck(), FONT);
+                                ImageIO.write(render(finalCard, 160, 2), "png",
+                                        screenshots.resolve(theme + "narrow-final-transactions.png").toFile());
+                            }
                         }
                         card.setSize(160, 1);
                         assertTrue(card.getPreferredSize().height > image.getHeight());
@@ -174,14 +198,27 @@ class SmokeRunCardTest {
     }
 
     private static BufferedImage render(JPanel card) {
-        int width = 420;
+        return render(card, 420, 1);
+    }
+
+    private static void assertTextFits(SmokeRunCard card) {
+        for (Component child : card.body().getComponents()) {
+            if (child instanceof JTextArea area) {
+                assertDoesNotThrow(() -> assertTrue(area.modelToView2D(area.getDocument().getLength()).getMaxY()
+                        <= area.getHeight() - area.getInsets().bottom, area.getText()));
+            }
+        }
+    }
+
+    private static BufferedImage render(JPanel card, int width, int scale) {
         card.setSize(width, 1);
         int height = card.getPreferredSize().height;
         card.setSize(width, height);
         layout(card);
-        var image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+        var image = new BufferedImage(width * scale, height * scale, BufferedImage.TYPE_INT_RGB);
         var graphics = image.createGraphics();
         try {
+            graphics.scale(scale, scale);
             graphics.setColor(ThemeColors.surface());
             graphics.fillRect(0, 0, width, height);
             card.printAll(graphics);
@@ -201,7 +238,7 @@ class SmokeRunCardTest {
     }
 
     private static String text(SmokeRunCard card) {
-        return card.titleLabel().getText() + "\n" + Arrays.stream(card.body().getComponents())
+        return Arrays.stream(card.body().getComponents())
                 .map(child -> child instanceof JTextArea area ? area.getText()
                         : child instanceof JLabel label ? label.getText() : "")
                 .filter(label -> !label.isEmpty())

@@ -5,6 +5,7 @@ import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.awt.Insets;
 import java.awt.RenderingHints;
 import java.text.NumberFormat;
 import java.util.ArrayList;
@@ -30,20 +31,23 @@ final class SmokeRunCard extends DsCard {
     private final List<CardText> text = new ArrayList<>();
     private final List<DsPill> pills = new ArrayList<>();
     private Font baseFont;
+    private int measuredWidth;
 
     SmokeRunCard(SmokeRunSnapshot run, Font font) {
-        super(Variant.SUBTLE, "Smoke run · " + count(run.usersStarted(), "user")
-                + " · " + count(run.samples(), "sample"), null);
+        super(Variant.SUBTLE);
         this.run = run;
         setBodyLayout(new BoxLayout(body(), BoxLayout.Y_AXIS));
 
+        line("Smoke run · " + count(run.usersStarted(), "user") + " · " + count(run.samples(), "sample"),
+                Style.HEADING);
+        gap(UiTokens.SPACE_2);
         pill(outcome(), outcomeTone()).withStatusDot(true);
-        if (run.source() == SmokeRunSnapshot.Source.FIX_INTERMEDIATE) {
+        if (run.source() == SmokeRunSnapshot.Source.FIX_INTERMEDIATE
+                || run.source() == SmokeRunSnapshot.Source.FIX_FINAL) {
             gap(UiTokens.SPACE_1);
-            pill("Make it pass · Intermediate check", DsPill.Tone.NEUTRAL);
-        } else if (run.source() == SmokeRunSnapshot.Source.FIX_FINAL) {
-            gap(UiTokens.SPACE_1);
-            pill("Make it pass · Final check", DsPill.Tone.NEUTRAL);
+            line("Make it pass", Style.CAPTION);
+            pill(run.source() == SmokeRunSnapshot.Source.FIX_INTERMEDIATE ? "Intermediate" : "Final",
+                    DsPill.Tone.NEUTRAL);
         }
         gap(UiTokens.SPACE_2);
         NumberFormat rate = NumberFormat.getPercentInstance();
@@ -175,7 +179,6 @@ final class SmokeRunCard extends DsCard {
 
     void applyFont(Font font) {
         baseFont = font;
-        titleLabel().setFont(UiTokens.label(font));
         for (DsPill pill : pills) {
             pill.setFont(UiTokens.caption(font));
         }
@@ -214,8 +217,12 @@ final class SmokeRunCard extends DsCard {
 
     @Override
     public Dimension getPreferredSize() {
+        int width = contentWidth();
+        if (width != measuredWidth) {
+            measuredWidth = width;
+            body().invalidate();
+        }
         int height = getInsets().top + getInsets().bottom;
-        height += titleLabel().getPreferredSize().height + UiTokens.SPACE_2;
         for (Component child : body().getComponents()) {
             height += child.getPreferredSize().height;
         }
@@ -237,6 +244,7 @@ final class SmokeRunCard extends DsCard {
             setFocusable(false);
             setOpaque(false);
             setBorder(BorderFactory.createEmptyBorder());
+            setMargin(new Insets(0, 0, 0, 0));
             setLineWrap(true);
             setWrapStyleWord(true);
             setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -246,7 +254,9 @@ final class SmokeRunCard extends DsCard {
         public Dimension getPreferredSize() {
             var view = getUI().getRootView(this);
             var insets = getInsets();
-            view.setSize(Math.max(1, contentWidth() - insets.left - insets.right), Integer.MAX_VALUE);
+            // Leave room for glyph advances to round differently when Swing paints at HiDPI.
+            view.setSize(Math.max(1, contentWidth() - insets.left - insets.right - UiTokens.SPACE_2),
+                    Integer.MAX_VALUE);
             return new Dimension(0, (int) Math.ceil(view.getPreferredSpan(View.Y_AXIS)) + insets.top + insets.bottom);
         }
 
