@@ -119,7 +119,6 @@ final class SessionSidebarPanel extends JPanel {
         void onTogglePin(String sessionId, boolean pinned);
         void onRenameSession(String sessionId, String newTitle);
         void onDeleteSession(String sessionId);
-        void onCollapseSidebar();
         default void onToggleArchive(String sessionId, boolean archived) {}
         default void onForkSession(String sessionId) {}
         default void onLinkToCurrentPlan(String sessionId) {}
@@ -133,7 +132,6 @@ final class SessionSidebarPanel extends JPanel {
     private final Supplier<String> livePlanKeySupplier;
     private final JLabel headingLabel;
     private final QuietButton newChatButton;
-    private final QuietButton collapseButton;
     private final PlaceholderTextField searchField;
     private final QuietButton clearSearchButton;
     private final DsField searchShell;
@@ -205,17 +203,6 @@ final class SessionSidebarPanel extends JPanel {
         });
         titleActions.add(newChatButton);
 
-        collapseButton = new QuietButton("");
-        collapseButton.iconOnly(UiTokens.COMPACT_CONTROL_HEIGHT);
-        collapseButton.setIcon(ActionIcons.sidebar(14));
-        collapseButton.setToolTipText("Hide sessions sidebar");
-        collapseButton.getAccessibleContext().setAccessibleName("Hide sessions sidebar");
-        collapseButton.addActionListener(e -> {
-            if (callbacks != null) {
-                callbacks.onCollapseSidebar();
-            }
-        });
-        titleActions.add(collapseButton);
         titleBar.add(titleActions, BorderLayout.EAST);
 
         topPanel.add(titleBar);
