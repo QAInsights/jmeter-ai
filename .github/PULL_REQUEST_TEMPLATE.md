@@ -4,7 +4,7 @@
 
 ## UI design gate
 
-If this PR changes the UI, verify each item before merge. Otherwise, mark this section not applicable.
+If this PR changes the UI, follow the [H3 design language](../docs/design/H3.md) and verify each item before merge. Otherwise, mark this section not applicable.
 
 - [ ] Not applicable (no UI change).
 - [ ] Every border, badge, color accent, and animation shows a state or guides the next action.
