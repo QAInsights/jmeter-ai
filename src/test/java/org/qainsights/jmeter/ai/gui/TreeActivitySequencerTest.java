@@ -1,5 +1,9 @@
 package org.qainsights.jmeter.ai.gui;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.stream.IntStream;
+
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -8,6 +12,55 @@ import static org.junit.jupiter.api.Assertions.*;
 class TreeActivitySequencerTest {
 
     private static final long T0 = 1_000_000L;
+
+    @Test
+    void commitPulsesFadeAndAdvanceWithoutWaitingForRunCompletion() {
+        var seq = new TreeActivitySequencer<String>(true);
+        seq.enqueue("first", T0);
+        seq.enqueue("second", T0);
+        long fadeStart = T0 + TreeActivitySequencer.MIN_VISIBLE_MILLIS;
+        assertEquals("first", seq.tick(fadeStart).getTarget());
+        assertTrue(seq.tick(fadeStart + 60).getAlpha() < 1f);
+        long next = fadeStart + TreeActivitySequencer.FADE_MILLIS;
+        assertEquals("second", seq.tick(next).getTarget());
+        seq.tick(next + TreeActivitySequencer.MIN_VISIBLE_MILLIS);
+        assertTrue(seq.tick(next + TreeActivitySequencer.MIN_VISIBLE_MILLIS
+                + TreeActivitySequencer.FADE_MILLIS).isIdle());
+    }
+
+    @Test
+    void burstingCommitBatchesRetainEveryRow() {
+        var seq = new TreeActivitySequencer<List<Integer>>(true, (previous, next) -> {
+            var combined = new ArrayList<>(previous);
+            combined.addAll(next);
+            return combined;
+        });
+        var expected = IntStream.range(0, 14 * 16).boxed().toList();
+        for (int start = 0; start < expected.size(); start += 16) {
+            seq.enqueue(expected.subList(start, start + 16), T0);
+        }
+
+        var seen = new ArrayList<Integer>();
+        long time = T0;
+        for (var frame = seq.tick(time, false); !frame.isIdle(); frame = seq.tick(time, false)) {
+            seen.addAll(frame.getTarget());
+            time += TreeActivitySequencer.MIN_VISIBLE_MILLIS;
+        }
+        assertEquals(expected.size(), seen.size());
+        assertEquals(expected, seen);
+    }
+
+    @Test
+    void reducedMotionUsesStaticHighlightsThenClearsThem() {
+        var seq = new TreeActivitySequencer<String>(true);
+        seq.enqueue("first", T0);
+        seq.enqueue("second", T0);
+        long next = T0 + TreeActivitySequencer.MIN_VISIBLE_MILLIS;
+        assertEquals(1f, seq.tick(next - 1, false).getAlpha());
+        assertEquals("second", seq.tick(next, false).getTarget());
+        assertEquals(1f, seq.tick(next, false).getAlpha());
+        assertTrue(seq.tick(next + TreeActivitySequencer.MIN_VISIBLE_MILLIS, false).isIdle());
+    }
 
     @Test
     void tick_whenIdle_reportsIdleFrame() {

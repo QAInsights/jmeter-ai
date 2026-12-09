@@ -1,6 +1,10 @@
 package org.qainsights.jmeter.ai.gui;
 
 import java.awt.Rectangle;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.stream.Stream;
 
 import javax.swing.JTree;
 import javax.swing.SwingUtilities;
@@ -12,6 +16,8 @@ import org.apache.jmeter.gui.GuiPackage;
 import org.apache.jmeter.gui.tree.JMeterTreeModel;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.qainsights.jmeter.ai.agent.jmeter.AgentTargetResolver;
+import org.qainsights.jmeter.ai.agent.jmeter.PlanEditProposal.CommitResult;
+import org.qainsights.jmeter.ai.agent.jmeter.PlanEditProposal.Status;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -24,8 +30,8 @@ import org.slf4j.LoggerFactory;
  * rotates the gradient and updates just the affected rows through a lazily installed
  * {@link AgentActivityCellRenderer}.
  * <p>
- * {@link #onToolCallStarted} / {@link #onRunFinished} are safe to call from any
- * thread (the agent runs off-EDT); they hop to the EDT before touching Swing state.
+ * Accepted commits use the same renderer and a separate queue so their pulses
+ * survive the end of the agent run. Public notification methods hop to the EDT.
  */
 public final class TreeActivityGlowController {
 
@@ -35,12 +41,15 @@ public final class TreeActivityGlowController {
 
     private final AgentTargetResolver targetResolver;
     private final TreeActivitySequencer<JMeterTreeNode> sequencer = new TreeActivitySequencer<>();
+    private final TreeActivitySequencer<List<JMeterTreeNode>> commits = new TreeActivitySequencer<>(true,
+            (previous, next) -> Stream.concat(previous.stream(), next.stream()).distinct().toList());
     private final Timer timer;
+    private final Timer staticTimer;
 
     private JTree installedOn;
     private boolean reduceMotion;
     private int rotationAngle;
-    private JMeterTreeNode paintedNode;
+    private Set<JMeterTreeNode> paintedNodes = Set.of();
     private float paintedAlpha;
 
     public TreeActivityGlowController() {
@@ -50,6 +59,7 @@ public final class TreeActivityGlowController {
     TreeActivityGlowController(AgentTargetResolver targetResolver) {
         this.targetResolver = targetResolver;
         this.timer = new Timer(TICK_MILLIS, e -> tick(true));
+        this.staticTimer = new Timer((int) TreeActivitySequencer.MIN_VISIBLE_MILLIS, e -> tick(false));
     }
 
     /**
@@ -63,6 +73,43 @@ public final class TreeActivityGlowController {
     /** Called once the whole agent run has finished (successfully or not). */
     public void onRunFinished() {
         SwingUtilities.invokeLater(this::handleRunFinished);
+    }
+
+    public void onPlanApplied(CommitResult result) {
+        if (result.status() != Status.APPLIED) {
+            return;
+        }
+        List<JMeterTreeNode> nodes = List.copyOf(result.survivingNodes().values());
+        SwingUtilities.invokeLater(() -> handlePlanApplied(nodes));
+    }
+
+    void handlePlanApplied(List<JMeterTreeNode> nodes) {
+        if (nodes.isEmpty()) {
+            return;
+        }
+        ensureInstalled();
+        if (installedOn == null) {
+            return;
+        }
+        List<JMeterTreeNode> batch = nodes.stream()
+                .filter(node -> node.getRoot() == installedOn.getModel().getRoot()).toList();
+        if (batch.isEmpty()) {
+            return;
+        }
+        reduceMotion = MotionPreference.isReduceMotionEnabled();
+        sequencer.reset();
+        commits.enqueue(batch);
+        tick(false);
+    }
+
+    void clear() {
+        if (!SwingUtilities.isEventDispatchThread()) {
+            SwingUtilities.invokeLater(this::clear);
+            return;
+        }
+        sequencer.reset();
+        commits.reset();
+        tick(false);
     }
 
     /** Package-private for direct (EDT-hop-free) testing; real callers use {@link #onToolCallStarted}. */
@@ -81,14 +128,11 @@ public final class TreeActivityGlowController {
         }
         sequencer.enqueue(node);
         tick(false);
-        if (!reduceMotion && !timer.isRunning()) {
-            timer.start();
-        }
     }
 
     /** Package-private for direct (EDT-hop-free) testing; real callers use {@link #onRunFinished}. */
     void handleRunFinished() {
-        if (paintedNode == null || reduceMotion) {
+        if (paintedNodes.isEmpty() || reduceMotion) {
             sequencer.reset();
         } else {
             sequencer.finish();
@@ -133,7 +177,7 @@ public final class TreeActivityGlowController {
         }
         try {
             TreeCellRenderer original = tree.getCellRenderer();
-            tree.setCellRenderer(new AgentActivityCellRenderer(original, () -> paintedNode,
+            tree.setCellRenderer(new AgentActivityCellRenderer(original, node -> paintedNodes.contains(node),
                     () -> rotationAngle, () -> reduceMotion, () -> paintedAlpha));
             installedOn = tree;
         } catch (RuntimeException e) {
@@ -142,25 +186,46 @@ public final class TreeActivityGlowController {
     }
 
     private void tick(boolean advanceRotation) {
-        TreeActivitySequencer.Frame<JMeterTreeNode> frame = sequencer.tick(System.currentTimeMillis());
-        JMeterTreeNode previous = paintedNode;
+        long now = System.currentTimeMillis();
+        TreeActivitySequencer.Frame<JMeterTreeNode> activity = sequencer.tick(now);
+        TreeActivitySequencer.Frame<List<JMeterTreeNode>> commit = commits.tick(now, !reduceMotion);
+        Set<JMeterTreeNode> previous = paintedNodes;
         float previousAlpha = paintedAlpha;
-        paintedNode = visibleNodeOrAncestor(frame.getTarget());
-        paintedAlpha = frame.getAlpha();
-        boolean rotating = !reduceMotion && frame.isShowing();
+        if (commit.isIdle()) {
+            JMeterTreeNode target = visibleNodeOrAncestor(activity.getTarget());
+            paintedNodes = target == null ? Set.of() : Set.of(target);
+            paintedAlpha = activity.getAlpha();
+        } else {
+            paintedNodes = new HashSet<>();
+            for (JMeterTreeNode node : commit.getTarget()) {
+                JMeterTreeNode visible = visibleNodeOrAncestor(node);
+                if (visible != null) {
+                    paintedNodes.add(visible);
+                }
+            }
+            paintedAlpha = commit.getAlpha();
+        }
+        boolean rotating = !reduceMotion && commit.isIdle() && activity.isShowing();
         if (advanceRotation && rotating) {
             rotationAngle = (rotationAngle + ROTATION_STEP_DEGREES) % 360;
         }
 
-        if (previous != paintedNode) {
-            repaintRowFor(previous);
-            repaintRowFor(paintedNode);
-        } else if (rotating || reduceMotion || previousAlpha != paintedAlpha) {
-            repaintRowFor(paintedNode);
+        if (!previous.equals(paintedNodes)) {
+            previous.stream().filter(node -> !paintedNodes.contains(node)).forEach(this::repaintRowFor);
+            paintedNodes.forEach(this::repaintRowFor);
+        } else if (rotating || previousAlpha != paintedAlpha) {
+            paintedNodes.forEach(this::repaintRowFor);
         }
 
-        if (reduceMotion || frame.isIdle()) {
+        if (reduceMotion || (activity.isIdle() && commit.isIdle())) {
             timer.stop();
+        } else if (!timer.isRunning()) {
+            timer.start();
+        }
+        if (!reduceMotion || commit.isIdle()) {
+            staticTimer.stop();
+        } else if (!staticTimer.isRunning()) {
+            staticTimer.start();
         }
     }
 
@@ -170,8 +235,8 @@ public final class TreeActivityGlowController {
      * disappearing off-screen.
      */
     JMeterTreeNode visibleNodeOrAncestor(JMeterTreeNode node) {
-        if (node == null || installedOn == null) {
-            return node;
+        if (node == null || installedOn == null || node.getRoot() != installedOn.getModel().getRoot()) {
+            return null;
         }
         try {
             JMeterTreeNode current = node;
@@ -185,7 +250,7 @@ public final class TreeActivityGlowController {
         } catch (RuntimeException ignored) {
             // Node may have been removed from the tree mid-run.
         }
-        return node;
+        return null;
     }
 
     private void repaintRowFor(JMeterTreeNode node) {

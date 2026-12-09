@@ -1,7 +1,14 @@
 package org.qainsights.jmeter.ai.gui;
 
+import java.util.List;
+import java.util.stream.IntStream;
+
+import javax.swing.JComponent;
 import javax.swing.JTree;
+import javax.swing.SwingUtilities;
+import javax.swing.border.Border;
 import javax.swing.tree.DefaultTreeModel;
+import javax.swing.tree.TreePath;
 
 import org.apache.jmeter.config.ConfigTestElement;
 import org.apache.jmeter.gui.GuiPackage;
@@ -119,6 +126,75 @@ class TreeActivityGlowControllerTest {
         } finally {
             controller.handleRunFinished();
         }
+    }
+
+    @Test
+    void reducedMotionCommitHighlightsCollapsedAncestorWithoutStartingAnimation() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            JMeterTreeNode root = new JMeterTreeNode();
+            JMeterTreeNode parent = node("Controller");
+            JMeterTreeNode accepted = node("Accepted");
+            root.add(parent);
+            parent.add(accepted);
+            JTree tree = realTreeFor(root);
+            tree.collapsePath(new TreePath(parent.getPath()));
+            GuiPackage gui = mock(GuiPackage.class);
+            JMeterTreeListener listener = mock(JMeterTreeListener.class);
+            when(gui.getTreeListener()).thenReturn(listener);
+            when(listener.getJTree()).thenReturn(tree);
+            var controller = new TreeActivityGlowController();
+            try (MockedStatic<GuiPackage> mocked = mockStatic(GuiPackage.class);
+                 MockedStatic<AiConfig> config = mockStatic(AiConfig.class)) {
+                mocked.when(GuiPackage::getInstance).thenReturn(gui);
+                config.when(() -> AiConfig.getProperty(MotionPreference.REDUCE_MOTION_KEY, "false"))
+                        .thenReturn("true");
+                controller.handlePlanApplied(List.of(accepted));
+                controller.handleRunFinished();
+                assertSame(parent, controller.visibleNodeOrAncestor(accepted));
+                assertFalse(controller.isAnimating());
+                assertInstanceOf(AgentActivityCellRenderer.class, tree.getCellRenderer());
+            } finally {
+                controller.clear();
+            }
+        });
+    }
+
+    @Test
+    void allRowsInALargeCommitGlowTogether() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            var root = node("Root");
+            var accepted = IntStream.range(0, 14).mapToObj(i -> node("Accepted " + i)).toList();
+            accepted.forEach(root::add);
+            var unchanged = node("Unchanged");
+            root.add(unchanged);
+            JTree tree = realTreeFor(root);
+            GuiPackage gui = mock(GuiPackage.class);
+            JMeterTreeListener listener = mock(JMeterTreeListener.class);
+            when(gui.getTreeListener()).thenReturn(listener);
+            when(listener.getJTree()).thenReturn(tree);
+            var controller = new TreeActivityGlowController();
+            try (MockedStatic<GuiPackage> mocked = mockStatic(GuiPackage.class)) {
+                mocked.when(GuiPackage::getInstance).thenReturn(gui);
+                controller.handlePlanApplied(accepted);
+                Border inactive = renderedBorder(tree, unchanged);
+                for (JMeterTreeNode node : accepted) {
+                    assertNotSame(inactive, renderedBorder(tree, node), node.getName());
+                }
+                controller.clear();
+                for (JMeterTreeNode node : accepted) {
+                    assertSame(inactive, renderedBorder(tree, node), node.getName());
+                }
+            } finally {
+                controller.clear();
+            }
+        });
+    }
+
+    private static Border renderedBorder(JTree tree, JMeterTreeNode node) {
+        int row = tree.getRowForPath(new TreePath(node.getPath()));
+        assertTrue(row >= 0);
+        return ((JComponent) tree.getCellRenderer()
+                .getTreeCellRendererComponent(tree, node, false, false, true, row, false)).getBorder();
     }
 
     @Test

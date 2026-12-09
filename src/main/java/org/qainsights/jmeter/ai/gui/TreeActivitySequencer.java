@@ -2,6 +2,7 @@ package org.qainsights.jmeter.ai.gui;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.function.BinaryOperator;
 
 /**
  * Pure timing/queueing state machine behind the agent-activity tree glow: decides
@@ -61,9 +62,24 @@ public final class TreeActivitySequencer<T> {
     }
 
     private final Deque<T> pending = new ArrayDeque<>();
+    private final boolean pulse;
+    private final BinaryOperator<T> mergeOverflow;
     private State state = State.IDLE;
     private T active;
     private long phaseStartedAt;
+
+    public TreeActivitySequencer() {
+        this(false);
+    }
+
+    TreeActivitySequencer(boolean pulse) {
+        this(pulse, null);
+    }
+
+    TreeActivitySequencer(boolean pulse, BinaryOperator<T> mergeOverflow) {
+        this.pulse = pulse;
+        this.mergeOverflow = mergeOverflow;
+    }
 
     /** Convenience overload using {@code System.currentTimeMillis()} as "now". */
     public void enqueue(T target) {
@@ -73,7 +89,8 @@ public final class TreeActivitySequencer<T> {
     /**
      * Requests that {@code target} be highlighted. If nothing is currently showing,
      * it becomes active immediately; otherwise it is queued behind whatever is
-     * currently visible (dropping the oldest queued entry if the backlog is full).
+     * currently visible. On overflow, merge with the newest pending entry if a
+     * combiner is configured; otherwise drop the oldest queued entry.
      * Re-requesting the currently-active (or already back-of-queue) target is a no-op.
      * Also cancels any in-progress fade-out (see {@link #finish()}), since new activity
      * means the run isn't actually done yet.
@@ -82,7 +99,7 @@ public final class TreeActivitySequencer<T> {
         if (target == null) {
             return;
         }
-        if (state != State.SHOWING) {
+        if (state == State.IDLE || (!pulse && state == State.FADING)) {
             beginShowing(target, nowMillis);
             return;
         }
@@ -93,7 +110,11 @@ public final class TreeActivitySequencer<T> {
             return;
         }
         if (pending.size() >= MAX_QUEUED) {
-            pending.pollFirst();
+            if (mergeOverflow == null) {
+                pending.removeFirst();
+            } else {
+                target = mergeOverflow.apply(pending.removeLast(), target);
+            }
         }
         pending.addLast(target);
     }
@@ -133,15 +154,28 @@ public final class TreeActivitySequencer<T> {
      * @param nowMillis current time, e.g. {@code System.currentTimeMillis()}
      */
     public synchronized Frame<T> tick(long nowMillis) {
+        return tick(nowMillis, true);
+    }
+
+    synchronized Frame<T> tick(long nowMillis, boolean fade) {
         if (state == State.SHOWING) {
             if (nowMillis - phaseStartedAt >= MIN_VISIBLE_MILLIS) {
-                if (!pending.isEmpty()) {
+                if (pulse && fade) {
+                    state = State.FADING;
+                    phaseStartedAt = nowMillis;
+                } else if (!pending.isEmpty()) {
                     beginShowing(pending.pollFirst(), nowMillis);
+                } else if (pulse) {
+                    reset();
                 }
             }
         } else if (state == State.FADING) {
-            if (nowMillis - phaseStartedAt >= FADE_MILLIS) {
-                reset();
+            if (!fade || nowMillis - phaseStartedAt >= FADE_MILLIS) {
+                if (pending.isEmpty()) {
+                    reset();
+                } else {
+                    beginShowing(pending.pollFirst(), nowMillis);
+                }
             }
         }
 

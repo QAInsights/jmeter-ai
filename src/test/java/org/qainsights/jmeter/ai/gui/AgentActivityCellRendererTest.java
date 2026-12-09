@@ -27,7 +27,7 @@ class AgentActivityCellRendererTest {
 
     @Test
     void activeRow_getsAPaintingBorder() {
-        AgentActivityCellRenderer renderer = new AgentActivityCellRenderer(new FakeDelegate(), () -> "node-a",
+        AgentActivityCellRenderer renderer = new AgentActivityCellRenderer(new FakeDelegate(), "node-a"::equals,
                 () -> 0, () -> false, () -> 1f);
 
         Component rendered = renderer.getTreeCellRendererComponent(null, "node-a", false, false, true, 0, false);
@@ -38,7 +38,7 @@ class AgentActivityCellRendererTest {
 
     @Test
     void inactiveRow_getsANonPaintingBorderWithTheSameInsets() {
-        AgentActivityCellRenderer renderer = new AgentActivityCellRenderer(new FakeDelegate(), () -> "node-a",
+        AgentActivityCellRenderer renderer = new AgentActivityCellRenderer(new FakeDelegate(), "node-a"::equals,
                 () -> 0, () -> false, () -> 1f);
 
         Component activeRendered = renderer.getTreeCellRendererComponent(null, "node-a", false, false, true, 0, false);
@@ -51,8 +51,8 @@ class AgentActivityCellRendererTest {
     }
 
     @Test
-    void nullActiveTarget_leavesEveryRowWithTheNonPaintingBorder() {
-        AgentActivityCellRenderer renderer = new AgentActivityCellRenderer(new FakeDelegate(), () -> null,
+    void noActiveTarget_leavesEveryRowWithTheNonPaintingBorder() {
+        AgentActivityCellRenderer renderer = new AgentActivityCellRenderer(new FakeDelegate(), node -> false,
                 () -> 0, () -> false, () -> 1f);
 
         Component rendered = renderer.getTreeCellRendererComponent(null, "node-a", false, false, true, 0, false);
@@ -66,7 +66,7 @@ class AgentActivityCellRendererTest {
 
     @Test
     void nullValue_doesNotMatchAnyActiveTarget() {
-        AgentActivityCellRenderer renderer = new AgentActivityCellRenderer(new FakeDelegate(), () -> "node-a",
+        AgentActivityCellRenderer renderer = new AgentActivityCellRenderer(new FakeDelegate(), "node-a"::equals,
                 () -> 0, () -> false, () -> 1f);
 
         Component rendered = renderer.getTreeCellRendererComponent(null, null, false, false, true, 0, false);
@@ -77,7 +77,7 @@ class AgentActivityCellRendererTest {
     @Test
     void delegateReturningNonJComponent_isPassedThroughUnmodified() {
         TreeCellRenderer delegate = (tree, value, selected, expanded, leaf, row, hasFocus) -> null;
-        AgentActivityCellRenderer renderer = new AgentActivityCellRenderer(delegate, () -> "node-a",
+        AgentActivityCellRenderer renderer = new AgentActivityCellRenderer(delegate, "node-a"::equals,
                 () -> 0, () -> false, () -> 1f);
 
         assertNull(renderer.getTreeCellRendererComponent(null, "node-a", false, false, true, 0, false));

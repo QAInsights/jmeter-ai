@@ -79,7 +79,8 @@ class PlanEditProposalTest {
         registry.register(new RenameElementHandler(() -> (JMeterTreeNode) model.getRoot(), ids,
                 (node, label) -> fail("Staged tool must not dispatch the live handler")).tool());
         var reviewer = mock(InteractivePlanReview.Reviewer.class);
-        var review = new InteractivePlanReview(AgentReviewMode.REVIEW, reviewer, this::capture);
+        var review = new InteractivePlanReview(AgentReviewMode.REVIEW, reviewer, this::capture,
+                ignored -> fail("Rejected proposals must not notify glow"));
         ChatModel chat = new ChatModel() {
             @Override
             public AssistantTurn start(String prompt) {
@@ -130,7 +131,8 @@ class PlanEditProposalTest {
                             group.nodes().get(0).name().equals("Approved")).map(Group::id)
                             .collect(Collectors.toSet()), false);
                 });
-        var review = new InteractivePlanReview(AgentReviewMode.REVIEW, reviewer, this::capture);
+        var notified = new AtomicReference<PlanEditProposal.CommitResult>();
+        var review = new InteractivePlanReview(AgentReviewMode.REVIEW, reviewer, this::capture, notified::set);
         ChatModel chat = new ChatModel() {
             @Override public AssistantTurn start(String prompt) {
                 return new AssistantTurn("", List.of(
@@ -155,6 +157,7 @@ class PlanEditProposalTest {
         assertTrue(new AgentLoop(chat, new ToolExecutor(registry, Set.of(), null, review), 2)
                 .run("Batch", null).isCompleted());
         assertFalse(review.appliedWithoutReview());
+        assertEquals(List.of(request), List.copyOf(notified.get().survivingNodes().values()));
     }
 
     @ParameterizedTest
@@ -177,7 +180,8 @@ class PlanEditProposalTest {
             }
         });
         var review = new InteractivePlanReview(AgentReviewMode.REVIEW,
-                mock(InteractivePlanReview.Reviewer.class), this::capture);
+                mock(InteractivePlanReview.Reviewer.class), this::capture,
+                ignored -> fail("Rejected edits must not notify glow"));
         ChatModel chat = new ChatModel() {
             @Override public AssistantTurn start(String prompt) {
                 return new AssistantTurn("", List.of(
@@ -196,7 +200,8 @@ class PlanEditProposalTest {
             }
         };
         assertTrue(new AgentLoop(chat, new ToolExecutor(registry, Set.of(), null, review), 2)
-                .run("Rename and run", null).isCompleted());
+                .run("Rename and run", null,
+                        call -> assertEquals("rename_element", call.getName())).isCompleted());
     }
 
     @Test
@@ -241,7 +246,8 @@ class PlanEditProposalTest {
     @Test
     void interactiveAutoEditsStagesDeletesButAppliesRoutineEditsWithoutPrompt() {
         var reviewer = mock(InteractivePlanReview.Reviewer.class);
-        var run = new InteractivePlanReview(AgentReviewMode.AUTO_EDITS, reviewer, this::capture);
+        var notified = new java.util.ArrayList<PlanEditProposal.CommitResult>();
+        var run = new InteractivePlanReview(AgentReviewMode.AUTO_EDITS, reviewer, this::capture, notified::add);
         assertTrue(run.execute("rename_element", Map.of("element_id", id(request),
                 "new_name", "Automatic"), () -> false).isSuccess());
         assertEquals("Automatic", request.getName());
@@ -250,6 +256,8 @@ class PlanEditProposalTest {
         assertSame(users, request.getParent());
         assertEquals(1, run.appliedGroups());
         assertTrue(run.appliedWithoutReview());
+        assertEquals(1, notified.size());
+        assertEquals(List.of(request), List.copyOf(notified.get(0).survivingNodes().values()));
     }
 
     @Test
@@ -289,11 +297,15 @@ class PlanEditProposalTest {
 
     @Test
     void fullAutoAppliesStructuralChangesWithoutAReviewer() {
-        var run = new InteractivePlanReview(AgentReviewMode.FULL_AUTO, null, this::capture);
+        var nested = add(request, new ResponseAssertion(), "Response");
+        var notified = new AtomicReference<PlanEditProposal.CommitResult>();
+        var run = new InteractivePlanReview(AgentReviewMode.FULL_AUTO, null, this::capture, notified::set);
         assertTrue(run.execute("delete_element", Map.of("element_id", id(request), "force", true),
                 () -> false).isSuccess());
         assertNull(request.getParent());
         assertEquals(1, run.appliedGroups());
+        assertSame(request, nested.getParent());
+        assertEquals(List.of(users), List.copyOf(notified.get().survivingNodes().values()));
     }
 
     @Test
@@ -560,9 +572,11 @@ class PlanEditProposalTest {
         Group move = proposal.review().groups().get(0);
         assertNotEquals(move.nodes().get(0).before().parent(), move.nodes().get(0).after().parent());
         assertEquals(Set.of(move.id()), proposal.review().groups().get(1).requires());
-        assertEquals(2, commitAll(proposal).applied().size());
+        var result = commitAll(proposal);
+        assertEquals(2, result.applied().size());
         assertSame(request, container.getChildAt(0));
         assertEquals("Extract", ((JMeterTreeNode) request.getChildAt(0)).getName());
+        assertEquals(List.of(request, request.getChildAt(0)), List.copyOf(result.survivingNodes().values()));
     }
 
     @Test

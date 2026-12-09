@@ -295,7 +295,8 @@ class AiChatPanelTest {
             chat.addToConversationHistory("Renamed the sampler and set the timeout.");
             return chat;
         });
-        var reviewer = new TranscriptPlanReviewer(panel);
+        var clears = new java.util.concurrent.atomic.AtomicInteger();
+        var reviewer = new TranscriptPlanReviewer(panel, clears::incrementAndGet);
         var decision = CompletableFuture.supplyAsync(() -> reviewer.decide(proposal, changes, () -> false));
         var review = card.get(5, TimeUnit.SECONDS);
         SwingUtilities.invokeAndWait(() -> findButtonByText(review, "Accept").doClick(0));
@@ -306,7 +307,9 @@ class AiChatPanelTest {
             var undo = findButtonByText(review, "Undo");
             undo.doClick(0);
             assertEquals(2, panel.getConversationHistory().size());
+            assertEquals(0, clears.get());
             undo.doClick(0);
+            assertEquals(1, clears.get());
             panel.addUserToConversationHistory("What changed?");
             String previousReply = panel.getPriorProviderHistory().get(1);
             assertTrue(previousReply.contains("Renamed the sampler and set the timeout."));

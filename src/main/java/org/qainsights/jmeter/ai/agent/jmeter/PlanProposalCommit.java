@@ -68,6 +68,10 @@ final class PlanProposalCommit {
         for (NodeChange change : changes) {
             JMeterTreeNode node = live.get(change.id());
             if (node == null) {
+                NodeId parent = change.before().parent();
+                if (live.containsKey(parent)) {
+                    surviving.put(parent, live.get(parent));
+                }
                 continue;
             }
             if (change.kinds().contains(Kind.CHANGED)) {

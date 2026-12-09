@@ -3,6 +3,7 @@ package org.qainsights.jmeter.ai.gui;
 import java.awt.Component;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntSupplier;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 import javax.swing.JComponent;
@@ -23,11 +24,11 @@ import javax.swing.tree.TreeCellRenderer;
 final class AgentActivityCellRenderer implements TreeCellRenderer {
 
     private final TreeCellRenderer delegate;
-    private final Supplier<Object> activeTarget;
+    private final Predicate<Object> activeTarget;
     private final AgentGlowBorder glowingBorder;
     private final AgentGlowBorder quietBorder;
 
-    AgentActivityCellRenderer(TreeCellRenderer delegate, Supplier<Object> activeTarget,
+    AgentActivityCellRenderer(TreeCellRenderer delegate, Predicate<Object> activeTarget,
                               IntSupplier rotationAngle, BooleanSupplier reduceMotion, Supplier<Float> alpha) {
         this.delegate = delegate;
         this.activeTarget = activeTarget;
@@ -41,7 +42,7 @@ final class AgentActivityCellRenderer implements TreeCellRenderer {
         Component rendered = delegate.getTreeCellRendererComponent(tree, value, selected, expanded, leaf, row,
                 hasFocus);
         if (rendered instanceof JComponent) {
-            boolean active = value != null && value.equals(activeTarget.get());
+            boolean active = value != null && activeTarget.test(value);
             ((JComponent) rendered).setBorder(active ? glowingBorder : quietBorder);
         }
         return rendered;
