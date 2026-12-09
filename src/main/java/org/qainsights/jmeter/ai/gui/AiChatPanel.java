@@ -575,11 +575,6 @@ public class AiChatPanel
             public void onEmptyTrash(List<String> confirmedIds) {
                 handleSidebarEmptyTrash(confirmedIds);
             }
-
-            @Override
-            public void onCollapseSidebar() {
-                setSessionsSidebarVisible(false, true);
-            }
         }, () -> org.qainsights.jmeter.ai.service.session.TestPlanContext.current().key());
     }
 

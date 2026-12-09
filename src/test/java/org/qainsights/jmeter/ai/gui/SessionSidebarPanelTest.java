@@ -1,5 +1,7 @@
 package org.qainsights.jmeter.ai.gui;
 
+import java.awt.Component;
+import java.awt.Container;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -85,6 +87,18 @@ class SessionSidebarPanelTest {
     }
 
     @Test
+    void chatsHeaderHasOnlyTheNewChatAction() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            SessionSidebarPanel sidebar = new SessionSidebarPanel(null);
+            QuietButton newChat = findButtonWithTooltip(sidebar, "New chat");
+            assertNotNull(newChat);
+            assertNotNull(newChat.getIcon());
+            assertEquals(1, newChat.getParent().getComponentCount());
+            assertNull(findButtonWithTooltip(sidebar, "Hide sessions sidebar"));
+        });
+    }
+
+    @Test
     void inlineRenameInvokesCallback() throws Exception {
         AtomicReference<String> renamedId = new AtomicReference<>();
         AtomicReference<String> renamedTitle = new AtomicReference<>();
@@ -98,7 +112,6 @@ class SessionSidebarPanelTest {
                     renamedTitle.set(newTitle);
                 }
                 @Override public void onDeleteSession(String sessionId) {}
-                @Override public void onCollapseSidebar() {}
             });
             sidebar.setSessions(List.of(
                     summary("s1", "Old title", false, System.currentTimeMillis(), "", "")),
@@ -111,6 +124,21 @@ class SessionSidebarPanelTest {
         });
         assertEquals("s1", renamedId.get());
         assertEquals("Updated title", renamedTitle.get());
+    }
+
+    private static QuietButton findButtonWithTooltip(Container root, String tooltip) {
+        for (Component component : root.getComponents()) {
+            if (component instanceof QuietButton button && tooltip.equals(button.getToolTipText())) {
+                return button;
+            }
+            if (component instanceof Container child) {
+                QuietButton found = findButtonWithTooltip(child, tooltip);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
     }
 
     private static javax.swing.JTextField findTextFieldWithText(java.awt.Container root, String text) {
