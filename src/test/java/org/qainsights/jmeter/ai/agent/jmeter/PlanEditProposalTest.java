@@ -14,6 +14,7 @@ import javax.swing.SwingUtilities;
 
 import org.apache.jmeter.assertions.ResponseAssertion;
 import org.apache.jmeter.control.GenericController;
+import org.apache.jmeter.control.LoopController;
 import org.apache.jmeter.gui.GuiPackage;
 import org.apache.jmeter.gui.tree.JMeterTreeModel;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
@@ -202,6 +203,24 @@ class PlanEditProposalTest {
         assertSame(users, request.getParent());
         assertEquals(1, run.appliedGroups());
         assertTrue(run.appliedWithoutReview());
+    }
+
+    @Test
+    void batchAttributesSeparateNestedLoopPropertiesToTheirOwnCalls() {
+        var loop = new LoopController();
+        loop.setLoops(1);
+        loop.setContinueForever(false);
+        ((ThreadGroup) users.getTestElement()).setSamplerController(loop);
+        var run = new InteractivePlanReview(AgentReviewMode.FULL_AUTO, null, this::capture);
+        var results = run.execute(List.of(
+                new AssistantTurn.ToolCall("count", "update_element_property", Map.of("element_id", id(users),
+                        "property", "LoopController.loops", "value", "3")),
+                new AssistantTurn.ToolCall("forever", "update_element_property", Map.of("element_id", id(users),
+                        "property", "LoopController.continue_forever", "value", "true"))), () -> false);
+        assertTrue(results.get(0).getData().contains("This call applied: Test Plan / Users: "
+                + "ThreadGroup.main_controller / LoopController.loops"), results.get(0)::getData);
+        assertTrue(results.get(1).getData().contains("ThreadGroup.main_controller / LoopController.continue_forever"),
+                results.get(1)::getData);
     }
 
     @Test

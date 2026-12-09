@@ -9,10 +9,12 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
+import org.apache.jmeter.testelement.property.TestElementProperty;
 import org.qainsights.jmeter.ai.agent.AgentReviewMode;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.Group;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.Kind;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.NodeId;
+import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.PropertyChange;
 import org.qainsights.jmeter.ai.agent.loop.AssistantTurn.ToolCall;
 import org.qainsights.jmeter.ai.agent.tool.ToolResult;
 
@@ -192,7 +194,7 @@ public final class InteractivePlanReview {
         return results;
     }
 
-    private record Effect(NodeId node, Kind kind, String property) { }
+    private record Effect(NodeId node, Kind kind, List<String> property) { }
 
     private static Map<Effect, String> effects(Group group) {
         Map<Effect, String> effects = new LinkedHashMap<>();
@@ -201,10 +203,25 @@ public final class InteractivePlanReview {
             String label = path.stream().map(PlanChangeSet.PathEntry::name).collect(Collectors.joining(" / "));
             node.kinds().stream().filter(kind -> kind != Kind.CHANGED)
                     .forEach(kind -> effects.put(new Effect(node.id(), kind, null), kind + " " + label));
-            node.properties().forEach(property -> effects.put(new Effect(node.id(), Kind.CHANGED, property.name()),
-                    label + ": " + property.name()));
+            node.properties().forEach(property -> propertyEffects(effects, node.id(), label, List.of(), property));
         }
         return effects;
+    }
+
+    private static void propertyEffects(Map<Effect, String> effects, NodeId node, String label,
+                                        List<String> parent, PropertyChange property) {
+        List<String> path = new ArrayList<>(parent);
+        path.add(property.name());
+        if (property.before() instanceof TestElementProperty before
+                && property.after() instanceof TestElementProperty after
+                && before.getElement() != null && after.getElement() != null
+                && before.getElement().getClass() == after.getElement().getClass()) {
+            PlanTreeSnapshot.diffProperties(PlanTreeSnapshot.properties(before.getElement()),
+                    PlanTreeSnapshot.properties(after.getElement()))
+                    .forEach(child -> propertyEffects(effects, node, label, path, child));
+            return;
+        }
+        effects.put(new Effect(node, Kind.CHANGED, List.copyOf(path)), label + ": " + String.join(" / ", path));
     }
 
     private static String describeEffects(Map<String, Boolean> effects, boolean applied) {

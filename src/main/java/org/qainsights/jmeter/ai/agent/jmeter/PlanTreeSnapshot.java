@@ -54,8 +54,12 @@ final class PlanTreeSnapshot {
     }
 
     static List<PropertyChange> diff(Node before, Node after) {
-        Map<String, JMeterProperty> oldProps = before == null ? Map.of() : before.properties();
-        Map<String, JMeterProperty> newProps = after == null ? Map.of() : after.properties();
+        return diffProperties(before == null ? Map.of() : before.properties(),
+                after == null ? Map.of() : after.properties());
+    }
+
+    static List<PropertyChange> diffProperties(Map<String, JMeterProperty> oldProps,
+                                               Map<String, JMeterProperty> newProps) {
         Set<String> names = new LinkedHashSet<>(oldProps.keySet());
         names.addAll(newProps.keySet());
         List<PropertyChange> result = new ArrayList<>();
@@ -67,7 +71,7 @@ final class PlanTreeSnapshot {
         return result;
     }
 
-    private static Map<String, JMeterProperty> properties(TestElement element) {
+    static Map<String, JMeterProperty> properties(TestElement element) {
         Map<String, JMeterProperty> result = new LinkedHashMap<>();
         element.propertyIterator().forEachRemaining(property -> result.put(property.getName(), property));
         return result;
