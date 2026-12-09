@@ -484,9 +484,9 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         relayout(card);
     }
 
-    void addSmokeRun(SmokeRunSnapshot run) {
+    void addSmokeRun(SmokeRunSnapshot run, Runnable explain, Runnable fix, Consumer<String> suggestSla) {
         dismissWelcome();
-        SmokeRunCard card = new SmokeRunCard(run, baseFont);
+        SmokeRunCard card = new SmokeRunCard(run, baseFont, explain, fix, suggestSla);
         insertBeforeGlue(card);
         relayout(card);
     }

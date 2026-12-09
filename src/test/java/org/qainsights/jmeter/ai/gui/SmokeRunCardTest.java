@@ -16,18 +16,27 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import javax.imageio.ImageIO;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JTextArea;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
+import org.apache.jmeter.assertions.ResponseAssertion;
+import org.apache.jmeter.samplers.SampleEvent;
+import org.apache.jmeter.samplers.SampleResult;
+import org.apache.jmeter.testelement.TestPlan;
+import org.apache.jorphan.collections.ListedHashTree;
 import org.junit.jupiter.api.Test;
 import org.qainsights.jmeter.ai.fix.FixResult;
 import org.qainsights.jmeter.ai.gui.ds.DsCard;
+import org.qainsights.jmeter.ai.gui.ds.DsButton;
 import org.qainsights.jmeter.ai.gui.ds.DsPill;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
+import org.qainsights.jmeter.ai.sla.SlaParser;
 import org.qainsights.jmeter.ai.service.session.TestPlanContext;
+import org.qainsights.jmeter.ai.smoke.SmokeRunProbe;
 import org.qainsights.jmeter.ai.smoke.SmokeRunSnapshot;
 import org.qainsights.jmeter.ai.smoke.SmokeRunSnapshot.Latency;
 import org.qainsights.jmeter.ai.smoke.SmokeRunSnapshot.FailingRequest;
@@ -46,7 +55,7 @@ class SmokeRunCardTest {
     void partialRunWithZeroErrorsDoesNotPassWhenStopped() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             var run = example(PLAN, false, true);
-            String text = text(new SmokeRunCard(run, FONT));
+            String text = text(card(run));
             assertTrue(text.contains("Stopped\nJMeter error rate:"));
             assertFalse(text.contains("Passed"));
         });
@@ -58,7 +67,7 @@ class SmokeRunCardTest {
             Locale previous = Locale.getDefault(Locale.Category.FORMAT);
             try {
                 Locale.setDefault(Locale.Category.FORMAT, Locale.US);
-                var card = new SmokeRunCard(example(PLAN, true), FONT);
+                var card = card(example(PLAN, true));
                 String text = text(card);
                 assertEquals(DsCard.Variant.SUBTLE, card.variant());
                 var pills = Arrays.stream(card.body().getComponents()).filter(DsPill.class::isInstance)
@@ -83,7 +92,7 @@ class SmokeRunCardTest {
     @Test
     void allPassOmitsSoftFailuresAndUnavailablePercentiles() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
-            String text = text(new SmokeRunCard(example(PLAN, false), FONT));
+            String text = text(card(example(PLAN, false)));
             assertTrue(text.contains("Passed\nJMeter error rate:"));
             assertTrue(text.contains("Smoke check only. Not load test results."));
             assertFalse(text.contains("Top failing samplers"));
@@ -95,7 +104,7 @@ class SmokeRunCardTest {
     @Test
     void transactionsShowSeparateOutcomeTimingAndFailingRequest() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
-            String text = text(new SmokeRunCard(example(PLAN, true, false, transactions()), FONT));
+            String text = text(card(example(PLAN, true, false, transactions())));
             assertTrue(text.contains("Transactions"));
             assertTrue(text.contains("Checkout journey · Failed (1/2 failed)"));
             assertTrue(text.contains("Median 214 ms · Max 641 ms"));
@@ -108,7 +117,7 @@ class SmokeRunCardTest {
     void failedTransactionFailsRunWithoutChangingRequestErrorRate() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             var transaction = new Transaction("Checkout SLA", 1, 1, latency(214, 214), Optional.empty());
-            String text = text(new SmokeRunCard(example(PLAN, false, false, List.of(transaction)), FONT));
+            String text = text(card(example(PLAN, false, false, List.of(transaction))));
             assertTrue(text.contains("Failed\nJMeter error rate:"));
             assertTrue(text.contains("(0/80)"));
             assertTrue(text.contains("Checkout SLA · Failed"));
@@ -120,7 +129,7 @@ class SmokeRunCardTest {
         SwingUtilities.invokeAndWait(() -> {
             var intermediate = example(PLAN, true);
             for (var run : List.of(intermediate, intermediate.asFinalFixCheck())) {
-                var card = new SmokeRunCard(run, FONT);
+                var card = card(run);
                 var title = (JTextArea) card.body().getComponent(0);
                 render(card);
                 int titleHeight = title.getHeight();
@@ -133,6 +142,70 @@ class SmokeRunCardTest {
                 assertEquals(run == intermediate ? "Intermediate" : "Final", phase.getText());
                 assertTrue(phase.getWidth() >= phase.getPreferredSize().width);
             }
+        });
+    }
+
+    @Test
+    void explainUsesSnapshotMetadataWithoutRequestOrResponseContent() {
+        var probe = SmokeRunProbe.attach(new ListedHashTree(new TestPlan()), PLAN, Source.MANUAL);
+        var sample = new SampleResult();
+        sample.setSampleLabel("Checkout API");
+        sample.setResponseCode("503");
+        sample.setSuccessful(false);
+        sample.setSamplerData("private request body");
+        sample.setResponseData("private response body", "UTF-8");
+        sample.setRequestHeaders("X-Request: private request header");
+        sample.setResponseHeaders("X-Response: private response header");
+        probe.sampleOccurred(new SampleEvent(sample, "Users"));
+
+        String prompt = SmokeRunActions.explainPrompt(probe.snapshot(false));
+        assertTrue(prompt.contains("Failing sampler: Checkout API"));
+        assertTrue(prompt.contains("Response code: 503"));
+        assertFalse(prompt.contains("private"));
+    }
+
+    @Test
+    void explainExcludesTheReceivedValueFromAResponseEqualsAssertion() {
+        var probe = SmokeRunProbe.attach(new ListedHashTree(new TestPlan()), PLAN, Source.MANUAL);
+        var sample = new SampleResult();
+        sample.setSampleLabel("Customer lookup");
+        sample.setResponseCode("200");
+        sample.setResponseData("person@example.test", "UTF-8");
+        var assertion = new ResponseAssertion();
+        assertion.setTestFieldResponseData();
+        assertion.setToEqualsType();
+        assertion.addTestString("expected response");
+        var result = assertion.getResult(sample);
+        assertTrue(result.isFailure());
+        assertTrue(result.getFailureMessage().contains("person@example.test"));
+        sample.addAssertionResult(result);
+        sample.setSuccessful(false);
+        probe.sampleOccurred(new SampleEvent(sample, "Users"));
+
+        String prompt = SmokeRunActions.explainPrompt(probe.snapshot(false));
+        assertTrue(prompt.contains("Failing sampler: Customer lookup"));
+        assertTrue(prompt.contains("Assertion message: Test failed: text expected to equal"));
+        assertFalse(prompt.contains("person@example.test"));
+        assertFalse(prompt.contains("expected response"));
+    }
+
+    @Test
+    void actionsReflectOutcomeAndDraftAReviewablePerSampleLimit() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            var intermediate = example(PLAN, true);
+            assertEquals(List.of("Suggest SLAs"), actionNames(card(example(PLAN, false))));
+            assertEquals(List.of("Explain", "Suggest SLAs"), actionNames(card(intermediate)));
+            assertEquals(List.of("Explain", "Fix failures", "Suggest SLAs"),
+                    actionNames(card(intermediate.asFinalFixCheck())));
+            var draft = new AtomicReference<String>();
+            var card = new SmokeRunCard(intermediate, FONT, () -> fail("Explain invoked"),
+                    () -> fail("Fix invoked"), draft::set);
+            action(card, "Suggest SLAs").doClick(0);
+            assertTrue(draft.get().contains("A Duration Assertion checks each sample, not p95."));
+            var spec = SlaParser.parse(draft.get());
+            assertEquals(510, spec.maxMillis());
+            assertEquals("", spec.statistic());
+            assertTrue(spec.unrecognized().isEmpty());
         });
     }
 
@@ -152,8 +225,9 @@ class SmokeRunCardTest {
                     assertEquals(dark, ThemeColors.isDark());
                     String theme = dark ? "darcula-" : "light-";
                     for (String variant : List.of("all-pass", "failures", "transactions")) {
-                        SmokeRunCard card = new SmokeRunCard(example(PLAN, !variant.equals("all-pass"), false,
-                                variant.equals("transactions") ? transactions() : List.of()), FONT);
+                        var snapshot = example(PLAN, !variant.equals("all-pass"), false,
+                                variant.equals("transactions") ? transactions() : List.of());
+                        SmokeRunCard card = card(variant.equals("failures") ? snapshot.asFinalFixCheck() : snapshot);
                         var image = render(card);
                         assertTextFits(card);
                         Component strip = Arrays.stream(card.body().getComponents())
@@ -168,8 +242,7 @@ class SmokeRunCardTest {
                             if (variant.equals("transactions")) {
                                 ImageIO.write(render(card, 160, 2), "png",
                                         screenshots.resolve(theme + "narrow-transactions.png").toFile());
-                                var finalCard = new SmokeRunCard(example(PLAN, true, false, transactions())
-                                        .asFinalFixCheck(), FONT);
+                                var finalCard = card(snapshot.asFinalFixCheck());
                                 ImageIO.write(render(finalCard, 160, 2), "png",
                                         screenshots.resolve(theme + "narrow-final-transactions.png").toFile());
                             }
@@ -245,8 +318,30 @@ class SmokeRunCardTest {
                 .collect(java.util.stream.Collectors.joining("\n"));
     }
 
+    private static SmokeRunCard card(SmokeRunSnapshot run) {
+        return new SmokeRunCard(run, FONT, () -> { }, () -> { }, draft -> { });
+    }
+
+    static DsButton action(SmokeRunCard card, String name) {
+        return actions(card).filter(button -> button.getText().equals(name)).findFirst().orElseThrow();
+    }
+
+    private static List<String> actionNames(SmokeRunCard card) {
+        return actions(card).map(DsButton::getText).toList();
+    }
+
+    private static java.util.stream.Stream<DsButton> actions(SmokeRunCard card) {
+        return Arrays.stream(card.body().getComponents()).filter(JPanel.class::isInstance).map(JPanel.class::cast)
+                .flatMap(panel -> Arrays.stream(panel.getComponents())).filter(DsButton.class::isInstance)
+                .map(DsButton.class::cast);
+    }
+
     static SmokeRunSnapshot example(TestPlanContext plan, boolean failures) {
         return example(plan, failures, false);
+    }
+
+    static SmokeRunSnapshot exampleWithTransactions(TestPlanContext plan) {
+        return example(plan, true, false, transactions());
     }
 
     private static SmokeRunSnapshot example(TestPlanContext plan, boolean failures, boolean stopped) {

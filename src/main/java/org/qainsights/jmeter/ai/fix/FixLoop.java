@@ -39,6 +39,7 @@ import org.qainsights.jmeter.ai.agent.jmeter.EdtExecutor;
 
 /** GUI-free orchestration for Make it pass. Every repair is checked by a real JMeter run. */
 public final class FixLoop {
+    static final String PLAN_CHANGED = "Make it pass stopped because the open plan no longer matches the smoke card.";
     public static final String CONCURRENCY_PARTIAL_REASON =
             "Passes with 1 user, fails with 2 users × 2 loops";
 
@@ -83,6 +84,8 @@ public final class FixLoop {
     private final BooleanSupplier cancelled;
     private final FixPrompt prompt;
     private final AssertionInstaller assertionInstaller;
+    private final BooleanSupplier planMatches;
+    private final Runnable afterRestore;
     private Map<String, PlanDiff.ElementSnapshot> startSnapshot = Map.of();
     private final List<PlanDiff> roundDiffs = new ArrayList<>();
     private final List<String> roundSummaries = new ArrayList<>();
@@ -103,6 +106,13 @@ public final class FixLoop {
     }
 
     public FixLoop(SingleIterationRunner runner, BackupStore backups, Supplier<PlanCensus> census,
+                   Function<String, AgentLoop.AgentResult> fixRound, BooleanSupplier cancelled,
+                   BooleanSupplier planMatches, Runnable afterRestore) {
+        this(runner, backups, census, fixRound, cancelled, new FixPrompt(), new FixAssertions(), planMatches,
+                afterRestore);
+    }
+
+    public FixLoop(SingleIterationRunner runner, BackupStore backups, Supplier<PlanCensus> census,
                    Function<String, AgentLoop.AgentResult> fixRound, BooleanSupplier cancelled, FixPrompt prompt) {
         this(runner, backups, census, fixRound, cancelled, prompt, new FixAssertions());
     }
@@ -110,6 +120,12 @@ public final class FixLoop {
     public FixLoop(SingleIterationRunner runner, BackupStore backups, Supplier<PlanCensus> census,
                    Function<String, AgentLoop.AgentResult> fixRound, BooleanSupplier cancelled, FixPrompt prompt,
                    AssertionInstaller assertionInstaller) {
+        this(runner, backups, census, fixRound, cancelled, prompt, assertionInstaller, null, null);
+    }
+
+    private FixLoop(SingleIterationRunner runner, BackupStore backups, Supplier<PlanCensus> census,
+                    Function<String, AgentLoop.AgentResult> fixRound, BooleanSupplier cancelled, FixPrompt prompt,
+                    AssertionInstaller assertionInstaller, BooleanSupplier planMatches, Runnable afterRestore) {
         this.runner = runner;
         this.backups = backups;
         this.census = census;
@@ -117,6 +133,8 @@ public final class FixLoop {
         this.cancelled = cancelled == null ? () -> false : cancelled;
         this.prompt = prompt;
         this.assertionInstaller = assertionInstaller == null ? new FixAssertions() : assertionInstaller;
+        this.planMatches = planMatches;
+        this.afterRestore = afterRestore;
     }
 
     public FixResult run(FixRequest request, Consumer<String> progress) {
@@ -135,7 +153,10 @@ public final class FixLoop {
 
     private FixResult runFix(FixRequest request, Consumer<String> progress) {
         Consumer<String> sink = progress == null ? ignored -> { } : progress;
-        File overall = backups.backup();
+        File overall = onMatchingPlan(backups::backup, null);
+        if (overall == null && !planStillOpen()) {
+            return planChanged(null, null, 0, 0, null, List.of());
+        }
         startSnapshot = PlanDiff.liveSnapshot();
         roundDiffs.clear();
         roundSummaries.clear();
@@ -177,7 +198,10 @@ public final class FixLoop {
         TestRunSummary before = initial.decisive();
         GateResult verified;
         try {
-            FixListeners.ensurePresent();
+            onMatchingPlan(() -> {
+                FixListeners.ensurePresent();
+                return null;
+            }, null);
             verified = addVerifiedAssertions(initial.decisive().getObservations(), request);
         } catch (Exception e) {
             RuntimeException failure = asRuntimeException(e);
@@ -215,7 +239,11 @@ public final class FixLoop {
             }
             int targetFailures = current.getFailureCount();
             int targetTotal = current.getTotalSamples();
-            File roundBackup = backups.roundBackup();
+            File roundBackup = onMatchingPlan(backups::roundBackup, null);
+            if (!planStillOpen()) {
+                backups.discard(roundBackup);
+                return planChanged(before, current, used, guardRollbacks, overall, summaries);
+            }
             boolean providerFailure = false;
             boolean roundSummaryRecorded = false;
             try {
@@ -236,6 +264,9 @@ public final class FixLoop {
                         ? prompt.buildConcurrency(current) : prompt.build(current));
                 providerFailure = false;
                 used = round;
+                if (!planStillOpen()) {
+                    return planChanged(before, current, used, guardRollbacks, overall, summaries);
+                }
                 if (agentResult != null) {
                     summaries.add(agentResult.getFinalText());
                     if (!agentResult.getUsageSummary().isEmpty()) {
@@ -362,12 +393,18 @@ public final class FixLoop {
     }
 
     private GateResult gate(FixRequest request) {
+        if (!planStillOpen()) {
+            throw new IllegalStateException(PLAN_CHANGED);
+        }
         TestRunSummary single = runSingleCheck(request.timeoutSeconds());
         if (!passes(single)) {
             return new GateResult(single, single, GateStage.ONE_USER);
         }
         if (!request.concurrencyCheck()) {
             return new GateResult(single, single, GateStage.PASSED);
+        }
+        if (!planStillOpen()) {
+            throw new IllegalStateException(PLAN_CHANGED);
         }
         TestRunSummary multi = runConcurrencyCheck(request);
         if (multi.getFailureCount() == 0 && !passes(multi)) {
@@ -377,7 +414,7 @@ public final class FixLoop {
     }
 
     private GateResult addVerifiedAssertions(List<Observation> observations, FixRequest request) {
-        List<String> added = assertionInstaller.addMissing(observations);
+        List<String> added = onMatchingPlan(() -> assertionInstaller.addMissing(observations), List.of());
         if (!added.isEmpty() && !assertionTelemetryRecorded) {
             Telemetry.record(TelemetryFeature.FIX_ASSERTIONS_ADDED);
             assertionTelemetryRecorded = true;
@@ -391,7 +428,7 @@ public final class FixLoop {
                         .map(Observation::getLabel).forEach(failedLabels::add);
                 List<String> failingAdded = added.stream().filter(failedLabels::contains).toList();
                 if (!failingAdded.isEmpty()) {
-                    assertionInstaller.removeAdded(failingAdded);
+                    removeAssertions(failingAdded);
                     stillInstalled.removeAll(failingAdded);
                     failingAdded.forEach(label -> skippedPageChecks.add(
                             "Skipped page check for " + label + ": the page changes between runs."));
@@ -401,10 +438,17 @@ public final class FixLoop {
             return verified;
         } catch (Exception e) {
             if (!stillInstalled.isEmpty()) {
-                assertionInstaller.removeAdded(stillInstalled);
+                removeAssertions(stillInstalled);
             }
             throw asRuntimeException(e);
         }
+    }
+
+    private void removeAssertions(List<String> labels) {
+        onMatchingPlan(() -> {
+            assertionInstaller.removeAdded(labels);
+            return null;
+        }, null);
     }
 
     private FixResult roundFailure(RuntimeException error, boolean providerFailure, File roundBackup,
@@ -508,12 +552,35 @@ public final class FixLoop {
     private void restoreRoundBackup(File file) {
         boolean interrupted = Thread.interrupted();
         try {
-            backups.restore(file);
+            onMatchingPlan(() -> {
+                backups.restore(file);
+                if (afterRestore != null) {
+                    afterRestore.run();
+                }
+                return null;
+            }, null);
         } finally {
             if (interrupted) {
                 Thread.currentThread().interrupt();
             }
         }
+    }
+
+    private boolean planStillOpen() {
+        return onMatchingPlan(() -> true, false);
+    }
+
+    private <T> T onMatchingPlan(Supplier<T> action, T onMismatch) {
+        if (planMatches == null) {
+            return action.get();
+        }
+        var value = new AtomicReference<>(onMismatch);
+        EdtExecutor.swing().run(() -> {
+            if (planMatches.getAsBoolean()) {
+                value.set(action.get());
+            }
+        });
+        return value.get();
     }
 
     private static boolean causedByInterruption(Throwable error) {
@@ -532,6 +599,9 @@ public final class FixLoop {
                              int rounds, int rollbacks, File overall, List<String> summaries, String reason) {
         boolean interrupted = Thread.interrupted();
         try {
+            if (!planStillOpen()) {
+                return planChanged(before, after, rounds, rollbacks, overall, summaries);
+            }
             int beforeFailed = before == null ? 0 : before.getFailureCount();
             int beforeTotal = before == null ? 0 : before.getTotalSamples();
             int afterFailed = after == null ? beforeFailed : after.getFailureCount();
@@ -560,6 +630,14 @@ public final class FixLoop {
                 Thread.currentThread().interrupt();
             }
         }
+    }
+
+    private static FixResult planChanged(TestRunSummary before, TestRunSummary after, int rounds, int rollbacks,
+                                         File overall, List<String> summaries) {
+        return new FixResult(FixResult.Status.NOT_FIXED,
+                before == null ? 0 : before.getFailureCount(), before == null ? 0 : before.getTotalSamples(),
+                after == null ? 0 : after.getFailureCount(), after == null ? 0 : after.getTotalSamples(),
+                rounds, rollbacks, overall, summaries, after == null ? List.of() : after.getFailures(), PLAN_CHANGED);
     }
 
     private List<String> deterministicHints(TestRunSummary summary) {

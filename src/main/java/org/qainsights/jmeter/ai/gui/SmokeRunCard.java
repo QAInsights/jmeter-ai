@@ -11,6 +11,7 @@ import java.text.NumberFormat;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.OptionalLong;
+import java.util.function.Consumer;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
@@ -18,6 +19,7 @@ import javax.swing.JPanel;
 import javax.swing.JTextArea;
 import javax.swing.text.View;
 import org.qainsights.jmeter.ai.gui.ds.DsCard;
+import org.qainsights.jmeter.ai.gui.ds.DsButton;
 import org.qainsights.jmeter.ai.gui.ds.DsPill;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
@@ -30,10 +32,11 @@ final class SmokeRunCard extends DsCard {
     private final SmokeRunSnapshot run;
     private final List<CardText> text = new ArrayList<>();
     private final List<DsPill> pills = new ArrayList<>();
+    private final List<DsButton> buttons = new ArrayList<>();
     private Font baseFont;
     private int measuredWidth;
 
-    SmokeRunCard(SmokeRunSnapshot run, Font font) {
+    SmokeRunCard(SmokeRunSnapshot run, Font font, Runnable explain, Runnable fix, Consumer<String> suggestSla) {
         super(Variant.SUBTLE);
         this.run = run;
         setBodyLayout(new BoxLayout(body(), BoxLayout.Y_AXIS));
@@ -121,8 +124,48 @@ final class SmokeRunCard extends DsCard {
         }
         gap(UiTokens.SPACE_2);
         line("Smoke check only. Not load test results.", Style.CAPTION);
+        addActions(explain, fix, suggestSla);
         applyFont(font);
         applyTheme();
+    }
+
+    private void addActions(Runnable explain, Runnable fix, Consumer<String> suggestSla) {
+        if (failed()) {
+            button("Explain", explain);
+            if (run.source() != SmokeRunSnapshot.Source.FIX_INTERMEDIATE) {
+                button("Fix failures", fix);
+            }
+        }
+        String draft = SmokeRunActions.slaDraft(run);
+        if (!draft.isEmpty()) {
+            button("Suggest SLAs", () -> suggestSla.accept(draft));
+        }
+        if (buttons.isEmpty()) {
+            return;
+        }
+        WrapLayout layout = new WrapLayout();
+        JPanel actions = new JPanel(layout) {
+            @Override
+            public Dimension getPreferredSize() {
+                return new Dimension(0, layout.preferredLayoutSizeForWidth(this, contentWidth()).height);
+            }
+
+            @Override
+            public Dimension getMaximumSize() {
+                return new Dimension(Integer.MAX_VALUE, getPreferredSize().height);
+            }
+        };
+        actions.setOpaque(false);
+        actions.setAlignmentX(Component.LEFT_ALIGNMENT);
+        buttons.forEach(actions::add);
+        gap(UiTokens.SPACE_2);
+        body().add(actions);
+    }
+
+    private void button(String text, Runnable action) {
+        DsButton button = new DsButton(text, DsButton.Kind.OUTLINED).compact();
+        button.addActionListener(event -> action.run());
+        buttons.add(button);
     }
 
     String planKey() {
@@ -181,6 +224,9 @@ final class SmokeRunCard extends DsCard {
         baseFont = font;
         for (DsPill pill : pills) {
             pill.setFont(UiTokens.caption(font));
+        }
+        for (DsButton button : buttons) {
+            button.setFont(UiTokens.caption(font));
         }
         for (CardText line : text) {
             line.setFont(switch (line.style) {

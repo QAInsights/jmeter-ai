@@ -44,15 +44,21 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.api.function.ThrowingSupplier;
+import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.qainsights.jmeter.ai.agent.JMeterAgent;
 import org.qainsights.jmeter.ai.gui.composer.RichComposerPane;
 import org.qainsights.jmeter.ai.record.RecordingControlPanel;
+import org.qainsights.jmeter.ai.record.RecordingPromptRouter;
+import org.qainsights.jmeter.ai.record.RecordingSessionController;
+import org.qainsights.jmeter.ai.record.RecordingSessionSnapshot;
+import org.qainsights.jmeter.ai.record.RecordingSessionState;
 import org.qainsights.jmeter.ai.service.ProviderSetupOption;
 import org.qainsights.jmeter.ai.service.prefs.ModelSelectorPreferences;
 import org.qainsights.jmeter.ai.service.session.ConversationStore;
 import org.qainsights.jmeter.ai.service.session.ConversationTracker;
+import org.qainsights.jmeter.ai.service.session.TestPlanContext;
 import org.qainsights.jmeter.ai.smoke.SmokeRunEvents;
 import org.qainsights.jmeter.ai.utils.AiConfig;
 import org.qainsights.jmeter.ai.utils.Constants;
@@ -62,8 +68,13 @@ import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockConstruction;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -99,6 +110,93 @@ class AiChatPanelTest {
         onEdtWithPanelConfig(() -> {
             var transcript = (TranscriptView) panelField(panel, "transcript");
             assertEquals(1, Arrays.stream(transcript.getComponents()).filter(SmokeRunCard.class::isInstance).count());
+        });
+    }
+
+    @Test
+    void smokeActionsDraftWithoutSendingExplainWithMetricsAndGuardFixByOpenPlan() throws Exception {
+        onEdtWithPanelConfig(() -> {
+            var path = "/plans/checkout.jmx";
+            var plan = TestPlanContext.fromFilePath(path);
+            var run = SmokeRunCardTest.exampleWithTransactions(plan).asFinalFixCheck();
+            try (var gui = mockStatic(GuiPackage.class);
+                 var dispatchers = mockConstruction(CommandDispatcher.class)) {
+                AiChatPanel panel = new AiChatPanel();
+                panel.addNotify();
+                try {
+                    SmokeRunEvents.publish(run);
+                    var dispatcher = dispatchers.constructed().get(0);
+                    clearInvocations(dispatcher);
+                    var card = findComponent(panel, SmokeRunCard.class);
+                    var composer = (RichComposerPane) panelField(panel, "messageField");
+                    SmokeRunCardTest.action(card, "Suggest SLAs").doClick(0);
+                    assertTrue(composer.getText().startsWith("@sla each sample at most 510 ms"));
+                    assertTrue(panel.buildSession().turns().isEmpty());
+
+                    var open = mock(GuiPackage.class);
+                    gui.when(GuiPackage::getInstance).thenReturn(open);
+                    when(open.getTestPlanFile()).thenReturn("/plans/other.jmx", path);
+                    var fix = SmokeRunCardTest.action(card, "Fix failures");
+                    fix.doClick(0);
+                    var transcript = findComponent(panel, TranscriptView.class);
+                    assertTrue(Arrays.stream(transcript.getComponents()).filter(JTextArea.class::isInstance)
+                            .map(JTextArea.class::cast)
+                            .anyMatch(area -> area.getText().contains("plan that produced this card")));
+                    verifyNoInteractions(dispatcher);
+                    fix.doClick(0);
+                    verify(dispatcher).submitFix(plan);
+
+                    SmokeRunCardTest.action(card, "Explain").doClick(0);
+                    var prompt = ArgumentCaptor.forClass(String.class);
+                    verify(dispatcher).submitChat(eq("Explain this smoke run's failures"), prompt.capture());
+                    assertTrue(prompt.getValue().contains("request samples: 120; JMeter errors: 6"));
+                    assertTrue(prompt.getValue().contains("soft failures: 2"));
+                    assertTrue(prompt.getValue().contains("74/262/481 ms"));
+                    assertTrue(prompt.getValue().contains("Failing sampler: Submit checkout; 6 JMeter errors"));
+                    assertTrue(prompt.getValue().contains("Response code: 503\n"
+                            + "  Assertion message: Expected status 200 from the checkout service."));
+                    assertTrue(prompt.getValue().contains("Failing transaction: Checkout journey; 1/2 failed"));
+                    assertTrue(prompt.getValue().contains("Failing request: Submit checkout\n"
+                            + "  Response code: 503\n  Assertion message: Expected status 200"));
+                    assertFalse(prompt.getValue().contains("Sign-in journey"));
+                    assertFalse(prompt.getValue().contains(path));
+                    assertTrue(composer.getText().startsWith("@sla"));
+                } finally {
+                    panel.removeNotify();
+                }
+            }
+        });
+    }
+
+    @Test
+    void smokeCardFixReachesGuardedRunnerWhileRecordModeIsArmed() throws Exception {
+        onEdtWithPanelConfig(() -> {
+            var path = "/plans/checkout.jmx";
+            var run = SmokeRunCardTest.example(TestPlanContext.fromFilePath(path), true);
+            var open = mock(GuiPackage.class);
+            when(open.getTestPlanFile()).thenReturn(path);
+            var recording = mock(RecordingSessionController.class);
+            when(recording.getSnapshot()).thenReturn(
+                    new RecordingSessionSnapshot(RecordingSessionState.ARMED, 0L, null, null, null));
+            try (var gui = mockStatic(GuiPackage.class);
+                 var controller = mockStatic(RecordingSessionController.class);
+                 var routers = mockConstruction(RecordingPromptRouter.class,
+                         (router, context) -> when(router.route(eq("@fix"), any())).thenReturn(true));
+                 var runners = mockConstruction(FixCommandRunner.class)) {
+                controller.when(RecordingSessionController::getInstance).thenReturn(recording);
+                AiChatPanel panel = new AiChatPanel();
+                panel.addNotify();
+                try {
+                    gui.when(GuiPackage::getInstance).thenReturn(open);
+                    SmokeRunEvents.publish(run.asFinalFixCheck());
+                    SmokeRunCardTest.action(findComponent(panel, SmokeRunCard.class), "Fix failures").doClick(0);
+                    assertEquals(0, routers.constructed().size(), "Fix failures must not start Record Mode");
+                    assertEquals(1, runners.constructed().size());
+                    verify(runners.constructed().get(0)).run(run.plan());
+                } finally {
+                    panel.removeNotify();
+                }
+            }
         });
     }
 

@@ -9,6 +9,7 @@ import org.qainsights.jmeter.ai.load.WorkloadInputs;
 import org.qainsights.jmeter.ai.load.WorkloadPlan;
 import org.qainsights.jmeter.ai.optimizer.OptimizeRequestHandler;
 import org.qainsights.jmeter.ai.service.AiService;
+import org.qainsights.jmeter.ai.service.session.TestPlanContext;
 import org.qainsights.jmeter.ai.sla.SlaCommandHandler;
 import org.qainsights.jmeter.ai.telemetry.Telemetry;
 import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
@@ -152,8 +153,7 @@ public class CommandDispatcher {
                 handleTestPlanCommand(message);
                 return;
             case "@fix":
-                Telemetry.record(TelemetryFeature.CMD_FIX);
-                new FixCommandRunner(cb, agentFactory, glowController).run();
+                runFix(null);
                 return;
             default:
                 break;
@@ -186,7 +186,17 @@ public class CommandDispatcher {
         requestChatResponse(displayMessage, message);
     }
 
-    void retryChat(String displayMessage, String modelMessage) {
+    void submitFix(TestPlanContext plan) {
+        appendSubmission("@fix", "@fix");
+        runFix(plan);
+    }
+
+    private void runFix(TestPlanContext plan) {
+        Telemetry.record(TelemetryFeature.CMD_FIX);
+        new FixCommandRunner(cb, agentFactory, glowController).run(plan);
+    }
+
+    void submitChat(String displayMessage, String modelMessage) {
         appendSubmission(displayMessage, modelMessage);
         recordChatRequest();
         cb.setInputEnabled(false);

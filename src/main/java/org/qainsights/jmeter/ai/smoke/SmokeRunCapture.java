@@ -28,6 +28,7 @@ final class SmokeRunCapture {
     static final int MAX_SAMPLER_TIMINGS = 256;
     private static final int MAX_TEXT = 512;
     private static final int MIN_PERCENTILE_SAMPLES = 100;
+    private static final String RESPONSE_EQUALS_DIFF = "/\n\n****** received  :";
 
     private final TestPlanContext plan;
     private final Source source;
@@ -132,7 +133,7 @@ final class SmokeRunCapture {
         String assertion = "";
         for (AssertionResult check : result.getAssertionResults()) {
             if (check.isFailure() || check.isError()) {
-                assertion = clean(check.getFailureMessage());
+                assertion = assertionMessage(check);
                 if (!assertion.isBlank()) {
                     break;
                 }
@@ -166,6 +167,12 @@ final class SmokeRunCapture {
         return clean.substring(0, Math.min(MAX_TEXT, clean.length()));
     }
 
+    private static String assertionMessage(AssertionResult check) {
+        String message = check.getFailureMessage();
+        int diff = message == null ? -1 : message.indexOf(RESPONSE_EQUALS_DIFF);
+        return clean(diff < 0 ? message : message.substring(0, diff));
+    }
+
     private static final class SamplerStats {
         private final Timings timings = new Timings(MAX_SAMPLER_TIMINGS);
         private long jmeterErrors;
@@ -188,7 +195,7 @@ final class SmokeRunCapture {
             if (assertion.isEmpty()) {
                 for (AssertionResult check : result.getAssertionResults()) {
                     if (check.isFailure() || check.isError()) {
-                        assertion = clean(check.getFailureMessage());
+                        assertion = assertionMessage(check);
                         if (!assertion.isBlank()) {
                             responseCode = clean(result.getResponseCode());
                             break;

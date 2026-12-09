@@ -15,6 +15,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import javax.swing.SwingUtilities;
 
 import org.apache.jmeter.sampler.DebugSampler;
 import org.apache.jmeter.config.Arguments;
@@ -24,6 +25,12 @@ import org.apache.jorphan.collections.HashTree;
 import org.apache.jorphan.collections.ListedHashTree;
 import org.apache.jmeter.samplers.SampleResult;
 import org.qainsights.jmeter.ai.agent.jmeter.TestRunSummary;
+import org.qainsights.jmeter.ai.agent.tool.ToolRegistry;
+import org.qainsights.jmeter.ai.agent.tool.handlers.UpdateElementPropertyHandler;
+import org.qainsights.jmeter.ai.agent.jmeter.ElementIdResolver;
+import org.apache.jmeter.gui.tree.JMeterTreeNode;
+import org.apache.jmeter.gui.GuiPackage;
+import org.apache.jmeter.gui.tree.JMeterTreeModel;
 import org.junit.jupiter.api.Test;
 import org.qainsights.jmeter.ai.service.session.TestPlanContext;
 import org.qainsights.jmeter.ai.smoke.SmokeRunEvents;
@@ -31,10 +38,97 @@ import org.qainsights.jmeter.ai.smoke.SmokeRunSnapshot;
 import org.qainsights.jmeter.ai.smoke.SmokeRunSnapshot.Source;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.when;
 
 class FixLoopTest {
+    @Test
+    void repairContinuesAfterItsOwnRollbackReplacesTheUnsavedPlanRoot() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            var gui = mock(GuiPackage.class);
+            when(gui.getTreeModel()).thenReturn(new JMeterTreeModel());
+            try (var guiLookup = mockStatic(GuiPackage.class); var listeners = mockStatic(FixListeners.class)) {
+                guiLookup.when(GuiPackage::getInstance).thenReturn(gui);
+                var original = TestPlanContext.currentForRun();
+                var expected = new AtomicReference<>(original);
+                var restores = new AtomicInteger();
+                var backups = spy(noOpBackups());
+                doAnswer(invocation -> {
+                    when(gui.getTreeModel()).thenReturn(new JMeterTreeModel());
+                    assertNotEquals(original.key(), TestPlanContext.currentForRun().key());
+                    restores.incrementAndGet();
+                    return null;
+                }).when(backups).restore(any(File.class));
+                var samplerCount = new AtomicInteger(1);
+                var rounds = new AtomicInteger();
+                var loop = new FixLoop(timeout -> summary(1, 1), backups, () -> census(samplerCount.get()),
+                        ignored -> {
+                            if (rounds.incrementAndGet() == 1) {
+                                samplerCount.set(0);
+                            }
+                            return null;
+                        }, () -> false, () -> expected.get().matchesOpenPlan(),
+                        () -> expected.set(TestPlanContext.currentForRun()));
+
+                var result = loop.run(new FixRequest(2, 120, false), null);
+
+                assertEquals(1, restores.get());
+                assertEquals(2, rounds.get(), result.reason());
+                assertEquals(1, result.guardRollbacks());
+                assertNotEquals(FixLoop.PLAN_CHANGED, result.reason());
+            }
+        });
+    }
+
+    @Test
+    void switchingPlansDuringARepairRoundBlocksAnEditWithTheSameElementId() {
+        var cardPlan = TestPlanContext.fromFilePath("/plans/card.jmx");
+        var otherPlan = TestPlanContext.fromFilePath("/plans/other.jmx");
+        var openPlan = new AtomicReference<>(cardPlan);
+        var root = new JMeterTreeNode(new TestPlan(), null);
+        var plan = new JMeterTreeNode(new TestPlan(), null);
+        plan.getTestElement().setName("Test Plan");
+        root.add(plan);
+        var sampler = new JMeterTreeNode(new HTTPSamplerProxy(), null);
+        sampler.getTestElement().setName("Request");
+        plan.add(sampler);
+        var edits = new AtomicInteger();
+        var registry = new ToolRegistry();
+        registry.register(new UpdateElementPropertyHandler(() -> root, new ElementIdResolver(),
+                (node, property, value) -> {
+                    assertTrue(SwingUtilities.isEventDispatchThread());
+                    edits.incrementAndGet();
+                    return true;
+                }).tool());
+        var guarded = FixTools.guardEdits(registry, () -> cardPlan.equals(openPlan.get()));
+        var tool = guarded.get(UpdateElementPropertyHandler.UPDATE_ELEMENT_PROPERTY);
+        var arguments = Map.<String, Object>of("element_id", "Test Plan/Request",
+                "property", "HTTPSampler.path", "value", "/new");
+        var runs = new AtomicInteger();
+        var restored = new AtomicReference<File>();
+        var loop = new FixLoop(timeout -> {
+            runs.incrementAndGet();
+            return summary(1, 1);
+        }, trackingBackups(new File("round.jmx"), restored), stableCensus(), ignored -> {
+            assertTrue(tool.execute(arguments).isSuccess());
+            openPlan.set(otherPlan);
+            assertEquals("plan_changed", tool.execute(arguments).getErrorCode());
+            return null;
+        }, () -> false, () -> cardPlan.equals(openPlan.get()), () -> fail("Must not rebase after a user plan switch"));
+
+        FixResult result = loop.run(new FixRequest(1, 120, false), null);
+
+        assertEquals(1, edits.get());
+        assertEquals(2, runs.get());
+        assertNull(restored.get());
+        assertEquals(FixLoop.PLAN_CHANGED, result.reason());
+    }
+
     @Test
     void labelsTheDecisiveCheckFinalEvenWhenAFallbackRanLater() {
         var initial = smokeSummary(1);

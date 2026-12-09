@@ -6,6 +6,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
+import java.util.function.BooleanSupplier;
 
 import javax.swing.SwingWorker;
 
@@ -29,6 +30,7 @@ import org.qainsights.jmeter.ai.fix.PlanBackup;
 import org.qainsights.jmeter.ai.fix.PlanCensus;
 import org.qainsights.jmeter.ai.fix.PlanHosts;
 import org.qainsights.jmeter.ai.service.AiService;
+import org.qainsights.jmeter.ai.service.session.TestPlanContext;
 import org.qainsights.jmeter.ai.smoke.SmokeRunSnapshot.Source;
 import org.qainsights.jmeter.ai.telemetry.Telemetry;
 import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
@@ -67,6 +69,10 @@ final class FixCommandRunner {
     }
 
     void run() {
+        run(null);
+    }
+
+    void run(TestPlanContext plan) {
         cb.setLastCommandType("NONE");
         cb.setInputEnabled(false);
         cb.removeLoadingIndicator();
@@ -103,7 +109,17 @@ final class FixCommandRunner {
         }
 
         PlanBackup backups = new PlanBackup();
-        ToolRegistry registry = AgentToolRegistry.createDefault().subset(FixTools.NAMES);
+        ToolRegistry tools = AgentToolRegistry.createDefault().subset(FixTools.NAMES);
+        var expectedPlan = new AtomicReference<>(plan);
+        AtomicBoolean planChanged = new AtomicBoolean();
+        BooleanSupplier planMatches = plan == null ? null : () -> {
+            if (!expectedPlan.get().matchesOpenPlan()) {
+                planChanged.set(true);
+            }
+            return !planChanged.get();
+        };
+        Runnable afterRestore = plan == null ? null : () -> expectedPlan.set(TestPlanContext.currentForRun());
+        ToolRegistry registry = planMatches == null ? tools : FixTools.guardEdits(tools, planMatches);
         FixRequest request = FixRequest.fromConfig();
         AtomicBoolean cancelled = new AtomicBoolean();
         AtomicReference<Thread> workerThread = new AtomicReference<>();
@@ -135,7 +151,7 @@ final class FixCommandRunner {
                                                         AgentCommandRunner.elementIdOf(call)),
                                         null, null, null),
                                 cancelled::get),
-                        cancelled::get);
+                        cancelled::get, planMatches, afterRestore);
                 try {
                     return loop.run(request, this::publish);
                 } finally {
