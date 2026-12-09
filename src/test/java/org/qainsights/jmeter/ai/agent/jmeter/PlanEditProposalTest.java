@@ -1,6 +1,8 @@
 package org.qainsights.jmeter.ai.agent.jmeter;
 
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -82,6 +84,43 @@ class PlanEditProposalTest {
         stage(proposal, "reorder_element", request, "new_index", 3);
         assertEquals(1, proposal.commit(proposal.review(), Set.of(selectedId)).applied().size());
         assertEquals(List.of(request, middle, last, selected), java.util.Collections.list(users.children()));
+    }
+
+    @Test
+    void placesApprovedReordersAcrossAllSiblingSelections() {
+        List<List<String>> expected = List.of(
+                List.of("A", "B", "C", "D"), List.of("A", "C", "D", "B"),
+                List.of("D", "A", "B", "C"), List.of("D", "A", "C", "B"),
+                List.of("C", "A", "B", "D"), List.of("C", "A", "D", "B"),
+                List.of("D", "C", "A", "B"), List.of("D", "C", "A", "B"));
+        for (int mask = 0; mask < expected.size(); mask++) {
+            JMeterTreeNode siblings = add(users, new GenericController(), "Siblings " + mask);
+            add(siblings, new HTTPSamplerProxy(), "A");
+            JMeterTreeNode b = add(siblings, new HTTPSamplerProxy(), "B");
+            JMeterTreeNode c = add(siblings, new HTTPSamplerProxy(), "C");
+            JMeterTreeNode d = add(siblings, new HTTPSamplerProxy(), "D");
+            PlanEditProposal proposal = capture();
+            stage(proposal, "reorder_element", b, "new_index", 3);
+            NodeId bId = proposal.review().groups().get(0).id();
+            stage(proposal, "reorder_element", d, "new_index", 0);
+            NodeId dId = proposal.review().groups().get(0).id();
+            stage(proposal, "reorder_element", c, "new_index", 1);
+            PlanChangeSet review = proposal.review();
+            assertEquals(3, review.groups().size());
+            NodeId cId = review.groups().stream().map(Group::id)
+                    .filter(id -> !id.equals(bId) && !id.equals(dId)).findFirst().orElseThrow();
+            List<NodeId> candidates = List.of(bId, dId, cId);
+            Set<NodeId> selected = new HashSet<>();
+            for (int bit = 0; bit < candidates.size(); bit++) {
+                if ((mask & (1 << bit)) != 0) {
+                    selected.add(candidates.get(bit));
+                }
+            }
+            assertEquals(selected.size(), proposal.commit(review, selected).applied().size());
+            List<String> names = Collections.list(siblings.children()).stream()
+                    .map(node -> ((JMeterTreeNode) node).getName()).toList();
+            assertEquals(expected.get(mask), names, "selection mask " + mask);
+        }
     }
 
     @Test

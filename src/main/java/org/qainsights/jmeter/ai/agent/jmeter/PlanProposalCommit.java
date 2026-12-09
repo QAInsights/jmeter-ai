@@ -88,21 +88,34 @@ final class PlanProposalCommit {
 
     private static int insertionIndex(List<NodeId> order, int target, JMeterTreeNode parent,
                                       Map<NodeId, JMeterTreeNode> live, Set<NodeId> rejectedMoves) {
+        if (target == order.size() - 1) {
+            return parent.getChildCount();
+        }
+        if (target == 0) {
+            return 0;
+        }
         for (int i = target + 1; i < order.size(); i++) {
-            JMeterTreeNode sibling = live.get(order.get(i));
-            if (!rejectedMoves.contains(order.get(i)) && sibling != null && sibling.getParent() == parent) {
-                return parent.getIndex(sibling);
+            int sibling = liveAnchor(order.get(i), parent, live, rejectedMoves);
+            if (sibling >= 0) {
+                return sibling;
             }
         }
         if (order.stream().anyMatch(rejectedMoves::contains)) {
             for (int i = target - 1; i >= 0; i--) {
-                JMeterTreeNode sibling = live.get(order.get(i));
-                if (!rejectedMoves.contains(order.get(i)) && sibling != null && sibling.getParent() == parent) {
-                    return parent.getIndex(sibling) + 1;
+                int sibling = liveAnchor(order.get(i), parent, live, rejectedMoves);
+                if (sibling >= 0) {
+                    return sibling + 1;
                 }
             }
             return Math.min(target, parent.getChildCount());
         }
         return parent.getChildCount();
+    }
+
+    private static int liveAnchor(NodeId id, JMeterTreeNode parent, Map<NodeId, JMeterTreeNode> live,
+                                  Set<NodeId> rejectedMoves) {
+        JMeterTreeNode sibling = live.get(id);
+        return !rejectedMoves.contains(id) && sibling != null && sibling.getParent() == parent
+                ? parent.getIndex(sibling) : -1;
     }
 }
