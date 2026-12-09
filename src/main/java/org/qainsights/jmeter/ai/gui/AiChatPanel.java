@@ -124,19 +124,8 @@ public class AiChatPanel
     private org.qainsights.jmeter.ai.service.prompts.PromptLibrary promptLibrary;
     private JTextComponent messageField;
     private InputBoxIntellisense intellisense;
-    private JTree starterTree;
-    private javax.swing.tree.TreeModel starterModel;
-    private final PropertyChangeListener starterTreeModelListener = event -> bindStarterModel();
-    private boolean starterRefreshQueued;
-    private ChatStartersPanel starterSuggestions;
-    private final javax.swing.event.TreeSelectionListener starterSelectionListener =
-            event -> queueStarterRefresh();
-    private final javax.swing.event.TreeModelListener starterModelListener = new javax.swing.event.TreeModelListener() {
-        public void treeNodesChanged(javax.swing.event.TreeModelEvent event) { queueStarterRefresh(); }
-        public void treeNodesInserted(javax.swing.event.TreeModelEvent event) { queueStarterRefresh(); }
-        public void treeNodesRemoved(javax.swing.event.TreeModelEvent event) { queueStarterRefresh(); }
-        public void treeStructureChanged(javax.swing.event.TreeModelEvent event) { queueStarterRefresh(); }
-    };
+    private JTree planTree;
+    private final PropertyChangeListener planTreeModelListener = event -> refreshSidebarPlan();
     private InputOptionsRow inputOptionsRow;
     private InteractionModeSelector interactionModeSelector;
     private Runnable currentCancelHandle;
@@ -919,7 +908,6 @@ public class AiChatPanel
         }
         reasoningControls.updateForModel(selectedModel);
         refreshContextStats();
-        refreshStarterSuggestion();
         if (resolved != null && selectedModel != null && selectedModel.startsWith("ollama:")) {
             // Probe the local model's real capabilities in the background
             // and refresh the controls when the answer arrives.
@@ -963,7 +951,6 @@ public class AiChatPanel
         chatPanel.add(createHeaderPanel(), BorderLayout.NORTH);
 
         transcript = new TranscriptView(font);
-        transcript.addPropertyChangeListener("welcomeShowing", event -> refreshStarterSuggestion());
         transcript.setWelcomeUseCaseHandler(this::onWelcomeUseCaseSelected);
         transcript.setFollowUpHandler(suggestion -> loadPromptIntoComposer(suggestion.prompt()));
         transcript.setEditPromptHandler(this::loadPromptIntoComposer);
@@ -1109,12 +1096,7 @@ public class AiChatPanel
                 .forNew(javax.swing.SwingUtilities.getWindowAncestor(this), promptLibrary(), body)
                 .setVisible(true));
 
-        starterSuggestions = new ChatStartersPanel(font);
-        JPanel aboveComposer = new JPanel(new BorderLayout());
-        aboveComposer.setOpaque(false);
-        aboveComposer.add(starterSuggestions, BorderLayout.NORTH);
-        aboveComposer.add(attachmentBar, BorderLayout.SOUTH);
-        bottomPanel.add(aboveComposer, BorderLayout.NORTH);
+        bottomPanel.add(attachmentBar, BorderLayout.NORTH);
         bottomPanel.add(createInputPanel(font), BorderLayout.CENTER);
         return bottomPanel;
     }
@@ -1302,9 +1284,6 @@ public class AiChatPanel
                 + inputOptionsRow.getPreferredSize().height
                 + ((BorderLayout) bottomPanel.getLayout()).getVgap()
                 + verticalInsets(bottomPanel) + verticalInsets(geminiBorderPanel);
-        if (starterSuggestions.isVisible()) {
-            reserved += starterSuggestions.getPreferredSize().height;
-        }
         if (attachmentBar.isVisible()) {
             reserved += attachmentBar.getPreferredSize().height;
         }
@@ -1823,7 +1802,6 @@ public class AiChatPanel
                     }
                     selectFirstModelForPendingProvider(models);
                     refreshWelcomeIfReady();
-                    refreshStarterSuggestion();
                 } catch (Exception e) {
                     log.error("Failed to load models", e);
                 } finally {
@@ -2090,7 +2068,6 @@ public class AiChatPanel
             if (!welcomeRefreshPending) {
                 recordWelcomeImpressions(currentWelcomeCards());
             }
-            refreshStarterSuggestion();
             WelcomeMessages.onShown(welcome);
             lastShownWelcome = welcome;
             lastWelcomeHasConnectButton = showConnect;
@@ -2125,7 +2102,6 @@ public class AiChatPanel
         if (!welcomeRefreshPending) {
             recordWelcomeImpressions(currentWelcomeCards());
         }
-        refreshStarterSuggestion();
         if (wizardCard == null) {
             WelcomeMessages.onShown(welcome);
         }
@@ -2247,15 +2223,13 @@ public class AiChatPanel
         if (smokeRuns == null) {
             smokeRuns = SmokeRunEvents.subscribe(this::appendSmokeRun);
         }
-        if (gui != null && starterTree == null) {
-            starterTree = gui.getTreeListener().getJTree();
-            if (starterTree != null) {
-                starterTree.addTreeSelectionListener(starterSelectionListener);
-                starterTree.addPropertyChangeListener("model", starterTreeModelListener);
-                bindStarterModel();
+        if (gui != null && planTree == null) {
+            planTree = gui.getTreeListener().getJTree();
+            if (planTree != null) {
+                planTree.addPropertyChangeListener("model", planTreeModelListener);
+                refreshSidebarPlan();
             }
         }
-        refreshStarterSuggestion();
     }
 
     @Override
@@ -2268,12 +2242,11 @@ public class AiChatPanel
             agentUndoScope++;
             releaseAgentUndo(false);
         }
-        if (starterTree != null) {
-            starterTree.removeTreeSelectionListener(starterSelectionListener);
-            starterTree.removePropertyChangeListener("model", starterTreeModelListener);
-            starterTree = null;
+        if (planTree != null) {
+            planTree.removePropertyChangeListener("model", planTreeModelListener);
+            planTree = null;
         }
-        bindStarterModel();
+        refreshSidebarPlan();
         super.removeNotify();
     }
 
@@ -2286,67 +2259,11 @@ public class AiChatPanel
         }
     }
 
-    private void bindStarterModel() {
-        if (starterModel != null) {
-            starterModel.removeTreeModelListener(starterModelListener);
-        }
-        starterModel = starterTree == null ? null : starterTree.getModel();
-        if (starterModel != null) {
-            starterModel.addTreeModelListener(starterModelListener);
-        }
+    private void refreshSidebarPlan() {
         if (sessionSidebar != null) {
             sessionSidebar.setCurrentTestPlanKey(
                     org.qainsights.jmeter.ai.service.session.TestPlanContext.current().key());
         }
-        queueStarterRefresh();
-    }
-
-    private void queueStarterRefresh() {
-        if (starterRefreshQueued || !transcript.isWelcomeShowing()) {
-            return;
-        }
-        starterRefreshQueued = true;
-        SwingUtilities.invokeLater(() -> {
-            starterRefreshQueued = false;
-            refreshStarterSuggestion();
-        });
-    }
-
-    private List<ChatStarterSuggestion> currentStarterSuggestions() {
-        GuiPackage gui = GuiPackage.getInstance();
-        JMeterTreeNode root = gui == null ? null : (JMeterTreeNode) gui.getTreeModel().getRoot();
-        JMeterTreeNode selected = gui == null ? null : gui.getTreeListener().getCurrentNode();
-        return ChatStarterSuggestion.optionsFromTree(root, selected);
-    }
-
-    private void refreshStarterSuggestion() {
-        if (starterSuggestions != null) {
-            starterSuggestions.setSuggestions(transcript.isWelcomeShowing()
-                            && (providerStatus().isReady() || (starterService != null
-                            && StarterAiService.MODEL_ID.equals(modelSelectorPanel.getSelectedModel())))
-                            ? currentStarterSuggestions() : List.of(),
-                    this::useStarterSuggestion);
-        }
-    }
-
-    private String lastInsertedStarterPrompt;
-
-    private void useStarterSuggestion(ChatStarterSuggestion displayed) {
-        if (!transcript.isWelcomeShowing() || !messageField.isEnabled()) {
-            return;
-        }
-        if (!currentStarterSuggestions().contains(displayed)) {
-            refreshStarterSuggestion();
-            return;
-        }
-        String current = messageField.getText();
-        if (current.isBlank() || current.equals(lastInsertedStarterPrompt)) {
-            messageField.setText(displayed.prompt());
-            messageField.setCaretPosition(messageField.getDocument().getLength());
-            lastInsertedStarterPrompt = displayed.prompt();
-            Telemetry.record(TelemetryFeature.CHAT_STARTER_PICK);
-        }
-        messageField.requestFocusInWindow();
     }
 
     private void probeOllamaAvailability() {
@@ -2910,7 +2827,6 @@ public class AiChatPanel
         Font currentChatFont = transcript.getFont();
         float newChatSize = baseChatFontSize * scale;
         transcript.applyFont(currentChatFont.deriveFont(newChatSize));
-        starterSuggestions.applyFont(currentChatFont.deriveFont(newChatSize));
 
         // Update message field font
         Font currentMessageFont = messageField.getFont();
@@ -3324,7 +3240,6 @@ public class AiChatPanel
             scrollPane.getViewport().setBackground(newBg);
         }
         transcript.refreshTheme();
-        starterSuggestions.applyTheme();
         transcript.repaint();
 
         // Re-theme the composer and its animated border so they never keep
