@@ -271,6 +271,23 @@ class PlanEditProposalTest {
     }
 
     @Test
+    void creditsAnAddedThreadGroupsLoopCountToTheUpdateCall() {
+        var run = new InteractivePlanReview(AgentReviewMode.FULL_AUTO, null, this::capture);
+        var results = run.execute(List.of(
+                new AssistantTurn.ToolCall("add", "add_element", Map.of("element_type", "ThreadGroup",
+                        "parent_id", id(plan), "name", "Extra")),
+                new AssistantTurn.ToolCall("count", "update_element_property", Map.of(
+                        "element_id", id(plan) + "/Extra", "property", "LoopController.loops", "value", "3"))),
+                () -> false);
+        assertTrue(results.get(0).getData().contains("This call applied: ADDED Test Plan / Extra"),
+                results.get(0)::getData);
+        assertTrue(results.get(1).getData().contains("This call applied: Test Plan / Extra: "
+                + "ThreadGroup.main_controller / LoopController.loops"), results.get(1)::getData);
+        assertEquals(3, ((LoopController) ((ThreadGroup) ((JMeterTreeNode) plan.getChildAt(1))
+                .getTestElement()).getSamplerController()).getLoops());
+    }
+
+    @Test
     void fullAutoAppliesStructuralChangesWithoutAReviewer() {
         var run = new InteractivePlanReview(AgentReviewMode.FULL_AUTO, null, this::capture);
         assertTrue(run.execute("delete_element", Map.of("element_id", id(request), "force", true),

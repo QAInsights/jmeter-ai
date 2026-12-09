@@ -212,14 +212,19 @@ public final class InteractivePlanReview {
                                         List<String> parent, PropertyChange property) {
         List<String> path = new ArrayList<>(parent);
         path.add(property.name());
-        if (property.before() instanceof TestElementProperty before
-                && property.after() instanceof TestElementProperty after
-                && before.getElement() != null && after.getElement() != null
-                && before.getElement().getClass() == after.getElement().getClass()) {
-            PlanTreeSnapshot.diffProperties(PlanTreeSnapshot.properties(before.getElement()),
-                    PlanTreeSnapshot.properties(after.getElement()))
-                    .forEach(child -> propertyEffects(effects, node, label, path, child));
-            return;
+        var before = property.before();
+        var after = property.after();
+        var beforeElement = before instanceof TestElementProperty nested ? nested.getElement() : null;
+        var afterElement = after instanceof TestElementProperty nested ? nested.getElement() : null;
+        if (beforeElement != null && afterElement != null && beforeElement.getClass() == afterElement.getClass()
+                || before == null && afterElement != null || after == null && beforeElement != null) {
+            var nested = PlanTreeSnapshot.diffProperties(
+                    beforeElement == null ? Map.of() : PlanTreeSnapshot.properties(beforeElement),
+                    afterElement == null ? Map.of() : PlanTreeSnapshot.properties(afterElement));
+            if (!nested.isEmpty()) {
+                nested.forEach(child -> propertyEffects(effects, node, label, path, child));
+                return;
+            }
         }
         effects.put(new Effect(node, Kind.CHANGED, List.copyOf(path)), label + ": " + String.join(" / ", path));
     }
