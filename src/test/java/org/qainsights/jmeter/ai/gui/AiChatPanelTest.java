@@ -1084,10 +1084,17 @@ class AiChatPanelTest {
 
     @Test
     void headerControlsShareHeightAlignmentAndSpacing() throws Exception {
-        AiChatPanel panel = new AiChatPanel();
-        panel.setSize(500, 760);
-        layoutRecursively(panel);
+        AiChatPanel panel = callOnEdtWithPanelConfig(() -> {
+            AiChatPanel chatPanel = new AiChatPanel();
+            chatPanel.setSize(500, 760);
+            layoutRecursively(chatPanel);
+            return chatPanel;
+        });
         flushEdt();
+        onEdtWithPanelConfig(() -> verifyHeaderControlsLayout(panel));
+    }
+
+    private void verifyHeaderControlsLayout(AiChatPanel panel) {
         layoutRecursively(panel);
 
         javax.swing.AbstractButton record = findButtonByText(panel, "Record");
