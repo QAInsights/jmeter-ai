@@ -14,6 +14,7 @@ import org.qainsights.jmeter.ai.agent.tool.handlers.AddElementHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.DeleteElementHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.DuplicateElementHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.MoveElementHandler;
+import org.qainsights.jmeter.ai.agent.tool.handlers.ReadToolHandlers;
 import org.qainsights.jmeter.ai.agent.tool.handlers.RenameElementHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.ReorderElementHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.SetPropertyListHandler;
@@ -24,6 +25,26 @@ import org.qainsights.jmeter.ai.utils.JMeterElementManager;
 
 /** Binds existing tool validation and mutations to an isolated tree. */
 final class StagedPlanTools {
+    enum Support { NONE, ROUTINE, STRUCTURAL }
+
+    static boolean reads(String name) {
+        return ReadToolHandlers.GET_TREE_STATE.equals(name)
+                || ReadToolHandlers.GET_ELEMENT_CONFIG.equals(name)
+                || ReadToolHandlers.GET_ELEMENT_CHILDREN.equals(name);
+    }
+
+    static Support support(String name) {
+        return switch (name == null ? "" : name) {
+            case AddElementHandler.ADD_ELEMENT, DuplicateElementHandler.DUPLICATE_ELEMENT,
+                    UpdateElementPropertyHandler.UPDATE_ELEMENT_PROPERTY, SetPropertyListHandler.SET_PROPERTY_LIST,
+                    SetStructuredPropertyListHandler.SET_STRUCTURED_PROPERTY_LIST, RenameElementHandler.RENAME_ELEMENT,
+                    ToggleElementHandler.TOGGLE_ELEMENT -> Support.ROUTINE;
+            case DeleteElementHandler.DELETE_ELEMENT, MoveElementHandler.MOVE_ELEMENT,
+                    ReorderElementHandler.REORDER_ELEMENT -> Support.STRUCTURAL;
+            default -> Support.NONE;
+        };
+    }
+
     private final JMeterTreeModel model;
     private JMeterTreeNode moved;
 
@@ -56,7 +77,8 @@ final class StagedPlanTools {
                     (node, label) -> mutator.renameElement(model, node, label)).tool();
             case ReorderElementHandler.REORDER_ELEMENT -> new ReorderElementHandler(root, ids,
                     (node, index) -> recordMove(node, mutator.reorderElement(model, node, index))).tool();
-            default -> null;
+            default -> reads(name) ? new ReadToolHandlers(root::get, ids, new SchemaGrounding()).tools().stream()
+                    .filter(read -> read.getSpec().getName().equals(name)).findFirst().orElseThrow() : null;
         };
         if (tool == null) {
             return ToolResult.error("not_stageable", "This tool cannot be staged for plan review.");

@@ -216,13 +216,32 @@ public final class AgentLoop {
             }
 
             List<ToolOutcome> outcomes = new ArrayList<>();
-            for (AssistantTurn.ToolCall call : turn.getToolCalls()) {
+            List<AssistantTurn.ToolCall> calls = turn.getToolCalls();
+            List<ToolResult> batch = List.of();
+            int end = 0;
+            boolean stalePlan = false;
+            for (int index = 0; index < calls.size(); index++) {
                 if (stopped()) {
                     return AgentResult.exhausted(turn.getText(), iterations);
                 }
-                toolSink.accept(call);
-                sink.accept(AgentActivityFormatter.formatCall(call));
-                ToolResult result = executor.execute(call.getName(), call.getArguments(), this::stopped);
+                if (index == end) {
+                    end = executor.batchEnd(calls, index);
+                    var pending = calls.subList(index, end);
+                    if (stalePlan) {
+                        batch = pending.stream().map(call -> ToolResult.error("stale_plan",
+                                "Skipped because an earlier proposal became stale. Read the live plan before retrying."))
+                                .toList();
+                    } else {
+                        for (var call : pending) {
+                            toolSink.accept(call);
+                            sink.accept(AgentActivityFormatter.formatCall(call));
+                        }
+                        batch = executor.executeBatch(pending, this::stopped);
+                    }
+                }
+                var call = calls.get(index);
+                ToolResult result = batch.get(batch.size() - (end - index));
+                stalePlan |= "stale_plan".equals(result.getErrorCode());
                 if (ToolExecutor.ERR_DECLINED.equals(result.getErrorCode())) {
                     userDeclinedTool = true;
                 }

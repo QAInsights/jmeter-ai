@@ -1,5 +1,6 @@
 package org.qainsights.jmeter.ai.mcpserver;
 
+import org.qainsights.jmeter.ai.agent.AgentReviewMode;
 import org.qainsights.jmeter.ai.agent.JMeterAgent;
 import org.qainsights.jmeter.ai.agent.jmeter.SwingToolConfirmationGate;
 import org.qainsights.jmeter.ai.agent.tool.AgentToolRegistry;
@@ -74,9 +75,9 @@ public final class FeatherWandMcpServer {
         return running != null ? running.token() : McpServerToken.loadOrCreate(McpServerToken.defaultPath());
     }
 
-    /** False when {@code jmeter.ai.agent.confirm.destructive=false} lets destructive tools run unasked. */
+    /** Whether destructive MCP tools need the existing confirmation dialog. */
     public static boolean confirmsDestructive() {
-        return Boolean.parseBoolean(AiConfig.getProperty(JMeterAgent.CONFIRM_DESTRUCTIVE_KEY, "true"));
+        return AgentReviewMode.configured().confirmsDestructive();
     }
 
     /**

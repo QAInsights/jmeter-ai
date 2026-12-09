@@ -178,8 +178,7 @@ final class JMeterAgentProviderResolver {
     }
 
     private static ToolConfirmationGate destructiveGate() {
-        boolean confirm = Boolean.parseBoolean(AiConfig.getProperty(JMeterAgent.CONFIRM_DESTRUCTIVE_KEY, "true"));
-        return confirm ? new SwingToolConfirmationGate() : null;
+        return AgentReviewMode.configured().confirmsDestructive() ? new SwingToolConfirmationGate() : null;
     }
 
     private static long maxTokens() {

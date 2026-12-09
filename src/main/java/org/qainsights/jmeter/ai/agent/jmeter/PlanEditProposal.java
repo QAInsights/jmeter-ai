@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
 import org.apache.jmeter.gui.GuiPackage;
@@ -20,7 +21,9 @@ import org.qainsights.jmeter.ai.agent.tool.ToolResult;
 
 /** A single review session. Only capture and commit access the live plan. */
 public final class PlanEditProposal {
-    public enum Status { APPLIED, STALE, REVIEW_CHANGED, CLOSED }
+    record StagedCall(ToolResult result, PlanChangeSet changes) { }
+
+    public enum Status { APPLIED, STALE, REVIEW_CHANGED, CLOSED, CANCELLED }
 
     public record CommitResult(Status status, List<Group> applied, Map<NodeId, JMeterTreeNode> survivingNodes) {
         public CommitResult {
@@ -57,6 +60,9 @@ public final class PlanEditProposal {
     private PlanTreeSnapshot stagedSnapshot;
     private PlanChangeSet review;
     private boolean closed;
+    private PlanTreeSnapshot committed;
+    private Map<NodeId, JMeterTreeNode> committedNodes;
+    private Set<NodeId> committedMoves;
 
     public static PlanEditProposal capture() {
         return capture(EdtExecutor.swing(), () -> {
@@ -95,20 +101,31 @@ public final class PlanEditProposal {
     }
 
     public ToolResult stage(String tool, Map<String, Object> arguments) {
-        ToolResult[] result = new ToolResult[1];
+        return stageCall(tool, arguments).result();
+    }
+
+    StagedCall stageCall(String tool, Map<String, Object> arguments) {
+        StagedCall[] result = new StagedCall[1];
         edt.run(() -> {
             if (closed) {
-                result[0] = ToolResult.error("proposal_closed", "This plan proposal is closed.");
+                result[0] = new StagedCall(ToolResult.error("proposal_closed", "This plan proposal is closed."),
+                        new PlanChangeSet(List.of()));
                 return;
             }
+            PlanTreeSnapshot previous = stagedSnapshot;
             StagedPlanTools tools = new StagedPlanTools(staged);
-            result[0] = tools.execute(tool, arguments);
-            if (result[0].isSuccess()) {
-                if (tools.movedNode() != null) {
-                    relocated.add(stagedIds.get(tools.movedNode()));
+            ToolResult outcome = tools.execute(tool, arguments);
+            PlanChangeSet delta = new PlanChangeSet(List.of());
+            if (outcome.isSuccess() && !StagedPlanTools.reads(tool)) {
+                NodeId moved = stagedIds.get(tools.movedNode());
+                if (moved != null) {
+                    relocated.add(moved);
                 }
                 updateReview();
+                delta = PlanProposalChanges.between(previous, stagedSnapshot,
+                        moved == null ? Set.of() : Set.of(moved));
             }
+            result[0] = new StagedCall(outcome, delta);
         });
         return result[0];
     }
@@ -120,29 +137,66 @@ public final class PlanEditProposal {
     }
 
     public CommitResult commit(PlanChangeSet reviewed, Set<NodeId> requested) {
+        return commit(reviewed, requested, () -> false);
+    }
+
+    CommitResult commit(PlanChangeSet reviewed, Set<NodeId> requested, BooleanSupplier stopped) {
         CommitResult[] result = new CommitResult[1];
         Set<NodeId> selection = Set.copyOf(requested);
-        edt.run(() -> result[0] = commitOnEdt(reviewed, selection));
+        edt.run(() -> result[0] = commitOnEdt(reviewed, selection, stopped));
         return result[0];
     }
 
-    private CommitResult commitOnEdt(PlanChangeSet reviewed, Set<NodeId> requested) {
+    public boolean isCurrent() {
+        boolean[] current = new boolean[1];
+        edt.run(() -> {
+            LivePlan live = sameLivePlan();
+            current[0] = !closed && live != null && matchesBaseline(live);
+        });
+        return current[0];
+    }
+
+    public boolean undo() {
+        boolean[] undone = new boolean[1];
+        edt.run(() -> {
+            LivePlan live = sameLivePlan();
+            if (live == null || committed == null) {
+                return;
+            }
+            live.flush().run();
+            if (!committed.matches(snapshot(live, committedNodes))) {
+                return;
+            }
+            PlanChangeSet inverse = PlanProposalChanges.between(committed, baseline, committedMoves);
+            live.apply(() -> PlanProposalCommit.apply(live.model(), inverse.groups(), baseline, committedNodes,
+                    Set.of()));
+            committed = null;
+            committedNodes = null;
+            committedMoves = null;
+            live.changed().run();
+            undone[0] = true;
+        });
+        return undone[0];
+    }
+
+    private CommitResult commitOnEdt(PlanChangeSet reviewed, Set<NodeId> requested, BooleanSupplier stopped) {
         if (closed) {
             return refused(Status.CLOSED);
         }
         if (reviewed != review) {
             return refused(Status.REVIEW_CHANGED);
         }
-        LivePlan live = currentPlan.get();
-        if (live == null || live.model() != original.model() || live.owner() != original.owner()
-                || !Objects.equals(live.file(), original.file()) || root(live.model()) != originalRoot) {
+        if (stopped.getAsBoolean()) {
+            return refused(Status.CANCELLED);
+        }
+        LivePlan live = currentLivePlan();
+        if (live == null) {
             return refused(Status.STALE);
         }
-        live.flush().run();
-        if (!baseline.matches(new PlanTreeSnapshot(root(live.model()), liveIds::get))) {
-            return refused(Status.STALE);
+        if (stopped.getAsBoolean()) {
+            return refused(Status.CANCELLED);
         }
-        List<Group> selected = PlanProposalChanges.selected(review, requested);
+        List<Group> selected = review.selected(requested);
         closed = true;
         if (selected.isEmpty()) {
             return new CommitResult(Status.APPLIED, List.of(), Map.of());
@@ -154,7 +208,41 @@ public final class PlanEditProposal {
         live.apply(() -> result[0] = PlanProposalCommit.apply(live.model(), selected, stagedSnapshot, nodes,
                 rejectedMoves));
         live.changed().run();
+        committed = snapshot(live, nodes);
+        committedNodes = nodes;
+        committedMoves = new LinkedHashSet<>();
+        selected.stream().flatMap(group -> group.nodes().stream())
+                .filter(node -> node.kinds().contains(PlanChangeSet.Kind.MOVED))
+                .forEach(node -> committedMoves.add(node.id()));
         return result[0];
+    }
+
+    private LivePlan currentLivePlan() {
+        LivePlan live = sameLivePlan();
+        if (live == null) {
+            return null;
+        }
+        live.flush().run();
+        return matchesBaseline(live) ? live : null;
+    }
+
+    private boolean matchesBaseline(LivePlan live) {
+        return baseline.matches(new PlanTreeSnapshot(root(live.model()), liveIds::get));
+    }
+
+    private LivePlan sameLivePlan() {
+        LivePlan live = currentPlan.get();
+        if (live == null || live.model() != original.model() || live.owner() != original.owner()
+                || !Objects.equals(live.file(), original.file()) || root(live.model()) != originalRoot) {
+            return null;
+        }
+        return live;
+    }
+
+    private static PlanTreeSnapshot snapshot(LivePlan live, Map<NodeId, JMeterTreeNode> nodes) {
+        Map<JMeterTreeNode, NodeId> ids = new IdentityHashMap<>();
+        nodes.forEach((id, node) -> ids.put(node, id));
+        return new PlanTreeSnapshot(root(live.model()), ids::get);
     }
 
     private void updateReview() {

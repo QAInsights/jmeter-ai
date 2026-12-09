@@ -30,6 +30,7 @@ import org.apache.jmeter.gui.GuiPackage;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.apache.jorphan.gui.JMeterUIDefaults;
 import org.qainsights.jmeter.ai.agent.AgentRequestRouter;
+import org.qainsights.jmeter.ai.agent.AgentReviewMode;
 import org.qainsights.jmeter.ai.agent.JMeterAgent;
 import org.qainsights.jmeter.ai.agent.TriageNotice;
 import org.qainsights.jmeter.ai.apple.AppleFoundationHelper;
@@ -433,6 +434,7 @@ public class AiChatPanel
             return;
         }
         log.info("Restoring conversation session {} ({} turns)", session.id(), session.turns().size());
+        interactionModeSelector.resetReviewMode();
         transcript.clearTranscript();
         attachmentBar.clear();
         attachmentRegistry.clear();
@@ -806,6 +808,7 @@ public class AiChatPanel
             conversationTracker.discardAndRotate();
             usageStats.reset();
             refreshContextStats();
+            interactionModeSelector.resetReviewMode();
             transcript.clearTranscript();
             attachmentBar.clear();
             attachmentRegistry.clear();
@@ -2323,6 +2326,7 @@ public class AiChatPanel
         refreshContextStats();
 
         // Clear the transcript
+        interactionModeSelector.resetReviewMode();
         transcript.clearTranscript();
 
         // Clear pending attachments and the registry
@@ -2452,6 +2456,9 @@ public class AiChatPanel
 
     private void setInputEnabled(boolean enabled, boolean focusComposer) {
         messageField.setEnabled(enabled);
+        if (interactionModeSelector != null) {
+            interactionModeSelector.setBusy(!enabled);
+        }
         if (inputOptionsRow != null) {
             inputOptionsRow.setSendEnabled(enabled);
         }
@@ -2710,6 +2717,21 @@ public class AiChatPanel
     }
 
     @Override
+    public AgentReviewMode getAgentReviewMode() {
+        return interactionModeSelector == null ? AgentReviewMode.configured() : interactionModeSelector.reviewMode();
+    }
+
+    @Override
+    public void appendPlanReview(PlanReviewCard card) {
+        transcript.addPlanReview(card);
+    }
+
+    @Override
+    public boolean canUndoPlanReview() {
+        return messageField.isEnabled();
+    }
+
+    @Override
     public List<String> getConversationHistory() {
         return conversationTracker.history();
     }
@@ -2965,13 +2987,24 @@ public class AiChatPanel
 
     @Override
     public void appendAgentUndoFooter(String summary, BooleanSupplier undoAction, Runnable releaseBackup) {
+        offerAgentUndo(undoAction, releaseBackup);
+        agentUndoButton = transcript.addAgentUndoFooter(summary, this::undoAgentChanges);
+    }
+
+    @Override
+    public void appendAgentRunSummary(int changes, String summary, BooleanSupplier undoAction,
+                                      Runnable releaseBackup) {
+        offerAgentUndo(undoAction, releaseBackup);
+        agentUndoButton = transcript.addAgentRunSummary(changes, summary, this::undoAgentChanges);
+    }
+
+    private void offerAgentUndo(BooleanSupplier undoAction, Runnable releaseBackup) {
         int requestIndex = agentUndoRequestIndex;
         releaseAgentUndo(false);
         agentUndoRequestIndex = requestIndex;
         lastAgentUndo = undoAction;
         releaseAgentBackup = releaseBackup;
         lastCommandType = LastCommandType.AGENT;
-        agentUndoButton = transcript.addAgentUndoFooter(summary, this::undoAgentChanges);
     }
 
     private void undoAgentChanges() {

@@ -14,9 +14,15 @@ public record PlanChangeSet(List<Group> groups) {
         groups = List.copyOf(groups);
     }
 
+    public List<Group> selected(Set<NodeId> requested) {
+        return PlanProposalChanges.selected(this, requested);
+    }
+
     public record NodeId(UUID value) { }
 
     public record Position(NodeId parent, int index) { }
+
+    public record PathEntry(String name, String guiClass) { }
 
     public enum Kind { ADDED, REMOVED, CHANGED, MOVED }
 
@@ -27,10 +33,13 @@ public record PlanChangeSet(List<Group> groups) {
         }
     }
 
-    public record NodeChange(NodeId id, Set<Kind> kinds, String className, Position before, Position after,
+    public record NodeChange(NodeId id, Set<Kind> kinds, String name, String className,
+                             Position before, Position after, List<PathEntry> beforePath, List<PathEntry> afterPath,
                              List<PropertyChange> properties) {
         public NodeChange {
             kinds = Set.copyOf(kinds);
+            beforePath = List.copyOf(beforePath);
+            afterPath = List.copyOf(afterPath);
             properties = List.copyOf(properties);
         }
     }

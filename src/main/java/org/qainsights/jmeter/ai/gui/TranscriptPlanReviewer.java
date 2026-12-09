@@ -1,0 +1,99 @@
+package org.qainsights.jmeter.ai.gui;
+
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.function.BooleanSupplier;
+
+import javax.swing.SwingUtilities;
+import javax.swing.event.TreeModelEvent;
+import javax.swing.event.TreeModelListener;
+
+import org.apache.jmeter.gui.GuiPackage;
+
+import org.qainsights.jmeter.ai.agent.jmeter.InteractivePlanReview.Decision;
+import org.qainsights.jmeter.ai.agent.jmeter.InteractivePlanReview.Reviewer;
+import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet;
+import org.qainsights.jmeter.ai.agent.jmeter.PlanEditProposal;
+
+final class TranscriptPlanReviewer implements Reviewer {
+    private final CommandCallback callback;
+    private PlanReviewCard active;
+
+    TranscriptPlanReviewer(CommandCallback callback) {
+        this.callback = callback;
+    }
+
+    @Override
+    public Decision decide(PlanEditProposal proposal, PlanChangeSet changes, BooleanSupplier stopped) {
+        if (SwingUtilities.isEventDispatchThread()) {
+            throw new IllegalStateException("Plan review must wait off the EDT.");
+        }
+        CompletableFuture<Decision> answer = new CompletableFuture<>();
+        SwingUtilities.invokeLater(() -> {
+            if (stopped.getAsBoolean()) {
+                answer.complete(null);
+                return;
+            }
+            active = new PlanReviewCard(changes, answer::complete,
+                    () -> callback.canUndoPlanReview() && proposal.undo());
+            PlanReviewCard card = active;
+            GuiPackage gui = GuiPackage.getInstance();
+            if (gui != null) {
+                var model = gui.getTreeModel();
+                TreeModelListener listener = new TreeModelListener() {
+                    private void check() {
+                        SwingUtilities.invokeLater(() -> {
+                            if (!answer.isDone() && !proposal.isCurrent()
+                                    && answer.complete(Decision.stalePlan())) {
+                                card.stale();
+                            }
+                        });
+                    }
+
+                    @Override public void treeNodesChanged(TreeModelEvent e) { check(); }
+                    @Override public void treeNodesInserted(TreeModelEvent e) { check(); }
+                    @Override public void treeNodesRemoved(TreeModelEvent e) { check(); }
+                    @Override public void treeStructureChanged(TreeModelEvent e) { check(); }
+                };
+                model.addTreeModelListener(listener);
+                answer.whenComplete((decision, error) -> SwingUtilities.invokeLater(
+                        () -> model.removeTreeModelListener(listener)));
+            }
+            answer.whenComplete((decision, error) -> SwingUtilities.invokeLater(() -> {
+                if (active == card && error == null && (decision == null || decision.stale())) {
+                    active = null;
+                }
+            }));
+            callback.appendPlanReview(card);
+        });
+        try {
+            return answer.get();
+        } catch (InterruptedException interrupted) {
+            answer.cancel(false);
+            SwingUtilities.invokeLater(() -> {
+                if (active != null) {
+                    active.stopped();
+                    active = null;
+                }
+            });
+            Thread.currentThread().interrupt();
+            return null;
+        } catch (ExecutionException unexpected) {
+            throw new IllegalStateException(unexpected.getCause());
+        }
+    }
+
+    @Override
+    public void completed(PlanEditProposal.CommitResult result) {
+        SwingUtilities.invokeLater(() -> {
+            if (active != null) {
+                switch (result.status()) {
+                    case APPLIED -> active.applied(result.applied());
+                    case CANCELLED -> active.stopped();
+                    default -> active.stale();
+                }
+                active = null;
+            }
+        });
+    }
+}

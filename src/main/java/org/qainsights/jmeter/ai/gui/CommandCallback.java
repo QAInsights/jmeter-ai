@@ -1,6 +1,7 @@
 package org.qainsights.jmeter.ai.gui;
 
 import org.qainsights.jmeter.ai.agent.AgentRequestRouter;
+import org.qainsights.jmeter.ai.agent.AgentReviewMode;
 import org.qainsights.jmeter.ai.agent.TriageNotice;
 import org.qainsights.jmeter.ai.fix.FixResult;
 import org.qainsights.jmeter.ai.service.AiService;
@@ -86,6 +87,18 @@ public interface CommandCallback {
     }
 
     default boolean isAgentModeSelected() {
+        return false;
+    }
+
+    default AgentReviewMode getAgentReviewMode() {
+        return AgentReviewMode.configured();
+    }
+
+    default void appendPlanReview(PlanReviewCard card) {
+        card.rejectUnavailable();
+    }
+
+    default boolean canUndoPlanReview() {
         return false;
     }
 
@@ -183,6 +196,11 @@ public interface CommandCallback {
      */
     default void appendAgentUndoFooter(String summary, BooleanSupplier undoAction, Runnable releaseBackup) {
         releaseBackup.run();
+    }
+
+    default void appendAgentRunSummary(int changes, String summary, BooleanSupplier undoAction,
+                                       Runnable releaseBackup) {
+        appendAgentUndoFooter(summary, undoAction, releaseBackup);
     }
 
     void appendErrorMessageToChat(String context, Exception e);

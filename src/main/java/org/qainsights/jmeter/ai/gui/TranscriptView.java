@@ -491,6 +491,12 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         relayout(card);
     }
 
+    void addPlanReview(PlanReviewCard card) {
+        dismissWelcome();
+        insertBeforeGlue(card);
+        relayout(card);
+    }
+
     void addMakeItPassOffer(Runnable onClick) {
         dismissWelcome();
         JPanel offer = new MakeItPassOffer(onClick);
@@ -543,6 +549,24 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         insertBeforeGlue(footer);
         relayout(footer);
         return undoBtn;
+    }
+
+    QuietButton addAgentRunSummary(int changes, String summary, Runnable undoAction) {
+        dismissWelcome();
+        var card = new org.qainsights.jmeter.ai.gui.ds.DsCard(
+                "Applied " + PlanReviewCard.count(changes));
+        var label = new javax.swing.JLabel(summary);
+        label.setFont(UiTokens.caption(label.getFont()));
+        card.body().add(label, java.awt.BorderLayout.CENTER);
+        var actions = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 0, 0));
+        actions.setOpaque(false);
+        QuietButton button = new QuietButton("Undo run", QuietButton.Kind.OUTLINED).compact();
+        button.addActionListener(event -> undoAction.run());
+        actions.add(button);
+        card.footer().add(actions, java.awt.BorderLayout.CENTER);
+        insertBeforeGlue(card);
+        relayout(card);
+        return button;
     }
 
     private void finishActivityIfRunning() {
@@ -722,6 +746,8 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
             } else if (child instanceof FixResultCard card) {
                 card.applyTheme();
             } else if (child instanceof SmokeRunCard card) {
+                card.applyTheme();
+            } else if (child instanceof PlanReviewCard card) {
                 card.applyTheme();
             } else if (child instanceof MakeItPassOffer offer) {
                 offer.applyTheme();

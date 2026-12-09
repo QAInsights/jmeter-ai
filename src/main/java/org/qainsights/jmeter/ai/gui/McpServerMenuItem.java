@@ -1,6 +1,6 @@
 package org.qainsights.jmeter.ai.gui;
 
-import org.qainsights.jmeter.ai.agent.JMeterAgent;
+import org.qainsights.jmeter.ai.agent.AgentReviewMode;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 import org.qainsights.jmeter.ai.mcpserver.FeatherWandMcpServer;
@@ -96,7 +96,7 @@ public class McpServerMenuItem extends JMenuItem {
                     + (FeatherWandMcpServer.confirmsDestructive()
                             ? "Delete, move, open and correlation edits still ask you in JMeter first."
                             : "Delete, move, open and correlation edits run without asking, because "
-                                    + JMeterAgent.CONFIRM_DESTRUCTIVE_KEY + "=false.")
+                                    + AgentReviewMode.KEY + "=full-auto.")
                     + "</html>");
             note.setFont(UiTokens.caption(note.getFont()));
             note.setForeground(ThemeColors.secondaryText());

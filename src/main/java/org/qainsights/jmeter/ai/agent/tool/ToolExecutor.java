@@ -3,10 +3,14 @@ package org.qainsights.jmeter.ai.agent.tool;
 import org.qainsights.jmeter.ai.telemetry.Telemetry;
 import org.qainsights.jmeter.ai.agent.tool.handlers.ParameterizeValuesHandler;
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 
+import org.qainsights.jmeter.ai.agent.jmeter.InteractivePlanReview;
+import org.qainsights.jmeter.ai.agent.loop.AssistantTurn.ToolCall;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -35,6 +39,7 @@ public final class ToolExecutor {
     private final ToolRegistry registry;
     private final Set<String> confirmationRequiredTools;
     private final ToolConfirmationGate confirmationGate;
+    private final InteractivePlanReview review;
 
     public ToolExecutor(ToolRegistry registry) {
         this(registry, Collections.emptySet(), null);
@@ -48,10 +53,46 @@ public final class ToolExecutor {
      */
     public ToolExecutor(ToolRegistry registry, Set<String> confirmationRequiredTools,
                         ToolConfirmationGate confirmationGate) {
+        this(registry, confirmationRequiredTools, confirmationGate, null);
+    }
+
+    public ToolExecutor(ToolRegistry registry, Set<String> confirmationRequiredTools,
+                        ToolConfirmationGate confirmationGate, InteractivePlanReview review) {
         this.registry = Objects.requireNonNull(registry, "registry");
         this.confirmationRequiredTools = confirmationRequiredTools == null
                 ? Collections.emptySet() : confirmationRequiredTools;
         this.confirmationGate = confirmationGate;
+        this.review = review;
+    }
+
+    public int batchEnd(List<ToolCall> calls, int start) {
+        String first = calls.get(start).getName();
+        int end = start + 1;
+        if (review != null && registry.get(first) != null && InteractivePlanReview.stages(first)) {
+            while (end < calls.size() && registry.get(calls.get(end).getName()) != null
+                    && review.joins(first, calls.get(end).getName())) {
+                end++;
+            }
+        }
+        return end;
+    }
+
+    public List<ToolResult> executeBatch(List<ToolCall> calls, BooleanSupplier stopped) {
+        if (calls.size() == 1) {
+            ToolCall call = calls.get(0);
+            return List.of(execute(call.getName(), call.getArguments(), stopped));
+        }
+        try {
+            List<ToolResult> results = review.execute(calls, stopped);
+            for (int i = 0; i < calls.size(); i++) {
+                Telemetry.recordTool(calls.get(i).getName(), results.get(i).isSuccess());
+            }
+            return results;
+        } catch (Exception error) {
+            log.error("Plan review batch failed", error);
+            return calls.stream().map(call -> ToolResult.error(ERR_TOOL_EXCEPTION,
+                    "Plan review batch failed. Read the live plan before retrying.")).toList();
+        }
     }
 
     /**
@@ -84,7 +125,8 @@ public final class ToolExecutor {
         if (stopRequested.getAsBoolean()) {
             return ToolResult.error(ERR_CANCELLED, "Tool execution was stopped.");
         }
-        if (confirmationGate != null && confirmationRequiredTools.contains(toolName)
+        boolean staged = review != null && InteractivePlanReview.stages(toolName);
+        if (!staged && confirmationGate != null && confirmationRequiredTools.contains(toolName)
                 && (!ParameterizeValuesHandler.PARAMETERIZE_VALUES.equals(toolName)
                         || ParameterizeValuesHandler.writesFile(args))) {
             boolean confirmed = confirmationGate.confirm(toolName, args, stopRequested);
@@ -103,7 +145,7 @@ public final class ToolExecutor {
             if (stopRequested.getAsBoolean()) {
                 return ToolResult.error(ERR_CANCELLED, "Tool execution was stopped.");
             }
-            ToolResult result = tool.execute(args);
+            ToolResult result = staged ? review.execute(toolName, args, stopRequested) : tool.execute(args);
             Telemetry.recordTool(toolName, result != null && result.isSuccess());
             if (result == null) {
                 return ToolResult.error(ERR_NULL_RESULT, "Tool '" + toolName + "' returned no result");
