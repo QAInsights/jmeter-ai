@@ -23,6 +23,7 @@ import javax.swing.JPanel;
 import javax.swing.JTextArea;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
+import org.apache.jmeter.assertions.ResponseAssertion;
 import org.apache.jmeter.samplers.SampleEvent;
 import org.apache.jmeter.samplers.SampleResult;
 import org.apache.jmeter.testelement.TestPlan;
@@ -161,6 +162,31 @@ class SmokeRunCardTest {
         assertTrue(prompt.contains("Failing sampler: Checkout API"));
         assertTrue(prompt.contains("Response code: 503"));
         assertFalse(prompt.contains("private"));
+    }
+
+    @Test
+    void explainExcludesTheReceivedValueFromAResponseEqualsAssertion() {
+        var probe = SmokeRunProbe.attach(new ListedHashTree(new TestPlan()), PLAN, Source.MANUAL);
+        var sample = new SampleResult();
+        sample.setSampleLabel("Customer lookup");
+        sample.setResponseCode("200");
+        sample.setResponseData("person@example.test", "UTF-8");
+        var assertion = new ResponseAssertion();
+        assertion.setTestFieldResponseData();
+        assertion.setToEqualsType();
+        assertion.addTestString("expected response");
+        var result = assertion.getResult(sample);
+        assertTrue(result.isFailure());
+        assertTrue(result.getFailureMessage().contains("person@example.test"));
+        sample.addAssertionResult(result);
+        sample.setSuccessful(false);
+        probe.sampleOccurred(new SampleEvent(sample, "Users"));
+
+        String prompt = SmokeRunActions.explainPrompt(probe.snapshot(false));
+        assertTrue(prompt.contains("Failing sampler: Customer lookup"));
+        assertTrue(prompt.contains("Assertion message: Test failed: text expected to equal"));
+        assertFalse(prompt.contains("person@example.test"));
+        assertFalse(prompt.contains("expected response"));
     }
 
     @Test
