@@ -1,12 +1,17 @@
 package org.qainsights.jmeter.ai.agent.jmeter;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
+import org.apache.jmeter.testelement.property.CollectionProperty;
 import org.apache.jmeter.testelement.property.JMeterProperty;
 import org.apache.jmeter.testelement.property.MultiProperty;
+import org.apache.jmeter.testelement.property.StringProperty;
+import org.qainsights.jmeter.ai.agent.schema.ElementPropertyCatalog;
 import org.qainsights.jmeter.ai.fix.PlanDiff;
+import org.qainsights.jmeter.ai.utils.SafeText;
 
 /** A review snapshot; group IDs are the units of selection. */
 public record PlanChangeSet(List<Group> groups) {
@@ -68,6 +73,18 @@ public record PlanChangeSet(List<Group> groups) {
         private static String display(JMeterProperty property) {
             if (property == null) {
                 return null;
+            }
+            if (property instanceof CollectionProperty list
+                    && ElementPropertyCatalog.flatStringListPropertiesFor("ResponseAssertion")
+                    .contains(property.getName())) {
+                List<String> patterns = new ArrayList<>();
+                for (JMeterProperty entry : list) {
+                    if (!(entry instanceof StringProperty)) {
+                        return "[structured value]";
+                    }
+                    patterns.add(SafeText.redactUrls(PlanDiff.displayProperty(entry)));
+                }
+                return String.join("\n", patterns);
             }
             // Nested lists can store a credential's name and value in separate fields.
             return property instanceof MultiProperty ? "[structured value]" : PlanDiff.displayProperty(property);

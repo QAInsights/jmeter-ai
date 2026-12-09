@@ -363,17 +363,22 @@ class PlanEditProposalTest {
     @Test
     void commitsFlatAndStructuredListsAndTogglePreservingTypesAndRedactingDisplay() {
         JMeterTreeNode assertion = add(request, new ResponseAssertion(), "Response");
+        ((ResponseAssertion) assertion.getTestElement()).addTestString("previous");
         JMeterTreeNode headers = add(request, new HeaderManager(), "Headers");
         request.getTestElement().setEnabled(true);
         PlanEditProposal proposal = capture();
         stage(proposal, "set_property_list", assertion, "property", "Asserion.test_strings",
-                "values", List.of("ok", "next"));
+                "values", List.of("ok", "next", "token=private", "https://example.test/?key=private"));
         stage(proposal, "set_structured_property_list", headers, "property", HeaderManager.HEADERS,
                 "entries", List.of(Map.of("name", "X-Private-Token", "value", "very-sensitive")));
         stage(proposal, "toggle_element", request, "enabled", false);
 
         PlanChangeSet review = proposal.review();
         var properties = review.groups().stream().flatMap(g -> g.nodes().get(0).properties().stream()).toList();
+        var patterns = properties.stream().filter(p -> p.name().equals("Asserion.test_strings"))
+                .findFirst().orElseThrow();
+        assertEquals("previous", patterns.displayBefore());
+        assertEquals("ok\nnext\ntoken=***\nhttps://example.test/?***", patterns.displayAfter());
         var headerChange = properties.stream().filter(p -> p.name().equals(HeaderManager.HEADERS))
                 .findFirst().orElseThrow();
         assertFalse(headerChange.displayAfter().contains("very-sensitive"));
