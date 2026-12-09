@@ -85,6 +85,7 @@ public final class FixLoop {
     private final FixPrompt prompt;
     private final AssertionInstaller assertionInstaller;
     private final BooleanSupplier planMatches;
+    private final Runnable afterRestore;
     private Map<String, PlanDiff.ElementSnapshot> startSnapshot = Map.of();
     private final List<PlanDiff> roundDiffs = new ArrayList<>();
     private final List<String> roundSummaries = new ArrayList<>();
@@ -106,8 +107,9 @@ public final class FixLoop {
 
     public FixLoop(SingleIterationRunner runner, BackupStore backups, Supplier<PlanCensus> census,
                    Function<String, AgentLoop.AgentResult> fixRound, BooleanSupplier cancelled,
-                   BooleanSupplier planMatches) {
-        this(runner, backups, census, fixRound, cancelled, new FixPrompt(), new FixAssertions(), planMatches);
+                   BooleanSupplier planMatches, Runnable afterRestore) {
+        this(runner, backups, census, fixRound, cancelled, new FixPrompt(), new FixAssertions(), planMatches,
+                afterRestore);
     }
 
     public FixLoop(SingleIterationRunner runner, BackupStore backups, Supplier<PlanCensus> census,
@@ -118,12 +120,12 @@ public final class FixLoop {
     public FixLoop(SingleIterationRunner runner, BackupStore backups, Supplier<PlanCensus> census,
                    Function<String, AgentLoop.AgentResult> fixRound, BooleanSupplier cancelled, FixPrompt prompt,
                    AssertionInstaller assertionInstaller) {
-        this(runner, backups, census, fixRound, cancelled, prompt, assertionInstaller, null);
+        this(runner, backups, census, fixRound, cancelled, prompt, assertionInstaller, null, null);
     }
 
     private FixLoop(SingleIterationRunner runner, BackupStore backups, Supplier<PlanCensus> census,
                     Function<String, AgentLoop.AgentResult> fixRound, BooleanSupplier cancelled, FixPrompt prompt,
-                    AssertionInstaller assertionInstaller, BooleanSupplier planMatches) {
+                    AssertionInstaller assertionInstaller, BooleanSupplier planMatches, Runnable afterRestore) {
         this.runner = runner;
         this.backups = backups;
         this.census = census;
@@ -132,6 +134,7 @@ public final class FixLoop {
         this.prompt = prompt;
         this.assertionInstaller = assertionInstaller == null ? new FixAssertions() : assertionInstaller;
         this.planMatches = planMatches;
+        this.afterRestore = afterRestore;
     }
 
     public FixResult run(FixRequest request, Consumer<String> progress) {
@@ -551,6 +554,9 @@ public final class FixLoop {
         try {
             onMatchingPlan(() -> {
                 backups.restore(file);
+                if (afterRestore != null) {
+                    afterRestore.run();
+                }
                 return null;
             }, null);
         } finally {

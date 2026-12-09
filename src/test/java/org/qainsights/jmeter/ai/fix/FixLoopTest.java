@@ -29,6 +29,8 @@ import org.qainsights.jmeter.ai.agent.tool.ToolRegistry;
 import org.qainsights.jmeter.ai.agent.tool.handlers.UpdateElementPropertyHandler;
 import org.qainsights.jmeter.ai.agent.jmeter.ElementIdResolver;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
+import org.apache.jmeter.gui.GuiPackage;
+import org.apache.jmeter.gui.tree.JMeterTreeModel;
 import org.junit.jupiter.api.Test;
 import org.qainsights.jmeter.ai.service.session.TestPlanContext;
 import org.qainsights.jmeter.ai.smoke.SmokeRunEvents;
@@ -36,10 +38,53 @@ import org.qainsights.jmeter.ai.smoke.SmokeRunSnapshot;
 import org.qainsights.jmeter.ai.smoke.SmokeRunSnapshot.Source;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.when;
 
 class FixLoopTest {
+    @Test
+    void repairContinuesAfterItsOwnRollbackReplacesTheUnsavedPlanRoot() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            var gui = mock(GuiPackage.class);
+            when(gui.getTreeModel()).thenReturn(new JMeterTreeModel());
+            try (var guiLookup = mockStatic(GuiPackage.class); var listeners = mockStatic(FixListeners.class)) {
+                guiLookup.when(GuiPackage::getInstance).thenReturn(gui);
+                var original = TestPlanContext.currentForRun();
+                var expected = new AtomicReference<>(original);
+                var restores = new AtomicInteger();
+                var backups = spy(noOpBackups());
+                doAnswer(invocation -> {
+                    when(gui.getTreeModel()).thenReturn(new JMeterTreeModel());
+                    assertNotEquals(original.key(), TestPlanContext.currentForRun().key());
+                    restores.incrementAndGet();
+                    return null;
+                }).when(backups).restore(any(File.class));
+                var samplerCount = new AtomicInteger(1);
+                var rounds = new AtomicInteger();
+                var loop = new FixLoop(timeout -> summary(1, 1), backups, () -> census(samplerCount.get()),
+                        ignored -> {
+                            if (rounds.incrementAndGet() == 1) {
+                                samplerCount.set(0);
+                            }
+                            return null;
+                        }, () -> false, () -> expected.get().matchesOpenPlan(),
+                        () -> expected.set(TestPlanContext.currentForRun()));
+
+                var result = loop.run(new FixRequest(2, 120, false), null);
+
+                assertEquals(1, restores.get());
+                assertEquals(2, rounds.get(), result.reason());
+                assertEquals(1, result.guardRollbacks());
+                assertNotEquals(FixLoop.PLAN_CHANGED, result.reason());
+            }
+        });
+    }
+
     @Test
     void switchingPlansDuringARepairRoundBlocksAnEditWithTheSameElementId() {
         var cardPlan = TestPlanContext.fromFilePath("/plans/card.jmx");
@@ -74,7 +119,7 @@ class FixLoopTest {
             openPlan.set(otherPlan);
             assertEquals("plan_changed", tool.execute(arguments).getErrorCode());
             return null;
-        }, () -> false, () -> cardPlan.equals(openPlan.get()));
+        }, () -> false, () -> cardPlan.equals(openPlan.get()), () -> fail("Must not rebase after a user plan switch"));
 
         FixResult result = loop.run(new FixRequest(1, 120, false), null);
 

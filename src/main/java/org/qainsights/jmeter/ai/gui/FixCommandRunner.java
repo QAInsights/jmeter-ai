@@ -110,13 +110,15 @@ final class FixCommandRunner {
 
         PlanBackup backups = new PlanBackup();
         ToolRegistry tools = AgentToolRegistry.createDefault().subset(FixTools.NAMES);
+        var expectedPlan = new AtomicReference<>(plan);
         AtomicBoolean planChanged = new AtomicBoolean();
         BooleanSupplier planMatches = plan == null ? null : () -> {
-            if (!plan.matchesOpenPlan()) {
+            if (!expectedPlan.get().matchesOpenPlan()) {
                 planChanged.set(true);
             }
             return !planChanged.get();
         };
+        Runnable afterRestore = plan == null ? null : () -> expectedPlan.set(TestPlanContext.currentForRun());
         ToolRegistry registry = planMatches == null ? tools : FixTools.guardEdits(tools, planMatches);
         FixRequest request = FixRequest.fromConfig();
         AtomicBoolean cancelled = new AtomicBoolean();
@@ -149,7 +151,7 @@ final class FixCommandRunner {
                                                         AgentCommandRunner.elementIdOf(call)),
                                         null, null, null),
                                 cancelled::get),
-                        cancelled::get, planMatches);
+                        cancelled::get, planMatches, afterRestore);
                 try {
                     return loop.run(request, this::publish);
                 } finally {
