@@ -91,14 +91,36 @@ public final class ShadedJarSmoke {
     private static void verifyPackaging() throws Exception {
         Path thin = Path.of(System.getProperty("feather.thin.jar"));
         Path deps = Path.of(System.getProperty("feather.deps.jar"));
+        Path all = Path.of(System.getProperty("feather.all.jar"));
+        String menuService = "META-INF/services/org.apache.jmeter.gui.plugin.MenuCreator";
         try (var jar = new java.util.jar.JarFile(thin.toFile())) {
             require(jar.stream().filter(e -> e.getName().endsWith(".class"))
                     .allMatch(e -> e.getName().startsWith("org/qainsights/")
                             && !e.getName().startsWith("org/qainsights/jmeter/ai/shaded/")),
                     "thin jar contains only plugin classes");
-            require(jar.stream().noneMatch(e -> e.getName().startsWith("META-INF/services/")),
-                    "service descriptors belong in deps");
+            require(jar.stream().filter(e -> !e.isDirectory()
+                            && e.getName().startsWith("META-INF/services/"))
+                    .allMatch(e -> e.getName().equals(menuService)),
+                    "third-party service descriptors belong in deps");
         }
+        for (Path artifact : List.of(thin, all)) {
+            try (var jar = new java.util.jar.JarFile(artifact.toFile())) {
+                var manifest = jar.getManifest();
+                require(manifest != null && Boolean.parseBoolean(manifest.getMainAttributes()
+                        .getValue("JMeter-Skip-Class-Scanning")), artifact + " skips JMeter class scanning");
+                var service = jar.getJarEntry(menuService);
+                require(service != null, artifact + " has MenuCreator service descriptor");
+                try (var input = jar.getInputStream(service)) {
+                    require(new String(input.readAllBytes(), StandardCharsets.UTF_8).trim()
+                            .equals("org.qainsights.jmeter.ai.gui.AiMenuCreator"),
+                            artifact + " registers AiMenuCreator");
+                }
+            }
+        }
+        try (var jar = new java.util.jar.JarFile(deps.toFile())) {
+            require(jar.getJarEntry(menuService) == null, "deps does not register MenuCreator");
+        }
+        System.out.println("PASS thin and all jars register MenuCreator and skip JMeter class scanning");
         for (String name : List.of("org.qainsights.jmeter.ai.gui.AiMenuCreator",
                 "com.openai.client.OpenAIClient", "com.anthropic.client.AnthropicClient",
                 "org.qainsights.jmeter.ai.shaded.io.netty.channel.Channel",

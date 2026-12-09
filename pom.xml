@@ -433,6 +433,11 @@
                             </relocations>
                             <transformers>
                                 <transformer implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer"/>
+                                <transformer implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
+                                    <manifestEntries>
+                                        <JMeter-Skip-Class-Scanning>true</JMeter-Skip-Class-Scanning>
+                                    </manifestEntries>
+                                </transformer>
                             </transformers>
                             <filters>
                                 <filter>
@@ -608,7 +613,7 @@
                                 <delete file="${project.build.directory}/${project.build.finalName}.jar"/>
                                 <zip destfile="${project.build.directory}/${project.build.finalName}.jar">
                                     <zipfileset src="${project.build.directory}/${project.build.finalName}-all.jar"
-                                                includes="org/qainsights/**,META-INF/maven/com.qainsights/**,META-INF/MANIFEST.MF"
+                                                includes="org/qainsights/**,META-INF/maven/com.qainsights/**,META-INF/MANIFEST.MF,META-INF/services/org.apache.jmeter.gui.plugin.MenuCreator"
                                                 excludes="org/qainsights/jmeter/ai/shaded/**"/>
                                 </zip>
                                 <!-- NewDriver 5.6.3 sorts lib jars before lib/ext. zzz sorts after
@@ -616,7 +621,7 @@
                                 <delete file="${project.build.directory}/zzz-${project.artifactId}-deps-${project.version}.jar"/>
                                 <zip destfile="${project.build.directory}/zzz-${project.artifactId}-deps-${project.version}.jar">
                                     <zipfileset src="${project.build.directory}/${project.build.finalName}-all.jar"
-                                                excludes="org/qainsights/**,META-INF/maven/com.qainsights/**,META-INF/MANIFEST.MF"/>
+                                                excludes="org/qainsights/**,META-INF/maven/com.qainsights/**,META-INF/MANIFEST.MF,META-INF/services/org.apache.jmeter.gui.plugin.MenuCreator"/>
                                     <zipfileset src="${project.build.directory}/${project.build.finalName}-all.jar"
                                                 includes="org/qainsights/jmeter/ai/shaded/**"/>
                                 </zip>

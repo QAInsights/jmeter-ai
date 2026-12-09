@@ -26,7 +26,9 @@ fi
 JAR="${candidate_jars[0]}"
 VERSION="${JAR##*/jmeter-agent-}"
 DEPS="$(dirname "$JAR")/zzz-jmeter-agent-deps-$VERSION"
+ALL="${JAR%.jar}-all.jar"
 test -f "$DEPS"
+test -f "$ALL"
 
 MAVEN_LOCAL_REPOSITORY="$(
     cd "$ROOT"
@@ -58,5 +60,5 @@ classpath="$classpath:$JAR"
 
 java --add-modules jdk.httpserver -Djava.awt.headless=true \
     -Dmaven.repo.local="$MAVEN_LOCAL_REPOSITORY" -cp "$classpath" \
-    -Dfeather.thin.jar="$JAR" -Dfeather.deps.jar="$DEPS" \
+    -Dfeather.thin.jar="$JAR" -Dfeather.deps.jar="$DEPS" -Dfeather.all.jar="$ALL" \
     org.qainsights.jmeter.ai.service.ShadedJarSmoke
