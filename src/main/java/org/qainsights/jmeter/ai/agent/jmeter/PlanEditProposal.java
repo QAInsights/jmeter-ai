@@ -149,8 +149,10 @@ public final class PlanEditProposal {
         }
         Map<NodeId, JMeterTreeNode> nodes = new LinkedHashMap<>();
         liveIds.forEach((node, id) -> nodes.put(id, node));
+        Set<NodeId> rejectedMoves = PlanProposalChanges.rejectedMoves(review, selected);
         CommitResult[] result = new CommitResult[1];
-        live.apply(() -> result[0] = PlanProposalCommit.apply(live.model(), selected, stagedSnapshot, nodes));
+        live.apply(() -> result[0] = PlanProposalCommit.apply(live.model(), selected, stagedSnapshot, nodes,
+                rejectedMoves));
         live.changed().run();
         return result[0];
     }

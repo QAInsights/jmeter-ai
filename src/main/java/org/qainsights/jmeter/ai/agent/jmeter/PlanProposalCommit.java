@@ -23,7 +23,7 @@ final class PlanProposalCommit {
     private PlanProposalCommit() { }
 
     static CommitResult apply(JMeterTreeModel model, List<Group> selected, PlanTreeSnapshot staged,
-                              Map<NodeId, JMeterTreeNode> live) {
+                              Map<NodeId, JMeterTreeNode> live, Set<NodeId> rejectedMoves) {
         List<NodeChange> changes = selected.stream().flatMap(group -> group.nodes().stream()).toList();
         Set<NodeId> insert = new HashSet<>();
         Set<NodeId> remove = new HashSet<>();
@@ -59,7 +59,7 @@ final class PlanProposalCommit {
                 NodeId parentId = entry.getValue().position().parent();
                 JMeterTreeNode parent = live.get(parentId);
                 List<NodeId> order = siblings.get(parentId);
-                int index = insertionIndex(order, entry.getValue().position().index(), parent, live);
+                int index = insertionIndex(order, entry.getValue().position().index(), parent, live, rejectedMoves);
                 model.insertNodeInto(live.get(id), parent, index);
             }
         }
@@ -87,12 +87,21 @@ final class PlanProposalCommit {
     }
 
     private static int insertionIndex(List<NodeId> order, int target, JMeterTreeNode parent,
-                                      Map<NodeId, JMeterTreeNode> live) {
+                                      Map<NodeId, JMeterTreeNode> live, Set<NodeId> rejectedMoves) {
         for (int i = target + 1; i < order.size(); i++) {
             JMeterTreeNode sibling = live.get(order.get(i));
-            if (sibling != null && sibling.getParent() == parent) {
+            if (!rejectedMoves.contains(order.get(i)) && sibling != null && sibling.getParent() == parent) {
                 return parent.getIndex(sibling);
             }
+        }
+        if (order.stream().anyMatch(rejectedMoves::contains)) {
+            for (int i = target - 1; i >= 0; i--) {
+                JMeterTreeNode sibling = live.get(order.get(i));
+                if (!rejectedMoves.contains(order.get(i)) && sibling != null && sibling.getParent() == parent) {
+                    return parent.getIndex(sibling) + 1;
+                }
+            }
+            return Math.min(target, parent.getChildCount());
         }
         return parent.getChildCount();
     }

@@ -72,6 +72,19 @@ class PlanEditProposalTest {
     }
 
     @Test
+    void selectedReorderDoesNotAnchorToARejectedReorder() {
+        JMeterTreeNode selected = add(users, new HTTPSamplerProxy(), "Selected");
+        JMeterTreeNode middle = add(users, new HTTPSamplerProxy(), "Middle");
+        JMeterTreeNode last = add(users, new HTTPSamplerProxy(), "Last");
+        PlanEditProposal proposal = capture();
+        stage(proposal, "reorder_element", selected, "new_index", 3);
+        NodeId selectedId = proposal.review().groups().get(0).id();
+        stage(proposal, "reorder_element", request, "new_index", 3);
+        assertEquals(1, proposal.commit(proposal.review(), Set.of(selectedId)).applied().size());
+        assertEquals(List.of(request, middle, last, selected), java.util.Collections.list(users.children()));
+    }
+
+    @Test
     void stagesRenameTypedUpdateAndToggleButAppliesOnlyTheChosenNode() {
         HTTPSamplerBase sampler = (HTTPSamplerBase) request.getTestElement();
         sampler.setProperty(new IntegerProperty(HTTPSamplerBase.RESPONSE_TIMEOUT, 5000));

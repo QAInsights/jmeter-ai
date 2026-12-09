@@ -145,4 +145,16 @@ final class PlanProposalChanges {
         } while (pruned);
         return review.groups().stream().filter(group -> allowed.contains(group.id())).toList();
     }
+
+    static Set<NodeId> rejectedMoves(PlanChangeSet review, List<Group> selected) {
+        Set<Group> accepted = Set.copyOf(selected);
+        Set<NodeId> rejected = new LinkedHashSet<>();
+        for (Group group : review.groups()) {
+            if (!accepted.contains(group)) {
+                group.nodes().stream().filter(node -> node.kinds().contains(Kind.MOVED))
+                        .forEach(node -> rejected.add(node.id()));
+            }
+        }
+        return rejected;
+    }
 }
