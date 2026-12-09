@@ -6,6 +6,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 
 import javax.swing.tree.TreeNode;
 
@@ -48,17 +49,27 @@ public final class JMeterTreeMutator {
     private static final Logger log = LoggerFactory.getLogger(JMeterTreeMutator.class);
 
     private final EdtExecutor edt;
+    private final Consumer<JMeterTreeNode> refresh;
 
     public JMeterTreeMutator() {
         this(EdtExecutor.swing());
     }
 
     public JMeterTreeMutator(EdtExecutor edt) {
+        this(edt, JMeterTreeMutator::refreshIfSelected);
+    }
+
+    JMeterTreeMutator(EdtExecutor edt, Consumer<JMeterTreeNode> refresh) {
         this.edt = edt == null ? EdtExecutor.swing() : edt;
+        this.refresh = refresh;
     }
 
     private void nodeChanged(JMeterTreeModel model, JMeterTreeNode node) {
         model.nodeChanged(node);
+        refresh.accept(node);
+    }
+
+    private static void refreshIfSelected(JMeterTreeNode node) {
         GuiPackage guiPackage = GuiPackage.getInstance();
         if (guiPackage != null && node == guiPackage.getCurrentNode()) {
             guiPackage.refreshCurrentGui();
