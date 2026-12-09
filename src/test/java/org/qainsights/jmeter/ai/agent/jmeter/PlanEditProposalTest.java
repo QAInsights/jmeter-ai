@@ -180,7 +180,8 @@ class PlanEditProposalTest {
             }
         });
         var review = new InteractivePlanReview(AgentReviewMode.REVIEW,
-                mock(InteractivePlanReview.Reviewer.class), this::capture);
+                mock(InteractivePlanReview.Reviewer.class), this::capture,
+                ignored -> fail("Rejected edits must not notify glow"));
         ChatModel chat = new ChatModel() {
             @Override public AssistantTurn start(String prompt) {
                 return new AssistantTurn("", List.of(
@@ -199,7 +200,8 @@ class PlanEditProposalTest {
             }
         };
         assertTrue(new AgentLoop(chat, new ToolExecutor(registry, Set.of(), null, review), 2)
-                .run("Rename and run", null).isCompleted());
+                .run("Rename and run", null,
+                        call -> assertEquals("rename_element", call.getName())).isCompleted());
     }
 
     @Test
