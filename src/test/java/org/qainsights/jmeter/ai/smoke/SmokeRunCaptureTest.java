@@ -17,6 +17,22 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class SmokeRunCaptureTest {
     @Test
+    void transactionBucketsAreBoundedSeparatelyFromRequests() {
+        var capture = new SmokeRunCapture(TestPlanContext.NONE, Source.MANUAL);
+        for (int index = 0; index <= SmokeRunCapture.MAX_LABELS; index++) {
+            capture.recordTransaction(sample("Journey " + index, 25, true, "200"), null);
+        }
+        capture.record(sample("Request", 10, true, "200"), false);
+        var snapshot = capture.snapshot(false);
+        assertEquals(SmokeRunCapture.MAX_LABELS, snapshot.transactions().size());
+        assertEquals(1, snapshot.untrackedTransactionSamples());
+        assertEquals(1, snapshot.samples());
+        assertEquals(10, snapshot.latency().maxMillis().orElseThrow());
+        assertEquals(25, snapshot.transactions().get(0).latency().maxMillis().orElseThrow());
+        assertThrows(UnsupportedOperationException.class, () -> snapshot.transactions().clear());
+    }
+
+    @Test
     void reportsNearestRankPercentilesOnlyAtOneHundredSamples() {
         SmokeRunCapture capture = new SmokeRunCapture(TestPlanContext.NONE, Source.MANUAL);
         assertTrue(capture.snapshot(false).latency().medianMillis().isEmpty());

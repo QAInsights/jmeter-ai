@@ -81,8 +81,7 @@ final class SmokeRunCard extends JPanel {
                 gap(UiTokens.SPACE_1);
                 line(sampler.label(), Style.BODY);
                 var latency = sampler.latency();
-                line("Median " + (latency.estimated() ? "≈" : "") + millis(latency.medianMillis())
-                        + " · Max " + millis(latency.maxMillis()), Style.CAPTION);
+                line(latencyText(latency), Style.CAPTION);
                 if (latency.maxMillis().isPresent()) {
                     add(new ResponseTimeStrip(latency.medianMillis().orElse(0), latency.maxMillis().getAsLong(), scale));
                 }
@@ -91,6 +90,25 @@ final class SmokeRunCard extends JPanel {
         if (run.untrackedSamplerSamples() > 0) {
             gap(UiTokens.SPACE_1);
             line(count(run.untrackedSamplerSamples(), "sample") + " not shown in sampler breakdown.", Style.CAPTION);
+        }
+        if (!run.transactions().isEmpty()) {
+            gap(UiTokens.SPACE_3);
+            line("Transactions", Style.HEADING);
+            for (var transaction : run.transactions()) {
+                gap(UiTokens.SPACE_1);
+                String status = transaction.failed() == 0 ? "Passed" : "Failed";
+                line(transaction.label() + " · " + status + " (" + transaction.failed() + "/"
+                        + transaction.samples() + " failed)", Style.BODY);
+                line(latencyText(transaction.latency()), Style.CAPTION);
+                transaction.failingRequest().ifPresent(failure -> line("Failing request: " + failure.label()
+                        + (failure.responseCode().isBlank() ? "" : " · Response " + failure.responseCode())
+                        + (failure.firstAssertionMessage().isBlank() ? "" : " · " + failure.firstAssertionMessage()),
+                        Style.CAPTION));
+            }
+        }
+        if (run.untrackedTransactionSamples() > 0) {
+            gap(UiTokens.SPACE_1);
+            line(count(run.untrackedTransactionSamples(), "transaction sample") + " not shown.", Style.CAPTION);
         }
         gap(UiTokens.SPACE_2);
         line("Smoke check only. Not load test results.", Style.CAPTION);
@@ -119,6 +137,11 @@ final class SmokeRunCard extends JPanel {
 
     private static String millis(OptionalLong value) {
         return value.isPresent() ? value.getAsLong() + " ms" : "—";
+    }
+
+    private static String latencyText(SmokeRunSnapshot.Latency latency) {
+        return "Median " + (latency.estimated() ? "≈" : "") + millis(latency.medianMillis())
+                + " · Max " + millis(latency.maxMillis());
     }
 
     private void gap(int height) {

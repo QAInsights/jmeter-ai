@@ -25,9 +25,11 @@ import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.service.session.TestPlanContext;
 import org.qainsights.jmeter.ai.smoke.SmokeRunSnapshot;
 import org.qainsights.jmeter.ai.smoke.SmokeRunSnapshot.Latency;
+import org.qainsights.jmeter.ai.smoke.SmokeRunSnapshot.FailingRequest;
 import org.qainsights.jmeter.ai.smoke.SmokeRunSnapshot.Percentiles;
 import org.qainsights.jmeter.ai.smoke.SmokeRunSnapshot.Sampler;
 import org.qainsights.jmeter.ai.smoke.SmokeRunSnapshot.Source;
+import org.qainsights.jmeter.ai.smoke.SmokeRunSnapshot.Transaction;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -79,6 +81,18 @@ class SmokeRunCardTest {
     }
 
     @Test
+    void transactionsShowSeparateOutcomeTimingAndFailingRequest() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            String text = text(new SmokeRunCard(example(PLAN, true, false, transactions()), FONT));
+            assertTrue(text.contains("Transactions"));
+            assertTrue(text.contains("Checkout journey · Failed (1/2 failed)"));
+            assertTrue(text.contains("Median 214 ms · Max 641 ms"));
+            assertTrue(text.contains("Failing request: Submit checkout · Response 503 · Expected status 200"));
+            assertTrue(text.contains("Sign-in journey · Passed (0/2 failed)"));
+        });
+    }
+
+    @Test
     void paintsMedianAndMaxAtSharedScaleInBothThemes() throws Exception {
         Path screenshots = Optional.ofNullable(System.getProperty("smoke.card.screenshots")).map(Path::of).orElse(null);
         if (screenshots != null) {
@@ -92,8 +106,9 @@ class SmokeRunCardTest {
                 for (boolean dark : new boolean[]{true, false}) {
                     LafManager.install(dark ? new DarculaTheme() : new IntelliJTheme());
                     assertEquals(dark, ThemeColors.isDark());
-                    for (boolean failures : new boolean[]{true, false}) {
-                        SmokeRunCard card = new SmokeRunCard(example(PLAN, failures), FONT);
+                    for (String variant : List.of("all-pass", "failures", "transactions")) {
+                        SmokeRunCard card = new SmokeRunCard(example(PLAN, !variant.equals("all-pass"), false,
+                                variant.equals("transactions") ? transactions() : List.of()), FONT);
                         int width = 420;
                         card.setSize(width, 1);
                         int height = card.getPreferredSize().height;
@@ -120,7 +135,7 @@ class SmokeRunCardTest {
                         assertNotEquals(image.getRGB(x + 10, y), image.getRGB(x + strip.getWidth() / 2, y));
                         if (screenshots != null) {
                             ImageIO.write(image, "png", screenshots.resolve((dark ? "darcula-" : "light-")
-                                    + (failures ? "failures" : "all-pass") + ".png").toFile());
+                                    + variant + ".png").toFile());
                         }
                         card.setSize(160, 1);
                         assertTrue(card.getPreferredSize().height > height);
@@ -149,6 +164,11 @@ class SmokeRunCardTest {
     }
 
     private static SmokeRunSnapshot example(TestPlanContext plan, boolean failures, boolean stopped) {
+        return example(plan, failures, stopped, List.of());
+    }
+
+    private static SmokeRunSnapshot example(TestPlanContext plan, boolean failures, boolean stopped,
+                                            List<Transaction> transactions) {
         Sampler auth = new Sampler("Sign in", 40, 0, 0, latency(42, 96), "", "");
         Sampler cart = new Sampler("Load cart", 40, 0, 0, latency(74, 262), "", "");
         Sampler checkout = new Sampler("Submit checkout", 40, 6, 2, latency(118, 510),
@@ -158,7 +178,13 @@ class SmokeRunCardTest {
                 new Latency(OptionalLong.of(74), OptionalLong.of(failures ? 510 : 262),
                         failures ? Optional.of(new Percentiles(74, 262, 481)) : Optional.empty(), false),
                 failures ? List.of(auth, cart, checkout) : List.of(auth, cart),
-                failures ? List.of(checkout) : List.of(), 0);
+                failures ? List.of(checkout) : List.of(), 0, transactions, 0);
+    }
+
+    private static List<Transaction> transactions() {
+        return List.of(new Transaction("Checkout journey", 2, 1, latency(214, 641),
+                        Optional.of(new FailingRequest("Submit checkout", "503", "Expected status 200"))),
+                new Transaction("Sign-in journey", 2, 0, latency(52, 111), Optional.empty()));
     }
 
     private static Latency latency(long median, long max) {

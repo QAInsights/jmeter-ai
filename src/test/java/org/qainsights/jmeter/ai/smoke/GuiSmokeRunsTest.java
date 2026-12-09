@@ -6,7 +6,9 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import org.apache.jmeter.assertions.AssertionResult;
 import org.apache.jmeter.control.LoopController;
+import org.apache.jmeter.control.TransactionController;
 import org.apache.jmeter.engine.StandardJMeterEngine;
 import org.apache.jmeter.engine.TreeCloner;
 import org.apache.jmeter.gui.GuiPackage;
@@ -37,6 +39,77 @@ class GuiSmokeRunsTest {
     static void initProperties() {
         if (JMeterUtils.getJMeterProperties() == null) {
             JMeterUtils.loadJMeterProperties("nonexistent.properties");
+        }
+    }
+
+    @Test
+    @Timeout(25)
+    void transactionModesCountRequestsOnceAndPreserveNestedFailureDetails() throws Exception {
+        var executionTree = new AtomicReference<HashTree>();
+        var monitor = new GuiSmokeRuns(executionTree::get);
+        var snapshots = new LinkedBlockingQueue<SmokeRunSnapshot>();
+        try (var ignored = SmokeRunEvents.subscribe(snapshots::add)) {
+            for (boolean outerParent : new boolean[]{false, true}) {
+                for (boolean innerParent : new boolean[]{false, true}) {
+                    HashTree source = plan(2, new DebugSampler(), false);
+                    var body = source.getTree(source.getArray()[0]);
+                    var threadGroup = body.getTree(body.getArray()[0]);
+                    var outer = transaction("Checkout", outerParent);
+                    var nested = transaction("Payment", innerParent);
+                    var checkout = threadGroup.add(outer);
+                    var payment = checkout.add(nested);
+                    var failure = new FailingSampler();
+                    failure.setName("Pay");
+                    payment.add(failure);
+                    var success = new DebugSampler();
+                    success.setName("Receipt");
+                    checkout.add(success);
+                    byte[] original = jmx(source);
+                    monitor.arm(TestPlanContext.NONE, Source.MANUAL, this);
+                    runClonedPlan(source, executionTree);
+                    String mode = "outer parent=" + outerParent + ", inner parent=" + innerParent;
+                    var snapshot = snapshots.poll(5, TimeUnit.SECONDS);
+                    assertNotNull(snapshot, mode);
+                    assertEquals(6, snapshot.samples(), mode);
+                    assertEquals(2, snapshot.jmeterErrors(), mode);
+                    assertEquals(2.0 / 6, snapshot.errorRate(), mode);
+                    assertEquals(java.util.List.of("Debug sampler", "Pay", "Receipt"),
+                            snapshot.samplers().stream().map(SmokeRunSnapshot.Sampler::label).toList(), mode);
+                    assertEquals("Pay", snapshot.topFailures().get(0).label(), mode);
+                    assertEquals(java.util.List.of("Checkout", "Payment"),
+                            snapshot.transactions().stream().map(SmokeRunSnapshot.Transaction::label).toList(), mode);
+                    for (var transaction : snapshot.transactions()) {
+                        assertEquals(2, transaction.samples(), mode);
+                        assertEquals(2, transaction.failed(), mode + " " + transaction);
+                        assertTrue(transaction.latency().medianMillis().isPresent(), mode);
+                        assertTrue(transaction.latency().maxMillis().isPresent(), mode);
+                        assertEquals(new SmokeRunSnapshot.FailingRequest("Pay", "503", "Payment rejected"),
+                                transaction.failingRequest().orElse(null), mode + ", " + transaction.label());
+                    }
+                    assertArrayEquals(original, jmx(source), mode);
+                }
+            }
+        }
+    }
+
+    private static TransactionController transaction(String name, boolean parent) {
+        var controller = new TransactionController();
+        controller.setName(name);
+        controller.setGenerateParentSample(parent);
+        return controller;
+    }
+
+    public static final class FailingSampler extends DebugSampler {
+        @Override
+        public SampleResult sample(Entry entry) {
+            SampleResult result = super.sample(entry);
+            result.setSuccessful(false);
+            result.setResponseCode("503");
+            var assertion = new AssertionResult("Payment status");
+            assertion.setFailure(true);
+            assertion.setFailureMessage("Payment rejected");
+            result.addAssertionResult(assertion);
+            return result;
         }
     }
 
