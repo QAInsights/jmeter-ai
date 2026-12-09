@@ -23,6 +23,10 @@ import javax.swing.JPanel;
 import javax.swing.JTextArea;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
+import org.apache.jmeter.samplers.SampleEvent;
+import org.apache.jmeter.samplers.SampleResult;
+import org.apache.jmeter.testelement.TestPlan;
+import org.apache.jorphan.collections.ListedHashTree;
 import org.junit.jupiter.api.Test;
 import org.qainsights.jmeter.ai.fix.FixResult;
 import org.qainsights.jmeter.ai.gui.ds.DsCard;
@@ -31,6 +35,7 @@ import org.qainsights.jmeter.ai.gui.ds.DsPill;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.sla.SlaParser;
 import org.qainsights.jmeter.ai.service.session.TestPlanContext;
+import org.qainsights.jmeter.ai.smoke.SmokeRunProbe;
 import org.qainsights.jmeter.ai.smoke.SmokeRunSnapshot;
 import org.qainsights.jmeter.ai.smoke.SmokeRunSnapshot.Latency;
 import org.qainsights.jmeter.ai.smoke.SmokeRunSnapshot.FailingRequest;
@@ -137,6 +142,25 @@ class SmokeRunCardTest {
                 assertTrue(phase.getWidth() >= phase.getPreferredSize().width);
             }
         });
+    }
+
+    @Test
+    void explainUsesSnapshotMetadataWithoutRequestOrResponseContent() {
+        var probe = SmokeRunProbe.attach(new ListedHashTree(new TestPlan()), PLAN, Source.MANUAL);
+        var sample = new SampleResult();
+        sample.setSampleLabel("Checkout API");
+        sample.setResponseCode("503");
+        sample.setSuccessful(false);
+        sample.setSamplerData("private request body");
+        sample.setResponseData("private response body", "UTF-8");
+        sample.setRequestHeaders("X-Request: private request header");
+        sample.setResponseHeaders("X-Response: private response header");
+        probe.sampleOccurred(new SampleEvent(sample, "Users"));
+
+        String prompt = SmokeRunActions.explainPrompt(probe.snapshot(false));
+        assertTrue(prompt.contains("Failing sampler: Checkout API"));
+        assertTrue(prompt.contains("Response code: 503"));
+        assertFalse(prompt.contains("private"));
     }
 
     @Test
@@ -288,6 +312,10 @@ class SmokeRunCardTest {
 
     static SmokeRunSnapshot example(TestPlanContext plan, boolean failures) {
         return example(plan, failures, false);
+    }
+
+    static SmokeRunSnapshot exampleWithTransactions(TestPlanContext plan) {
+        return example(plan, true, false, transactions());
     }
 
     private static SmokeRunSnapshot example(TestPlanContext plan, boolean failures, boolean stopped) {

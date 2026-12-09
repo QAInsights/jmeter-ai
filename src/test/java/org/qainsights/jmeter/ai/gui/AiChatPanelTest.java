@@ -114,7 +114,7 @@ class AiChatPanelTest {
         onEdtWithPanelConfig(() -> {
             var path = "/plans/checkout.jmx";
             var plan = TestPlanContext.fromFilePath(path);
-            var run = SmokeRunCardTest.example(plan, true).asFinalFixCheck();
+            var run = SmokeRunCardTest.exampleWithTransactions(plan).asFinalFixCheck();
             try (var gui = mockStatic(GuiPackage.class);
                  var dispatchers = mockConstruction(CommandDispatcher.class)) {
                 AiChatPanel panel = new AiChatPanel();
@@ -148,8 +148,13 @@ class AiChatPanelTest {
                     assertTrue(prompt.getValue().contains("request samples: 120; JMeter errors: 6"));
                     assertTrue(prompt.getValue().contains("soft failures: 2"));
                     assertTrue(prompt.getValue().contains("74/262/481 ms"));
-                    assertFalse(prompt.getValue().contains("Expected status"));
-                    assertFalse(prompt.getValue().contains("Submit checkout"));
+                    assertTrue(prompt.getValue().contains("Failing sampler: Submit checkout; 6 JMeter errors"));
+                    assertTrue(prompt.getValue().contains("Response code: 503\n"
+                            + "  Assertion message: Expected status 200 from the checkout service."));
+                    assertTrue(prompt.getValue().contains("Failing transaction: Checkout journey; 1/2 failed"));
+                    assertTrue(prompt.getValue().contains("Failing request: Submit checkout\n"
+                            + "  Response code: 503\n  Assertion message: Expected status 200"));
+                    assertFalse(prompt.getValue().contains("Sign-in journey"));
                     assertFalse(prompt.getValue().contains(path));
                     assertTrue(composer.getText().startsWith("@sla"));
                 } finally {
