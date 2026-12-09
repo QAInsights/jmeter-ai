@@ -1,5 +1,6 @@
 package org.qainsights.jmeter.ai.smoke;
 
+import java.lang.ref.WeakReference;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -13,10 +14,12 @@ import java.util.concurrent.ThreadLocalRandom;
 import org.apache.jmeter.assertions.AssertionResult;
 import org.apache.jmeter.samplers.SampleResult;
 import org.qainsights.jmeter.ai.service.session.TestPlanContext;
+import org.qainsights.jmeter.ai.smoke.SmokeRunSnapshot.FailingRequest;
 import org.qainsights.jmeter.ai.smoke.SmokeRunSnapshot.Latency;
 import org.qainsights.jmeter.ai.smoke.SmokeRunSnapshot.Percentiles;
 import org.qainsights.jmeter.ai.smoke.SmokeRunSnapshot.Sampler;
 import org.qainsights.jmeter.ai.smoke.SmokeRunSnapshot.Source;
+import org.qainsights.jmeter.ai.smoke.SmokeRunSnapshot.Transaction;
 import org.qainsights.jmeter.ai.utils.SafeText;
 
 final class SmokeRunCapture {
@@ -32,12 +35,16 @@ final class SmokeRunCapture {
     private final Instant startedAt = Instant.now();
     private final Timings overall = new Timings(MAX_RUN_TIMINGS);
     private final Map<String, SamplerStats> labels = new HashMap<>();
+    private final Map<String, TransactionStats> transactions = new HashMap<>();
+    private final ThreadLocal<WeakReference<SampleResult>> correctedDefaultTransaction = new ThreadLocal<>();
     private long usersStarted;
     private int activeThreads;
     private int peakActiveThreads;
     private long jmeterErrors;
     private long softFailures;
     private long untrackedSamples;
+    private long untrackedTransactions;
+    private boolean hasTransactionFailures;
 
     SmokeRunCapture(TestPlanContext plan, Source source) {
         this.plan = plan;
@@ -76,6 +83,65 @@ final class SmokeRunCapture {
     }
 
     synchronized SmokeRunSnapshot snapshot(boolean timedOut) {
+        return snapshot(timedOut, false);
+    }
+
+    synchronized void recordTransaction(SampleResult result, FailingRequest failure) {
+        boolean failed = !result.isSuccessful() || failure != null;
+        hasTransactionFailures |= failed;
+        TransactionStats transaction = transactionStats(result);
+        if (transaction == null) {
+            untrackedTransactions++;
+            return;
+        }
+        transaction.timings.record(result.getTime());
+        if (failed) {
+            transaction.errors++;
+        }
+        transaction.recordFailure(failure);
+    }
+
+    synchronized void recordTransactionFailure(SampleResult result, FailingRequest failure) {
+        hasTransactionFailures = true;
+        TransactionStats transaction = transactionStats(result);
+        if (transaction != null) {
+            // In mixed nesting JMeter can emit a successful default wrapper around a failed request.
+            // More than one scoped listener may see the same wrapper for controllers with the same label.
+            if (result.isSuccessful()) {
+                var previous = correctedDefaultTransaction.get();
+                if (previous == null || previous.get() != result) {
+                    transaction.errors++;
+                    correctedDefaultTransaction.set(new WeakReference<>(result));
+                }
+            }
+            transaction.recordFailure(failure);
+        }
+    }
+
+    private TransactionStats transactionStats(SampleResult result) {
+        String label = clean(result.getSampleLabel());
+        TransactionStats transaction = transactions.get(label);
+        if (transaction == null && transactions.size() < MAX_LABELS) {
+            transaction = new TransactionStats();
+            transactions.put(label, transaction);
+        }
+        return transaction;
+    }
+
+    static FailingRequest failingRequest(SampleResult result) {
+        String assertion = "";
+        for (AssertionResult check : result.getAssertionResults()) {
+            if (check.isFailure() || check.isError()) {
+                assertion = clean(check.getFailureMessage());
+                if (!assertion.isBlank()) {
+                    break;
+                }
+            }
+        }
+        return new FailingRequest(clean(result.getSampleLabel()), clean(result.getResponseCode()), assertion);
+    }
+
+    synchronized SmokeRunSnapshot snapshot(boolean timedOut, boolean stopped) {
         List<Sampler> samplers = labels.entrySet().stream()
                 .map(entry -> entry.getValue().snapshot(entry.getKey()))
                 .sorted(Comparator.comparing(Sampler::label))
@@ -84,8 +150,12 @@ final class SmokeRunCapture {
                 .sorted(Comparator.comparingLong(Sampler::failures).reversed().thenComparing(Sampler::label))
                 .limit(5).toList();
         return new SmokeRunSnapshot(id, plan, source, startedAt, overall.count, usersStarted,
-                peakActiveThreads, jmeterErrors, softFailures, timedOut, overall.snapshot(true), samplers,
-                failures, untrackedSamples);
+                peakActiveThreads, jmeterErrors, softFailures, timedOut, stopped, overall.snapshot(true), samplers,
+                failures, untrackedSamples, transactions.entrySet().stream()
+                        .filter(entry -> entry.getValue().timings.count > 0)
+                        .map(entry -> entry.getValue().snapshot(entry.getKey()))
+                        .sorted(Comparator.comparing(Transaction::label)).toList(), untrackedTransactions,
+                hasTransactionFailures);
     }
 
     private static String clean(String value) {
@@ -131,6 +201,23 @@ final class SmokeRunCapture {
         Sampler snapshot(String label) {
             return new Sampler(label, timings.count, jmeterErrors, softFailures,
                     timings.snapshot(false), responseCode, assertion);
+        }
+    }
+
+    private static final class TransactionStats {
+        private final Timings timings = new Timings(MAX_SAMPLER_TIMINGS);
+        private long errors;
+        private FailingRequest failure;
+
+        void recordFailure(FailingRequest request) {
+            if (request != null && (failure == null || (failure.firstAssertionMessage().isBlank()
+                    && !request.firstAssertionMessage().isBlank()))) {
+                failure = request;
+            }
+        }
+
+        Transaction snapshot(String label) {
+            return new Transaction(label, timings.count, errors, timings.snapshot(false), Optional.ofNullable(failure));
         }
     }
 

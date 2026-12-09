@@ -9,12 +9,14 @@ import org.qainsights.jmeter.ai.service.session.TestPlanContext;
 
 public record SmokeRunSnapshot(UUID runId, TestPlanContext plan, Source source, Instant startedAt,
                                long samples, long usersStarted, int peakActiveThreads,
-                               long jmeterErrors, long softFailures, boolean timedOut,
+                               long jmeterErrors, long softFailures, boolean timedOut, boolean stopped,
                                Latency latency, List<Sampler> samplers, List<Sampler> topFailures,
-                               long untrackedSamplerSamples) {
+                               long untrackedSamplerSamples, List<Transaction> transactions,
+                               long untrackedTransactionSamples, boolean hasTransactionFailures) {
     public SmokeRunSnapshot {
         samplers = List.copyOf(samplers);
         topFailures = List.copyOf(topFailures);
+        transactions = List.copyOf(transactions);
     }
 
     public enum Source {
@@ -33,6 +35,11 @@ public record SmokeRunSnapshot(UUID runId, TestPlanContext plan, Source source, 
         }
     }
 
+    public record FailingRequest(String label, String responseCode, String firstAssertionMessage) { }
+
+    public record Transaction(String label, long samples, long failed, Latency latency,
+                              Optional<FailingRequest> failingRequest) { }
+
     /** Fraction of samples JMeter marked unsuccessful, excluding Feather Wand soft failures. */
     public double errorRate() {
         return samples == 0 ? 0 : (double) jmeterErrors / samples;
@@ -40,7 +47,7 @@ public record SmokeRunSnapshot(UUID runId, TestPlanContext plan, Source source, 
 
     public SmokeRunSnapshot asFinalFixCheck() {
         return new SmokeRunSnapshot(runId, plan, Source.FIX_FINAL, startedAt, samples, usersStarted,
-                peakActiveThreads, jmeterErrors, softFailures, timedOut, latency, samplers, topFailures,
-                untrackedSamplerSamples);
+                peakActiveThreads, jmeterErrors, softFailures, timedOut, stopped, latency, samplers, topFailures,
+                untrackedSamplerSamples, transactions, untrackedTransactionSamples, hasTransactionFailures);
     }
 }

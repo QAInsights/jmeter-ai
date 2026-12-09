@@ -52,6 +52,8 @@ import org.qainsights.jmeter.ai.record.RecordingControlPanel;
 import org.qainsights.jmeter.ai.service.ProviderSetupOption;
 import org.qainsights.jmeter.ai.service.prefs.ModelSelectorPreferences;
 import org.qainsights.jmeter.ai.service.session.ConversationStore;
+import org.qainsights.jmeter.ai.service.session.ConversationTracker;
+import org.qainsights.jmeter.ai.smoke.SmokeRunEvents;
 import org.qainsights.jmeter.ai.utils.AiConfig;
 import org.qainsights.jmeter.ai.utils.Constants;
 
@@ -66,6 +68,40 @@ import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class AiChatPanelTest {
+    @Test
+    void smokeRunEventsAppendToTheOpenChatWithoutLinkingOrPersisting() throws Exception {
+        var run = SmokeRunCardTest.example(SmokeRunCardTest.PLAN, false);
+        AiChatPanel panel = callOnEdtWithPanelConfig(() -> {
+            try (var gui = mockStatic(GuiPackage.class)) {
+                AiChatPanel mounted = new AiChatPanel();
+                var tracker = (ConversationTracker) panelField(mounted, "conversationTracker");
+                tracker.syncTestPlanIfActive(tracker.sessionId(), "other", "Other plan");
+                mounted.addNotify();
+                return mounted;
+            }
+        });
+        try {
+            SmokeRunEvents.publish(run);
+            onEdtWithPanelConfig(() -> {
+                var transcript = (TranscriptView) panelField(panel, "transcript");
+                var cards = Arrays.stream(transcript.getComponents()).filter(SmokeRunCard.class::isInstance)
+                        .map(SmokeRunCard.class::cast).toList();
+                assertEquals(1, cards.size());
+                assertEquals(run.plan().key(), cards.get(0).planKey());
+                assertEquals("other", panel.buildSession().testPlanKey());
+                assertTrue(panel.buildSession().turns().isEmpty());
+            });
+        } finally {
+            SwingUtilities.invokeAndWait(panel::removeNotify);
+        }
+
+        SmokeRunEvents.publish(run);
+        onEdtWithPanelConfig(() -> {
+            var transcript = (TranscriptView) panelField(panel, "transcript");
+            assertEquals(1, Arrays.stream(transcript.getComponents()).filter(SmokeRunCard.class::isInstance).count());
+        });
+    }
+
     @Test
     void linkFailuresRequestManualLinkDialogButSuccessDoesNot() {
         String url = "https://example.test/help";

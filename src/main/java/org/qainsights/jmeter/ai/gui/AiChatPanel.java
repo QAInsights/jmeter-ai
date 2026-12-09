@@ -81,6 +81,8 @@ import org.qainsights.jmeter.ai.service.usage.ContextEstimator;
 import org.qainsights.jmeter.ai.service.usage.UsageStats;
 import org.qainsights.jmeter.ai.service.reasoning.ModelCapabilityCatalog;
 import org.qainsights.jmeter.ai.service.reasoning.ReasoningSettings;
+import org.qainsights.jmeter.ai.smoke.SmokeRunEvents;
+import org.qainsights.jmeter.ai.smoke.SmokeRunSnapshot;
 import org.qainsights.jmeter.ai.telemetry.Telemetry;
 import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
 import org.qainsights.jmeter.ai.utils.Constants;
@@ -111,6 +113,7 @@ public class AiChatPanel
 
     // UI components (kept for backward compatibility)
     private TranscriptView transcript;
+    private SmokeRunEvents.Subscription smokeRuns;
 
     /**
      * Built on first use rather than in the constructor: it reads
@@ -2241,6 +2244,9 @@ public class AiChatPanel
     public void addNotify() {
         super.addNotify();
         GuiPackage gui = GuiPackage.getInstance();
+        if (smokeRuns == null) {
+            smokeRuns = SmokeRunEvents.subscribe(this::appendSmokeRun);
+        }
         if (gui != null && starterTree == null) {
             starterTree = gui.getTreeListener().getJTree();
             if (starterTree != null) {
@@ -2254,6 +2260,10 @@ public class AiChatPanel
 
     @Override
     public void removeNotify() {
+        if (smokeRuns != null) {
+            smokeRuns.close();
+            smokeRuns = null;
+        }
         if (!hidingFromDock) {
             agentUndoScope++;
             releaseAgentUndo(false);
@@ -2953,6 +2963,14 @@ public class AiChatPanel
     @Override
     public void appendJevTriage(TriageNotice notice, String modelId) {
         runOnEdt(() -> transcript.addJevTriage(notice, modelId));
+    }
+
+    private void appendSmokeRun(SmokeRunSnapshot run) {
+        runOnEdt(() -> {
+            if (smokeRuns != null) {
+                transcript.addSmokeRun(run);
+            }
+        });
     }
 
     @Override
