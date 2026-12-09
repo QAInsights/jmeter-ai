@@ -1,7 +1,9 @@
 package org.qainsights.jmeter.ai.agent;
 
+import java.awt.Component;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 import org.qainsights.jmeter.ai.agent.jmeter.InteractivePlanReview;
 import org.qainsights.jmeter.ai.agent.jmeter.TestRunSummary;
@@ -24,7 +26,21 @@ public record AgentRunListeners(Consumer<String> progress,
                                 Consumer<TestRunSummary> testResults,
                                 BiConsumer<AssistantTurn.ToolCall, ToolOutcome> toolCompleted,
                                 TestRunController testRunController,
-                                InteractivePlanReview planReview) {
+                                InteractivePlanReview planReview,
+                                Supplier<Component> dialogParent) {
+
+    public AgentRunListeners(Consumer<String> progress,
+                             Consumer<AssistantTurn.ToolCall> toolCallStarted,
+                             Consumer<String> reasoning,
+                             Consumer<AgentRequestRouter.Notice> routingNotice,
+                             Consumer<TriageNotice> triageNotice,
+                             Consumer<TestRunSummary> testResults,
+                             BiConsumer<AssistantTurn.ToolCall, ToolOutcome> toolCompleted,
+                             TestRunController testRunController,
+                             InteractivePlanReview planReview) {
+        this(progress, toolCallStarted, reasoning, routingNotice, triageNotice, testResults, toolCompleted,
+                testRunController, planReview, null);
+    }
 
     public AgentRunListeners(Consumer<String> progress,
                              Consumer<AssistantTurn.ToolCall> toolCallStarted,

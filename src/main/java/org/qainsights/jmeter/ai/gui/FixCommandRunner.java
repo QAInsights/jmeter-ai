@@ -100,9 +100,7 @@ final class FixCommandRunner {
                     + "OpenAI, Gemini, DeepSeek, Grok, OpenRouter, Meta Muse, Codex, Claude Code, or OpenCode.");
             return;
         }
-        org.apache.jmeter.gui.GuiPackage gui = org.apache.jmeter.gui.GuiPackage.getInstance();
-        java.awt.Component parent = gui == null ? null : gui.getMainFrame();
-        if (!HostConfirmation.confirm(parent, PlanHosts.live())) {
+        if (!HostConfirmation.confirm(cb.dialogParent(), PlanHosts.live())) {
             Telemetry.record(TelemetryFeature.FIX_DECLINED);
             finishWithMessage("Make it pass was cancelled. No requests were sent.");
             return;
@@ -314,9 +312,8 @@ final class FixCommandRunner {
     }
 
     private boolean confirmUndoPlanChange(boolean currentPlanMatches, boolean treeChanged) {
-        org.apache.jmeter.gui.GuiPackage gui = org.apache.jmeter.gui.GuiPackage.getInstance();
         int choice = javax.swing.JOptionPane.showConfirmDialog(
-                gui == null ? null : gui.getMainFrame(),
+                cb.dialogParent(),
                 undoConfirmationMessage(currentPlanMatches, treeChanged),
                 "Undo all", javax.swing.JOptionPane.YES_NO_OPTION, javax.swing.JOptionPane.WARNING_MESSAGE);
         return choice == javax.swing.JOptionPane.YES_OPTION;

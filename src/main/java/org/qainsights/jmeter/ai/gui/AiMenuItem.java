@@ -38,7 +38,7 @@ public class AiMenuItem extends JMenuItem implements ActionListener {
     private static final Action ai = new AI();
     private static volatile AiMenuItem liveInstance;
     private AiChatPanel currentChatPanel;
-    private JSplitPane splitPane;
+    private FeatherWandWindow chatWindow;
     private final JComponent parent;
     private Icon icon;
 
@@ -189,10 +189,12 @@ public class AiMenuItem extends JMenuItem implements ActionListener {
         if (mainFrame == null) {
             return;
         }
-        FeatherWandToolbar.installToggleBinding(mainFrame.getRootPane(), () -> {
-            Telemetry.record(TelemetryFeature.PANEL_TOGGLE_SHORTCUT);
-            openAiChatPanel();
-        });
+        FeatherWandToolbar.installToggleBinding(mainFrame.getRootPane(), this::toggleFromShortcut);
+    }
+
+    private void toggleFromShortcut() {
+        Telemetry.record(TelemetryFeature.PANEL_TOGGLE_SHORTCUT);
+        openAiChatPanel();
     }
 
     private int getPositionForIcon(Component[] toolbarComponents) {
@@ -331,43 +333,29 @@ public class AiMenuItem extends JMenuItem implements ActionListener {
     }
 
     private void openAiChatPanel() {
-        GuiPackage guiPackage = GuiPackage.getInstance();
-        if (guiPackage == null || guiPackage.getMainFrame() == null) {
-            return;
+        FeatherWandWindow window = chatWindow();
+        if (window != null) {
+            window.toggle();
         }
-        MainFrame mainFrame = guiPackage.getMainFrame();
-        if (currentChatPanel != null && splitPane != null && splitPane.isShowing()) {
-            currentChatPanel.hideFromDock(splitPane);
-            splitPane = null;
-            Telemetry.record(TelemetryFeature.PANEL_CLOSE);
-            log.info("AI Chat Panel hidden");
-        } else {
-            ensureAiChatPanelOpen();
-        }
-        mainFrame.revalidate();
-        mainFrame.repaint();
     }
 
     private boolean ensureAiChatPanelOpen() {
+        FeatherWandWindow window = chatWindow();
+        return window != null && window.open();
+    }
+
+    private FeatherWandWindow chatWindow() {
         GuiPackage guiPackage = GuiPackage.getInstance();
         if (guiPackage == null || guiPackage.getMainFrame() == null) {
-            return false;
+            return null;
         }
-        MainFrame mainFrame = guiPackage.getMainFrame();
-        if (currentChatPanel == null) {
+        if (chatWindow == null) {
             currentChatPanel = new AiChatPanel();
+            chatWindow = new FeatherWandWindow(guiPackage.getMainFrame(), currentChatPanel,
+                    this::toggleFromShortcut);
             log.info("Created new AI Chat Panel");
         }
-        if (splitPane == null) {
-            splitPane = SidePanelDock.dock(mainFrame.getContentPane(), currentChatPanel,
-                    0.7, mainFrame.getWidth());
-        }
-        mainFrame.revalidate();
-        mainFrame.repaint();
-        if (splitPane != null && currentChatPanel != null) {
-            currentChatPanel.focusComposer();
-        }
-        return splitPane != null;
+        return chatWindow;
     }
 
     /**

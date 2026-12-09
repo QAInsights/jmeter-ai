@@ -490,6 +490,9 @@ public final class JMeterAgent {
                     ? (gate == null ? new SwingToolConfirmationGate() : gate)
                     : null;
         }
+        if (gate instanceof SwingToolConfirmationGate swingGate && sinks.dialogParent() != null) {
+            gate = swingGate.withDialogParent(sinks.dialogParent());
+        }
         ToolExecutor executor = new ToolExecutor(registry, DESTRUCTIVE_TOOLS, gate, review);
         List<ToolSpec> specs = registry.getSpecs();
         String systemPrompt = AgentSystemPrompt.build(new SchemaGrounding());

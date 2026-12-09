@@ -152,6 +152,8 @@ Free entirely. `jmeter.ai.starter.url` overrides the OpenAI-compatible base URL
 **Prefer your own provider?** Connect a provider in JMeter:
 
 1. Install the plugin using one of the methods above, then open Feather Wand with the toolbar wand button, **Ctrl+Shift+A** (**⌘⇧A** on macOS), or **Run → AI**.
+
+   Use **Pop out** in the Feather Wand header or **Ctrl+Shift+D** (**⌘⇧D** on macOS) to move the panel into its own window. **Dock**, the same shortcut, or closing the window returns it to JMeter. The toolbar wand and **Ctrl+Shift+A** bring the floating window forward. JMeter remembers the window placement and size for the next time you open Feather Wand.
 2. Click **Connect a provider** on the welcome screen, or **⋯ → Connect a provider…**.
 3. Pick a provider. For API-key providers, paste an **API key**; **Get a key** opens the provider's key page where available. **OpenAI** and **Anthropic Claude** also include a collapsible **Custom endpoint / Gateway** section (Base URL, extra headers, and custom models) for LiteLLM, Azure APIM, Kong, or internal gateways. **Ollama** and **Apple on-device** need no key; **OpenCode**, **ChatGPT / Codex**, and **Claude Code** are CLI options managed by their local CLIs with no API-key field in Feather Wand. Apple on-device appears only on supported Macs.
 4. Click **Test connection**, then **Save and connect** (or **Save** for CLI providers). For Apple on-device, use **Use Apple on-device**.
@@ -1494,7 +1496,7 @@ These counters are also sent, again as counts only:
 |---|---|
 | Plan review | `review_card_shown`; `review_accept_all`, `review_accept_partial`, `review_accept_rest_of_run`, `review_reject`, `review_stale`, `review_stopped`, `review_undo`, `review_run_undo`; card-size buckets `review_changes_1`, `review_changes_2_5`, `review_changes_6p` |
 | Agent approval modes | `agentrun_mode_*` per interactive Agent run; `review_mode_chip_*` and `review_mode_default_*` on changes. Each suffix is one of `review`, `auto_edits`, or `full_auto`. |
-| Side panel | `panel_close`, `panel_toggle_shortcut` (keyboard only), `sidebar_toggle`, `new_chat`, `session_reopen`, `mode_switch_chat`, `mode_switch_agent` |
+| Side panel | `panel_close`, `panel_pop_out`, `panel_dock`, `panel_toggle_shortcut` (keyboard only), `sidebar_toggle`, `new_chat`, `session_reopen`, `mode_switch_chat`, `mode_switch_agent` |
 | Preferences and About | `pref_streaming_on/off`, `pref_session_restore_on/off`, `pref_response_chime_on/off`, `pref_reduce_motion_on/off` (each sends a fixed `_on` or `_off` counter); `about_open`, `about_site_click` (QAInsights.com), `about_project_site_click`, `about_github_click`, `about_donate_click`, `about_license_click` |
 
 | Counter | Meaning |
