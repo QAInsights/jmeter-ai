@@ -77,6 +77,7 @@ import org.qainsights.jmeter.ai.service.prefs.ModelSelectorPreferences;
 import org.qainsights.jmeter.ai.service.session.ConversationSession;
 import org.qainsights.jmeter.ai.service.session.ConversationStore;
 import org.qainsights.jmeter.ai.service.session.ConversationTracker;
+import org.qainsights.jmeter.ai.service.session.TestPlanContext;
 import org.qainsights.jmeter.ai.service.usage.ContextEstimator;
 import org.qainsights.jmeter.ai.service.usage.UsageStats;
 import org.qainsights.jmeter.ai.service.reasoning.ModelCapabilityCatalog;
@@ -1620,7 +1621,7 @@ public class AiChatPanel
 
     private void retryChat(RetryPrompt prompt) {
         if (prompt == retryPrompt && currentCancelHandle == null && messageField.isEnabled()) {
-            commandDispatcher.retryChat(prompt.display(), prompt.model());
+            commandDispatcher.submitChat(prompt.display(), prompt.model());
         }
     }
 
@@ -2968,9 +2969,36 @@ public class AiChatPanel
     private void appendSmokeRun(SmokeRunSnapshot run) {
         runOnEdt(() -> {
             if (smokeRuns != null) {
-                transcript.addSmokeRun(run);
+                transcript.addSmokeRun(run, () -> explainSmokeRun(run), () -> fixSmokeRun(run),
+                        this::loadPromptIntoComposer);
             }
         });
+    }
+
+    private void explainSmokeRun(SmokeRunSnapshot run) {
+        if (smokeActionReady()) {
+            commandDispatcher.submitChat("Explain this smoke run's failures", SmokeRunActions.explainPrompt(run));
+        }
+    }
+
+    private void fixSmokeRun(SmokeRunSnapshot run) {
+        TestPlanContext open = TestPlanContext.currentForRun();
+        if (!run.plan().isPresent() || !run.plan().key().equals(open.key())) {
+            appendRedMessage("Fix failures can only run on the plan that produced this card. "
+                    + "Open that plan or rerun the smoke check on the current plan.");
+            return;
+        }
+        if (smokeActionReady()) {
+            commandDispatcher.dispatch("@fix");
+        }
+    }
+
+    private boolean smokeActionReady() {
+        if (currentCancelHandle != null || !messageField.isEnabled()) {
+            appendRedMessage("Wait for the current chat action to finish first.");
+            return false;
+        }
+        return true;
     }
 
     @Override

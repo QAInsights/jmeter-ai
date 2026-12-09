@@ -186,7 +186,7 @@ public class CommandDispatcher {
         requestChatResponse(displayMessage, message);
     }
 
-    void retryChat(String displayMessage, String modelMessage) {
+    void submitChat(String displayMessage, String modelMessage) {
         appendSubmission(displayMessage, modelMessage);
         recordChatRequest();
         cb.setInputEnabled(false);

@@ -64,7 +64,7 @@ class CommandDispatcherStreamingTest {
         setupSuccessfulStreaming();
         commandDispatcher.dispatch("Display prompt", "Expanded prompt");
         verify(cb).onRetryableChat("Display prompt", "Expanded prompt");
-        commandDispatcher.retryChat("Display prompt", "Expanded prompt");
+        commandDispatcher.submitChat("Display prompt", "Expanded prompt");
         verify(cb, times(2)).getAiStreamResponse(eq("Expanded prompt"), any(), any(), any());
     }
 

@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * Deterministic parser for {@code @sla} text such as "p95 under 800 ms and no 5xx".
@@ -92,7 +93,8 @@ public final class SlaParser {
 
     /** Parses the text after {@code @sla}; a leading {@code @sla} token is ignored. */
     public static SlaSpec parse(String text) {
-        String body = text == null ? "" : text.trim();
+        String body = text == null ? "" : text.lines().filter(line -> !line.stripLeading().startsWith("#"))
+                .collect(Collectors.joining("\n")).trim();
         if (body.toLowerCase(Locale.ROOT).startsWith("@sla")) {
             body = body.substring(4);
         }
