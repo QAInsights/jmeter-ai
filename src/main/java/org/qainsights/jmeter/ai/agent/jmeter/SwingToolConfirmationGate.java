@@ -49,6 +49,7 @@ public final class SwingToolConfirmationGate implements ToolConfirmationGate {
     private final Set<String> approvedForRun = ConcurrentHashMap.newKeySet();
     private final boolean useDefaultDialog;
     private final boolean rememberApprovals;
+    private final Supplier<Component> dialogParent;
 
     public SwingToolConfirmationGate() {
         this(true);
@@ -70,12 +71,23 @@ public final class SwingToolConfirmationGate implements ToolConfirmationGate {
 
     private SwingToolConfirmationGate(EdtExecutor edt, ConfirmDialog dialog,
             Supplier<JMeterTreeNode> rootSupplier, ConfirmationPreview previewBuilder, boolean rememberApprovals) {
+        this(edt, dialog, rootSupplier, previewBuilder, rememberApprovals, null);
+    }
+
+    private SwingToolConfirmationGate(EdtExecutor edt, ConfirmDialog dialog,
+            Supplier<JMeterTreeNode> rootSupplier, ConfirmationPreview previewBuilder, boolean rememberApprovals,
+            Supplier<Component> dialogParent) {
         this.edt = edt == null ? EdtExecutor.swing() : edt;
         this.useDefaultDialog = dialog == null;
         this.dialog = dialog;
         this.rootSupplier = rootSupplier == null ? () -> null : rootSupplier;
         this.previewBuilder = previewBuilder == null ? new ConfirmationPreview() : previewBuilder;
         this.rememberApprovals = rememberApprovals;
+        this.dialogParent = dialogParent;
+    }
+
+    public SwingToolConfirmationGate withDialogParent(Supplier<Component> parent) {
+        return new SwingToolConfirmationGate(edt, dialog, rootSupplier, previewBuilder, rememberApprovals, parent);
     }
 
     @Override
@@ -117,7 +129,7 @@ public final class SwingToolConfirmationGate implements ToolConfirmationGate {
         return options[0];
     }
 
-    private static boolean showDialog(String toolName, ConfirmationPreview.Preview preview,
+    private boolean showDialog(String toolName, ConfirmationPreview.Preview preview,
             Set<String> approvedForRun) {
         Object[] options = {"Allow", "Deny"};
         JCheckBox rememberBox = approvedForRun != null && toolName != null && !toolName.isBlank()
@@ -125,7 +137,7 @@ public final class SwingToolConfirmationGate implements ToolConfirmationGate {
                 : null;
         JPanel body = buildConfirmPanel(preview, rememberBox);
         GuiPackage gui = GuiPackage.getInstance();
-        Component parent = gui == null ? null : gui.getMainFrame();
+        Component parent = dialogParent != null ? dialogParent.get() : gui == null ? null : gui.getMainFrame();
         int choice = JOptionPane.showOptionDialog(parent, body,
                 "Confirm AI Agent Action", JOptionPane.YES_NO_OPTION,
                 JOptionPane.WARNING_MESSAGE, null, options,

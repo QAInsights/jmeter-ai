@@ -1,10 +1,12 @@
 package org.qainsights.jmeter.ai.gui;
 
+import org.apache.jmeter.gui.GuiPackage;
 import org.qainsights.jmeter.ai.agent.AgentRequestRouter;
 import org.qainsights.jmeter.ai.agent.AgentReviewMode;
 import org.qainsights.jmeter.ai.agent.TriageNotice;
 import org.qainsights.jmeter.ai.fix.FixResult;
 import org.qainsights.jmeter.ai.service.AiService;
+import java.awt.Component;
 import java.util.function.BooleanSupplier;
 
 import java.util.List;
@@ -15,6 +17,10 @@ import java.util.List;
  * to the panel itself.
  */
 public interface CommandCallback {
+    default Component dialogParent() {
+        GuiPackage gui = GuiPackage.getInstance();
+        return gui == null ? null : gui.getMainFrame();
+    }
 
     // --- UI state ---
 

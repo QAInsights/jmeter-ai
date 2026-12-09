@@ -1,0 +1,264 @@
+package org.qainsights.jmeter.ai.gui;
+
+import org.apache.jmeter.gui.GuiPackage;
+import org.apache.jmeter.gui.MainFrame;
+import org.apache.jmeter.gui.tree.JMeterTreeModel;
+import org.apache.jmeter.gui.tree.JMeterTreeNode;
+import org.qainsights.jmeter.ai.telemetry.Telemetry;
+import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
+import org.qainsights.jmeter.ai.utils.AiConfig;
+import org.qainsights.jmeter.ai.utils.UserPropertiesWriter;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import javax.swing.JDialog;
+import javax.swing.JPanel;
+import javax.swing.JRootPane;
+import javax.swing.JSplitPane;
+import javax.swing.Timer;
+import javax.swing.WindowConstants;
+import javax.swing.event.TreeModelEvent;
+import javax.swing.event.TreeModelListener;
+import java.awt.Dialog;
+import java.awt.Dimension;
+import java.awt.GraphicsConfiguration;
+import java.awt.GraphicsDevice;
+import java.awt.GraphicsEnvironment;
+import java.awt.Insets;
+import java.awt.Point;
+import java.awt.Rectangle;
+import java.awt.Toolkit;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
+import java.beans.PropertyChangeListener;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+
+final class FeatherWandWindow {
+    private static final Logger log = LoggerFactory.getLogger(FeatherWandWindow.class);
+    private final MainFrame main;
+    private final AiChatPanel panel;
+    private final Runnable toggleShortcut;
+    private final Timer saveTimer = new Timer(250, event -> saveFloatingBounds());
+    private final PropertyChangeListener titleListener = event -> updateTitle();
+    private final TreeModelListener planListener = new TreeModelListener() {
+        @Override
+        public void treeNodesChanged(TreeModelEvent event) {
+            updateTitle();
+        }
+
+        @Override
+        public void treeNodesInserted(TreeModelEvent event) {
+            updateTitle();
+        }
+
+        @Override
+        public void treeNodesRemoved(TreeModelEvent event) {
+            updateTitle();
+        }
+
+        @Override
+        public void treeStructureChanged(TreeModelEvent event) {
+            updateTitle();
+        }
+    };
+    private PanelPlacement placement = PanelPlacement.read(key -> AiConfig.getProperty(key, ""));
+    private JSplitPane split;
+    private JDialog floating;
+
+    FeatherWandWindow(MainFrame main, AiChatPanel panel, Runnable toggleShortcut) {
+        this.main = main;
+        this.panel = panel;
+        this.toggleShortcut = toggleShortcut;
+        saveTimer.setRepeats(false);
+        main.addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowClosing(WindowEvent event) {
+                saveFloatingBounds();
+            }
+        });
+    }
+
+    boolean open() {
+        if (floating != null) {
+            floating.toFront();
+        } else if (split == null) {
+            if (placement.floating()) {
+                popOut();
+            } else if (!attachToMain()) {
+                return false;
+            }
+        }
+        panel.focusComposer();
+        return true;
+    }
+
+    void toggle() {
+        if (split == null) {
+            open();
+        } else {
+            detachFromMain();
+            Telemetry.record(TelemetryFeature.PANEL_CLOSE);
+        }
+    }
+
+    private boolean attachToMain() {
+        split = SidePanelDock.dock(main.getContentPane(), panel, 0.7, main.getWidth());
+        if (split == null) {
+            return false;
+        }
+        panel.configurePanelPlacement(this::togglePlacement, false);
+        main.revalidate();
+        main.repaint();
+        return true;
+    }
+
+    private void detachFromMain() {
+        panel.hideFromDock(split);
+        split = null;
+    }
+
+    private void togglePlacement() {
+        if (floating != null) {
+            dock();
+        } else if (split != null) {
+            detachFromMain();
+            popOut();
+            saveFloatingBounds();
+            Telemetry.record(TelemetryFeature.PANEL_POP_OUT);
+            panel.focusComposer();
+        }
+    }
+
+    private void popOut() {
+        floating = new JDialog(main, "Feather Wand", Dialog.ModalityType.MODELESS);
+        floating.setUndecorated(false);
+        floating.getRootPane().setWindowDecorationStyle(JRootPane.NONE);
+        floating.setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
+        floating.setContentPane(panel);
+        panel.configurePanelPlacement(this::togglePlacement, true);
+        FeatherWandToolbar.installToggleBinding(floating.getRootPane(), toggleShortcut);
+        floating.addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowClosing(WindowEvent event) {
+                dock();
+            }
+        });
+        floating.addComponentListener(new ComponentAdapter() {
+            @Override
+            public void componentMoved(ComponentEvent event) {
+                scheduleSave(event);
+            }
+
+            @Override
+            public void componentResized(ComponentEvent event) {
+                scheduleSave(event);
+            }
+        });
+        JMeterTreeModel model = GuiPackage.getInstance().getTreeModel();
+        model.addTreeModelListener(planListener);
+        main.addPropertyChangeListener("title", titleListener);
+        updateTitle();
+
+        List<Rectangle> screens = new ArrayList<>();
+        GraphicsConfiguration ownerScreen = main.getGraphicsConfiguration();
+        Rectangle ownerBounds = workArea(ownerScreen);
+        screens.add(ownerBounds);
+        for (GraphicsDevice device : GraphicsEnvironment.getLocalGraphicsEnvironment().getScreenDevices()) {
+            GraphicsConfiguration screen = device.getDefaultConfiguration();
+            if (!screen.equals(ownerScreen)) {
+                screens.add(workArea(screen));
+            }
+        }
+        floating.pack();
+        Insets frameInsets = floating.getInsets();
+        Dimension preferred = floating.getSize();
+        preferred.width = Math.max(preferred.width,
+                panel.preferredFloatingWidth() + frameInsets.left + frameInsets.right);
+        Rectangle fallback = PanelPlacement.initialBounds(preferred, ownerBounds);
+        Rectangle bounds = PanelPlacement.visibleBounds(placement.bounds(), fallback, screens);
+        Dimension minimum = floating.getMinimumSize();
+        floating.setMinimumSize(new Dimension(Math.min(minimum.width, bounds.width),
+                Math.min(minimum.height, bounds.height)));
+        floating.setBounds(bounds);
+        floating.setVisible(true);
+    }
+
+    private static Rectangle workArea(GraphicsConfiguration screen) {
+        Rectangle bounds = screen.getBounds();
+        Insets insets = Toolkit.getDefaultToolkit().getScreenInsets(screen);
+        return new Rectangle(bounds.x + insets.left, bounds.y + insets.top,
+                bounds.width - insets.left - insets.right, bounds.height - insets.top - insets.bottom);
+    }
+
+    private void updateTitle() {
+        if (floating == null) {
+            return;
+        }
+        JMeterTreeModel model = GuiPackage.getInstance().getTreeModel();
+        Object root = model.getRoot();
+        Object plan = model.getChildCount(root) == 0 ? null : model.getChild(root, 0);
+        String name = plan instanceof JMeterTreeNode ? ((JMeterTreeNode) plan).getName() : "";
+        floating.setTitle("Feather Wand — " + (name == null || name.isBlank() ? "Test Plan" : name));
+    }
+
+    private void dock() {
+        JDialog previous = floating;
+        Rectangle bounds = floatingBounds();
+        panel.preserveUndoOnRemoval(() -> previous.setContentPane(new JPanel()));
+        if (!attachToMain()) {
+            previous.setContentPane(panel);
+            previous.validate();
+            return;
+        }
+        saveTimer.stop();
+        floating = null;
+        GuiPackage.getInstance().getTreeModel().removeTreeModelListener(planListener);
+        main.removePropertyChangeListener("title", titleListener);
+        previous.dispose();
+        save(new PanelPlacement(false, bounds));
+        Telemetry.record(TelemetryFeature.PANEL_DOCK);
+        main.toFront();
+        panel.focusComposer();
+    }
+
+    private void scheduleSave(ComponentEvent event) {
+        if (event.getComponent() == floating) {
+            saveTimer.restart();
+        }
+    }
+
+    private void saveFloatingBounds() {
+        if (floating != null) {
+            save(new PanelPlacement(true, floatingBounds()));
+        }
+    }
+
+    private Rectangle floatingBounds() {
+        Rectangle bounds = floating.getBounds();
+        if (floating.isShowing() && Toolkit.getDefaultToolkit().getClass().getName().equals("sun.awt.X11.XToolkit")) {
+            // X11 reports native frame insets in device pixels even when Swing is scaled.
+            Point content = floating.getContentPane().getLocationOnScreen();
+            Insets insets = floating.getInsets();
+            var scale = floating.getGraphicsConfiguration().getDefaultTransform();
+            bounds.setLocation(content.x - (int) Math.round(insets.left / scale.getScaleX()),
+                    content.y - (int) Math.round(insets.top / scale.getScaleY()));
+        }
+        return bounds;
+    }
+
+    private void save(PanelPlacement state) {
+        if (state.equals(placement)) {
+            return;
+        }
+        placement = state;
+        try {
+            UserPropertiesWriter.apply(UserPropertiesWriter.resolve(), state.properties());
+        } catch (IOException | RuntimeException e) {
+            log.warn("Could not save Feather Wand window placement", e);
+        }
+    }
+}

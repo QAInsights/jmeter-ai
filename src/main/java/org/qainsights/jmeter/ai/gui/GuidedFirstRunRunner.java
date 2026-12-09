@@ -174,11 +174,7 @@ final class GuidedFirstRunRunner {
         this(cb, agentFactory,
                 () -> StarterAiService.isEnabled() ? new StarterAiService() : null,
                 firstRunState, TestRunController.live(), glowController,
-                host -> {
-                    GuiPackage gui = GuiPackage.getInstance();
-                    java.awt.Component parent = gui == null ? null : gui.getMainFrame();
-                    return HostConfirmation.confirm(parent, Set.of(host));
-                },
+                host -> HostConfirmation.confirm(cb.dialogParent(), Set.of(host)),
                 LivePlanEnvironment::new);
     }
 
@@ -1183,9 +1179,8 @@ final class GuidedFirstRunRunner {
     }
 
     private boolean confirmUndoPlanChange(boolean currentPlanMatches, boolean treeChanged) {
-        GuiPackage gui = GuiPackage.getInstance();
         int choice = javax.swing.JOptionPane.showConfirmDialog(
-                gui == null ? null : gui.getMainFrame(),
+                cb.dialogParent(),
                 FixCommandRunner.undoConfirmationMessage(currentPlanMatches, treeChanged),
                 "Undo all", javax.swing.JOptionPane.YES_NO_OPTION, javax.swing.JOptionPane.WARNING_MESSAGE);
         return choice == javax.swing.JOptionPane.YES_OPTION;

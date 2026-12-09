@@ -249,7 +249,9 @@ public class AiChatPanel
     private QuietButton agentUndoButton;
     private long agentUndoScope;
     private int agentUndoRequestIndex = -1;
-    private boolean hidingFromDock;
+    private boolean preservingUndoOnRemoval;
+    private Runnable togglePanelPlacement;
+    private QuietButton panelPlacementButton;
 
     private LastCommandType lastCommandType =
             org.qainsights.jmeter.ai.param.ParameterPlacement.hasUndo()
@@ -1296,6 +1298,21 @@ public class AiChatPanel
         return insets.top + insets.bottom;
     }
 
+    int preferredFloatingWidth() {
+        RichComposerPane input = (RichComposerPane) messageField;
+        Font placeholderFont = input.getFont().deriveFont(Font.PLAIN);
+        int width = input.getFontMetrics(placeholderFont).stringWidth(input.getPlaceholder());
+        for (JComponent component : java.util.List.of(input, geminiBorderPanel, bottomPanel)) {
+            Insets insets = component.getInsets();
+            width += insets.left + insets.right;
+        }
+        width = Math.max(getPreferredSize().width, width + UiTokens.SPACE_8);
+        if (isSessionsSidebarVisible() || (!sidebarUserToggled && width >= SIDEBAR_AUTO_OPEN_WIDTH)) {
+            width += SessionSidebarPanel.PREFERRED_WIDTH;
+        }
+        return width;
+    }
+
     /**
      * Creates the header panel with title and new chat button.
      *
@@ -1522,7 +1539,26 @@ public class AiChatPanel
         newChatButton.getAccessibleContext().setAccessibleName("Start a new conversation");
         newChatButton.addActionListener(e -> requestNewConversation());
         panel.add(newChatButton);
+        panelPlacementButton = createStyledButton("", 16);
+        panelPlacementButton.iconOnly(UiTokens.HEADER_CONTROL_HEIGHT);
+        panelPlacementButton.addActionListener(e -> togglePanelPlacement.run());
+        panelPlacementButton.setVisible(false);
+        panel.add(panelPlacementButton);
         return panel;
+    }
+
+    @Override
+    public Component dialogParent() {
+        return isShowing() ? this : CommandCallback.super.dialogParent();
+    }
+
+    void configurePanelPlacement(Runnable toggle, boolean floating) {
+        togglePanelPlacement = toggle;
+        String label = floating ? "Dock" : "Pop out";
+        panelPlacementButton.setIcon(ActionIcons.panelPlacement(16, floating));
+        panelPlacementButton.setToolTipText(label + " (" + shortcutHint("D") + ")");
+        panelPlacementButton.getAccessibleContext().setAccessibleName(label);
+        panelPlacementButton.setVisible(true);
     }
 
     private void registerPanelShortcuts() {
@@ -1541,6 +1577,18 @@ public class AiChatPanel
         });
 
         InputMap panelInputs = getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT);
+        panelInputs.put(KeyStroke.getKeyStroke(KeyEvent.VK_D, mask), "togglePanelPlacement");
+        actions.put("togglePanelPlacement", new AbstractAction() {
+            @Override
+            public boolean isEnabled() {
+                return togglePanelPlacement != null;
+            }
+
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                togglePanelPlacement.run();
+            }
+        });
         panelInputs.put(KeyStroke.getKeyStroke(KeyEvent.VK_N, mask), "newChat");
         actions.put("newChat", new AbstractAction() {
             @Override
@@ -2239,7 +2287,7 @@ public class AiChatPanel
             smokeRuns.close();
             smokeRuns = null;
         }
-        if (!hidingFromDock) {
+        if (!preservingUndoOnRemoval) {
             agentUndoScope++;
             releaseAgentUndo(false);
         }
@@ -2251,13 +2299,20 @@ public class AiChatPanel
         super.removeNotify();
     }
 
-    void hideFromDock(javax.swing.JSplitPane splitPane) {
-        hidingFromDock = true;
+    void preserveUndoOnRemoval(Runnable remove) {
+        preservingUndoOnRemoval = true;
         try {
-            SidePanelDock.undock(splitPane);
+            remove.run();
         } finally {
-            hidingFromDock = false;
+            preservingUndoOnRemoval = false;
         }
+    }
+
+    void hideFromDock(javax.swing.JSplitPane splitPane) {
+        preserveUndoOnRemoval(() -> {
+            SidePanelDock.undock(splitPane);
+            splitPane.setRightComponent(null);
+        });
     }
 
     private void refreshSidebarPlan() {

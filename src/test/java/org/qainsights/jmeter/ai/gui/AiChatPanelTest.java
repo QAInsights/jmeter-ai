@@ -477,6 +477,7 @@ class AiChatPanelTest {
             if (key.equals("openai.api.key")) return freeOnly ? "" : "test-key";
             if (key.equals("openai.default.model")) return "gpt-4o";
             if (key.equals(ConversationStore.RESTORE_PROPERTY)) return String.valueOf(restoreSessions);
+            if (key.equals("jmeter.ai.record.enabled")) return String.valueOf(recordingEnabled);
             return defaultValue;
         });
         return config;
@@ -561,6 +562,7 @@ class AiChatPanelTest {
 
     private boolean restoreSessions;
     private boolean freeOnly;
+    private boolean recordingEnabled;
 
     private void onEdtWithPanelConfig(Executable action) throws Exception {
         callOnEdtWithPanelConfig(() -> {
@@ -934,6 +936,15 @@ class AiChatPanelTest {
                 var content = frame.getContentPane();
                 var dock = SidePanelDock.dock(content, panel, 0.7, 800);
                 frame.pack();
+                var composer = findComponent(panel, RichComposerPane.class);
+                var title = findComponent((javax.swing.JPanel) panelField(panel, "titleStack"),
+                        javax.swing.JLabel.class);
+                var transcript = findComponent(panel, TranscriptView.class);
+                var composerFont = composer.getFont();
+                var titleFont = title.getFont();
+                var transcriptFont = transcript.getFont();
+                int preferredFloatingWidth = panel.preferredFloatingWidth();
+                assertTrue(preferredFloatingWidth >= panel.getPreferredSize().width);
                 panel.addUserToConversationHistory("Rename Group C");
                 var current = panel.beginAgentUndoScope();
                 var releases = new java.util.concurrent.atomic.AtomicInteger();
@@ -944,6 +955,24 @@ class AiChatPanelTest {
                 assertFalse(panel.isDisplayable());
                 assertTrue(current.getAsBoolean());
                 assertEquals(0, releases.get());
+
+                var floating = new javax.swing.JDialog(frame);
+                try {
+                    floating.setContentPane(panel);
+                    floating.pack();
+                    floating.setVisible(true);
+                    assertTrue(undo.isEnabled());
+                    assertEquals(composerFont, composer.getFont());
+                    assertEquals(titleFont, title.getFont());
+                    assertEquals(transcriptFont, transcript.getFont());
+                    assertEquals(preferredFloatingWidth, panel.preferredFloatingWidth());
+                    assertEquals(floating, SwingUtilities.getWindowAncestor(panel.dialogParent()));
+                    panel.preserveUndoOnRemoval(() -> floating.setContentPane(new javax.swing.JPanel()));
+                    assertTrue(current.getAsBoolean());
+                    assertEquals(0, releases.get());
+                } finally {
+                    floating.dispose();
+                }
 
                 SidePanelDock.dock(content, panel, 0.7, 800);
                 frame.pack();
@@ -1128,21 +1157,30 @@ class AiChatPanelTest {
 
     @Test
     void narrowHeaderKeepsIconActionsVisible() throws Exception {
-        aiConfigMockedStatic.when(() -> AiConfig.getProperty("jmeter.ai.record.enabled", "false"))
-                .thenReturn("true");
-        AiChatPanel panel = new AiChatPanel();
-        panel.setSize(350, 700);
-        layoutRecursively(panel);
+        recordingEnabled = true;
+        AiChatPanel panel = callOnEdtWithPanelConfig(() -> {
+            AiChatPanel chatPanel = new AiChatPanel();
+            chatPanel.configurePanelPlacement(() -> {}, false);
+            chatPanel.setSize(350, 700);
+            layoutRecursively(chatPanel);
+            return chatPanel;
+        });
         flushEdt();
+        onEdtWithPanelConfig(() -> verifyNarrowHeaderControls(panel));
+    }
+
+    private void verifyNarrowHeaderControls(AiChatPanel panel) {
         layoutRecursively(panel);
         javax.swing.JButton overflow = findButton(panel, "More actions");
         javax.swing.JButton newConversation = findButton(
                 panel, "Start a new conversation (" + AiChatPanel.shortcutHint("N") + ")");
+        javax.swing.JButton popOut = findButton(panel, "Pop out (" + AiChatPanel.shortcutHint("D") + ")");
         javax.swing.AbstractButton record = findButtonByText(panel, "Record");
         RecordingControlPanel recordingControls = findComponent(panel, RecordingControlPanel.class);
 
         assertNotNull(overflow);
         assertNotNull(newConversation);
+        assertNotNull(popOut);
         assertNotNull(record);
         assertNotNull(recordingControls);
         javax.swing.JLabel recordingStatus = findComponent(recordingControls, javax.swing.JLabel.class);
@@ -1151,7 +1189,7 @@ class AiChatPanelTest {
         assertNull(recordingStatus.getToolTipText());
         int actionCenter = -1;
         for (javax.swing.AbstractButton button : java.util.List.of(
-                record, overflow, newConversation)) {
+                record, overflow, newConversation, popOut)) {
             java.awt.Point location = javax.swing.SwingUtilities.convertPoint(
                     button, 0, 0, panel);
             assertTrue(location.x >= 0);

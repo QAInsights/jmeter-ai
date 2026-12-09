@@ -213,6 +213,7 @@ class SessionMenuButton extends QuietButton {
         grid.setOpaque(false);
         addShortcutRow(grid, "Toggle Feather Wand", mod + "A");
         addShortcutRow(grid, "Toggle sessions sidebar", mod + "B");
+        addShortcutRow(grid, "Pop out / dock Feather Wand", mod + "D");
         addShortcutRow(grid, "Send message", "Enter");
         addShortcutRow(grid, "New line in composer", "Shift+Enter");
         addShortcutRow(grid, "Recall last prompt (empty input)", "Up");

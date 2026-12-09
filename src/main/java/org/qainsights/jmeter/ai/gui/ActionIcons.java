@@ -217,6 +217,26 @@ public final class ActionIcons {
         });
     }
 
+    static Icon panelPlacement(int size, boolean floating) {
+        return icon(size, (g2, x, y, s) -> {
+            int unit = Math.max(1, s / 8);
+            int left = x + unit;
+            int top = y + unit;
+            int right = x + s - unit;
+            int bottom = y + s - unit;
+            g2.drawPolyline(new int[]{right, right, left, left, right - 3 * unit},
+                    new int[]{top + 3 * unit, bottom, bottom, top, top}, 5);
+            int innerX = right - 3 * unit;
+            int innerY = top + 3 * unit;
+            g2.drawLine(innerX, innerY, right, top);
+            int tipX = floating ? innerX : right;
+            int tipY = floating ? innerY : top;
+            int direction = floating ? 1 : -1;
+            g2.drawLine(tipX, tipY, tipX + direction * 2 * unit, tipY);
+            g2.drawLine(tipX, tipY, tipX, tipY - direction * 2 * unit);
+        });
+    }
+
     static Icon sidebar(int size) {
         return icon(size, (g2, x, y, s) -> {
             int inset = Math.max(2, Math.round(s * 0.14f));

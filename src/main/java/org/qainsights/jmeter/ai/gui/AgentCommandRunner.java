@@ -283,7 +283,7 @@ final class AgentCommandRunner {
                                             if (changesPlan(call)) {
                                                 editedPlan.set(true);
                                             }
-                                        }, testRunController, review),
+                                        }, testRunController, review, cb::dialogParent),
                                 cancelled::get);
                     } finally {
                         glowController.onRunFinished();
@@ -487,11 +487,10 @@ final class AgentCommandRunner {
                     && backups.currentPlanMatches(backupFile);
             if (FixCommandRunner.needsUndoConfirmation(
                     currentPlanMatches, completedHash, FixCommandRunner.currentPlanTreeHash())) {
-                GuiPackage gui = GuiPackage.getInstance();
                 String warning = currentPlanMatches
                         ? "The plan has changed since the agent finished. Undo also discards those changes."
                         : "The open test plan is different from the agent's original plan. Undo will replace it.";
-                if (javax.swing.JOptionPane.showConfirmDialog(gui == null ? null : gui.getMainFrame(),
+                if (javax.swing.JOptionPane.showConfirmDialog(cb.dialogParent(),
                         warning + " Continue?", "Undo agent changes", javax.swing.JOptionPane.YES_NO_OPTION,
                         javax.swing.JOptionPane.WARNING_MESSAGE) != javax.swing.JOptionPane.YES_OPTION) {
                     return false;

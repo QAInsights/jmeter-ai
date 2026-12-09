@@ -4,6 +4,8 @@ package org.qainsights.jmeter.ai.telemetry;
 public enum TelemetryFeature {
     PANEL_OPEN("panel_open"),
     PANEL_CLOSE("panel_close"),
+    PANEL_POP_OUT("panel_pop_out"),
+    PANEL_DOCK("panel_dock"),
     PANEL_TOGGLE_SHORTCUT("panel_toggle_shortcut"),
     SIDEBAR_TOGGLE("sidebar_toggle"),
     NEW_CHAT("new_chat"),
