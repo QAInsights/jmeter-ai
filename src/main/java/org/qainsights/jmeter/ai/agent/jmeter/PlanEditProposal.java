@@ -150,7 +150,7 @@ public final class PlanEditProposal {
     public boolean isCurrent() {
         boolean[] current = new boolean[1];
         edt.run(() -> {
-            LivePlan live = sameLivePlan();
+            LivePlan live = sameLivePlan(true);
             current[0] = !closed && live != null && matchesBaseline(live);
         });
         return current[0];
@@ -159,7 +159,7 @@ public final class PlanEditProposal {
     public boolean undo() {
         boolean[] undone = new boolean[1];
         edt.run(() -> {
-            LivePlan live = sameLivePlan();
+            LivePlan live = sameLivePlan(false);
             if (live == null || committed == null) {
                 return;
             }
@@ -218,7 +218,7 @@ public final class PlanEditProposal {
     }
 
     private LivePlan currentLivePlan() {
-        LivePlan live = sameLivePlan();
+        LivePlan live = sameLivePlan(true);
         if (live == null) {
             return null;
         }
@@ -230,10 +230,11 @@ public final class PlanEditProposal {
         return baseline.matches(new PlanTreeSnapshot(root(live.model()), liveIds::get));
     }
 
-    private LivePlan sameLivePlan() {
+    private LivePlan sameLivePlan(boolean requireOriginalFile) {
         LivePlan live = currentPlan.get();
         if (live == null || live.model() != original.model() || live.owner() != original.owner()
-                || !Objects.equals(live.file(), original.file()) || root(live.model()) != originalRoot) {
+                || (requireOriginalFile && !Objects.equals(live.file(), original.file()))
+                || root(live.model()) != originalRoot) {
             return null;
         }
         return live;

@@ -498,6 +498,18 @@ class PlanEditProposalTest {
     }
 
     @Test
+    void canUndoTheSameCommittedPlanAfterItsFirstSave() {
+        var file = new AtomicReference<String>();
+        PlanEditProposal proposal = PlanEditProposal.capture(EdtExecutor.direct(),
+                () -> new LivePlan(model, this, file.get(), () -> { }, commits::incrementAndGet));
+        stage(proposal, "rename_element", request, "new_name", "Changed");
+        assertEquals(Status.APPLIED, commitAll(proposal).status());
+        file.set("first-save.jmx");
+        assertTrue(proposal.undo());
+        assertEquals("Login", request.getName());
+    }
+
+    @Test
     void refusesEqualLookingReplacementAndReviewFromAnEarlierStage() {
         PlanEditProposal proposal = capture();
         stage(proposal, "rename_element", request, "new_name", "New");
