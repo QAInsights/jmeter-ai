@@ -57,6 +57,7 @@ import org.apache.jorphan.collections.ListedHashTree;
 import org.qainsights.jmeter.ai.agent.AgentRunListeners;
 import org.qainsights.jmeter.ai.agent.JMeterAgent;
 import org.qainsights.jmeter.ai.agent.jmeter.EdtExecutor;
+import org.qainsights.jmeter.ai.agent.jmeter.ElementAdder;
 import org.qainsights.jmeter.ai.agent.jmeter.GuiElementAdder;
 import org.qainsights.jmeter.ai.agent.jmeter.TestPlanRunner;
 import org.qainsights.jmeter.ai.agent.jmeter.TestResultsRunner;
@@ -138,6 +139,10 @@ final class GuidedFirstRunRunner {
          * @return true when an assertion was added
          */
         default boolean ensureAssertion(Set<JMeterTreeNode> preExistingGroups) {
+            return false;
+        }
+
+        default boolean completeStarterPlan(Set<JMeterTreeNode> preExistingGroups, FirstRunTarget target) {
             return false;
         }
 
@@ -496,6 +501,11 @@ final class GuidedFirstRunRunner {
                 if (isFree && anyToolExecuted.get() && !firstRunState.markStarterAgentRunUsed()) {
                     log.warn("Failed to persist starter_agent_used state to disk; using in-memory guard.");
                 }
+            }
+
+            if (isFree && !cancelled.get() && !agentResult.isCompleted() && capturedSummary.get() == null
+                    && env.completeStarterPlan(preExistingGroups, target)) {
+                progress.accept("Completing the guided HTTP request…");
             }
 
             if (!cancelled.get() && env.ensureAssertion(preExistingGroups)) {
@@ -1072,6 +1082,84 @@ final class GuidedFirstRunRunner {
         assertion.addTestString("200");
     }
 
+    static JMeterTreeNode completeStarterPlan(HashTree tree, FirstRunTarget target, ElementAdder adder) {
+        if (tree == null || tree.isEmpty() || hasHttpDomainDefault(tree)) {
+            return null;
+        }
+        JMeterTreeNode samplerNode = firstHttpSampler(tree);
+        if (samplerNode == null) {
+            JMeterTreeNode group = firstNodeOfType(tree, ThreadGroup.class);
+            if (group == null) {
+                JMeterTreeNode plan = firstNodeOfType(tree, TestPlan.class);
+                if (plan == null) {
+                    return null;
+                }
+                group = adder.add(plan, "threadgroup", "Guided First Run - " + target.host());
+                if (group == null || !(group.getTestElement() instanceof ThreadGroup threadGroup)) {
+                    return null;
+                }
+                threadGroup.setRampUp(0);
+                if (threadGroup.getSamplerController() instanceof LoopController loop) {
+                    loop.setLoops(GUIDED_MAX_LOOPS);
+                }
+            }
+            samplerNode = adder.add(group, "httpsampler", "GET " + target.path());
+        }
+        if (samplerNode == null || !(samplerNode.getTestElement() instanceof HTTPSamplerProxy sampler)
+                || !sampler.getDomain().isBlank() || hasUrlSchemeOrAuthority(sampler.getPath())) {
+            return null;
+        }
+        sampler.setDomain(target.host());
+        if (sampler.getPropertyAsString(HTTPSamplerBase.PROTOCOL).isBlank()) {
+            sampler.setProtocol(target.protocol());
+        }
+        if (sampler.getPropertyAsString(HTTPSamplerBase.PORT).isBlank() && target.port() > 0) {
+            sampler.setPort(target.port());
+        }
+        if (sampler.getPath().isBlank()) {
+            sampler.setPath(target.path());
+        }
+        if (sampler.getPropertyAsString(HTTPSamplerBase.CONNECT_TIMEOUT).isBlank()) {
+            sampler.setConnectTimeout("10000");
+        }
+        if (sampler.getPropertyAsString(HTTPSamplerBase.RESPONSE_TIMEOUT).isBlank()) {
+            sampler.setResponseTimeout("15000");
+        }
+        return samplerNode;
+    }
+
+    private static JMeterTreeNode firstNodeOfType(HashTree tree, Class<? extends TestElement> type) {
+        if (tree == null) {
+            return null;
+        }
+        for (Object key : tree.list()) {
+            if (key instanceof JMeterTreeNode node && type.isInstance(node.getTestElement())) {
+                return node;
+            }
+            JMeterTreeNode found = firstNodeOfType(tree.getTree(key), type);
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
+    }
+
+    private static boolean hasHttpDomainDefault(HashTree tree) {
+        if (tree == null) {
+            return false;
+        }
+        for (Object key : tree.list()) {
+            if (elementOf(key) instanceof ConfigTestElement config
+                    && !config.getPropertyAsString(HTTPSamplerBase.DOMAIN).isBlank()) {
+                return true;
+            }
+            if (hasHttpDomainDefault(tree.getTree(key))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     static Set<JMeterTreeNode> collectThreadGroupNodes(HashTree tree) {
         Set<JMeterTreeNode> result = Collections.newSetFromMap(new IdentityHashMap<>());
         collectThreadGroups(tree, result);
@@ -1262,6 +1350,30 @@ final class GuidedFirstRunRunner {
             }
             EdtExecutor.swing().run(() -> configureStatusCodeAssertion(ra));
             return true;
+        }
+
+        @Override
+        public boolean completeStarterPlan(Set<JMeterTreeNode> preExistingGroups, FirstRunTarget target) {
+            AtomicBoolean completed = new AtomicBoolean();
+            EdtExecutor.swing().run(() -> {
+                GuiPackage gui = GuiPackage.getInstance();
+                HashTree tree = liveTree();
+                if (tree == null) {
+                    return;
+                }
+                ListedHashTree scoped = new ListedHashTree();
+                copyFiltered(tree, scoped, preExistingGroups);
+                JMeterTreeNode sampler = GuidedFirstRunRunner.completeStarterPlan(scoped, target,
+                        new GuiElementAdder());
+                if (sampler != null) {
+                    gui.getTreeModel().nodeChanged(sampler);
+                    if (gui.getTreeListener().getCurrentNode() == sampler) {
+                        gui.refreshCurrentGui();
+                    }
+                    completed.set(true);
+                }
+            });
+            return completed.get();
         }
 
         @Override

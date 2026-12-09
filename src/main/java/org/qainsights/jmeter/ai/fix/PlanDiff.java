@@ -15,6 +15,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.apache.jmeter.gui.GuiPackage;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.apache.jmeter.testelement.TestElement;
+import org.apache.jmeter.testelement.TestPlan;
 import org.apache.jmeter.testelement.property.JMeterProperty;
 import org.apache.jmeter.testelement.property.PropertyIterator;
 import org.apache.jorphan.collections.HashTree;
@@ -92,16 +93,22 @@ public final class PlanDiff {
 
     private static boolean sameForComparison(ElementSnapshot before, ElementSnapshot after) {
         return before.className.equals(after.className)
-                && comparisonProperties(before.properties).equals(comparisonProperties(after.properties));
+                && comparisonProperties(before).equals(comparisonProperties(after));
     }
 
-    private static Map<String, String> comparisonProperties(Map<String, String> properties) {
-        if (properties.get(TestElement.ENABLED) != null) {
-            return properties;
+    private static Map<String, String> comparisonProperties(ElementSnapshot element) {
+        boolean testPlan = TestPlan.class.getName().equals(element.className);
+        if (!testPlan && element.properties.containsKey(TestElement.ENABLED)) {
+            return element.properties;
         }
-        Map<String, String> normalized = new LinkedHashMap<>(properties);
-        normalized.put(TestElement.ENABLED, "true");
-        return orderedMap(normalized);
+        Map<String, String> normalized = new LinkedHashMap<>(element.properties);
+        normalized.putIfAbsent(TestElement.ENABLED, "true");
+        if (testPlan) {
+            normalized.putIfAbsent("TestPlan.functional_mode", "false");
+            normalized.putIfAbsent("TestPlan.serialize_threadgroups", "false");
+            normalized.putIfAbsent("TestPlan.user_define_classpath", "");
+        }
+        return normalized;
     }
 
     public static Map<String, ElementSnapshot> snapshot(HashTree tree) {
@@ -274,7 +281,7 @@ public final class PlanDiff {
 
         private static ElementChange modified(String path, ElementSnapshot before, ElementSnapshot after) {
             return new ElementChange(path, before.className,
-                    comparisonProperties(before.properties), comparisonProperties(after.properties));
+                    comparisonProperties(before), comparisonProperties(after));
         }
 
         public String path() { return path; }

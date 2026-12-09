@@ -18,6 +18,31 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class PlanDiffTest {
     @Test
+    void testPlanGuiOmittingDefaultPropertiesIsNotAnEdit() {
+        TestPlan plan = new TestPlan("CSVSample");
+        plan.setProperty("TestPlan.functional_mode", false);
+        plan.setProperty("TestPlan.serialize_threadgroups", false);
+        plan.setProperty("TestPlan.user_define_classpath", "");
+        JMeterTreeNode planNode = node(plan);
+        var before = liveSnapshot(planNode);
+
+        plan.removeProperty("TestPlan.functional_mode");
+        plan.removeProperty("TestPlan.serialize_threadgroups");
+        plan.removeProperty("TestPlan.user_define_classpath");
+        assertTrue(PlanDiff.between(before, liveSnapshot(planNode)).modified().isEmpty());
+
+        plan.setFunctionalMode(true);
+        plan.setSerialized(true);
+        plan.setTestPlanClasspath("/opt/test-classes");
+        PlanDiff diff = PlanDiff.between(before, liveSnapshot(planNode));
+        assertOnlyModified(diff, "CSVSample");
+        assertEquals("true", diff.modified().get(0).afterProperties().get("TestPlan.functional_mode"));
+        assertEquals("true", diff.modified().get(0).afterProperties().get("TestPlan.serialize_threadgroups"));
+        assertEquals("/opt/test-classes",
+                diff.modified().get(0).afterProperties().get("TestPlan.user_define_classpath"));
+    }
+
+    @Test
     void liveRenameIsOneModification() {
         JMeterTreeNode parent = node(new TestPlan("Test Plan"));
         JMeterTreeNode request = node(sampler("Login", "/login"));
