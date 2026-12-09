@@ -1,7 +1,9 @@
 package org.qainsights.jmeter.ai.gui;
 
 import java.awt.Rectangle;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import javax.swing.JTree;
 import javax.swing.SwingUtilities;
@@ -38,14 +40,14 @@ public final class TreeActivityGlowController {
 
     private final AgentTargetResolver targetResolver;
     private final TreeActivitySequencer<JMeterTreeNode> sequencer = new TreeActivitySequencer<>();
-    private final TreeActivitySequencer<JMeterTreeNode> commits = new TreeActivitySequencer<>(true);
+    private final TreeActivitySequencer<List<JMeterTreeNode>> commits = new TreeActivitySequencer<>(true);
     private final Timer timer;
     private final Timer staticTimer;
 
     private JTree installedOn;
     private boolean reduceMotion;
     private int rotationAngle;
-    private JMeterTreeNode paintedNode;
+    private Set<JMeterTreeNode> paintedNodes = Set.of();
     private float paintedAlpha;
 
     public TreeActivityGlowController() {
@@ -87,10 +89,14 @@ public final class TreeActivityGlowController {
         if (installedOn == null) {
             return;
         }
+        List<JMeterTreeNode> batch = nodes.stream()
+                .filter(node -> node.getRoot() == installedOn.getModel().getRoot()).toList();
+        if (batch.isEmpty()) {
+            return;
+        }
         reduceMotion = MotionPreference.isReduceMotionEnabled();
         sequencer.reset();
-        nodes.stream().filter(node -> node.getRoot() == installedOn.getModel().getRoot())
-                .forEach(commits::enqueue);
+        commits.enqueue(batch);
         tick(false);
     }
 
@@ -124,7 +130,7 @@ public final class TreeActivityGlowController {
 
     /** Package-private for direct (EDT-hop-free) testing; real callers use {@link #onRunFinished}. */
     void handleRunFinished() {
-        if (paintedNode == null || reduceMotion) {
+        if (paintedNodes.isEmpty() || reduceMotion) {
             sequencer.reset();
         } else {
             sequencer.finish();
@@ -169,7 +175,7 @@ public final class TreeActivityGlowController {
         }
         try {
             TreeCellRenderer original = tree.getCellRenderer();
-            tree.setCellRenderer(new AgentActivityCellRenderer(original, () -> paintedNode,
+            tree.setCellRenderer(new AgentActivityCellRenderer(original, node -> paintedNodes.contains(node),
                     () -> rotationAngle, () -> reduceMotion, () -> paintedAlpha));
             installedOn = tree;
         } catch (RuntimeException e) {
@@ -180,25 +186,36 @@ public final class TreeActivityGlowController {
     private void tick(boolean advanceRotation) {
         long now = System.currentTimeMillis();
         TreeActivitySequencer.Frame<JMeterTreeNode> activity = sequencer.tick(now);
-        TreeActivitySequencer.Frame<JMeterTreeNode> commit = commits.tick(now, !reduceMotion);
-        TreeActivitySequencer.Frame<JMeterTreeNode> frame = commit.isIdle() ? activity : commit;
-        JMeterTreeNode previous = paintedNode;
+        TreeActivitySequencer.Frame<List<JMeterTreeNode>> commit = commits.tick(now, !reduceMotion);
+        Set<JMeterTreeNode> previous = paintedNodes;
         float previousAlpha = paintedAlpha;
-        paintedNode = visibleNodeOrAncestor(frame.getTarget());
-        paintedAlpha = frame.getAlpha();
+        if (commit.isIdle()) {
+            JMeterTreeNode target = visibleNodeOrAncestor(activity.getTarget());
+            paintedNodes = target == null ? Set.of() : Set.of(target);
+            paintedAlpha = activity.getAlpha();
+        } else {
+            paintedNodes = new HashSet<>();
+            for (JMeterTreeNode node : commit.getTarget()) {
+                JMeterTreeNode visible = visibleNodeOrAncestor(node);
+                if (visible != null) {
+                    paintedNodes.add(visible);
+                }
+            }
+            paintedAlpha = commit.getAlpha();
+        }
         boolean rotating = !reduceMotion && commit.isIdle() && activity.isShowing();
         if (advanceRotation && rotating) {
             rotationAngle = (rotationAngle + ROTATION_STEP_DEGREES) % 360;
         }
 
-        if (previous != paintedNode) {
-            repaintRowFor(previous);
-            repaintRowFor(paintedNode);
+        if (!previous.equals(paintedNodes)) {
+            previous.stream().filter(node -> !paintedNodes.contains(node)).forEach(this::repaintRowFor);
+            paintedNodes.forEach(this::repaintRowFor);
         } else if (rotating || previousAlpha != paintedAlpha) {
-            repaintRowFor(paintedNode);
+            paintedNodes.forEach(this::repaintRowFor);
         }
 
-        if (reduceMotion || frame.isIdle()) {
+        if (reduceMotion || (activity.isIdle() && commit.isIdle())) {
             timer.stop();
         } else if (!timer.isRunning()) {
             timer.start();
