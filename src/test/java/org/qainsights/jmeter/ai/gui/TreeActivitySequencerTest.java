@@ -1,5 +1,9 @@
 package org.qainsights.jmeter.ai.gui;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.stream.IntStream;
+
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -22,6 +26,28 @@ class TreeActivitySequencerTest {
         seq.tick(next + TreeActivitySequencer.MIN_VISIBLE_MILLIS);
         assertTrue(seq.tick(next + TreeActivitySequencer.MIN_VISIBLE_MILLIS
                 + TreeActivitySequencer.FADE_MILLIS).isIdle());
+    }
+
+    @Test
+    void burstingCommitBatchesRetainEveryRow() {
+        var seq = new TreeActivitySequencer<List<Integer>>(true, (previous, next) -> {
+            var combined = new ArrayList<>(previous);
+            combined.addAll(next);
+            return combined;
+        });
+        var expected = IntStream.range(0, 14 * 16).boxed().toList();
+        for (int start = 0; start < expected.size(); start += 16) {
+            seq.enqueue(expected.subList(start, start + 16), T0);
+        }
+
+        var seen = new ArrayList<Integer>();
+        long time = T0;
+        for (var frame = seq.tick(time, false); !frame.isIdle(); frame = seq.tick(time, false)) {
+            seen.addAll(frame.getTarget());
+            time += TreeActivitySequencer.MIN_VISIBLE_MILLIS;
+        }
+        assertEquals(expected.size(), seen.size());
+        assertEquals(expected, seen);
     }
 
     @Test

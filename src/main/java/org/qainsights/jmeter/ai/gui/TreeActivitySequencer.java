@@ -2,6 +2,7 @@ package org.qainsights.jmeter.ai.gui;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.function.BinaryOperator;
 
 /**
  * Pure timing/queueing state machine behind the agent-activity tree glow: decides
@@ -62,6 +63,7 @@ public final class TreeActivitySequencer<T> {
 
     private final Deque<T> pending = new ArrayDeque<>();
     private final boolean pulse;
+    private final BinaryOperator<T> mergeOverflow;
     private State state = State.IDLE;
     private T active;
     private long phaseStartedAt;
@@ -71,7 +73,12 @@ public final class TreeActivitySequencer<T> {
     }
 
     TreeActivitySequencer(boolean pulse) {
+        this(pulse, null);
+    }
+
+    TreeActivitySequencer(boolean pulse, BinaryOperator<T> mergeOverflow) {
         this.pulse = pulse;
+        this.mergeOverflow = mergeOverflow;
     }
 
     /** Convenience overload using {@code System.currentTimeMillis()} as "now". */
@@ -82,7 +89,8 @@ public final class TreeActivitySequencer<T> {
     /**
      * Requests that {@code target} be highlighted. If nothing is currently showing,
      * it becomes active immediately; otherwise it is queued behind whatever is
-     * currently visible (dropping the oldest queued entry if the backlog is full).
+     * currently visible. On overflow, merge with the newest pending entry if a
+     * combiner is configured; otherwise drop the oldest queued entry.
      * Re-requesting the currently-active (or already back-of-queue) target is a no-op.
      * Also cancels any in-progress fade-out (see {@link #finish()}), since new activity
      * means the run isn't actually done yet.
@@ -102,7 +110,11 @@ public final class TreeActivitySequencer<T> {
             return;
         }
         if (pending.size() >= MAX_QUEUED) {
-            pending.pollFirst();
+            if (mergeOverflow == null) {
+                pending.removeFirst();
+            } else {
+                target = mergeOverflow.apply(pending.removeLast(), target);
+            }
         }
         pending.addLast(target);
     }

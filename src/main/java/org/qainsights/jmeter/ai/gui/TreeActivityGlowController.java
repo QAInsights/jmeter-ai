@@ -4,6 +4,7 @@ import java.awt.Rectangle;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Stream;
 
 import javax.swing.JTree;
 import javax.swing.SwingUtilities;
@@ -40,7 +41,8 @@ public final class TreeActivityGlowController {
 
     private final AgentTargetResolver targetResolver;
     private final TreeActivitySequencer<JMeterTreeNode> sequencer = new TreeActivitySequencer<>();
-    private final TreeActivitySequencer<List<JMeterTreeNode>> commits = new TreeActivitySequencer<>(true);
+    private final TreeActivitySequencer<List<JMeterTreeNode>> commits = new TreeActivitySequencer<>(true,
+            (previous, next) -> Stream.concat(previous.stream(), next.stream()).distinct().toList());
     private final Timer timer;
     private final Timer staticTimer;
 
