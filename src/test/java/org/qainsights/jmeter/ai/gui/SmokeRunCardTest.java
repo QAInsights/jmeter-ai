@@ -17,10 +17,15 @@ import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.UUID;
 import javax.imageio.ImageIO;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
 import javax.swing.JTextArea;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 import org.junit.jupiter.api.Test;
+import org.qainsights.jmeter.ai.fix.FixResult;
+import org.qainsights.jmeter.ai.gui.ds.DsCard;
+import org.qainsights.jmeter.ai.gui.ds.DsPill;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.service.session.TestPlanContext;
 import org.qainsights.jmeter.ai.smoke.SmokeRunSnapshot;
@@ -42,7 +47,7 @@ class SmokeRunCardTest {
         SwingUtilities.invokeAndWait(() -> {
             var run = example(PLAN, false, true);
             String text = text(new SmokeRunCard(run, FONT));
-            assertTrue(text.contains("Stopped · JMeter error rate:"));
+            assertTrue(text.contains("Stopped\nJMeter error rate:"));
             assertFalse(text.contains("Passed"));
         });
     }
@@ -53,10 +58,17 @@ class SmokeRunCardTest {
             Locale previous = Locale.getDefault(Locale.Category.FORMAT);
             try {
                 Locale.setDefault(Locale.Category.FORMAT, Locale.US);
-                String text = text(new SmokeRunCard(example(PLAN, true), FONT));
+                var card = new SmokeRunCard(example(PLAN, true), FONT);
+                String text = text(card);
+                assertEquals(DsCard.Variant.SUBTLE, card.variant());
+                var pills = Arrays.stream(card.body().getComponents()).filter(DsPill.class::isInstance)
+                        .map(DsPill.class::cast).toList();
+                assertEquals(List.of(DsPill.Tone.ERROR, DsPill.Tone.NEUTRAL),
+                        pills.stream().map(DsPill::tone).toList());
                 assertTrue(text.startsWith("Smoke run · 2 users · 120 samples"));
                 assertTrue(text.contains("Make it pass · Intermediate check"));
-                assertTrue(text.contains("Failed · JMeter error rate: 5.00% (6/120)"));
+                assertTrue(text.contains("JMeter error rate: 5.00% (6/120)"));
+                assertTrue(text.contains("\nFailed\n"));
                 assertTrue(text.contains("Feather Wand soft failures: 2"));
                 assertTrue(text.contains("Response 503 · Expected status 200 from the checkout service."));
                 assertTrue(text.indexOf("Top failing samplers") < text.indexOf("Sampler response times"));
@@ -72,7 +84,7 @@ class SmokeRunCardTest {
     void allPassOmitsSoftFailuresAndUnavailablePercentiles() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             String text = text(new SmokeRunCard(example(PLAN, false), FONT));
-            assertTrue(text.contains("Passed · JMeter error rate:"));
+            assertTrue(text.contains("Passed\nJMeter error rate:"));
             assertTrue(text.contains("Smoke check only. Not load test results."));
             assertFalse(text.contains("Top failing samplers"));
             assertFalse(text.contains("soft failures"));
@@ -97,7 +109,7 @@ class SmokeRunCardTest {
         SwingUtilities.invokeAndWait(() -> {
             var transaction = new Transaction("Checkout SLA", 1, 1, latency(214, 214), Optional.empty());
             String text = text(new SmokeRunCard(example(PLAN, false, false, List.of(transaction)), FONT));
-            assertTrue(text.contains("Failed · JMeter error rate:"));
+            assertTrue(text.contains("Failed\nJMeter error rate:"));
             assertTrue(text.contains("(0/80)"));
             assertTrue(text.contains("Checkout SLA · Failed"));
         });
@@ -117,39 +129,36 @@ class SmokeRunCardTest {
                 for (boolean dark : new boolean[]{true, false}) {
                     LafManager.install(dark ? new DarculaTheme() : new IntelliJTheme());
                     assertEquals(dark, ThemeColors.isDark());
+                    String theme = dark ? "darcula-" : "light-";
                     for (String variant : List.of("all-pass", "failures", "transactions")) {
                         SmokeRunCard card = new SmokeRunCard(example(PLAN, !variant.equals("all-pass"), false,
                                 variant.equals("transactions") ? transactions() : List.of()), FONT);
-                        int width = 420;
-                        card.setSize(width, 1);
-                        int height = card.getPreferredSize().height;
-                        card.setSize(width, height);
-                        card.doLayout();
-                        for (Component child : card.getComponents()) {
+                        var image = render(card);
+                        for (Component child : card.body().getComponents()) {
                             if (child instanceof JTextArea area) {
                                 assertTrue(area.modelToView2D(area.getDocument().getLength()).getMaxY()
                                         <= area.getHeight() - area.getInsets().bottom, area.getText());
                             }
                         }
-                        var image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
-                        var graphics = image.createGraphics();
-                        try {
-                            card.printAll(graphics);
-                        } finally {
-                            graphics.dispose();
-                        }
-                        Component strip = Arrays.stream(card.getComponents())
-                                .filter(javax.swing.JPanel.class::isInstance).findFirst().orElseThrow();
-                        int y = strip.getY() + strip.getHeight() / 2;
-                        int x = strip.getX();
+                        Component strip = Arrays.stream(card.body().getComponents())
+                                .filter(JPanel.class::isInstance).findFirst().orElseThrow();
+                        var origin = SwingUtilities.convertPoint(strip, 0, strip.getHeight() / 2, card);
+                        int y = origin.y;
+                        int x = origin.x;
                         assertEquals(ThemeColors.accent().getRGB(), image.getRGB(x + 10, y));
                         assertNotEquals(image.getRGB(x + 10, y), image.getRGB(x + strip.getWidth() / 2, y));
                         if (screenshots != null) {
-                            ImageIO.write(image, "png", screenshots.resolve((dark ? "darcula-" : "light-")
-                                    + variant + ".png").toFile());
+                            ImageIO.write(image, "png", screenshots.resolve(theme + variant + ".png").toFile());
                         }
                         card.setSize(160, 1);
-                        assertTrue(card.getPreferredSize().height > height);
+                        assertTrue(card.getPreferredSize().height > image.getHeight());
+                    }
+                    if (screenshots != null) {
+                        var result = new FixResult(FixResult.Status.FIXED, 1, 3, 0, 3,
+                                1, 0, null, List.of(), List.of(), "");
+                        var fix = new FixResultCard(result, () -> true, () -> { }, () -> { });
+                        fix.applyFont(FONT);
+                        ImageIO.write(render(fix), "png", screenshots.resolve(theme + "fix-result.png").toFile());
                     }
                 }
             } catch (Exception e) {
@@ -164,9 +173,38 @@ class SmokeRunCardTest {
         });
     }
 
-    private static String text(Container card) {
-        return Arrays.stream(card.getComponents()).filter(JTextArea.class::isInstance)
-                .map(JTextArea.class::cast).map(JTextArea::getText)
+    private static BufferedImage render(JPanel card) {
+        int width = 420;
+        card.setSize(width, 1);
+        int height = card.getPreferredSize().height;
+        card.setSize(width, height);
+        layout(card);
+        var image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+        var graphics = image.createGraphics();
+        try {
+            graphics.setColor(ThemeColors.surface());
+            graphics.fillRect(0, 0, width, height);
+            card.printAll(graphics);
+        } finally {
+            graphics.dispose();
+        }
+        return image;
+    }
+
+    private static void layout(Container container) {
+        container.doLayout();
+        for (Component child : container.getComponents()) {
+            if (child instanceof Container nested) {
+                layout(nested);
+            }
+        }
+    }
+
+    private static String text(SmokeRunCard card) {
+        return card.titleLabel().getText() + "\n" + Arrays.stream(card.body().getComponents())
+                .map(child -> child instanceof JTextArea area ? area.getText()
+                        : child instanceof JLabel label ? label.getText() : "")
+                .filter(label -> !label.isEmpty())
                 .collect(java.util.stream.Collectors.joining("\n"));
     }
 

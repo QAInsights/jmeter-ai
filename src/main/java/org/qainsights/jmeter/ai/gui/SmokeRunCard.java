@@ -1,6 +1,5 @@
 package org.qainsights.jmeter.ai.gui;
 
-import java.awt.Color;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.Font;
@@ -17,29 +16,34 @@ import javax.swing.BoxLayout;
 import javax.swing.JPanel;
 import javax.swing.JTextArea;
 import javax.swing.text.View;
+import org.qainsights.jmeter.ai.gui.ds.DsCard;
+import org.qainsights.jmeter.ai.gui.ds.DsPill;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 import org.qainsights.jmeter.ai.smoke.SmokeRunSnapshot;
 import org.qainsights.jmeter.ai.smoke.SmokeRunSnapshot.Sampler;
 
-final class SmokeRunCard extends JPanel {
-    private enum Style { TITLE, HEADING, BODY, CAPTION, STATUS }
+final class SmokeRunCard extends DsCard {
+    private enum Style { HEADING, BODY, CAPTION }
 
     private final SmokeRunSnapshot run;
     private final List<CardText> text = new ArrayList<>();
+    private final List<DsPill> pills = new ArrayList<>();
+    private Font baseFont;
 
     SmokeRunCard(SmokeRunSnapshot run, Font font) {
+        super(Variant.SUBTLE, "Smoke run · " + count(run.usersStarted(), "user")
+                + " · " + count(run.samples(), "sample"), null);
         this.run = run;
-        setOpaque(true);
-        setAlignmentX(Component.LEFT_ALIGNMENT);
-        setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
+        setBodyLayout(new BoxLayout(body(), BoxLayout.Y_AXIS));
 
-        line("Smoke run · " + count(run.usersStarted(), "user") + " · " + count(run.samples(), "sample"),
-                Style.TITLE);
+        pill(outcome(), outcomeTone()).withStatusDot(true);
         if (run.source() == SmokeRunSnapshot.Source.FIX_INTERMEDIATE) {
-            line("Make it pass · Intermediate check", Style.CAPTION);
+            gap(UiTokens.SPACE_1);
+            pill("Make it pass · Intermediate check", DsPill.Tone.NEUTRAL);
         } else if (run.source() == SmokeRunSnapshot.Source.FIX_FINAL) {
-            line("Make it pass · Final check", Style.CAPTION);
+            gap(UiTokens.SPACE_1);
+            pill("Make it pass · Final check", DsPill.Tone.NEUTRAL);
         }
         gap(UiTokens.SPACE_2);
         NumberFormat rate = NumberFormat.getPercentInstance();
@@ -47,8 +51,8 @@ final class SmokeRunCard extends JPanel {
         rate.setMinimumFractionDigits(2);
         String errorRate = run.jmeterErrors() > 0 && run.errorRate() < 0.0001
                 ? "< " + rate.format(0.0001) : rate.format(run.errorRate());
-        line(outcome() + " · JMeter error rate: " + (run.samples() == 0 ? "—" : errorRate)
-                + " (" + run.jmeterErrors() + "/" + run.samples() + ")", Style.STATUS);
+        line("JMeter error rate: " + (run.samples() == 0 ? "—" : errorRate)
+                + " (" + run.jmeterErrors() + "/" + run.samples() + ")", Style.BODY);
         if (run.softFailures() > 0) {
             line("Feather Wand soft failures: " + run.softFailures(), Style.BODY);
         }
@@ -83,7 +87,8 @@ final class SmokeRunCard extends JPanel {
                 var latency = sampler.latency();
                 line(latencyText(latency), Style.CAPTION);
                 if (latency.maxMillis().isPresent()) {
-                    add(new ResponseTimeStrip(latency.medianMillis().orElse(0), latency.maxMillis().getAsLong(), scale));
+                    body().add(new ResponseTimeStrip(latency.medianMillis().orElse(0),
+                            latency.maxMillis().getAsLong(), scale));
                 }
             }
         }
@@ -131,6 +136,12 @@ final class SmokeRunCard extends JPanel {
         return run.jmeterErrors() > 0 || run.softFailures() > 0 || run.hasTransactionFailures();
     }
 
+    private DsPill.Tone outcomeTone() {
+        if (run.timedOut() || run.stopped()) return DsPill.Tone.WARNING;
+        if (failed()) return DsPill.Tone.ERROR;
+        return run.samples() == 0 ? DsPill.Tone.WARNING : DsPill.Tone.SUCCESS;
+    }
+
     private static String count(long value, String singular) {
         return value + " " + singular + (value == 1 ? "" : "s");
     }
@@ -145,20 +156,32 @@ final class SmokeRunCard extends JPanel {
     }
 
     private void gap(int height) {
-        add(Box.createVerticalStrut(height));
+        body().add(Box.createVerticalStrut(height));
+    }
+
+    private DsPill pill(String label, DsPill.Tone tone) {
+        DsPill pill = new DsPill(label, tone);
+        pill.setAlignmentX(Component.LEFT_ALIGNMENT);
+        pills.add(pill);
+        body().add(pill);
+        return pill;
     }
 
     private void line(String content, Style style) {
         CardText line = new CardText(content, style);
         text.add(line);
-        add(line);
+        body().add(line);
     }
 
     void applyFont(Font font) {
+        baseFont = font;
+        titleLabel().setFont(UiTokens.label(font));
+        for (DsPill pill : pills) {
+            pill.setFont(UiTokens.caption(font));
+        }
         for (CardText line : text) {
             line.setFont(switch (line.style) {
-                case TITLE -> UiTokens.heading(font);
-                case HEADING, STATUS -> UiTokens.label(font);
+                case HEADING -> UiTokens.label(font);
                 case BODY -> UiTokens.body(font);
                 case CAPTION -> UiTokens.caption(font);
             });
@@ -167,19 +190,14 @@ final class SmokeRunCard extends JPanel {
     }
 
     void applyTheme() {
-        Color background = ThemeColors.surface();
-        setBackground(background);
-        setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, ThemeColors.separator()),
-                BorderFactory.createEmptyBorder(UiTokens.SPACE_3, UiTokens.SPACE_3,
-                        UiTokens.SPACE_3, UiTokens.SPACE_3)));
+        refreshTheme();
+        for (DsPill pill : pills) {
+            pill.setTone(pill.tone());
+        }
+        applyFont(baseFont);
         for (CardText line : text) {
-            line.setForeground(switch (line.style) {
-                case CAPTION -> ThemeColors.secondaryText(background);
-                case STATUS -> run.timedOut() || run.stopped() ? ThemeColors.warning()
-                        : failed() ? ThemeColors.error()
-                        : run.samples() == 0 ? ThemeColors.warning() : ThemeColors.success();
-                default -> ThemeColors.foreground();
-            });
+            line.setForeground(line.style == Style.CAPTION ? ThemeColors.secondaryText(ThemeColors.surface())
+                    : ThemeColors.foreground());
         }
         repaint();
     }
@@ -197,7 +215,8 @@ final class SmokeRunCard extends JPanel {
     @Override
     public Dimension getPreferredSize() {
         int height = getInsets().top + getInsets().bottom;
-        for (Component child : getComponents()) {
+        height += titleLabel().getPreferredSize().height + UiTokens.SPACE_2;
+        for (Component child : body().getComponents()) {
             height += child.getPreferredSize().height;
         }
         return new Dimension(0, height);
