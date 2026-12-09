@@ -17,9 +17,11 @@ import java.util.function.Consumer;
 
 import javax.swing.SwingUtilities;
 
+import org.apache.jmeter.config.ConfigTestElement;
 import org.apache.jmeter.control.LoopController;
 import org.apache.jmeter.gui.tree.JMeterTreeModel;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
+import org.apache.jmeter.protocol.http.sampler.HTTPSamplerBase;
 import org.apache.jmeter.protocol.http.sampler.HTTPSamplerProxy;
 import org.apache.jmeter.samplers.SampleResult;
 import org.apache.jmeter.testelement.TestPlan;
@@ -33,6 +35,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.qainsights.jmeter.ai.agent.AgentChatModelFactory;
 import org.qainsights.jmeter.ai.agent.JMeterAgent;
+import org.qainsights.jmeter.ai.agent.jmeter.TestPlanRunner.TestExecutionException;
 import org.qainsights.jmeter.ai.agent.jmeter.TestResultsRunner;
 import org.qainsights.jmeter.ai.agent.jmeter.TestRunController;
 import org.qainsights.jmeter.ai.agent.jmeter.TestRunSummary;
@@ -83,6 +86,29 @@ class GuidedFirstRunRunnerTest {
         assertEquals("https", sampler.getProtocol());
         assertEquals(8443, sampler.getPortIfSpecified());
         assertEquals("/check?q=one", sampler.getUrl().getFile());
+        assertDoesNotThrow(() -> GuidedFirstRunRunner.validateScopedTree(model.getTestPlan(), target));
+    }
+
+    @Test
+    void starterRecoveryFillsDomainWhenHttpDefaultsOnlySetProtocol() throws Exception {
+        JMeterTreeModel model = new JMeterTreeModel();
+        JMeterTreeNode plan = (JMeterTreeNode) model.getTestPlan().list().iterator().next();
+        ConfigTestElement defaults = new ConfigTestElement();
+        defaults.setProperty(HTTPSamplerBase.PROTOCOL, "https");
+        model.addComponent(defaults, plan);
+        JMeterTreeNode group = model.addComponent(new ThreadGroup(), plan);
+        HTTPSamplerProxy sampler = new HTTPSamplerProxy();
+        JMeterTreeNode request = model.addComponent(sampler, group);
+        FirstRunTarget target = FirstRunTarget.demoTarget();
+
+        TestExecutionException missingDomain = assertThrows(TestExecutionException.class,
+                () -> GuidedFirstRunRunner.validateScopedTree(model.getTestPlan(), target));
+        assertTrue(missingDomain.getMessage().contains("Sampler is missing a target domain"));
+
+        assertSame(request, GuidedFirstRunRunner.completeStarterPlan(model.getTestPlan(), target,
+                (parent, alias, name) -> fail("Reuse the unconfigured agent-created sampler")));
+        assertEquals(target.host(), sampler.getDomain());
+        assertEquals("https", defaults.getPropertyAsString(HTTPSamplerBase.PROTOCOL));
         assertDoesNotThrow(() -> GuidedFirstRunRunner.validateScopedTree(model.getTestPlan(), target));
     }
 

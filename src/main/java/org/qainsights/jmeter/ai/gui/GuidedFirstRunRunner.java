@@ -1087,7 +1087,7 @@ final class GuidedFirstRunRunner {
     }
 
     static JMeterTreeNode completeStarterPlan(HashTree tree, FirstRunTarget target, ElementAdder adder) {
-        if (tree == null || tree.isEmpty() || hasHttpDestinationDefaults(tree)) {
+        if (tree == null || tree.isEmpty() || hasHttpDomainDefault(tree)) {
             return null;
         }
         JMeterTreeNode samplerNode = firstHttpSampler(tree);
@@ -1148,18 +1148,16 @@ final class GuidedFirstRunRunner {
         return null;
     }
 
-    private static boolean hasHttpDestinationDefaults(HashTree tree) {
+    private static boolean hasHttpDomainDefault(HashTree tree) {
         if (tree == null) {
             return false;
         }
         for (Object key : tree.list()) {
             if (elementOf(key) instanceof ConfigTestElement config
-                    && (!config.getPropertyAsString(HTTPSamplerBase.DOMAIN).isBlank()
-                        || !config.getPropertyAsString(HTTPSamplerBase.PROTOCOL).isBlank()
-                        || !config.getPropertyAsString(HTTPSamplerBase.PORT).isBlank())) {
+                    && !config.getPropertyAsString(HTTPSamplerBase.DOMAIN).isBlank()) {
                 return true;
             }
-            if (hasHttpDestinationDefaults(tree.getTree(key))) {
+            if (hasHttpDomainDefault(tree.getTree(key))) {
                 return true;
             }
         }
