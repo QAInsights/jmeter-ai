@@ -525,8 +525,9 @@ final class PlanReviewCard extends DsCard {
     }
 
     private static JLabel plainLabel(String value) {
-        JLabel label = new JLabel(value);
+        JLabel label = new JLabel();
         label.putClientProperty("html.disable", Boolean.TRUE);
+        label.setText(value);
         return label;
     }
 

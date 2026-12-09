@@ -14,6 +14,7 @@ import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JLabel;
 import javax.swing.SwingUtilities;
+import javax.swing.plaf.basic.BasicHTML;
 
 import org.junit.jupiter.api.Test;
 import org.qainsights.jmeter.ai.agent.jmeter.InteractivePlanReview.Decision;
@@ -26,6 +27,7 @@ import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.PathEntry;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PlanReviewCardTest {
@@ -34,6 +36,18 @@ class PlanReviewCardTest {
     private final Group child = group("Sampler", Set.of(parent.id()));
     private final Group other = group("Timer", Set.of());
     private final PlanChangeSet changes = new PlanChangeSet(List.of(parent, child, other));
+
+    @Test
+    void rendersMarkupLikeNodeNamesAsPlainText() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            String name = "<html><b>Sampler</b></html>";
+            var card = new PlanReviewCard(new PlanChangeSet(List.of(group(name, Set.of()))),
+                    ignored -> { }, () -> false);
+            JLabel label = children(card).filter(JLabel.class::isInstance).map(JLabel.class::cast)
+                    .filter(candidate -> name.equals(candidate.getText())).findFirst().orElseThrow();
+            assertNull(label.getClientProperty(BasicHTML.propertyKey));
+        });
+    }
 
     @Test
     void mergesSharedAncestorsButKeepsSameNamedSiblingsAndFiltersAppliedTree() throws Exception {
