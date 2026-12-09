@@ -1,7 +1,11 @@
 package org.qainsights.jmeter.ai.gui;
 
+import java.util.List;
+
 import javax.swing.JTree;
+import javax.swing.SwingUtilities;
 import javax.swing.tree.DefaultTreeModel;
+import javax.swing.tree.TreePath;
 
 import org.apache.jmeter.config.ConfigTestElement;
 import org.apache.jmeter.gui.GuiPackage;
@@ -119,6 +123,37 @@ class TreeActivityGlowControllerTest {
         } finally {
             controller.handleRunFinished();
         }
+    }
+
+    @Test
+    void reducedMotionCommitHighlightsCollapsedAncestorWithoutStartingAnimation() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            JMeterTreeNode root = new JMeterTreeNode();
+            JMeterTreeNode parent = node("Controller");
+            JMeterTreeNode accepted = node("Accepted");
+            root.add(parent);
+            parent.add(accepted);
+            JTree tree = realTreeFor(root);
+            tree.collapsePath(new TreePath(parent.getPath()));
+            GuiPackage gui = mock(GuiPackage.class);
+            JMeterTreeListener listener = mock(JMeterTreeListener.class);
+            when(gui.getTreeListener()).thenReturn(listener);
+            when(listener.getJTree()).thenReturn(tree);
+            var controller = new TreeActivityGlowController();
+            try (MockedStatic<GuiPackage> mocked = mockStatic(GuiPackage.class);
+                 MockedStatic<AiConfig> config = mockStatic(AiConfig.class)) {
+                mocked.when(GuiPackage::getInstance).thenReturn(gui);
+                config.when(() -> AiConfig.getProperty(MotionPreference.REDUCE_MOTION_KEY, "false"))
+                        .thenReturn("true");
+                controller.handlePlanApplied(List.of(accepted));
+                controller.handleRunFinished();
+                assertSame(parent, controller.visibleNodeOrAncestor(accepted));
+                assertFalse(controller.isAnimating());
+                assertInstanceOf(AgentActivityCellRenderer.class, tree.getCellRenderer());
+            } finally {
+                controller.clear();
+            }
+        });
     }
 
     @Test

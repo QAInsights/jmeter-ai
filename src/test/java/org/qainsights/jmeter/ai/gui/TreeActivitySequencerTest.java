@@ -10,6 +10,33 @@ class TreeActivitySequencerTest {
     private static final long T0 = 1_000_000L;
 
     @Test
+    void commitPulsesFadeAndAdvanceWithoutWaitingForRunCompletion() {
+        var seq = new TreeActivitySequencer<String>(true);
+        seq.enqueue("first", T0);
+        seq.enqueue("second", T0);
+        long fadeStart = T0 + TreeActivitySequencer.MIN_VISIBLE_MILLIS;
+        assertEquals("first", seq.tick(fadeStart).getTarget());
+        assertTrue(seq.tick(fadeStart + 60).getAlpha() < 1f);
+        long next = fadeStart + TreeActivitySequencer.FADE_MILLIS;
+        assertEquals("second", seq.tick(next).getTarget());
+        seq.tick(next + TreeActivitySequencer.MIN_VISIBLE_MILLIS);
+        assertTrue(seq.tick(next + TreeActivitySequencer.MIN_VISIBLE_MILLIS
+                + TreeActivitySequencer.FADE_MILLIS).isIdle());
+    }
+
+    @Test
+    void reducedMotionUsesStaticHighlightsThenClearsThem() {
+        var seq = new TreeActivitySequencer<String>(true);
+        seq.enqueue("first", T0);
+        seq.enqueue("second", T0);
+        long next = T0 + TreeActivitySequencer.MIN_VISIBLE_MILLIS;
+        assertEquals(1f, seq.tick(next - 1, false).getAlpha());
+        assertEquals("second", seq.tick(next, false).getTarget());
+        assertEquals(1f, seq.tick(next, false).getAlpha());
+        assertTrue(seq.tick(next + TreeActivitySequencer.MIN_VISIBLE_MILLIS, false).isIdle());
+    }
+
+    @Test
     void tick_whenIdle_reportsIdleFrame() {
         TreeActivitySequencer<String> seq = new TreeActivitySequencer<>();
 

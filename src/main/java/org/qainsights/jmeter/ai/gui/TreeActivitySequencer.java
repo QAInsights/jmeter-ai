@@ -61,9 +61,18 @@ public final class TreeActivitySequencer<T> {
     }
 
     private final Deque<T> pending = new ArrayDeque<>();
+    private final boolean pulse;
     private State state = State.IDLE;
     private T active;
     private long phaseStartedAt;
+
+    public TreeActivitySequencer() {
+        this(false);
+    }
+
+    TreeActivitySequencer(boolean pulse) {
+        this.pulse = pulse;
+    }
 
     /** Convenience overload using {@code System.currentTimeMillis()} as "now". */
     public void enqueue(T target) {
@@ -82,7 +91,7 @@ public final class TreeActivitySequencer<T> {
         if (target == null) {
             return;
         }
-        if (state != State.SHOWING) {
+        if (state == State.IDLE || (!pulse && state == State.FADING)) {
             beginShowing(target, nowMillis);
             return;
         }
@@ -133,15 +142,28 @@ public final class TreeActivitySequencer<T> {
      * @param nowMillis current time, e.g. {@code System.currentTimeMillis()}
      */
     public synchronized Frame<T> tick(long nowMillis) {
+        return tick(nowMillis, true);
+    }
+
+    synchronized Frame<T> tick(long nowMillis, boolean fade) {
         if (state == State.SHOWING) {
             if (nowMillis - phaseStartedAt >= MIN_VISIBLE_MILLIS) {
-                if (!pending.isEmpty()) {
+                if (pulse && fade) {
+                    state = State.FADING;
+                    phaseStartedAt = nowMillis;
+                } else if (!pending.isEmpty()) {
                     beginShowing(pending.pollFirst(), nowMillis);
+                } else if (pulse) {
+                    reset();
                 }
             }
         } else if (state == State.FADING) {
-            if (nowMillis - phaseStartedAt >= FADE_MILLIS) {
-                reset();
+            if (!fade || nowMillis - phaseStartedAt >= FADE_MILLIS) {
+                if (pending.isEmpty()) {
+                    reset();
+                } else {
+                    beginShowing(pending.pollFirst(), nowMillis);
+                }
             }
         }
 

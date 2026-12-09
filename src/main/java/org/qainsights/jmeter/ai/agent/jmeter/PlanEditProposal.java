@@ -28,7 +28,7 @@ public final class PlanEditProposal {
     public record CommitResult(Status status, List<Group> applied, Map<NodeId, JMeterTreeNode> survivingNodes) {
         public CommitResult {
             applied = List.copyOf(applied);
-            survivingNodes = Map.copyOf(survivingNodes);
+            survivingNodes = Collections.unmodifiableMap(new LinkedHashMap<>(survivingNodes));
         }
     }
 

@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
@@ -43,18 +44,26 @@ public final class InteractivePlanReview {
     private final AgentReviewMode mode;
     private final Reviewer reviewer;
     private final Supplier<PlanEditProposal> capture;
+    private final Consumer<PlanEditProposal.CommitResult> onApplied;
     private boolean acceptForRun;
     private boolean appliedWithoutReview;
     private int appliedGroups;
 
-    public InteractivePlanReview(AgentReviewMode mode, Reviewer reviewer) {
-        this(mode, reviewer, PlanEditProposal::capture);
+    public InteractivePlanReview(AgentReviewMode mode, Reviewer reviewer,
+                                 Consumer<PlanEditProposal.CommitResult> onApplied) {
+        this(mode, reviewer, PlanEditProposal::capture, onApplied);
     }
 
     InteractivePlanReview(AgentReviewMode mode, Reviewer reviewer, Supplier<PlanEditProposal> capture) {
+        this(mode, reviewer, capture, ignored -> { });
+    }
+
+    InteractivePlanReview(AgentReviewMode mode, Reviewer reviewer, Supplier<PlanEditProposal> capture,
+                          Consumer<PlanEditProposal.CommitResult> onApplied) {
         this.mode = mode;
         this.reviewer = reviewer;
         this.capture = capture;
+        this.onApplied = onApplied;
     }
 
     public AgentReviewMode mode() {
@@ -71,6 +80,10 @@ public final class InteractivePlanReview {
 
     public static boolean stages(String toolName) {
         return StagedPlanTools.support(toolName) != StagedPlanTools.Support.NONE;
+    }
+
+    public static boolean readsProposal(String toolName) {
+        return StagedPlanTools.reads(toolName);
     }
 
     public boolean joins(String firstTool, String nextTool) {
@@ -135,6 +148,9 @@ public final class InteractivePlanReview {
         }
         appliedGroups += result.applied().size();
         appliedWithoutReview |= !prompts && !result.applied().isEmpty();
+        if (!result.survivingNodes().isEmpty()) {
+            onApplied.accept(result);
+        }
         acceptForRun |= decision.acceptForRun() && result.applied().size() == changes.groups().size();
         return outcomes(calls, staged, changes, result.applied(), null);
     }

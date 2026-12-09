@@ -19,11 +19,13 @@ import org.qainsights.jmeter.ai.agent.jmeter.PlanEditProposal;
 
 final class TranscriptPlanReviewer implements Reviewer {
     private final CommandCallback callback;
+    private final Runnable onUndo;
     private final List<PlanReviewCard> applied = new ArrayList<>();
     private PlanReviewCard active;
 
-    TranscriptPlanReviewer(CommandCallback callback) {
+    TranscriptPlanReviewer(CommandCallback callback, Runnable onUndo) {
         this.callback = callback;
+        this.onUndo = onUndo;
     }
 
     @Override
@@ -44,6 +46,7 @@ final class TranscriptPlanReviewer implements Reviewer {
                 callback.addToConversationHistory("The user undid a plan review card, reverting its approved changes. "
                         + "Other changes may still be applied. Read the live plan before relying on earlier edits, "
                         + "and do not reapply the undone changes unless explicitly asked.");
+                onUndo.run();
                 return true;
             });
             PlanReviewCard card = active;

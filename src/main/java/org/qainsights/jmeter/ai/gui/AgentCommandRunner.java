@@ -188,9 +188,9 @@ final class AgentCommandRunner {
         AtomicBoolean attemptedUnstagedEdit = new AtomicBoolean();
         AtomicBoolean editedPlan = new AtomicBoolean();
         AgentReviewMode mode = cb.getAgentReviewMode();
-        TranscriptPlanReviewer reviewer = new TranscriptPlanReviewer(cb);
+        TranscriptPlanReviewer reviewer = new TranscriptPlanReviewer(cb, glowController::clear);
         InteractivePlanReview review = new InteractivePlanReview(
-                mode == null ? AgentReviewMode.configured() : mode, reviewer);
+                mode == null ? AgentReviewMode.configured() : mode, reviewer, glowController::onPlanApplied);
         org.qainsights.jmeter.ai.fix.PlanBackup backups = new org.qainsights.jmeter.ai.fix.PlanBackup();
         AtomicReference<Thread> runningThread = new AtomicReference<>();
 
@@ -250,7 +250,9 @@ final class AgentCommandRunner {
                                                 if (changesPlan(call)) {
                                                     attemptedUnstagedEdit.set(true);
                                                 }
-                                                glowController.onToolCallStarted(elementIdOf(call));
+                                                if (!InteractivePlanReview.readsProposal(call.getName())) {
+                                                    glowController.onToolCallStarted(elementIdOf(call));
+                                                }
                                             }
                                         },
                                         reasoning -> {
@@ -485,6 +487,7 @@ final class AgentCommandRunner {
                 }
             }
             boolean savedFileChanged = backups.restoreAndCheckSavedFileChanged(backupFile);
+            glowController.clear();
             cb.appendMessageToChat("Restored the test plan to its state before the agent run.");
             if (savedFileChanged) {
                 cb.appendMessageToChat("Your saved file still has later changes. Save the plan to keep the undo.");
