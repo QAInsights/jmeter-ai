@@ -620,8 +620,9 @@ class ProviderSetupDialogTest {
                 ProviderConnectionTester.Outcome.NO_MODELS, 0, List.of(), 200, null);
         var notFound = new ProviderConnectionTester.Result(
                 ProviderConnectionTester.Outcome.HTTP_ERROR, 0, List.of(), 404, null);
-        assertTrue(ProviderSetupDialog.ollamaTestFailure(noModels).contains("ollama pull"));
-        assertTrue(ProviderSetupDialog.ollamaTestFailure(notFound).contains("Got HTTP 404"));
+        assertTrue(ProviderSetupDialog.ollamaTestFailure(noModels, "llama3.1:8b").contains("ollama pull llama3.1:8b"));
+        assertTrue(ProviderSetupDialog.ollamaTestFailure(noModels, " ").contains("ollama pull deepseek-r1:1.5b"));
+        assertTrue(ProviderSetupDialog.ollamaTestFailure(notFound, "").contains("Got HTTP 404"));
     }
 
     @Test

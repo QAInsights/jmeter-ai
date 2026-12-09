@@ -21,6 +21,7 @@ import java.util.function.Consumer;
 
 // Ollama Help https://ollama4j.github.io/ollama4j/intro
 public class OllamaAiService implements AiService {
+    private static final String INVALID_ENDPOINT = "Set a valid Ollama host and port in Connect a provider (Ollama).";
 
     private static final Logger logger = LoggerFactory.getLogger(OllamaAiService.class);
     private final Ollama ollamaClient;
@@ -41,9 +42,15 @@ public class OllamaAiService implements AiService {
 
 
     public OllamaAiService() {
-        this.host = ProviderConnectionTester.ollamaBaseUrl(
-                AiConfig.getProperty("ollama.host", "http://localhost"),
-                AiConfig.getProperty("ollama.port", "11434"));
+        String endpoint = null;
+        try {
+            endpoint = ProviderConnectionTester.ollamaBaseUrl(
+                    AiConfig.getProperty("ollama.host", "http://localhost"),
+                    AiConfig.getProperty("ollama.port", "11434"));
+        } catch (IllegalArgumentException e) {
+            logger.warn("Invalid saved Ollama endpoint. {}", INVALID_ENDPOINT);
+        }
+        this.host = endpoint;
 
         this.model = AiConfig.getProperty("ollama.default.model", "deepseek-r1:1.5b");
         this.temperature = parseTemperature(AiConfig.getProperty("ollama.temperature", "0.5"));
@@ -51,8 +58,10 @@ public class OllamaAiService implements AiService {
         this.isThinkingModeEnabled = AiConfig.getProperty("ollama.thinking.mode", "DISABLED").equalsIgnoreCase("enabled");
         this.thinkingMode = parseThinkingMode(AiConfig.getProperty("ollama.thinking.level", "MEDIUM"));
         this.requestTimeoutSeconds = parseTimeout(AiConfig.getProperty("ollama.request.timeout.seconds", "120"));
-        this.ollamaClient = new Ollama(this.host);
-        this.ollamaClient.setRequestTimeoutSeconds(this.requestTimeoutSeconds);
+        this.ollamaClient = host == null ? null : new Ollama(host);
+        if (ollamaClient != null) {
+            ollamaClient.setRequestTimeoutSeconds(requestTimeoutSeconds);
+        }
         String configuredPrompt = AiConfig.getProperty("ollama.system.prompt", "");
         this.systemPrompt = (configuredPrompt != null && !configuredPrompt.isEmpty())
                 ? configuredPrompt : Constants.DEFAULT_JMETER_SYSTEM_PROMPT;
@@ -99,6 +108,7 @@ public class OllamaAiService implements AiService {
     }
 
     public boolean isReachable() {
+        if (ollamaClient == null) return false;
         try {
             return this.ollamaClient.ping();
         } catch (Exception e) {
@@ -108,7 +118,7 @@ public class OllamaAiService implements AiService {
     }
 
     public boolean isValidModel(String configuredModel) {
-        if (configuredModel == null || configuredModel.isEmpty()) {
+        if (ollamaClient == null || configuredModel == null || configuredModel.isEmpty()) {
             return false;
         }
         try {
@@ -126,6 +136,7 @@ public class OllamaAiService implements AiService {
     }
 
     public List<Model> listModels() {
+        if (ollamaClient == null) return List.of();
         try {
             return this.ollamaClient.listModels();
         } catch (Exception e) {
@@ -223,7 +234,7 @@ public class OllamaAiService implements AiService {
 
     /** Seam over the Ollama {@code /api/show} call for tests. */
     String[] fetchCapabilities(String model) throws Exception {
-        ModelDetail detail = ollamaClient.getModelDetails(model);
+        ModelDetail detail = requireClient().getModelDetails(model);
         return detail != null ? detail.getCapabilities() : null;
     }
 
@@ -253,6 +264,7 @@ public class OllamaAiService implements AiService {
 
     @Override
     public String generateResponse(List<String> messages, String systemPrompt) {
+        if (ollamaClient == null) return "Error: " + INVALID_ENDPOINT;
 
         OllamaChatRequest request = OllamaChatRequest.builder();
         OllamaChatResult result = null;
@@ -359,7 +371,7 @@ public class OllamaAiService implements AiService {
 
                 // chat() blocks until the stream finishes; the returned result's
                 // final (done=true) response model carries the eval counts.
-                OllamaChatResult streamResult = ollamaClient.chat(request, observer);
+                OllamaChatResult streamResult = requireClient().chat(request, observer);
 
                 if (!Thread.currentThread().isInterrupted()) {
                     if (usageStats != null && streamResult != null
@@ -385,6 +397,13 @@ public class OllamaAiService implements AiService {
         streamThread.setDaemon(true);
         streamThread.start();
         return streamThread::interrupt;
+    }
+
+    private Ollama requireClient() {
+        if (ollamaClient == null) {
+            throw new IllegalStateException(INVALID_ENDPOINT);
+        }
+        return ollamaClient;
     }
 
     private OllamaChatRequest buildOllamaChatRequest(OllamaChatRequest request) {

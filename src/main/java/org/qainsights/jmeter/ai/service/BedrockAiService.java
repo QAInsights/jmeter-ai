@@ -16,6 +16,7 @@ import software.amazon.awssdk.http.urlconnection.UrlConnectionHttpClient;
 import software.amazon.awssdk.http.nio.netty.NettyNioAsyncHttpClient;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.bedrock.BedrockClient;
+import software.amazon.awssdk.services.bedrock.auth.scheme.BedrockAuthSchemeProvider;
 import software.amazon.awssdk.services.bedrock.model.FoundationModelSummary;
 import software.amazon.awssdk.services.bedrock.model.InferenceProfileModel;
 import software.amazon.awssdk.services.bedrock.model.InferenceProfileSummary;
@@ -23,6 +24,7 @@ import software.amazon.awssdk.services.bedrock.model.ListFoundationModelsRespons
 import software.amazon.awssdk.services.bedrock.model.ListInferenceProfilesResponse;
 import software.amazon.awssdk.services.bedrockruntime.BedrockRuntimeAsyncClient;
 import software.amazon.awssdk.services.bedrockruntime.BedrockRuntimeClient;
+import software.amazon.awssdk.services.bedrockruntime.auth.scheme.BedrockRuntimeAuthSchemeProvider;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -100,19 +102,24 @@ public class BedrockAiService implements AiService {
             log.info("Using Bedrock API key (bearer token) authentication");
             String token = bearerToken.trim();
             SdkTokenProvider tokens = StaticTokenProvider.create(() -> token);
+            List<String> authPreference = List.of("httpBearerAuth");
+            var runtimeAuth = BedrockRuntimeAuthSchemeProvider.defaultProvider(authPreference);
             discoveryCredentials = null;
             syncClient = BedrockRuntimeClient.builder()
                     .tokenProvider(tokens)
+                    .authSchemeProvider(runtimeAuth)
                     .region(region)
                     .httpClient(UrlConnectionHttpClient.builder().build())
                     .build();
             streamClient = BedrockRuntimeAsyncClient.builder()
                     .tokenProvider(tokens)
+                    .authSchemeProvider(runtimeAuth)
                     .region(region)
                     .httpClient(NettyNioAsyncHttpClient.builder().build())
                     .build();
             listClient = BedrockClient.builder()
                     .tokenProvider(tokens)
+                    .authSchemeProvider(BedrockAuthSchemeProvider.defaultProvider(authPreference))
                     .region(region)
                     .httpClient(UrlConnectionHttpClient.builder().build())
                     .build();

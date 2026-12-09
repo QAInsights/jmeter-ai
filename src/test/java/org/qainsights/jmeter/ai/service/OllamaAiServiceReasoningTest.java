@@ -8,6 +8,9 @@ import org.qainsights.jmeter.ai.service.reasoning.ReasoningSettings;
 import org.qainsights.jmeter.ai.utils.AiConfig;
 
 import java.util.Collections;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -39,6 +42,21 @@ class OllamaAiServiceReasoningTest {
     @AfterEach
     void tearDown() {
         aiConfigMockedStatic.close();
+    }
+
+    @Test
+    void invalidSavedEndpointLeavesOllamaUnavailableWithoutFailingInitialization() throws Exception {
+        aiConfigMockedStatic.when(() -> AiConfig.getProperty("ollama.host", "http://localhost"))
+                .thenReturn("http://localhost/not-an-ollama-endpoint");
+        OllamaAiService unavailable = new OllamaAiService();
+        assertFalse(unavailable.isReachable());
+        assertFalse(unavailable.isValidModel("llama3.1:8b"));
+        assertTrue(unavailable.listModels().isEmpty());
+        assertTrue(unavailable.generateResponse(List.of("hello")).contains("Set a valid Ollama host and port"));
+        var error = new CompletableFuture<Exception>();
+        unavailable.generateStreamResponse(List.of("hello"), "llama3.1:8b",
+                token -> {}, () -> {}, error::complete);
+        assertTrue(error.get(5, TimeUnit.SECONDS).getMessage().contains("Set a valid Ollama host and port"));
     }
 
     @Test

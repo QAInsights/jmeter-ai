@@ -1754,7 +1754,7 @@ final class ProviderSetupDialog extends DsDialog {
                 setStatus("Ollama is running at " + SafeText.redactUrls(ollamaUrl())
                         + " with " + result.modelCount() + " models", ThemeColors.success());
             } else {
-                setStatus(ollamaTestFailure(result), ThemeColors.error());
+                setStatus(ollamaTestFailure(result, selectedOllamaModel()), ThemeColors.error());
             }
         } else {
             switch (result.outcome()) {
@@ -1779,7 +1779,7 @@ final class ProviderSetupDialog extends DsDialog {
         updateActionButtons();
     }
 
-    static String ollamaTestFailure(ProviderConnectionTester.Result result) {
+    static String ollamaTestFailure(ProviderConnectionTester.Result result, String selectedModel) {
         return switch (result.outcome()) {
             case REFUSED -> "Connection refused. Start Ollama (ollama serve) and check the host and port.";
             case TIMEOUT -> "Ollama did not respond in time. Check the host, port and any firewall or proxy.";
@@ -1788,7 +1788,7 @@ final class ProviderSetupDialog extends DsDialog {
                     : "Got HTTP " + result.httpCode() + " from the Ollama URL. Check the server or proxy.";
             case INVALID_BODY -> "This URL did not return an Ollama model list. Check the host, port and proxy.";
             case NO_MODELS -> "Ollama is running but has no models — run ollama pull "
-                    + DEFAULT_OLLAMA_MODEL + ", then test again.";
+                    + (selectedModel.isBlank() ? DEFAULT_OLLAMA_MODEL : selectedModel) + ", then test again.";
             case AUTH_REJECTED -> "The Ollama server or proxy rejected the request. Check its access settings.";
             case RATE_LIMITED -> "The Ollama server or proxy is rate limiting requests. Try again shortly.";
             default -> "Could not reach Ollama. Check the host, port and network, and make sure Ollama is running.";
@@ -1905,8 +1905,7 @@ final class ProviderSetupDialog extends DsDialog {
             }
             settings.put("ollama.host", endpoint.host());
             settings.put("ollama.port", port);
-            Object model = ollamaModelCombo.getEditor().getItem();
-            String selectedModel = model == null ? "" : model.toString().trim();
+            String selectedModel = selectedOllamaModel();
             if (selectedModel.isBlank()) {
                 selectedModel = AiConfig.getProperty("ollama.default.model", DEFAULT_OLLAMA_MODEL);
             }
@@ -2064,6 +2063,11 @@ final class ProviderSetupDialog extends DsDialog {
         return result.httpCode() == 0
                 ? unexpectedProviderResponseCopy(result.reason())
                 : "The provider returned HTTP " + result.httpCode() + ". You can save anyway.";
+    }
+
+    private String selectedOllamaModel() {
+        Object model = ollamaModelCombo.getEditor().getItem();
+        return model == null ? "" : model.toString().trim();
     }
 
     private void updateOllamaModels(List<String> names) {
