@@ -85,6 +85,20 @@ class PlanEditProposalTest {
     }
 
     @Test
+    void selectsChildPropertyWithoutAcceptingControllersSiblingReorder() {
+        JMeterTreeNode controller = add(users, new GenericController(), "Container");
+        JMeterTreeNode child = add(controller, new HTTPSamplerProxy(), "Child");
+        PlanEditProposal proposal = capture();
+        stage(proposal, "reorder_element", controller, "new_index", 0);
+        stage(proposal, "update_element_property", child, "property", HTTPSamplerBase.RESPONSE_TIMEOUT, "value", 300);
+        PlanChangeSet review = proposal.review();
+        Group edit = review.groups().get(1);
+        assertEquals(List.of(edit), proposal.commit(review, Set.of(edit.id())).applied());
+        assertEquals(300, child.getTestElement().getPropertyAsInt(HTTPSamplerBase.RESPONSE_TIMEOUT));
+        assertSame(controller, users.getChildAt(1));
+    }
+
+    @Test
     void stagesRenameTypedUpdateAndToggleButAppliesOnlyTheChosenNode() {
         HTTPSamplerBase sampler = (HTTPSamplerBase) request.getTestElement();
         sampler.setProperty(new IntegerProperty(HTTPSamplerBase.RESPONSE_TIMEOUT, 5000));

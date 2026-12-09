@@ -59,7 +59,9 @@ final class PlanProposalChanges {
                 if (node.after() != null) {
                     NodeId parent = node.after().parent();
                     while (parent != null) {
-                        if (!before.containsKey(parent) || relocated.contains(parent)) {
+                        Node previous = before.get(parent);
+                        if (previous == null || !Objects.equals(previous.position().parent(),
+                                after.get(parent).position().parent())) {
                             require(requires, groupId, groupIds.get(parent));
                         }
                         parent = after.get(parent).position().parent();
