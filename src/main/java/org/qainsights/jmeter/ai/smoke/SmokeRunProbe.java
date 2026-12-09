@@ -8,6 +8,7 @@ import org.apache.jmeter.samplers.SampleResult;
 import org.apache.jmeter.testelement.AbstractTestElement;
 import org.apache.jmeter.testelement.TestPlan;
 import org.apache.jmeter.testelement.ThreadListener;
+import org.apache.jmeter.threads.JMeterContextService;
 import org.apache.jorphan.collections.HashTree;
 import org.qainsights.jmeter.ai.fix.SoftFailureDetector;
 import org.qainsights.jmeter.ai.service.session.TestPlanContext;
@@ -66,7 +67,7 @@ public final class SmokeRunProbe extends AbstractTestElement implements SampleLi
     }
 
     private FailingRequest record(SampleResult result) {
-        if (!TransactionController.isFromTransactionController(result)) {
+        if (!isTransaction(result)) {
             capture.record(result, SoftFailureDetector.reason(result) != null);
             return result.isSuccessful() ? null : SmokeRunCapture.failingRequest(result);
         }
@@ -82,7 +83,7 @@ public final class SmokeRunProbe extends AbstractTestElement implements SampleLi
     }
 
     private static SampleResult firstFailedRequest(SampleResult result) {
-        if (TransactionController.isFromTransactionController(result)) {
+        if (isTransaction(result)) {
             for (SampleResult child : result.getSubResults()) {
                 SampleResult failed = firstFailedRequest(child);
                 if (failed != null) {
@@ -92,6 +93,22 @@ public final class SmokeRunProbe extends AbstractTestElement implements SampleLi
             return null;
         }
         return result.isSuccessful() ? null : result;
+    }
+
+    private static boolean isTransaction(SampleResult result) {
+        if (TransactionController.isFromTransactionController(result)) {
+            return true;
+        }
+        // JMeter can publish parent samples on stop before setting the transaction response message.
+        // Only the transaction wrappers are ancestors of the last request in the JMeter thread context.
+        SampleResult previous = JMeterContextService.getContext().getPreviousResult();
+        for (SampleResult parent = previous == null ? null : previous.getParent();
+                parent != null; parent = parent.getParent()) {
+            if (parent == result) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static final class DefaultTransactionFailures extends AbstractTestElement implements SampleListener {

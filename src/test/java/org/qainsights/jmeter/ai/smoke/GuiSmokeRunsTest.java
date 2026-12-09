@@ -99,6 +99,41 @@ class GuiSmokeRunsTest {
         return controller;
     }
 
+    @Test
+    @Timeout(10)
+    void stopThreadRetainsFailedRequestInsideUnfinishedParentTransactions() throws Exception {
+        var executionTree = new AtomicReference<HashTree>();
+        var monitor = new GuiSmokeRuns(executionTree::get);
+        var snapshots = new LinkedBlockingQueue<SmokeRunSnapshot>();
+        HashTree source = plan(2, new DebugSampler(), false);
+        var body = source.getTree(source.getArray()[0]);
+        var group = (ThreadGroup) body.getArray()[0];
+        group.setProperty(ThreadGroup.ON_SAMPLE_ERROR, ThreadGroup.ON_SAMPLE_ERROR_STOPTHREAD);
+        var checkout = body.getTree(group).add(transaction("Checkout", true));
+        var payment = checkout.add(transaction("Payment", true));
+        var failure = new FailingSampler();
+        failure.setName("Pay");
+        payment.add(failure);
+        var skipped = new DebugSampler();
+        skipped.setName("Receipt");
+        checkout.add(skipped);
+        try (var ignored = SmokeRunEvents.subscribe(snapshots::add)) {
+            monitor.arm(TestPlanContext.NONE, Source.MANUAL, this);
+            runClonedPlan(source, executionTree);
+            var snapshot = snapshots.poll(5, TimeUnit.SECONDS);
+            assertNotNull(snapshot);
+            assertEquals(2, snapshot.samples());
+            assertEquals(1, snapshot.jmeterErrors());
+            assertEquals("Pay", snapshot.topFailures().get(0).label());
+            assertEquals(java.util.List.of("Checkout", "Payment"),
+                    snapshot.transactions().stream().map(SmokeRunSnapshot.Transaction::label).toList());
+            for (var transaction : snapshot.transactions()) {
+                assertEquals(1, transaction.failed());
+                assertEquals("Pay", transaction.failingRequest().orElseThrow().label());
+            }
+        }
+    }
+
     public static final class FailingSampler extends DebugSampler {
         @Override
         public SampleResult sample(Entry entry) {
