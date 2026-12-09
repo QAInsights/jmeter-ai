@@ -67,6 +67,60 @@ class GuidedFirstRunRunnerTest {
         JMeterUtils.setProperty("jmeter.ai.starter.enabled", "true");
     }
 
+    @Test
+    void starterRecoveryConfiguresTheExistingBlankSamplerWithTheApprovedDestination() throws Exception {
+        JMeterTreeModel model = new JMeterTreeModel();
+        JMeterTreeNode plan = (JMeterTreeNode) model.getTestPlan().list().iterator().next();
+        JMeterTreeNode group = model.addComponent(new ThreadGroup(), plan);
+        HTTPSamplerProxy sampler = new HTTPSamplerProxy();
+        sampler.setMethod("GET");
+        JMeterTreeNode request = model.addComponent(sampler, group);
+        FirstRunTarget target = FirstRunTarget.parseCustomUrl("https://example.test:8443/check?q=one").target();
+
+        assertSame(request, GuidedFirstRunRunner.completeStarterPlan(model.getTestPlan(), target,
+                (parent, alias, name) -> fail("Reuse the unconfigured agent-created sampler")));
+        assertEquals("example.test", sampler.getDomain());
+        assertEquals("https", sampler.getProtocol());
+        assertEquals(8443, sampler.getPortIfSpecified());
+        assertEquals("/check?q=one", sampler.getUrl().getFile());
+        assertDoesNotThrow(() -> GuidedFirstRunRunner.validateScopedTree(model.getTestPlan(), target));
+    }
+
+    @Test
+    void starterRecoveryCreatesAMissingSamplerUnderTheNewGroup() throws Exception {
+        JMeterTreeModel model = new JMeterTreeModel();
+        JMeterTreeNode plan = (JMeterTreeNode) model.getTestPlan().list().iterator().next();
+        JMeterTreeNode group = model.addComponent(new ThreadGroup(), plan);
+        JMeterTreeNode request = new JMeterTreeNode(new HTTPSamplerProxy(), model);
+        FirstRunTarget target = FirstRunTarget.demoTarget();
+
+        assertSame(request, GuidedFirstRunRunner.completeStarterPlan(model.getTestPlan(), target,
+                (parent, alias, name) -> {
+                    assertSame(group, parent);
+                    assertEquals("httpsampler", alias);
+                    model.insertNodeInto(request, parent, parent.getChildCount());
+                    return request;
+                }));
+        assertDoesNotThrow(() -> GuidedFirstRunRunner.validateScopedTree(model.getTestPlan(), target));
+    }
+
+    @Test
+    void starterRecoveryLeavesAnExplicitDifferentDestinationForValidationToReject() throws Exception {
+        JMeterTreeModel model = new JMeterTreeModel();
+        JMeterTreeNode plan = (JMeterTreeNode) model.getTestPlan().list().iterator().next();
+        JMeterTreeNode group = model.addComponent(new ThreadGroup(), plan);
+        HTTPSamplerProxy sampler = new HTTPSamplerProxy();
+        sampler.setDomain("other.example");
+        model.addComponent(sampler, group);
+        FirstRunTarget target = FirstRunTarget.demoTarget();
+
+        assertNull(GuidedFirstRunRunner.completeStarterPlan(model.getTestPlan(), target,
+                (parent, alias, name) -> fail("Do not replace the configured sampler")));
+        assertEquals("other.example", sampler.getDomain());
+        assertThrows(RuntimeException.class,
+                () -> GuidedFirstRunRunner.validateScopedTree(model.getTestPlan(), target));
+    }
+
     private static TestRunController idleController() {
         return new TestRunController() {
             @Override
