@@ -100,6 +100,9 @@ public final class SchemaGrounding {
             return null;
         }
         String trimmed = type.trim();
+        if (trimmed.startsWith("org.apache.jmeter.")) {
+            trimmed = trimmed.substring(trimmed.lastIndexOf('.') + 1);
+        }
         if (trimmed.isEmpty()) {
             return null;
         }
@@ -248,6 +251,8 @@ public final class SchemaGrounding {
         add(Category.SAMPLER, "JDBCSampler", "jdbcrequest", "Executes a SQL query against a JDBC connection.");
         add(Category.SAMPLER, "JSR223Sampler", "jsr223sampler", "Runs a JSR223 (e.g. Groovy) script as a sampler.");
         add(Category.SAMPLER, "DebugSampler", "debugsampler", "Emits JMeter/variable values for debugging.");
+        add(Category.SAMPLER, "TestAction", "flowcontrolaction",
+                "Flow Control Action: pauses or changes the flow of the running test.");
         add(Category.SAMPLER, "TCPSampler", "tcpsampler", "Sends a request over a raw TCP socket.");
         add(Category.SAMPLER, "FTPSampler", "ftprequest", "Performs an FTP get/put request.");
         add(Category.SAMPLER, "JavaSampler", "javarequest", "Invokes a Java sampler client class.");

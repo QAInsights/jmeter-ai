@@ -52,7 +52,8 @@ public final class AddElementHandler {
         ToolSpec spec = ToolSpec.builder(ADD_ELEMENT)
                 .description("Adds a new JMeter element of the given type under the specified parent element.")
                 .addParameter(ToolParameter.builder("element_type", ParamType.STRING)
-                        .description("Logical element type from the schema hierarchy, e.g. HTTPSamplerProxy.")
+                        .description("Type from the schema hierarchy, e.g. HTTPSamplerProxy (HTTP Request). "
+                                + "Call get_element_schema with that type for valid parent types.")
                         .required(true).build())
                 .addParameter(ToolParameter.builder("parent_id", ParamType.STRING)
                         .description("Tree-path id of the parent, e.g. 'Test Plan/Thread Group'.")
@@ -101,8 +102,10 @@ public final class AddElementHandler {
         JMeterTreeNode created = adder.add(parent, elementType.getAddAlias(), name);
         if (created == null) {
             return ToolResult.error(ERR_ADD_FAILED,
-                    "Could not add '" + type + "' under '" + parentId
-                            + "'. The parent may not accept this element type.");
+                    "Could not add '" + elementType.getType() + "' under '" + parentId + "' ("
+                            + parent.getTestElement().getClass().getSimpleName() + "). Parent types listed for "
+                            + elementType.getType() + ": " + String.join(", ", elementType.getValidParents())
+                            + ". If the parent is invalid, use get_tree_state to find a suitable parent id.");
         }
 
         String label = name == null ? type : type + " '" + name + "'";

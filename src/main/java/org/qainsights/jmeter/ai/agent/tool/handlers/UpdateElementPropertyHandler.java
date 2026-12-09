@@ -59,7 +59,9 @@ public final class UpdateElementPropertyHandler {
 
     public Tool tool() {
         ToolSpec spec = ToolSpec.builder(UPDATE_ELEMENT_PROPERTY)
-                .description("Sets a single property on an existing JMeter element.")
+                .description("Sets a single scalar property on an existing JMeter element. Use set_property_list "
+                        + "for Response Assertion patterns or set_structured_property_list for headers, arguments "
+                        + "and authorization entries.")
                 .addParameter(ToolParameter.builder("element_id", ParamType.STRING)
                         .description("Tree-path id of the element, e.g. 'Test Plan/Thread Group/HTTP Request'.")
                         .required(true).build())
@@ -105,14 +107,32 @@ public final class UpdateElementPropertyHandler {
             return ToolResult.error(ERR_INVALID_PROPERTY, "A non-empty 'property' key is required.");
         }
 
-        Optional<String> unknownKeyHint = unknownKeyHint(node.getTestElement(), property);
+        TestElement element = node.getTestElement();
+        String type = element.getClass().getSimpleName();
+        Optional<String> flatList = ElementPropertyCatalog.resolveFlatStringListProperty(type, property);
+        if (flatList.isPresent()) {
+            return ToolResult.error(ERR_INVALID_PROPERTY, "Use set_property_list with property '"
+                    + flatList.get() + "' and an array of strings in 'values'.");
+        }
+        Optional<String> structuredList = ElementPropertyCatalog.resolveStructuredListProperty(type, property);
+        if (structuredList.isPresent()) {
+            return ToolResult.error(ERR_INVALID_PROPERTY, "Use set_structured_property_list with property '"
+                    + structuredList.get() + "' and an array of objects in 'entries'; see get_element_schema for the fields.");
+        }
+        if (element.getProperty(property) instanceof NullProperty) {
+            property = ElementPropertyCatalog.resolveScalarProperty(type, property).orElse(property);
+        }
+        Optional<String> unknownKeyHint = unknownKeyHint(element, property);
         if (unknownKeyHint.isPresent()) {
             return ToolResult.error(ERR_INVALID_PROPERTY, unknownKeyHint.get());
         }
 
-        String value = string(args.get("value"));
-        Optional<String> invalidValueHint = ElementPropertyCatalog.invalidValueHint(
-                node.getTestElement().getClass().getSimpleName(), property, value);
+        Object rawValue = args.get("value");
+        if (!PlanEditArguments.isScalar(rawValue)) {
+            return ToolResult.error(ERR_INVALID_PROPERTY, "'value' must be a scalar (string, number or boolean).");
+        }
+        String value = String.valueOf(rawValue);
+        Optional<String> invalidValueHint = ElementPropertyCatalog.invalidValueHint(type, property, value);
         if (invalidValueHint.isPresent()) {
             return ToolResult.error(ERR_INVALID_PROPERTY, invalidValueHint.get());
         }
@@ -124,10 +144,8 @@ public final class UpdateElementPropertyHandler {
         }
         if (!updated) {
             return ToolResult.error(ERR_UPDATE_FAILED,
-                    "Could not set '" + property + "' on '" + elementId + "'. If this property holds a list or "
-                            + "table (e.g. an assertion's patterns, a header/argument list), it cannot be set as "
-                            + "plain text via update_element_property - leave it as-is and tell the user to add "
-                            + "it manually in the JMeter GUI.");
+                    "Could not set '" + property + "' on '" + elementId
+                            + "'. Use get_element_config to check the exact key and get_element_schema for supported edits.");
         }
 
         return ToolResult.ok("Set '" + property + "' = '" + value + "' on '" + elementId + "'.");

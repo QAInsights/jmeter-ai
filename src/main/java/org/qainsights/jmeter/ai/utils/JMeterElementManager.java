@@ -657,6 +657,8 @@ public class JMeterElementManager {
                 return "Thread Group";
             case "responseassert":
                 return "Response Assertion";
+            case "flowcontrolaction":
+                return "Flow Control Action";
             case "jsonassertion":
                 return "JSON Path Assertion";
             case "durationassertion":

@@ -11,6 +11,7 @@ import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.apache.jmeter.protocol.http.control.gui.HttpTestSampleGui;
 import org.apache.jmeter.protocol.http.modifier.RegExUserParameters;
 import org.apache.jmeter.protocol.http.sampler.HTTPSamplerProxy;
+import org.apache.jmeter.sampler.TestAction;
 import org.apache.jmeter.testelement.TestElement;
 import org.apache.jmeter.testelement.TestPlan;
 import org.apache.jmeter.threads.ThreadGroup;
@@ -508,6 +509,21 @@ class JMeterElementManagerAddElementTest {
             RegExUserParameters processor = assertInstanceOf(RegExUserParameters.class, g.addedElement());
             assertEquals("Extract user", processor.getName());
             verify(g.treeModel).addComponent(processor, sampler);
+        }
+    }
+
+    @Test
+    void addElementAddsFlowControlActionWithJMeterDisplayName() throws Exception {
+        JMeterTreeNode threadGroup = threadGroupNode();
+        Gui g = new Gui(threadGroup);
+        try (MockedStatic<GuiPackage> gui = mockStatic(GuiPackage.class)) {
+            gui.when(GuiPackage::getInstance).thenReturn(g.guiPackage);
+
+            String alias = new SchemaGrounding().get("Flow Control Action").getAddAlias();
+            assertTrue(JMeterElementManager.addElement(alias, null));
+            TestAction action = assertInstanceOf(TestAction.class, g.addedElement());
+            assertEquals("Flow Control Action", action.getName());
+            verify(g.treeModel).addComponent(action, threadGroup);
         }
     }
 

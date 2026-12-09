@@ -71,7 +71,8 @@ public final class SetPropertyListHandler {
                         .description("JMeter list property key, e.g. Asserion.test_strings.")
                         .required(true).build())
                 .addParameter(ToolParameter.builder("values", ParamType.STRING_ARRAY)
-                        .description("The full list of string values; replaces any existing entries. An empty array clears it.")
+                        .description("The full JSON array of strings, e.g. [\"200\", \"201\"]; replaces existing "
+                                + "entries. An empty array clears it.")
                         .required(true).build())
                 .addPrecondition("element_id must reference an element returned by get_tree_state")
                 .addPrecondition("property must be a flat string-list property for that element type "
@@ -116,10 +117,20 @@ public final class SetPropertyListHandler {
         }
 
         String resolvedProperty = canonical.get();
-        if (!(args.get("values") instanceof List<?> rawValues)) {
-            return ToolResult.error(ERR_INVALID_VALUES, "'values' must be an array; use [] to clear the list.");
+        List<?> rawValues = PlanEditArguments.array(args.get("values"));
+        if (rawValues == null) {
+            return ToolResult.error(ERR_INVALID_VALUES,
+                    "'values' must be a JSON array of strings, e.g. [\"200\", \"201\"]; use [] to clear the list.");
         }
-        List<String> values = stringList(rawValues);
+        List<String> values = new ArrayList<>();
+        for (int i = 0; i < rawValues.size(); i++) {
+            Object value = rawValues.get(i);
+            if (!PlanEditArguments.isScalar(value)) {
+                return ToolResult.error(ERR_INVALID_VALUES, "'values[" + i
+                        + "]' must be a string, not an object, array or null. Use \"\" for an empty string.");
+            }
+            values.add(String.valueOf(value));
+        }
 
         if (!updater.update(node, resolvedProperty, values)) {
             return ToolResult.error(ERR_UPDATE_FAILED,
@@ -196,13 +207,5 @@ public final class SetPropertyListHandler {
 
     private static String string(Object value) {
         return value == null ? "" : String.valueOf(value);
-    }
-
-    private static List<String> stringList(List<?> values) {
-        List<String> result = new ArrayList<>();
-        for (Object item : values) {
-            result.add(item == null ? "" : String.valueOf(item));
-        }
-        return result;
     }
 }
