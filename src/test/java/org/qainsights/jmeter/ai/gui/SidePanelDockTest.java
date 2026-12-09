@@ -34,6 +34,23 @@ class SidePanelDockTest {
     }
 
     @Test
+    void movesTheDividerWhenTheDockedPanelsMinimumWidthGrows() {
+        JSplitPane split = SidePanelDock.dock(contentPane, chat, 0.7, 1000, true);
+        contentPane.setSize(1000, 700);
+        layoutTree(contentPane);
+        assertTrue(chat.getWidth() < 480);
+
+        chat.setMinimumSize(new Dimension(480, 200));
+        SidePanelDock.keepRightMinimum(split);
+        layoutTree(contentPane);
+        assertEquals(480, chat.getWidth());
+
+        split.setDividerLocation(950);
+        layoutTree(contentPane);
+        assertEquals(480, chat.getWidth());
+    }
+
+    @Test
     void dockingAndUndockingRestoresMainAtCenter() {
         JSplitPane cliSplit = dock(cli, 0.65);
 

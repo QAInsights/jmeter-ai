@@ -15,6 +15,7 @@ import org.qainsights.jmeter.ai.utils.AiConfig;
  */
 public final class RecordingControlPanel extends JPanel {
 
+    private static final int STATUS_ICON_WIDTH = 8;
     private final RecordingSessionController controller;
     private final RecordingArtifactStore artifactStore;
     private final JToggleButton toggleBtn =
@@ -56,8 +57,24 @@ public final class RecordingControlPanel extends JPanel {
     }
 
     public void setCompact(boolean compact) {
+        if (this.compact == compact) {
+            return;
+        }
         this.compact = compact;
         updateStatus(controller.getSnapshot());
+    }
+
+    public int compactPreferredWidth() {
+        Insets insets = getInsets();
+        return insets.left + insets.right + toggleBtn.getPreferredSize().width
+                + STATUS_ICON_WIDTH + 3 * ((FlowLayout) getLayout()).getHgap();
+    }
+
+    public int expandedPreferredWidth() {
+        String status = statusLabel.getAccessibleContext().getAccessibleName();
+        return getPreferredSize().width + (compact && status != null
+                ? statusLabel.getFontMetrics(statusLabel.getFont()).stringWidth(status) + statusLabel.getIconTextGap()
+                : 0);
     }
 
     /** Opens recording setup when idle; does nothing if a session is already active. */
@@ -107,6 +124,7 @@ public final class RecordingControlPanel extends JPanel {
     }
 
     private void updateStatus(RecordingSessionSnapshot snapshot) {
+        String previousStatus = statusLabel.getAccessibleContext().getAccessibleName();
         RecordingSessionState state = snapshot.state();
         toggleBtn.setSelected(state != RecordingSessionState.OFF);
         String status = switch (state) {
@@ -123,7 +141,8 @@ public final class RecordingControlPanel extends JPanel {
         statusLabel.setText(compact ? null : status);
         statusLabel.setToolTipText(compact ? status : null);
         statusLabel.getAccessibleContext().setAccessibleName(status);
-        statusLabel.setIcon(status == null ? null : ActionIcons.statusDot(8,
+        statusLabel.setIcon(status == null ? null : ActionIcons.statusDot(STATUS_ICON_WIDTH,
                 state == RecordingSessionState.ARMED ? ThemeColors::success : ThemeColors::warning));
+        firePropertyChange("recordingStatus", previousStatus, status);
     }
 }

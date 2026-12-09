@@ -11,6 +11,11 @@ public final class SidePanelDock {
     }
 
     public static JSplitPane dock(Container contentPane, Component panel, double resizeWeight, int frameWidth) {
+        return dock(contentPane, panel, resizeWeight, frameWidth, false);
+    }
+
+    static JSplitPane dock(Container contentPane, Component panel, double resizeWeight, int frameWidth,
+                           boolean protectRightMinimum) {
         if (!(contentPane.getLayout() instanceof BorderLayout)) {
             return null;
         }
@@ -22,13 +27,52 @@ public final class SidePanelDock {
         }
 
         contentPane.remove(center);
-        JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, center, panel);
+        JSplitPane split = protectRightMinimum
+                ? new MinimumRightSplit(center, panel)
+                : new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, center, panel);
         split.setResizeWeight(resizeWeight);
         split.setOneTouchExpandable(true);
         split.setContinuousLayout(true);
-        split.setDividerLocation(frameWidth - panel.getPreferredSize().width - 10);
+        int width = Math.max(panel.getPreferredSize().width, panel.getMinimumSize().width);
+        split.setDividerLocation(frameWidth - width - split.getDividerSize());
         contentPane.add(split, BorderLayout.CENTER);
         return split;
+    }
+
+    static void keepRightMinimum(JSplitPane split) {
+        Component right = split.getRightComponent();
+        if (split.getWidth() > 0 && right != null) {
+            int maxDivider = split.getWidth() - split.getInsets().right - split.getDividerSize()
+                    - right.getMinimumSize().width;
+            if (right.getWidth() > 0 && (split.getDividerLocation() > maxDivider
+                    || right.getWidth() < right.getMinimumSize().width)) {
+                split.setDividerLocation(Math.max(split.getInsets().left, maxDivider));
+            }
+        }
+    }
+
+    private static final class MinimumRightSplit extends JSplitPane {
+        MinimumRightSplit(Component left, Component right) {
+            super(HORIZONTAL_SPLIT, left, right);
+        }
+
+        @Override
+        public int getMaximumDividerLocation() {
+            Component right = getRightComponent();
+            if (getWidth() <= 0 || right == null) {
+                return super.getMaximumDividerLocation();
+            }
+            return Math.max(getInsets().left, getWidth() - getInsets().right
+                    - getDividerSize() - right.getMinimumSize().width);
+        }
+
+        @Override
+        public void setDividerLocation(int location) {
+            if (getWidth() > 0 && getRightComponent() != null) {
+                location = Math.min(location, getMaximumDividerLocation());
+            }
+            super.setDividerLocation(location);
+        }
     }
 
     public static void undock(JSplitPane split) {

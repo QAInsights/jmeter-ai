@@ -15,6 +15,7 @@ import javax.swing.JDialog;
 import javax.swing.JPanel;
 import javax.swing.JRootPane;
 import javax.swing.JSplitPane;
+import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 import javax.swing.WindowConstants;
 import javax.swing.event.TreeModelEvent;
@@ -68,12 +69,15 @@ final class FeatherWandWindow {
     private PanelPlacement placement = PanelPlacement.read(key -> AiConfig.getProperty(key, ""));
     private JSplitPane split;
     private JDialog floating;
+    private Dimension originalMainMinimum;
 
     FeatherWandWindow(MainFrame main, AiChatPanel panel, Runnable toggleShortcut) {
         this.main = main;
         this.panel = panel;
         this.toggleShortcut = toggleShortcut;
         saveTimer.setRepeats(false);
+        panel.addPropertyChangeListener("minimumSize",
+                event -> SwingUtilities.invokeLater(this::updatePlacementMinimum));
         main.addWindowListener(new WindowAdapter() {
             @Override
             public void windowClosing(WindowEvent event) {
@@ -106,11 +110,19 @@ final class FeatherWandWindow {
     }
 
     private boolean attachToMain() {
-        split = SidePanelDock.dock(main.getContentPane(), panel, 0.7, main.getWidth());
+        originalMainMinimum = main.isMinimumSizeSet() ? main.getMinimumSize() : null;
+        panel.configurePanelPlacement(this::togglePlacement, false);
+        split = SidePanelDock.dock(main.getContentPane(), panel, 0.7, main.getWidth(), true);
         if (split == null) {
             return false;
         }
-        panel.configurePanelPlacement(this::togglePlacement, false);
+        split.addComponentListener(new ComponentAdapter() {
+            @Override
+            public void componentResized(ComponentEvent event) {
+                SidePanelDock.keepRightMinimum((JSplitPane) event.getComponent());
+            }
+        });
+        updatePlacementMinimum();
         main.revalidate();
         main.repaint();
         return true;
@@ -119,6 +131,7 @@ final class FeatherWandWindow {
     private void detachFromMain() {
         panel.hideFromDock(split);
         split = null;
+        main.setMinimumSize(originalMainMinimum);
     }
 
     private void togglePlacement() {
@@ -163,28 +176,60 @@ final class FeatherWandWindow {
         main.addPropertyChangeListener("title", titleListener);
         updateTitle();
 
-        List<Rectangle> screens = new ArrayList<>();
         GraphicsConfiguration ownerScreen = main.getGraphicsConfiguration();
-        Rectangle ownerBounds = workArea(ownerScreen);
-        screens.add(ownerBounds);
+        floating.pack();
+        Insets frameInsets = floating.getInsets();
+        Dimension preferred = floating.getSize();
+        preferred.width = Math.max(preferred.width,
+                panel.preferredFloatingWidth() + frameInsets.left + frameInsets.right);
+        Rectangle fallback = PanelPlacement.initialBounds(preferred, workArea(ownerScreen));
+        int minimumWidth = floatingMinimumWidth();
+        Rectangle bounds = PanelPlacement.visibleBounds(placement.bounds(), fallback, screens(ownerScreen), minimumWidth);
+        Dimension minimum = floating.getMinimumSize();
+        floating.setMinimumSize(new Dimension(minimumWidth, Math.min(minimum.height, bounds.height)));
+        floating.setBounds(bounds);
+        floating.setVisible(true);
+    }
+
+    private int floatingMinimumWidth() {
+        Insets insets = floating.getInsets();
+        return panel.getMinimumSize().width + insets.left + insets.right;
+    }
+
+    private void updatePlacementMinimum() {
+        if (split != null) {
+            Dimension minimum = originalMainMinimum == null ? new Dimension() : new Dimension(originalMainMinimum);
+            Insets frameInsets = main.getInsets();
+            Insets contentInsets = main.getContentPane().getInsets();
+            Insets splitInsets = split.getInsets();
+            minimum.width = Math.max(minimum.width, panel.getMinimumSize().width + split.getDividerSize()
+                    + splitInsets.left + splitInsets.right
+                    + frameInsets.left + frameInsets.right + contentInsets.left + contentInsets.right);
+            main.setMinimumSize(minimum);
+            SidePanelDock.keepRightMinimum(split);
+        } else if (floating != null) {
+            int minimumWidth = floatingMinimumWidth();
+            if (floating.getMinimumSize().width != minimumWidth) {
+                Rectangle bounds = floatingBounds();
+                floating.setMinimumSize(new Dimension(minimumWidth, floating.getMinimumSize().height));
+                if (bounds.width < minimumWidth) {
+                    floating.setBounds(PanelPlacement.visibleBounds(bounds, bounds,
+                            screens(floating.getGraphicsConfiguration()), minimumWidth));
+                }
+            }
+        }
+    }
+
+    private static List<Rectangle> screens(GraphicsConfiguration ownerScreen) {
+        List<Rectangle> screens = new ArrayList<>();
+        screens.add(workArea(ownerScreen));
         for (GraphicsDevice device : GraphicsEnvironment.getLocalGraphicsEnvironment().getScreenDevices()) {
             GraphicsConfiguration screen = device.getDefaultConfiguration();
             if (!screen.equals(ownerScreen)) {
                 screens.add(workArea(screen));
             }
         }
-        floating.pack();
-        Insets frameInsets = floating.getInsets();
-        Dimension preferred = floating.getSize();
-        preferred.width = Math.max(preferred.width,
-                panel.preferredFloatingWidth() + frameInsets.left + frameInsets.right);
-        Rectangle fallback = PanelPlacement.initialBounds(preferred, ownerBounds);
-        Rectangle bounds = PanelPlacement.visibleBounds(placement.bounds(), fallback, screens);
-        Dimension minimum = floating.getMinimumSize();
-        floating.setMinimumSize(new Dimension(Math.min(minimum.width, bounds.width),
-                Math.min(minimum.height, bounds.height)));
-        floating.setBounds(bounds);
-        floating.setVisible(true);
+        return screens;
     }
 
     private static Rectangle workArea(GraphicsConfiguration screen) {
