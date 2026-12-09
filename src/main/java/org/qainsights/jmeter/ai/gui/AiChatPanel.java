@@ -3218,7 +3218,7 @@ public class AiChatPanel
         } else {
             String category = org.qainsights.jmeter.ai.utils.ProviderErrors.category(error);
             switch (category) {
-                case "auth", "forbidden" -> {
+                case "auth", "forbidden", "credentials" -> {
                     actions.add(java.util.Map.entry("Open provider setup", setup));
                     return actions;
                 }

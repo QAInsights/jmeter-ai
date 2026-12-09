@@ -262,6 +262,31 @@ class ProviderConnectionTesterTest {
     }
 
     @Test
+    void normalizesPaddedPortsAndApiSuffixesForOllama() {
+        AtomicReference<HttpRequest> captured = new AtomicReference<>();
+        var tester = tester(captured, 200, "{\"models\":[{\"name\":\"llama3.1\"}]}");
+        for (String suffix : java.util.List.of("/", "/api//", "/v1/")) {
+            assertEquals(ProviderConnectionTester.Outcome.OK,
+                    tester.test(ProviderSetupOption.OLLAMA, null, "127.0.0.1:011500" + suffix, 11434).outcome());
+            assertEquals("http://127.0.0.1:11500/api/tags", captured.get().uri().toString());
+        }
+    }
+
+    @Test
+    void separatesOllamaConnectionAndModelListFailures() {
+        var refused = new ProviderConnectionTester(request -> { throw new java.net.ConnectException(); });
+        var timeout = new ProviderConnectionTester(request -> { throw new java.net.http.HttpTimeoutException("timeout"); });
+        assertEquals(ProviderConnectionTester.Outcome.REFUSED, refused.test(ProviderSetupOption.OLLAMA, null).outcome());
+        assertEquals(ProviderConnectionTester.Outcome.TIMEOUT, timeout.test(ProviderSetupOption.OLLAMA, null).outcome());
+        assertEquals(ProviderConnectionTester.Outcome.HTTP_ERROR,
+                tester(new AtomicReference<>(), 404, "").test(ProviderSetupOption.OLLAMA, null).outcome());
+        assertEquals(ProviderConnectionTester.Outcome.INVALID_BODY,
+                tester(new AtomicReference<>(), 200, "<html>").test(ProviderSetupOption.OLLAMA, null).outcome());
+        assertEquals(ProviderConnectionTester.Outcome.NO_MODELS,
+                tester(new AtomicReference<>(), 200, "{\"models\":[]}").test(ProviderSetupOption.OLLAMA, null).outcome());
+    }
+
+    @Test
     void mapsAuthRejectedRateLimitAndHttpErrorsWithoutExposingKey() {
         String key = "private-test-key";
         assertOutcome(401, ProviderConnectionTester.Outcome.AUTH_REJECTED, key);

@@ -62,6 +62,7 @@ import org.qainsights.jmeter.ai.record.RecordingSessionController;
 import org.qainsights.jmeter.ai.record.RecordingSessionSnapshot;
 import org.qainsights.jmeter.ai.record.RecordingSessionState;
 import org.qainsights.jmeter.ai.service.ProviderSetupOption;
+import org.qainsights.jmeter.ai.service.ProviderCredentialsException;
 import org.qainsights.jmeter.ai.service.prefs.ModelSelectorPreferences;
 import org.qainsights.jmeter.ai.service.session.ConversationStore;
 import org.qainsights.jmeter.ai.service.session.ConversationTracker;
@@ -1556,17 +1557,27 @@ class AiChatPanelTest {
 
     @Test
     void authRecoveryOpensSetupOnTheFailedModelEvenAfterSwitchingModels() throws Exception {
+        var error = UnauthorizedException.builder().headers(Headers.builder().build())
+                .error(ErrorObject.builder().message("Invalid key").code("").param("").type("").build())
+                .build();
+        assertRecoveryOpensSetupForFailedModel("openai:gpt-4o", error, ProviderSetupOption.OPENAI);
+    }
+
+    @Test
+    void credentialsRecoveryOpensSetupOnTheFailedModelEvenAfterSwitchingModels() throws Exception {
+        assertRecoveryOpensSetupForFailedModel("meta:muse-spark-1.1",
+                new ProviderCredentialsException("Add your Meta API key"), ProviderSetupOption.META_MUSE);
+    }
+
+    private void assertRecoveryOpensSetupForFailedModel(
+            String failedModel, Exception error, ProviderSetupOption expectedOption) throws Exception {
         assumeFalse(GraphicsEnvironment.isHeadless());
         onEdtWithPanelConfig(() -> {
             AiChatPanel panel = new AiChatPanel();
-            String failedModel = "openai:gpt-4o";
             String otherModel = "claude-sonnet-4-6";
             ModelSelectorPanel selector = findComponent(panel, ModelSelectorPanel.class);
             selector.setModels(java.util.List.of(failedModel, otherModel), failedModel);
 
-            var error = UnauthorizedException.builder().headers(Headers.builder().build())
-                    .error(ErrorObject.builder().message("Invalid key").code("").param("").type("").build())
-                    .build();
             panel.onWorkerError("Request failed", error,
                     org.qainsights.jmeter.ai.utils.ProviderErrors.describe(error), failedModel);
             selector.applyIfAvailable(otherModel);
@@ -1595,7 +1606,7 @@ class AiChatPanelTest {
             SwingUtilities.invokeLater(selection);
             setup.doClick();
             assertTrue(selection.isDone(), "Provider setup did not open");
-            assertEquals(ProviderSetupOption.OPENAI, selection.get());
+            assertEquals(expectedOption, selection.get());
         });
     }
 

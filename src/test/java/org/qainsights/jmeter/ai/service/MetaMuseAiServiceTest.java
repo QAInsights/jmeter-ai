@@ -12,6 +12,8 @@ import org.qainsights.jmeter.ai.utils.AiConfig;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -94,16 +96,18 @@ class MetaMuseAiServiceTest {
     }
 
     @Test
-    void testGenerateStreamResponseNullClient() {
+    void testGenerateStreamResponseNullClient() throws Exception {
         AtomicBoolean completeCalled = new AtomicBoolean(false);
+        CompletableFuture<Exception> failure = new CompletableFuture<>();
         Runnable cancelHandle = metaService.generateStreamResponse(
                 List.of("Hello"), "muse-spark-1.1",
                 token -> {},
                 () -> completeCalled.set(true),
-                error -> {});
+                failure::complete);
         assertNotNull(cancelHandle);
         cancelHandle.run();
         assertFalse(completeCalled.get());
+        assertEquals(MetaMuseAiService.MISSING_KEY, failure.get(5, TimeUnit.SECONDS).getMessage());
     }
 
     @Test
@@ -141,8 +145,23 @@ class MetaMuseAiServiceTest {
     void testListModelsNullClient() {
         List<String> models = metaService.listModels();
         assertNotNull(models);
-        assertEquals(1, models.size());
-        assertEquals("muse-spark-1.1", models.get(0));
+        assertTrue(models.isEmpty());
+    }
+
+    @Test
+    void agentDispatchWithoutAKeyReportsCredentialFailure() {
+        var error = assertThrows(ProviderCredentialsException.class,
+                () -> org.qainsights.jmeter.ai.agent.JMeterAgent.forMetaMuse(metaService));
+        assertEquals("credentials", org.qainsights.jmeter.ai.utils.ProviderErrors.category(error));
+        assertEquals(MetaMuseAiService.MISSING_KEY, error.getMessage());
+    }
+
+    @Test
+    void filtersModelsThatCannotChat() {
+        assertTrue(MetaMuseAiService.isChatModel("muse-spark-1.3"));
+        assertTrue(MetaMuseAiService.isChatModel("muse-ember-1.1"));
+        assertFalse(MetaMuseAiService.isChatModel("muse-voice-transcribe-1.0"));
+        assertFalse(MetaMuseAiService.isChatModel("muse-image-1.0"));
     }
 
     @Test

@@ -615,6 +615,33 @@ class ProviderSetupDialogTest {
     }
 
     @Test
+    void ollamaSetupDistinguishesMissingModelsFromAnIncorrectServer() {
+        var noModels = new ProviderConnectionTester.Result(
+                ProviderConnectionTester.Outcome.NO_MODELS, 0, List.of(), 200, null);
+        var notFound = new ProviderConnectionTester.Result(
+                ProviderConnectionTester.Outcome.HTTP_ERROR, 0, List.of(), 404, null);
+        assertTrue(ProviderSetupDialog.ollamaTestFailure(noModels, "llama3.1:8b").contains("ollama pull llama3.1:8b"));
+        assertTrue(ProviderSetupDialog.ollamaTestFailure(noModels, " ").contains("ollama pull deepseek-r1:1.5b"));
+        assertTrue(ProviderSetupDialog.ollamaTestFailure(notFound, "").contains("Got HTTP 404"));
+    }
+
+    @Test
+    void ollamaSetupCannotSaveWithoutModels() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        SwingUtilities.invokeAndWait(() -> {
+            ProviderSetupDialog dialog = newDialog(tempDir.resolve("ollama-no-models.properties"));
+            try {
+                dialog.selectOption(ProviderSetupOption.OLLAMA);
+                dialog.presentResult(ProviderSetupOption.OLLAMA, new ProviderConnectionTester.Result(
+                        ProviderConnectionTester.Outcome.NO_MODELS, 0, List.of(), 200, null), null);
+                assertFalse(component(dialog, "saveButton", QuietButton.class).isEnabled());
+            } finally {
+                dialog.dispose();
+            }
+        });
+    }
+
+    @Test
     void ollamaMissingModelRecognitionAndUnexpectedHttpErrorCopyAreSpecific() {
         String model = "embeddinggemma";
         String missingModelMessage = OllamaEmbeddingClient.modelUnavailableMessage(model);

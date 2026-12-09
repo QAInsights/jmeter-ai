@@ -13,6 +13,7 @@ import org.qainsights.jmeter.ai.service.GoogleAiService;
 import org.qainsights.jmeter.ai.service.GrokAiService;
 import org.qainsights.jmeter.ai.service.OpenRouterAiService;
 import org.qainsights.jmeter.ai.service.MetaMuseAiService;
+import org.qainsights.jmeter.ai.service.ProviderCredentialsException;
 import org.qainsights.jmeter.ai.service.OpenAiService;
 import org.qainsights.jmeter.ai.utils.AiConfig;
 import org.qainsights.jmeter.ai.utils.GatewayConfig;
@@ -174,6 +175,9 @@ final class JMeterAgentProviderResolver {
     }
 
     private static AgentChatModelFactory factoryFor(MetaMuseAiService metaMuse, long maxTokens) {
+        if (metaMuse.getClient() == null) {
+            throw new ProviderCredentialsException(MetaMuseAiService.MISSING_KEY);
+        }
         return JMeterAgent.openAiCompatibleFactory(metaMuse.getClient(), metaMuse.getCurrentModel(), maxTokens);
     }
 

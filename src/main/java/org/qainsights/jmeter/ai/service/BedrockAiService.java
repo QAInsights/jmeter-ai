@@ -3,15 +3,20 @@ package org.qainsights.jmeter.ai.service;
 import org.qainsights.jmeter.ai.utils.AiConfig;
 import org.qainsights.jmeter.ai.utils.Constants;
 import org.qainsights.jmeter.ai.utils.ModelUtils;
+import org.qainsights.jmeter.ai.utils.ProviderErrors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
+import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
 import software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
+import software.amazon.awssdk.auth.token.credentials.SdkTokenProvider;
+import software.amazon.awssdk.auth.token.credentials.StaticTokenProvider;
 import software.amazon.awssdk.http.urlconnection.UrlConnectionHttpClient;
 import software.amazon.awssdk.http.nio.netty.NettyNioAsyncHttpClient;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.bedrock.BedrockClient;
+import software.amazon.awssdk.services.bedrock.auth.scheme.BedrockAuthSchemeProvider;
 import software.amazon.awssdk.services.bedrock.model.FoundationModelSummary;
 import software.amazon.awssdk.services.bedrock.model.InferenceProfileModel;
 import software.amazon.awssdk.services.bedrock.model.InferenceProfileSummary;
@@ -19,6 +24,7 @@ import software.amazon.awssdk.services.bedrock.model.ListFoundationModelsRespons
 import software.amazon.awssdk.services.bedrock.model.ListInferenceProfilesResponse;
 import software.amazon.awssdk.services.bedrockruntime.BedrockRuntimeAsyncClient;
 import software.amazon.awssdk.services.bedrockruntime.BedrockRuntimeClient;
+import software.amazon.awssdk.services.bedrockruntime.auth.scheme.BedrockRuntimeAuthSchemeProvider;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -37,10 +43,14 @@ import java.util.function.Consumer;
 public class BedrockAiService implements AiService {
 
     private static final Logger log = LoggerFactory.getLogger(BedrockAiService.class);
+    public static final String DEFAULT_MODEL = "global.anthropic.claude-sonnet-4-6";
+    public static final String MISSING_CREDENTIALS = "AWS Bedrock credentials could not be loaded. "
+            + "Set bedrock.api.key or configure AWS credentials; for SSO, run aws sso login for your profile.";
 
     private final BedrockRuntimeClient runtimeClient;
     private final BedrockRuntimeAsyncClient asyncClient;
     private final BedrockClient bedrockClient;
+    private final AwsCredentialsProvider discoveryCredentials;
     private final BedrockConverseClient converseClient;
     private final int maxHistorySize;
     private final String systemPrompt;
@@ -58,8 +68,7 @@ public class BedrockAiService implements AiService {
         String regionStr = AiConfig.getProperty("bedrock.aws.region", "us-east-1");
         Region region = Region.of(regionStr);
 
-        this.model = AiConfig.getProperty("bedrock.default.model",
-                "anthropic.claude-3-5-sonnet-20241022-v2:0");
+        this.model = AiConfig.getProperty("bedrock.default.model", DEFAULT_MODEL);
         this.temperature = ModelUtils.parseTemperature(
                 AiConfig.getProperty("bedrock.temperature", "0.5"));
         this.maxHistorySize = Integer.parseInt(
@@ -85,26 +94,40 @@ public class BedrockAiService implements AiService {
         BedrockRuntimeAsyncClient streamClient;
         BedrockClient listClient;
 
-        if (apiKey != null && !apiKey.isEmpty()) {
+        String bearerToken = ProviderStatus.isUsableSecret(apiKey) ? apiKey : System.getenv("AWS_BEARER_TOKEN_BEDROCK");
+        if (!ProviderStatus.isUsableSecret(bearerToken)) {
+            bearerToken = System.getProperty("aws.bearerTokenBedrock");
+        }
+        if (ProviderStatus.isUsableSecret(bearerToken)) {
             log.info("Using Bedrock API key (bearer token) authentication");
-            System.setProperty("aws.bearerTokenBedrock", apiKey);
+            String token = bearerToken.trim();
+            SdkTokenProvider tokens = StaticTokenProvider.create(() -> token);
+            List<String> authPreference = List.of("httpBearerAuth");
+            var runtimeAuth = BedrockRuntimeAuthSchemeProvider.defaultProvider(authPreference);
+            discoveryCredentials = null;
             syncClient = BedrockRuntimeClient.builder()
+                    .tokenProvider(tokens)
+                    .authSchemeProvider(runtimeAuth)
                     .region(region)
                     .httpClient(UrlConnectionHttpClient.builder().build())
                     .build();
             streamClient = BedrockRuntimeAsyncClient.builder()
+                    .tokenProvider(tokens)
+                    .authSchemeProvider(runtimeAuth)
                     .region(region)
                     .httpClient(NettyNioAsyncHttpClient.builder().build())
                     .build();
             listClient = BedrockClient.builder()
+                    .tokenProvider(tokens)
+                    .authSchemeProvider(BedrockAuthSchemeProvider.defaultProvider(authPreference))
                     .region(region)
                     .httpClient(UrlConnectionHttpClient.builder().build())
                     .build();
-        } else if (accessKey != null && !accessKey.isEmpty()
-                && secretKey != null && !secretKey.isEmpty()) {
+        } else if (ProviderStatus.isUsableSecret(accessKey) && ProviderStatus.isUsableSecret(secretKey)) {
             log.info("Using Bedrock IAM access key authentication");
             StaticCredentialsProvider creds = StaticCredentialsProvider.create(
-                    AwsBasicCredentials.create(accessKey, secretKey));
+                    AwsBasicCredentials.create(accessKey.trim(), secretKey.trim()));
+            discoveryCredentials = creds;
             syncClient = BedrockRuntimeClient.builder()
                     .credentialsProvider(creds).region(region)
                     .httpClient(UrlConnectionHttpClient.builder().build())
@@ -120,6 +143,7 @@ public class BedrockAiService implements AiService {
         } else {
             log.info("Bedrock credentials not explicitly set, using default credential chain");
             DefaultCredentialsProvider defaultCreds = DefaultCredentialsProvider.create();
+            discoveryCredentials = defaultCreds;
             syncClient = BedrockRuntimeClient.builder()
                     .credentialsProvider(defaultCreds).region(region)
                     .httpClient(UrlConnectionHttpClient.builder().build())
@@ -164,6 +188,7 @@ public class BedrockAiService implements AiService {
         this.runtimeClient = runtimeClient;
         this.asyncClient = asyncClient;
         this.bedrockClient = bedrockClient;
+        this.discoveryCredentials = null;
         this.converseClient = new BedrockConverseClient(runtimeClient, asyncClient);
         this.model = model;
         this.temperature = temperature;
@@ -216,7 +241,7 @@ public class BedrockAiService implements AiService {
     @Override
     public String generateResponse(List<String> conversation, String modelId) {
         if (runtimeClient == null) {
-            return "Error: Bedrock client not initialized. Set bedrock.aws.access.key and bedrock.aws.secret.key in jmeter.properties.";
+            return "Error: " + MISSING_CREDENTIALS;
         }
         try {
             String modelToUse = (modelId != null && !modelId.isEmpty()) ? modelId : this.model;
@@ -238,6 +263,9 @@ public class BedrockAiService implements AiService {
             return result.text;
         } catch (Exception e) {
             log.error("Error generating response from Bedrock", e);
+            if (ProviderErrors.isBedrockCredentialFailure(e)) {
+                return ProviderErrors.describe(e);
+            }
             return "Error: " + e.getMessage();
         }
     }
@@ -258,6 +286,8 @@ public class BedrockAiService implements AiService {
                                            Runnable onComplete,
                                            Consumer<Exception> onError) {
         if (asyncClient == null) {
+            javax.swing.SwingUtilities.invokeLater(
+                    () -> onError.accept(new ProviderCredentialsException(MISSING_CREDENTIALS)));
             return () -> {};
         }
         String modelToUse = (modelId != null && !modelId.isEmpty()) ? modelId : this.model;
@@ -285,9 +315,15 @@ public class BedrockAiService implements AiService {
     public List<String> listModels() {
         List<String> models = new ArrayList<>();
         if (bedrockClient == null) {
-            log.warn("Bedrock client is null, returning default model only");
-            models.add(this.model);
-            return models;
+            return List.of();
+        }
+        if (discoveryCredentials != null) {
+            try {
+                discoveryCredentials.resolveCredentials();
+            } catch (RuntimeException e) {
+                log.warn("Skipping Bedrock model discovery: {}", MISSING_CREDENTIALS);
+                return List.of();
+            }
         }
         try {
             ListFoundationModelsResponse response = bedrockClient.listFoundationModels(r -> r
@@ -309,6 +345,10 @@ public class BedrockAiService implements AiService {
             models.addAll(listInferenceProfiles());
             log.info("Retrieved {} Bedrock models and inference profiles", models.size());
         } catch (Exception e) {
+            if (ProviderErrors.isBedrockCredentialFailure(e)) {
+                log.warn("Skipping Bedrock model discovery: {}", MISSING_CREDENTIALS);
+                return List.of();
+            }
             log.warn("Could not list Bedrock models (check IAM permissions for bedrock:ListFoundationModels): {}", e.getMessage());
         }
         if (models.isEmpty()) {
@@ -363,6 +403,9 @@ public class BedrockAiService implements AiService {
             }
             return available;
         } catch (Exception e) {
+            if (ProviderErrors.isBedrockCredentialFailure(e)) {
+                throw e;
+            }
             log.debug("Could not verify Bedrock inference profile availability: {}",
                     summary.inferenceProfileId(), e);
             return false;

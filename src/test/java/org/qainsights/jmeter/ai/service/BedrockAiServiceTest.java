@@ -2,7 +2,12 @@ package org.qainsights.jmeter.ai.service;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.qainsights.jmeter.ai.utils.AiConfig;
+import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.bedrock.BedrockClient;
+import software.amazon.awssdk.services.bedrock.BedrockClientBuilder;
+import software.amazon.awssdk.services.bedrock.auth.scheme.BedrockAuthSchemeProvider;
 import software.amazon.awssdk.services.bedrock.model.AgreementAvailability;
 import software.amazon.awssdk.services.bedrock.model.FoundationModelLifecycle;
 import software.amazon.awssdk.services.bedrock.model.FoundationModelSummary;
@@ -14,6 +19,11 @@ import software.amazon.awssdk.services.bedrock.model.ListFoundationModelsRequest
 import software.amazon.awssdk.services.bedrock.model.ListFoundationModelsResponse;
 import software.amazon.awssdk.services.bedrock.model.ListInferenceProfilesRequest;
 import software.amazon.awssdk.services.bedrock.model.ListInferenceProfilesResponse;
+import software.amazon.awssdk.services.bedrockruntime.BedrockRuntimeAsyncClient;
+import software.amazon.awssdk.services.bedrockruntime.BedrockRuntimeAsyncClientBuilder;
+import software.amazon.awssdk.services.bedrockruntime.BedrockRuntimeClient;
+import software.amazon.awssdk.services.bedrockruntime.BedrockRuntimeClientBuilder;
+import software.amazon.awssdk.services.bedrockruntime.auth.scheme.BedrockRuntimeAuthSchemeProvider;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -22,7 +32,11 @@ import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.RETURNS_SELF;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -45,6 +59,38 @@ class BedrockAiServiceTest {
     }
 
     // ==================== Service Identity ====================
+
+    @Test
+    void tokenAuthenticationPrefersBearerForRuntimeAndDiscoveryClients() {
+        var sync = mock(BedrockRuntimeClientBuilder.class, RETURNS_SELF);
+        var async = mock(BedrockRuntimeAsyncClientBuilder.class, RETURNS_SELF);
+        var discovery = mock(BedrockClientBuilder.class, RETURNS_SELF);
+        try (var config = mockStatic(AiConfig.class);
+             var syncFactory = mockStatic(BedrockRuntimeClient.class);
+             var asyncFactory = mockStatic(BedrockRuntimeAsyncClient.class);
+             var discoveryFactory = mockStatic(BedrockClient.class)) {
+            config.when(() -> AiConfig.getProperty(anyString(), anyString())).thenAnswer(call ->
+                    "bedrock.api.key".equals(call.getArgument(0)) ? "test-bearer-token" : call.getArgument(1));
+            syncFactory.when(BedrockRuntimeClient::builder).thenReturn(sync);
+            asyncFactory.when(BedrockRuntimeAsyncClient::builder).thenReturn(async);
+            discoveryFactory.when(BedrockClient::builder).thenReturn(discovery);
+
+            new BedrockAiService();
+
+            var runtimeAuth = ArgumentCaptor.forClass(BedrockRuntimeAuthSchemeProvider.class);
+            var discoveryAuth = ArgumentCaptor.forClass(BedrockAuthSchemeProvider.class);
+            verify(sync).authSchemeProvider(runtimeAuth.capture());
+            verify(async).authSchemeProvider(runtimeAuth.capture());
+            verify(discovery).authSchemeProvider(discoveryAuth.capture());
+            String bearerScheme = "smithy.api#httpBearerAuth";
+            assertEquals(bearerScheme, runtimeAuth.getAllValues().get(0)
+                    .resolveAuthScheme(p -> p.region(Region.US_EAST_1).operation("Converse")).get(0).schemeId());
+            assertEquals(bearerScheme, runtimeAuth.getAllValues().get(1)
+                    .resolveAuthScheme(p -> p.region(Region.US_EAST_1).operation("ConverseStream")).get(0).schemeId());
+            assertEquals(bearerScheme, discoveryAuth.getValue()
+                    .resolveAuthScheme(p -> p.region(Region.US_EAST_1).operation("ListFoundationModels")).get(0).schemeId());
+        }
+    }
 
     @Test
     void testGetName_returnsBedrock() {
@@ -161,13 +207,21 @@ class BedrockAiServiceTest {
     // ==================== Model Listing (Null Client) ====================
 
     @Test
-    void testListModels_withNullClient_returnsDefaultModel() {
+    void testListModels_withNullClientHidesUnusableModels() {
         List<String> models = bedrockService.listModels();
         assertNotNull(models, "Model list should not be null");
-        assertEquals(1, models.size(),
-                "Model list should contain the default model when client is null");
-        assertEquals("anthropic.claude-3-5-sonnet-20241022-v2:0", models.get(0),
-                "Default model should be returned when client is null");
+        assertTrue(models.isEmpty(), "Discovery should not advertise a model without a client");
+    }
+
+    @Test
+    void discoveryDoesNotFallBackAfterCredentialFailure() {
+        BedrockClient client = mock(BedrockClient.class);
+        when(client.listFoundationModels(org.mockito.ArgumentMatchers
+                .<java.util.function.Consumer<software.amazon.awssdk.services.bedrock.model.ListFoundationModelsRequest.Builder>>any()))
+                .thenThrow(software.amazon.awssdk.core.exception.SdkClientException.create("Unable to load credentials"));
+        var service = new BedrockAiService(null, null, client,
+                BedrockAiService.DEFAULT_MODEL, 0.5f, 10, 4096L, "test");
+        assertTrue(service.listModels().isEmpty());
     }
 
     @Test

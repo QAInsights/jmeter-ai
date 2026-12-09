@@ -163,6 +163,18 @@ class ProviderErrorsTest {
     }
 
     @Test
+    void separatesBedrockCredentialFailuresAndUsesTypedStreamStatuses() {
+        var missing = software.amazon.awssdk.core.exception.SdkClientException.create(
+                "Unable to load credentials from any of the providers in the chain");
+        assertEquals("credentials", ProviderErrors.category(new java.util.concurrent.CompletionException(missing)));
+        assertTrue(ProviderErrors.describe(missing).contains("aws sso login"));
+        assertEquals("server", ProviderErrors.category(software.amazon.awssdk.services.bedrockruntime.model
+                .ModelStreamErrorException.builder().statusCode(200).originalStatusCode(503).build()));
+        assertEquals("bad_request", ProviderErrors.category(software.amazon.awssdk.services.bedrockruntime.model
+                .ValidationException.builder().build()));
+    }
+
+    @Test
     void typeSafeDecisionsHttpStatusesMapToTelemetryCategories() {
         assertDecisionStatus(401, "auth");
         assertDecisionStatus(429, "rate_limit");
