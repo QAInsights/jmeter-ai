@@ -82,6 +82,14 @@ class PanelPlacementTest {
     }
 
     @Test
+    void widensSavedBoundsToFitTheHeaderWithoutMovingOffScreen() {
+        Rectangle screen = new Rectangle(0, 0, 850, 650);
+        Rectangle saved = new Rectangle(500, 50, 350, 550);
+        assertEquals(new Rectangle(370, 50, 480, 550),
+                PanelPlacement.visibleBounds(saved, screen, List.of(screen), 480));
+    }
+
+    @Test
     void leavesRoomToDragTheWindowOnAHighScaleDisplay() {
         Rectangle screen = new Rectangle(10, 0, 853, 619);
         assertEquals(new Rectangle(331, 20, 512, 579),

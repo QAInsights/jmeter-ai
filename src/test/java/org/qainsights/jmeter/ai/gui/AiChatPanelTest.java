@@ -28,6 +28,7 @@ import javax.imageio.ImageIO;
 import javax.swing.JComponent;
 import javax.swing.JFrame;
 import javax.swing.KeyStroke;
+import javax.swing.JPanel;
 import javax.swing.JTextArea;
 import javax.swing.JTextPane;
 import javax.swing.SwingUtilities;
@@ -1153,6 +1154,60 @@ class AiChatPanelTest {
                 overflowPoint.x - recordPoint.x - record.getWidth());
         assertEquals(org.qainsights.jmeter.ai.gui.theme.UiTokens.HEADER_ACTION_GAP,
                 newPoint.x - overflowPoint.x - overflow.getWidth());
+    }
+
+    @Test
+    void minimumHeaderWidthSeparatesAllControlsWithChatsOpenAndClosed() throws Exception {
+        recordingEnabled = true;
+        verifyMinimumHeaderWidth();
+    }
+
+    @Test
+    void minimumHeaderWidthKeepsDiscoveryRecordChipVisible() throws Exception {
+        verifyMinimumHeaderWidth();
+    }
+
+    private void verifyMinimumHeaderWidth() throws Exception {
+        callOnEdtWithPanelConfig(() -> {
+            AiChatPanel panel = new AiChatPanel();
+            for (boolean floating : new boolean[] {false, true}) {
+                panel.configurePanelPlacement(() -> {}, floating);
+                int closedWidth = 0;
+                for (boolean chatsOpen : new boolean[] {false, true}) {
+                    panel.setSessionsSidebarVisible(chatsOpen, false);
+                    int width = panel.getMinimumSize().width;
+                    if (chatsOpen) {
+                        assertTrue(width > closedWidth);
+                    } else {
+                        closedWidth = width;
+                    }
+                    panel.setSize(width, 700);
+                    layoutRecursively(panel);
+                    JPanel header = (JPanel) panelField(panel, "headerPanel");
+                    panel.updateHeaderDensity(header.getWidth());
+                    layoutRecursively(panel);
+
+                    javax.swing.AbstractButton toggle = (javax.swing.AbstractButton)
+                            panelField(panel, "sidebarToggleButton");
+                    javax.swing.AbstractButton placement = (javax.swing.AbstractButton)
+                            panelField(panel, "panelPlacementButton");
+                    int previousRight = 0;
+                    for (javax.swing.AbstractButton control : java.util.List.of(toggle,
+                            findButtonByText(panel, "Record"),
+                            findButton(panel, "More actions"),
+                            findButton(panel, "Start a new conversation (" + AiChatPanel.shortcutHint("N") + ")"),
+                            placement)) {
+                        assertTrue(control.isVisible());
+                        int x = SwingUtilities.convertPoint(control, 0, 0, header).x;
+                        assertTrue(x >= previousRight, () -> "Overlapping header control: " + control);
+                        assertTrue(control.getWidth() > 0);
+                        previousRight = x + control.getWidth();
+                        assertTrue(previousRight <= header.getWidth());
+                    }
+                }
+            }
+            return null;
+        });
     }
 
     @Test

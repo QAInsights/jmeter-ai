@@ -53,6 +53,10 @@ record PanelPlacement(boolean floating, Rectangle bounds) {
     }
 
     static Rectangle visibleBounds(Rectangle saved, Rectangle fallback, List<Rectangle> screens) {
+        return visibleBounds(saved, fallback, screens, 1);
+    }
+
+    static Rectangle visibleBounds(Rectangle saved, Rectangle fallback, List<Rectangle> screens, int minimumWidth) {
         Rectangle desired = saved == null ? fallback : saved;
         Rectangle screen = screens.get(0);
         long largest = 0;
@@ -66,9 +70,9 @@ record PanelPlacement(boolean floating, Rectangle bounds) {
                 }
             }
         }
-        int width = Math.min(desired.width, screen.width);
+        int width = Math.max(minimumWidth, Math.min(desired.width, screen.width));
         int height = Math.min(desired.height, screen.height);
-        int x = largest == 0 ? screen.x + (screen.width - width) / 2
+        int x = largest == 0 ? screen.x + Math.max(0, (screen.width - width) / 2)
                 : Math.max(screen.x, Math.min(desired.x, screen.x + screen.width - width));
         int y = largest == 0 ? screen.y + (screen.height - height) / 2
                 : Math.max(screen.y, Math.min(desired.y, screen.y + screen.height - height));

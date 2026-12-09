@@ -158,6 +158,8 @@ public class AiChatPanel
     private TreeNavigationButtons treeNavigationButtons;
     private JPanel navigationPanel; // Added field for navigation panel
     private JPanel headerPanel;
+    private JPanel headerIdentity;
+    private JPanel headerActions;
     private JPanel bottomPanel;
     private JPanel titleStack;
     private JLabel versionLabel;
@@ -324,6 +326,7 @@ public class AiChatPanel
         add(sessionSidebar, BorderLayout.WEST);
         add(mainContentPanel, BorderLayout.CENTER);
         applyInitialSidebarVisibility();
+        refreshPanelMinimum();
         conversationTracker.setOnChange(this::refreshSessionsSidebarAsync);
         if (!providerStatus().isReady() && starterService != null) {
             modelSelectorPanel.setModels(List.of(StarterAiService.MODEL_ID), StarterAiService.MODEL_ID);
@@ -629,6 +632,7 @@ public class AiChatPanel
             persistSidebarPreference(visible);
         }
         if (wasVisible != visible) {
+            refreshPanelMinimum();
             adjustDockedSplitForSidebar(visible);
         }
         revalidate();
@@ -1335,6 +1339,7 @@ public class AiChatPanel
         titleRow.setBorder(BorderFactory.createEmptyBorder(0, 0, UiTokens.SPACE_2, 0));
 
         JPanel identityPanel = new JPanel();
+        headerIdentity = identityPanel;
         identityPanel.setLayout(new BoxLayout(identityPanel, BoxLayout.X_AXIS));
         identityPanel.setOpaque(false);
 
@@ -1380,12 +1385,14 @@ public class AiChatPanel
                 new org.qainsights.jmeter.ai.record.RecordingArtifactStore();
             recordingControl =
                 new org.qainsights.jmeter.ai.record.RecordingControlPanel(recController, recStore);
+            recordingControl.addPropertyChangeListener("recordingStatus",
+                    event -> updateHeaderDensity(headerPanel.getWidth()));
         } else {
             // Discovery-only chip when recording is off; does not start sessions
             recordingControl = org.qainsights.jmeter.ai.record.DisabledRecordChip.create();
         }
 
-        JPanel headerActions = createHeaderActionsPanel();
+        headerActions = createHeaderActionsPanel();
         titleRow.add(headerActions, BorderLayout.EAST);
 
         headerPanel.add(titleRow, BorderLayout.CENTER);
@@ -1559,6 +1566,7 @@ public class AiChatPanel
         panelPlacementButton.setToolTipText(label + " (" + shortcutHint("D") + ")");
         panelPlacementButton.getAccessibleContext().setAccessibleName(label);
         panelPlacementButton.setVisible(true);
+        refreshPanelMinimum();
     }
 
     private void registerPanelShortcuts() {
@@ -1719,7 +1727,6 @@ public class AiChatPanel
             if (recordingControl instanceof org.qainsights.jmeter.ai.record.RecordingControlPanel recordingPanel) {
                 recordingPanel.setCompact(narrow);
             }
-            recordingControl.setVisible(!narrow || recordingEnabled);
         }
         if (titleStack != null) {
             int compactWithTitle = measureCompactHeaderWidthWithTitle();
@@ -1735,14 +1742,12 @@ public class AiChatPanel
         }
         Insets insets = headerPanel.getInsets();
         int total = insets.left + insets.right + UiTokens.SPACE_3;
-        for (Component child : titleRow.getComponents()) {
-            total += child.getPreferredSize().width;
-        }
+        total += headerIdentity.getPreferredSize().width + headerActions.getPreferredSize().width;
         if (titleStack != null && !titleStack.isVisible()) {
             total += titleStack.getPreferredSize().width;
         }
-        if (recordingControl != null && !recordingControl.isVisible()) {
-            total += recordingControl.getPreferredSize().width;
+        if (recordingControl instanceof org.qainsights.jmeter.ai.record.RecordingControlPanel recordingPanel) {
+            total += recordingPanel.expandedPreferredWidth() - recordingPanel.getPreferredSize().width;
         }
         return total;
     }
@@ -1760,10 +1765,32 @@ public class AiChatPanel
         if (titleStack != null && !titleStack.isVisible()) {
             total += titleStack.getPreferredSize().width;
         }
-        if (recordingControl != null && recordingControl.isVisible() && !recordingEnabled) {
-            total -= recordingControl.getPreferredSize().width;
-        }
         return total;
+    }
+
+    private void refreshPanelMinimum() {
+        Insets headerInsets = headerPanel.getInsets();
+        Insets actionsInsets = headerActions.getInsets();
+        int gap = ((FlowLayout) headerActions.getLayout()).getHgap();
+        int width = headerInsets.left + headerInsets.right + UiTokens.SPACE_3
+                + actionsInsets.left + actionsInsets.right + gap + headerIdentity.getPreferredSize().width;
+        if (titleStack.isVisible()) {
+            width -= titleStack.getPreferredSize().width;
+        }
+        for (Component action : headerActions.getComponents()) {
+            if (action.isVisible()) {
+                width += gap + (action instanceof org.qainsights.jmeter.ai.record.RecordingControlPanel recordingPanel
+                        ? recordingPanel.compactPreferredWidth() : action.getPreferredSize().width);
+            }
+        }
+        if (isSessionsSidebarVisible()) {
+            width += sessionSidebar.getPreferredSize().width;
+        }
+        Dimension minimum = new Dimension(Math.max(350, width), 400);
+        if (!minimum.equals(getMinimumSize())) {
+            setMinimumSize(minimum);
+            revalidate();
+        }
     }
 
     /**
@@ -2926,6 +2953,7 @@ public class AiChatPanel
             SwingUtilities.invokeLater(() -> {
                 updateFontSizes();
                 refreshChatColors();
+                refreshPanelMinimum();
             });
         }
     }
