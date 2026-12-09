@@ -37,8 +37,15 @@ final class TranscriptPlanReviewer implements Reviewer {
                 answer.complete(null);
                 return;
             }
-            active = new PlanReviewCard(changes, answer::complete,
-                    () -> callback.canUndoPlanReview() && proposal.undo());
+            active = new PlanReviewCard(changes, answer::complete, () -> {
+                if (!callback.canUndoPlanReview() || !proposal.undo()) {
+                    return false;
+                }
+                callback.addToConversationHistory("The user undid a plan review card, reverting its approved changes. "
+                        + "Other changes may still be applied. Read the live plan before relying on earlier edits, "
+                        + "and do not reapply the undone changes unless explicitly asked.");
+                return true;
+            });
             PlanReviewCard card = active;
             GuiPackage gui = GuiPackage.getInstance();
             if (gui != null) {
