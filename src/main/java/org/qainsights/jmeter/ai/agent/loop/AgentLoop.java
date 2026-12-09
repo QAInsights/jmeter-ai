@@ -18,6 +18,7 @@ import org.qainsights.jmeter.ai.agent.tool.handlers.OpenPlanHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.ReadToolHandlers;
 import org.qainsights.jmeter.ai.agent.tool.handlers.RenameElementHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.ReorderElementHandler;
+import org.qainsights.jmeter.ai.agent.tool.handlers.RunTestHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.SetPropertyListHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.SetStructuredPropertyListHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.ToggleElementHandler;
@@ -220,6 +221,7 @@ public final class AgentLoop {
             List<ToolResult> batch = List.of();
             int end = 0;
             boolean stalePlan = false;
+            boolean planReviewDeclined = false;
             for (int index = 0; index < calls.size(); index++) {
                 if (stopped()) {
                     return AgentResult.exhausted(turn.getText(), iterations);
@@ -231,6 +233,10 @@ public final class AgentLoop {
                         batch = pending.stream().map(call -> ToolResult.error("stale_plan",
                                 "Skipped because an earlier proposal became stale. Read the live plan before retrying."))
                                 .toList();
+                    } else if (planReviewDeclined && RunTestHandler.RUN_TEST.equals(pending.get(0).getName())) {
+                        batch = List.of(ToolResult.error("plan_edits_declined",
+                                "Skipped running the test because earlier plan edits in this reply were not approved. "
+                                + "Read the live plan before deciding how to proceed."));
                     } else {
                         for (var call : pending) {
                             toolSink.accept(call);
@@ -244,6 +250,7 @@ public final class AgentLoop {
                 stalePlan |= "stale_plan".equals(result.getErrorCode());
                 if (ToolExecutor.ERR_DECLINED.equals(result.getErrorCode())) {
                     userDeclinedTool = true;
+                    planReviewDeclined |= executor.reviewsPlanTool(call.getName());
                 }
                 ToolOutcome outcome = ToolOutcome.from(call, result);
                 if (toolCompleted != null) {

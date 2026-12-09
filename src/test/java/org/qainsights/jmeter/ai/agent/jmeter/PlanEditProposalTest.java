@@ -44,6 +44,7 @@ import org.qainsights.jmeter.ai.agent.tool.ToolExecutor;
 import org.qainsights.jmeter.ai.agent.tool.ToolRegistry;
 import org.qainsights.jmeter.ai.agent.tool.ToolResult;
 import org.qainsights.jmeter.ai.agent.tool.handlers.RenameElementHandler;
+import org.qainsights.jmeter.ai.agent.tool.handlers.RunTestHandler;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.inOrder;
@@ -150,6 +151,46 @@ class PlanEditProposalTest {
         assertTrue(new AgentLoop(chat, new ToolExecutor(registry, Set.of(), null, review), 2)
                 .run("Batch", null).isCompleted());
         assertFalse(review.appliedWithoutReview());
+    }
+
+    @Test
+    void rejectedEditsPreventRunningTheTestBeforeTheModelSeesTheDecision() {
+        var registry = new ToolRegistry();
+        registry.register(new RenameElementHandler(() -> (JMeterTreeNode) model.getRoot(), ids,
+                (node, label) -> fail("Live rename handler dispatched")).tool());
+        var testStarts = new AtomicInteger();
+        registry.register(new org.qainsights.jmeter.ai.agent.tool.Tool() {
+            @Override public org.qainsights.jmeter.ai.agent.tool.ToolSpec getSpec() {
+                return org.qainsights.jmeter.ai.agent.tool.ToolSpec.builder(RunTestHandler.RUN_TEST)
+                        .description("Run the test").build();
+            }
+
+            @Override public ToolResult execute(Map<String, Object> arguments) {
+                testStarts.incrementAndGet();
+                return ToolResult.ok("Started the test");
+            }
+        });
+        var review = new InteractivePlanReview(AgentReviewMode.REVIEW,
+                mock(InteractivePlanReview.Reviewer.class), this::capture);
+        ChatModel chat = new ChatModel() {
+            @Override public AssistantTurn start(String prompt) {
+                return new AssistantTurn("", List.of(
+                        new AssistantTurn.ToolCall("edit", "rename_element",
+                                Map.of("element_id", id(request), "new_name", "Rejected")),
+                        new AssistantTurn.ToolCall("run", RunTestHandler.RUN_TEST, Map.of())));
+            }
+
+            @Override public AssistantTurn next(List<ToolOutcome> outcomes) {
+                assertEquals(0, testStarts.get());
+                assertEquals("Login", request.getName());
+                assertTrue(outcomes.get(0).isError());
+                assertTrue(outcomes.get(1).isError());
+                assertTrue(outcomes.get(1).getContent().contains("earlier plan edits"));
+                return new AssistantTurn("Edits rejected; test not started.", List.of());
+            }
+        };
+        assertTrue(new AgentLoop(chat, new ToolExecutor(registry, Set.of(), null, review), 2)
+                .run("Rename and run", null).isCompleted());
     }
 
     @Test

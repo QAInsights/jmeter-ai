@@ -68,13 +68,17 @@ public final class ToolExecutor {
     public int batchEnd(List<ToolCall> calls, int start) {
         String first = calls.get(start).getName();
         int end = start + 1;
-        if (review != null && registry.get(first) != null && InteractivePlanReview.stages(first)) {
+        if (registry.get(first) != null && reviewsPlanTool(first)) {
             while (end < calls.size() && registry.get(calls.get(end).getName()) != null
                     && review.joins(first, calls.get(end).getName())) {
                 end++;
             }
         }
         return end;
+    }
+
+    public boolean reviewsPlanTool(String toolName) {
+        return review != null && InteractivePlanReview.stages(toolName);
     }
 
     public List<ToolResult> executeBatch(List<ToolCall> calls, BooleanSupplier stopped) {
@@ -125,7 +129,7 @@ public final class ToolExecutor {
         if (stopRequested.getAsBoolean()) {
             return ToolResult.error(ERR_CANCELLED, "Tool execution was stopped.");
         }
-        boolean staged = review != null && InteractivePlanReview.stages(toolName);
+        boolean staged = reviewsPlanTool(toolName);
         if (!staged && confirmationGate != null && confirmationRequiredTools.contains(toolName)
                 && (!ParameterizeValuesHandler.PARAMETERIZE_VALUES.equals(toolName)
                         || ParameterizeValuesHandler.writesFile(args))) {
