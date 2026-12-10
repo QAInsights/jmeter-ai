@@ -2554,7 +2554,7 @@ public class AiChatPanel
                 display, prompt, attachments, modelSelectorPanel.getSelectedModel(),
                 interactionModeSelector != null && interactionModeSelector.isAgentSelected(),
                 interactionModeSelector == null ? AgentReviewMode.configured() : interactionModeSelector.reviewMode(),
-                (activeSubmission == null || !activeSubmission.recording())
+                dispatch == null && (activeSubmission == null || !activeSubmission.recording())
                         && submissions.pending().stream().noneMatch(Submission::recording)
                         ? armedRecordingDirectory() : null,
                 "@sla".equals(CommandDispatcher.getCommand(prompt))

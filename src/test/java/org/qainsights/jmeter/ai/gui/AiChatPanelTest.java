@@ -776,13 +776,31 @@ class AiChatPanelTest {
             TranscriptView transcript = findComponent(panel, TranscriptView.class);
             var retryHandler = TranscriptView.class.getDeclaredField("retryHandler");
             retryHandler.setAccessible(true);
-            ((Runnable) retryHandler.get(transcript)).run();
-            assertEquals(List.of("failed request", org.qainsights.jmeter.ai.service.HistoryWindow.FAILED_REPLY,
-                    "failed request"), panel.getConversationHistory());
-            panel.addToConversationHistory("retried answer");
-            completeBlockedRequest(panel);
-            assertTrue(hasLabel(findComponent(panel, QueueStrip.class), "1 queued · paused"));
-            assertFalse(panel.getConversationHistory().contains("waiting follow-up"));
+            var recording = org.qainsights.jmeter.ai.record.RecordingSessionController.getInstance();
+            try {
+                recording.startSession(new org.qainsights.jmeter.ai.record.SessionConfig("", "https://example.test", "chromium"),
+                        "retry-recording");
+                ((Runnable) retryHandler.get(transcript)).run();
+                assertEquals(List.of("failed request", org.qainsights.jmeter.ai.service.HistoryWindow.FAILED_REPLY,
+                        "failed request"), panel.getConversationHistory());
+                assertTrue(panel.skipRecording());
+                var composer = findComponent(panel, RichComposerPane.class);
+                composer.setText("recording brief");
+                findComponent(panel, InputOptionsRow.class).sendButton().doClick(0);
+                panel.addToConversationHistory("retried answer");
+                completeBlockedRequest(panel);
+                QueueStrip queue = findComponent(panel, QueueStrip.class);
+                assertTrue(hasLabel(queue, "2 queued · paused"));
+                assertFalse(panel.getConversationHistory().contains("waiting follow-up"));
+                recording.resetToOff();
+                pressComposerKey(composer, KeyEvent.VK_ENTER, Constants.REDO_KEY_STROKE.getModifiers());
+                assertTrue(panel.getConversationHistory().contains("waiting follow-up"));
+                completeBlockedRequest(panel);
+                assertTrue(hasLabel(queue, "1 queued · paused"));
+                assertFalse(panel.getConversationHistory().contains("recording brief"));
+            } finally {
+                recording.resetToOff();
+            }
         });
     }
 
