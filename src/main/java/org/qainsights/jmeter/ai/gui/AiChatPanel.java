@@ -2737,8 +2737,10 @@ public class AiChatPanel
         }
         confirmingQueueDiscard = true;
         try {
-            if (JOptionPane.showConfirmDialog(this, "Discard queued messages?",
-                    "Queued messages", JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) {
+            Object[] options = {"Clear", "Keep"};
+            if (JOptionPane.showOptionDialog(this, "Clear all queued messages? This cannot be undone.",
+                    "Clear queue", JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE,
+                    null, options, options[1]) != JOptionPane.YES_OPTION) {
                 return false;
             }
             submissions.clear();

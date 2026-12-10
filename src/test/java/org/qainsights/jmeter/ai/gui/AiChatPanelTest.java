@@ -686,6 +686,31 @@ class AiChatPanelTest {
             SwingUtilities.invokeLater(completion::exit);
             completion.enter();
             assertTrue(hasLabel(queue, "1 queued · paused"));
+            if (!GraphicsEnvironment.isHeadless()) {
+                FutureTask<Void> keepQueue = new FutureTask<>(() -> {
+                    var dialog = Arrays.stream(Window.getWindows())
+                            .filter(Window::isShowing)
+                            .filter(javax.swing.JDialog.class::isInstance)
+                            .map(javax.swing.JDialog.class::cast)
+                            .filter(window -> findComponent(window, javax.swing.JOptionPane.class) != null)
+                            .findFirst().orElseThrow();
+                    try {
+                        assertEquals("Clear queue", dialog.getTitle());
+                        var defaultButton = dialog.getRootPane().getDefaultButton();
+                        assertNotNull(defaultButton);
+                        assertEquals("Keep", defaultButton.getText());
+                        defaultButton.doClick(0);
+                    } finally {
+                        dialog.dispose();
+                    }
+                    return null;
+                });
+                SwingUtilities.invokeLater(keepQueue);
+                pressComposerKey(composer, KeyEvent.VK_BACK_SPACE, Constants.REDO_KEY_STROKE.getModifiers());
+                assertTrue(keepQueue.isDone(), "Clear queue confirmation did not open");
+                keepQueue.get();
+                assertTrue(hasLabel(queue, "1 queued · paused"));
+            }
             pressComposerKey(composer, KeyEvent.VK_ENTER, Constants.REDO_KEY_STROKE.getModifiers());
             assertFalse(queue.isVisible());
             assertEquals("first waiting", chat.getConversationHistory().get(2));
