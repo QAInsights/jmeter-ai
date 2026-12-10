@@ -13,6 +13,7 @@ import javax.swing.tree.TreeNode;
 
 import org.apache.jmeter.config.Argument;
 import org.apache.jmeter.config.Arguments;
+import org.apache.jmeter.control.ModuleController;
 import org.apache.jmeter.gui.GuiPackage;
 import org.apache.jmeter.gui.tree.JMeterTreeModel;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
@@ -230,8 +231,15 @@ public final class JMeterTreeMutator {
         if (!isFlatStringListOrAbsent(element.getProperty(property))) {
             return false;
         }
+        clearModuleSelectionForProperty(element, property);
         element.setProperty(new CollectionProperty(property, new ArrayList<>(values)));
         return true;
+    }
+
+    static void clearModuleSelectionForProperty(TestElement element, String property) {
+        if (element instanceof ModuleController module && "ModuleController.node_path".equals(property)) {
+            module.setSelectedNode(null);
+        }
     }
 
     /** True when {@code property} is absent, or is a CollectionProperty made only of plain strings. */

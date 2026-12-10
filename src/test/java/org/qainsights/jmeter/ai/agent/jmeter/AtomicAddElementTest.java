@@ -14,6 +14,8 @@ import javax.swing.SwingUtilities;
 import javax.swing.undo.UndoManager;
 
 import org.apache.jmeter.assertions.ResponseAssertion;
+import org.apache.jmeter.control.GenericController;
+import org.apache.jmeter.control.ModuleController;
 import org.apache.jmeter.extractor.json.jsonpath.JSONPostProcessor;
 import org.apache.jmeter.gui.GuiPackage;
 import org.apache.jmeter.gui.UndoHistory;
@@ -157,6 +159,43 @@ class AtomicAddElementTest {
         }
         assertTrue(proposal.review().groups().isEmpty());
         ok(proposal.stage(ADD, plan.arguments("BackendListener", configFor("BackendListener"))));
+    }
+
+    @Test
+    void moduleRetargetingReplacesCachedSelectionOnApprovalAndUndo() {
+        Plan plan = new Plan();
+        var root = (JMeterTreeNode) plan.model.getRoot();
+        var module = new ModuleController();
+        var moduleNode = new JMeterTreeNode(module, plan.model);
+        var first = new JMeterTreeNode(new GenericController(), plan.model);
+        var second = new JMeterTreeNode(new GenericController(), plan.model);
+        moduleNode.setName("Module");
+        first.setName("First");
+        second.setName("Second");
+        plan.model.insertNodeInto(first, plan.group, 0);
+        plan.model.insertNodeInto(second, plan.group, 1);
+        plan.model.insertNodeInto(moduleNode, plan.group, 2);
+        module.setSelectedNode(first);
+        var secondPath = Stream.of(second.getPath()).map(node -> ((JMeterTreeNode) node).getName()).toList();
+        String property = "ModuleController.node_path";
+
+        assertTrue(JMeterTreeMutator.applyPropertyList(module, property, secondPath));
+        module.resolveReplacementSubTree(root);
+        assertSame(second, module.getSelectedNode());
+
+        module.setSelectedNode(first);
+        var proposal = plan.capture();
+        ok(proposal.stage("set_property_list", Map.of("element_id", plan.ids.idOf(moduleNode),
+                "property", property, "values", secondPath)));
+        assertSame(first, module.getSelectedNode());
+        var review = proposal.review();
+        assertEquals(PlanEditProposal.Status.APPLIED,
+                proposal.commit(review, Set.of(review.groups().get(0).id())).status());
+        module.resolveReplacementSubTree(root);
+        assertSame(second, module.getSelectedNode());
+        assertTrue(proposal.undo());
+        module.resolveReplacementSubTree(root);
+        assertSame(first, module.getSelectedNode());
     }
 
     @Test
