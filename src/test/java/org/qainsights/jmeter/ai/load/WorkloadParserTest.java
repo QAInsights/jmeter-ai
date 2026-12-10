@@ -89,6 +89,13 @@ class WorkloadParserTest {
     }
 
     @Test
+    void acceptsCompactRampupWithoutASpaceBeforeTheDuration() {
+        WorkloadSpec spec = WorkloadParser.parse("@load 50 users rampup90s");
+        assertEquals(90, spec.rampSeconds());
+        assertTrue(spec.unrecognized().isEmpty());
+    }
+
+    @Test
     void parsesStepRampIntoThePerStepSchedule() {
         WorkloadSpec spec = WorkloadParser.parse(
                 "@load step 100 to 500 rps by 100 every 5 min ramp 60s ramp down 2 min");
