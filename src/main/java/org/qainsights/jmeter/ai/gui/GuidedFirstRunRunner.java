@@ -1030,66 +1030,59 @@ final class GuidedFirstRunRunner {
 
     static int ensureAssertions(HashTree tree, Set<JMeterTreeNode> preExistingGroups,
                                 ElementAdder adder, Consumer<JMeterTreeNode> changed) {
-        return ensureAssertions(tree, preExistingGroups, adder, changed, false, List.of());
+        return ensureAssertions(tree, preExistingGroups, adder, changed, false, false, null);
     }
 
     private static int ensureAssertions(HashTree tree, Set<JMeterTreeNode> preExistingGroups,
                                         ElementAdder adder, Consumer<JMeterTreeNode> changed,
-                                        boolean inNewGroup, List<JMeterTreeNode> inherited) {
+                                        boolean inNewGroup, boolean covered, JMeterTreeNode sampler) {
         if (tree == null) {
             return 0;
         }
-        List<JMeterTreeNode> applicable = new ArrayList<>(applicableAssertions(tree));
-        if (applicable.stream().anyMatch(GuidedFirstRunRunner::hasCompleteAssertion)) {
-            return 0;
-        }
-        if (!inNewGroup) {
-            applicable.clear();
-        }
-        applicable.addAll(inherited);
         int changes = 0;
+        for (Object key : tree.list()) {
+            if (key instanceof JMeterTreeNode node && node.isEnabled()
+                    && node.getTestElement() instanceof ResponseAssertion assertion) {
+                boolean complete = hasCompleteAssertion(node);
+                if (inNewGroup && !complete) {
+                    configureStatusCodeAssertion(assertion);
+                    if (!appliesToMainSample(assertion)) {
+                        assertion.setScopeParent();
+                    }
+                    changed.accept(node);
+                    changes++;
+                    complete = true;
+                }
+                covered |= complete && appliesToMainSample(assertion);
+            }
+        }
+        if (sampler != null && !covered) {
+            JMeterTreeNode node = adder.add(sampler, "responseassert", GUIDED_ASSERTION_NAME);
+            if (node == null || !(node.getTestElement() instanceof ResponseAssertion assertion)) {
+                throw new TestPlanRunner.TestExecutionException(
+                        "Could not configure a Response Assertion for '" + sampler.getName() + "'.");
+            }
+            configureStatusCodeAssertion(assertion);
+            changed.accept(node);
+            changes++;
+            covered = true;
+        }
         for (Object key : tree.list()) {
             TestElement element = elementOf(key);
             if (element == null || !element.isEnabled() || preExistingGroups.contains(key)) {
                 continue;
             }
-            HashTree children = tree.getTree(key);
-            if (element instanceof HTTPSamplerProxy && inNewGroup && key instanceof JMeterTreeNode sampler) {
-                List<JMeterTreeNode> candidates = new ArrayList<>(applicableAssertions(children));
-                candidates.addAll(applicable);
-                if (candidates.stream().anyMatch(GuidedFirstRunRunner::hasCompleteAssertion)) {
-                    continue;
-                }
-                JMeterTreeNode assertionNode = candidates.isEmpty()
-                        ? adder.add(sampler, "responseassert", GUIDED_ASSERTION_NAME) : candidates.get(0);
-                if (assertionNode == null || !(assertionNode.getTestElement() instanceof ResponseAssertion assertion)) {
-                    throw new TestPlanRunner.TestExecutionException(
-                            "Could not configure a Response Assertion for '" + sampler.getName() + "'.");
-                }
-                configureStatusCodeAssertion(assertion);
-                changed.accept(assertionNode);
-                changes++;
-            } else {
-                changes += ensureAssertions(children, preExistingGroups, adder, changed,
-                        inNewGroup || element instanceof AbstractThreadGroup, applicable);
-            }
+            JMeterTreeNode childSampler = inNewGroup && element instanceof HTTPSamplerProxy
+                    && key instanceof JMeterTreeNode node ? node : null;
+            changes += ensureAssertions(tree.getTree(key), preExistingGroups, adder, changed,
+                    inNewGroup || element instanceof AbstractThreadGroup, covered, childSampler);
         }
         return changes;
     }
 
-    private static List<JMeterTreeNode> applicableAssertions(HashTree tree) {
-        if (tree == null) {
-            return List.of();
-        }
-        List<JMeterTreeNode> assertions = new ArrayList<>();
-        for (Object child : tree.list()) {
-            if (child instanceof JMeterTreeNode node && node.isEnabled()
-                    && node.getTestElement() instanceof ResponseAssertion assertion
-                    && (assertion.isScopeParent(assertion.fetchScope()) || assertion.isScopeAll(assertion.fetchScope()))) {
-                assertions.add(node);
-            }
-        }
-        return assertions;
+    private static boolean appliesToMainSample(ResponseAssertion assertion) {
+        String scope = assertion.fetchScope();
+        return assertion.isScopeParent(scope) || assertion.isScopeAll(scope);
     }
 
     private static boolean hasCompleteAssertion(JMeterTreeNode node) {

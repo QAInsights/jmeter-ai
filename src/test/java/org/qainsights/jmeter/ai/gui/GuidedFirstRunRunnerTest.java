@@ -771,6 +771,42 @@ class GuidedFirstRunRunnerTest {
     }
 
     @Test
+    void repairsIncompleteAssertionsEvenWhenAnApplicableAssertionAlreadyPasses() {
+        ListedHashTree tree = new ListedHashTree();
+        HashTree guided = tree.add(new TestPlan()).add(new JMeterTreeNode(new ThreadGroup(), null));
+        ResponseAssertion complete = addAssertion(guided);
+        GuidedFirstRunRunner.configureStatusCodeAssertion(complete);
+        ResponseAssertion groupBlank = addAssertion(guided);
+        HashTree sampler = guided.add(new JMeterTreeNode(new HTTPSamplerProxy(), null));
+        ResponseAssertion blank = addAssertion(sampler);
+        blank.setTestFieldResponseData();
+        blank.setToContainsType();
+        ResponseAssertion partial = addAssertion(sampler);
+        partial.setTestFieldResponseCode();
+        partial.setScopeChildren();
+        HashTree sibling = guided.add(new JMeterTreeNode(new HTTPSamplerProxy(), null));
+
+        SampleResult noContent = new SampleResult();
+        noContent.setSuccessful(true);
+        noContent.setResponseCode("204");
+        assertFalse(complete.getResult(noContent).isFailure());
+        assertTrue(blank.getResult(noContent).isFailure());
+
+        List<JMeterTreeNode> changed = new ArrayList<>();
+        assertEquals(3, ensureAssertions(tree, Set.of(), changed));
+        assertEquals(List.of(groupBlank, blank, partial),
+                changed.stream().map(JMeterTreeNode::getTestElement).toList());
+        assertEquals(2, sampler.size());
+        assertEquals(0, sibling.size());
+        assertTrue(partial.isScopeParent(partial.fetchScope()));
+        for (ResponseAssertion assertion : List.of(complete, groupBlank, blank, partial)) {
+            assertFalse(assertion.getResult(noContent).isFailure());
+            assertFalse(assertion.getResult(noContent).isError());
+        }
+        assertEquals(0, ensureAssertions(tree, Set.of(), changed));
+    }
+
+    @Test
     void groupAssertionAppliesToItsSamplersButSubsampleOnlyAssertionDoesNot() {
         ListedHashTree tree = new ListedHashTree();
         HashTree plan = tree.add(new TestPlan());
