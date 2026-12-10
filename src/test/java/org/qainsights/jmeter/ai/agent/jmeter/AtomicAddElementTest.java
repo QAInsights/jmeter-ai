@@ -14,6 +14,7 @@ import javax.swing.SwingUtilities;
 import javax.swing.undo.UndoManager;
 
 import org.apache.jmeter.assertions.ResponseAssertion;
+import org.apache.jmeter.extractor.json.jsonpath.JSONPostProcessor;
 import org.apache.jmeter.gui.GuiPackage;
 import org.apache.jmeter.gui.UndoHistory;
 import org.apache.jmeter.gui.tree.JMeterTreeModel;
@@ -111,6 +112,32 @@ class AtomicAddElementTest {
         assertEquals(before + 1, parent.getChildCount());
         assertTrue(proposal.undo());
         assertEquals(before, parent.getChildCount());
+    }
+
+    @Test
+    void rejectsJsonMatchNumbersThatJMeterCannotUse() {
+        var extractor = new JSONPostProcessor();
+        extractor.setMatchNumbers("not-an-integer");
+        assertThrows(NumberFormatException.class, () -> extractor.getMatchNumbersAsInt(1));
+        extractor.setMatchNumbers("1;2");
+        assertThrows(ArrayIndexOutOfBoundsException.class, () -> extractor.getMatchNumbersAsInt(1));
+
+        Plan plan = new Plan();
+        var proposal = plan.capture();
+        for (String numbers : List.of("not-an-integer", "1;2")) {
+            var result = proposal.stage(ADD, plan.arguments("JSONPostProcessor", Map.of(
+                    "JSONPostProcessor.referenceNames", "item",
+                    "JSONPostProcessor.jsonPathExprs", "$.item",
+                    "JSONPostProcessor.match_numbers", numbers)));
+            invalid(result);
+            assertTrue(result.getMessage().contains("JSONPostProcessor.match_numbers"));
+        }
+        assertTrue(proposal.review().groups().isEmpty());
+        ok(proposal.stage(ADD, plan.arguments("JSONPostProcessor", Map.of(
+                "JSONPostProcessor.referenceNames", "one;two",
+                "JSONPostProcessor.jsonPathExprs", "$.one;$.two",
+                "JSONPostProcessor.defaultValues", "none;none",
+                "JSONPostProcessor.match_numbers", "-1;${match}"))));
     }
 
     @Test

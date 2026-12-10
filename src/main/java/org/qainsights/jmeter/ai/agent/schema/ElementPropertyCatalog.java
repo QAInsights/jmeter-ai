@@ -375,6 +375,25 @@ public final class ElementPropertyCatalog {
                 return Optional.of("JSON extractor variable names, paths and defaults must have the same "
                         + "number of semicolon-separated values.");
             }
+            String matches = element.getPropertyAsString("JSONPostProcessor.match_numbers");
+            if (!matches.isBlank()) {
+                String[] numbers = matches.split(";");
+                for (String number : numbers) {
+                    if (!number.contains("${")) {
+                        try {
+                            Integer.parseInt(number.trim());
+                        } catch (NumberFormatException e) {
+                            return Optional.of("JSONPostProcessor.match_numbers must contain semicolon-separated "
+                                    + "integers or JMeter expressions.");
+                        }
+                    }
+                }
+                if (!matches.contains("${") && !defaults.contains("${")
+                        && numbers.length > defaults.split(";").length) {
+                    return Optional.of("JSONPostProcessor.match_numbers cannot contain more entries than "
+                            + "JSONPostProcessor.defaultValues.");
+                }
+            }
         }
         return Optional.empty();
     }
