@@ -34,6 +34,9 @@ import org.qainsights.jmeter.ai.agent.tool.handlers.UpdateElementPropertyHandler
  */
 public final class FirstRunTools {
 
+    public static final String RESPONSE_CODE_PATTERN = "2[0-9][0-9]";
+    public static final String RESPONSE_CODE_FAILURE_MESSAGE = "Expected a 2xx response code";
+
     public static final String ERR_DISALLOWED_ELEMENT_TYPE = "disallowed_element_type";
     public static final String ERR_DISALLOWED_FUNCTION = "disallowed_function";
     public static final String ERR_PROTECTED_EXISTING_GROUP = "protected_existing_group";
@@ -288,9 +291,11 @@ public final class FirstRunTools {
                 .append("HTTPSampler.method='GET', HTTPSampler.follow_redirects='true', ")
                 .append("HTTPSampler.use_keepalive='true', HTTPSampler.connect_timeout='10000', ")
                 .append("HTTPSampler.response_timeout='15000'.\n")
-                .append("4. Under that HTTPSamplerProxy, add a ResponseAssertion checking HTTP 200: ")
-                .append("Assertion.test_field='Assertion.response_code', Assertion.test_type='8', ")
-                .append("and set_property_list with property='Asserion.test_strings' and values=['200'].\n")
+                .append("4. Under that HTTPSamplerProxy, use a ResponseAssertion checking HTTP 2xx: ")
+                .append("Assertion.test_field='Assertion.response_code', Assertion.test_type='1' (Matches), ")
+                .append("Assertion.custom_message='").append(RESPONSE_CODE_FAILURE_MESSAGE).append("', ")
+                .append("and set_property_list with property='Asserion.test_strings' and values=['")
+                .append(RESPONSE_CODE_PATTERN).append("']. Guided First Run fills any missing check before running.\n")
                 .append("5. Ensure ViewResultsTree and SummaryReport exist under the Test Plan (add any missing).\n")
                 .append("6. Call get_test_results with timeout_seconds=30 to execute and verify the plan, ")
                 .append("then finish with a concise 2-3 sentence summary of what was built and tested.");

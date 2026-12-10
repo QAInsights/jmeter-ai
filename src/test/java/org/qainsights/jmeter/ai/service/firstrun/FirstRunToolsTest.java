@@ -81,7 +81,9 @@ class FirstRunToolsTest {
     void extraInstructionsMatchSetPropertyListSchemaAndAllowSafeTypes() {
         String instructions = FirstRunTools.buildExtraInstructions(FirstRunTarget.demoTarget(), true);
         assertTrue(instructions.contains("property='Asserion.test_strings'"));
-        assertTrue(instructions.contains("values=['200']"));
+        assertTrue(instructions.contains("values=['2[0-9][0-9]']"));
+        assertTrue(instructions.contains("Assertion.test_type='1' (Matches)"));
+        assertTrue(instructions.contains("Expected a 2xx response code"));
         assertFalse(instructions.contains("property_name="));
 
         SchemaGrounding schema = new SchemaGrounding();

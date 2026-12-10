@@ -2,7 +2,9 @@ package org.qainsights.jmeter.ai.gui;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -17,6 +19,8 @@ import java.util.function.Consumer;
 
 import javax.swing.SwingUtilities;
 
+import org.apache.jmeter.assertions.ResponseAssertion;
+import org.apache.jmeter.assertions.gui.AssertionGui;
 import org.apache.jmeter.config.ConfigTestElement;
 import org.apache.jmeter.control.LoopController;
 import org.apache.jmeter.gui.tree.JMeterTreeModel;
@@ -24,6 +28,8 @@ import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.apache.jmeter.protocol.http.sampler.HTTPSamplerBase;
 import org.apache.jmeter.protocol.http.sampler.HTTPSamplerProxy;
 import org.apache.jmeter.samplers.SampleResult;
+import org.apache.jmeter.save.SaveService;
+import org.apache.jmeter.testelement.TestElement;
 import org.apache.jmeter.testelement.TestPlan;
 import org.apache.jmeter.threads.ThreadGroup;
 import org.apache.jmeter.util.JMeterUtils;
@@ -33,8 +39,11 @@ import org.apache.jorphan.collections.ListedHashTree;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.qainsights.jmeter.ai.agent.AgentChatModelFactory;
 import org.qainsights.jmeter.ai.agent.JMeterAgent;
+import org.qainsights.jmeter.ai.agent.jmeter.ElementSaver;
 import org.qainsights.jmeter.ai.agent.jmeter.TestPlanRunner.TestExecutionException;
 import org.qainsights.jmeter.ai.agent.jmeter.TestResultsRunner;
 import org.qainsights.jmeter.ai.agent.jmeter.TestRunController;
@@ -435,6 +444,41 @@ class GuidedFirstRunRunnerTest {
         assertTrue(result.offerConnectProvider());
         assertTrue(state.isStarterAgentRunUsed());
         assertEquals(FirstRunState.Status.COMPLETED, state.status());
+        assertEquals(List.of(1), env.checkedAssertionCounts);
+    }
+
+    @Test
+    void freeAgentTurnCapStillRepairsBlankAssertionBeforeVerification() throws Exception {
+        FirstRunState state = new FirstRunState(tempDir.resolve("first-run-free-cap"));
+        RecordingCallback cb = new RecordingCallback();
+        CountDownLatch doneLatch = new CountDownLatch(1);
+        cb.onFixResultLatch = doneLatch;
+        FakePlanEnv env = new FakePlanEnv(createBasicTree(), tempDir);
+        env.addBlankAssertion = true;
+        env.samplesToReturn = List.of(sample("GET /", 12, true));
+        StarterAiService starter = org.mockito.Mockito.mock(StarterAiService.class);
+        AtomicInteger turns = new AtomicInteger();
+        org.mockito.Mockito.when(starter.completeMessagesWithUsage(
+                        org.mockito.Mockito.anyList(), org.mockito.Mockito.anyInt()))
+                .thenAnswer(invocation -> new StarterAiService.CompletionResult(
+                        turns.getAndIncrement() == 0
+                                ? "{\"tool_calls\":[{\"name\":\"add_mock_sampler\",\"arguments\":{}}]}"
+                                : "{\"tool_calls\":[{\"name\":\"update_mock_sampler_path\",\"arguments\":{\"path\":\"/\"}}]}",
+                        20, 10));
+        GuidedFirstRunRunner runner = new GuidedFirstRunRunner(
+                cb, ignored -> null, () -> starter, state,
+                idleController(), new TreeActivityGlowController(), host -> true, () -> env);
+
+        SwingUtilities.invokeAndWait(() ->
+                runner.run(FirstRunWizardCard.ProviderChoice.FREE_AGENT, FirstRunTarget.demoTarget(), () -> { }));
+
+        assertTrue(doneLatch.await(5, TimeUnit.SECONDS));
+        assertEquals(10, turns.get());
+        assertTrue(state.isStarterAgentRunUsed());
+        assertEquals(FixResult.Status.FIXED, cb.lastFixResult.get().status());
+        assertEquals(List.of(1), env.checkedAssertionCounts);
+        assertEquals(1, env.tree.search(env.mockSampler).size());
+        assertTrue(env.mockAssertion.isMatchType());
     }
 
     @Test
@@ -542,8 +586,9 @@ class GuidedFirstRunRunnerTest {
         assertEquals(FirstRunState.Status.PENDING, stateAfter.status());
     }
 
-    @Test
-    void planEditAfterGetTestResultsTriggersVerificationRerun() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void planEditAfterGetTestResultsTriggersVerificationRerun(boolean redactedInReport) throws Exception {
         FirstRunState state = new FirstRunState(tempDir.resolve("first-run-stale-rerun"));
         RecordingCallback cb = new RecordingCallback();
         CountDownLatch doneLatch = new CountDownLatch(1);
@@ -558,8 +603,8 @@ class GuidedFirstRunRunnerTest {
                     @Override
                     public AssistantTurn start(String userMessage) {
                         step.set(1);
-                        return new AssistantTurn("", List.of(
-                                new AssistantTurn.ToolCall("c1", "add_mock_sampler", Map.of())));
+                        return new AssistantTurn("", List.of(new AssistantTurn.ToolCall("c1", "add_mock_sampler",
+                                redactedInReport ? Map.of("path", "/updated-after-test?token=test-before") : Map.of())));
                     }
 
                     @Override
@@ -577,7 +622,8 @@ class GuidedFirstRunRunnerTest {
                         if (s == 3) {
                             return new AssistantTurn("", List.of(
                                     new AssistantTurn.ToolCall("c3", "update_mock_sampler_path",
-                                            Map.of("path", "/updated-after-test"))));
+                                            Map.of("path", redactedInReport ? "/updated-after-test?token=test-after"
+                                                    : "/updated-after-test"))));
                         }
                         return new AssistantTurn("Edited path after initial check.", List.of());
                     }
@@ -623,11 +669,11 @@ class GuidedFirstRunRunnerTest {
 
                     @Override
                     public AssistantTurn next(List<ToolOutcome> toolOutcomes) {
-                        if (step.incrementAndGet() == 2) {
+                        if (step.incrementAndGet() <= 3) {
                             return new AssistantTurn("", List.of(
-                                    new AssistantTurn.ToolCall("c2", "mock_get_results", Map.of())));
+                                    new AssistantTurn.ToolCall("run" + step.get(), "mock_get_results", Map.of())));
                         }
-                        return new AssistantTurn("Built and ran, no assertion.", List.of());
+                        return new AssistantTurn("Built and ran.", List.of());
                     }
                 },
                 6, null, null);
@@ -641,12 +687,12 @@ class GuidedFirstRunRunnerTest {
 
         assertTrue(doneLatch.await(5, TimeUnit.SECONDS));
         assertEquals(1, env.assertionFallbackCalls.get());
-        // Agent ran once (before the fallback); the fallback edit forces a verification re-run.
-        assertEquals(2, env.scopedRunnerCalls.get());
+        assertEquals(List.of(1), env.checkedAssertionCounts);
+        assertEquals(1, env.scopedRunnerCalls.get());
         FixResult result = cb.lastFixResult.get();
         long assertions = result.planDiff().added().stream()
                 .filter(PlanDiff.ElementChange::isResponseAssertion).count();
-        assertTrue(assertions >= 1, "expected >= 1 assertion added, got " + assertions);
+        assertEquals(1, assertions);
         String report = java.nio.file.Files.readString(
                 new org.qainsights.jmeter.ai.fix.FixReport().write(result).toPath());
         assertTrue(report.contains("Assertions added"));
@@ -654,30 +700,166 @@ class GuidedFirstRunRunnerTest {
     }
 
     @Test
-    void findSamplerMissingAssertionOnlyReturnsSamplersInNewGroupsWithoutAssertions() {
-        JMeterTreeModel model = new JMeterTreeModel();
-        JMeterTreeNode planNode = (JMeterTreeNode) ((JMeterTreeNode) model.getRoot()).getChildAt(0);
-        JMeterTreeNode tgNode = new JMeterTreeNode(new ThreadGroup(), model);
-        JMeterTreeNode samplerNode = new JMeterTreeNode(new HTTPSamplerProxy(), model);
+    void repairsBlankAndPartialAssertionsWithoutChangingValidOrDisabledAssertions() {
         ListedHashTree tree = new ListedHashTree();
-        HashTree tgTree = tree.add(planNode).add(tgNode);
-        tgTree.add(samplerNode);
+        HashTree plan = tree.add(new TestPlan());
+        JMeterTreeNode existing = new JMeterTreeNode(new ThreadGroup(), null);
+        HashTree existingSampler = plan.add(existing).add(new JMeterTreeNode(new HTTPSamplerProxy(), null));
+        ResponseAssertion oldBlank = addAssertion(existingSampler);
+        HashTree guided = plan.add(new JMeterTreeNode(new ThreadGroup(), null));
+        HashTree blankSampler = guided.add(new JMeterTreeNode(new HTTPSamplerProxy(), null));
+        ResponseAssertion blank = addAssertion(blankSampler);
+        HashTree partialSampler = guided.add(new JMeterTreeNode(new HTTPSamplerProxy(), null));
+        ResponseAssertion partial = addAssertion(partialSampler);
+        partial.setTestFieldResponseCode();
+        partial.addTestString("999");
+        partial.setProperty("Assertion.test_type", 128);
+        HashTree missingRuleSampler = guided.add(new JMeterTreeNode(new HTTPSamplerProxy(), null));
+        ResponseAssertion missingRule = addAssertion(missingRuleSampler);
+        missingRule.setTestFieldResponseCode();
+        missingRule.addTestString("999");
+        HashTree whitespaceSampler = guided.add(new JMeterTreeNode(new HTTPSamplerProxy(), null));
+        ResponseAssertion whitespace = addAssertion(whitespaceSampler);
+        whitespace.setTestFieldResponseCode();
+        whitespace.setToMatchType();
+        whitespace.addTestString(" ");
+        HashTree validSampler = guided.add(new JMeterTreeNode(new HTTPSamplerProxy(), null));
+        ResponseAssertion valid = addAssertion(validSampler);
+        valid.setTestFieldResponseMessage();
+        valid.setToContainsType();
+        valid.addTestString("success");
+        HashTree disabledAssertionSampler = guided.add(new JMeterTreeNode(new HTTPSamplerProxy(), null));
+        ResponseAssertion disabled = addAssertion(disabledAssertionSampler);
+        disabled.setEnabled(false);
+        HTTPSamplerProxy disabledSampler = new HTTPSamplerProxy();
+        disabledSampler.setEnabled(false);
+        HashTree disabledSamplerChildren = guided.add(new JMeterTreeNode(disabledSampler, null));
 
-        assertSame(samplerNode, GuidedFirstRunRunner.findSamplerMissingAssertion(tree, Set.of()));
-        assertNull(GuidedFirstRunRunner.findSamplerMissingAssertion(tree, Set.of(tgNode)));
-
-        tgTree.getTree(samplerNode).add(new JMeterTreeNode(new org.apache.jmeter.assertions.ResponseAssertion(), model));
-        assertNull(GuidedFirstRunRunner.findSamplerMissingAssertion(tree, Set.of()));
+        List<JMeterTreeNode> changed = new ArrayList<>();
+        assertEquals(5, ensureAssertions(tree, Set.of(existing), changed));
+        assertEquals(5, changed.size());
+        assertEquals(1, blankSampler.size());
+        assertEquals(1, partialSampler.size());
+        assertEquals("2[0-9][0-9]", blank.getTestStrings().get(0).getStringValue());
+        assertEquals(1, partial.getTestType());
+        assertEquals("2[0-9][0-9]", partial.getTestStrings().get(0).getStringValue());
+        assertEquals("2[0-9][0-9]", missingRule.getTestStrings().get(0).getStringValue());
+        assertEquals("2[0-9][0-9]", whitespace.getTestStrings().get(0).getStringValue());
+        assertEquals("success", valid.getTestStrings().get(0).getStringValue());
+        assertTrue(valid.isTestFieldResponseMessage());
+        assertEquals(2, disabledAssertionSampler.size());
+        assertFalse(disabled.isEnabled());
+        assertEquals(0, disabled.getTestStrings().size());
+        assertEquals(0, disabledSamplerChildren.size());
+        assertEquals(0, oldBlank.getTestStrings().size());
+        assertEquals(0, ensureAssertions(tree, Set.of(existing), changed));
+        assertEquals(5, changed.size());
     }
 
     @Test
-    void configureStatusCodeAssertionChecksResponseCodeEquals200() {
-        org.apache.jmeter.assertions.ResponseAssertion ra = new org.apache.jmeter.assertions.ResponseAssertion();
+    void groupAssertionAppliesToItsSamplersButSubsampleOnlyAssertionDoesNot() {
+        ListedHashTree tree = new ListedHashTree();
+        HashTree plan = tree.add(new TestPlan());
+        HashTree guided = plan.add(new JMeterTreeNode(new ThreadGroup(), null));
+        HashTree first = guided.add(new JMeterTreeNode(new HTTPSamplerProxy(), null));
+        HashTree second = guided.add(new JMeterTreeNode(new HTTPSamplerProxy(), null));
+        ResponseAssertion shared = addAssertion(guided);
+        GuidedFirstRunRunner.configureStatusCodeAssertion(shared);
+        shared.setScopeChildren();
+        assertEquals(2, ensureAssertions(tree, Set.of(), new ArrayList<>()));
+        assertEquals(1, first.size());
+        assertEquals(1, second.size());
+        assertTrue(shared.isScopeChildren(shared.fetchScope()));
+
+        HashTree third = guided.add(new JMeterTreeNode(new HTTPSamplerProxy(), null));
+        shared.setScopeAll();
+        assertEquals(0, ensureAssertions(tree, Set.of(), new ArrayList<>()));
+        assertEquals(0, third.size());
+    }
+
+    @Test
+    void configureStatusCodeAssertionChecksFor2xx() {
+        ResponseAssertion ra = new ResponseAssertion();
         GuidedFirstRunRunner.configureStatusCodeAssertion(ra);
         assertEquals("Assertion.response_code", ra.getTestField());
-        assertTrue(ra.isEqualsType());
-        assertEquals("200", ra.getTestStrings().get(0).getStringValue());
+        assertTrue(ra.isMatchType());
+        assertEquals("2[0-9][0-9]", ra.getTestStrings().get(0).getStringValue());
         assertEquals(1, ra.getTestStrings().size());
+        assertEquals("Expected a 2xx response code", ra.getCustomFailureMessage());
+    }
+
+    @Test
+    void repairedAssertionSurvivesJmxRoundTrip() throws Exception {
+        Path aliases = tempDir.resolve("saveservice.properties");
+        try (var input = getClass().getResourceAsStream("/scalar-saveservice.properties")) {
+            Files.copy(input, aliases);
+        }
+        Files.writeString(aliases, """
+                ResponseAssertion=org.apache.jmeter.assertions.ResponseAssertion
+                AssertionGui=org.apache.jmeter.assertions.gui.AssertionGui
+                collectionProp=org.apache.jmeter.testelement.property.CollectionProperty
+                _org.apache.jmeter.save.converters.MultiPropertyConverter=collection
+                """, StandardOpenOption.APPEND);
+        Path java = Path.of(System.getProperty("java.home"), "bin", "java");
+        String classpath = System.getProperty("surefire.test.class.path", System.getProperty("java.class.path"));
+        Path log = tempDir.resolve("round-trip.log");
+        Process process = new ProcessBuilder(java.toString(), "-Dsaveservice_properties=" + aliases,
+                "-cp", classpath, getClass().getName(), tempDir.resolve("assertion.jmx").toString())
+                .redirectErrorStream(true).redirectOutput(log.toFile()).start();
+        try {
+            assertTrue(process.waitFor(30, TimeUnit.SECONDS), () -> "JMX round trip timed out; see " + log);
+            assertEquals(0, process.exitValue(), Files.readString(log));
+        } finally {
+            process.destroyForcibly();
+        }
+    }
+
+    public static void main(String[] args) throws Exception {
+        JMeterUtils.loadJMeterProperties("nonexistent.properties");
+        ListedHashTree tree = new ListedHashTree();
+        HashTree sampler = tree.add(new TestPlan()).add(new JMeterTreeNode(new ThreadGroup(), null))
+                .add(new JMeterTreeNode(new HTTPSamplerProxy(), null));
+        ResponseAssertion incomplete = addAssertion(sampler);
+        assertEquals(1, ensureAssertions(tree, Set.of(), new ArrayList<>()));
+        assertEquals(1, sampler.size());
+        File saved = new File(args[0]);
+        ElementSaver.writeTree(sampler, saved);
+        HashTree loaded = SaveService.loadTree(saved);
+        ResponseAssertion reopened = (ResponseAssertion) loaded.list().iterator().next();
+        assertEquals(incomplete.getName(), reopened.getName());
+        assertEquals("Assertion.response_code", reopened.getTestField());
+        assertTrue(reopened.isMatchType());
+        assertEquals("2[0-9][0-9]", reopened.getTestStrings().get(0).getStringValue());
+        SampleResult result = new SampleResult();
+        result.setSuccessful(true);
+        result.setResponseCode("201");
+        assertFalse(reopened.getResult(result).isFailure());
+        assertFalse(reopened.getResult(result).isError());
+        for (String code : List.of("302", "500")) {
+            result.setResponseCode(code);
+            assertTrue(reopened.getResult(result).isFailure(), code);
+            assertEquals("Expected a 2xx response code", reopened.getResult(result).getFailureMessage());
+        }
+    }
+
+    private static int ensureAssertions(HashTree tree, Set<JMeterTreeNode> preExistingGroups,
+                                        List<JMeterTreeNode> changed) {
+        return GuidedFirstRunRunner.ensureAssertions(tree, preExistingGroups,
+                (parent, alias, name) -> addAssertionNode(tree.search(parent), name), changed::add);
+    }
+
+    private static ResponseAssertion addAssertion(HashTree parent) {
+        return (ResponseAssertion) addAssertionNode(parent, "Response Assertion").getTestElement();
+    }
+
+    private static JMeterTreeNode addAssertionNode(HashTree parent, String name) {
+        ResponseAssertion assertion = new ResponseAssertion();
+        assertion.setName(name);
+        assertion.setProperty(TestElement.GUI_CLASS, AssertionGui.class.getName());
+        assertion.setProperty(TestElement.TEST_CLASS, ResponseAssertion.class.getName());
+        JMeterTreeNode node = new JMeterTreeNode(assertion, null);
+        parent.add(node);
+        return node;
     }
 
     @Test
@@ -781,6 +963,10 @@ class GuidedFirstRunRunnerTest {
         final AtomicInteger scopedRunnerCalls = new AtomicInteger();
         final AtomicInteger unpinCalls = new AtomicInteger();
         final AtomicInteger assertionFallbackCalls = new AtomicInteger();
+        final List<Integer> checkedAssertionCounts = new ArrayList<>();
+        JMeterTreeNode mockSampler;
+        ResponseAssertion mockAssertion;
+        boolean addBlankAssertion;
 
         FakePlanEnv(HashTree tree, Path tempDir) {
             this.tree = tree;
@@ -838,26 +1024,9 @@ class GuidedFirstRunRunnerTest {
         }
 
         @Override
-        public boolean ensureAssertion(Set<JMeterTreeNode> preExistingGroups) {
+        public boolean ensureAssertions(Set<JMeterTreeNode> preExistingGroups) {
             assertionFallbackCalls.incrementAndGet();
-            Object planKey = tree.list().iterator().next();
-            HashTree plan = tree.getTree(planKey);
-            boolean hasSampler = false;
-            for (Object child : plan.list()) {
-                if (child instanceof org.apache.jmeter.assertions.ResponseAssertion) {
-                    return false;
-                }
-                hasSampler |= child instanceof HTTPSamplerProxy;
-            }
-            if (!hasSampler) {
-                return false;
-            }
-            org.apache.jmeter.assertions.ResponseAssertion ra = new org.apache.jmeter.assertions.ResponseAssertion();
-            ra.setProperty(org.apache.jmeter.testelement.TestElement.GUI_CLASS,
-                    "org.apache.jmeter.assertions.gui.AssertionGui");
-            GuidedFirstRunRunner.configureStatusCodeAssertion(ra);
-            plan.add(ra);
-            return true;
+            return GuidedFirstRunRunnerTest.ensureAssertions(tree, preExistingGroups, new ArrayList<>()) > 0;
         }
 
         @Override
@@ -873,6 +1042,11 @@ class GuidedFirstRunRunnerTest {
                 AtomicReference<List<SampleResult>> capturedSamples) {
             return timeout -> {
                 scopedRunnerCalls.incrementAndGet();
+                checkedAssertionCounts.add((int) tree.search(mockSampler).list().stream()
+                        .filter(key -> key instanceof JMeterTreeNode node
+                                && node.getTestElement() instanceof ResponseAssertion assertion
+                                && assertion.isMatchType() && assertion.getTestStrings().size() == 1)
+                        .count());
                 capturedSamples.set(samplesToReturn);
                 return TestRunSummary.of(samplesToReturn, false, 120L);
             };
@@ -901,9 +1075,14 @@ class GuidedFirstRunRunnerTest {
                     }
                     HTTPSamplerProxy sampler = new HTTPSamplerProxy();
                     sampler.setName("GET /");
-                    sampler.setPath("/");
+                    sampler.setPath(String.valueOf(arguments.getOrDefault("path", "/")));
                     Object planKey = tree.list().iterator().next();
-                    tree.getTree(planKey).add(sampler);
+                    mockSampler = new JMeterTreeNode(sampler, null);
+                    HashTree children = tree.getTree(planKey).add(new JMeterTreeNode(new ThreadGroup(), null))
+                            .add(mockSampler);
+                    if (addBlankAssertion) {
+                        mockAssertion = addAssertion(children);
+                    }
                     return ToolResult.ok("Added HTTPSamplerProxy");
                 }
             });
@@ -921,11 +1100,8 @@ class GuidedFirstRunRunnerTest {
                     if (onHandlerExecuted != null) {
                         onHandlerExecuted.run();
                     }
-                    Object planKey = tree.list().iterator().next();
-                    for (Object child : tree.getTree(planKey).list()) {
-                        if (child instanceof HTTPSamplerProxy sampler) {
-                            sampler.setPath(String.valueOf(arguments.get("path")));
-                        }
+                    if (mockSampler != null && mockSampler.getTestElement() instanceof HTTPSamplerProxy sampler) {
+                        sampler.setPath(String.valueOf(arguments.get("path")));
                     }
                     return ToolResult.ok("Updated path");
                 }

@@ -46,8 +46,10 @@ import org.apache.jmeter.samplers.SampleResult;
 import org.apache.jmeter.assertions.ResponseAssertion;
 import org.apache.jmeter.testelement.TestElement;
 import org.apache.jmeter.testelement.TestPlan;
+import org.apache.jmeter.testelement.property.CollectionProperty;
 import org.apache.jmeter.testelement.property.JMeterProperty;
 import org.apache.jmeter.testelement.property.MultiProperty;
+import org.apache.jmeter.testelement.property.NullProperty;
 import org.apache.jmeter.testelement.property.PropertyIterator;
 import org.apache.jmeter.testelement.property.TestElementProperty;
 import org.apache.jmeter.threads.AbstractThreadGroup;
@@ -98,6 +100,10 @@ final class GuidedFirstRunRunner {
     private static final long TEST_TIMEOUT_SECONDS = 30L;
     private static final int GUIDED_MAX_THREADS = 1;
     private static final int GUIDED_MAX_LOOPS = 2;
+    private static final String GUIDED_ASSERTION_NAME = "HTTP 2xx Assertion";
+    private static final String ASSERTION_PATTERNS = "Asserion.test_strings";
+    private static final String ASSERTION_MATCH_TYPE = "Assertion.test_type";
+    private static final int ASSERTION_MATCH_MODIFIERS = 4 | 32;
     private static final Pattern VARIABLE = Pattern.compile("\\$\\{([^{}]+)}");
     private static final Set<Class<?>> ALLOWED_SCOPED_ELEMENT_CLASSES = Set.of(
             TestPlan.class,
@@ -132,15 +138,7 @@ final class GuidedFirstRunRunner {
 
         List<String> ensureListeners();
 
-        /**
-         * Deterministic fallback: when the agent built a new Thread Group with an HTTP sampler
-         * but no assertion, adds an HTTP 200 Response Assertion under that sampler.
-         *
-         * @return true when an assertion was added
-         */
-        default boolean ensureAssertion(Set<JMeterTreeNode> preExistingGroups) {
-            return false;
-        }
+        boolean ensureAssertions(Set<JMeterTreeNode> preExistingGroups);
 
         default boolean completeStarterPlan(Set<JMeterTreeNode> preExistingGroups, FirstRunTarget target) {
             return false;
@@ -427,43 +425,34 @@ final class GuidedFirstRunRunner {
 
         AtomicReference<TestRunSummary> capturedSummary = new AtomicReference<>();
         AtomicReference<List<SampleResult>> capturedSamples = new AtomicReference<>(List.of());
-        AtomicReference<Map<String, PlanDiff.ElementSnapshot>> summarySnapshotRef = new AtomicReference<>();
+        AtomicReference<List<ExecutableElement>> summarySnapshotRef = new AtomicReference<>();
         AtomicBoolean anyToolExecuted = new AtomicBoolean();
 
         TestResultsRunner baseRunner = env.scopedRunner(preExistingGroups, target, capturedSamples);
-        TestResultsRunner trackingRunner = new TestResultsRunner() {
-            @Override
-            public TestRunSummary run(long timeoutSeconds) {
-                Map<String, PlanDiff.ElementSnapshot> snapshot =
-                        executableScopedSnapshot(env.liveTree(), preExistingGroups);
-                TestRunSummary result = baseRunner.run(timeoutSeconds);
-                if (result != null) {
-                    summarySnapshotRef.set(snapshot);
-                }
-                return result;
+        TestResultsRunner trackingRunner = timeoutSeconds -> {
+            if (cancelled.get()) {
+                throw new CancellationException();
             }
-
-            @Override
-            public TestRunSummary runSingleIteration(long timeoutSeconds) {
-                Map<String, PlanDiff.ElementSnapshot> snapshot =
-                        executableScopedSnapshot(env.liveTree(), preExistingGroups);
-                TestRunSummary result = baseRunner.runSingleIteration(timeoutSeconds);
-                if (result != null) {
-                    summarySnapshotRef.set(snapshot);
-                }
-                return result;
+            List<ExecutableElement> snapshot = executableSnapshot(buildScopedTree(env.liveTree(), preExistingGroups));
+            TestRunSummary previous = capturedSummary.get();
+            if (previous != null && snapshot.equals(summarySnapshotRef.get())) {
+                return previous;
             }
-
-            @Override
-            public TestRunSummary runIterations(long timeoutSeconds, int threads, int loops) {
-                Map<String, PlanDiff.ElementSnapshot> snapshot =
-                        executableScopedSnapshot(env.liveTree(), preExistingGroups);
-                TestRunSummary result = baseRunner.runIterations(timeoutSeconds, threads, loops);
-                if (result != null) {
-                    summarySnapshotRef.set(snapshot);
+            if (env.ensureAssertions(preExistingGroups)) {
+                progress.accept("Configuring HTTP 2xx Response Assertions…");
+                snapshot = executableSnapshot(buildScopedTree(env.liveTree(), preExistingGroups));
+                if (previous != null && snapshot.equals(summarySnapshotRef.get())) {
+                    return previous;
                 }
-                return result;
             }
+            if (cancelled.get()) {
+                throw new CancellationException();
+            }
+            TestRunSummary result = baseRunner.run(timeoutSeconds);
+            if (result != null) {
+                summarySnapshotRef.set(snapshot);
+            }
+            return result;
         };
 
         ToolRegistry registry = env.createRegistry(
@@ -508,13 +497,9 @@ final class GuidedFirstRunRunner {
                 progress.accept("Completing the guided HTTP request…");
             }
 
-            if (!cancelled.get() && env.ensureAssertion(preExistingGroups)) {
-                progress.accept("Adding HTTP 200 Response Assertion…");
-            }
-
             PlanDiff preVerifyDiff = PlanDiff.between(beforeSnapshot, PlanDiff.snapshotWithNodeIdentity(env.liveTree()));
-            Map<String, PlanDiff.ElementSnapshot> currentExecutableSnapshot =
-                    executableScopedSnapshot(env.liveTree(), preExistingGroups);
+            List<ExecutableElement> currentExecutableSnapshot =
+                    executableSnapshot(buildScopedTree(env.liveTree(), preExistingGroups));
             boolean needsRun = hasAddedSampler(preVerifyDiff)
                     && (capturedSummary.get() == null
                     || !currentExecutableSnapshot.equals(summarySnapshotRef.get()));
@@ -671,21 +656,22 @@ final class GuidedFirstRunRunner {
         return false;
     }
 
-    static Map<String, PlanDiff.ElementSnapshot> executableScopedSnapshot(
-            HashTree liveTree,
-            Set<JMeterTreeNode> preExistingGroups) {
-        HashTree scoped = buildScopedTree(liveTree, preExistingGroups);
-        if (scoped == null || scoped.size() == 0) {
-            return Map.of();
+    private record ExecutableElement(Class<?> type, TestElement configuration, List<ExecutableElement> children) {
+    }
+
+    private static List<ExecutableElement> executableSnapshot(HashTree scoped) {
+        if (scoped == null) {
+            return List.of();
         }
-        Map<String, PlanDiff.ElementSnapshot> all = PlanDiff.snapshotWithNodeIdentity(scoped);
-        Map<String, PlanDiff.ElementSnapshot> filtered = new LinkedHashMap<>();
-        all.forEach((path, snapshot) -> {
-            if (!ResultCollector.class.getName().equals(snapshot.className())) {
-                filtered.put(path, snapshot);
+        List<ExecutableElement> elements = new ArrayList<>();
+        for (Object key : scoped.list()) {
+            TestElement element = elementOf(key);
+            if (element != null && !(element instanceof ResultCollector)) {
+                elements.add(new ExecutableElement(element.getClass(), (TestElement) element.clone(),
+                        executableSnapshot(scoped.getTree(key))));
             }
-        });
-        return Collections.unmodifiableMap(filtered);
+        }
+        return elements;
     }
 
     static void validateScopedTree(HashTree scopedTree, FirstRunTarget approvedTarget) {
@@ -1013,45 +999,84 @@ final class GuidedFirstRunRunner {
         }
     }
 
-    /**
-     * Finds the first HTTP sampler in a newly created Thread Group that has no assertion anywhere
-     * in that group; returns null when every new group already has an assertion or has no sampler.
-     */
-    static JMeterTreeNode findSamplerMissingAssertion(HashTree tree, Set<JMeterTreeNode> preExistingGroups) {
-        if (tree == null) {
-            return null;
-        }
-        for (Object key : tree.list()) {
-            if (key instanceof JMeterTreeNode node && node.getTestElement() instanceof AbstractThreadGroup
-                    && (preExistingGroups == null || !preExistingGroups.contains(node))) {
-                HashTree sub = tree.getTree(key);
-                if (containsAssertion(sub)) {
-                    continue;
-                }
-                JMeterTreeNode sampler = firstHttpSampler(sub);
-                if (sampler != null) {
-                    return sampler;
-                }
-            } else {
-                JMeterTreeNode found = findSamplerMissingAssertion(tree.getTree(key), preExistingGroups);
-                if (found != null) {
-                    return found;
-                }
-            }
-        }
-        return null;
+    static int ensureAssertions(HashTree tree, Set<JMeterTreeNode> preExistingGroups,
+                                ElementAdder adder, Consumer<JMeterTreeNode> changed) {
+        return ensureAssertions(tree, preExistingGroups, adder, changed, false, List.of());
     }
 
-    private static boolean containsAssertion(HashTree tree) {
+    private static int ensureAssertions(HashTree tree, Set<JMeterTreeNode> preExistingGroups,
+                                        ElementAdder adder, Consumer<JMeterTreeNode> changed,
+                                        boolean inNewGroup, List<JMeterTreeNode> inherited) {
         if (tree == null) {
+            return 0;
+        }
+        List<JMeterTreeNode> applicable = new ArrayList<>(applicableAssertions(tree));
+        if (applicable.stream().anyMatch(GuidedFirstRunRunner::hasCompleteAssertion)) {
+            return 0;
+        }
+        if (!inNewGroup) {
+            applicable.clear();
+        }
+        applicable.addAll(inherited);
+        int changes = 0;
+        for (Object key : tree.list()) {
+            TestElement element = elementOf(key);
+            if (element == null || !element.isEnabled() || preExistingGroups.contains(key)) {
+                continue;
+            }
+            HashTree children = tree.getTree(key);
+            if (element instanceof HTTPSamplerProxy && inNewGroup && key instanceof JMeterTreeNode sampler) {
+                List<JMeterTreeNode> candidates = new ArrayList<>(applicableAssertions(children));
+                candidates.addAll(applicable);
+                if (candidates.stream().anyMatch(GuidedFirstRunRunner::hasCompleteAssertion)) {
+                    continue;
+                }
+                JMeterTreeNode assertionNode = candidates.isEmpty()
+                        ? adder.add(sampler, "responseassert", GUIDED_ASSERTION_NAME) : candidates.get(0);
+                if (assertionNode == null || !(assertionNode.getTestElement() instanceof ResponseAssertion assertion)) {
+                    throw new TestPlanRunner.TestExecutionException(
+                            "Could not configure a Response Assertion for '" + sampler.getName() + "'.");
+                }
+                configureStatusCodeAssertion(assertion);
+                changed.accept(assertionNode);
+                changes++;
+            } else {
+                changes += ensureAssertions(children, preExistingGroups, adder, changed,
+                        inNewGroup || element instanceof AbstractThreadGroup, applicable);
+            }
+        }
+        return changes;
+    }
+
+    private static List<JMeterTreeNode> applicableAssertions(HashTree tree) {
+        if (tree == null) {
+            return List.of();
+        }
+        List<JMeterTreeNode> assertions = new ArrayList<>();
+        for (Object child : tree.list()) {
+            if (child instanceof JMeterTreeNode node && node.isEnabled()
+                    && node.getTestElement() instanceof ResponseAssertion assertion
+                    && (assertion.isScopeParent(assertion.fetchScope()) || assertion.isScopeAll(assertion.fetchScope()))) {
+                assertions.add(node);
+            }
+        }
+        return assertions;
+    }
+
+    private static boolean hasCompleteAssertion(JMeterTreeNode node) {
+        ResponseAssertion assertion = (ResponseAssertion) node.getTestElement();
+        boolean validField = assertion.isTestFieldResponseCode() || assertion.isTestFieldResponseData()
+                || assertion.isTestFieldResponseMessage() || assertion.isTestFieldResponseHeaders()
+                || assertion.isTestFieldRequestHeaders() || assertion.isTestFieldRequestData()
+                || assertion.isTestFieldResponseDataAsDocument() || assertion.isTestFieldURL();
+        int matchType = assertion.getTestType() & ~ASSERTION_MATCH_MODIFIERS;
+        if (!validField || assertion.getProperty(ASSERTION_MATCH_TYPE) instanceof NullProperty
+                || (matchType != 1 && matchType != 2 && matchType != 8 && matchType != 16)
+                || !(assertion.getProperty(ASSERTION_PATTERNS) instanceof CollectionProperty patterns)) {
             return false;
         }
-        for (Object key : tree.list()) {
-            if (key instanceof JMeterTreeNode node
-                    && node.getTestElement() instanceof org.apache.jmeter.assertions.Assertion) {
-                return true;
-            }
-            if (containsAssertion(tree.getTree(key))) {
+        for (JMeterProperty pattern : patterns) {
+            if (!pattern.getStringValue().isBlank()) {
                 return true;
             }
         }
@@ -1075,11 +1100,13 @@ final class GuidedFirstRunRunner {
     }
 
     static void configureStatusCodeAssertion(ResponseAssertion assertion) {
-        assertion.setName("HTTP 200 Assertion");
         assertion.setTestFieldResponseCode();
-        assertion.setToEqualsType();
-        assertion.clearTestStrings();
-        assertion.addTestString("200");
+        assertion.removeProperty(ASSERTION_MATCH_TYPE);
+        assertion.setToMatchType();
+        assertion.setAssumeSuccess(false);
+        assertion.setCustomFailureMessage(FirstRunTools.RESPONSE_CODE_FAILURE_MESSAGE);
+        assertion.setProperty(new CollectionProperty(ASSERTION_PATTERNS, new ArrayList<>()));
+        assertion.addTestString(FirstRunTools.RESPONSE_CODE_PATTERN);
     }
 
     static JMeterTreeNode completeStarterPlan(HashTree tree, FirstRunTarget target, ElementAdder adder) {
@@ -1339,17 +1366,22 @@ final class GuidedFirstRunRunner {
         }
 
         @Override
-        public boolean ensureAssertion(Set<JMeterTreeNode> preExistingGroups) {
-            JMeterTreeNode sampler = findSamplerMissingAssertion(liveTree(), preExistingGroups);
-            if (sampler == null) {
-                return false;
-            }
-            JMeterTreeNode added = new GuiElementAdder().add(sampler, "responseassert", "HTTP 200 Assertion");
-            if (added == null || !(added.getTestElement() instanceof ResponseAssertion ra)) {
-                return false;
-            }
-            EdtExecutor.swing().run(() -> configureStatusCodeAssertion(ra));
-            return true;
+        public boolean ensureAssertions(Set<JMeterTreeNode> preExistingGroups) {
+            AtomicBoolean changed = new AtomicBoolean();
+            EdtExecutor.swing().run(() -> {
+                GuiPackage gui = GuiPackage.getInstance();
+                HashTree tree = liveTree();
+                if (tree != null) {
+                    changed.set(GuidedFirstRunRunner.ensureAssertions(tree, preExistingGroups,
+                            new GuiElementAdder(), node -> {
+                                gui.getTreeModel().nodeChanged(node);
+                                if (gui.getTreeListener().getCurrentNode() == node) {
+                                    gui.refreshCurrentGui();
+                                }
+                            }) > 0);
+                }
+            });
+            return changed.get();
         }
 
         @Override
