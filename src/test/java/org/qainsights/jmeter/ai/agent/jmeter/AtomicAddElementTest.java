@@ -141,6 +141,21 @@ class AtomicAddElementTest {
     }
 
     @Test
+    void rejectsUnavailableAndWrongTypeBackendClients() {
+        Plan plan = new Plan();
+        var proposal = plan.capture();
+        for (String classname : List.of("example.MissingBackendClient", String.class.getName())) {
+            var result = proposal.stage(ADD, plan.arguments("BackendListener", Map.of(
+                    "classname", classname,
+                    "arguments", List.of(Map.of("name", "graphiteHost", "value", "localhost")))));
+            invalid(result);
+            assertTrue(result.getMessage().contains("classname"));
+        }
+        assertTrue(proposal.review().groups().isEmpty());
+        ok(proposal.stage(ADD, plan.arguments("BackendListener", configFor("BackendListener"))));
+    }
+
+    @Test
     void configuredAssertionSurvivesJmxRoundTrip(@TempDir Path temp) throws Exception {
         Path aliases = temp.resolve("saveservice.properties");
         try (var input = getClass().getResourceAsStream("/scalar-saveservice.properties")) {

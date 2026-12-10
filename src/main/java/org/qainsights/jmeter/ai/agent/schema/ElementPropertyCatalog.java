@@ -471,7 +471,7 @@ public final class ElementPropertyCatalog {
                         + "Defaults to JavaTest; matching parameter values are retained."),
                 p("arguments", "list<object>", "Client parameter overrides shaped {name, value}."));
 
-        put(map, "BackendListener", p("classname", "string", "Backend client (defaults to Graphite)."),
+        put(map, "BackendListener", p("classname", "string", "Installed backend client (defaults to Graphite)."),
                 required("arguments", "list<object>", "Backend parameters shaped {name, value}; include graphiteHost "
                         + "for Graphite or influxdbUrl for InfluxDB. Use the client's endpoint parameter for other clients."));
 

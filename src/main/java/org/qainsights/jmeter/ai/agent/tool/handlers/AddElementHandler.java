@@ -1,5 +1,6 @@
 package org.qainsights.jmeter.ai.agent.tool.handlers;
 
+import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -17,6 +18,7 @@ import org.apache.jmeter.protocol.java.sampler.JavaSampler;
 import org.apache.jmeter.testelement.TestElement;
 import org.apache.jmeter.testelement.property.NullProperty;
 import org.apache.jmeter.visualizers.backend.BackendListener;
+import org.apache.jmeter.visualizers.backend.BackendListenerClient;
 import org.apache.jmeter.visualizers.backend.graphite.GraphiteBackendListenerClient;
 import org.apache.jmeter.visualizers.backend.influxdb.InfluxdbBackendListenerClient;
 import org.qainsights.jmeter.ai.agent.jmeter.EdtExecutor;
@@ -286,7 +288,12 @@ public final class AddElementHandler {
 
     private static ToolResult configureBackend(BackendListener backend, Arguments defaults) {
         var overrides = backend.getArguments().getArgumentsAsMap();
-        String classname = backend.getClassname();
+        String classname = backend.getClassname().trim();
+        if (!isLoadableBackendClient(classname)) {
+            return ToolResult.error(ERR_INVALID_CONFIG, "Invalid Backend Listener classname '" + classname
+                    + "'. Choose an installed, public BackendListenerClient with a public no-argument constructor.");
+        }
+        backend.setClassname(classname);
         String endpoint;
         if (InfluxdbBackendListenerClient.class.getName().equals(classname)) {
             endpoint = "influxdbUrl";
@@ -307,6 +314,18 @@ public final class AddElementHandler {
             }
         }
         return null;
+    }
+
+    private static boolean isLoadableBackendClient(String classname) {
+        try {
+            Class<?> client = Class.forName(classname, false, Thread.currentThread().getContextClassLoader());
+            client.getConstructor();
+            return BackendListenerClient.class.isAssignableFrom(client)
+                    && Modifier.isPublic(client.getModifiers())
+                    && !Modifier.isAbstract(client.getModifiers());
+        } catch (ReflectiveOperationException | LinkageError | SecurityException e) {
+            return false;
+        }
     }
 
     private static boolean isScalarConfigProperty(String type, TestElement element, String key) {
