@@ -130,6 +130,7 @@ public class AiChatPanel
     private JTree planTree;
     private final PropertyChangeListener planTreeModelListener = event -> refreshSidebarPlan();
     private InputOptionsRow inputOptionsRow;
+    private QueueStrip queueStrip;
     private InteractionModeSelector interactionModeSelector;
     private Runnable currentCancelHandle;
     private boolean streamingChat;
@@ -916,6 +917,7 @@ public class AiChatPanel
             interactionModeSelector.setModelSupportsAgent(
                     supportsAgent(selectedModel));
         }
+        refreshQueueControls();
         if (activeSubmission != null) {
             modelSelectionDeferred = true;
             return;
@@ -1119,7 +1121,13 @@ public class AiChatPanel
                 .forNew(javax.swing.SwingUtilities.getWindowAncestor(this), promptLibrary(), body)
                 .setVisible(true));
 
-        bottomPanel.add(attachmentBar, BorderLayout.NORTH);
+        JPanel aboveComposer = new JPanel(new BorderLayout(0, UiTokens.SPACE_1));
+        aboveComposer.setOpaque(false);
+        queueStrip = new QueueStrip(this::resumeQueue, this::clearQueue);
+        queueStrip.applyFont(font);
+        aboveComposer.add(attachmentBar, BorderLayout.NORTH);
+        aboveComposer.add(queueStrip, BorderLayout.CENTER);
+        bottomPanel.add(aboveComposer, BorderLayout.NORTH);
         bottomPanel.add(createInputPanel(font), BorderLayout.CENTER);
         return bottomPanel;
     }
@@ -1233,22 +1241,39 @@ public class AiChatPanel
             new KeyAdapter() {
                 @Override
                 public void keyPressed(KeyEvent e) {
+                    if (e.isConsumed() || !queueKeysAvailable()) {
+                        return;
+                    }
+                    if (KeyStroke.getKeyStrokeForEvent(e).getModifiers() == Constants.REDO_KEY_STROKE.getModifiers()) {
+                        if (e.getKeyCode() == KeyEvent.VK_ENTER && canResumeQueue()) {
+                            e.consume();
+                            resumeQueue();
+                        } else if (e.getKeyCode() == KeyEvent.VK_BACK_SPACE && submissions.hasPending()) {
+                            e.consume();
+                            clearQueue();
+                        }
+                        return;
+                    }
                     // Only send on ENTER when:
                     //  - Shift is NOT held (plain Enter, not Shift+Enter newline)
                     //  - IME is NOT composing (avoid swallowing IME confirm key)
                     if (
                         e.getKeyCode() == KeyEvent.VK_ENTER &&
-                        !e.isShiftDown() &&
-                        !imeComposing
+                        e.getModifiersEx() == 0
                     ) {
                         e.consume();
                         sendMessage();
                     } else if (
                         e.getKeyCode() == KeyEvent.VK_UP &&
-                        !imeComposing &&
+                        e.getModifiersEx() == 0 &&
                         messageField.getText().isEmpty()
                     ) {
-                        recallLastUserPrompt();
+                        if (submissions.hasPending()) {
+                            e.consume();
+                            editLastQueued();
+                        } else {
+                            recallLastUserPrompt();
+                        }
                     }
                 }
             }
@@ -1282,6 +1307,7 @@ public class AiChatPanel
         // The trailing Send button swaps to Stop while the AI is processing.
         QuietButton attachButton = new QuietButton("").iconOnly();
         interactionModeSelector = new InteractionModeSelector(JMeterAgent.isEnabled());
+        interactionModeSelector.addModeChangeListener(this::refreshQueueControls);
         String selectedModel = modelSelectorPanel.getSelectedModel();
         if (selectedModel != null) {
             interactionModeSelector.setModelSupportsAgent(
@@ -1309,6 +1335,9 @@ public class AiChatPanel
                 + verticalInsets(bottomPanel) + verticalInsets(geminiBorderPanel);
         if (attachmentBar.isVisible()) {
             reserved += attachmentBar.getPreferredSize().height;
+        }
+        if (queueStrip.isVisible()) {
+            reserved += queueStrip.getPreferredSize().height;
         }
         return Math.max(1, Math.min(panelHeight / 2, panelHeight - reserved));
     }
@@ -1601,6 +1630,30 @@ public class AiChatPanel
         });
 
         InputMap panelInputs = getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT);
+        panelInputs.put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, mask), "resumeQueue");
+        actions.put("resumeQueue", new AbstractAction() {
+            @Override
+            public boolean isEnabled() {
+                return queueKeysAvailable() && canResumeQueue();
+            }
+
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                resumeQueue();
+            }
+        });
+        panelInputs.put(KeyStroke.getKeyStroke(KeyEvent.VK_BACK_SPACE, mask), "clearQueue");
+        actions.put("clearQueue", new AbstractAction() {
+            @Override
+            public boolean isEnabled() {
+                return queueKeysAvailable() && submissions.hasPending();
+            }
+
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                clearQueue();
+            }
+        });
         panelInputs.put(KeyStroke.getKeyStroke(KeyEvent.VK_D, mask), "togglePanelPlacement");
         actions.put("togglePanelPlacement", new AbstractAction() {
             @Override
@@ -2464,10 +2517,8 @@ public class AiChatPanel
         }
         List<Attachment> attachments = attachmentRegistry.detachPending();
         attachmentBar.clear();
-        String markers = attachments.stream().map(attachment -> " " + attachment.marker())
-                .collect(java.util.stream.Collectors.joining());
         clearMessageField();
-        submit(captureSubmission(displayText + markers, text + markers, attachments, null));
+        submit(captureSubmission(displayText, text, attachments, null));
     }
 
     private boolean isRequestBusy() {
@@ -2537,7 +2588,9 @@ public class AiChatPanel
             if (item.dispatch() != null) {
                 item.dispatch().run();
             } else {
-                commandDispatcher.dispatch(item.display(), item.prompt());
+                String markers = item.attachments().stream().map(attachment -> " " + attachment.marker())
+                        .collect(java.util.stream.Collectors.joining());
+                commandDispatcher.dispatch(item.display() + markers, item.prompt() + markers);
             }
         } catch (RuntimeException error) {
             hideStopButton();
@@ -2574,36 +2627,68 @@ public class AiChatPanel
     }
 
     private void refreshQueueControls() {
-        inputOptionsRow.setQueueStatus(submissions.pending().size(), submissions.isPaused(), this::showQueueMenu);
+        if (queueStrip == null || interactionModeSelector == null) {
+            return;
+        }
+        String selectedModel = modelSelectorPanel.getSelectedModel();
+        boolean agent = interactionModeSelector.isAgentSelected();
+        queueStrip.update(submissions.pending().stream().map(item -> {
+            List<String> details = new ArrayList<>();
+            if (item.model() != null && !item.model().equals(selectedModel)) {
+                details.add(ModelDisplay.parse(item.model())[0]);
+            }
+            if (item.agent() != agent) {
+                details.add(item.agent() ? "Agent" : "Chat");
+            }
+            String preview = item.display();
+            if (!item.attachments().isEmpty()) {
+                String names = item.attachments().stream().map(Attachment::getFileName)
+                        .collect(java.util.stream.Collectors.joining(", "));
+                preview = preview.isBlank() ? names : preview + " · " + names;
+            }
+            return new QueueStrip.Item(preview.replaceAll("\\s+", " ").strip(),
+                    String.join(" · ", details), () -> {
+                        submissions.remove(item);
+                        refreshQueueControls();
+                        focusComposer();
+                    });
+        }).toList(), submissions.isPaused(), isRequestBusy());
     }
 
-    private void showQueueMenu() {
-        JPopupMenu menu = new JPopupMenu();
-        if (submissions.isPaused()) {
-            JMenuItem resume = new JMenuItem("Resume queue");
-            resume.setEnabled(!isRequestBusy());
-            resume.addActionListener(event -> {
-                submissions.resume();
-                sendNextQueued();
-            });
-            menu.add(resume);
-            menu.addSeparator();
+    private boolean queueKeysAvailable() {
+        return !imeComposing && intellisense != null && !intellisense.isPopupVisible();
+    }
+
+    private boolean canResumeQueue() {
+        return submissions.isPaused() && submissions.hasPending() && !isRequestBusy() && !confirmingQueueDiscard;
+    }
+
+    private void resumeQueue() {
+        if (canResumeQueue()) {
+            submissions.resume();
+            sendNextQueued();
+            focusComposer();
         }
-        for (Submission item : submissions.pending()) {
-            String text = item.display().replaceAll("\\s+", " ").trim();
-            if (text.length() > 48) {
-                text = text.substring(0, 48) + "…";
-            }
-            JMenuItem remove = new JMenuItem("Remove: " + text);
-            remove.addActionListener(event -> {
-                submissions.remove(item);
-                refreshQueueControls();
-            });
-            menu.add(remove);
+    }
+
+    private void clearQueue() {
+        if (submissions.hasPending() && confirmQueueDiscard()) {
+            focusComposer();
         }
-        org.qainsights.jmeter.ai.gui.ds.DsPopup.styleMenu(menu);
-        JButton anchor = inputOptionsRow.queueButton();
-        menu.show(anchor, 0, -menu.getPreferredSize().height);
+    }
+
+    private void editLastQueued() {
+        List<Submission> pending = submissions.pending();
+        Submission last = pending.get(pending.size() - 1);
+        if (!attachmentRegistry.restorePending(last.attachments())) {
+            attachmentBar.showInlineNotice("Remove some attachments before editing the queued message.");
+            return;
+        }
+        submissions.remove(last);
+        messageField.setText(last.prompt());
+        messageField.setCaretPosition(messageField.getDocument().getLength());
+        last.attachments().forEach(attachmentBar::addChip);
+        refreshQueueControls();
     }
 
     void refreshDeliveryPreference() {
@@ -3189,6 +3274,7 @@ public class AiChatPanel
         float newMessageSize = baseMessageFontSize * scale;
         Font newMessageFont = currentMessageFont.deriveFont(newMessageSize);
         messageField.setFont(newMessageFont);
+        queueStrip.applyFont(newMessageFont);
         intellisense.applyZoom(newMessageFont, scale);
         if (sessionSidebar != null) {
             sessionSidebar.applyZoom(scale);
@@ -3656,6 +3742,9 @@ public class AiChatPanel
         }
         if (inputOptionsRow != null) {
             inputOptionsRow.applyTheme();
+        }
+        if (queueStrip != null) {
+            queueStrip.applyTheme();
         }
         if (interactionModeSelector != null) {
             interactionModeSelector.applyTheme();

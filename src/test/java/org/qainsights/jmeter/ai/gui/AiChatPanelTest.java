@@ -609,7 +609,11 @@ class AiChatPanelTest {
             composer.setText("follow-up question");
             row.sendButton().doClick(0);
             models.applyIfAvailable("openai:gpt-4o");
-            assertEquals("1 pending", row.queueButton().getText());
+            QueueStrip queue = findComponent(chat, QueueStrip.class);
+            assertTrue(queue.isVisible());
+            assertTrue(hasLabel(queue, "1 queued"));
+            assertTrue(hasLabel(queue, "follow-up question · fixture.txt"));
+            assertTrue(hasLabel(queue, "gpt-4o-mini"));
             assertEquals(List.of("first question"), chat.getConversationHistory());
             assertTrue(chat.buildSession().attachments().isEmpty());
             assertEquals(1, requests.size(), () -> org.mockito.Mockito.mockingDetails(router).printInvocations());
@@ -628,8 +632,70 @@ class AiChatPanelTest {
             assertEquals(List.of("first question", "first answer", "follow-up question [file:f1]"),
                     requests.get(1).history());
             assertEquals(1, panel.buildSession().attachments().size());
-            assertFalse(findComponent(panel, InputOptionsRow.class).queueButton().isVisible());
+            assertFalse(findComponent(panel, QueueStrip.class).isVisible());
         });
+    }
+
+    @Test
+    void queueShortcutsEditOnlyInAnEmptyComposerAndResumeAfterStop() throws Exception {
+        streamingEnabled = true;
+        onEdtWithPanelConfig(() -> {
+            AiChatPanel chat = new AiChatPanel();
+            ((java.util.concurrent.atomic.AtomicInteger) panelField(chat, "modelLoadGeneration"))
+                    .incrementAndGet();
+            var router = mock(AiResponseRouter.class);
+            when(router.resolveAiService(anyString())).thenReturn(mock(org.qainsights.jmeter.ai.service.AiService.class));
+            when(router.generateStreamResponse(anyString(), any(), any(), any(), any(), any()))
+                    .thenReturn(() -> { });
+            var routerField = AiChatPanel.class.getDeclaredField("aiResponseRouter");
+            routerField.setAccessible(true);
+            routerField.set(chat, router);
+            findComponent(chat, ModelSelectorPanel.class).setModels(List.of("openai:gpt-4o"), "openai:gpt-4o");
+            findComponent(chat, InteractionModeSelector.class).chatButton().doClick(0);
+            var composer = findComponent(chat, RichComposerPane.class);
+            var send = findComponent(chat, InputOptionsRow.class).sendButton();
+            for (String message : List.of("active", "first waiting")) {
+                composer.setText(message);
+                send.doClick(0);
+            }
+            var file = chat.attachmentRegistry().register("fixture.txt", "contents",
+                    org.qainsights.jmeter.ai.service.attach.FileContentPreparer.Mode.RAW);
+            findComponent(chat, AttachmentBar.class).addChip(file);
+            composer.setText("last waiting");
+            send.doClick(0);
+            QueueStrip queue = findComponent(chat, QueueStrip.class);
+
+            composer.setText("a draft");
+            pressComposerKey(composer, KeyEvent.VK_UP, 0);
+            assertEquals("a draft", composer.getText());
+            assertTrue(hasLabel(queue, "2 queued"));
+            composer.setText("");
+            var composing = AiChatPanel.class.getDeclaredField("imeComposing");
+            composing.setAccessible(true);
+            composing.setBoolean(chat, true);
+            pressComposerKey(composer, KeyEvent.VK_UP, 0);
+            assertEquals("", composer.getText());
+            composing.setBoolean(chat, false);
+            pressComposerKey(composer, KeyEvent.VK_UP, 0);
+            assertEquals("last waiting", composer.getText());
+            assertTrue(findComponent(chat, AttachmentBar.class).hasAttachments());
+            assertTrue(hasLabel(queue, "1 queued"));
+
+            chat.stopCurrentResponse();
+            var completion = java.awt.Toolkit.getDefaultToolkit().getSystemEventQueue().createSecondaryLoop();
+            SwingUtilities.invokeLater(completion::exit);
+            completion.enter();
+            assertTrue(hasLabel(queue, "1 queued · paused"));
+            pressComposerKey(composer, KeyEvent.VK_ENTER, Constants.REDO_KEY_STROKE.getModifiers());
+            assertFalse(queue.isVisible());
+            assertEquals("first waiting", chat.getConversationHistory().get(2));
+            assertEquals("last waiting", composer.getText());
+        });
+    }
+
+    private static void pressComposerKey(RichComposerPane composer, int key, int modifiers) {
+        KeyEvent event = new KeyEvent(composer, KeyEvent.KEY_PRESSED, 0, modifiers, key, KeyEvent.CHAR_UNDEFINED);
+        Arrays.stream(composer.getKeyListeners()).forEach(listener -> listener.keyPressed(event));
     }
 
     private void onEdtWithPanelConfig(Executable action) throws Exception {

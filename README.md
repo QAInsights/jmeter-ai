@@ -165,7 +165,12 @@ Under **⋯ → Preferences → Message delivery**, choose **Queue messages** (d
 to send follow-ups one at a time in the order you submitted them, or **Wait for
 the current response** to disable sending while a request is active. Queued
 messages keep the model, mode, and attachments selected when you submitted them.
-Use the pending count to remove messages or resume after a stop or error.
+The queue above the composer shows what's next. Use **×** to remove a message,
+**Resume** after a stop or error, or **Clear** to discard waiting messages after
+confirmation. With an empty composer, press **↑** to edit the last queued
+message. Press **Ctrl+Shift+Enter** to resume or **Ctrl+Shift+Backspace** to clear
+while focused in Feather Wand (use **Cmd** instead of **Ctrl** on macOS).
+**Esc** still stops the current response.
 Up to 10 messages can wait; they aren't saved or sent again when JMeter restarts.
 To set the preference in `user.properties`, use `jmeter.ai.message.delivery=queue`
 or `jmeter.ai.message.delivery=wait`.

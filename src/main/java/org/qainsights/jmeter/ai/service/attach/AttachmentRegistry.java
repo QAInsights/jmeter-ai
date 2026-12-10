@@ -161,6 +161,15 @@ public class AttachmentRegistry {
         attachments.forEach(attachment -> byId.put(attachment.getId(), attachment));
     }
 
+    public synchronized boolean restorePending(List<Attachment> attachments) {
+        if (pendingIds.size() + attachments.size() > maxCount()) {
+            return false;
+        }
+        registerDispatched(attachments);
+        attachments.forEach(attachment -> pendingIds.add(attachment.getId()));
+        return true;
+    }
+
     /** Number of unconsumed attachments (for the next message). */
     public synchronized int pendingCount() {
         return pendingIds.size();
