@@ -7,6 +7,7 @@ import java.lang.reflect.Modifier;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.ServiceConfigurationError;
@@ -63,7 +64,10 @@ public final class JavaSamplerClients {
             try (var ignored = ClassFinder.skipJarsWithJmeterSkipClassScanningAttribute()) {
                 clients.addAll(ClassFinder.findClasses(JMeterUtils.getSearchPaths(), name -> loadable(name, loader)));
             }
-            clients.addAll(ClassFinder.findClasses(paths, name -> loadable(name, loader)));
+            // ClassFinder computes loose class names relative to the absolute directory path.
+            String[] absolutePaths = Arrays.stream(paths).map(path -> new File(path).getAbsolutePath())
+                    .toArray(String[]::new);
+            clients.addAll(ClassFinder.findClasses(absolutePaths, name -> loadable(name, loader)));
             return List.copyOf(clients);
         }
     }

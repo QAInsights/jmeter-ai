@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.jar.JarEntry;
+import java.util.jar.JarFile;
 import java.util.jar.JarOutputStream;
 
 import javax.swing.SwingUtilities;
@@ -249,6 +250,25 @@ public class JavaSamplerClientsTest {
 
         ok(proposal.stage(UPDATE, plan.classpath(jar)));
         assertTrue(proposal.stage(LIST, Map.of()).getData().contains(CUSTOM));
+        ok(proposal.stage(ADD, plan.add(CUSTOM)));
+    }
+
+    @Test
+    void discoversLooseClassesInClasspathDirectoryRelativeToWorkingDirectory() throws Exception {
+        Path jar = createClientJar();
+        Path looseClass = temp.resolve("fixture/CustomClient.class");
+        try (var archive = new JarFile(jar.toFile());
+             var input = archive.getInputStream(archive.getJarEntry("fixture/CustomClient.class"))) {
+            Files.copy(input, looseClass);
+        }
+        Files.delete(jar);
+        Path relative = Path.of("").toAbsolutePath().relativize(temp.toAbsolutePath());
+        Plan plan = new Plan();
+        var proposal = plan.capture();
+        ok(proposal.stage(UPDATE, plan.classpath(relative)));
+        var result = proposal.stage(LIST, Map.of());
+        ok(result);
+        assertTrue(result.getData().contains(CUSTOM), result.getData());
         ok(proposal.stage(ADD, plan.add(CUSTOM)));
     }
 
