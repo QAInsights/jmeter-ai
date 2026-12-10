@@ -7,6 +7,7 @@ import org.apache.jmeter.control.GenericController;
 import org.apache.jmeter.control.ModuleController;
 import org.apache.jmeter.control.TestFragmentController;
 import org.apache.jmeter.extractor.RegexExtractor;
+import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.apache.jmeter.protocol.http.config.gui.HttpDefaultsGui;
 import org.apache.jmeter.protocol.http.sampler.HTTPSamplerBase;
 import org.apache.jmeter.protocol.http.sampler.HTTPSamplerProxy;
@@ -32,6 +33,28 @@ class PlanReadinessTest {
     private final TestPlan plan = new TestPlan("Plan");
     private final HashTree planTree = tree.add(plan);
     private final HashTree group = planTree.add(named(new ThreadGroup(), "Users"));
+
+    @Test
+    void moduleChecksTheCachedFragmentEvenWhenItsSavedNameIsStale() {
+        JMeterTreeNode planNode = new JMeterTreeNode(plan, null);
+        TestFragmentController fragment = named(new TestFragmentController(), "Checkout");
+        JMeterTreeNode fragmentNode = new JMeterTreeNode(fragment, null);
+        planNode.add(fragmentNode);
+        HTTPSamplerProxy sampler = named(new HTTPSamplerProxy(), "Pay");
+        fragmentNode.add(new JMeterTreeNode(sampler, null));
+        planTree.add(fragment).add(sampler);
+        ModuleController module = named(new ModuleController(), "Reuse");
+        module.setSelectedNode(fragmentNode);
+        List<?> savedPath = module.getNodePath();
+        group.add(module);
+        fragment.setName("Renamed checkout");
+
+        assertTrue(inspect().blockedMessage().contains("Reuse / Renamed checkout / Pay: Set the HTTP"));
+        group.add(defaults("payments.example"));
+        assertTrue(inspect().blockers().isEmpty());
+        assertEquals(savedPath, module.getNodePath());
+        assertSame(fragmentNode, module.getSelectedNode());
+    }
 
     @Test
     void httpDefaultsAreInheritedOnlyInTheirEnabledScope() {

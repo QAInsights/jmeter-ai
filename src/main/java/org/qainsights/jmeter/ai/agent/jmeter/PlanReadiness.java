@@ -188,9 +188,7 @@ public final class PlanReadiness {
         }
         collectVariables(element, path, threadGroup);
         if (element instanceof ModuleController module) {
-            List<?> savedPath = module.getNodePath();
-            Node target = savedPath == null || savedPath.size() < 2 ? null
-                    : moduleTargets.get(savedPath.subList(1, savedPath.size()).stream().map(Object::toString).toList());
+            Node target = moduleTarget(module);
             if (target == null || activeModules.contains(target)) {
                 blockers.add(path + ": Module Controller target is missing or recursive. Select an existing controller "
                         + "or Test Fragment that doesn't reference this module.");
@@ -240,6 +238,17 @@ public final class PlanReadiness {
         }
         walk(node.children(), path, plan, threadGroup, scopes, activeModules);
         scopes.pop();
+    }
+
+    private Node moduleTarget(ModuleController module) {
+        // The replacement tree uses the cached selection without running the lazy getSelectedNode() lookup.
+        List<Node> replacement = nodes(module.getReplacementSubTree());
+        if (!replacement.isEmpty()) {
+            return replacement.get(0);
+        }
+        List<?> savedPath = module.getNodePath();
+        return savedPath == null || savedPath.size() < 2 ? null
+                : moduleTargets.get(savedPath.subList(1, savedPath.size()).stream().map(Object::toString).toList());
     }
 
     private void checkHttp(HTTPSamplerBase sampler, Deque<List<ConfigTestElement>> scopes, String path) {
