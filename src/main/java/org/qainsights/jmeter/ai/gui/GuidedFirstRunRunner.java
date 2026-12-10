@@ -432,18 +432,19 @@ final class GuidedFirstRunRunner {
         TestResultsRunner trackingRunner = new TestResultsRunner() {
             @Override
             public TestRunSummary run(long timeoutSeconds) {
-                return runTracked(new RunOptions(RunMode.DEFAULT, 0, 0), () -> baseRunner.run(timeoutSeconds));
+                return runTracked(new RunOptions(RunMode.DEFAULT, timeoutSeconds, 0, 0),
+                        () -> baseRunner.run(timeoutSeconds));
             }
 
             @Override
             public TestRunSummary runSingleIteration(long timeoutSeconds) {
-                return runTracked(new RunOptions(RunMode.SINGLE_ITERATION, 1, 1),
+                return runTracked(new RunOptions(RunMode.SINGLE_ITERATION, timeoutSeconds, 1, 1),
                         () -> baseRunner.runSingleIteration(timeoutSeconds));
             }
 
             @Override
             public TestRunSummary runIterations(long timeoutSeconds, int threads, int loops) {
-                return runTracked(new RunOptions(RunMode.ITERATIONS, threads, loops),
+                return runTracked(new RunOptions(RunMode.ITERATIONS, timeoutSeconds, threads, loops),
                         () -> baseRunner.runIterations(timeoutSeconds, threads, loops));
             }
 
@@ -676,7 +677,7 @@ final class GuidedFirstRunRunner {
 
     private enum RunMode { DEFAULT, SINGLE_ITERATION, ITERATIONS }
 
-    private record RunOptions(RunMode mode, int threads, int loops) {
+    private record RunOptions(RunMode mode, long timeoutSeconds, int threads, int loops) {
     }
 
     private record CompletedRun(RunOptions options, List<ExecutableElement> snapshot, TestRunSummary summary) {

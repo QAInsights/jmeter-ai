@@ -643,8 +643,8 @@ class GuidedFirstRunRunnerTest {
     }
 
     @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void missingAssertionIsAddedAndRunResultsAreReusedOnlyForMatchingModes(boolean exerciseIterationModes)
+    @ValueSource(strings = {"default", "iterations", "timeout retry"})
+    void missingAssertionIsAddedAndRunResultsAreReusedOnlyForMatchingRequests(String scenario)
             throws Exception {
         FirstRunState state = new FirstRunState(tempDir.resolve("first-run-assertion-fallback"));
         RecordingCallback cb = new RecordingCallback();
@@ -653,13 +653,15 @@ class GuidedFirstRunRunnerTest {
 
         FakePlanEnv env = new FakePlanEnv(createBasicTree(), tempDir);
         env.samplesToReturn = List.of(sample("GET /", 12, true));
-        List<Map<String, Object>> runRequests = exerciseIterationModes
-                ? List.of(Map.of(), Map.of("mode", "single"), Map.of("mode", "single"),
+        List<Map<String, Object>> runRequests = switch (scenario) {
+            case "iterations" -> List.of(Map.of(), Map.of("mode", "single"), Map.of("mode", "single"),
                         Map.of("mode", "iterations", "threads", 1, "loops", 1),
                         Map.of("mode", "iterations", "threads", 1, "loops", 1),
                         Map.of("mode", "iterations", "threads", 2, "loops", 1),
-                        Map.of("mode", "iterations", "threads", 2, "loops", 2))
-                : List.of(Map.of(), Map.of());
+                        Map.of("mode", "iterations", "threads", 2, "loops", 2));
+            case "timeout retry" -> List.of(Map.of("timeout_seconds", 1), Map.of(), Map.of());
+            default -> List.of(Map.of(), Map.of());
+        };
 
         AtomicInteger step = new AtomicInteger();
         JMeterAgent agent = new JMeterAgent(
@@ -696,14 +698,17 @@ class GuidedFirstRunRunnerTest {
                 runner.run(FirstRunWizardCard.ProviderChoice.CONNECTED_AGENT, FirstRunTarget.demoTarget(), () -> { }));
 
         assertTrue(doneLatch.await(5, TimeUnit.SECONDS));
-        List<String> expectedRuns = exerciseIterationModes
-                ? List.of("default", "single", "iterations:1:1", "iterations:2:1", "iterations:2:2")
-                : List.of("default");
+        List<String> expectedRuns = switch (scenario) {
+            case "iterations" -> List.of("default", "single", "iterations:1:1", "iterations:2:1", "iterations:2:2");
+            case "timeout retry" -> List.of("default", "default");
+            default -> List.of("default");
+        };
         assertEquals(expectedRuns, env.scopedRunModes);
         assertEquals(expectedRuns.size(), env.assertionFallbackCalls.get());
         assertEquals(java.util.Collections.nCopies(expectedRuns.size(), 1), env.checkedAssertionCounts);
         assertEquals(expectedRuns.size(), env.scopedRunnerCalls.get());
         FixResult result = cb.lastFixResult.get();
+        assertEquals(FixResult.Status.FIXED, result.status());
         long assertions = result.planDiff().added().stream()
                 .filter(PlanDiff.ElementChange::isResponseAssertion).count();
         assertEquals(1, assertions);
@@ -1094,20 +1099,20 @@ class GuidedFirstRunRunnerTest {
             return new TestResultsRunner() {
                 @Override
                 public TestRunSummary run(long timeoutSeconds) {
-                    return recordRun("default");
+                    return recordRun("default", timeoutSeconds);
                 }
 
                 @Override
                 public TestRunSummary runSingleIteration(long timeoutSeconds) {
-                    return recordRun("single");
+                    return recordRun("single", timeoutSeconds);
                 }
 
                 @Override
                 public TestRunSummary runIterations(long timeoutSeconds, int threads, int loops) {
-                    return recordRun("iterations:" + threads + ":" + loops);
+                    return recordRun("iterations:" + threads + ":" + loops, timeoutSeconds);
                 }
 
-                private TestRunSummary recordRun(String mode) {
+                private TestRunSummary recordRun(String mode, long timeoutSeconds) {
                     scopedRunModes.add(mode);
                     scopedRunnerCalls.incrementAndGet();
                     checkedAssertionCounts.add((int) tree.search(mockSampler).list().stream()
@@ -1116,7 +1121,7 @@ class GuidedFirstRunRunnerTest {
                                     && assertion.isMatchType() && assertion.getTestStrings().size() == 1)
                             .count());
                     capturedSamples.set(samplesToReturn);
-                    return TestRunSummary.of(samplesToReturn, false, 120L);
+                    return TestRunSummary.of(samplesToReturn, timeoutSeconds == 1L, 120L);
                 }
             };
         }
@@ -1183,6 +1188,7 @@ class GuidedFirstRunRunnerTest {
                             .addParameter(ToolParameter.builder("mode", ParamType.STRING).build())
                             .addParameter(ToolParameter.builder("threads", ParamType.INTEGER).build())
                             .addParameter(ToolParameter.builder("loops", ParamType.INTEGER).build())
+                            .addParameter(ToolParameter.builder("timeout_seconds", ParamType.INTEGER).build())
                             .build();
                 }
 
@@ -1191,12 +1197,13 @@ class GuidedFirstRunRunnerTest {
                     if (onHandlerExecuted != null) {
                         onHandlerExecuted.run();
                     }
+                    long timeoutSeconds = ((Number) arguments.getOrDefault("timeout_seconds", 30)).longValue();
                     TestRunSummary summary = switch (String.valueOf(arguments.getOrDefault("mode", ""))) {
-                        case "single" -> scopedRunner.runSingleIteration(30L);
-                        case "iterations" -> scopedRunner.runIterations(30L,
+                        case "single" -> scopedRunner.runSingleIteration(timeoutSeconds);
+                        case "iterations" -> scopedRunner.runIterations(timeoutSeconds,
                                 ((Number) arguments.get("threads")).intValue(),
                                 ((Number) arguments.get("loops")).intValue());
-                        default -> scopedRunner.run(30L);
+                        default -> scopedRunner.run(timeoutSeconds);
                     };
                     capturedSummary.accept(summary);
                     return ToolResult.ok("Ran plan");
