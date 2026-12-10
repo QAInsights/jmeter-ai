@@ -147,14 +147,14 @@ public class OpenAiService implements AiService {
     }
 
     public String generateResponse(List<String> conversation) {
+        return generateResponse(conversation, currentModelId);
+    }
+
+    @Override
+    public String generateResponse(List<String> conversation, String model) {
+        String requestModel = model == null || model.isEmpty() ? "gpt-4o" : model;
         try {
             log.info("Generating response for conversation with {} messages", conversation.size());
-
-            // Ensure a model is set
-            if (currentModelId == null || currentModelId.isEmpty()) {
-                currentModelId = "gpt-4o";
-                log.warn("No model was set, defaulting to: {}", currentModelId);
-            }
 
             // Ensure a temperature is set
             if (temperature < 0 || temperature > 1) {
@@ -163,7 +163,7 @@ public class OpenAiService implements AiService {
             }
 
             // Log which model is being used for this conversation
-            log.info("Generating response using model: {} and temperature: {}", currentModelId, temperature);
+            log.info("Generating response using model: {} and temperature: {}", requestModel, temperature);
 
             // Check if this is the first message in a conversation based on
             // systemPromptInitialized flag
@@ -183,29 +183,29 @@ public class OpenAiService implements AiService {
                 log.info("Limiting conversation to last {} messages", limitedConversation.size());
             }
 
-            boolean supportsCustomTemperature = supportsCustomTemperature(currentModelId);
+            boolean supportsCustomTemperature = supportsCustomTemperature(requestModel);
 
             long actualMaxTokens = maxTokens;
-            if (isReasoningModel(currentModelId) && actualMaxTokens < 4096) {
+            if (isReasoningModel(requestModel) && actualMaxTokens < 4096) {
                 actualMaxTokens = 4096;
-                log.info("Automatically increased maxCompletionTokens to {} for reasoning model {}", actualMaxTokens, currentModelId);
+                log.info("Automatically increased maxCompletionTokens to {} for reasoning model {}", actualMaxTokens, requestModel);
             }
 
             // Create a fresh builder for parameters following the working example
             ChatCompletionCreateParams.Builder paramsBuilder = ChatCompletionCreateParams.builder()
                     .maxCompletionTokens(actualMaxTokens)
-                    .model(currentModelId);
+                    .model(requestModel);
 
             if (supportsCustomTemperature) {
                 paramsBuilder.temperature(temperature);
             } else {
-                log.info("Skipping temperature setting for model {} (uses default only)", currentModelId);
+                log.info("Skipping temperature setting for model {} (uses default only)", requestModel);
             }
 
-            OpenAiReasoning.effortFor(reasoningSettings, currentModelId)
+            OpenAiReasoning.effortFor(reasoningSettings, requestModel)
                     .ifPresent(effort -> {
                         paramsBuilder.reasoningEffort(effort);
-                        log.info("Reasoning effort set to {} for model {}", effort, currentModelId);
+                        log.info("Reasoning effort set to {} for model {}", effort, requestModel);
                     });
 
             // Always include the system prompt
@@ -288,14 +288,14 @@ public class OpenAiService implements AiService {
 
             // Record usage data if available
             try {
-                OpenAiUsage.getInstance().recordUsage(chatCompletion, currentModelId);
-                log.info("Recorded token usage for model: {}", currentModelId);
+                OpenAiUsage.getInstance().recordUsage(chatCompletion, requestModel);
+                log.info("Recorded token usage for model: {}", requestModel);
             } catch (Exception ex) {
                 log.error("Failed to record token usage", ex);
             }
             if (usageStats != null) {
                 chatCompletion.usage().ifPresent(usage -> usageStats.record(
-                        "openai:" + currentModelId, usage.promptTokens(), usage.completionTokens()));
+                        "openai:" + requestModel, usage.promptTokens(), usage.completionTokens()));
             }
 
             // Extract the response content using SDK methods
@@ -349,32 +349,6 @@ public class OpenAiService implements AiService {
             // Extract and format error message for better readability
             String errorMessage = extractUserFriendlyErrorMessage(e);
             return "Error: " + errorMessage;
-        }
-    }
-
-    /**
-     * Generates a response from the AI using the specified model.
-     * 
-     * @param conversation The conversation history
-     * @param model        The specific model to use for this request
-     * @return The AI's response
-     */
-    public String generateResponse(List<String> conversation, String model) {
-        log.info("Generating response with specified model: {}", model);
-
-        // Store current model
-        String originalModel = this.currentModelId;
-
-        try {
-            // Set the specified model
-            this.currentModelId = model;
-
-            // Generate the response using the specified model
-            return generateResponse(conversation);
-        } finally {
-            // Restore the original model
-            this.currentModelId = originalModel;
-            log.info("Restored original model: {}", originalModel);
         }
     }
 

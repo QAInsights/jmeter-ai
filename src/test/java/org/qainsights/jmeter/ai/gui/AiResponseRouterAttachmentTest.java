@@ -75,7 +75,7 @@ class AiResponseRouterAttachmentTest {
     void markersAreResolvedBeforeForwarding() {
         registry.register("notes.txt", "file body", FileContentPreparer.Mode.SMART);
         router.setAttachmentRegistry(registry);
-        when(claudeService.generateResponse(anyList())).thenReturn("answer");
+        when(claudeService.generateResponse(anyList(), eq("claude-sonnet-4-6"))).thenReturn("answer");
 
         router.getAiResponse("claude-sonnet-4-6", List.of("check this [file:f1]"));
 
@@ -83,16 +83,16 @@ class AiResponseRouterAttachmentTest {
                 conversation.size() == 1
                         && conversation.get(0).contains("<attached file=\"notes.txt\"")
                         && conversation.get(0).contains("file body")
-                        && !conversation.get(0).contains("[file:")));
+                        && !conversation.get(0).contains("[file:")), eq("claude-sonnet-4-6"));
     }
 
     @Test
     void noRegistryLeavesConversationUntouched() {
-        when(claudeService.generateResponse(anyList())).thenReturn("answer");
+        when(claudeService.generateResponse(anyList(), eq("claude-sonnet-4-6"))).thenReturn("answer");
 
         router.getAiResponse("claude-sonnet-4-6", List.of("check this [file:f1]"));
 
-        verify(claudeService).generateResponse(List.of("check this [file:f1]"));
+        verify(claudeService).generateResponse(List.of("check this [file:f1]"), "claude-sonnet-4-6");
     }
 
     @Test

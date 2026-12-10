@@ -152,7 +152,7 @@ public class OllamaAiService implements AiService {
 
     @Override
     public String generateResponse(List<String> messages) {
-        return generateResponse(messages, this.systemPrompt);
+        return generateForModel(messages, this.model);
     }
 
     public void setModel(String modelId) {
@@ -263,14 +263,18 @@ public class OllamaAiService implements AiService {
     }
 
     @Override
-    public String generateResponse(List<String> messages, String systemPrompt) {
+    public String generateResponse(List<String> messages, String model) {
+        return generateForModel(messages, model == null || model.isEmpty() ? this.model : model);
+    }
+
+    private String generateForModel(List<String> messages, String requestModel) {
         if (ollamaClient == null) return "Error: " + INVALID_ENDPOINT;
 
         OllamaChatRequest request = OllamaChatRequest.builder();
         OllamaChatResult result = null;
 
-        if (!isValidModel(this.model)) {
-            logger.warn("Configured model '{}' is not available. Using default or failing.", this.model);
+        if (!isValidModel(requestModel)) {
+            logger.warn("Configured model '{}' is not available. Using default or failing.", requestModel);
         }
 
         if (isThinkingModeEnabled && !isThinkingModeValid()) {
@@ -278,7 +282,7 @@ public class OllamaAiService implements AiService {
         }
 
         try {
-            request = buildOllamaChatRequest(request);
+            request = buildOllamaChatRequest(request, requestModel);
 
             if (systemPrompt != null && !systemPrompt.isEmpty()) {
                 request.withMessage(OllamaChatMessageRole.SYSTEM, systemPrompt);
@@ -308,7 +312,7 @@ public class OllamaAiService implements AiService {
                 Integer promptTokens = result.getResponseModel().getPromptEvalCount();
                 Integer outputTokens = result.getResponseModel().getEvalCount();
                 if (promptTokens != null && outputTokens != null) {
-                    usageStats.record("ollama:" + this.model, promptTokens, outputTokens);
+                    usageStats.record("ollama:" + requestModel, promptTokens, outputTokens);
                 }
             }
             String thinking = result.getResponseModel().getMessage().getThinking();
@@ -328,14 +332,12 @@ public class OllamaAiService implements AiService {
 
     @Override
     public Runnable generateStreamResponse(List<String> conversation, String model, Consumer<String> tokenConsumer, Consumer<String> reasoningConsumer, Runnable onComplete, Consumer<Exception> onError) {
-        if (model != null && !model.isEmpty()) {
-            this.model = model;
-        }
+        String requestModel = model == null || model.isEmpty() ? this.model : model;
 
         Thread streamThread = new Thread(() -> {
             try {
                 OllamaChatRequest request = OllamaChatRequest.builder();
-                request = buildOllamaChatRequest(request);
+                request = buildOllamaChatRequest(request, requestModel);
 
                 if (systemPrompt != null && !systemPrompt.isEmpty()) {
                     request.withMessage(OllamaChatMessageRole.SYSTEM, systemPrompt);
@@ -379,7 +381,7 @@ public class OllamaAiService implements AiService {
                         Integer promptTokens = streamResult.getResponseModel().getPromptEvalCount();
                         Integer outputTokens = streamResult.getResponseModel().getEvalCount();
                         if (promptTokens != null && outputTokens != null) {
-                            usageStats.record("ollama:" + this.model, promptTokens, outputTokens);
+                            usageStats.record("ollama:" + requestModel, promptTokens, outputTokens);
                         }
                     }
                     onComplete.run();
@@ -406,21 +408,21 @@ public class OllamaAiService implements AiService {
         return ollamaClient;
     }
 
-    private OllamaChatRequest buildOllamaChatRequest(OllamaChatRequest request) {
+    private OllamaChatRequest buildOllamaChatRequest(OllamaChatRequest request, String requestModel) {
 
         if (isThinkingEnabled() && isThinkingModeValid()) {
             ThinkMode mode = effectiveThinkingMode();
             logger.info("Thinking ENABLED for Ollama model {} with level {} (source: {})",
-                    this.model, mode,
+                    requestModel, mode,
                     reasoningSettings != null && reasoningSettings.isThinkingToggled()
                             ? "UI toolbar" : "ollama.thinking.* properties");
             return request.withThinking(mode)
                     .withOptions(new OptionsBuilder().setTemperature(this.temperature).build())
-                    .withModel(this.model).build();
+                    .withModel(requestModel).build();
         } else {
             return request.withThinking(ThinkMode.DISABLED)
                     .withOptions(new OptionsBuilder().setTemperature(this.temperature).build())
-                    .withModel(this.model).build();
+                    .withModel(requestModel).build();
         }
     }
 }

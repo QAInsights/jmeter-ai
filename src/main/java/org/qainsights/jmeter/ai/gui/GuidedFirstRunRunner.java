@@ -398,7 +398,7 @@ final class GuidedFirstRunRunner {
         };
 
         cb.setCancelHandle(() -> {
-            if (!ACTIVE_RUN_TOKEN.compareAndSet(runToken, null)) {
+            if (ACTIVE_RUN_TOKEN.get() != runToken) {
                 return;
             }
             cancelled.set(true);

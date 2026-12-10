@@ -84,6 +84,26 @@ public class AiResponseRouter {
         this.attachmentRegistry = registry;
     }
 
+    record ChatStream(String model, String providerModel, AiService provider) {
+        Runnable start(List<String> history, Consumer<String> token, Runnable complete, Consumer<Exception> error) {
+            return provider.generateStreamResponse(history, providerModel, token, complete, error);
+        }
+    }
+
+    ChatStream concurrentChatStream(String selectedModel) {
+        if (selectedModel == null) {
+            return null;
+        }
+        if (selectedModel.startsWith("openai:") && openAiService != null) {
+            return new ChatStream(selectedModel, selectedModel.substring("openai:".length()), openAiService);
+        }
+        if (selectedModel.startsWith(OpenRouterAiService.MODEL_PREFIX) && openRouterService != null) {
+            return new ChatStream(selectedModel, selectedModel.substring(OpenRouterAiService.MODEL_PREFIX.length()),
+                    openRouterService);
+        }
+        return null;
+    }
+
     /** Substitutes attachment markers with their prepared content (no-op when no registry). */
     private List<String> resolveAttachments(List<String> conversation, String selectedModel) {
         if (attachmentRegistry == null || conversation == null) {
@@ -114,56 +134,48 @@ public class AiResponseRouter {
         if (selectedModel.startsWith("openai:")) {
             String openAiModelId = selectedModel.substring(7);
             log.info("Using OpenAI model: {}", openAiModelId);
-            openAiService.setModel(openAiModelId);
-            return openAiService.generateResponse(conversationHistory);
+            return openAiService.generateResponse(conversationHistory, openAiModelId);
         } else if (selectedModel.startsWith("ollama:")) {
             String ollamaModelId = selectedModel.substring(7);
             log.info("Using Ollama model: {}", ollamaModelId);
-            ollamaService.setModel(ollamaModelId);
-            return ollamaService.generateResponse(conversationHistory);
+            return ollamaService.generateResponse(conversationHistory, ollamaModelId);
         } else if (selectedModel.startsWith("deepseek:")) {
             String deepseekModelId = selectedModel.substring(9);
             log.info("Using DeepSeek model: {}", deepseekModelId);
-            deepseekService.setModel(deepseekModelId);
-            return deepseekService.generateResponse(conversationHistory);
+            return deepseekService.generateResponse(conversationHistory, deepseekModelId);
         } else if (selectedModel.startsWith("google:")) {
             String googleModelId = selectedModel.substring(7);
             log.info("Using Google Gemini model: {}", googleModelId);
             if (googleService != null) {
-                googleService.setModel(googleModelId);
-                return googleService.generateResponse(conversationHistory);
+                return googleService.generateResponse(conversationHistory, googleModelId);
             }
             return notConfiguredMessage("Google Gemini", "google.api.key");
         } else if (selectedModel.startsWith("grok:")) {
             String grokModelId = selectedModel.substring(5);
             log.info("Using Grok model: {}", grokModelId);
             if (grokService != null) {
-                grokService.setModel(grokModelId);
-                return grokService.generateResponse(conversationHistory);
+                return grokService.generateResponse(conversationHistory, grokModelId);
             }
             return notConfiguredMessage("Grok", "grok.api.key");
         } else if (selectedModel.startsWith(OpenRouterAiService.MODEL_PREFIX)) {
             String modelId = selectedModel.substring(OpenRouterAiService.MODEL_PREFIX.length());
             log.info("Using OpenRouter model: {}", modelId);
             if (openRouterService != null) {
-                openRouterService.setModel(modelId);
-                return openRouterService.generateResponse(conversationHistory);
+                return openRouterService.generateResponse(conversationHistory, modelId);
             }
             return notConfiguredMessage("OpenRouter", "openrouter.api.key");
         } else if (selectedModel.startsWith("meta:")) {
             String metaModelId = selectedModel.substring(5);
             log.info("Using Meta Muse model: {}", metaModelId);
             if (metaMuseService != null) {
-                metaMuseService.setModel(metaModelId);
-                return metaMuseService.generateResponse(conversationHistory);
+                return metaMuseService.generateResponse(conversationHistory, metaModelId);
             }
             return notConfiguredMessage("Meta Muse", "meta.api.key");
         } else if (selectedModel.startsWith("bedrock:")) {
             String bedrockModelId = selectedModel.substring(8);
             log.info("Using Bedrock model: {}", bedrockModelId);
             if (bedrockService != null) {
-                bedrockService.setModel(bedrockModelId);
-                return bedrockService.generateResponse(conversationHistory);
+                return bedrockService.generateResponse(conversationHistory, bedrockModelId);
             }
             return BEDROCK_NOT_CONFIGURED;
         } else if (selectedModel.startsWith(AppleFoundationAiService.MODEL_PREFIX)) {
@@ -190,8 +202,7 @@ public class AiResponseRouter {
             return generateWithCli(openCodeService, openCodeModelId, conversationHistory, "OpenCode");
         } else {
             log.info("Using Anthropic model: {}", selectedModel);
-            claudeService.setModel(selectedModel);
-            return claudeService.generateResponse(conversationHistory);
+            return claudeService.generateResponse(conversationHistory, selectedModel);
         }
     }
 

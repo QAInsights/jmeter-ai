@@ -78,6 +78,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockConstruction;
@@ -485,6 +486,7 @@ class AiChatPanelTest {
             if (key.equals("openai.default.model")) return "gpt-4o";
             if (key.equals(ConversationStore.RESTORE_PROPERTY)) return String.valueOf(restoreSessions);
             if (key.equals("jmeter.ai.record.enabled")) return String.valueOf(recordingEnabled);
+            if (key.equals(MessageDelivery.KEY)) return delivery.value;
             return defaultValue;
         });
         return config;
@@ -571,6 +573,349 @@ class AiChatPanelTest {
     private boolean freeOnly;
     private boolean recordingEnabled;
     private boolean streamingEnabled;
+    private MessageDelivery delivery = MessageDelivery.QUEUE;
+
+    @Test
+    void immediateChatCapturesModelAndHistoryAndSavesRepliesInSendOrder() throws Exception {
+        delivery = MessageDelivery.IMMEDIATE;
+        streamingEnabled = true;
+        var requests = new java.util.ArrayList<ImmediateRequest>();
+        AiChatPanel panel = callOnEdtWithPanelConfig(() -> {
+            var chat = immediateTestPanel(requests);
+            send(chat, "first question");
+            assertEquals("first question", findComponent(chat, TranscriptView.class).getCard(0).getText());
+            findComponent(chat, ModelSelectorPanel.class).applyIfAvailable("openai:other");
+            send(chat, "second question");
+            send(chat, "third question");
+            send(chat, "fourth question");
+            assertEquals(3, requests.size());
+            assertTrue(hasLabel(findComponent(chat, QueueStrip.class), "1 queued"));
+            assertEquals("gpt-4o", requests.get(0).model());
+            assertEquals("other", requests.get(1).model());
+            assertEquals(List.of("second question"), requests.get(1).history());
+            List<String> pending = List.of("first question", "second question", "third question");
+            var snapshot = chat.buildSession();
+            assertEquals(pending, snapshot.toHistory());
+            assertEquals(pending, ConversationStore.open().load(snapshot.id()).orElseThrow().toHistory());
+            requests.get(1).token().accept("second answer");
+            requests.get(1).done().run();
+            flushImmediateCallbacks();
+            assertEquals(4, requests.size());
+            assertEquals(List.of("fourth question"), requests.get(3).history());
+            send(chat, "fifth question");
+            requests.get(2).token().accept("third answer");
+            requests.get(2).done().run();
+            flushImmediateCallbacks();
+            assertEquals(List.of("second question", "second answer", "fifth question"), requests.get(4).history());
+            requests.get(4).token().accept("fifth answer");
+            requests.get(4).done().run();
+            requests.get(3).token().accept("fourth answer");
+            requests.get(3).done().run();
+            requests.get(0).token().accept("first answer");
+            requests.get(0).done().run();
+            flushImmediateCallbacks();
+            List<String> expected = List.of("first question", "first answer", "second question", "second answer",
+                    "third question", "third answer", "fourth question", "fourth answer",
+                    "fifth question", "fifth answer");
+            assertEquals(expected, chat.getConversationHistory());
+            return chat;
+        });
+        onEdtWithPanelConfig(() -> {
+            var saved = ConversationStore.open().load(panel.buildSession().id()).orElseThrow();
+            assertEquals(panel.getConversationHistory(), saved.turns().stream().map(turn -> turn.text()).toList());
+        });
+    }
+
+    @Test
+    void immediateChatKeepsThePlanFromSendTimeWhenAnAnswerFinishesAfterAPlanSwitch() throws Exception {
+        delivery = MessageDelivery.IMMEDIATE;
+        streamingEnabled = true;
+        onEdtWithPanelConfig(() -> {
+            var requests = new java.util.ArrayList<ImmediateRequest>();
+            AiChatPanel chat = immediateTestPanel(requests);
+            var original = new TestPlanContext("unsaved:original", "Original");
+            var replacement = new TestPlanContext("/replacement.jmx", "replacement.jmx");
+            try (var plan = mockStatic(TestPlanContext.class, CALLS_REAL_METHODS)) {
+                plan.when(TestPlanContext::current).thenReturn(original);
+                send(chat, "original question");
+                assertEquals(original.key(), chat.buildSession().testPlanKey());
+                plan.when(TestPlanContext::current).thenReturn(replacement);
+                requests.get(0).token().accept("original answer");
+                requests.get(0).done().run();
+                flushImmediateCallbacks();
+                var saved = ConversationStore.open().load(chat.buildSession().id()).orElseThrow();
+                assertEquals(original.key(), saved.testPlanKey());
+                assertEquals(original.displayName(), saved.testPlanName());
+                assertEquals(List.of("original question", "original answer"), saved.toHistory());
+            }
+        });
+    }
+
+    @Test
+    void immediateChatRecognizesFirstSaveOnlyForTheSamePlanRoot() throws Exception {
+        delivery = MessageDelivery.IMMEDIATE;
+        streamingEnabled = true;
+        onEdtWithPanelConfig(() -> {
+            for (boolean replacePlan : List.of(false, true)) {
+                var requests = new java.util.ArrayList<ImmediateRequest>();
+                AiChatPanel chat = immediateTestPanel(requests);
+                var gui = mock(GuiPackage.class);
+                var draft = new org.apache.jmeter.testelement.TestPlan();
+                draft.setName("Draft");
+                var tree = new org.apache.jmeter.gui.tree.JMeterTreeModel(draft);
+                when(gui.getTreeModel()).thenReturn(tree);
+                try (var singleton = mockStatic(GuiPackage.class)) {
+                    singleton.when(GuiPackage::getInstance).thenReturn(gui);
+                    send(chat, "question before first save");
+                    String draftKey = chat.buildSession().testPlanKey();
+                    assertTrue(draftKey.startsWith("unsaved:"), draftKey);
+                    when(gui.getTestPlanFile()).thenReturn("saved.jmx");
+                    if (replacePlan) {
+                        tree.clearTestPlan(new org.apache.jmeter.testelement.TestPlan());
+                    }
+                    requests.get(0).done().run();
+                    flushImmediateCallbacks();
+                    var saved = ConversationStore.open().load(chat.buildSession().id()).orElseThrow();
+                    assertEquals(replacePlan ? draftKey : TestPlanContext.fromFilePath("saved.jmx").key(),
+                            saved.testPlanKey());
+                }
+            }
+        });
+    }
+
+    @Test
+    void immediateChatIncludesTheUnansweredPromptFromAFork() throws Exception {
+        delivery = MessageDelivery.IMMEDIATE;
+        streamingEnabled = true;
+        onEdtWithPanelConfig(() -> {
+            var requests = new java.util.ArrayList<ImmediateRequest>();
+            AiChatPanel original = immediateTestPanel(requests);
+            send(original, "question still streaming");
+            var forked = ConversationStore.open().fork(original.buildSession().id()).orElseThrow();
+            AiChatPanel fork = immediateTestPanel(requests);
+            fork.restoreSession(forked);
+            send(fork, "follow-up in the fork");
+            assertEquals(List.of("question still streaming",
+                    org.qainsights.jmeter.ai.service.HistoryWindow.FAILED_REPLY, "follow-up in the fork"),
+                    requests.get(1).history());
+        });
+    }
+
+    @Test
+    void immediateChatStopsOnlyTheTargetAndIgnoresLateCallbacks() throws Exception {
+        delivery = MessageDelivery.IMMEDIATE;
+        streamingEnabled = true;
+        onEdtWithPanelConfig(() -> {
+            var requests = new java.util.ArrayList<ImmediateRequest>();
+            AiChatPanel chat = immediateTestPanel(requests);
+            send(chat, "first");
+            send(chat, "second");
+            send(chat, "third");
+            send(chat, "fourth");
+            var transcript = findComponent(chat, TranscriptView.class);
+            findButtonByText(transcript, "Stop").doClick(0);
+            assertTrue(requests.get(0).stopped().get());
+            chat.stopCurrentResponse();
+            assertTrue(requests.get(2).stopped().get());
+            assertFalse(requests.get(1).stopped().get());
+            requests.get(1).token().accept("kept");
+            requests.get(1).done().run();
+            flushImmediateCallbacks();
+            assertEquals(4, requests.size());
+            assertEquals(List.of("fourth"), requests.get(3).history());
+            requests.get(0).token().accept("late text");
+            requests.get(0).done().run();
+            requests.get(0).done().run();
+            requests.get(2).done().run();
+            requests.get(3).token().accept("fourth answer");
+            requests.get(3).done().run();
+            flushImmediateCallbacks();
+            assertEquals(List.of("first", AiChatPanel.STOPPED_REPLY, "second", "kept",
+                    "third", AiChatPanel.STOPPED_REPLY, "fourth", "fourth answer"), chat.getConversationHistory());
+        });
+    }
+
+    @Test
+    void resumingImmediateChatFillsAllAvailableSlots() throws Exception {
+        delivery = MessageDelivery.IMMEDIATE;
+        streamingEnabled = true;
+        onEdtWithPanelConfig(() -> {
+            var requests = new java.util.ArrayList<ImmediateRequest>();
+            AiChatPanel chat = immediateTestPanel(requests);
+            for (int i = 0; i < 7; i++) {
+                send(chat, "question " + i);
+            }
+            assertEquals(3, requests.size());
+            var field = AiChatPanel.class.getDeclaredField("submissions");
+            field.setAccessible(true);
+            ((SubmissionQueue<?>) field.get(chat)).pause();
+            requests.forEach(request -> request.done().run());
+            flushImmediateCallbacks();
+            assertEquals(3, requests.size());
+            QueueStrip strip = findComponent(chat, QueueStrip.class);
+            findButtonByText(strip, "Resume").doClick(0);
+            assertEquals(6, requests.size());
+            assertTrue(hasLabel(strip, "1 queued"));
+        });
+    }
+
+    private record ImmediateRequest(String model, List<String> history, Consumer<String> token, Runnable done,
+                                    java.util.concurrent.atomic.AtomicBoolean stopped) {}
+
+    @Test
+    void immediateChatQueuesAnAdapterThatDoesNotSupportConcurrentRequests() throws Exception {
+        delivery = MessageDelivery.IMMEDIATE;
+        streamingEnabled = true;
+        onEdtWithPanelConfig(() -> {
+            var requests = new java.util.ArrayList<ImmediateRequest>();
+            AiChatPanel chat = immediateTestPanel(requests);
+            var router = (AiResponseRouter) panelField(chat, "aiResponseRouter");
+            when(router.generateStreamResponse(eq("google:gemini"), any(), any(), any(), any(), any()))
+                    .thenReturn(() -> { });
+            send(chat, "stream first");
+            findComponent(chat, ModelSelectorPanel.class).applyIfAvailable("google:gemini");
+            send(chat, "serial follow-up");
+            assertEquals(1, requests.size());
+            assertTrue(hasLabel(findComponent(chat, QueueStrip.class),
+                    "This provider or setting sends one reply at a time."));
+            requests.get(0).token().accept("first answer");
+            requests.get(0).done().run();
+            flushImmediateCallbacks();
+            verify(router).generateStreamResponse(eq("google:gemini"),
+                    eq(List.of("stream first", "first answer", "serial follow-up")), any(), any(), any(), any());
+        });
+    }
+
+    @Test
+    void immediateChatStopsAgentAndWaitsForCompletionBeforeSendingPreservingUndo() throws Exception {
+        delivery = MessageDelivery.IMMEDIATE;
+        streamingEnabled = true;
+        onEdtWithPanelConfig(() -> {
+            var requests = new java.util.ArrayList<ImmediateRequest>();
+            AiChatPanel chat = immediateTestPanel(requests);
+            var modes = findComponent(chat, InteractionModeSelector.class);
+            var dispatcher = mock(CommandDispatcher.class);
+            var dispatcherField = AiChatPanel.class.getDeclaredField("commandDispatcher");
+            dispatcherField.setAccessible(true);
+            dispatcherField.set(chat, dispatcher);
+            modes.agentButton().doClick(0);
+            send(chat, "agent edit");
+            verify(dispatcher).dispatch("agent edit", "agent edit", null);
+            chat.addUserToConversationHistory("agent edit");
+            var undoScope = chat.beginAgentUndoScope();
+            var stopped = new java.util.concurrent.atomic.AtomicBoolean();
+            chat.setCancelHandle(() -> stopped.set(true));
+            modes.chatButton().doClick(0);
+            send(chat, "chat follow-up");
+            assertTrue(stopped.get());
+            chat.setInputEnabled(true);
+            flushImmediateCallbacks();
+            assertTrue(requests.isEmpty());
+            assertTrue(undoScope.getAsBoolean());
+            var undone = new java.util.concurrent.atomic.AtomicBoolean();
+            chat.appendAgentUndoFooter("Changed the plan", () -> { undone.set(true); return true; }, () -> {});
+            chat.requestFinished(false);
+            flushImmediateCallbacks();
+            assertEquals(1, requests.size());
+            assertEquals(List.of("chat follow-up"), requests.get(0).history());
+            requests.get(0).token().accept("reply");
+            requests.get(0).done().run();
+            flushImmediateCallbacks();
+            findButtonByText(chat, "Undo changes").doClick(0);
+            assertTrue(undone.get());
+        });
+    }
+
+    @Test
+    void immediateChatDoesNotStopAnAgentWhilePlanReviewIsPending() throws Exception {
+        delivery = MessageDelivery.IMMEDIATE;
+        streamingEnabled = true;
+        onEdtWithPanelConfig(() -> {
+            var requests = new java.util.ArrayList<ImmediateRequest>();
+            AiChatPanel chat = immediateTestPanel(requests);
+            var modes = findComponent(chat, InteractionModeSelector.class);
+            var dispatcherField = AiChatPanel.class.getDeclaredField("commandDispatcher");
+            dispatcherField.setAccessible(true);
+            dispatcherField.set(chat, mock(CommandDispatcher.class));
+            modes.agentButton().doClick(0);
+            send(chat, "agent edit");
+            var cancel = mock(Runnable.class);
+            chat.setCancelHandle(cancel);
+            chat.appendPlanReview(new PlanReviewCard(new PlanChangeSet(List.of()), ignored -> {}, () -> false));
+            modes.chatButton().doClick(0);
+            send(chat, "chat follow-up");
+            verifyNoInteractions(cancel);
+            assertTrue(hasLabel(findComponent(chat, QueueStrip.class), "Waiting for the Plan Review decision."));
+            assertTrue(requests.isEmpty());
+            chat.hideStopButton();
+            chat.requestFinished(true);
+            flushImmediateCallbacks();
+            assertEquals(1, requests.size());
+        });
+    }
+
+    @Test
+    void immediateChatWaitsForAnActiveTestEvenAfterAgentCompletion() throws Exception {
+        delivery = MessageDelivery.IMMEDIATE;
+        streamingEnabled = true;
+        onEdtWithPanelConfig(() -> {
+            var requests = new java.util.ArrayList<ImmediateRequest>();
+            AiChatPanel chat = immediateTestPanel(requests);
+            var modes = findComponent(chat, InteractionModeSelector.class);
+            var dispatcher = AiChatPanel.class.getDeclaredField("commandDispatcher");
+            dispatcher.setAccessible(true);
+            dispatcher.set(chat, mock(CommandDispatcher.class));
+            modes.agentButton().doClick(0);
+            send(chat, "agent running a test");
+            var cancel = mock(Runnable.class);
+            chat.setCancelHandle(cancel);
+            modes.chatButton().doClick(0);
+            try (var run = mockStatic(org.qainsights.jmeter.ai.agent.jmeter.TestPlanRunner.class)) {
+                run.when(org.qainsights.jmeter.ai.agent.jmeter.TestPlanRunner::hasActiveRun).thenReturn(true);
+                send(chat, "chat follow-up");
+                verifyNoInteractions(cancel);
+                assertTrue(hasLabel(findComponent(chat, QueueStrip.class), "Waiting for the active test run."));
+                chat.hideStopButton();
+                chat.requestFinished(true);
+                flushImmediateCallbacks();
+                assertTrue(requests.isEmpty());
+                run.when(org.qainsights.jmeter.ai.agent.jmeter.TestPlanRunner::hasActiveRun).thenReturn(false);
+                findButtonByText(findComponent(chat, QueueStrip.class), "Resume").doClick(0);
+                assertEquals(1, requests.size());
+            }
+        });
+    }
+
+    private AiChatPanel immediateTestPanel(List<ImmediateRequest> requests) throws Exception {
+        AiChatPanel chat = queueTestPanel();
+        var models = findComponent(chat, ModelSelectorPanel.class);
+        models.setModels(List.of("openai:gpt-4o", "openai:other", "google:gemini"), "openai:gpt-4o");
+        findComponent(chat, InteractionModeSelector.class).chatButton().doClick(0);
+        var router = (AiResponseRouter) panelField(chat, "aiResponseRouter");
+        var service = mock(org.qainsights.jmeter.ai.service.AiService.class);
+        when(router.concurrentChatStream(org.mockito.ArgumentMatchers.startsWith("openai:"))).thenAnswer(call -> {
+            String model = call.getArgument(0);
+            return new AiResponseRouter.ChatStream(model, model.substring("openai:".length()), service);
+        });
+        when(service.generateStreamResponse(any(), anyString(), any(), any(), any())).thenAnswer(call -> {
+            var stopped = new java.util.concurrent.atomic.AtomicBoolean();
+            requests.add(new ImmediateRequest(call.getArgument(1), call.getArgument(0), call.getArgument(2),
+                    call.getArgument(3), stopped));
+            return (Runnable) () -> stopped.set(true);
+        });
+        return chat;
+    }
+
+    private static void send(AiChatPanel chat, String message) {
+        findComponent(chat, RichComposerPane.class).setText(message);
+        findComponent(chat, InputOptionsRow.class).sendButton().doClick(0);
+    }
+
+    private static void flushImmediateCallbacks() {
+        var loop = java.awt.Toolkit.getDefaultToolkit().getSystemEventQueue().createSecondaryLoop();
+        SwingUtilities.invokeLater(() -> SwingUtilities.invokeLater(() -> SwingUtilities.invokeLater(loop::exit)));
+        loop.enter();
+    }
 
     @Test
     void queuesComposerMessagesWithTheirOwnModelAndAttachmentsAndUsesCompletedHistory() throws Exception {

@@ -352,6 +352,25 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         addCard(streamingCard);
     }
 
+    MessageCard beginImmediateReply(String metadata, Runnable stop) {
+        MessageCard card = new MessageCard(MessageCard.Role.ASSISTANT, baseFont, messageProcessor);
+        card.setTimestamp(java.time.Instant.now(), metadata);
+        card.setPlainContent("Waiting for response…");
+        card.actionsBar().setStreamStop(stop);
+        addCard(card);
+        return card;
+    }
+
+    void updateImmediateReply(MessageCard card, String text, boolean finished) {
+        if (finished) {
+            card.actionsBar().setStreamStop(null);
+            card.finishStreamingText(text);
+        } else {
+            card.appendRawText(text);
+        }
+        relayout(card);
+    }
+
     /** Appends a raw token to the streaming card (starts one if needed). */
     void appendStreamToken(String token) {
         finishReasoningIfRunning();

@@ -116,6 +116,10 @@ class Wave6SettingsUiTest {
             delivery.getItem(1).doClick(0);
             assertEquals(MessageDelivery.WAIT, MessageDelivery.configured());
             assertTrue(Files.readString(props).contains("jmeter.ai.message.delivery=wait"));
+            assertEquals("Send immediately", delivery.getItem(2).getText());
+            delivery.getItem(2).doClick(0);
+            assertEquals(MessageDelivery.IMMEDIATE, MessageDelivery.configured());
+            assertTrue(Files.readString(props).contains("jmeter.ai.message.delivery=immediate"));
         } finally {
             removeJMeterProp(MessageDelivery.KEY);
         }

@@ -4,7 +4,8 @@ import org.qainsights.jmeter.ai.utils.AiConfig;
 
 enum MessageDelivery {
     QUEUE("queue", "Queue messages"),
-    WAIT("wait", "Wait for the current response");
+    WAIT("wait", "Wait for the current response"),
+    IMMEDIATE("immediate", "Send immediately");
 
     static final String KEY = "jmeter.ai.message.delivery";
 
