@@ -26,6 +26,13 @@ public interface CommandCallback {
 
     void setInputEnabled(boolean enabled);
 
+    default void requestFinished(boolean successful) {
+    }
+
+    default boolean skipRecording() {
+        return false;
+    }
+
     void clearMessageField();
 
     void appendUserMessage(String message);
@@ -214,6 +221,10 @@ public interface CommandCallback {
     // --- Worker callbacks ---
 
     void onWorkerSuccess(String response);
+
+    default void onCommandRejected(String response) {
+        onWorkerSuccess(response);
+    }
 
     void onWorkerError(String logMessage, Exception e, String userMessage);
 

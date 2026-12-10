@@ -62,6 +62,42 @@ final class PreferencesMenuBuilder {
                 MotionPreference.REDUCE_MOTION_KEY, false,
                 TelemetryFeature.PREF_REDUCE_MOTION_ON, TelemetryFeature.PREF_REDUCE_MOTION_OFF,
                 "Replace rotating borders and tree glow animations with static indicators"));
+        menu.add(messageDelivery(dialogParent, propertiesPath));
+        return menu;
+    }
+
+    private static JMenu messageDelivery(Component dialogParent, Path propertiesPath) {
+        JMenu menu = new JMenu("Message delivery");
+        ButtonGroup group = new ButtonGroup();
+        for (MessageDelivery mode : MessageDelivery.values()) {
+            JRadioButtonMenuItem item = new JRadioButtonMenuItem(mode.label);
+            item.setActionCommand(mode.value);
+            group.add(item);
+            menu.add(item);
+            item.setSelected(mode == MessageDelivery.configured());
+            item.addActionListener(event -> {
+                MessageDelivery previous = MessageDelivery.configured();
+                try {
+                    LinkedHashMap<String, String> settings = new LinkedHashMap<>();
+                    settings.put(MessageDelivery.KEY, mode.value);
+                    UserPropertiesWriter.apply(propertiesPath, settings);
+                    if (dialogParent instanceof AiChatPanel panel) {
+                        panel.refreshDeliveryPreference();
+                    }
+                } catch (IOException error) {
+                    org.apache.jmeter.util.JMeterUtils.setProperty(MessageDelivery.KEY, previous.value);
+                    group.getElements().asIterator().forEachRemaining(button -> {
+                        if (previous.value.equals(button.getActionCommand())) {
+                            button.setSelected(true);
+                        }
+                    });
+                    log.warn("Could not update preference {}", MessageDelivery.KEY, error);
+                    JOptionPane.showMessageDialog(dialogParent,
+                            "Could not save preference to user.properties:\n" + error.getMessage(),
+                            "Preferences", JOptionPane.ERROR_MESSAGE);
+                }
+            });
+        }
         return menu;
     }
 

@@ -314,11 +314,13 @@ final class GuidedFirstRunRunner {
                         Thread.currentThread().interrupt();
                     } catch (Exception ignored) {
                     }
+                    cb.requestFinished(false);
                     return;
                 }
                 cb.hideStopButton();
                 cb.setCancelHandle(null);
                 cb.setInputEnabled(true);
+                boolean successful = false;
                 try {
                     FixResult result = get();
                     backupRef.set(null);
@@ -337,6 +339,7 @@ final class GuidedFirstRunRunner {
                             && !"Guided first run failed".equals(result.customTitle())) {
                         firstRunState.markCompleted();
                         Telemetry.record(TelemetryFeature.FIRST_RUN_COMPLETED);
+                        successful = true;
                     }
                     String completedTreeHash = result.hasUndoableChanges() ? env.currentTreeHash() : null;
                     cb.addToConversationHistory(buildHistorySummary(result));
@@ -388,6 +391,8 @@ final class GuidedFirstRunRunner {
                     unpinRemainingBackup(env, backupRef);
                     cb.appendErrorMessageToChat("Guided First Run was cancelled", e);
                     cb.addToConversationHistory(HistoryWindow.FAILED_REPLY);
+                } finally {
+                    cb.requestFinished(successful);
                 }
             }
         };
@@ -1277,6 +1282,7 @@ final class GuidedFirstRunRunner {
         cb.appendRedMessage(message);
         cb.addToConversationHistory(HistoryWindow.FAILED_REPLY);
         cb.setInputEnabled(true);
+        cb.requestFinished(false);
     }
 
     private static String buildHistorySummary(FixResult result) {
