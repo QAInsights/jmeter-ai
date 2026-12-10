@@ -1,6 +1,8 @@
 package org.qainsights.jmeter.ai.agent.jmeter;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -251,13 +253,20 @@ public final class JMeterTreeMutator {
             List<String> oldNames = new ArrayList<>();
             previous.forEach(name -> oldNames.add(name.getStringValue()));
             if (!oldNames.equals(names) && !oldNames.isEmpty()) {
-                var columns = names.stream().map(oldNames::lastIndexOf).toList();
+                Map<String, ArrayDeque<Integer>> oldColumns = new HashMap<>();
+                for (int i = 0; i < oldNames.size(); i++) {
+                    oldColumns.computeIfAbsent(oldNames.get(i), ignored -> new ArrayDeque<>()).addLast(i);
+                }
+                var columns = names.stream().map(name -> {
+                    var matches = oldColumns.get(name);
+                    return matches == null ? null : matches.pollFirst();
+                }).toList();
                 List<List<String>> rows = new ArrayList<>();
                 for (JMeterProperty item : threadValues) {
                     if (!(item instanceof CollectionProperty row)) {
                         return false;
                     }
-                    rows.add(columns.stream().map(index -> index >= 0 && index < row.size()
+                    rows.add(columns.stream().map(index -> index != null && index < row.size()
                             ? row.get(index).getStringValue() : "").toList());
                 }
                 parameters.setThreadLists(rows);

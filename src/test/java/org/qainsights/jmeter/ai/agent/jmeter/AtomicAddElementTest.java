@@ -232,6 +232,17 @@ class AtomicAddElementTest {
     }
 
     @Test
+    void editingUserParameterNamesPreservesAllRetainedDuplicateColumns() {
+        var parameters = new UserParameters();
+        parameters.setNames(List.of("dup", "remove", "dup"));
+        parameters.setThreadLists(List.of(List.of("first", "unused", "second")));
+        assertTrue(JMeterTreeMutator.applyPropertyList(parameters, UserParameters.NAMES, List.of("dup", "dup")));
+        var row = assertInstanceOf(CollectionProperty.class, parameters.getThreadLists().get(0));
+        assertEquals("first", row.get(0).getStringValue());
+        assertEquals("second", row.get(1).getStringValue());
+    }
+
+    @Test
     void configuredAssertionSurvivesJmxRoundTrip(@TempDir Path temp) throws Exception {
         Path aliases = temp.resolve("saveservice.properties");
         try (var input = getClass().getResourceAsStream("/scalar-saveservice.properties")) {
