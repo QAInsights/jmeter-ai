@@ -6,6 +6,8 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 
 import org.qainsights.jmeter.ai.agent.jmeter.EdtExecutor;
+import org.qainsights.jmeter.ai.agent.jmeter.JavaSamplerClients;
+import org.qainsights.jmeter.ai.agent.schema.SchemaGrounding;
 import org.qainsights.jmeter.ai.agent.tool.Tool;
 import org.qainsights.jmeter.ai.agent.tool.ToolRegistry;
 import org.qainsights.jmeter.ai.agent.tool.ToolResult;
@@ -36,6 +38,7 @@ public final class FixTools {
 
     public static ToolRegistry guardEdits(ToolRegistry tools, BooleanSupplier planMatches) {
         ToolRegistry guarded = new ToolRegistry();
+        SchemaGrounding schema = new SchemaGrounding();
         for (Tool tool : tools.getAll()) {
             switch (tool.getSpec().getName()) {
                 case AddElementHandler.ADD_ELEMENT, UpdateElementPropertyHandler.UPDATE_ELEMENT_PROPERTY,
@@ -50,9 +53,16 @@ public final class FixTools {
                     @Override
                     public ToolResult execute(Map<String, Object> arguments) {
                         var result = new AtomicReference<ToolResult>();
-                        EdtExecutor.swing().run(() -> result.set(planMatches.getAsBoolean()
-                                ? tool.execute(arguments)
-                                : ToolResult.error("plan_changed", FixLoop.PLAN_CHANGED)));
+                        EdtExecutor.swing().run(() -> {
+                            if (!planMatches.getAsBoolean()) {
+                                result.set(ToolResult.error("plan_changed", FixLoop.PLAN_CHANGED));
+                            } else if (changesJavaClient(schema, tool.getSpec().getName(), arguments)) {
+                                result.set(ToolResult.error("unsupported_java_client_edit",
+                                        "Make it pass cannot change Java Request clients or the Test Plan classpath."));
+                            } else {
+                                result.set(tool.execute(arguments));
+                            }
+                        });
                         return result.get();
                     }
                 });
@@ -60,5 +70,19 @@ public final class FixTools {
             }
         }
         return guarded;
+    }
+
+    private static boolean changesJavaClient(SchemaGrounding schema, String tool, Map<String, Object> arguments) {
+        if (arguments == null) {
+            return false;
+        }
+        if (UpdateElementPropertyHandler.UPDATE_ELEMENT_PROPERTY.equals(tool)) {
+            return JavaSamplerClients.isClientConfigurationProperty(arguments.get("property"));
+        }
+        if (AddElementHandler.ADD_ELEMENT.equals(tool) && arguments.get("element_type") instanceof String type) {
+            SchemaGrounding.ElementType element = schema.get(type);
+            return element != null && "JavaSampler".equals(element.getType());
+        }
+        return false;
     }
 }

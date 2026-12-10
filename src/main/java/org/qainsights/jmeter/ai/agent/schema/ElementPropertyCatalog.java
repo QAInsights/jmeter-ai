@@ -10,6 +10,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
+import org.qainsights.jmeter.ai.agent.jmeter.JavaSamplerClients;
+
 /**
  * Curated catalog of the most commonly edited JMeter property keys per element
  * type, so the agent can set values with {@code update_element_property} using
@@ -93,6 +95,9 @@ public final class ElementPropertyCatalog {
             return Optional.empty();
         }
         String requested = key.trim();
+        if ("TestPlan".equalsIgnoreCase(type) && "TestPlan.user_classpath".equalsIgnoreCase(requested)) {
+            return Optional.of(JavaSamplerClients.TEST_PLAN_CLASSPATH);
+        }
         return propertiesFor(type).stream()
                 .filter(property -> !property.getType().startsWith("list<"))
                 .map(Property::getKey)
@@ -291,6 +296,15 @@ public final class ElementPropertyCatalog {
 
     private static Map<String, List<Property>> build() {
         Map<String, List<Property>> map = new LinkedHashMap<>();
+
+        put(map, "TestPlan",
+                p(JavaSamplerClients.TEST_PLAN_CLASSPATH, "string", "Add directory or jar to classpath. Set with "
+                        + "update_element_property using comma-separated local paths; preserve existing entries. "
+                        + "Add only trusted JARs or directories explicitly provided by the user."));
+
+        put(map, "JavaSampler",
+                p("classname", "string", "Full JavaSamplerClient class name from list_java_sampler_clients. "
+                        + "Set it on add_element or update_element_property; matching parameter values are retained."));
 
         put(map, "HTTPSamplerProxy",
                 p("HTTPSampler.domain", "string", "Server name or IP (no scheme), e.g. example.com."),

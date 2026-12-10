@@ -34,7 +34,8 @@ public final class AgentToolPacks {
             ReadToolHandlers.GET_TREE_STATE,
             ReadToolHandlers.GET_ELEMENT_CONFIG,
             ReadToolHandlers.GET_ELEMENT_CHILDREN,
-            ReadToolHandlers.GET_ELEMENT_SCHEMA);
+            ReadToolHandlers.GET_ELEMENT_SCHEMA,
+            ReadToolHandlers.LIST_JAVA_SAMPLER_CLIENTS);
     private static final Map<AgentRequestRouter.Route, Set<String>> PACKS = packs();
 
     private AgentToolPacks() {

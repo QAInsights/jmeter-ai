@@ -74,7 +74,7 @@
 | 📈 **Workload Designer** | Describe sample or message rates, iterations, users and generator hosts. Preview the sampler mix and closed-model load shape, apply JMeter properties and copy a ready CLI command without an AI call. |
 | 🔔 **Audio Chime** | Optional sound notification when AI finishes responding. |
 | 🐾 **Companion Pet** | A draggable animated pet that reacts to your test runs: cheers on success, frowns on failures. Pick from quill, glim, peacock, or monkey. |
-| 🤖 **Agent Mode** | AI autonomously edits your test plan through 23 tools with API-backed Claude, OpenAI, Gemini, DeepSeek, Grok, OpenRouter, Meta Muse, or the ChatGPT/Codex, Claude Code, and OpenCode CLI providers. |
+| 🤖 **Agent Mode** | AI autonomously edits your test plan through 24 tools with API-backed Claude, OpenAI, Gemini, DeepSeek, Grok, OpenRouter, Meta Muse, or the ChatGPT/Codex, Claude Code, and OpenCode CLI providers. |
 | 🛠️ **Make it pass** | Run a plan once with one user, let a restricted Agent repair failures, and verify each round with a real JMeter run. |
 | **Jev Smart Routing** | Optional TypeSafe Jev (or OpenAI Decisions, OpenRouter Decisions with Microsoft-Decision-1, or local EmbeddingGemma through Ollama) intent routing gives Agent Mode a focused tool pack, with a visible route/confidence card and automatic full-tool fallback. |
 | 🔧 **Searchable Model Picker** | Search by model or provider, inspect context/cost/capabilities, pin favorites, reuse recent models, and hide non-chat clutter. |
@@ -475,7 +475,7 @@ curl -sS https://llm-gateway.corp.example.com/v1/chat/completions \
 
 #### Token quotas and 429 errors
 
-Agent Mode is token-hungry by design: every reason/act turn re-sends the system prompt (including the JMeter element hierarchy), all 22 tool definitions and the full conversation so far, and even a trivial request takes 2-4 turns (the agent reads the tree first). That fixed overhead is several thousand tokens per turn, so a gateway tier with a small budget (for example 10K tokens per 5 minutes) is exhausted on the first or second turn, whatever the prompt says. Some gateways also count `max_tokens` against the quota before the request runs.
+Agent Mode is token-hungry by design: every reason/act turn re-sends the system prompt (including the JMeter element hierarchy), the available tool definitions and the full conversation so far, and even a trivial request takes 2-4 turns (the agent reads the tree first). That fixed overhead is several thousand tokens per turn, so a gateway tier with a small budget (for example 10K tokens per 5 minutes) is exhausted on the first or second turn, whatever the prompt says. Some gateways also count `max_tokens` against the quota before the request runs.
 
 What helps, roughly in order of impact:
 
@@ -659,7 +659,7 @@ Codex and Claude Code publish no model list, so the picker offers `codex:default
 
 ### Agent Mode with CLI providers
 
-All three CLI providers participate in the same 23-tool Agent Mode loop. Because the CLIs expose no native tool-calling API to Feather Wand, each prompt contains the available tool schemas and requests one JSON object with either `tool_calls` or a `final` answer. Tool results are replayed into the next one-shot CLI request; non-JSON output safely becomes the final plain-text answer. Existing iteration limits and destructive-tool confirmations still apply.
+All three CLI providers participate in the same Agent Mode loop. Because the CLIs expose no native tool-calling API to Feather Wand, each prompt contains the available tool schemas and requests one JSON object with either `tool_calls` or a `final` answer. Tool results are replayed into the next one-shot CLI request; non-JSON output safely becomes the final plain-text answer. Existing iteration limits and destructive-tool confirmations still apply.
 
 The Codex child process uses `jmeter.ai.codex.sandbox` (`read-only` by default); Claude Code follows its own CLI permissions and configuration; OpenCode runs with the restricted temporary-directory configuration above. Feather Wand's **Thinking** and effort controls do not override the CLIs' reasoning budgets; each CLI owns that behavior.
 
@@ -829,6 +829,12 @@ All supported providers share the same tool registry, system prompt, safety gate
 > 💡 **OpenAI-compatible provider note**: for DeepSeek, Grok, OpenRouter, and Meta Muse agent runs, `reasoning_effort` is not sent; the vendor default applies. For Meta Muse, agent runs go through Chat Completions rather than the Responses API used for plain chat, so the Thoughts card is not populated during agent runs.
 
 > 💡 **Thinking in Agent Mode (Claude & Gemini)**: when the Thinking checkbox is on, each agent turn's reasoning accumulates in a collapsed **Thoughts** card next to the tool-activity group. Agent loops pay the thinking budget on *every* iteration; keep the effort at `medium`, or pin an agent-only level with `jmeter.ai.agent.thinking.effort` (empty = follows the toolbar).
+
+### Java Request clients
+
+Agent Mode checks loadable Java Request clients before choosing a class. For a custom client, provide the full class name and a trusted JAR path. Add the JAR under **Test Plan → Add directory or jar to classpath** (saved as `TestPlan.user_define_classpath`), then retry. JMeter adds new Test Plan classpath entries at runtime, so a new class added this way does not need a restart. Restart if you install through `lib/ext` or `search_paths`, or replace an already-loaded class. For distributed tests, install the JAR and dependencies at the configured paths on each engine.
+
+Changing the class applies the new client's default parameters and retains existing values for matching names. The agent asks before substituting the bundled `JavaTest` or `SleepTest`, or switching to a JSR223 Sampler.
 
 ### Make it pass
 
@@ -1015,7 +1021,7 @@ Feather Wand already talks to more providers than Agent Mode currently supports;
 
 ### Available Tools
 
-The agent has 23 tools at its disposal. Jev Smart Routing can advertise a focused subset for one request, but all tools remain available through the standard fallback:
+The agent has 24 tools at its disposal. Jev Smart Routing can advertise a focused subset for one request, but all tools remain available through the standard fallback:
 
 **Read**
 
@@ -1025,6 +1031,7 @@ The agent has 23 tools at its disposal. Jev Smart Routing can advertise a focuse
 | `get_element_config` | Returns all properties of a specific element. |
 | `get_element_children` | Returns the children of a specific element. |
 | `get_element_schema` | Returns the property schema and allowed values for an element type. |
+| `list_java_sampler_clients` | Lists loadable Java Request clients, including clients on the current Test Plan's classpath. |
 
 **Write**
 
@@ -1136,7 +1143,7 @@ For isolated manual testing, Feather Wand adds dev menu items under **Run → AI
 
 ## 🔌 Feather Wand as an MCP Server
 
-Feather Wand can run a [Model Context Protocol](https://modelcontextprotocol.io) server inside JMeter, so Claude Code, Cursor, Codex or any other MCP client can read, edit, run and analyze the test plan open in your JMeter GUI. The client gets the same 23 tools as [Agent Mode](#available-tools), with the same names and parameters, and every change shows up in the JMeter tree as it happens. No AI provider key is needed in Feather Wand for this: the client brings its own model.
+Feather Wand can run a [Model Context Protocol](https://modelcontextprotocol.io) server inside JMeter, so Claude Code, Cursor, Codex or any other MCP client can read, edit, run and analyze the test plan open in your JMeter GUI. The client gets the same tools as [Agent Mode](#available-tools), with the same names and parameters, and every change shows up in the JMeter tree as it happens. No AI provider key is needed in Feather Wand for this: the client brings its own model.
 
 ### Starting the server
 

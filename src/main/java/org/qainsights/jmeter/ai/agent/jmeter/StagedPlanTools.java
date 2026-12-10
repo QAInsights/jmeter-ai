@@ -30,7 +30,8 @@ final class StagedPlanTools {
     static boolean reads(String name) {
         return ReadToolHandlers.GET_TREE_STATE.equals(name)
                 || ReadToolHandlers.GET_ELEMENT_CONFIG.equals(name)
-                || ReadToolHandlers.GET_ELEMENT_CHILDREN.equals(name);
+                || ReadToolHandlers.GET_ELEMENT_CHILDREN.equals(name)
+                || ReadToolHandlers.LIST_JAVA_SAMPLER_CLIENTS.equals(name);
     }
 
     static Support support(String name) {
@@ -57,7 +58,8 @@ final class StagedPlanTools {
         ElementIdResolver ids = new ElementIdResolver();
         Supplier<JMeterTreeNode> root = () -> (JMeterTreeNode) model.getRoot();
         Tool tool = switch (name == null ? "" : name) {
-            case AddElementHandler.ADD_ELEMENT -> new AddElementHandler(root, ids, new SchemaGrounding(), this::add).tool();
+            case AddElementHandler.ADD_ELEMENT -> new AddElementHandler(root, ids, new SchemaGrounding(),
+                    this::add, this::insert).tool();
             case UpdateElementPropertyHandler.UPDATE_ELEMENT_PROPERTY -> new UpdateElementPropertyHandler(root, ids,
                     (node, property, value) -> mutator.updatePropertyOrThrow(model, node, property, value)).tool();
             case SetPropertyListHandler.SET_PROPERTY_LIST -> new SetPropertyListHandler(root, ids,
@@ -105,11 +107,15 @@ final class StagedPlanTools {
             if (element == null) {
                 return null;
             }
-            JMeterTreeNode created = new JMeterTreeNode(element, model);
-            model.insertNodeInto(created, parent, parent.getChildCount());
-            return created;
+            return insert(parent, element);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
             return null;
         }
+    }
+
+    private JMeterTreeNode insert(JMeterTreeNode parent, TestElement element) {
+        JMeterTreeNode created = new JMeterTreeNode(element, model);
+        model.insertNodeInto(created, parent, parent.getChildCount());
+        return created;
     }
 }

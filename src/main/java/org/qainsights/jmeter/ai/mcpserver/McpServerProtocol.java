@@ -58,7 +58,8 @@ public final class McpServerProtocol {
 
     private static final Set<String> READ_ONLY_TOOLS = Set.of(
             ReadToolHandlers.GET_TREE_STATE, ReadToolHandlers.GET_ELEMENT_CONFIG,
-            ReadToolHandlers.GET_ELEMENT_CHILDREN, ReadToolHandlers.GET_ELEMENT_SCHEMA);
+            ReadToolHandlers.GET_ELEMENT_CHILDREN, ReadToolHandlers.GET_ELEMENT_SCHEMA,
+            ReadToolHandlers.LIST_JAVA_SAMPLER_CLIENTS);
 
     private static final String STOP_TOOL = "stop_test";
     /** Tools that run the plan without editing the tree, so reads may continue while they block. */

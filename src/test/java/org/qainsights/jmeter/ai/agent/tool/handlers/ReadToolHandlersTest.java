@@ -59,9 +59,9 @@ class ReadToolHandlersTest {
     }
 
     @Test
-    void tools_exposesTheFourReadTools() {
+    void tools_exposesReadTools() {
         List<Tool> tools = handlers.tools();
-        assertEquals(4, tools.size());
+        assertEquals(5, tools.size());
     }
 
     @Test

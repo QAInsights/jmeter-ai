@@ -9,6 +9,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
+import org.apache.jmeter.protocol.java.sampler.JavaSampler;
+import org.apache.jmeter.testelement.TestPlan;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.Group;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.Kind;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.NodeChange;
@@ -63,11 +65,20 @@ final class PlanProposalChanges {
                     NodeId parent = node.after().parent();
                     while (parent != null) {
                         Node previous = before.get(parent);
+                        Node stagedParent = after.get(parent);
                         if (previous == null || !Objects.equals(previous.position().parent(),
-                                after.get(parent).position().parent())) {
+                                stagedParent.position().parent())) {
                             require(requires, groupId, groupIds.get(parent));
                         }
-                        parent = after.get(parent).position().parent();
+                        if (previous != null && previous.element() instanceof TestPlan originalPlan
+                                && stagedParent.element() instanceof TestPlan stagedPlan
+                                && after.get(node.id()).element() instanceof JavaSampler javaSampler
+                                && node.properties().stream().anyMatch(p -> JavaSampler.CLASSNAME.equals(p.name()))
+                                && !originalPlan.getTestPlanClasspath().equals(stagedPlan.getTestPlanClasspath())
+                                && !JavaSamplerClients.loadable(javaSampler.getClassname(), originalPlan)) {
+                            require(requires, groupId, groupIds.get(parent));
+                        }
+                        parent = stagedParent.position().parent();
                     }
                 }
                 if (node.kinds().contains(Kind.MOVED)) {

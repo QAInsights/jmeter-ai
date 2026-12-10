@@ -28,13 +28,19 @@ class McpServerProtocolTest {
                 org.qainsights.jmeter.ai.agent.JMeterAgent.destructiveTools(), (name, args) -> false, "test");
         JsonNode list = liveRegistry.handle(json.readTree(
                 "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}")).path("result").path("tools");
-        assertEquals(23, list.size());
+        assertEquals(24, list.size());
         JsonNode parameterize = null;
+        JsonNode javaClients = null;
         for (JsonNode tool : list) {
             if ("parameterize_values".equals(tool.path("name").asText())) {
                 parameterize = tool;
             }
+            if ("list_java_sampler_clients".equals(tool.path("name").asText())) {
+                javaClients = tool;
+            }
         }
+        org.junit.jupiter.api.Assertions.assertNotNull(javaClients);
+        assertTrue(javaClients.path("annotations").path("readOnlyHint").asBoolean());
         org.junit.jupiter.api.Assertions.assertNotNull(parameterize);
         assertTrue(parameterize.path("annotations").path("destructiveHint").asBoolean());
         assertFalse(parameterize.path("annotations").path("readOnlyHint").asBoolean(true));

@@ -1,5 +1,6 @@
 package org.qainsights.jmeter.ai.agent.tool.handlers;
 
+import java.io.IOException;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -12,6 +13,7 @@ import org.apache.jmeter.testelement.TestElement;
 import org.apache.jmeter.testelement.property.JMeterProperty;
 import org.apache.jmeter.testelement.property.PropertyIterator;
 import org.qainsights.jmeter.ai.agent.jmeter.ElementIdResolver;
+import org.qainsights.jmeter.ai.agent.jmeter.JavaSamplerClients;
 import org.qainsights.jmeter.ai.agent.jmeter.TreeStateFormatter;
 import org.qainsights.jmeter.ai.agent.schema.SchemaGrounding;
 import org.qainsights.jmeter.ai.agent.tool.ParamType;
@@ -22,7 +24,7 @@ import org.qainsights.jmeter.ai.agent.tool.ToolSpec;
 
 /**
  * Read-only agent tools: {@code get_tree_state}, {@code get_element_config},
- * {@code get_element_children} and {@code get_element_schema}. These let the
+ * {@code get_element_children}, {@code get_element_schema}, and {@code list_java_sampler_clients}. These let the
  * agent observe the live test plan and look up element-type schemas without
  * mutating anything.
  */
@@ -32,6 +34,7 @@ public final class ReadToolHandlers {
     public static final String GET_ELEMENT_CONFIG = "get_element_config";
     public static final String GET_ELEMENT_CHILDREN = "get_element_children";
     public static final String GET_ELEMENT_SCHEMA = "get_element_schema";
+    public static final String LIST_JAVA_SAMPLER_CLIENTS = "list_java_sampler_clients";
 
     public static final String ERR_NO_TEST_PLAN = "no_test_plan";
     public static final String ERR_ELEMENT_NOT_FOUND = "element_not_found";
@@ -81,7 +84,23 @@ public final class ReadToolHandlers {
 
     /** All read tools, ready to register in a {@code ToolRegistry}. */
     public List<Tool> tools() {
-        return Arrays.asList(treeStateTool(), elementConfigTool(), elementChildrenTool(), elementSchemaTool());
+        return Arrays.asList(treeStateTool(), elementConfigTool(), elementChildrenTool(), elementSchemaTool(),
+                javaSamplerClientsTool());
+    }
+
+    private Tool javaSamplerClientsTool() {
+        ToolSpec spec = ToolSpec.builder(LIST_JAVA_SAMPLER_CLIENTS)
+                .description("Lists the full class names of loadable Java Request clients on this JMeter "
+                        + "installation and the current Test Plan's classpath. Use before choosing a classname.")
+                .build();
+        return tool(spec, args -> {
+            try {
+                return ToolResult.ok(String.join("\n", JavaSamplerClients.list(treeProvider.getRoot())));
+            } catch (IOException e) {
+                return ToolResult.error("classpath_scan_failed",
+                        "Could not scan the Java Request classpath. Verify JMeter and the configured JAR paths are readable.");
+            }
+        });
     }
 
     // ── tool definitions ───────────────────────────────────────────────────────

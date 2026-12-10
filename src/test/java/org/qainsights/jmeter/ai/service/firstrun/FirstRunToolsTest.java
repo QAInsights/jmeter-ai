@@ -66,6 +66,9 @@ class FirstRunToolsTest {
                 "value", "/search?q=${__groovy(Runtime.getRuntime())}"));
         assertFalse(fnResult.isSuccess());
         assertEquals(FirstRunTools.ERR_DISALLOWED_FUNCTION, fnResult.getErrorCode());
+        ToolResult classpathResult = update.execute(Map.of(
+                "element_id", "Test Plan", "property", "TestPlan.user_classpath", "value", "/custom.jar"));
+        assertEquals(FirstRunTools.ERR_DISALLOWED_ELEMENT_TYPE, classpathResult.getErrorCode());
 
         Tool setList = registry.get(SetPropertyListHandler.SET_PROPERTY_LIST);
         assertNotNull(setList);

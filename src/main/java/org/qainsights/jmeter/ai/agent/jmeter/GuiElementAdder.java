@@ -9,6 +9,7 @@ import javax.swing.tree.TreePath;
 
 import org.apache.jmeter.gui.GuiPackage;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
+import org.apache.jmeter.testelement.TestElement;
 import org.qainsights.jmeter.ai.utils.JMeterElementManager;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -82,6 +83,21 @@ public final class GuiElementAdder implements ElementAdder {
         return result.get();
     }
 
+    public JMeterTreeNode addConfigured(JMeterTreeNode parent, TestElement element) {
+        AtomicReference<JMeterTreeNode> result = new AtomicReference<>();
+        edt.run(() -> {
+            GuiPackage gui = GuiPackage.getInstance();
+            if (gui != null && gui.getTreeModel() != null && gui.getTreeModel().getRoot() == parent.getRoot()) {
+                gui.updateCurrentNode();
+                JMeterTreeNode child = new JMeterTreeNode(element, gui.getTreeModel());
+                gui.getTreeModel().insertNodeInto(child, parent, parent.getChildCount());
+                result.set(child);
+                reveal(child);
+            }
+        });
+        return result.get();
+    }
+
     private JMeterTreeNode doAdd(JMeterTreeNode parent, String addAlias, String name) {
         // Selection bridge: addElement targets the currently selected node.
         if (!selector.select(parent)) {
@@ -96,14 +112,18 @@ public final class GuiElementAdder implements ElementAdder {
         }
         TreeNode created = parent.getChildAt(count - 1);
         if (created instanceof JMeterTreeNode childNode) {
-            try {
-                revealer.accept(childNode);
-            } catch (RuntimeException e) {
-                log.warn("Failed to reveal '{}'", childNode.getName(), e);
-            }
+            reveal(childNode);
             return childNode;
         }
         return null;
+    }
+
+    private void reveal(JMeterTreeNode node) {
+        try {
+            revealer.accept(node);
+        } catch (RuntimeException e) {
+            log.warn("Failed to reveal '{}'", node.getName(), e);
+        }
     }
 
     /** Expands the parent path and selects the newly added node in the live JMeter tree. */
