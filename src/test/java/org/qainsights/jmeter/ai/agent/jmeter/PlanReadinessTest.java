@@ -36,6 +36,28 @@ class PlanReadinessTest {
     private final HashTree group = planTree.add(named(new ThreadGroup(), "Users"));
 
     @Test
+    void moduleRejectsDeletedCachedFragmentAndFallsBackToAnAttachedSavedPath() {
+        JMeterTreeNode root = new JMeterTreeNode(new TestPlan("Root"), null);
+        JMeterTreeNode planNode = new JMeterTreeNode(plan, null);
+        root.add(planNode);
+        ModuleController module = named(new ModuleController(), "Reuse");
+        planNode.add(new JMeterTreeNode(module, null));
+        JMeterTreeNode removed = new JMeterTreeNode(named(new TestFragmentController(), "Checkout"), null);
+        planNode.add(removed);
+        module.setSelectedNode(removed);
+        planNode.remove(removed);
+
+        assertSame(removed, module.getSelectedNode());
+        assertTrue(PlanReadiness.inspect(planNode).blockedMessage().contains("Reuse: Module Controller target is missing"));
+
+        JMeterTreeNode replacement = new JMeterTreeNode(named(new TestFragmentController(), "Checkout"), null);
+        planNode.add(replacement);
+        replacement.add(new JMeterTreeNode(named(new HTTPSamplerProxy(), "New draft"), null));
+        assertTrue(PlanReadiness.inspect(planNode).blockedMessage().contains("Reuse / Checkout / New draft: Set the HTTP"));
+        assertSame(removed, module.getSelectedNode());
+    }
+
+    @Test
     void jdbcAndHttpInheritOnlyApplicableEnabledSimpleConfigProperties() {
         HashTree unrelated = group.add(named(new GenericController(), "Unrelated"));
         HashTree branch = group.add(named(new GenericController(), "Requests"));

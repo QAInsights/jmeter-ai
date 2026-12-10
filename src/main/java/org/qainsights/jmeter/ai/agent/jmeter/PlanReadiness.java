@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -70,7 +71,7 @@ public final class PlanReadiness {
         return warnings.isEmpty() ? "" : "\nReadiness warnings:\n- " + String.join("\n- ", warnings);
     }
 
-    private record Node(TestElement element, List<Node> children) {
+    private record Node(Object key, TestElement element, List<Node> children) {
         boolean enabled() {
             return element.isEnabled();
         }
@@ -80,6 +81,7 @@ public final class PlanReadiness {
     private record Reference(String path, String name, Node threadGroup) { }
 
     private final Map<List<String>, Node> moduleTargets = new HashMap<>();
+    private final Map<Object, Node> attachedTargets = new IdentityHashMap<>();
     private final Set<String> blockers = new LinkedHashSet<>();
     private final Set<String> warnings = new LinkedHashSet<>();
     private final Set<String> poolNames = new LinkedHashSet<>();
@@ -137,7 +139,7 @@ public final class PlanReadiness {
                 TestElement element = key instanceof JMeterTreeNode node ? node.getTestElement()
                         : key instanceof TestElement testElement ? testElement : null;
                 if (element != null) {
-                    result.add(new Node(element, nodes(tree.getTree(key))));
+                    result.add(new Node(key, element, nodes(tree.getTree(key))));
                 }
             }
         }
@@ -153,6 +155,7 @@ public final class PlanReadiness {
             path.add(node.element().getName());
             if (node.element() instanceof Controller) {
                 moduleTargets.put(path, node);
+                attachedTargets.put(node.key(), node);
             }
             indexTargets(node.children(), path);
         }
@@ -243,10 +246,16 @@ public final class PlanReadiness {
     }
 
     private Node moduleTarget(ModuleController module) {
-        // The replacement tree uses the cached selection without running the lazy getSelectedNode() lookup.
-        List<Node> replacement = nodes(module.getReplacementSubTree());
-        if (!replacement.isEmpty()) {
-            return replacement.get(0);
+        // A nonempty replacement means the selection is already cached, so the getter won't resolve or change it.
+        if (!module.getReplacementSubTree().isEmpty()) {
+            JMeterTreeNode cached = module.getSelectedNode();
+            Node attached = attachedTargets.get(cached);
+            if (attached == null) {
+                attached = attachedTargets.get(cached.getTestElement());
+            }
+            if (attached != null) {
+                return attached;
+            }
         }
         List<?> savedPath = module.getNodePath();
         return savedPath == null || savedPath.size() < 2 ? null
