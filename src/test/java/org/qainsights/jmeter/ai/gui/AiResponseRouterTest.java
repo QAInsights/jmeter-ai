@@ -83,46 +83,42 @@ class AiResponseRouterTest {
 
     @Test
     void testGetAiResponse_OpenAi() {
-        when(openAiService.generateResponse(history)).thenReturn("openai response");
+        when(openAiService.generateResponse(history, "gpt-4o")).thenReturn("openai response");
 
         String response = router.getAiResponse("openai:gpt-4o", history);
 
         assertEquals("openai response", response);
-        verify(openAiService).setModel("gpt-4o");
-        verify(openAiService).generateResponse(history);
+        verify(openAiService).generateResponse(history, "gpt-4o");
     }
 
     @Test
     void testGetAiResponse_Ollama() {
-        when(ollamaService.generateResponse(history)).thenReturn("ollama response");
+        when(ollamaService.generateResponse(history, "llama3.1")).thenReturn("ollama response");
 
         String response = router.getAiResponse("ollama:llama3.1", history);
 
         assertEquals("ollama response", response);
-        verify(ollamaService).setModel("llama3.1");
-        verify(ollamaService).generateResponse(history);
+        verify(ollamaService).generateResponse(history, "llama3.1");
     }
 
     @Test
     void testGetAiResponse_Deepseek() {
-        when(deepseekService.generateResponse(history)).thenReturn("deepseek response");
+        when(deepseekService.generateResponse(history, "deepseek-chat")).thenReturn("deepseek response");
 
         String response = router.getAiResponse("deepseek:deepseek-chat", history);
 
         assertEquals("deepseek response", response);
-        verify(deepseekService).setModel("deepseek-chat");
-        verify(deepseekService).generateResponse(history);
+        verify(deepseekService).generateResponse(history, "deepseek-chat");
     }
 
     @Test
     void testGetAiResponse_Google_NotNull() {
-        when(googleService.generateResponse(history)).thenReturn("google response");
+        when(googleService.generateResponse(history, "gemini-1.5")).thenReturn("google response");
 
         String response = router.getAiResponse("google:gemini-1.5", history);
 
         assertEquals("google response", response);
-        verify(googleService).setModel("gemini-1.5");
-        verify(googleService).generateResponse(history);
+        verify(googleService).generateResponse(history, "gemini-1.5");
     }
 
     @Test
@@ -179,46 +175,44 @@ class AiResponseRouterTest {
 
     @Test
     void testGetAiResponse_Grok() {
-        when(grokService.generateResponse(history)).thenReturn("grok response");
+        when(grokService.generateResponse(history, "grok-2")).thenReturn("grok response");
 
         String response = router.getAiResponse("grok:grok-2", history);
 
         assertEquals("grok response", response);
-        verify(grokService).setModel("grok-2");
-        verify(grokService).generateResponse(history);
+        verify(grokService).generateResponse(history, "grok-2");
     }
 
     @Test
     void testGetAiResponse_OpenRouter() {
-        when(openRouterService.generateResponse(history)).thenReturn("openrouter response");
+        when(openRouterService.generateResponse(history, "anthropic/claude-sonnet-5.5"))
+                .thenReturn("openrouter response");
 
         String response = router.getAiResponse("openrouter:anthropic/claude-sonnet-5.5", history);
 
         assertEquals("openrouter response", response);
-        verify(openRouterService).setModel("anthropic/claude-sonnet-5.5");
-        verify(openRouterService).generateResponse(history);
+        verify(openRouterService).generateResponse(history, "anthropic/claude-sonnet-5.5");
     }
 
     @Test
     void testGetAiResponse_Meta() {
-        when(metaMuseService.generateResponse(history)).thenReturn("meta response");
+        when(metaMuseService.generateResponse(history, "muse-spark-1.1")).thenReturn("meta response");
 
         String response = router.getAiResponse("meta:muse-spark-1.1", history);
 
         assertEquals("meta response", response);
-        verify(metaMuseService).setModel("muse-spark-1.1");
-        verify(metaMuseService).generateResponse(history);
+        verify(metaMuseService).generateResponse(history, "muse-spark-1.1");
     }
 
     @Test
     void testGetAiResponse_Bedrock() {
-        when(bedrockService.generateResponse(history)).thenReturn("bedrock response");
+        when(bedrockService.generateResponse(history, "anthropic.claude-3-5-sonnet-20241022-v2:0"))
+                .thenReturn("bedrock response");
 
         String response = router.getAiResponse("bedrock:anthropic.claude-3-5-sonnet-20241022-v2:0", history);
 
         assertEquals("bedrock response", response);
-        verify(bedrockService).setModel("anthropic.claude-3-5-sonnet-20241022-v2:0");
-        verify(bedrockService).generateResponse(history);
+        verify(bedrockService).generateResponse(history, "anthropic.claude-3-5-sonnet-20241022-v2:0");
     }
 
     @Test
@@ -239,13 +233,12 @@ class AiResponseRouterTest {
 
     @Test
     void testGetAiResponse_Anthropic() {
-        when(claudeService.generateResponse(history)).thenReturn("anthropic response");
+        when(claudeService.generateResponse(history, "claude-sonnet-4")).thenReturn("anthropic response");
 
         String response = router.getAiResponse("claude-sonnet-4", history);
 
         assertEquals("anthropic response", response);
-        verify(claudeService).setModel("claude-sonnet-4");
-        verify(claudeService).generateResponse(history);
+        verify(claudeService).generateResponse(history, "claude-sonnet-4");
     }
 
     @Test

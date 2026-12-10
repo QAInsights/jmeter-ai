@@ -170,10 +170,16 @@ The queue above the composer shows what's next. Use **×** to remove a message,
 confirmation. With an empty composer, press **↑** to edit the last queued
 message. Press **Ctrl+Shift+Enter** to resume or **Ctrl+Shift+Backspace** to clear
 while focused in Feather Wand (use **Cmd** instead of **Ctrl** on macOS).
-**Esc** still stops the current response.
+**Send immediately** keeps earlier Chat replies running on supported streaming
+providers (OpenAI and OpenRouter). Each reply has its own **Stop**; **Esc** stops
+the newest running reply. Each request uses only the conversation completed
+when you sent it. More than three simultaneous replies, and requests to other
+providers, wait in the queue. Agent and other plan actions never overlap.
+Sending during an Agent run requests a stop and waits for it to finish; if
+stopping is unsafe (for example, Plan Review is waiting for a decision), the
+message queues instead. Already applied Agent edits are not rolled back.
 Up to 10 messages can wait; they aren't saved or sent again when JMeter restarts.
-To set the preference in `user.properties`, use `jmeter.ai.message.delivery=queue`
-or `jmeter.ai.message.delivery=wait`.
+Set `jmeter.ai.message.delivery` to `queue`, `wait`, or `immediate` in `user.properties`.
 
 **Prefer properties?** Append [`jmeter-ai-quickstart.properties`](jmeter-ai-quickstart.properties) to JMeter's `bin/user.properties`, preserving existing settings, then uncomment one provider and add its key. Restart JMeter after manual file edits. **AWS Bedrock is properties-only** (OpenAI and Anthropic corporate gateways can be configured in Provider Setup or in properties). Minimal example:
 

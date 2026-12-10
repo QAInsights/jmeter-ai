@@ -63,6 +63,11 @@ public final class TestPlanRunner {
     /** Pending stop for the active run: TRUE stops at once, FALSE gracefully, null means keep running. */
     private static volatile Boolean stopRequest;
 
+    public static synchronized boolean hasActiveRun() {
+        clearFinishedActive();
+        return runInProgress || active != null;
+    }
+
     /**
      * Stops the run started by {@link #run}, which uses a private engine that JMeter's own Stop
      * button and {@code ActionRouter} cannot reach. Returns false when no such run is active.

@@ -73,6 +73,10 @@ final class PlanReviewCard extends DsCard {
     private boolean pending = true;
     private boolean acceptForRun;
 
+    boolean isPending() {
+        return pending;
+    }
+
     PlanReviewCard(PlanChangeSet changes, Consumer<Decision> decide, BooleanSupplier undo) {
         super(Variant.SUBTLE, "Plan review", null);
         this.changes = changes;

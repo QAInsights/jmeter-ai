@@ -190,17 +190,17 @@ public class ClaudeService implements AiService {
     }
 
     public String generateResponse(List<String> conversation) {
+        return generateResponse(conversation, currentModelId);
+    }
+
+    @Override
+    public String generateResponse(List<String> conversation, String model) {
+        String requestModel = model == null || model.isEmpty() ? "claude-3-sonnet-20240229" : model;
         try {
             log.info(
                 "Generating response for conversation with {} messages",
                 conversation.size()
             );
-
-            // Ensure a model is set
-            if (currentModelId == null || currentModelId.isEmpty()) {
-                currentModelId = "claude-3-sonnet-20240229";
-                log.warn("No model was set, defaulting to: {}", currentModelId);
-            }
 
             // Ensure a temperature is set
             if (temperature < 0 || temperature > 1) {
@@ -215,7 +215,7 @@ public class ClaudeService implements AiService {
             // Log which model is being used for this conversation
             log.info(
                 "Generating response using model: {} and temperature: {}",
-                currentModelId,
+                requestModel,
                 temperature
             );
 
@@ -248,8 +248,8 @@ public class ClaudeService implements AiService {
             }
 
             // Build the request parameters
-            boolean thinkingOn = thinkingApplies(currentModelId);
-            long thinkingBudget = thinkingBudget(currentModelId);
+            boolean thinkingOn = thinkingApplies(requestModel);
+            long thinkingBudget = thinkingBudget(requestModel);
             MessageCreateParams.Builder paramsBuilder =
                 MessageCreateParams.builder()
                     .maxTokens(
@@ -258,20 +258,20 @@ public class ClaudeService implements AiService {
                             thinkingBudget
                         )
                     )
-                    .model(currentModelId);
+                    .model(requestModel);
 
             if (thinkingOn) {
                 AnthropicThinking.applyTo(
                     paramsBuilder,
                     reasoningSettings,
-                    currentModelId
+                    requestModel
                 );
                 log.info(
                     "Thinking enabled for {} (budget: {})",
-                    currentModelId,
+                    requestModel,
                     thinkingBudget > 0 ? thinkingBudget : "adaptive"
                 );
-            } else if (!currentModelId.contains("fable")) {
+            } else if (!requestModel.contains("fable")) {
                 // Extended thinking forbids a custom temperature
                 paramsBuilder.temperature(temperature);
             }
@@ -340,7 +340,7 @@ public class ClaudeService implements AiService {
             try {
                 AnthropicUsage.getInstance().recordUsage(
                     message,
-                    currentModelId,
+                    requestModel,
                     estimatedPromptTokens,
                     estimatedCompletionTokens
                 );
@@ -354,7 +354,7 @@ public class ClaudeService implements AiService {
             }
             // The context-stats label gets the server-reported usage
             if (usageStats != null) {
-                usageStats.record(currentModelId,
+                usageStats.record(requestModel,
                         message.usage().inputTokens(), message.usage().outputTokens());
             }
 
@@ -624,32 +624,6 @@ public class ClaudeService implements AiService {
 
         // If we couldn't extract a specific error message, return a generic one
         return "An error occurred while communicating with the Anthropic API. Please try again later.";
-    }
-
-    /**
-     * Generates a response from the AI using the specified model.
-     *
-     * @param conversation The conversation history
-     * @param model        The specific model to use for this request
-     * @return The AI's response
-     */
-    public String generateResponse(List<String> conversation, String model) {
-        log.info("Generating response with specified model: {}", model);
-
-        // Store current model
-        String originalModel = this.currentModelId;
-
-        try {
-            // Set the specified model
-            this.currentModelId = model;
-
-            // Generate the response using the specified model
-            return generateResponse(conversation);
-        } finally {
-            // Restore the original model
-            this.currentModelId = originalModel;
-            log.info("Restored original model: {}", originalModel);
-        }
     }
 
     public String getName() {

@@ -33,6 +33,7 @@ final class MessageActionsBar extends JPanel {
     private QuietButton editButton;
     private QuietButton savePromptButton;
     private QuietButton retryButton;
+    private QuietButton streamStop;
     private QuietButton goodButton;
     private QuietButton badButton;
     private Timer copyResetTimer;
@@ -210,7 +211,24 @@ final class MessageActionsBar extends JPanel {
     }
 
     boolean isActionsVisible() {
-        return hovered || childFocused || copiedFeedbackActive || rating != Rating.NONE;
+        return streamStop != null || hovered || childFocused || copiedFeedbackActive || rating != Rating.NONE;
+    }
+
+    void setStreamStop(Runnable stop) {
+        if (streamStop != null) {
+            remove(streamStop);
+            streamStop = null;
+        }
+        if (stop != null) {
+            streamStop = new QuietButton("Stop").compact();
+            streamStop.setToolTipText("Stop this response");
+            streamStop.getAccessibleContext().setAccessibleName("Stop this response");
+            streamStop.setFont(copyButton.getFont());
+            streamStop.addActionListener(event -> stop.run());
+            add(streamStop, 0);
+        }
+        revalidate();
+        repaint();
     }
 
     Rating rating() {
@@ -249,7 +267,7 @@ final class MessageActionsBar extends JPanel {
             return;
         }
         Font actionFont = UiTokens.caption(font);
-        for (JButton action : new JButton[] {savePromptButton, editButton, retryButton}) {
+        for (JButton action : new JButton[] {savePromptButton, editButton, retryButton, streamStop}) {
             if (action != null) {
                 action.setFont(actionFont);
             }
@@ -259,7 +277,7 @@ final class MessageActionsBar extends JPanel {
     void applyTheme() {
         java.awt.Color defaultFg = ThemeColors.secondaryText(ThemeColors.canvas());
         copyButton.setForeground(copiedFeedbackActive ? ThemeColors.success() : defaultFg);
-        for (JButton action : new JButton[] {retryButton, editButton, savePromptButton}) {
+        for (JButton action : new JButton[] {retryButton, editButton, savePromptButton, streamStop}) {
             if (action != null) {
                 action.setForeground(defaultFg);
             }

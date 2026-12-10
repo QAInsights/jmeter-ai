@@ -321,6 +321,11 @@ public class JMeterElementRequestHandler {
         return null;
     }
 
+    public static boolean mayEditPlan(String message) {
+        List<String> instructions = splitIntoInstructions(message);
+        return !isQuestion(message, instructions) && isElementCommand(message, instructions);
+    }
+
     /**
      * True when the message asks something rather than requesting elements, e.g.
      * "In one short sentence, what does HTTP status 503 mean?". A clause with an

@@ -17,6 +17,7 @@ final class QueueStrip extends JPanel {
     record Item(String preview, String details, Runnable remove) {}
 
     private final JLabel status = new JLabel();
+    private final JLabel notice = plainLabel("");
     private final QuietButton resume = new QuietButton("Resume").compact();
     private final QuietButton clear = new QuietButton("Clear").compact();
     private final QuietButton more = new QuietButton("").compact();
@@ -47,8 +48,13 @@ final class QueueStrip extends JPanel {
         header.add(actions, BorderLayout.LINE_END);
         rows.setOpaque(false);
         rows.setLayout(new BoxLayout(rows, BoxLayout.Y_AXIS));
+        JPanel body = new JPanel(new BorderLayout());
+        body.setOpaque(false);
+        body.add(notice, BorderLayout.NORTH);
+        notice.setVisible(false);
+        body.add(rows, BorderLayout.CENTER);
         add(header, BorderLayout.NORTH);
-        add(rows, BorderLayout.CENTER);
+        add(body, BorderLayout.CENTER);
         JPanel footer = new JPanel(new FlowLayout(FlowLayout.LEADING, 0, 0));
         footer.setOpaque(false);
         footer.add(more);
@@ -70,6 +76,12 @@ final class QueueStrip extends JPanel {
         resume.setEnabled(!busy);
         renderRows();
         setVisible(!items.isEmpty());
+    }
+
+    void showNotice(String message) {
+        notice.setText(message);
+        notice.setToolTipText(message.isEmpty() ? null : message);
+        notice.setVisible(!message.isEmpty());
     }
 
     private void renderRows() {
@@ -121,12 +133,14 @@ final class QueueStrip extends JPanel {
     void applyFont(Font font) {
         baseFont = font;
         status.setFont(UiTokens.label(font));
+        notice.setFont(UiTokens.caption(font));
         List.of(resume, clear, more).forEach(button -> button.setFont(UiTokens.caption(font)));
         renderRows();
     }
 
     void applyTheme() {
         status.setForeground(ThemeColors.foreground());
+        notice.setForeground(ThemeColors.secondaryText());
         setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createMatteBorder(0, 0, 1, 0, ThemeColors.separator()),
                 BorderFactory.createEmptyBorder(0, UiTokens.SPACE_2, UiTokens.SPACE_1, UiTokens.SPACE_2)));

@@ -137,6 +137,24 @@ public final class ConversationTracker {
         return !roles.isEmpty() && "user".equals(roles.get(roles.size() - 1));
     }
 
+    /** Inserts a completed concurrent exchange in its original submission order. */
+    public void addExchangeAt(int index, String prompt, String answer, long sentAt, String model,
+            List<Attachment> attachments) {
+        synchronized (this) {
+            boolean firstTurn = history.isEmpty();
+            history.addAll(index, List.of(prompt, answer));
+            roles.addAll(index, List.of("user", "assistant"));
+            timestamps.addAll(index, List.of(sentAt, System.currentTimeMillis()));
+            undoMarkers.addAll(index, List.of(UndoMarker.NONE, UndoMarker.NONE));
+            captureTestPlanIfNeededLocked(firstTurn);
+            if (!customTitle && (index == 0 || title.isEmpty())) {
+                title = SessionTitleGenerator.fromPrompt(prompt);
+            }
+            store.save(snapshotLocked(model, attachments));
+        }
+        notifyChanged();
+    }
+
     public synchronized int currentUserTurnIndex() {
         return lastTurnIsUser() ? roles.size() - 1 : -1;
     }
