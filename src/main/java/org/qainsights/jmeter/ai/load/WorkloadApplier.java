@@ -65,12 +65,6 @@ public final class WorkloadApplier {
         JMeterTreeNode openModelNode = selectedNode;
         try {
             if (selectedNode.getTestElement() instanceof ThreadGroup) {
-                JMeterTreeNode convertedSibling = enabledManagedOpenModelSibling(selectedNode);
-                if (convertedSibling != null) {
-                    throw new IllegalArgumentException("This Thread Group was converted to \""
-                            + convertedSibling.getName()
-                            + "\". Select it to change the shape.");
-                }
                 JMeterTreeNode parent = (JMeterTreeNode) selectedNode.getParent();
                 OpenModelThreadGroup openModel = new OpenModelThreadGroup();
                 openModel.setName(selectedNode.getName() + " (" + plan.shapeConfig().shape() + ")");
@@ -95,10 +89,6 @@ public final class WorkloadApplier {
                 }
                 setEnabled(model, selectedNode, false, enabledStates, properties);
                 changes.add("Added " + openModelNode.getName());
-            } else if (!(selectedNode.getTestElement() instanceof OpenModelThreadGroup openModel)
-                    || !isDesignerManagedOpenModel(openModel)) {
-                throw new IllegalArgumentException(
-                        "Only Open Model Thread Groups created by Workload Designer can be updated.");
             }
 
             TestElement group = openModelNode.getTestElement();
@@ -193,6 +183,27 @@ public final class WorkloadApplier {
         }
     }
 
+    public static String shapeCompatibilityError(JMeterTreeNode node, WorkloadShape shape) {
+        if (node == null) {
+            return "";
+        }
+        if (node.getTestElement() instanceof OpenModelThreadGroup group) {
+            if (!isDesignerManagedOpenModel(group)) {
+                return "This Open Model Thread Group was not created by Workload Designer. Select a standard Thread Group.";
+            }
+            if (!shape.usesOpenModelThreadGroup()) {
+                return "Load and Endurance need a standard Thread Group. Select one, or pick Step, Spike, Stress or Custom.";
+            }
+        } else if (shape.usesOpenModelThreadGroup()) {
+            JMeterTreeNode convertedSibling = enabledManagedOpenModelSibling(node);
+            if (convertedSibling != null) {
+                return "This Thread Group was converted to \"" + convertedSibling.getName()
+                        + "\". Select it to change the shape.";
+            }
+        }
+        return "";
+    }
+
     public static synchronized ApplyResult apply(JMeterTreeModel model, JMeterTreeNode threadGroupNode,
                                                 WorkloadPlan plan) throws IllegalUserActionException {
         GuiPackage gui = GuiPackage.getInstance();
@@ -224,12 +235,12 @@ public final class WorkloadApplier {
             throw new IllegalArgumentException("The workload plan is invalid.");
         }
         flushCurrentNode.run();
+        String shapeError = shapeCompatibilityError(threadGroupNode, plan.shapeConfig().shape());
+        if (!shapeError.isBlank()) {
+            throw new IllegalArgumentException(shapeError);
+        }
         if (plan.shapeConfig().shape().usesOpenModelThreadGroup()) {
             return applyOpenModel(model, threadGroupNode, plan, flushCurrentNode, gui, currentGroup);
-        }
-        if (!(threadGroupNode.getTestElement() instanceof ThreadGroup)) {
-            throw new IllegalArgumentException("Load and Endurance need a standard Thread Group. "
-                    + "Select the original group, or pick Step, Spike, Stress or Custom.");
         }
         ThreadGroup group = (ThreadGroup) threadGroupNode.getTestElement();
         if (!(group.getSamplerController() instanceof LoopController)) {

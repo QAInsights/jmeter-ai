@@ -47,8 +47,13 @@ import javax.swing.event.DocumentListener;
 import javax.swing.table.DefaultTableModel;
 import javax.swing.text.DefaultCaret;
 
+import org.apache.jmeter.control.LoopController;
 import org.apache.jmeter.gui.action.ActionNames;
+import org.apache.jmeter.gui.tree.JMeterTreeModel;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
+import org.apache.jmeter.protocol.http.sampler.HTTPSamplerProxy;
+import org.apache.jmeter.threads.ThreadGroup;
+import org.apache.jmeter.threads.openmodel.OpenModelThreadGroup;
 import org.junit.jupiter.api.Test;
 import org.qainsights.jmeter.ai.load.ArrivalMode;
 import org.qainsights.jmeter.ai.load.CommandShell;
@@ -74,6 +79,66 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 class WorkloadDesignerDialogTest {
+
+    @Test
+    void starterProfileAppliesAfterRecoveringFromAnUnsupportedGroupAndAnApplyError() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        Preferences preferences = Preferences.userRoot()
+                .node("org/qainsights/jmeter/ai/gui/starter-" + UUID.randomUUID());
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                JMeterTreeModel model = new JMeterTreeModel();
+                JMeterTreeNode plan = (JMeterTreeNode) model.getChild(model.getRoot(), 0);
+                ThreadGroup standard = new ThreadGroup();
+                standard.setName("Checkout");
+                standard.setSamplerController(new LoopController());
+                JMeterTreeNode group = new JMeterTreeNode(standard, model);
+                model.insertNodeInto(group, plan, 0);
+                model.insertNodeInto(new JMeterTreeNode(new HTTPSamplerProxy(), model), group, 0);
+                OpenModelThreadGroup manual = new OpenModelThreadGroup();
+                manual.setName("Manual arrivals");
+                JMeterTreeNode manualGroup = new JMeterTreeNode(manual, model);
+                model.insertNodeInto(manualGroup, plan, 1);
+                model.insertNodeInto(new JMeterTreeNode(new HTTPSamplerProxy(), model), manualGroup, 0);
+                List<WorkloadDesignerDialog.Completion> completions = new ArrayList<>();
+                WorkloadDesignerDialog dialog = new WorkloadDesignerDialog(
+                        LoadCommandHandler.prepare("@load", group, model), completions::add, null, preferences);
+                try {
+                    JButton apply = dialogField(dialog, "applyButton", JButton.class);
+                    JLabel status = dialogField(dialog, "errorLabel", JLabel.class);
+                    JComboBox<?> groups = dialogField(dialog, "groupCombo", JComboBox.class);
+                    assertEquals("1", dialogField(dialog, "target", JTextField.class).getText());
+                    assertTrue(apply.isEnabled());
+                    assertFalse(status.isVisible());
+
+                    groups.setSelectedItem(manualGroup);
+                    assertFalse(apply.isEnabled());
+                    assertTrue(status.getText().contains("was not created by Workload Designer"));
+                    groups.setSelectedItem(group);
+                    assertTrue(apply.isEnabled());
+
+                    model.removeNodeFromParent(group);
+                    apply.doClick(0);
+                    assertTrue(status.getText().contains("no longer in the test plan"));
+                    assertTrue(completions.isEmpty());
+
+                    model.insertNodeInto(group, plan, 0);
+                    apply.doClick(0);
+                    invokePrivate(dialog, "cancel");
+                    assertEquals(1, completions.size());
+                    assertFalse(completions.get(0).cancelled());
+                    assertEquals("Checkout", completions.get(0).result().threadGroupName());
+                    assertEquals(60.0, completions.get(0).plan().rpm());
+                } catch (ReflectiveOperationException e) {
+                    throw new AssertionError(e);
+                } finally {
+                    dialog.dispose();
+                }
+            });
+        } finally {
+            preferences.removeNode();
+        }
+    }
 
     @Test
     void footerStatusOnlyDisplaysValidationMessages() {
@@ -285,7 +350,8 @@ class WorkloadDesignerDialogTest {
                     assertEquals("Enter a target to preview the load shape", emptyMessage.get(chart));
                     assertFalse(emptyMessageIsError.getBoolean(chart));
                     JLabel status = dialogField(dialog, "errorLabel", JLabel.class);
-                    assertFalse(status.isVisible());
+                    assertTrue(status.isVisible());
+                    assertEquals("Enter a positive target value.", status.getText());
 
                     group.removeAllChildren();
                     invokePrivate(dialog, "updatePreview");

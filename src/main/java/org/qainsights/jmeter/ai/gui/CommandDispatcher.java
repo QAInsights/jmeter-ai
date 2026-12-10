@@ -475,9 +475,6 @@ public class CommandDispatcher {
                     if (completion.cancelled()) {
                         Telemetry.record(TelemetryFeature.LOAD_CANCELLED);
                         cb.onWorkerSuccess("Workload Designer closed. No changes made.");
-                    } else if (!completion.error().isBlank()) {
-                        cb.onWorkerError("Error applying @load",
-                                new IllegalStateException(completion.error()), completion.error());
                     } else {
                         WorkloadPlan plan = completion.plan();
                         WorkloadApplier.ApplyResult result = completion.result();
@@ -640,18 +637,19 @@ public class CommandDispatcher {
     }
 
     /**
-     * Extracts the leading @command token from a message.
+     * Extracts the leading @command token, with /load as an alias for @load.
      *
      * @param message the raw input message
      * @return the @command token, or "" if none
      */
     static String getCommand(String message) {
         String trimmed = trimCommandWhitespace(message);
-        if (!trimmed.startsWith("@")) {
-            return "";
-        }
         int spaceIndex = firstCommandSeparatorIndex(trimmed);
-        return spaceIndex == -1 ? trimmed : trimmed.substring(0, spaceIndex);
+        String token = spaceIndex == -1 ? trimmed : trimmed.substring(0, spaceIndex);
+        if ("/load".equals(token)) {
+            return "@load";
+        }
+        return token.startsWith("@") ? token : "";
     }
 
     private static int firstCommandSeparatorIndex(String message) {

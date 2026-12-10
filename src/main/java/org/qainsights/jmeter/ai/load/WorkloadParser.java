@@ -75,12 +75,10 @@ public final class WorkloadParser {
     private WorkloadParser() {
     }
 
-    /** Parses a message, ignoring a leading {@code @load} token. */
+    /** Parses a message, ignoring a leading {@code @load} or {@code /load} token. */
     public static WorkloadSpec parse(String message) {
         String body = message == null ? "" : message.trim();
-        if (body.matches("(?is)^@load\\b.*")) {
-            body = body.replaceFirst("(?is)^@load\\b", "").trim();
-        }
+        body = body.replaceFirst("(?i)^[@/]load(?=\\s|$)", "").trim();
         body = normalizeThousands(body).toLowerCase(Locale.ROOT);
 
         Values values = new Values();

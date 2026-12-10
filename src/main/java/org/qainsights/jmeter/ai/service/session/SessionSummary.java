@@ -91,7 +91,8 @@ public record SessionSummary(
     }
 
     private static final java.util.regex.Pattern CMD_FIX = commandPattern("fix");
-    private static final java.util.regex.Pattern CMD_LOAD = commandPattern("load");
+    private static final java.util.regex.Pattern CMD_LOAD =
+            java.util.regex.Pattern.compile("(?<![\\w@])@load(?![\\w-])|^\\s*/load(?=\\s|$)");
     private static final java.util.regex.Pattern CMD_SLA = commandPattern("sla");
     private static final java.util.regex.Pattern CMD_CORRELATE = commandPattern("correlate");
     private static final java.util.regex.Pattern CMD_LINT = commandPattern("lint");

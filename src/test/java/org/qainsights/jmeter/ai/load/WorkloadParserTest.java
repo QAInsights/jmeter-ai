@@ -9,6 +9,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class WorkloadParserTest {
 
     @Test
+    void slashCommandProducesTheSameSpecAsTheAtCommand() {
+        assertEquals(WorkloadParser.parse("@load 20 users for 5 min"),
+                WorkloadParser.parse("/load 20 users for 5 min"));
+        assertEquals(WorkloadParser.parse("@load"), WorkloadParser.parse("/load"));
+    }
+
+    @Test
     void parsesRequestRateUnitsAndThousandSeparators() {
         assertEquals(200.0, WorkloadParser.parse("@load 12,000 requests per minute").requestsPerSecond(), 0.0001);
         assertEquals(10_000.0 / 60, WorkloadParser.parse("10k rpm").requestsPerSecond(), 0.0001);

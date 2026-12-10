@@ -306,6 +306,14 @@ class ConversationStoreTest {
     }
 
     @Test
+    void slashLoadAddsTheLoadWorkflowTag() {
+        assertEquals(List.of("Load"), SessionSummary.deriveWorkflowTags(List.of(
+                new ConversationSession.Turn("user", "/load 10 users", 1L)), List.of()));
+        assertEquals(List.of(), SessionSummary.deriveWorkflowTags(List.of(
+                new ConversationSession.Turn("user", "/load/file.jmx", 1L)), List.of()));
+    }
+
+    @Test
     void pruningNeverDeletesPinnedOrArchivedSessions() {
         int cap = 3;
         ConversationStore store = new ConversationStore(sessionsDir(), cap);
