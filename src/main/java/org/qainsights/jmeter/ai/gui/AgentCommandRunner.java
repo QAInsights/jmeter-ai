@@ -187,6 +187,7 @@ final class AgentCommandRunner {
         AtomicBoolean attemptedPlanEdit = new AtomicBoolean();
         AtomicBoolean attemptedUnstagedEdit = new AtomicBoolean();
         AtomicBoolean editedPlan = new AtomicBoolean();
+        AtomicBoolean failed = new AtomicBoolean();
         AgentReviewMode mode = cb.getAgentReviewMode();
         TranscriptPlanReviewer reviewer = new TranscriptPlanReviewer(cb, glowController::clear);
         InteractivePlanReview review = new InteractivePlanReview(
@@ -221,6 +222,7 @@ final class AgentCommandRunner {
                     AiService service = cb.resolveAiService(selectedModel);
                     JMeterAgent agent = agentFactory.apply(service);
                     if (agent == null) {
+                        failed.set(true);
                         return finish("Agent mode currently supports Claude, OpenAI, Google Gemini, DeepSeek, Grok, OpenRouter, "
                                 + "Meta Muse, Codex, Claude Code and OpenCode models only. "
                                 + "Select one of those and retry.");
@@ -293,6 +295,7 @@ final class AgentCommandRunner {
                     Telemetry.recordAgentSteps(result.getIterations());
                     String summary = result.getFinalText();
                     if (!result.isCompleted()) {
+                        failed.set(true);
                         summary = (summary.isEmpty() ? "" : summary + "\n\n")
                                 + "[Agent stopped after reaching the step limit.]";
                     }
@@ -301,6 +304,7 @@ final class AgentCommandRunner {
                     if (cancelled.get()) {
                         return "";
                     }
+                    failed.set(true);
                     if (agentError instanceof CliProviderException || RateLimitErrors.isRateLimited(agentError)
                             || ProviderErrors.isConfigurationError(agentError, provider)) {
                         throw agentError;
@@ -360,7 +364,11 @@ final class AgentCommandRunner {
                 try {
                     String response = get();
                     if (cancelled.get()) {
+                        cb.requestFinished(false);
                         return;
+                    }
+                    if (failed.get()) {
+                        cb.requestFinished(false);
                     }
                     cb.removeLoadingIndicator();
                     cb.hideStopButton();
@@ -375,6 +383,7 @@ final class AgentCommandRunner {
                     }
                 } catch (InterruptedException | ExecutionException e) {
                     if (cancelled.get()) {
+                        cb.requestFinished(false);
                         return;
                     }
                     cb.removeLoadingIndicator();

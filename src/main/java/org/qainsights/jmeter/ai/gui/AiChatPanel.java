@@ -69,6 +69,7 @@ import org.qainsights.jmeter.ai.service.OpenCodeAiService;
 import org.qainsights.jmeter.ai.opencode.OpenCodeCliProvider;
 import org.qainsights.jmeter.ai.service.AppleFoundationAiService;
 import org.qainsights.jmeter.ai.service.StarterAiService;
+import org.qainsights.jmeter.ai.service.attach.Attachment;
 import org.qainsights.jmeter.ai.service.attach.AttachmentRegistry;
 import org.qainsights.jmeter.ai.service.attach.FileContentPreparer;
 import org.qainsights.jmeter.ai.service.firstrun.FirstRunState;
@@ -78,7 +79,6 @@ import org.qainsights.jmeter.ai.service.prefs.ModelSelectorPreferences;
 import org.qainsights.jmeter.ai.service.session.ConversationSession;
 import org.qainsights.jmeter.ai.service.session.ConversationStore;
 import org.qainsights.jmeter.ai.service.session.ConversationTracker;
-import org.qainsights.jmeter.ai.service.session.TestPlanContext;
 import org.qainsights.jmeter.ai.service.usage.ContextEstimator;
 import org.qainsights.jmeter.ai.service.usage.UsageStats;
 import org.qainsights.jmeter.ai.service.reasoning.ModelCapabilityCatalog;
@@ -129,12 +129,28 @@ public class AiChatPanel
     private JTree planTree;
     private final PropertyChangeListener planTreeModelListener = event -> refreshSidebarPlan();
     private InputOptionsRow inputOptionsRow;
+    private QueueStrip queueStrip;
     private InteractionModeSelector interactionModeSelector;
     private Runnable currentCancelHandle;
+    private boolean streamingChat;
+    private boolean inputBlocked;
+    private boolean confirmingQueueDiscard;
+    private final SubmissionQueue<Submission> submissions = new SubmissionQueue<>();
+    private volatile Submission activeSubmission;
+    private boolean modelSelectionDeferred;
     private String lastSubmittedPrompt;
     private RetryPrompt retryPrompt;
 
     private record RetryPrompt(String display, String model) {
+    }
+
+    private record Submission(String session, Object planRoot,
+                              String display, String prompt, List<Attachment> attachments,
+                              String model, boolean agent, AgentReviewMode review, String recordingDirectory,
+                              JMeterTreeNode slaTarget, Runnable dispatch) {
+        boolean recording() {
+            return recordingDirectory != null;
+        }
     }
     private final java.util.concurrent.atomic.AtomicInteger streamGeneration =
             new java.util.concurrent.atomic.AtomicInteger();
@@ -435,7 +451,7 @@ public class AiChatPanel
 
     void restoreSession(ConversationSession session) {
         if (session == null || session.id().equals(conversationTracker.sessionId())
-                || !messageField.isEnabled() || currentCancelHandle != null) {
+                || isRequestBusy() || !confirmQueueDiscard()) {
             return;
         }
         log.info("Restoring conversation session {} ({} turns)", session.id(), session.turns().size());
@@ -477,7 +493,7 @@ public class AiChatPanel
 
     private void openRecentSession(String id) {
         String origin = conversationTracker.sessionId();
-        if (id.equals(origin) || !messageField.isEnabled() || currentCancelHandle != null) {
+        if (id.equals(origin) || isRequestBusy()) {
             return;
         }
         CompletableFuture.supplyAsync(() -> sessionStore.load(id).orElse(null), SESSION_IO_EXECUTOR)
@@ -487,7 +503,7 @@ public class AiChatPanel
                         return;
                     }
                     if (session == null || !origin.equals(conversationTracker.sessionId())
-                            || !messageField.isEnabled() || currentCancelHandle != null) {
+                            || isRequestBusy()) {
                         return;
                     }
                     if (attachmentBar.hasAttachments() && JOptionPane.showConfirmDialog(AiChatPanel.this,
@@ -757,8 +773,7 @@ public class AiChatPanel
                         log.debug("Could not fork session {}", sessionId, error);
                     } else if (forked != null
                             && origin.equals(conversationTracker.sessionId())
-                            && messageField.isEnabled()
-                            && currentCancelHandle == null) {
+                            && !isRequestBusy()) {
                         boolean proceed = !attachmentBar.hasAttachments()
                                 || JOptionPane.showConfirmDialog(AiChatPanel.this,
                                         "You have attached files not yet sent. Clear them and open the forked chat?",
@@ -804,7 +819,7 @@ public class AiChatPanel
     private void handleSidebarDelete(String sessionId) {
         boolean deletingActive = sessionId.equals(conversationTracker.sessionId());
         if (deletingActive) {
-            if (!messageField.isEnabled() && currentCancelHandle == null) {
+            if (isRequestBusy() || !confirmQueueDiscard()) {
                 return;
             }
             stopCurrentResponse();
@@ -903,6 +918,11 @@ public class AiChatPanel
         if (interactionModeSelector != null) {
             interactionModeSelector.setModelSupportsAgent(
                     supportsAgent(selectedModel));
+        }
+        refreshQueueControls();
+        if (activeSubmission != null) {
+            modelSelectionDeferred = true;
+            return;
         }
         AiService resolved = resolveAiService(selectedModel);
         if (selectedModel != null && !selectedModel.isBlank() && resolved != null
@@ -1097,13 +1117,19 @@ public class AiChatPanel
 
         attachmentBar = new AttachmentBar(attachmentRegistry,
                 message -> runOnEdt(() -> transcript.addSystemMessage(message, ThemeColors.warning())));
-        attachmentBar.setSelectedModelSupplier(this::getSelectedModel);
+        attachmentBar.setSelectedModelSupplier(modelSelectorPanel::getSelectedModel);
         transcript.setAttachmentLookup(attachmentRegistry::find);
         transcript.setSavePromptHandler(body -> PromptEditDialog
                 .forNew(javax.swing.SwingUtilities.getWindowAncestor(this), promptLibrary(), body)
                 .setVisible(true));
 
-        bottomPanel.add(attachmentBar, BorderLayout.NORTH);
+        JPanel aboveComposer = new JPanel(new BorderLayout(0, UiTokens.SPACE_1));
+        aboveComposer.setOpaque(false);
+        queueStrip = new QueueStrip(this::resumeQueue, this::clearQueue);
+        queueStrip.applyFont(font);
+        aboveComposer.add(attachmentBar, BorderLayout.NORTH);
+        aboveComposer.add(queueStrip, BorderLayout.CENTER);
+        bottomPanel.add(aboveComposer, BorderLayout.NORTH);
         bottomPanel.add(createInputPanel(font), BorderLayout.CENTER);
         return bottomPanel;
     }
@@ -1217,22 +1243,39 @@ public class AiChatPanel
             new KeyAdapter() {
                 @Override
                 public void keyPressed(KeyEvent e) {
+                    if (e.isConsumed() || !queueKeysAvailable()) {
+                        return;
+                    }
+                    if (KeyStroke.getKeyStrokeForEvent(e).getModifiers() == Constants.REDO_KEY_STROKE.getModifiers()) {
+                        if (e.getKeyCode() == KeyEvent.VK_ENTER && canResumeQueue()) {
+                            e.consume();
+                            resumeQueue();
+                        } else if (e.getKeyCode() == KeyEvent.VK_BACK_SPACE && submissions.hasPending()) {
+                            e.consume();
+                            clearQueue();
+                        }
+                        return;
+                    }
                     // Only send on ENTER when:
                     //  - Shift is NOT held (plain Enter, not Shift+Enter newline)
                     //  - IME is NOT composing (avoid swallowing IME confirm key)
                     if (
                         e.getKeyCode() == KeyEvent.VK_ENTER &&
-                        !e.isShiftDown() &&
-                        !imeComposing
+                        e.getModifiersEx() == 0
                     ) {
                         e.consume();
                         sendMessage();
                     } else if (
                         e.getKeyCode() == KeyEvent.VK_UP &&
-                        !imeComposing &&
+                        e.getModifiersEx() == 0 &&
                         messageField.getText().isEmpty()
                     ) {
-                        recallLastUserPrompt();
+                        if (submissions.hasPending()) {
+                            e.consume();
+                            editLastQueued();
+                        } else {
+                            recallLastUserPrompt();
+                        }
                     }
                 }
             }
@@ -1266,6 +1309,7 @@ public class AiChatPanel
         // The trailing Send button swaps to Stop while the AI is processing.
         QuietButton attachButton = new QuietButton("").iconOnly();
         interactionModeSelector = new InteractionModeSelector(JMeterAgent.isEnabled());
+        interactionModeSelector.addModeChangeListener(this::refreshQueueControls);
         String selectedModel = modelSelectorPanel.getSelectedModel();
         if (selectedModel != null) {
             interactionModeSelector.setModelSupportsAgent(
@@ -1293,6 +1337,9 @@ public class AiChatPanel
                 + verticalInsets(bottomPanel) + verticalInsets(geminiBorderPanel);
         if (attachmentBar.isVisible()) {
             reserved += attachmentBar.getPreferredSize().height;
+        }
+        if (queueStrip.isVisible()) {
+            reserved += queueStrip.getPreferredSize().height;
         }
         return Math.max(1, Math.min(panelHeight / 2, panelHeight - reserved));
     }
@@ -1585,6 +1632,30 @@ public class AiChatPanel
         });
 
         InputMap panelInputs = getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT);
+        panelInputs.put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, mask), "resumeQueue");
+        actions.put("resumeQueue", new AbstractAction() {
+            @Override
+            public boolean isEnabled() {
+                return queueKeysAvailable() && canResumeQueue();
+            }
+
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                resumeQueue();
+            }
+        });
+        panelInputs.put(KeyStroke.getKeyStroke(KeyEvent.VK_BACK_SPACE, mask), "clearQueue");
+        actions.put("clearQueue", new AbstractAction() {
+            @Override
+            public boolean isEnabled() {
+                return queueKeysAvailable() && submissions.hasPending();
+            }
+
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                clearQueue();
+            }
+        });
         panelInputs.put(KeyStroke.getKeyStroke(KeyEvent.VK_D, mask), "togglePanelPlacement");
         actions.put("togglePanelPlacement", new AbstractAction() {
             @Override
@@ -1655,8 +1726,12 @@ public class AiChatPanel
     }
 
     private void retryChat(RetryPrompt prompt) {
-        if (prompt == retryPrompt && currentCancelHandle == null && messageField.isEnabled()) {
-            commandDispatcher.submitChat(prompt.display(), prompt.model());
+        if (prompt == retryPrompt && !isRequestBusy() && !confirmingQueueDiscard
+                && (!submissions.hasPending() || submissions.isPaused())) {
+            Submission retry = captureSubmission("", "", List.of(),
+                    () -> commandDispatcher.submitChat(prompt.display(), prompt.model()));
+            submissions.begin(retry);
+            dispatchSubmission(retry);
         }
     }
 
@@ -1679,7 +1754,7 @@ public class AiChatPanel
     }
 
     private String currentAssistantMetadata() {
-        String selected = modelSelectorPanel == null ? null : modelSelectorPanel.getSelectedModel();
+        String selected = modelSelectorPanel == null ? null : getSelectedModel();
         if (selected == null || selected.isBlank()) {
             return null;
         }
@@ -1700,6 +1775,10 @@ public class AiChatPanel
     }
 
     private boolean requestNewConversation() {
+        if (isRequestBusy() && !canSwitchDuringStream()) {
+            appendRedMessage("Wait for the current chat action to finish first.");
+            return false;
+        }
         boolean busy = currentCancelHandle != null;
         boolean hasPendingFiles = attachmentBar != null && attachmentBar.hasAttachments();
         if (busy || hasPendingFiles) {
@@ -1712,6 +1791,9 @@ public class AiChatPanel
             if (choice != JOptionPane.YES_OPTION) {
                 return false;
             }
+        }
+        if (!confirmQueueDiscard()) {
+            return false;
         }
         startNewConversation();
         return true;
@@ -2215,6 +2297,9 @@ public class AiChatPanel
     }
 
     private void launchGuidedFirstRun(FirstRunWizardCard.ProviderChoice choice, FirstRunTarget target) {
+        if (isRequestBusy() || submissions.hasPending()) {
+            return;
+        }
         firstRunWizardActive = false;
         autoAdvanceFirstRunOnConnect = false;
         if (choice == FirstRunWizardCard.ProviderChoice.CONNECTED_AGENT) {
@@ -2231,11 +2316,11 @@ public class AiChatPanel
         onUserSubmission(prompt);
         addUserToConversationHistory(prompt);
         appendUserMessage(prompt);
-        guidedFirstRunRunner.run(choice, target, this::openProviderSetup);
+        startDirectSubmission(() -> guidedFirstRunRunner.run(choice, target, this::openProviderSetup));
     }
 
     void startGuidedFirstRun() {
-        if (!messageField.isEnabled() || currentCancelHandle != null) {
+        if (isRequestBusy()) {
             return;
         }
         if (!transcript.isWelcomeShowing() && !requestNewConversation()) {
@@ -2392,7 +2477,7 @@ public class AiChatPanel
      * Starts a new conversation by clearing the chat area and conversation history.
      */
     void startNewConversation() {
-        if (!messageField.isEnabled() && currentCancelHandle == null) {
+        if ((isRequestBusy() && !canSwitchDuringStream()) || !confirmQueueDiscard()) {
             return;
         }
         log.info("Starting new conversation");
@@ -2425,20 +2510,258 @@ public class AiChatPanel
      * Sends the message from the input field to the chat.
      */
     private void sendMessage() {
+        if (!canSubmit()) {
+            return;
+        }
         String text = composerText().trim();
         String displayText = composerDisplayText().trim();
         if (attachmentRegistry.hasPendingImages() && !attachmentBar.checkImageSupportedForCurrentModel()) {
             return;
         }
-        if (attachmentBar.hasAttachments()) {
-            String markers = attachmentBar.consumeMarkers();
-            text += markers;
-            displayText += markers;
+        if (text.isEmpty() && !attachmentBar.hasAttachments()) {
+            return;
         }
-        if (!text.isEmpty()) {
-            clearMessageField();
+        List<Attachment> attachments = attachmentRegistry.detachPending();
+        attachmentBar.clear();
+        clearMessageField();
+        submit(captureSubmission(displayText, text, attachments, null));
+    }
+
+    private boolean isRequestBusy() {
+        return activeSubmission != null || inputBlocked || currentCancelHandle != null;
+    }
+
+    private boolean canSwitchDuringStream() {
+        return currentCancelHandle != null && (streamingChat || activeSubmission == null);
+    }
+
+    private boolean canSubmit() {
+        if (confirmingQueueDiscard || (MessageDelivery.configured() == MessageDelivery.WAIT
+                && (isRequestBusy() || submissions.hasPending()))) {
+            return false;
         }
-        commandDispatcher.dispatch(displayText, text);
+        if (submissions.isFull()) {
+            appendRedMessage("The message queue is full (" + SubmissionQueue.LIMIT
+                    + " pending). Remove a message or wait for it to send.");
+            return false;
+        }
+        return true;
+    }
+
+    private Submission captureSubmission(String display, String prompt, List<Attachment> attachments,
+                                         Runnable dispatch) {
+        return new Submission(conversationTracker.sessionId(), currentPlanRoot(),
+                display, prompt, attachments, modelSelectorPanel.getSelectedModel(),
+                interactionModeSelector != null && interactionModeSelector.isAgentSelected(),
+                interactionModeSelector == null ? AgentReviewMode.configured() : interactionModeSelector.reviewMode(),
+                dispatch == null && (activeSubmission == null || !activeSubmission.recording())
+                        && submissions.pending().stream().noneMatch(Submission::recording)
+                        ? armedRecordingDirectory() : null,
+                "@sla".equals(CommandDispatcher.getCommand(prompt))
+                        ? org.qainsights.jmeter.ai.sla.SlaCommandHandler.selectedNode() : null,
+                dispatch);
+    }
+
+    private static Object currentPlanRoot() {
+        GuiPackage gui = GuiPackage.getInstance();
+        if (gui == null || gui.getTreeModel() == null) {
+            return null;
+        }
+        var roots = gui.getTreeModel().getTestPlan().list();
+        return roots.isEmpty() ? null : roots.iterator().next();
+    }
+
+    private void submit(Submission item) {
+        if (isRequestBusy() || submissions.hasPending()) {
+            submissions.enqueue(item);
+            refreshQueueControls();
+        } else {
+            submissions.begin(item);
+            dispatchSubmission(item);
+        }
+    }
+
+    private boolean startDirectSubmission(Runnable dispatch) {
+        if (isRequestBusy() || submissions.hasPending() || confirmingQueueDiscard) {
+            return false;
+        }
+        submit(captureSubmission("", "", List.of(), dispatch));
+        return true;
+    }
+
+    private void dispatchSubmission(Submission item) {
+        activeSubmission = item;
+        setInputEnabled(false);
+        attachmentRegistry.registerDispatched(item.attachments());
+        try {
+            if (item.dispatch() != null) {
+                item.dispatch().run();
+            } else {
+                String markers = item.attachments().stream().map(attachment -> " " + attachment.marker())
+                        .collect(java.util.stream.Collectors.joining());
+                commandDispatcher.dispatch(item.display() + markers, item.prompt() + markers, item.slaTarget());
+            }
+        } catch (RuntimeException error) {
+            hideStopButton();
+            onWorkerError("Could not submit message", error, "Could not send the message: " + error.getMessage());
+        }
+    }
+
+    private void sendNextQueued() {
+        if (isRequestBusy() || confirmingQueueDiscard || submissions.isPaused() || !submissions.hasPending()) {
+            return;
+        }
+        Submission next = submissions.pending().get(0);
+        String error = null;
+        if (!next.session().equals(conversationTracker.sessionId())
+                || next.planRoot() != currentPlanRoot()) {
+            error = "The queued message belongs to a different test plan or chat.";
+        } else if (next.model() == null || !modelSelectorPanel.availableModels().contains(next.model())
+                || resolveAiService(next.model()) == null) {
+            error = "The queued model is no longer available: " + next.model() + ".";
+        } else if (next.agent() && !CommandDispatcher.shouldUseAgent(
+                JMeterAgent.isEnabled(), true, next.model())) {
+            error = "Agent Mode is no longer available for the queued message.";
+        } else if (next.recording() && !next.recordingDirectory().equals(armedRecordingDirectory())) {
+            submissions.pause();
+            appendRedMessage("The recording changed after this message was queued. Remove the message and send a new brief.");
+            refreshQueueControls();
+            return;
+        }
+        if (error == null) {
+            dispatchSubmission(submissions.next());
+        } else {
+            submissions.pause();
+            appendRedMessage(error + " Remove the message or restore its settings and resume.");
+        }
+        refreshQueueControls();
+    }
+
+    private void refreshQueueControls() {
+        if (queueStrip == null || interactionModeSelector == null) {
+            return;
+        }
+        String selectedModel = modelSelectorPanel.getSelectedModel();
+        boolean agent = interactionModeSelector.isAgentSelected();
+        queueStrip.update(submissions.pending().stream().map(item -> {
+            List<String> details = new ArrayList<>();
+            if (item.model() != null && !item.model().equals(selectedModel)) {
+                details.add(ModelDisplay.parse(item.model())[0]);
+            }
+            if (item.agent() != agent) {
+                details.add(item.agent() ? "Agent" : "Chat");
+            }
+            String preview = item.display();
+            if (!item.attachments().isEmpty()) {
+                String names = item.attachments().stream().map(Attachment::getFileName)
+                        .collect(java.util.stream.Collectors.joining(", "));
+                preview = preview.isBlank() ? names : preview + " · " + names;
+            }
+            return new QueueStrip.Item(preview.replaceAll("\\s+", " ").strip(),
+                    String.join(" · ", details), () -> {
+                        submissions.remove(item);
+                        refreshQueueControls();
+                        focusComposer();
+                    });
+        }).toList(), submissions.isPaused(), isRequestBusy());
+    }
+
+    private boolean queueKeysAvailable() {
+        return !imeComposing && intellisense != null && !intellisense.isPopupVisible();
+    }
+
+    private boolean canResumeQueue() {
+        return submissions.isPaused() && submissions.hasPending() && !isRequestBusy() && !confirmingQueueDiscard;
+    }
+
+    private void resumeQueue() {
+        if (canResumeQueue()) {
+            submissions.resume();
+            sendNextQueued();
+            focusComposer();
+        }
+    }
+
+    private void clearQueue() {
+        if (submissions.hasPending() && confirmQueueDiscard()) {
+            focusComposer();
+        }
+    }
+
+    private void editLastQueued() {
+        List<Submission> pending = submissions.pending();
+        Submission last = pending.get(pending.size() - 1);
+        if (!attachmentRegistry.restorePending(last.attachments())) {
+            attachmentBar.showInlineNotice("Remove some attachments before editing the queued message.");
+            return;
+        }
+        submissions.remove(last);
+        messageField.setText(last.prompt());
+        messageField.setCaretPosition(messageField.getDocument().getLength());
+        last.attachments().forEach(attachmentBar::addChip);
+        refreshQueueControls();
+    }
+
+    void refreshDeliveryPreference() {
+        setInputEnabled(!inputBlocked, false);
+        if (currentCancelHandle != null) {
+            showStopButton();
+        }
+    }
+
+    private static String armedRecordingDirectory() {
+        var recording = org.qainsights.jmeter.ai.record.RecordingSessionController.getInstance().getSnapshot();
+        return recording.state() == org.qainsights.jmeter.ai.record.RecordingSessionState.ARMED
+                ? recording.artifactDirectory() : null;
+    }
+
+    @Override
+    public boolean skipRecording() {
+        Submission item = activeSubmission;
+        return item != null && !item.recording();
+    }
+
+    @Override
+    public void requestFinished(boolean successful) {
+        Submission completed = activeSubmission;
+        SwingUtilities.invokeLater(() -> {
+            if (completed == null ? activeSubmission != null : !submissions.finish(completed, successful)) {
+                return;
+            }
+            activeSubmission = null;
+            streamingChat = false;
+            if (modelSelectionDeferred) {
+                modelSelectionDeferred = false;
+                onModelSelected(modelSelectorPanel.getSelectedModel());
+            }
+            setInputEnabled(true, !hasFocusedTranscriptSelection());
+            refreshQueueControls();
+            SwingUtilities.invokeLater(this::sendNextQueued);
+        });
+    }
+
+    boolean confirmQueueDiscard() {
+        if (!submissions.hasPending()) {
+            return true;
+        }
+        if (confirmingQueueDiscard) {
+            return false;
+        }
+        confirmingQueueDiscard = true;
+        try {
+            Object[] options = {"Clear", "Keep"};
+            if (JOptionPane.showOptionDialog(this, "Clear all queued messages? This cannot be undone.",
+                    "Clear queue", JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE,
+                    null, options, options[1]) != JOptionPane.YES_OPTION) {
+                return false;
+            }
+            submissions.clear();
+            refreshQueueControls();
+            return true;
+        } finally {
+            confirmingQueueDiscard = false;
+            SwingUtilities.invokeLater(this::sendNextQueued);
+        }
     }
 
     /** Visual text with rich link/mention pills expanded to deterministic model context. */
@@ -2531,16 +2854,19 @@ public class AiChatPanel
 
     @Override
     public void setInputEnabled(boolean enabled) {
-        setInputEnabled(enabled, true);
+        runOnEdt(() -> setInputEnabled(enabled, true));
     }
 
     private void setInputEnabled(boolean enabled, boolean focusComposer) {
-        messageField.setEnabled(enabled);
+        inputBlocked = !enabled;
+        boolean busy = isRequestBusy();
+        boolean allowCompose = !busy || MessageDelivery.configured() == MessageDelivery.QUEUE;
+        messageField.setEnabled(allowCompose);
         if (interactionModeSelector != null) {
-            interactionModeSelector.setBusy(!enabled);
+            interactionModeSelector.setBusy(busy && !allowCompose);
         }
         if (inputOptionsRow != null) {
-            inputOptionsRow.setSendEnabled(enabled);
+            inputOptionsRow.setSendEnabled(allowCompose);
         }
         if (geminiBorderPanel != null) {
             geminiBorderPanel.setThinking(!enabled);
@@ -2572,7 +2898,8 @@ public class AiChatPanel
     @Override
     public void showStopButton() {
         setPetBusy(true);
-        SwingUtilities.invokeLater(() -> inputOptionsRow.showStop(this::stopCurrentResponse));
+        runOnEdt(() -> inputOptionsRow.showStop(this::stopCurrentResponse,
+                MessageDelivery.configured() == MessageDelivery.QUEUE));
     }
 
     /** History entry for a reply stopped before any text arrived. */
@@ -2588,6 +2915,7 @@ public class AiChatPanel
             return;
         }
         Telemetry.record(TelemetryFeature.OUTCOME_CANCELLED);
+        submissions.pause();
         streamGeneration.incrementAndGet();
         currentCancelHandle.run();
         String partial = transcript.abandonStream(true);
@@ -2597,7 +2925,10 @@ public class AiChatPanel
         }
         appendMessageToChat("\nResponse stopped.");
         hideStopButton();
-        setInputEnabled(true);
+        if (streamingChat || activeSubmission == null) {
+            requestFinished(false);
+        }
+        refreshQueueControls();
         removeLoadingIndicator();
     }
 
@@ -2626,6 +2957,7 @@ public class AiChatPanel
 
     @Override
     public void setCancelHandle(Runnable cancelHandle) {
+        streamingChat = false;
         requestHistorySize = conversationTracker.history().size();
         currentCancelHandle = cancelHandle;
     }
@@ -2633,7 +2965,7 @@ public class AiChatPanel
     @Override
     public void hideStopButton() {
         setPetBusy(false);
-        SwingUtilities.invokeLater(() -> {
+        runOnEdt(() -> {
             inputOptionsRow.hideStop();
             currentCancelHandle = null;
         });
@@ -2659,7 +2991,7 @@ public class AiChatPanel
     @Override
     public void onStreamComplete(String fullResponse) {
         int generation = streamGeneration.get();
-        SwingUtilities.invokeLater(() -> {
+        Runnable finish = () -> {
             if (generation != streamGeneration.get()) {
                 return;
             }
@@ -2671,7 +3003,13 @@ public class AiChatPanel
             hideStopButton();
             setInputEnabled(true, !hasFocusedTranscriptSelection());
             refreshContextStats();
-        });
+            requestFinished(true);
+        };
+        if (streamingChat && SwingUtilities.isEventDispatchThread()) {
+            finish.run();
+        } else {
+            SwingUtilities.invokeLater(finish);
+        }
     }
 
     @Override
@@ -2709,7 +3047,7 @@ public class AiChatPanel
     ) {
         int generation = beginStream();
         AiResponseRouter router = aiResponseRouter;
-        String selectedModel = modelSelectorPanel.getSelectedModel();
+        String selectedModel = getSelectedModel();
         AiService service = router.resolveAiService(selectedModel);
         StarterAiService freeService = service instanceof StarterAiService ? (StarterAiService) service : null;
         showFreePrivacyNotice(freeService);
@@ -2719,12 +3057,13 @@ public class AiChatPanel
             conversationTracker.providerHistory(false),
             ifStreamCurrent(generation, tokenConsumer),
             ifStreamCurrent(generation, reasoning),
-            runIfStreamCurrent(generation, () -> {
+            () -> SwingUtilities.invokeLater(runIfStreamCurrent(generation, () -> {
                 onComplete.run();
-                runOnEdt(runIfStreamCurrent(generation, () -> showFreeConnectAction(freeService)));
-            }),
-            ifStreamCurrent(generation, onError)
+                showFreeConnectAction(freeService);
+            })),
+            error -> SwingUtilities.invokeLater(runIfStreamCurrent(generation, () -> onError.accept(error)))
         );
+        streamingChat = true;
         currentCancelHandle = cancelHandle;
         return cancelHandle;
     }
@@ -2757,7 +3096,11 @@ public class AiChatPanel
         if (command == null || command.isBlank()) {
             return;
         }
-        runOnEdt(() -> commandDispatcher.dispatch(command.trim()));
+        runOnEdt(() -> {
+            if (canSubmit()) {
+                submit(captureSubmission(command.trim(), command.trim(), List.of(), null));
+            }
+        });
     }
 
     @Override
@@ -2788,16 +3131,29 @@ public class AiChatPanel
 
     @Override
     public String getSelectedModel() {
+        Submission item = activeSubmission;
+        return item == null ? getPickerModel() : item.model();
+    }
+
+    String getPickerModel() {
         return modelSelectorPanel.getSelectedModel();
     }
 
     @Override
     public boolean isAgentModeSelected() {
+        Submission item = activeSubmission;
+        if (item != null) {
+            return item.agent();
+        }
         return interactionModeSelector != null && interactionModeSelector.isAgentSelected();
     }
 
     @Override
     public AgentReviewMode getAgentReviewMode() {
+        Submission item = activeSubmission;
+        if (item != null) {
+            return item.review();
+        }
         return interactionModeSelector == null ? AgentReviewMode.configured() : interactionModeSelector.reviewMode();
     }
 
@@ -2808,7 +3164,7 @@ public class AiChatPanel
 
     @Override
     public boolean canUndoPlanReview() {
-        return messageField.isEnabled();
+        return !isRequestBusy();
     }
 
     @Override
@@ -2936,6 +3292,7 @@ public class AiChatPanel
         float newMessageSize = baseMessageFontSize * scale;
         Font newMessageFont = currentMessageFont.deriveFont(newMessageSize);
         messageField.setFont(newMessageFont);
+        queueStrip.applyFont(newMessageFont);
         intellisense.applyZoom(newMessageFont, scale);
         if (sessionSidebar != null) {
             sessionSidebar.applyZoom(scale);
@@ -2996,7 +3353,8 @@ public class AiChatPanel
 
     private void explainSmokeRun(SmokeRunSnapshot run) {
         if (smokeActionReady()) {
-            commandDispatcher.submitChat("Explain this smoke run's failures", SmokeRunActions.explainPrompt(run));
+            startDirectSubmission(() -> commandDispatcher.submitChat(
+                    "Explain this smoke run's failures", SmokeRunActions.explainPrompt(run)));
         }
     }
 
@@ -3007,12 +3365,12 @@ public class AiChatPanel
             return;
         }
         if (smokeActionReady()) {
-            commandDispatcher.submitFix(run.plan());
+            startDirectSubmission(() -> commandDispatcher.submitFix(run.plan()));
         }
     }
 
     private boolean smokeActionReady() {
-        if (currentCancelHandle != null || !messageField.isEnabled()) {
+        if (isRequestBusy() || submissions.hasPending()) {
             appendRedMessage("Wait for the current chat action to finish first.");
             return false;
         }
@@ -3055,7 +3413,7 @@ public class AiChatPanel
 
     @Override
     public void offerMakeItPass() {
-        runOnEdt(() -> transcript.addMakeItPassOffer(() -> commandDispatcher.dispatch("@fix")));
+        runOnEdt(() -> transcript.addMakeItPassOffer(() -> runCommand("@fix")));
     }
 
     @Override
@@ -3090,7 +3448,7 @@ public class AiChatPanel
 
     private void undoAgentChanges() {
         BooleanSupplier undo = lastAgentUndo;
-        if (undo == null || !messageField.isEnabled()) {
+        if (undo == null || isRequestBusy()) {
             return;
         }
         Runnable backup = releaseAgentBackup;
@@ -3188,13 +3546,25 @@ public class AiChatPanel
      */
     @Override
     public void onWorkerSuccess(String response) {
+        showWorkerResponse(response);
+        // Several non-streaming adapters return a formatted error instead of throwing.
+        requestFinished(response != null && !response.isBlank()
+                && !response.startsWith("Error:") && !response.startsWith("Error generating response:"));
+    }
+
+    @Override
+    public void onCommandRejected(String response) {
+        showWorkerResponse(response);
+        requestFinished(false);
+    }
+
+    private void showWorkerResponse(String response) {
         removeLoadingIndicator();
         runOnEdt(() -> transcript.finishReasoning());
         showNonStreamReasoning();
         processAiResponse(response);
         StarterAiService freeService = nonStreamFreeResponse.getAndSet(null);
         runOnEdt(() -> showFreeConnectAction(freeService));
-        setInputEnabled(true);
     }
 
     /**
@@ -3279,7 +3649,7 @@ public class AiChatPanel
             if (!showedFreeConnect) {
                 transcript.addErrorRecoveryActions(recoveryActionsFor(e, failedModel));
             }
-            setInputEnabled(true);
+            requestFinished(false);
         });
     }
 
@@ -3390,6 +3760,9 @@ public class AiChatPanel
         }
         if (inputOptionsRow != null) {
             inputOptionsRow.applyTheme();
+        }
+        if (queueStrip != null) {
+            queueStrip.applyTheme();
         }
         if (interactionModeSelector != null) {
             interactionModeSelector.applyTheme();

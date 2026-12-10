@@ -32,7 +32,7 @@ class AiMenuItemTest {
             menu.when(() -> AiMenuItem.createAiService("openai")).thenReturn(fallback);
             for (String model : new String[] {null, "unavailable:model"}) {
                 AiChatPanel panel = org.mockito.Mockito.mock(AiChatPanel.class);
-                org.mockito.Mockito.when(panel.getSelectedModel()).thenReturn(model);
+                org.mockito.Mockito.when(panel.getPickerModel()).thenReturn(model);
                 java.util.function.Function<String, String> call = AiMenuItem.sampleRowsAiCall(panel);
                 assertNotNull(call);
                 assertEquals("samples", call.apply("metadata"));
@@ -47,7 +47,8 @@ class AiMenuItemTest {
     void sampleRowsPrefersAResolvedChatProviderAndCanRemainUnavailable() {
         AiChatPanel panel = org.mockito.Mockito.mock(AiChatPanel.class);
         AiService selected = org.mockito.Mockito.mock(AiService.class);
-        org.mockito.Mockito.when(panel.getSelectedModel()).thenReturn("selected:model");
+        org.mockito.Mockito.lenient().when(panel.getSelectedModel()).thenReturn("in-flight:model");
+        org.mockito.Mockito.when(panel.getPickerModel()).thenReturn("selected:model");
         org.mockito.Mockito.when(panel.resolveAiService("selected:model")).thenReturn(selected);
         org.mockito.Mockito.when(selected.generateResponse(java.util.List.of("metadata")))
                 .thenReturn("selected samples");

@@ -150,6 +150,26 @@ public class AttachmentRegistry {
         return pending;
     }
 
+    /** Takes the next message's attachments out of the session until it is dispatched. */
+    public synchronized List<Attachment> detachPending() {
+        List<Attachment> attachments = consumePending();
+        attachments.forEach(attachment -> byId.remove(attachment.getId()));
+        return List.copyOf(attachments);
+    }
+
+    public synchronized void registerDispatched(List<Attachment> attachments) {
+        attachments.forEach(attachment -> byId.put(attachment.getId(), attachment));
+    }
+
+    public synchronized boolean restorePending(List<Attachment> attachments) {
+        if (pendingIds.size() + attachments.size() > maxCount()) {
+            return false;
+        }
+        registerDispatched(attachments);
+        attachments.forEach(attachment -> pendingIds.add(attachment.getId()));
+        return true;
+    }
+
     /** Number of unconsumed attachments (for the next message). */
     public synchronized int pendingCount() {
         return pendingIds.size();

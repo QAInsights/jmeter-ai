@@ -38,6 +38,7 @@ public final class DefaultRecordingWorkflow implements RecordingWorkflowRunnable
     @Override
     public void run(String prompt, CommandCallback cb) {
         RecordingSessionSnapshot snapshot = controller.getSnapshot();
+        boolean successful = false;
         try {
             SessionConfig config = configFor(snapshot, prompt);
             AgentChatModelFactory chatModelFactory = resolveChatModelFactory(cb);
@@ -55,6 +56,7 @@ public final class DefaultRecordingWorkflow implements RecordingWorkflowRunnable
             if (outcome.sampleCount() > 0) {
                 cb.offerMakeItPass();
             }
+            successful = outcome.completed();
         } catch (RecordingException e) {
             log.warn("Recording failed", e);
             cb.processAiResponse("Recording failed: " + e.getMessage());
@@ -66,6 +68,7 @@ public final class DefaultRecordingWorkflow implements RecordingWorkflowRunnable
             // AWAITING_CORRELATION or FAILED. Reset it here or the Record toggle stays stuck.
             controller.resetToOff();
             cb.setInputEnabled(true);
+            cb.requestFinished(successful);
         }
     }
 

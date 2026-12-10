@@ -30,6 +30,7 @@ public final class RecordingPromptRouter {
         cb.processAiResponse("Starting Record Mode. Opening a browser and recording what it does\u2026");
 
         // Recording takes minutes; the event dispatch thread must not block.
+        cb.setInputEnabled(false);
         Thread worker = new Thread(() -> workflowRunnable.run(message, cb), "feather-wand-recording");
         worker.setDaemon(true);
         worker.start();

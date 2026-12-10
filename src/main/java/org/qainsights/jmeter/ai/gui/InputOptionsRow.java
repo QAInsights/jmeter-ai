@@ -138,11 +138,18 @@ class InputOptionsRow extends JPanel {
      * processing. The send action returns on {@link #hideStop()}.
      */
     void showStop(Runnable onStop) {
+        showStop(onStop, false);
+    }
+
+    void showStop(Runnable onStop, boolean keepSend) {
         if (stopButton == null) {
             stopButton = new StopButton(onStop);
         }
         actionPanel.removeAll();
         actionPanel.add(stopButton);
+        if (keepSend) {
+            actionPanel.add(sendButton);
+        }
         revalidate();
         repaint();
     }
@@ -157,7 +164,7 @@ class InputOptionsRow extends JPanel {
 
     /** True while the stop button is showing (for tests). */
     boolean isStopShowing() {
-        return actionPanel.getComponentCount() == 1
+        return actionPanel.getComponentCount() > 0
                 && actionPanel.getComponent(0) instanceof StopButton;
     }
 

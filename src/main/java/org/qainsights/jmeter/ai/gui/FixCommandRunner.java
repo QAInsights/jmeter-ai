@@ -168,6 +168,7 @@ final class FixCommandRunner {
             @Override
             protected void done() {
                 boolean activeRun = ACTIVE_RUN_TOKEN.compareAndSet(runToken, null);
+                boolean successful = false;
                 if (activeRun) {
                     cb.hideStopButton();
                     cb.setCancelHandle(null);
@@ -216,7 +217,9 @@ final class FixCommandRunner {
                                             new ActionEvent(this, ActionEvent.ACTION_PERFORMED,
                                                     ActionNames.SAVE_ALL_AS))),
                             () -> runCardAction("Could not release Make it pass backup",
-                                    () -> backups.unpin(result.backupFile())));
+                            () -> backups.unpin(result.backupFile())));
+                    successful = result.status() != FixResult.Status.CANCELLED
+                            && result.status() != FixResult.Status.NOTHING_RAN;
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                     log.warn("Make it pass was interrupted", e);
@@ -233,6 +236,8 @@ final class FixCommandRunner {
                     }
                 } catch (CancellationException e) {
                     cb.appendErrorMessageToChat("Make it pass was cancelled", e);
+                } finally {
+                    cb.requestFinished(successful && !cancelled.get());
                 }
             }
         };
@@ -270,6 +275,7 @@ final class FixCommandRunner {
     private void finishWithMessage(String message) {
         cb.appendRedMessage(message);
         cb.setInputEnabled(true);
+        cb.requestFinished(false);
     }
 
     private static void recordResult(FixResult result) {

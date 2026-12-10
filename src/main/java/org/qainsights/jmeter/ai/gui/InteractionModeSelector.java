@@ -76,6 +76,10 @@ final class InteractionModeSelector extends JPanel {
         return model.getSelectedItem() == Mode.AGENT;
     }
 
+    void addModeChangeListener(Runnable listener) {
+        model.addActionListener(event -> listener.run());
+    }
+
     private void recordModeSwitch(Mode target) {
         if (model.getSelectedItem() != target) {
             Telemetry.record(target == Mode.CHAT ? TelemetryFeature.MODE_SWITCH_CHAT

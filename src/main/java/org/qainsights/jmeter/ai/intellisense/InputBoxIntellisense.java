@@ -90,6 +90,10 @@ public class InputBoxIntellisense {
         setupDocumentListener();
     }
 
+    public boolean isPopupVisible() {
+        return intellisensePopup.isVisible();
+    }
+
     /** Sets the prompt library backing the {@code @prompts} picker mode. */
     public void setPromptLibrary(
             org.qainsights.jmeter.ai.service.prompts.PromptLibrary promptLibrary) {
@@ -201,6 +205,9 @@ public class InputBoxIntellisense {
             }
             switch (e.getKeyCode()) {
                 case KeyEvent.VK_ENTER -> {
+                    if (e.isShiftDown() && (e.isControlDown() || e.isMetaDown())) {
+                        return false;
+                    }
                     if (isCompleteCommand(textArea.getText(), textArea.getCaretPosition(),
                             intellisensePopup.getSelectedValue())) {
                         intellisensePopup.hide();
