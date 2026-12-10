@@ -19,6 +19,7 @@ import org.apache.jmeter.protocol.java.sampler.JavaSampler;
 import org.apache.jmeter.testelement.TestPlan;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.Group;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.Kind;
+import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.NodeChange;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.NodeId;
 import org.qainsights.jmeter.ai.agent.tool.ToolResult;
 
@@ -212,6 +213,10 @@ public final class PlanEditProposal {
         Map<NodeId, JMeterTreeNode> nodes = new LinkedHashMap<>();
         liveIds.forEach((node, id) -> nodes.put(id, node));
         Set<NodeId> rejectedMoves = PlanProposalChanges.rejectedMoves(review, selected);
+        String classpathError = classpathRemovalError(selected);
+        if (classpathError != null) {
+            return new CommitResult(Status.INVALID_JAVA_CLIENT, List.of(), Map.of(), classpathError);
+        }
         Map<NodeId, JavaSampler> configuredClients;
         try {
             configuredClients = configureApprovedClients(selected);
@@ -231,31 +236,76 @@ public final class PlanEditProposal {
         return result[0];
     }
 
+    private String classpathRemovalError(List<Group> selected) {
+        Map<NodeId, NodeChange> approved = new LinkedHashMap<>();
+        selected.forEach(group -> group.nodes().forEach(change -> approved.put(change.id(), change)));
+        for (var change : approved.values()) {
+            if (!changesClasspath(change) || !change.kinds().contains(Kind.CHANGED)
+                    || !(baseline.nodes.get(change.id()).element() instanceof TestPlan oldPlan)
+                    || !(stagedSnapshot.nodes.get(change.id()).element() instanceof TestPlan newPlan)) {
+                continue;
+            }
+            for (var entry : baseline.nodes.entrySet()) {
+                if (!(entry.getValue().element() instanceof JavaSampler original)
+                        || !change.id().equals(testPlanAncestor(baseline, entry.getKey()))) {
+                    continue;
+                }
+                NodeChange samplerEdit = approved.get(entry.getKey());
+                if (samplerEdit != null && samplerEdit.kinds().contains(Kind.REMOVED)) {
+                    continue;
+                }
+                String name = samplerEdit != null && changesClassname(samplerEdit)
+                        ? ((JavaSampler) stagedSnapshot.nodes.get(entry.getKey()).element()).getClassname()
+                        : original.getClassname();
+                if (JavaSamplerClients.loadable(original.getClassname(), oldPlan)
+                        && !JavaSamplerClients.loadable(name, newPlan)) {
+                    return "The selected Test Plan classpath would leave Java Request '" + original.getName()
+                            + "' unable to load '" + name + "'. Keep the required JAR or also approve changing "
+                            + "or removing the sampler.";
+                }
+            }
+        }
+        return null;
+    }
+
+    private static NodeId testPlanAncestor(PlanTreeSnapshot snapshot, NodeId id) {
+        for (NodeId parent = snapshot.nodes.get(id).position().parent(); parent != null;
+                parent = snapshot.nodes.get(parent).position().parent()) {
+            if (snapshot.nodes.get(parent).element() instanceof TestPlan) {
+                return parent;
+            }
+        }
+        return null;
+    }
+
+    private static boolean changesClasspath(NodeChange change) {
+        return change.properties().stream().anyMatch(p -> JavaSamplerClients.TEST_PLAN_CLASSPATH.equals(p.name()));
+    }
+
+    private static boolean changesClassname(NodeChange change) {
+        return change.properties().stream().anyMatch(p -> JavaSampler.CLASSNAME.equals(p.name()));
+    }
+
     private Map<NodeId, JavaSampler> configureApprovedClients(List<Group> selected) {
         Set<NodeId> classpathEdits = new LinkedHashSet<>();
         selected.stream().flatMap(group -> group.nodes().stream())
-                .filter(change -> change.properties().stream()
-                        .anyMatch(property -> JavaSamplerClients.TEST_PLAN_CLASSPATH.equals(property.name())))
+                .filter(PlanEditProposal::changesClasspath)
                 .forEach(change -> classpathEdits.add(change.id()));
         Map<NodeId, JavaSampler> configured = new LinkedHashMap<>();
         stagedIds.forEach((node, id) -> {
             if (node.getTestElement() instanceof JavaSampler sampler && pendingClients.contains(sampler)) {
                 boolean approved = selected.stream().flatMap(group -> group.nodes().stream())
                         .anyMatch(change -> id.equals(change.id()) && (change.kinds().contains(Kind.ADDED)
-                                || change.properties().stream().anyMatch(p -> JavaSampler.CLASSNAME.equals(p.name()))));
+                                || changesClassname(change)));
                 if (!approved) {
                     return;
                 }
                 String[] paths = new String[0];
-                for (NodeId parent = stagedSnapshot.nodes.get(id).position().parent(); parent != null;
-                        parent = stagedSnapshot.nodes.get(parent).position().parent()) {
-                    var candidate = stagedSnapshot.nodes.get(parent);
-                    if (candidate.element() instanceof TestPlan plan) {
-                        var old = baseline.nodes.get(parent);
-                        paths = (old == null || classpathEdits.contains(parent)
-                                ? plan : (TestPlan) old.element()).getTestPlanClasspathArray();
-                        break;
-                    }
+                NodeId parent = testPlanAncestor(stagedSnapshot, id);
+                if (parent != null) {
+                    var snapshot = !baseline.nodes.containsKey(parent) || classpathEdits.contains(parent)
+                            ? stagedSnapshot : baseline;
+                    paths = ((TestPlan) snapshot.nodes.get(parent).element()).getTestPlanClasspathArray();
                 }
                 JavaSampler copy = (JavaSampler) sampler.clone();
                 JavaSamplerClients.configure(copy, copy.getClassname(), paths);

@@ -201,6 +201,44 @@ public class JavaSamplerClientsTest {
     }
 
     @Test
+    void removingRequiredClasspathCannotBeApprovedWithoutChangingTheSampler() throws Exception {
+        Path jar = createClientJar();
+        Plan plan = new Plan();
+        var initial = plan.capture();
+        ok(initial.stage(UPDATE, plan.classpath(jar)));
+        ok(initial.stage(ADD, plan.add(CUSTOM)));
+        commitAll(initial);
+
+        var removal = Map.<String, Object>of("element_id", plan.ids.idOf(plan.planNode),
+                "property", CLASSPATH, "value", "");
+        var unchanged = plan.capture();
+        ok(unchanged.stage(UPDATE, removal));
+        var review = unchanged.review();
+        var result = unchanged.commit(review, Set.of(review.groups().get(0).id()));
+        assertEquals(PlanEditProposal.Status.INVALID_JAVA_CLIENT, result.status());
+        assertTrue(result.message().contains(CUSTOM), result.message());
+        assertEquals(jar.toString(), plan.plan.getTestPlanClasspath());
+
+        var partial = plan.capture();
+        ok(partial.stage(UPDATE, plan.updateSampler(JavaSamplerClients.DEFAULT_CLIENT)));
+        ok(partial.stage(UPDATE, removal));
+        review = partial.review();
+        var classpathGroup = review.groups().stream().filter(group -> group.nodes().stream()
+                .anyMatch(change -> TestPlan.class.getName().equals(change.className()))).findFirst().orElseThrow();
+        result = partial.commit(review, Set.of(classpathGroup.id()));
+        assertEquals(PlanEditProposal.Status.INVALID_JAVA_CLIENT, result.status());
+        assertEquals(CUSTOM, plan.sampler().getClassname());
+        assertEquals(jar.toString(), plan.plan.getTestPlanClasspath());
+
+        var replace = plan.capture();
+        ok(replace.stage(UPDATE, plan.updateSampler(JavaSamplerClients.DEFAULT_CLIENT)));
+        ok(replace.stage(UPDATE, removal));
+        commitAll(replace);
+        assertEquals(JavaSamplerClients.DEFAULT_CLIENT, plan.sampler().getClassname());
+        assertTrue(plan.plan.getTestPlanClasspath().isEmpty());
+    }
+
+    @Test
     void customClientConfigurationSurvivesJmxRoundTrip() throws Exception {
         Path aliases = temp.resolve("saveservice.properties");
         try (var input = getClass().getResourceAsStream("/scalar-saveservice.properties")) {
