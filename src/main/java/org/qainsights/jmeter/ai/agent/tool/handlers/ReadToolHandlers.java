@@ -10,6 +10,7 @@ import org.apache.jmeter.gui.GuiPackage;
 import org.apache.jmeter.gui.tree.JMeterTreeModel;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.apache.jmeter.testelement.TestElement;
+import org.apache.jmeter.testelement.TestPlan;
 import org.apache.jmeter.testelement.property.JMeterProperty;
 import org.apache.jmeter.testelement.property.PropertyIterator;
 import org.qainsights.jmeter.ai.agent.jmeter.ElementIdResolver;
@@ -189,7 +190,11 @@ public final class ReadToolHandlers {
             if (name == null || name.startsWith("TestElement.")) {
                 continue;
             }
-            sb.append("  ").append(name).append(" = ").append(truncate(property.getStringValue())).append('\n');
+            String value = property.getStringValue();
+            if (!(element instanceof TestPlan && JavaSamplerClients.TEST_PLAN_CLASSPATH.equals(name))) {
+                value = truncate(value);
+            }
+            sb.append("  ").append(name).append(" = ").append(value).append('\n');
         }
         return ToolResult.ok(sb.toString());
     }
