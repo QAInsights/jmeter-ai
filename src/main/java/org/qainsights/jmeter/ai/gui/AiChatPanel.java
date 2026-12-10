@@ -148,7 +148,7 @@ public class AiChatPanel
     private record Submission(String session, TestPlanContext plan, Object planRoot,
                               String display, String prompt, List<Attachment> attachments,
                               String model, boolean agent, AgentReviewMode review, boolean recording,
-                              Runnable dispatch) {
+                              JMeterTreeNode slaTarget, Runnable dispatch) {
     }
     private final java.util.concurrent.atomic.AtomicInteger streamGeneration =
             new java.util.concurrent.atomic.AtomicInteger();
@@ -2550,6 +2550,8 @@ public class AiChatPanel
                 interactionModeSelector == null ? AgentReviewMode.configured() : interactionModeSelector.reviewMode(),
                 recordingIsArmed() && (activeSubmission == null || !activeSubmission.recording())
                         && submissions.pending().stream().noneMatch(Submission::recording),
+                "@sla".equals(CommandDispatcher.getCommand(prompt))
+                        ? org.qainsights.jmeter.ai.sla.SlaCommandHandler.selectedNode() : null,
                 dispatch);
     }
 
@@ -2590,7 +2592,7 @@ public class AiChatPanel
             } else {
                 String markers = item.attachments().stream().map(attachment -> " " + attachment.marker())
                         .collect(java.util.stream.Collectors.joining());
-                commandDispatcher.dispatch(item.display() + markers, item.prompt() + markers);
+                commandDispatcher.dispatch(item.display() + markers, item.prompt() + markers, item.slaTarget());
             }
         } catch (RuntimeException error) {
             hideStopButton();

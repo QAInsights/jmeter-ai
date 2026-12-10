@@ -718,6 +718,51 @@ class AiChatPanelTest {
         });
     }
 
+    @Test
+    void queuedSlaUsesTheSelectionAtSendTime() throws Exception {
+        onEdtWithPanelConfig(() -> {
+            AiChatPanel panel = queueTestPanel();
+            var samplerA = mock(org.apache.jmeter.gui.tree.JMeterTreeNode.class);
+            var samplerB = mock(org.apache.jmeter.gui.tree.JMeterTreeNode.class);
+            try (var selection = mockStatic(org.qainsights.jmeter.ai.sla.SlaCommandHandler.class);
+                 var handlers = mockConstruction(org.qainsights.jmeter.ai.sla.SlaCommandHandler.class,
+                         (handler, context) -> when(handler.process(anyString(),
+                                 org.mockito.ArgumentMatchers.any())).thenReturn("Added assertions"))) {
+                selection.when(org.qainsights.jmeter.ai.sla.SlaCommandHandler::selectedNode).thenReturn(samplerA);
+                queueWhileBlocked(panel, "@sla status 200");
+                selection.when(org.qainsights.jmeter.ai.sla.SlaCommandHandler::selectedNode).thenReturn(samplerB);
+                completeBlockedRequest(panel);
+                verify(handlers.constructed().get(0)).process("@sla status 200", samplerA);
+            }
+        });
+    }
+
+    private AiChatPanel queueTestPanel() throws ReflectiveOperationException {
+        AiChatPanel panel = new AiChatPanel();
+        ((java.util.concurrent.atomic.AtomicInteger) panelField(panel, "modelLoadGeneration")).incrementAndGet();
+        var router = mock(AiResponseRouter.class);
+        when(router.resolveAiService(anyString())).thenReturn(mock(org.qainsights.jmeter.ai.service.AiService.class));
+        var routerField = AiChatPanel.class.getDeclaredField("aiResponseRouter");
+        routerField.setAccessible(true);
+        routerField.set(panel, router);
+        findComponent(panel, ModelSelectorPanel.class).setModels(List.of("openai:gpt-4o"), "openai:gpt-4o");
+        return panel;
+    }
+
+    private static void queueWhileBlocked(AiChatPanel panel, String message) {
+        panel.setInputEnabled(false);
+        findComponent(panel, RichComposerPane.class).setText(message);
+        findComponent(panel, InputOptionsRow.class).sendButton().doClick(0);
+        assertTrue(hasLabel(findComponent(panel, QueueStrip.class), "1 queued"));
+    }
+
+    private static void completeBlockedRequest(AiChatPanel panel) {
+        panel.requestFinished(true);
+        var completion = java.awt.Toolkit.getDefaultToolkit().getSystemEventQueue().createSecondaryLoop();
+        SwingUtilities.invokeLater(() -> SwingUtilities.invokeLater(() -> SwingUtilities.invokeLater(completion::exit)));
+        completion.enter();
+    }
+
     private static void pressComposerKey(RichComposerPane composer, int key, int modifiers) {
         KeyEvent event = new KeyEvent(composer, KeyEvent.KEY_PRESSED, 0, modifiers, key, KeyEvent.CHAR_UNDEFINED);
         Arrays.stream(composer.getKeyListeners()).forEach(listener -> listener.keyPressed(event));

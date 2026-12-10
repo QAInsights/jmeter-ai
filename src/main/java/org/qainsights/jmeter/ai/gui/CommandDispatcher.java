@@ -88,6 +88,11 @@ public class CommandDispatcher {
      * the model receives their expanded deterministic context.
      */
     public void dispatch(String displayMessage, String modelMessage) {
+        dispatch(displayMessage, modelMessage, "@sla".equals(getCommand(modelMessage))
+                ? SlaCommandHandler.selectedNode() : null);
+    }
+
+    void dispatch(String displayMessage, String modelMessage, org.apache.jmeter.gui.tree.JMeterTreeNode slaTarget) {
         String message = modelMessage;
         if (message.isEmpty()) {
             return;
@@ -145,7 +150,7 @@ public class CommandDispatcher {
                 return;
             case "@sla":
                 Telemetry.record(TelemetryFeature.CMD_SLA);
-                handleSlaCommand(normalizeUnicodeSpaces(message));
+                handleSlaCommand(normalizeUnicodeSpaces(message), slaTarget);
                 return;
             case "@load":
                 Telemetry.record(TelemetryFeature.CMD_LOAD);
@@ -444,11 +449,10 @@ public class CommandDispatcher {
     }
 
     /** Pure parsing plus a tree insert, so it runs on the EDT without a worker. */
-    private void handleSlaCommand(String message) {
+    private void handleSlaCommand(String message, org.apache.jmeter.gui.tree.JMeterTreeNode target) {
         log.info("Processing @sla command");
         cb.setLastCommandType("SLA");
         cb.setInputEnabled(false);
-        org.apache.jmeter.gui.tree.JMeterTreeNode target = SlaCommandHandler.selectedNode();
         javax.swing.SwingUtilities.invokeLater(() -> {
             try {
                 cb.onWorkerSuccess(new SlaCommandHandler().process(message, target));
