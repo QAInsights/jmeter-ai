@@ -2670,7 +2670,7 @@ public class AiChatPanel
         Telemetry.noteModel(item.model());
         Telemetry.record(TelemetryFeature.CHAT_MESSAGE);
         Telemetry.recordChatProvider(item.model());
-        transcript.addUserMessage("You: " + item.display() + markers);
+        transcript.addUserMessage(item.display() + markers);
         MessageCard card = transcript.beginImmediateReply(ModelDisplay.parse(item.model())[0] + " · Chat",
                 () -> stopImmediateChat(id));
         var run = new RunningChat(item, card, conversationTracker.history().size());

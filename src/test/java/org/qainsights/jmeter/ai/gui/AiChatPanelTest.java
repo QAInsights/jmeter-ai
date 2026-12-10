@@ -582,6 +582,7 @@ class AiChatPanelTest {
         AiChatPanel panel = callOnEdtWithPanelConfig(() -> {
             var chat = immediateTestPanel(requests);
             send(chat, "first question");
+            assertEquals("first question", findComponent(chat, TranscriptView.class).getCard(0).getText());
             findComponent(chat, ModelSelectorPanel.class).applyIfAvailable("openai:other");
             send(chat, "second question");
             send(chat, "third question");
