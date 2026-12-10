@@ -3,6 +3,9 @@ package org.qainsights.jmeter.ai.load;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.function.BiConsumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -100,7 +103,8 @@ public final class WorkloadParser {
             remaining = consumeRate(remaining, values);
             remaining = consumeIterationRate(remaining, values);
             remaining = consumeUsers(remaining, values);
-            remaining = consumeRamp(remaining, values);
+            Map<Integer, Long> ramps = new TreeMap<>();
+            remaining = consumeDuration(remaining, LongValue.RAMP, ramps::put, RAMP_PREFIX, RAMP_SUFFIX);
             remaining = consumeHold(remaining, values);
             remaining = consumeThinkTime(remaining, values);
             remaining = consumeResponseTime(remaining, values);
@@ -109,8 +113,9 @@ public final class WorkloadParser {
             remaining = consumeGeneratorRam(remaining, values);
             if (values.users != null || values.requestsPerSecond != null
                     || values.iterationsPerSecond != null || values.messagesPerSecond != null) {
-                remaining = consumeDuration(remaining, values, "ramp-up", LongValue.RAMP, RAMP_OVER);
+                remaining = consumeDuration(remaining, LongValue.RAMP, ramps::put, RAMP_OVER);
             }
+            ramps.values().forEach(ramp -> values.set("ramp-up", ramp, () -> values.rampSeconds = ramp));
             String leftover = remaining.replaceAll("[\\s:]+", " ").trim();
             if (!leftover.isEmpty()) {
                 unrecognized.add(leftover);
@@ -306,10 +311,6 @@ public final class WorkloadParser {
         return rest.toString();
     }
 
-    private static String consumeRamp(String text, Values values) {
-        return consumeDuration(text, values, "ramp-up", LongValue.RAMP, RAMP_PREFIX, RAMP_SUFFIX);
-    }
-
     private static String consumeHold(String text, Values values) {
         return consumeDuration(text, values, "hold", LongValue.HOLD, HOLD_PREFIX, HOLD_SUFFIX);
     }
@@ -324,6 +325,12 @@ public final class WorkloadParser {
 
     private static String consumeDuration(String text, Values values, String name, LongValue target,
                                           Pattern... patterns) {
+        return consumeDuration(text, target,
+                (position, value) -> values.set(name, value, () -> values.put(target, value)), patterns);
+    }
+
+    private static String consumeDuration(String text, LongValue target, BiConsumer<Integer, Long> onMatch,
+                                          Pattern... patterns) {
         String remaining = text;
         for (Pattern pattern : patterns) {
             Matcher matcher = pattern.matcher(remaining);
@@ -337,7 +344,7 @@ public final class WorkloadParser {
                 double millis = durationMillis(matcher.group(numberGroup), matcher.group(numberGroup + 1));
                 long value = target == LongValue.THINK || target == LongValue.RESPONSE
                         ? (long) Math.ceil(millis) : (long) Math.ceil(millis / 1000.0);
-                values.set(name, value, () -> values.put(target, value));
+                onMatch.accept(matcher.start(numberGroup), value);
             }
             rest.append(remaining.substring(cursor));
             remaining = rest.toString();

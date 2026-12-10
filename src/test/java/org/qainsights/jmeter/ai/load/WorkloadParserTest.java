@@ -113,6 +113,17 @@ class WorkloadParserTest {
     }
 
     @Test
+    void lastRampTimingInTheTextWinsAcrossRampPhrases() {
+        for (String ramp : new String[]{"over 60s ramp-up 30s", "ramp-up 60s over 30s",
+                "60s ramp-up ramp 30s", "over 60s, ramp-up 30s"}) {
+            WorkloadSpec spec = WorkloadParser.parse("/load 50 users " + ramp);
+            assertEquals(30, spec.rampSeconds(), ramp);
+            assertEquals(java.util.List.of("Repeated ramp-up value; the last value wins."), spec.duplicates(), ramp);
+            assertTrue(spec.unrecognized().isEmpty(), ramp);
+        }
+    }
+
+    @Test
     void parsesHoldAndSoakDurations() {
         assertEquals(3600, WorkloadParser.parse("for 1 hour").holdSeconds());
         assertEquals(120, WorkloadParser.parse("hold 2 min").holdSeconds());
