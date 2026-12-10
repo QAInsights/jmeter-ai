@@ -306,9 +306,15 @@ public final class PlanEditProposal {
                     paths = ((TestPlan) snapshot.nodes.get(parent).element()).getTestPlanClasspathArray();
                 }
                 JavaSampler copy = (JavaSampler) stagedSnapshot.nodes.get(id).element().clone();
-                for (String name : change.deferredJavaClients()) {
-                    JavaSamplerClients.configure(copy, name, paths);
+                List<String> clients = change.deferredJavaClients();
+                int last = clients.size() - 1;
+                for (int i = 0; i < last; i++) {
+                    String name = clients.get(i);
+                    if (JavaSamplerClients.loadable(name, paths)) {
+                        JavaSamplerClients.configure(copy, name, paths);
+                    }
                 }
+                JavaSamplerClients.configure(copy, clients.get(last), paths);
                 configured.put(id, copy);
             }
         }

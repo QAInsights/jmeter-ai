@@ -127,7 +127,11 @@ public final class JavaSamplerClients {
     }
 
     static boolean loadable(String name, TestPlan plan) {
-        try (URLClassLoader loader = loader(plan.getTestPlanClasspathArray())) {
+        return loadable(name, plan.getTestPlanClasspathArray());
+    }
+
+    static boolean loadable(String name, String[] paths) {
+        try (URLClassLoader loader = loader(paths)) {
             return loadable(name, loader);
         } catch (IOException e) {
             return false;

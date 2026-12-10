@@ -209,8 +209,11 @@ final class PlanReviewCard extends DsCard {
                         "Client defaults loaded on approval. Values for matching parameters are kept; "
                                 + "parameters not supported by the selected client are removed.");
                 if (node.deferredJavaClients().size() > 1) {
-                    for (String client : node.deferredJavaClients()) {
-                        addValue(entry, indent(depth) + UiTokens.SPACE_4, "Load defaults in order", null, client);
+                    int last = node.deferredJavaClients().size() - 1;
+                    for (int i = 0; i <= last; i++) {
+                        addValue(entry, indent(depth) + UiTokens.SPACE_4,
+                                i == last ? "Load final defaults" : "Load earlier defaults if available",
+                                null, node.deferredJavaClients().get(i));
                     }
                 }
             }

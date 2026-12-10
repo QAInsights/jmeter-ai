@@ -222,6 +222,23 @@ public class JavaSamplerClientsTest {
     }
 
     @Test
+    void stagedAddThenSwitchCanRemoveTheIntermediateClientsJar() throws Exception {
+        Path jar = createClientJar();
+        Plan plan = new Plan();
+        plan.plan.setTestPlanClasspath(jar.toString());
+        var proposal = plan.capture();
+        ok(proposal.stage(ADD, plan.add(CUSTOM)));
+        ok(proposal.stage(UPDATE, Map.of("element_id", plan.ids.idOf(plan.group) + "/Java Request",
+                "property", JavaSampler.CLASSNAME, "value", JavaSamplerClients.DEFAULT_CLIENT)));
+        ok(proposal.stage(UPDATE, Map.of("element_id", plan.ids.idOf(plan.planNode),
+                "property", CLASSPATH, "value", "")));
+        commitAll(proposal);
+        assertTrue(plan.plan.getTestPlanClasspath().isEmpty());
+        assertEquals(JavaSamplerClients.DEFAULT_CLIENT, plan.sampler().getClassname());
+        assertEquals("100", plan.sampler().getArguments().getArgumentsAsMap().get("Sleep_Time"));
+    }
+
+    @Test
     void removingRequiredClasspathCannotBeApprovedWithoutChangingTheSampler() throws Exception {
         Path jar = createClientJar();
         Plan plan = new Plan();

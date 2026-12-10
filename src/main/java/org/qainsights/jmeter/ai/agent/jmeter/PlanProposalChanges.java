@@ -78,8 +78,9 @@ final class PlanProposalChanges {
                         if (previous != null && previous.element() instanceof TestPlan originalPlan
                                 && stagedParent.element() instanceof TestPlan stagedPlan
                                 && !originalPlan.getTestPlanClasspath().equals(stagedPlan.getTestPlanClasspath())
-                                && node.deferredJavaClients().stream()
-                                        .anyMatch(name -> !JavaSamplerClients.loadable(name, originalPlan))) {
+                                && !node.deferredJavaClients().isEmpty()
+                                && !JavaSamplerClients.loadable(node.deferredJavaClients()
+                                        .get(node.deferredJavaClients().size() - 1), originalPlan)) {
                             require(requires, groupId, groupIds.get(parent));
                         }
                         parent = stagedParent.position().parent();
