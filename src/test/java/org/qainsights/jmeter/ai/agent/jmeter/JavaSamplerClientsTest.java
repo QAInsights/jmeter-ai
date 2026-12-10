@@ -239,6 +239,20 @@ public class JavaSamplerClientsTest {
     }
 
     @Test
+    void uppercaseJarIsNotExpandedFromDirectoryButCanBeListedExplicitly() throws Exception {
+        Path jar = Files.move(createClientJar(), temp.resolve("client.JAR"));
+        Plan plan = new Plan();
+        var proposal = plan.capture();
+        ok(proposal.stage(UPDATE, plan.classpath(jar.getParent())));
+        assertFalse(proposal.stage(LIST, Map.of()).getData().contains(CUSTOM));
+        assertFalse(proposal.stage(ADD, plan.add(CUSTOM)).isSuccess());
+
+        ok(proposal.stage(UPDATE, plan.classpath(jar)));
+        assertTrue(proposal.stage(LIST, Map.of()).getData().contains(CUSTOM));
+        ok(proposal.stage(ADD, plan.add(CUSTOM)));
+    }
+
+    @Test
     void customClientConfigurationSurvivesJmxRoundTrip() throws Exception {
         Path aliases = temp.resolve("saveservice.properties");
         try (var input = getClass().getResourceAsStream("/scalar-saveservice.properties")) {

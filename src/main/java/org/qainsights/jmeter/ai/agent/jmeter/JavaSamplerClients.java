@@ -7,9 +7,7 @@ import java.lang.reflect.Modifier;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.ServiceConfigurationError;
 import java.util.ServiceLoader;
@@ -180,10 +178,9 @@ public final class JavaSamplerClients {
                 continue;
             }
             urls.add(file.toURI().toURL());
-            File[] jars = file.listFiles(entry -> entry.isFile()
-                    && entry.getName().toLowerCase(Locale.ROOT).endsWith(".jar"));
+            File[] jars = file.listFiles(entry -> entry.getName().endsWith(".jar") && entry.isFile()
+                    && entry.canRead());
             if (jars != null) {
-                Arrays.sort(jars);
                 for (File jar : jars) {
                     urls.add(jar.toURI().toURL());
                 }
