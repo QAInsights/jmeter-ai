@@ -40,12 +40,19 @@ public record PlanChangeSet(List<Group> groups) {
 
     public record NodeChange(NodeId id, Set<Kind> kinds, String name, String className,
                              Position before, Position after, List<PathEntry> beforePath, List<PathEntry> afterPath,
-                             List<PropertyChange> properties) {
+                             List<PropertyChange> properties, List<String> deferredJavaClients) {
+        public NodeChange(NodeId id, Set<Kind> kinds, String name, String className,
+                          Position before, Position after, List<PathEntry> beforePath, List<PathEntry> afterPath,
+                          List<PropertyChange> properties) {
+            this(id, kinds, name, className, before, after, beforePath, afterPath, properties, List.of());
+        }
+
         public NodeChange {
             kinds = Set.copyOf(kinds);
             beforePath = List.copyOf(beforePath);
             afterPath = List.copyOf(afterPath);
             properties = List.copyOf(properties);
+            deferredJavaClients = List.copyOf(deferredJavaClients);
         }
     }
 

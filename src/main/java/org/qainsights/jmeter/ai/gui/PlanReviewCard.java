@@ -204,6 +204,11 @@ final class PlanReviewCard extends DsCard {
                             && (!"TestElement.name".equals(property.name()) || node.kinds().contains(Kind.CHANGED)))
                     .forEach(property -> addValue(entry, indent(depth) + UiTokens.SPACE_4, propertyLabel(property.name()),
                             property.displayBefore(), property.displayAfter()));
+            if (!node.deferredJavaClients().isEmpty()) {
+                addValue(entry, indent(depth) + UiTokens.SPACE_4, "Java Request parameters", null,
+                        "Client defaults loaded on approval. Values for matching parameters are kept; "
+                                + "parameters not supported by the selected client are removed.");
+            }
         }
         JPanel row = new JPanel(new BorderLayout()) {
             @Override

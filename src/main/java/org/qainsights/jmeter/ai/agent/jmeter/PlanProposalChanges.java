@@ -23,6 +23,11 @@ final class PlanProposalChanges {
     private PlanProposalChanges() { }
 
     static PlanChangeSet between(PlanTreeSnapshot baseline, PlanTreeSnapshot staged, Set<NodeId> relocated) {
+        return between(baseline, staged, relocated, Map.of());
+    }
+
+    static PlanChangeSet between(PlanTreeSnapshot baseline, PlanTreeSnapshot staged, Set<NodeId> relocated,
+                                 Map<NodeId, List<String>> deferredJavaClients) {
         Map<NodeId, Node> before = baseline.nodes;
         Map<NodeId, Node> after = staged.nodes;
         Map<NodeId, List<NodeChange>> changes = new LinkedHashMap<>();
@@ -53,7 +58,8 @@ final class PlanProposalChanges {
                 changes.computeIfAbsent(groupId, key -> new ArrayList<>()).add(new NodeChange(id, kinds,
                         element.getName(), element.getClass().getName(),
                         old == null ? null : old.position(), next == null ? null : next.position(),
-                        path(id, before), path(id, after), properties));
+                        path(id, before), path(id, after), properties,
+                        deferredJavaClients.getOrDefault(id, List.of())));
             }
         }
 

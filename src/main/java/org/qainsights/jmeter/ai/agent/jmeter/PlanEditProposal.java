@@ -351,7 +351,16 @@ public final class PlanEditProposal {
             return stagedIds.computeIfAbsent(node, key -> newId());
         });
         stagedIds.keySet().retainAll(present);
-        review = PlanProposalChanges.between(baseline, stagedSnapshot, relocated);
+        Map<NodeId, List<String>> deferredJavaClients = new LinkedHashMap<>();
+        stagedIds.forEach((node, id) -> {
+            if (node.getTestElement() instanceof JavaSampler sampler && pendingClients.contains(sampler)) {
+                var old = baseline.nodes.get(id);
+                if (old == null || !sampler.getClassname().equals(((JavaSampler) old.element()).getClassname())) {
+                    deferredJavaClients.put(id, List.of(sampler.getClassname()));
+                }
+            }
+        });
+        review = PlanProposalChanges.between(baseline, stagedSnapshot, relocated, deferredJavaClients);
     }
 
     private static JMeterTreeNode root(JMeterTreeModel model) {

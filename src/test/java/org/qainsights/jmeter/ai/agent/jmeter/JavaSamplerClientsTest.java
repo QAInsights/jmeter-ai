@@ -192,6 +192,7 @@ public class JavaSamplerClientsTest {
             var edit = plan.capture();
             ok(edit.stage(UPDATE, plan.updateSampler(CUSTOM)));
             assertNull(System.getProperty(INITIALIZED));
+            assertEquals(List.of(CUSTOM), edit.review().groups().get(0).nodes().get(0).deferredJavaClients());
             commitAll(edit);
             assertEquals("true", System.getProperty(INITIALIZED));
             assertEquals(CUSTOM, plan.sampler().getClassname());
