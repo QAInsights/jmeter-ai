@@ -759,6 +759,30 @@ class AiChatPanelTest {
         });
     }
 
+    @Test
+    void retryRunsBeforePausedFollowUpsWithoutResumingThem() throws Exception {
+        streamingEnabled = true;
+        onEdtWithPanelConfig(() -> {
+            AiChatPanel panel = queueTestPanel();
+            findComponent(panel, RichComposerPane.class).setText("failed request");
+            findComponent(panel, InputOptionsRow.class).sendButton().doClick(0);
+            queueWhileBlocked(panel, "waiting follow-up");
+            panel.onWorkerError("failed", new IllegalStateException("boom"), "Request failed");
+            drainQueueEvents();
+            assertTrue(hasLabel(findComponent(panel, QueueStrip.class), "1 queued · paused"));
+            TranscriptView transcript = findComponent(panel, TranscriptView.class);
+            var retryHandler = TranscriptView.class.getDeclaredField("retryHandler");
+            retryHandler.setAccessible(true);
+            ((Runnable) retryHandler.get(transcript)).run();
+            assertEquals(List.of("failed request", org.qainsights.jmeter.ai.service.HistoryWindow.FAILED_REPLY,
+                    "failed request"), panel.getConversationHistory());
+            panel.addToConversationHistory("retried answer");
+            completeBlockedRequest(panel);
+            assertTrue(hasLabel(findComponent(panel, QueueStrip.class), "1 queued · paused"));
+            assertFalse(panel.getConversationHistory().contains("waiting follow-up"));
+        });
+    }
+
     private AiChatPanel queueTestPanel() throws Exception {
         AiChatPanel panel = new AiChatPanel();
         ((java.util.concurrent.atomic.AtomicInteger) panelField(panel, "modelLoadGeneration")).incrementAndGet();
@@ -780,6 +804,10 @@ class AiChatPanelTest {
 
     private static void completeBlockedRequest(AiChatPanel panel) {
         panel.requestFinished(true);
+        drainQueueEvents();
+    }
+
+    private static void drainQueueEvents() {
         var completion = java.awt.Toolkit.getDefaultToolkit().getSystemEventQueue().createSecondaryLoop();
         SwingUtilities.invokeLater(() -> SwingUtilities.invokeLater(() -> SwingUtilities.invokeLater(completion::exit)));
         completion.enter();

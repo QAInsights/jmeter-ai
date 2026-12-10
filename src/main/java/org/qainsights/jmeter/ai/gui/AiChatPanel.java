@@ -1727,8 +1727,12 @@ public class AiChatPanel
     }
 
     private void retryChat(RetryPrompt prompt) {
-        if (prompt == retryPrompt) {
-            startDirectSubmission(() -> commandDispatcher.submitChat(prompt.display(), prompt.model()));
+        if (prompt == retryPrompt && !isRequestBusy() && !confirmingQueueDiscard
+                && (!submissions.hasPending() || submissions.isPaused())) {
+            Submission retry = captureSubmission("", "", List.of(),
+                    () -> commandDispatcher.submitChat(prompt.display(), prompt.model()));
+            submissions.begin(retry);
+            dispatchSubmission(retry);
         }
     }
 

@@ -48,8 +48,8 @@ final class SubmissionQueue<T> {
     }
 
     void begin(T item) {
-        if (active != null || hasPending()) {
-            throw new IllegalStateException("Another submission is active or pending");
+        if (active != null || (hasPending() && !paused)) {
+            throw new IllegalStateException("Another submission is active or ready to run");
         }
         active = item;
     }
@@ -59,7 +59,7 @@ final class SubmissionQueue<T> {
             return false;
         }
         active = null;
-        paused = !successful && hasPending();
+        paused = (paused || !successful) && hasPending();
         return true;
     }
 
