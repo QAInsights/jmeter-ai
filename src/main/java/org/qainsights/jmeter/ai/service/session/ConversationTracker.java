@@ -219,10 +219,15 @@ public final class ConversationTracker {
 
     /** Projects explicit roles onto the alternating format expected by providers. */
     public synchronized List<String> providerHistory(boolean omitLatest) {
-        return providerHistory(omitLatest, Set.of());
+        return providerHistory(omitLatest, Set.of(), omitLatest);
     }
 
-    public synchronized List<String> providerHistory(boolean omitLatest, Set<Integer> pendingPrompts) {
+    /** History before a new concurrent prompt, excluding only requests that are still in progress. */
+    public synchronized List<String> historyBeforeConcurrentPrompt(boolean omitSerialPrompt, Set<Integer> pendingPrompts) {
+        return providerHistory(omitSerialPrompt, pendingPrompts, true);
+    }
+
+    private List<String> providerHistory(boolean omitLatest, Set<Integer> pendingPrompts, boolean padUnanswered) {
         List<String> turns = new ArrayList<>();
         int limit = omitLatest ? history.size() - 1 : history.size();
         for (int i = 0; i < limit; i++) {
@@ -241,7 +246,7 @@ public final class ConversationTracker {
             }
             turns.add(history.get(i));
         }
-        if (omitLatest && turns.size() % 2 != 0) {
+        if (padUnanswered && turns.size() % 2 != 0) {
             turns.add(org.qainsights.jmeter.ai.service.HistoryWindow.FAILED_REPLY);
         }
         return turns;

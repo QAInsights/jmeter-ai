@@ -684,6 +684,24 @@ class AiChatPanelTest {
     }
 
     @Test
+    void immediateChatIncludesTheUnansweredPromptFromAFork() throws Exception {
+        delivery = MessageDelivery.IMMEDIATE;
+        streamingEnabled = true;
+        onEdtWithPanelConfig(() -> {
+            var requests = new java.util.ArrayList<ImmediateRequest>();
+            AiChatPanel original = immediateTestPanel(requests);
+            send(original, "question still streaming");
+            var forked = ConversationStore.open().fork(original.buildSession().id()).orElseThrow();
+            AiChatPanel fork = immediateTestPanel(requests);
+            fork.restoreSession(forked);
+            send(fork, "follow-up in the fork");
+            assertEquals(List.of("question still streaming",
+                    org.qainsights.jmeter.ai.service.HistoryWindow.FAILED_REPLY, "follow-up in the fork"),
+                    requests.get(1).history());
+        });
+    }
+
+    @Test
     void immediateChatStopsOnlyTheTargetAndIgnoresLateCallbacks() throws Exception {
         delivery = MessageDelivery.IMMEDIATE;
         streamingEnabled = true;

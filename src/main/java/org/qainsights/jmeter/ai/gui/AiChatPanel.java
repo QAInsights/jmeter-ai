@@ -2599,7 +2599,8 @@ public class AiChatPanel
             var stream = aiResponseRouter.concurrentChatStream(model);
             if (stream != null) {
                 chat = new ChatSnapshot(stream,
-                        List.copyOf(conversationTracker.providerHistory(conversationTracker.lastTurnIsUser(),
+                        List.copyOf(conversationTracker.historyBeforeConcurrentPrompt(
+                                isSerialRequestBusy() && conversationTracker.lastTurnIsUser(),
                                 immediateChats.values().stream().map(run -> run.historyIndex)
                                         .collect(java.util.stream.Collectors.toSet()))),
                         System.currentTimeMillis(), TestPlanContext.current());
