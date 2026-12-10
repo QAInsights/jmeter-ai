@@ -103,6 +103,10 @@ public final class UpdateElementPropertyHandler {
                     "No element with id '" + elementId + "'. Call get_tree_state to see current ids.");
         }
 
+        return apply(node, elementId, args);
+    }
+
+    ToolResult apply(JMeterTreeNode node, String elementId, Map<String, Object> args) {
         String property = string(args.get("property")).trim();
         if (property.isEmpty()) {
             return ToolResult.error(ERR_INVALID_PROPERTY, "A non-empty 'property' key is required.");

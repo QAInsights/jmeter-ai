@@ -98,10 +98,11 @@ class SchemaGroundingTest {
     }
 
     @Test
-    void schemaFor_typeWithoutCuratedProperties_keepsInspectLiveGuidance() {
+    void schemaFor_typeWithRequiredIntentShowsRequirementsBeforeAdding() {
         String detail = schema.schemaFor("FTPSampler");
         assertNotNull(detail);
-        assertTrue(detail.contains("get_element_config"));
+        assertTrue(detail.contains("FTPSampler.server : string [required user intent]"));
+        assertTrue(detail.contains("FTPSampler.port : int [usable native default]"));
     }
 
     @Test

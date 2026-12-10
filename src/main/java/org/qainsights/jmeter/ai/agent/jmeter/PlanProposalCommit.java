@@ -81,6 +81,7 @@ final class PlanProposalCommit {
             }
             if (change.kinds().contains(Kind.CHANGED)) {
                 for (PlanChangeSet.PropertyChange property : change.properties()) {
+                    JMeterTreeMutator.clearModuleSelectionForProperty(node.getTestElement(), property.name());
                     JMeterProperty value = property.after();
                     if (value == null) {
                         node.getTestElement().removeProperty(property.name());

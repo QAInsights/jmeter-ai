@@ -5,10 +5,12 @@ import java.util.Map;
 
 import org.apache.jmeter.config.ConfigTestElement;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
+import org.apache.jmeter.testelement.TestElement;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.qainsights.jmeter.ai.agent.jmeter.ElementAdder;
+import org.qainsights.jmeter.ai.agent.jmeter.EdtExecutor;
 import org.qainsights.jmeter.ai.agent.jmeter.ElementIdResolver;
+import org.qainsights.jmeter.ai.agent.jmeter.JavaSamplerClients;
 import org.qainsights.jmeter.ai.agent.schema.SchemaGrounding;
 import org.qainsights.jmeter.ai.agent.tool.Tool;
 import org.qainsights.jmeter.ai.agent.tool.ToolResult;
@@ -19,21 +21,26 @@ import static org.junit.jupiter.api.Assertions.*;
 class AddElementHandlerTest {
 
     /** Records the last call and, when enabled, attaches a real child so ids resolve. */
-    private static final class FakeAdder implements ElementAdder {
+    private static final class FakeAdder {
         JMeterTreeNode lastParent;
         String lastAlias;
         String lastName;
         boolean succeed = true;
 
-        @Override
-        public JMeterTreeNode add(JMeterTreeNode parent, String addAlias, String name) {
+        TestElement create(JMeterTreeNode parent, String addAlias, String name) {
             this.lastParent = parent;
             this.lastAlias = addAlias;
             this.lastName = name;
+            return "regexuserparameters".equals(addAlias)
+                    ? new org.apache.jmeter.protocol.http.modifier.RegExUserParameters()
+                    : node(name == null ? addAlias : name).getTestElement();
+        }
+
+        JMeterTreeNode insert(JMeterTreeNode parent, TestElement element) {
             if (!succeed) {
                 return null;
             }
-            JMeterTreeNode child = node(name == null ? addAlias : name);
+            JMeterTreeNode child = new JMeterTreeNode(element, null);
             parent.add(child);
             return child;
         }
@@ -58,7 +65,8 @@ class AddElementHandlerTest {
         JMeterTreeNode wrapperRoot = new JMeterTreeNode();
         wrapperRoot.add(root);
         adder = new FakeAdder();
-        handler = new AddElementHandler(() -> wrapperRoot, new ElementIdResolver(), new SchemaGrounding(), adder);
+        handler = new AddElementHandler(() -> wrapperRoot, new ElementIdResolver(), new SchemaGrounding(),
+                adder::create, adder::insert, JavaSamplerClients::configure, EdtExecutor.direct());
         tool = handler.tool();
     }
 
@@ -90,7 +98,10 @@ class AddElementHandlerTest {
 
     @Test
     void add_regularExpressionUserParametersDisplayName_delegatesWithAlias() {
-        ToolResult r = tool.execute(args("Regular Expression User Parameters", "Test Plan/Thread Group", null));
+        var arguments = args("Regular Expression User Parameters", "Test Plan/Thread Group", null);
+        arguments.put("config", Map.of("RegExUserParameters.regex_ref_name", "parts",
+                "RegExUserParameters.param_names_gr_nr", 1, "RegExUserParameters.param_values_gr_nr", 2));
+        ToolResult r = tool.execute(arguments);
 
         assertTrue(r.isSuccess());
         assertEquals("regexuserparameters", adder.lastAlias);
@@ -134,7 +145,8 @@ class AddElementHandlerTest {
     @Test
     void add_noTestPlan_returnsError() {
         AddElementHandler noPlan = new AddElementHandler(() -> null, new ElementIdResolver(),
-                new SchemaGrounding(), adder);
+                new SchemaGrounding(), adder::create, adder::insert, JavaSamplerClients::configure,
+                EdtExecutor.direct());
         ToolResult r = noPlan.tool().execute(args("HTTPSamplerProxy", "Test Plan", null));
         assertFalse(r.isSuccess());
         assertEquals(AddElementHandler.ERR_NO_TEST_PLAN, r.getErrorCode());

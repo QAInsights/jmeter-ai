@@ -9,7 +9,11 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
+import org.apache.jmeter.config.Arguments;
+import org.apache.jmeter.testelement.TestElement;
+import org.apache.jmeter.testelement.property.CollectionProperty;
 import org.qainsights.jmeter.ai.agent.jmeter.JavaSamplerClients;
 
 /**
@@ -18,11 +22,22 @@ import org.qainsights.jmeter.ai.agent.jmeter.JavaSamplerClients;
  * exact keys instead of guessing. Keys match JMeter's real property names (the
  * same keys {@code get_element_config} reports for a live element).
  * <p>
- * This is a representative subset of high-value types, not an exhaustive list.
- * For any type not covered here, the agent should add the element and inspect it
- * live with {@code get_element_config}.
+ * This covers minimum creation requirements and commonly edited fields, not every JMeter option.
  */
 public final class ElementPropertyCatalog {
+
+    private enum InitialValue {
+        NATIVE_DEFAULT("usable native default"),
+        REQUIRED("required user intent"),
+        ALTERNATIVE("required user intent (alternative)"),
+        PLAN_DEPENDENT("depends on the plan");
+
+        private final String label;
+
+        InitialValue(String label) {
+            this.label = label;
+        }
+    }
 
     /** A single settable property: its exact key, value type, description and (if enum-like) allowed values. */
     public static final class Property {
@@ -31,17 +46,24 @@ public final class ElementPropertyCatalog {
         private final String description;
         private final List<String> allowedValues;
         private final boolean strict;
+        private final InitialValue initial;
 
         Property(String key, String type, String description, List<String> allowedValues) {
             this(key, type, description, allowedValues, false);
         }
 
         Property(String key, String type, String description, List<String> allowedValues, boolean strict) {
+            this(key, type, description, allowedValues, strict, InitialValue.NATIVE_DEFAULT);
+        }
+
+        private Property(String key, String type, String description, List<String> allowedValues,
+                         boolean strict, InitialValue initial) {
             this.key = key;
             this.type = type;
             this.description = description;
             this.allowedValues = allowedValues;
             this.strict = strict;
+            this.initial = initial;
         }
 
         public String getKey() {
@@ -204,6 +226,8 @@ public final class ElementPropertyCatalog {
     private static Map<String, List<String>> buildListProperties() {
         Map<String, List<String>> map = new LinkedHashMap<>();
         map.put("responseassertion", Collections.singletonList("Asserion.test_strings"));
+        map.put("userparameters", List.of("UserParameters.names"));
+        map.put("modulecontroller", List.of("ModuleController.node_path"));
         return Collections.unmodifiableMap(map);
     }
 
@@ -268,6 +292,9 @@ public final class ElementPropertyCatalog {
         map.put("arguments", Collections.singletonList("Arguments.arguments"));
         map.put("authmanager", Collections.singletonList("AuthManager.auth_list"));
         map.put("httpsamplerproxy", Collections.singletonList("HTTPsampler.Arguments"));
+        map.put("backendlistener", List.of("arguments"));
+        map.put("javasampler", List.of("arguments"));
+        map.put("userparameters", List.of("UserParameters.thread_values"));
         return Collections.unmodifiableMap(map);
     }
 
@@ -283,15 +310,149 @@ public final class ElementPropertyCatalog {
         StringBuilder sb = new StringBuilder("Common properties (key : type - description):\n");
         for (Property p : props) {
             sb.append("- ").append(p.getKey()).append(" : ").append(p.getType())
-                    .append(" - ").append(p.getDescription());
+                    .append(" [").append(p.initial.label).append("] - ").append(p.getDescription());
             if (!p.getAllowedValues().isEmpty()) {
                 sb.append(" Allowed: ").append(String.join(", ", p.getAllowedValues())).append('.');
             }
             sb.append('\n');
         }
-        sb.append("Use update_element_property for scalar values only. For lists, use the tool named in "
-                + "the property's description. Use the exact property keys above.");
+        sb.append("For creation, pass initial values in add_element.config. "
+                + "Use update_element_property for scalar values only. For existing lists, use "
+                + "set_property_list for strings and set_structured_property_list for objects.");
         return sb.toString();
+    }
+
+    public static String describeCreation(String type) {
+        String properties = describe(type);
+        return properties.isEmpty() ? "Initial configuration: usable native defaults; no required fields." : properties;
+    }
+
+    public static List<String> missingInitialProperties(String type, TestElement element, Set<String> supplied) {
+        List<String> missing = new ArrayList<>();
+        for (Property property : propertiesFor(type)) {
+            if (property.initial != InitialValue.REQUIRED) {
+                continue;
+            }
+            String key = property.key;
+            if ("BackendListener".equals(type) && "arguments".equals(key)) {
+                var value = element.getProperty(key).getObjectValue();
+                if (!supplied.contains(key) || !(value instanceof Arguments args) || !hasBackendEndpoint(element, args)) {
+                    missing.add("arguments (include the backend endpoint)");
+                }
+                continue;
+            }
+            if ("JDBCSampler".equals(type) && "query".equals(key)
+                    && List.of("Commit", "Rollback", "AutoCommit(true)", "AutoCommit(false)")
+                            .contains(element.getPropertyAsString("queryType"))) {
+                continue;
+            }
+            if (!supplied.contains(key) || !hasValue(element, key)) {
+                missing.add(key);
+            }
+        }
+        if (type.startsWith("JSR223") && !hasValue(element, "script") && !hasValue(element, "filename")) {
+            missing.add("script or filename");
+        }
+        if ("BoundaryExtractor".equals(type) && !supplied.contains("BoundaryExtractor.lboundary")
+                && !supplied.contains("BoundaryExtractor.rboundary")) {
+            missing.add("BoundaryExtractor.lboundary or BoundaryExtractor.rboundary (empty is allowed)");
+        }
+        if ("JSONPathAssertion".equals(type) && element.getPropertyAsBoolean("JSONVALIDATION")
+                && !element.getPropertyAsBoolean("EXPECT_NULL") && !supplied.contains("EXPECTED_VALUE")) {
+            missing.add("EXPECTED_VALUE (may be empty)");
+        }
+        return missing;
+    }
+
+    public static Optional<String> invalidInitialCombination(String type, TestElement element) {
+        if ("JSONPostProcessor".equals(type)) {
+            String names = element.getPropertyAsString("JSONPostProcessor.referenceNames");
+            String paths = element.getPropertyAsString("JSONPostProcessor.jsonPathExprs");
+            String defaults = element.getPropertyAsString("JSONPostProcessor.defaultValues");
+            if (List.of(names, paths, defaults).stream().noneMatch(value -> value.contains("${"))
+                    && (names.split(";").length != paths.split(";").length
+                            || names.split(";").length != defaults.split(";").length)) {
+                return Optional.of("JSON extractor variable names, paths and defaults must have the same "
+                        + "number of semicolon-separated values.");
+            }
+            String matches = element.getPropertyAsString("JSONPostProcessor.match_numbers");
+            if (!matches.isBlank() && !matches.contains("${")) {
+                String[] numbers = matches.split(";");
+                for (String number : numbers) {
+                    try {
+                        Integer.parseInt(number.trim());
+                    } catch (NumberFormatException e) {
+                        return Optional.of("JSONPostProcessor.match_numbers must contain semicolon-separated "
+                                + "integers or JMeter expressions.");
+                    }
+                }
+                if (!defaults.contains("${") && numbers.length > defaults.split(";").length) {
+                    return Optional.of("JSONPostProcessor.match_numbers cannot contain more entries than "
+                            + "JSONPostProcessor.defaultValues.");
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    public static Optional<String> invalidInitialValue(String type, String key, String value) {
+        String literal = value.trim();
+        if (literal.isEmpty() || literal.contains("${")) {
+            return Optional.empty();
+        }
+        for (Property property : propertiesFor(type)) {
+            if (property.key.equals(key)) {
+                try {
+                    switch (property.type) {
+                        case "int" -> Integer.parseInt(literal);
+                        case "long" -> Long.parseLong(literal);
+                        case "double" -> {
+                            if (!Double.isFinite(Double.parseDouble(literal))) {
+                                throw new NumberFormatException();
+                            }
+                        }
+                        default -> { }
+                    }
+                } catch (NumberFormatException e) {
+                    return Optional.of("Expected " + property.type + " or a JMeter expression for '" + key + "'.");
+                }
+            }
+        }
+        if ("Assertion.test_type".equals(key)) {
+            int mask = Integer.parseInt(literal);
+            if ((mask & ~63) != 0 || Integer.bitCount(mask & 27) != 1) {
+                return Optional.of("Assertion.test_type needs exactly one of 1, 2, 8 or 16, optionally plus 4 or 32.");
+            }
+        }
+        if ("ConstantThroughputTimer".equals(type) && "throughput".equals(key)
+                && Double.parseDouble(literal) <= 0) {
+            return Optional.of("'throughput' must be greater than zero.");
+        }
+        return Optional.empty();
+    }
+
+    private static boolean hasBackendEndpoint(TestElement element, Arguments arguments) {
+        Map<String, String> values = arguments.getArgumentsAsMap();
+        String type = element.getPropertyAsString("classname");
+        if (type.endsWith(".GraphiteBackendListenerClient")) {
+            return !values.getOrDefault("graphiteHost", "").isBlank();
+        }
+        if (type.endsWith(".InfluxdbBackendListenerClient")) {
+            return !values.getOrDefault("influxdbUrl", "").isBlank();
+        }
+        return values.values().stream().anyMatch(value -> !value.isBlank());
+    }
+
+    private static boolean hasValue(TestElement element, String key) {
+        if (element.getProperty(key) instanceof CollectionProperty values) {
+            for (var value : values) {
+                if (!value.getStringValue().isBlank()) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        return !element.getPropertyAsString(key).isBlank();
     }
 
     private static Map<String, List<Property>> build() {
@@ -304,10 +465,23 @@ public final class ElementPropertyCatalog {
 
         put(map, "JavaSampler",
                 p("classname", "string", "Full JavaSamplerClient class name from list_java_sampler_clients. "
-                        + "Set it on add_element or update_element_property; matching parameter values are retained."));
+                        + "Defaults to JavaTest; matching parameter values are retained."),
+                p("arguments", "list<object>", "Client parameter overrides shaped {name, value}."));
+
+        put(map, "BackendListener", p("classname", "string", "Installed backend client (defaults to Graphite)."),
+                required("arguments", "list<object>", "Backend parameters shaped {name, value}; include graphiteHost "
+                        + "for Graphite or influxdbUrl for InfluxDB. Use the client's endpoint parameter for other clients."));
+
+        put(map, "UserParameters",
+                required("UserParameters.names", "list<string>",
+                        "Variable names in display order. Editing the list keeps values for retained names."),
+                required("UserParameters.thread_values", "list<object>",
+                        "One object per user, keyed by variable name; use an empty string for intentionally blank values."),
+                p("UserParameters.per_iteration", "bool", "Update once per iteration."));
 
         put(map, "HTTPSamplerProxy",
-                p("HTTPSampler.domain", "string", "Server name or IP (no scheme), e.g. example.com."),
+                dependent("HTTPSampler.domain", "string",
+                        "Server name or IP; can be inherited from HTTP Request Defaults or given in an absolute path."),
                 p("HTTPSampler.port", "int", "Server port; blank for protocol default."),
                 p("HTTPSampler.protocol", "string", "Scheme used to build the request URL.", "http", "https"),
                 p("HTTPSampler.path", "string", "Request path, e.g. /login."),
@@ -323,6 +497,13 @@ public final class ElementPropertyCatalog {
                         "This request's own parameters (the 'Parameters'/'Body Data' table). Not settable via "
                                 + "update_element_property - use set_structured_property_list with entries shaped "
                                 + "{name, value}."));
+        put(map, "ConfigTestElement",
+                p("HTTPSampler.domain", "string", "Server inherited by in-scope HTTP requests."),
+                p("HTTPSampler.port", "int", "Port inherited by in-scope HTTP requests."),
+                p("HTTPSampler.protocol", "string", "Protocol inherited by in-scope HTTP requests."),
+                p("HTTPSampler.path", "string", "Path inherited by in-scope HTTP requests."),
+                p("HTTPSampler.connect_timeout", "int", "Inherited connect timeout in milliseconds."),
+                p("HTTPSampler.response_timeout", "int", "Inherited response timeout in milliseconds."));
 
         put(map, "ThreadGroup",
                 p("ThreadGroup.num_threads", "int", "Number of virtual users (threads)."),
@@ -332,7 +513,79 @@ public final class ElementPropertyCatalog {
                 p("ThreadGroup.scheduler", "bool", "Enable the scheduler (needed for duration/delay)."),
                 p("ThreadGroup.duration", "int", "Run duration in seconds (scheduler must be true)."),
                 p("ThreadGroup.delay", "int", "Startup delay in seconds (scheduler must be true)."),
-                p("ThreadGroup.same_user_on_next_iteration", "bool", "Reuse the same user across iterations."));
+                p("ThreadGroup.same_user_on_next_iteration", "bool", "Reuse the same user across iterations."),
+                p("LoopController.loops", "int", "Loop count for each user (defaults to one)."));
+
+        put(map, "JDBCSampler", required("dataSource", "string", "Name of the JDBC connection pool variable."),
+                required("query", "string", "SQL statement; not used for Commit, Rollback or AutoCommit."),
+                p("queryType", "string", "JDBC statement type (defaults to Select Statement)."),
+                p("queryArguments", "string", "Prepared/callable statement argument values."),
+                p("queryArgumentsTypes", "string", "SQL argument types for prepared/callable statements."));
+        put(map, "TCPSampler", required("TCPSampler.server", "string", "TCP server host."),
+                required("TCPSampler.port", "int", "TCP server port."),
+                p("TCPSampler.request", "string", "Data to send; may be empty."));
+        put(map, "FTPSampler", required("FTPSampler.server", "string", "FTP server host."),
+                required("FTPSampler.filename", "string", "Remote file path."),
+                p("FTPSampler.port", "int", "FTP server port; blank uses the protocol default."),
+                p("FTPSampler.upload", "bool", "Upload instead of download."),
+                p("FTPSampler.localfilename", "string", "Local file to send or save."),
+                p("FTPSampler.inputdata", "string", "Inline data to upload instead of a file."));
+        put(map, "SystemSampler", required("SystemSampler.command", "string", "Executable to run."));
+        put(map, "ForeachController", required("ForeachController.inputVal", "string", "Input variable prefix."),
+                required("ForeachController.returnVal", "string", "Output variable name."));
+        put(map, "ModuleController", dependent("ModuleController.node_path", "list<string>",
+                "Plan-specific path to the referenced controller; set the target in JMeter."));
+        put(map, "TestAction",
+                p("ActionProcessor.action", "int", "Flow-control action (defaults to Pause)."),
+                p("ActionProcessor.duration", "long", "Pause time in milliseconds (defaults to zero)."),
+                p("ActionProcessor.target", "int", "Action target (defaults to current thread)."));
+        put(map, "WhileController", p("WhileController.condition", "string", "Condition; blank uses JMeter semantics."));
+        put(map, "LoopController", p("LoopController.loops", "int", "Loop count (defaults to one)."));
+        put(map, "GenericController");
+        put(map, "OnceOnlyController");
+        put(map, "TransactionController",
+                p("TransactionController.includeTimers", "bool", "Include timer and processing duration."),
+                p("TransactionController.parent", "bool", "Generate parent sample."));
+        put(map, "RunTime", p("RunTime.seconds", "int", "Maximum controller runtime, defaults to one second."));
+        put(map, "InterleaveControl", p("InterleaveControl.accrossThreads", "bool", "Interleave across threads."),
+                p("InterleaveControl.style", "int", "Interleave style."));
+        put(map, "RandomController", p("InterleaveControl.style", "int", "Selection style."));
+        put(map, "ThroughputController",
+                p("ThroughputController.style", "int", "Mode: total executions or percentage."),
+                p("ThroughputController.maxThroughput", "int", "Maximum number of executions in total mode."),
+                p("ThroughputController.percentThroughput", "double", "Percentage of executions in percent mode."),
+                p("ThroughputController.perThread", "bool", "Apply throughput per user."));
+        put(map, "SwitchController", p("SwitchController.value", "string", "Child name or index; blank uses JMeter's default."));
+        put(map, "CounterConfig", required("CounterConfig.name", "string", "Counter variable name."),
+                p("CounterConfig.start", "long", "Starting value (defaults to zero)."),
+                required("CounterConfig.incr", "long", "Increment."),
+                p("CounterConfig.end", "long", "Optional upper bound."));
+        put(map, "RandomVariableConfig", required("variableName", "string", "Output variable name."),
+                required("maximumValue", "long", "Maximum random value."),
+                p("minimumValue", "long", "Minimum random value (defaults to one)."));
+        put(map, "RegExUserParameters",
+                required("RegExUserParameters.regex_ref_name", "string", "Reference name of the upstream extractor."),
+                required("RegExUserParameters.param_names_gr_nr", "int", "Capture group for parameter names."),
+                required("RegExUserParameters.param_values_gr_nr", "int", "Capture group for parameter values."));
+        put(map, "XPathExtractor", required("XPathExtractor.refname", "string", "Output variable name."),
+                required("XPathExtractor.xpathQuery", "string", "XPath expression."));
+        put(map, "BoundaryExtractor", required("BoundaryExtractor.refname", "string", "Output variable name."),
+                alternative("BoundaryExtractor.lboundary", "Left boundary; supply at least one boundary key. "
+                        + "An empty left boundary starts at the beginning of the input."),
+                alternative("BoundaryExtractor.rboundary", "Right boundary; supply at least one boundary key. "
+                        + "An empty right boundary ends at the end of the input."));
+        put(map, "HtmlExtractor", required("HtmlExtractor.refname", "string", "Output variable name."),
+                required("HtmlExtractor.expr", "string", "CSS selector."),
+                p("HtmlExtractor.attribute", "string", "Attribute to extract; blank extracts text."));
+        put(map, "XPathAssertion", p("XPath.xpath", "string", "XPath expression; defaults to /."));
+        for (String listener : List.of("ViewResultsTree", "AggregateReport", "SummaryReport")) {
+            put(map, listener, p("filename", "string", "Optional results output filename; blank writes no file."));
+        }
+        put(map, "CookieManager",
+                p("CookieManager.clearEachIteration", "bool", "Clear cookies on each iteration (defaults to false)."));
+        put(map, "CacheManager",
+                p("clearEachIteration", "bool", "Clear cache on each iteration (defaults to false)."),
+                p("useExpires", "bool", "Honor cache-control and Expires headers (defaults to true)."));
 
         put(map, "ConstantTimer",
                 p("ConstantTimer.delay", "int", "Fixed delay before each sampler, in milliseconds."));
@@ -342,7 +595,7 @@ public final class ElementPropertyCatalog {
                 p("RandomTimer.range", "double", "Maximum random component of the delay, in ms."));
 
         put(map, "ConstantThroughputTimer",
-                p("throughput", "double", "Target throughput in samples per minute."),
+                required("throughput", "double", "Positive target throughput in samples per minute."),
                 oneOf("calcMode", "int", "Throughput scope for pacing (JMeter 5.6.x uses the plain int form below).",
                         "0 (this thread only)", "1 (all active threads)",
                         "2 (all active threads in current thread group)",
@@ -354,7 +607,7 @@ public final class ElementPropertyCatalog {
                 p("LoopController.continue_forever", "bool", "Loop forever regardless of the loop count."));
 
         put(map, "IfController",
-                p("IfController.condition", "string", "Condition expression or (with useExpression) a __groovy/JS expr."),
+                required("IfController.condition", "string", "Condition; in expression mode it must resolve to true to run the children."),
                 p("IfController.useExpression", "bool", "Interpret the condition as an expression (recommended)."),
                 p("IfController.evaluateAll", "bool", "Evaluate the condition for every child."));
 
@@ -366,7 +619,7 @@ public final class ElementPropertyCatalog {
                 p("TransactionController.includeTimers", "bool", "Include timer/processor time in the transaction."));
 
         put(map, "CSVDataSet",
-                p("filename", "string", "Path to the CSV file."),
+                required("filename", "string", "Path to the CSV file."),
                 p("variableNames", "string", "Comma-separated variable names for the columns."),
                 p("delimiter", "string", "Column delimiter (default ,)."),
                 p("ignoreFirstLine", "bool", "Skip the first line (header)."),
@@ -386,67 +639,80 @@ public final class ElementPropertyCatalog {
                         "Bitmask: pick exactly one base value, optionally add 4 and/or 32 as modifiers.",
                         "1 (Matches)", "2 (Contains)", "8 (Equals)", "16 (Substring)",
                         "4 (Not, additive modifier)", "32 (Or, additive modifier)"),
-                p("Asserion.test_strings", "list<string>",
+                required("Asserion.test_strings", "list<string>",
                         "Patterns to test (note: JMeter's own property name has a typo, 'Asserion'). "
                                 + "Not settable via update_element_property - use set_property_list instead."));
 
         put(map, "RegexExtractor",
-                p("RegexExtractor.refname", "string", "Variable name to store the captured value."),
-                p("RegexExtractor.regex", "string", "Regular expression with a capture group."),
-                p("RegexExtractor.template", "string", "Group template, e.g. $1$."),
+                required("RegexExtractor.refname", "string", "Variable name to store the captured value."),
+                required("RegexExtractor.regex", "string", "Regular expression with a capture group."),
+                required("RegexExtractor.template", "string", "Group template, e.g. $1$."),
                 p("RegexExtractor.match_number", "int", "Match to use: 0=random, n=nth, -1=all."),
                 p("RegexExtractor.default", "string", "Default value when no match is found."));
 
         put(map, "JSONPostProcessor",
-                p("JSONPostProcessor.referenceNames", "string", "Variable name(s) to store extracted value(s)."),
-                p("JSONPostProcessor.jsonPathExprs", "string", "JSONPath expression(s), e.g. $.token."),
-                p("JSONPostProcessor.match_numbers", "int", "Match to use: 0=random, n=nth, -1=all."),
+                required("JSONPostProcessor.referenceNames", "string", "Variable name(s) to store extracted value(s)."),
+                required("JSONPostProcessor.jsonPathExprs", "string", "JSONPath expression(s), e.g. $.token."),
+                p("JSONPostProcessor.match_numbers", "string", "Semicolon-separated match numbers: 0=random, n=nth, -1=all."),
                 p("JSONPostProcessor.defaultValues", "string", "Default value when no match is found."));
 
         put(map, "DebugSampler",
                 p("displayJMeterProperties", "bool", "Include JMeter properties in the output."),
                 p("displayJMeterVariables", "bool", "Include JMeter variables in the output."),
                 p("displaySystemProperties", "bool", "Include system properties in the output."));
+        put(map, "DebugPostProcessor",
+                p("displayJMeterProperties", "bool", "Include JMeter properties in the output."),
+                p("displayJMeterVariables", "bool", "Include JMeter variables in the output."),
+                p("displaySamplerProperties", "bool", "Include sampler properties in the output."),
+                p("displaySystemProperties", "bool", "Include system properties in the output."));
 
         put(map, "JSR223Sampler",
-                p("script", "string", "Script body to execute."),
+                alternative("script", "Script body to execute if filename is not supplied."),
                 p("scriptLanguage", "string",
                         "Scripting engine; availability depends on installed JSR223 engines. groovy is bundled and recommended.",
                         "groovy", "beanshell", "javascript", "jexl3"),
                 p("parameters", "string", "String available to the script as the Parameters/args variable."),
                 p("cacheKey", "string", "Compiled-script cache key; blank disables caching."),
-                p("filename", "string", "Optional external script file path (used instead of script)."));
+                alternative("filename", "External script file path (used instead of script)."));
 
         put(map, "JSR223PreProcessor",
-                p("script", "string", "Script body to execute before the sampler runs."),
+                alternative("script", "Script body to execute before the sampler runs if filename is not supplied."),
                 p("scriptLanguage", "string",
                         "Scripting engine; availability depends on installed JSR223 engines. groovy is bundled and recommended.",
                         "groovy", "beanshell", "javascript", "jexl3"),
                 p("parameters", "string", "String available to the script as the Parameters/args variable."),
                 p("cacheKey", "string", "Compiled-script cache key; blank disables caching."),
-                p("filename", "string", "Optional external script file path (used instead of script)."));
+                alternative("filename", "External script file path (used instead of script)."));
 
         put(map, "JSR223PostProcessor",
-                p("script", "string", "Script body to execute after the sampler runs."),
+                alternative("script", "Script body to execute after the sampler runs if filename is not supplied."),
                 p("scriptLanguage", "string",
                         "Scripting engine; availability depends on installed JSR223 engines. groovy is bundled and recommended.",
                         "groovy", "beanshell", "javascript", "jexl3"),
                 p("parameters", "string", "String available to the script as the Parameters/args variable."),
                 p("cacheKey", "string", "Compiled-script cache key; blank disables caching."),
-                p("filename", "string", "Optional external script file path (used instead of script)."));
+                alternative("filename", "External script file path (used instead of script)."));
+
+        put(map, "JSR223Timer", alternative("script", "Script returning a delay in milliseconds if no file is supplied."),
+                alternative("filename", "External script file path (used instead of script)."),
+                p("scriptLanguage", "string", "JSR223 engine (defaults to groovy)."));
+        put(map, "JSR223Assertion", alternative("script", "Script that evaluates the sample if no file is supplied."),
+                alternative("filename", "External script file path (used instead of script)."),
+                p("scriptLanguage", "string", "JSR223 engine (defaults to groovy)."));
 
         put(map, "DurationAssertion",
-                p("DurationAssertion.duration", "long", "Maximum allowed sample duration, in milliseconds."));
+                required("DurationAssertion.duration", "long", "Maximum allowed sample duration, in milliseconds."));
 
         put(map, "SizeAssertion",
-                p("SizeAssertion.size", "long", "Response size to compare against, in bytes."),
+                required("SizeAssertion.size", "long", "Response size to compare against, in bytes."),
                 oneOf("SizeAssertion.operator", "int", "Comparison operator.",
                         "1 (equal)", "2 (not equal)", "3 (greater than)", "4 (less than)",
                         "5 (greater-or-equal)", "6 (less-or-equal)"));
 
         put(map, "JSONPathAssertion",
-                p("JSON_PATH", "string", "JSONPath expression to evaluate, e.g. $.status."),
-                p("EXPECTED_VALUE", "string", "Expected value at that path (only checked if JSONVALIDATION is true)."),
+                required("JSON_PATH", "string", "JSONPath expression to evaluate, e.g. $.status."),
+                p("EXPECTED_VALUE", "string", "Supply when JSONVALIDATION is true and EXPECT_NULL is false; "
+                        + "an empty string is allowed."),
                 p("JSONVALIDATION", "bool", "Enable validating the extracted value against EXPECTED_VALUE."),
                 p("EXPECT_NULL", "bool", "Assert the extracted value is null."),
                 p("INVERT", "bool", "Invert the assertion result."),
@@ -455,6 +721,9 @@ public final class ElementPropertyCatalog {
         put(map, "GaussianRandomTimer",
                 p("ConstantTimer.delay", "int", "Constant offset added to the random delay, in ms."),
                 p("RandomTimer.range", "double", "Standard deviation of the Gaussian random delay, in ms."));
+        put(map, "PoissonRandomTimer",
+                p("ConstantTimer.delay", "int", "Constant offset added to the random delay, in ms."),
+                p("RandomTimer.range", "double", "Lambda for the Poisson distribution."));
 
         put(map, "HeaderManager",
                 p("HeaderManager.headers", "list<object>",
@@ -474,6 +743,18 @@ public final class ElementPropertyCatalog {
                                 + "domain, realm, mechanism}; mechanism is one of BASIC_DIGEST, BASIC, DIGEST, KERBEROS."));
 
         return Collections.unmodifiableMap(map);
+    }
+
+    private static Property required(String key, String type, String description) {
+        return new Property(key, type, description, List.of(), false, InitialValue.REQUIRED);
+    }
+
+    private static Property alternative(String key, String description) {
+        return new Property(key, "string", description, List.of(), false, InitialValue.ALTERNATIVE);
+    }
+
+    private static Property dependent(String key, String type, String description) {
+        return new Property(key, type, description, List.of(), false, InitialValue.PLAN_DEPENDENT);
     }
 
     private static void put(Map<String, List<Property>> map, String type, Property... props) {

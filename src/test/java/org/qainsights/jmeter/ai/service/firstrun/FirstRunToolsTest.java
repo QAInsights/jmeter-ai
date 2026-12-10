@@ -11,7 +11,9 @@ import org.apache.jmeter.threads.ThreadGroup;
 import org.apache.jmeter.util.JMeterUtils;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.qainsights.jmeter.ai.agent.jmeter.EdtExecutor;
 import org.qainsights.jmeter.ai.agent.jmeter.ElementIdResolver;
+import org.qainsights.jmeter.ai.agent.jmeter.JavaSamplerClients;
 import org.qainsights.jmeter.ai.agent.jmeter.PropertyListUpdater;
 import org.qainsights.jmeter.ai.agent.jmeter.TestRunSummary;
 import org.qainsights.jmeter.ai.agent.schema.SchemaGrounding;
@@ -81,10 +83,10 @@ class FirstRunToolsTest {
     }
 
     @Test
-    void extraInstructionsMatchSetPropertyListSchemaAndAllowSafeTypes() {
+    void extraInstructionsMatchAddElementConfigAndAllowSafeTypes() {
         String instructions = FirstRunTools.buildExtraInstructions(FirstRunTarget.demoTarget(), true);
-        assertTrue(instructions.contains("property='Asserion.test_strings'"));
-        assertTrue(instructions.contains("values=['2[0-9][0-9]']"));
+        assertTrue(instructions.contains("add_element.config"));
+        assertTrue(instructions.contains("'Asserion.test_strings': ['2[0-9][0-9]']"));
         assertTrue(instructions.contains("Assertion.test_type='1' (Matches)"));
         assertTrue(instructions.contains("Expected a 2xx response code"));
         assertFalse(instructions.contains("property_name="));
@@ -115,11 +117,12 @@ class FirstRunToolsTest {
                 () -> root,
                 new ElementIdResolver(),
                 new SchemaGrounding(),
-                (parent, alias, name) -> {
-                    JMeterTreeNode child = new JMeterTreeNode(new HTTPSamplerProxy(), model);
+                (parent, alias, name) -> new HTTPSamplerProxy(),
+                (parent, element) -> {
+                    JMeterTreeNode child = new JMeterTreeNode(element, model);
                     model.insertNodeInto(child, parent, 0);
                     return child;
-                });
+                }, JavaSamplerClients::configure, EdtExecutor.direct());
         ToolResult ok = rawAdd.tool().execute(Map.of(
                 "element_type", "HTTPSamplerProxy",
                 "parent_id", new ElementIdResolver().idOf(tgNode)));
