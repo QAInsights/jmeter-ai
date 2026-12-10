@@ -211,6 +211,7 @@ class AtomicAddElementTest {
             case "FTPSampler" -> Map.of("FTPSampler.server", "localhost", "FTPSampler.filename", "/example.txt",
                     "FTPSampler.upload", false);
             case "SystemSampler" -> Map.of("SystemSampler.command", "echo");
+            case "IfController" -> Map.of("IfController.condition", "${shouldRun}");
             case "ConstantThroughputTimer" -> Map.of("throughput", 120);
             case "ForeachController" -> Map.of("ForeachController.inputVal", "items", "ForeachController.returnVal", "item");
             case "ResponseAssertion" -> Map.of("Assertion.test_field", "Assertion.response_code",

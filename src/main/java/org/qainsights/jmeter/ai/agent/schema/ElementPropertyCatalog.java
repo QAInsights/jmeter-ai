@@ -541,7 +541,6 @@ public final class ElementPropertyCatalog {
                 p("ActionProcessor.action", "int", "Flow-control action (defaults to Pause)."),
                 p("ActionProcessor.duration", "long", "Pause time in milliseconds (defaults to zero)."),
                 p("ActionProcessor.target", "int", "Action target (defaults to current thread)."));
-        put(map, "IfController", p("IfController.condition", "string", "Condition; blank uses JMeter semantics."));
         put(map, "WhileController", p("WhileController.condition", "string", "Condition; blank uses JMeter semantics."));
         put(map, "LoopController", p("LoopController.loops", "int", "Loop count (defaults to one)."));
         put(map, "GenericController");
@@ -610,7 +609,7 @@ public final class ElementPropertyCatalog {
                 p("LoopController.continue_forever", "bool", "Loop forever regardless of the loop count."));
 
         put(map, "IfController",
-                p("IfController.condition", "string", "Condition expression or (with useExpression) a __groovy/JS expr."),
+                required("IfController.condition", "string", "Condition; in expression mode it must resolve to true to run the children."),
                 p("IfController.useExpression", "bool", "Interpret the condition as an expression (recommended)."),
                 p("IfController.evaluateAll", "bool", "Evaluate the condition for every child."));
 
