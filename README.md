@@ -1037,7 +1037,7 @@ The agent has 24 tools at its disposal. Jev Smart Routing can advertise a focuse
 
 | Tool | What it does |
 |------|--------------|
-| `add_element` | Adds a new element (e.g. `HTTPSamplerProxy`) as a child of a parent element. |
+| `add_element` | Adds a new element under a parent, applying optional scalar and list properties in `config` before insertion. |
 | `update_element_property` | Sets a scalar property (e.g. `HTTPSampler.path`) on an element; rejects unknown keys when a catalog suggestion exists. |
 | `set_property_list` | Sets a flat string-list property (e.g. `ResponseAssertion` test patterns). |
 | `set_structured_property_list` | Sets a structured list (e.g. `HeaderManager.headers`, `Arguments.arguments`, `AuthManager.auth_list`). |
@@ -1102,10 +1102,14 @@ Codex, Claude Code and OpenCode use the same registry-driven JSON tool protocol,
 
 1. You type a request in the chat box (e.g. *"Add an HTTP Request under the Thread Group and set its path to /login"*)
 2. The agent reads the current tree state via `get_tree_state`
-3. It calls `add_element` to create the HTTP Request sampler
-4. It calls `update_element_property` to set the path
-5. It calls `get_element_config` to verify the change
-6. It responds with a natural-language summary
+3. It reads the creation requirements with `get_element_schema`
+4. It calls `add_element` with `config: {"HTTPSampler.path": "/login"}`
+5. It verifies the configured element with `get_element_config` and summarizes the change
+
+Use property keys from `get_element_schema` in `add_element.config`. For example, a Response Assertion can use
+`{"Assertion.test_field":"Assertion.response_code","Assertion.test_type":8,"patterns":["200"]}`.
+The agent asks for missing required values instead of inserting a blank element. Rejected configurations do not
+change the tree or its undo history. Existing elements can still be edited with the scalar and list tools.
 
 Each tool call and result is streamed to the chat in real time, so you can follow along. The agent's final answer is replayed token-by-token (gated by `jmeter.ai.streaming.enabled`).
 
@@ -1122,9 +1126,9 @@ Try these in the chat box with Agent Mode enabled and a Claude, OpenAI, Google G
 
 | Request | What the agent does |
 |---------|-------------------|
-| *Add an HTTP Request under the Thread Group and set its path to /login* | `get_tree_state` → `add_element` → `update_element_property` → `get_element_config` |
+| *Add an HTTP Request under the Thread Group and set its path to /login* | `get_tree_state` → `get_element_schema` → `add_element` with the path in `config` → `get_element_config` |
 | *Disable the second HTTP Request* | `get_tree_state` → `toggle_element` |
-| *Add a Response Assertion that checks for 200* | `get_tree_state` → `add_element` → `set_property_list` |
+| *Add a Response Assertion that checks for 200* | `get_tree_state` → `get_element_schema` → `add_element` with the assertion field, match mode, and patterns in `config` |
 | *Move the JSON Extractor under the first HTTP Request* | `get_tree_state` → `move_element` (asks confirmation) |
 | *Run the test and tell me if it passed* | `run_test` → `get_test_results` |
 | *Find dynamic values that need correlation* | `find_correlation_candidates` |

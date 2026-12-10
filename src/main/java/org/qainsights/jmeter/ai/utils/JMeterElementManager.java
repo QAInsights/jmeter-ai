@@ -513,9 +513,11 @@ public class JMeterElementManager {
                 : guiClass.getDeclaredConstructor().newInstance();
         gui.clearGui();
         TestElement element = configureNewElement(gui.createTestElement(), normalizedType, name, info);
-        gui.clearGui();
-        gui.configure(element);
-        gui.modifyTestElement(element);
+        if (!"modulecontroller".equals(normalizedType)) {
+            gui.clearGui();
+            gui.configure(element);
+            gui.modifyTestElement(element);
+        }
         element.setEnabled(element.isEnabled());
         return element;
     }

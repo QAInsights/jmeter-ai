@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
@@ -15,6 +16,7 @@ import org.apache.jmeter.config.Arguments;
 import org.apache.jmeter.gui.GuiPackage;
 import org.apache.jmeter.gui.tree.JMeterTreeModel;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
+import org.apache.jmeter.modifiers.UserParameters;
 import org.apache.jmeter.protocol.http.control.AuthManager;
 import org.apache.jmeter.protocol.http.control.Authorization;
 import org.apache.jmeter.protocol.http.control.Header;
@@ -22,6 +24,7 @@ import org.apache.jmeter.protocol.http.control.HeaderManager;
 import org.apache.jmeter.protocol.http.sampler.HTTPSamplerBase;
 import org.apache.jmeter.protocol.http.util.HTTPArgument;
 import org.apache.jmeter.protocol.java.sampler.JavaSampler;
+import org.apache.jmeter.visualizers.backend.BackendListener;
 import org.apache.jmeter.testelement.TestElement;
 import org.apache.jmeter.testelement.TestElementSchema;
 import org.apache.jmeter.testelement.property.CollectionProperty;
@@ -111,38 +114,22 @@ public final class JMeterTreeMutator {
         if (!isValid(model, node) || property == null || property.trim().isEmpty()) {
             return false;
         }
-        String safeValue = value == null ? "" : value;
         AtomicReference<IllegalArgumentException> invalidValue = new AtomicReference<>();
         boolean updated = mutate(() -> {
-            TestElement target = resolvePropertyOwner(node.getTestElement(), property);
-            JMeterProperty existing = target.getProperty(property);
-            if (isNonScalar(existing)) {
-                log.warn("Refusing to overwrite non-scalar property '{}' on {} with a plain string value",
-                        property, target.getClass().getSimpleName());
-                return false;
-            }
-            HTTPSamplerBase sampler = target instanceof HTTPSamplerBase ? (HTTPSamplerBase) target : null;
-            boolean wasRaw = sampler != null && HTTPSamplerBase.POST_BODY_RAW.equals(property)
-                    && sampler.getPostBodyRaw();
             try {
-                if (target instanceof JavaSampler javaSampler && JavaSampler.CLASSNAME.equals(property)) {
+                String safeValue = value == null ? "" : value;
+                if (node.getTestElement() instanceof JavaSampler javaSampler && JavaSampler.CLASSNAME.equals(property)) {
                     if (safeValue.trim().equals(javaSampler.getClassname())) {
                         JavaSamplerClients.validate(node, safeValue);
                         return true;
                     }
                     configureJava.configure(node, javaSampler, safeValue);
-                } else {
-                    ScalarPropertyType.resolve(target, property, existing).write(target, property, safeValue);
+                } else if (!applyScalar(node.getTestElement(), property, safeValue)) {
+                    return false;
                 }
             } catch (InvalidScalarValueException | JavaSamplerClients.InvalidClientException e) {
                 invalidValue.set(e);
                 return false;
-            }
-            if (sampler != null) {
-                boolean raw = sampler.getPostBodyRaw();
-                if (raw || wasRaw) {
-                    normalizeHttpArgumentEncoding(sampler.getArguments(), raw);
-                }
             }
             nodeChanged(model, node);
             return true;
@@ -151,6 +138,21 @@ public final class JMeterTreeMutator {
             throw invalidValue.get();
         }
         return updated;
+    }
+
+    public static boolean applyScalar(TestElement element, String property, String value) {
+        TestElement target = resolvePropertyOwner(element, property);
+        JMeterProperty existing = target.getProperty(property);
+        if (isNonScalar(existing)) {
+            return false;
+        }
+        HTTPSamplerBase sampler = target instanceof HTTPSamplerBase http ? http : null;
+        boolean wasRaw = sampler != null && HTTPSamplerBase.POST_BODY_RAW.equals(property) && sampler.getPostBodyRaw();
+        ScalarPropertyType.resolve(target, property, existing).write(target, property, value);
+        if (sampler != null && (sampler.getPostBodyRaw() || wasRaw)) {
+            normalizeHttpArgumentEncoding(sampler.getArguments(), sampler.getPostBodyRaw());
+        }
+        return true;
     }
 
     public static final class InvalidScalarValueException extends IllegalArgumentException {
@@ -216,15 +218,20 @@ public final class JMeterTreeMutator {
             return false;
         }
         return mutate(() -> {
-            if (!isFlatStringListOrAbsent(node.getTestElement().getProperty(property))) {
-                log.warn("Refusing to replace '{}' on {} - existing property is not a flat string list",
-                        property, node.getTestElement().getClass().getSimpleName());
+            if (!applyPropertyList(node.getTestElement(), property, values)) {
                 return false;
             }
-            node.getTestElement().setProperty(new CollectionProperty(property, new ArrayList<>(values)));
             nodeChanged(model, node);
             return true;
         });
+    }
+
+    public static boolean applyPropertyList(TestElement element, String property, List<String> values) {
+        if (!isFlatStringListOrAbsent(element.getProperty(property))) {
+            return false;
+        }
+        element.setProperty(new CollectionProperty(property, new ArrayList<>(values)));
+        return true;
     }
 
     /** True when {@code property} is absent, or is a CollectionProperty made only of plain strings. */
@@ -268,9 +275,7 @@ public final class JMeterTreeMutator {
             return false;
         }
         return mutate(() -> {
-            boolean success = HTTPSamplerBase.ARGUMENTS.equals(property)
-                    ? replaceHttpSamplerArguments(node, entries)
-                    : replaceDirectCollectionProperty(node, property, entries);
+            boolean success = applyStructuredPropertyList(node.getTestElement(), property, entries);
             if (success) {
                 nodeChanged(model, node);
             }
@@ -278,23 +283,55 @@ public final class JMeterTreeMutator {
         });
     }
 
+    public static boolean applyStructuredPropertyList(TestElement element, String property,
+                                                       List<Map<String, String>> entries) {
+        if ("arguments".equals(property) && (element instanceof BackendListener || element instanceof JavaSampler)) {
+            Arguments arguments = new Arguments();
+            for (var entry : entries) {
+                arguments.addArgument(field(entry, "name"), field(entry, "value"));
+            }
+            if (element instanceof BackendListener listener) {
+                listener.setArguments(arguments);
+            } else {
+                ((JavaSampler) element).setArguments(arguments);
+            }
+            return true;
+        }
+        if (element instanceof UserParameters parameters && UserParameters.THREAD_VALUES.equals(property)) {
+            List<String> names = new ArrayList<>();
+            parameters.getNames().forEach(name -> names.add(name.getStringValue()));
+            if (names.isEmpty() || entries.stream().anyMatch(entry -> !entry.keySet().equals(Set.copyOf(names)))) {
+                return false;
+            }
+            List<List<String>> users = new ArrayList<>();
+            for (var entry : entries) {
+                users.add(names.stream().map(entry::get).toList());
+            }
+            parameters.setThreadLists(users);
+            return true;
+        }
+        return HTTPSamplerBase.ARGUMENTS.equals(property)
+                ? replaceHttpSamplerArguments(element, entries)
+                : replaceDirectCollectionProperty(element, property, entries);
+    }
+
     /**
      * Replaces {@code property} where it is stored directly as a {@link CollectionProperty}
      * on the element itself - {@code HeaderManager.headers}, the standalone
      * {@code Arguments.arguments} (User Defined Variables), and {@code AuthManager.auth_list}.
      */
-    private boolean replaceDirectCollectionProperty(JMeterTreeNode node, String property,
+    private static boolean replaceDirectCollectionProperty(TestElement element, String property,
                                                       List<Map<String, String>> entries) {
-        if (!isStructuredListOrAbsent(node.getTestElement().getProperty(property))) {
+        if (!isStructuredListOrAbsent(element.getProperty(property))) {
             log.warn("Refusing to replace '{}' on {} - existing property is not a structured list",
-                    property, node.getTestElement().getClass().getSimpleName());
+                    property, element.getClass().getSimpleName());
             return false;
         }
         List<TestElement> built = buildEntries(property, entries);
         if (built == null) {
             return false;
         }
-        node.getTestElement().setProperty(new CollectionProperty(property, built));
+        element.setProperty(new CollectionProperty(property, built));
         return true;
     }
 
@@ -305,8 +342,8 @@ public final class JMeterTreeMutator {
      * {@link CollectionProperty} directly on the sampler; the collection to replace is
      * that nested element's own {@code Arguments.arguments}.
      */
-    private boolean replaceHttpSamplerArguments(JMeterTreeNode node, List<Map<String, String>> entries) {
-        if (!(node.getTestElement() instanceof HTTPSamplerBase)) {
+    private static boolean replaceHttpSamplerArguments(TestElement element, List<Map<String, String>> entries) {
+        if (!(element instanceof HTTPSamplerBase sampler)) {
             log.warn("Refusing to replace '{}' - element is not an HTTPSamplerBase", HTTPSamplerBase.ARGUMENTS);
             return false;
         }
@@ -314,7 +351,6 @@ public final class JMeterTreeMutator {
         if (built == null) {
             return false;
         }
-        HTTPSamplerBase sampler = (HTTPSamplerBase) node.getTestElement();
         Arguments arguments = sampler.getArguments();
         if (arguments == null) {
             arguments = new Arguments();

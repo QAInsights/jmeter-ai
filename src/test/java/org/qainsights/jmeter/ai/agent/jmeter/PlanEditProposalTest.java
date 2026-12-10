@@ -519,7 +519,8 @@ class PlanEditProposalTest {
                     "name", "Nested"));
             stage(proposal, "move_element", request, "new_parent_id", container);
             stage(proposal, "add_element", Map.of("element_type", "JSONPostProcessor", "parent_id", container + "/Login",
-                    "name", "Extract"));
+                    "name", "Extract", "config", Map.of("JSONPostProcessor.referenceNames", "result",
+                            "JSONPostProcessor.jsonPathExprs", "$.result")));
             PlanChangeSet review = proposal.review();
             Group parent = review.groups().get(0);
             Group move = review.groups().get(1);
@@ -568,7 +569,8 @@ class PlanEditProposalTest {
         PlanEditProposal proposal = capture();
         stage(proposal, "move_element", request, "new_parent_id", id(container));
         stage(proposal, "add_element", Map.of("element_type", "JSONPostProcessor",
-                "parent_id", id(container) + "/Login", "name", "Extract"));
+                "parent_id", id(container) + "/Login", "name", "Extract", "config",
+                Map.of("JSONPostProcessor.referenceNames", "result", "JSONPostProcessor.jsonPathExprs", "$.result")));
         Group move = proposal.review().groups().get(0);
         assertNotEquals(move.nodes().get(0).before().parent(), move.nodes().get(0).after().parent());
         assertEquals(Set.of(move.id()), proposal.review().groups().get(1).requires());

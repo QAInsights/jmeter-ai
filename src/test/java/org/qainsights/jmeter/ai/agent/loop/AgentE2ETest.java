@@ -11,10 +11,12 @@ import java.util.Map;
 
 import org.apache.jmeter.config.ConfigTestElement;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
+import org.apache.jmeter.testelement.TestElement;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.qainsights.jmeter.ai.agent.jmeter.ElementAdder;
+import org.qainsights.jmeter.ai.agent.jmeter.EdtExecutor;
 import org.qainsights.jmeter.ai.agent.jmeter.ElementIdResolver;
+import org.qainsights.jmeter.ai.agent.jmeter.JavaSamplerClients;
 import org.qainsights.jmeter.ai.agent.jmeter.PropertyUpdater;
 import org.qainsights.jmeter.ai.agent.schema.SchemaGrounding;
 import org.qainsights.jmeter.ai.agent.tool.Tool;
@@ -65,26 +67,28 @@ class AgentE2ETest {
     // ── Fake seams ───────────────────────────────────────────────────────────
 
     /**
-     * Fake {@link ElementAdder} that creates a real {@link JMeterTreeNode} and
+     * Fake element factory and inserter that creates a real {@link JMeterTreeNode} and
      * attaches it to the parent, so the {@link ElementIdResolver} can resolve
      * the new child's id in subsequent tool calls.
      */
-    private static final class InMemoryAdder implements ElementAdder {
+    private static final class InMemoryAdder {
         JMeterTreeNode lastParent;
         String lastAlias;
         String lastName;
         boolean succeed = true;
 
-        @Override
-        public JMeterTreeNode add(JMeterTreeNode parent, String addAlias, String name) {
+        TestElement create(JMeterTreeNode parent, String addAlias, String name) {
             this.lastParent = parent;
             this.lastAlias = addAlias;
             this.lastName = name;
+            return node((name == null || name.isEmpty()) ? addAlias : name).getTestElement();
+        }
+
+        JMeterTreeNode insert(JMeterTreeNode parent, TestElement element) {
             if (!succeed) {
                 return null;
             }
-            String childName = (name == null || name.isEmpty()) ? addAlias : name;
-            JMeterTreeNode child = node(childName);
+            JMeterTreeNode child = new JMeterTreeNode(element, null);
             parent.add(child);
             return child;
         }
@@ -201,7 +205,8 @@ class AgentE2ETest {
             registry.register(tool);
         }
         registry.register(new AddElementHandler(
-                () -> wrapperRoot, new ElementIdResolver(), new SchemaGrounding(), adder).tool());
+                () -> wrapperRoot, new ElementIdResolver(), new SchemaGrounding(), adder::create, adder::insert,
+                JavaSamplerClients::configure, EdtExecutor.direct()).tool());
         registry.register(new UpdateElementPropertyHandler(
                 () -> wrapperRoot, new ElementIdResolver(), updater).tool());
 

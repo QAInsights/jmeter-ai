@@ -7,7 +7,9 @@ import org.apache.jmeter.config.ConfigTestElement;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.qainsights.jmeter.ai.agent.jmeter.ElementAdder;
+import org.apache.jmeter.testelement.TestElement;
+import org.qainsights.jmeter.ai.agent.jmeter.EdtExecutor;
+import org.qainsights.jmeter.ai.agent.jmeter.JavaSamplerClients;
 import org.qainsights.jmeter.ai.agent.jmeter.ElementIdResolver;
 import org.qainsights.jmeter.ai.agent.schema.SchemaGrounding;
 import org.qainsights.jmeter.ai.agent.tool.handlers.AddElementHandler;
@@ -17,15 +19,18 @@ import static org.junit.jupiter.api.Assertions.*;
 /** Unit tests for {@link AddElementDevRunner} using fakes for all UI seams. */
 class AddElementDevRunnerTest {
 
-    private static final class FakeAdder implements ElementAdder {
+    private static final class FakeAdder {
         boolean succeed = true;
 
-        @Override
-        public JMeterTreeNode add(JMeterTreeNode parent, String addAlias, String name) {
+        TestElement create(JMeterTreeNode parent, String addAlias, String name) {
+            return node(name == null ? addAlias : name).getTestElement();
+        }
+
+        JMeterTreeNode insert(JMeterTreeNode parent, TestElement element) {
             if (!succeed) {
                 return null;
             }
-            JMeterTreeNode child = node(name == null ? addAlias : name);
+            JMeterTreeNode child = new JMeterTreeNode(element, null);
             parent.add(child);
             return child;
         }
@@ -63,7 +68,8 @@ class AddElementDevRunnerTest {
         wrapperRoot.add(root);
         adder = new FakeAdder();
         AddElementHandler handler = new AddElementHandler(() -> wrapperRoot, new ElementIdResolver(),
-                new SchemaGrounding(), adder);
+                new SchemaGrounding(), adder::create, adder::insert, JavaSamplerClients::configure,
+                EdtExecutor.direct());
         runner = new AddElementDevRunner(handler, new ElementIdResolver());
         shown = null;
     }

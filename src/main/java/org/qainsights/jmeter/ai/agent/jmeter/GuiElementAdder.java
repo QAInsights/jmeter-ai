@@ -90,6 +90,7 @@ public final class GuiElementAdder implements ElementAdder {
             if (gui != null && gui.getTreeModel() != null && gui.getTreeModel().getRoot() == parent.getRoot()) {
                 gui.updateCurrentNode();
                 JMeterTreeNode child = new JMeterTreeNode(element, gui.getTreeModel());
+                gui.setDirty(true);
                 gui.getTreeModel().insertNodeInto(child, parent, parent.getChildCount());
                 result.set(child);
                 reveal(child);

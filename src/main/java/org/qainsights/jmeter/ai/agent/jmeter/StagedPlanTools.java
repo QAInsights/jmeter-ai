@@ -64,7 +64,8 @@ final class StagedPlanTools {
         Supplier<JMeterTreeNode> root = () -> (JMeterTreeNode) model.getRoot();
         Tool tool = switch (name == null ? "" : name) {
             case AddElementHandler.ADD_ELEMENT -> new AddElementHandler(root, ids, new SchemaGrounding(),
-                    this::add, this::insert, this::stageJava).tool();
+                    JMeterElementManager::createDetachedElement, this::insert, this::stageJava,
+                    EdtExecutor.direct()).tool();
             case UpdateElementPropertyHandler.UPDATE_ELEMENT_PROPERTY -> new UpdateElementPropertyHandler(root, ids,
                     (node, property, value) -> mutator.updatePropertyOrThrow(model, node, property, value)).tool();
             case SetPropertyListHandler.SET_PROPERTY_LIST -> new SetPropertyListHandler(root, ids,
@@ -126,18 +127,6 @@ final class StagedPlanTools {
             moved = node;
         }
         return success;
-    }
-
-    private JMeterTreeNode add(JMeterTreeNode parent, String alias, String name) {
-        try {
-            TestElement element = JMeterElementManager.createDetachedElement(parent, alias, name);
-            if (element == null) {
-                return null;
-            }
-            return insert(parent, element);
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
-            return null;
-        }
     }
 
     private JMeterTreeNode insert(JMeterTreeNode parent, TestElement element) {

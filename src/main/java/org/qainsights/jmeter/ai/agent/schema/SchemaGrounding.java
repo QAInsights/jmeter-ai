@@ -174,15 +174,7 @@ public final class SchemaGrounding {
                 .append("Category: ").append(et.getCategory().label()).append("\n")
                 .append("Valid parents: ").append(jsonArray(et.getValidParents())).append("\n")
                 .append("Description: ").append(et.getDescription()).append("\n");
-        String properties = ElementPropertyCatalog.describe(et.getType());
-        if (properties.isEmpty()) {
-            sb.append("Properties: add the element first (defaults), then inspect the live instance with "
-                    + "get_element_config and set values with update_element_property.");
-        } else {
-            sb.append(properties).append("\n")
-                    .append("For anything not listed, inspect the live element with get_element_config.");
-        }
-        return sb.toString();
+        return sb.append(ElementPropertyCatalog.describeCreation(et.getType())).toString();
     }
 
     private static String jsonArray(List<String> values) {

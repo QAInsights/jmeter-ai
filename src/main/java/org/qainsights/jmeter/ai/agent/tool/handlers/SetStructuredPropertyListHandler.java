@@ -121,6 +121,10 @@ public final class SetStructuredPropertyListHandler {
                     "No element with id '" + elementId + "'. Call get_tree_state to see current ids.");
         }
 
+        return apply(node, elementId, args);
+    }
+
+    ToolResult apply(JMeterTreeNode node, String elementId, Map<String, Object> args) {
         String property = string(args.get("property")).trim();
         if (property.isEmpty()) {
             return ToolResult.error(ERR_INVALID_PROPERTY, "A non-empty 'property' key is required.");
@@ -134,8 +138,11 @@ public final class SetStructuredPropertyListHandler {
 
         String resolvedProperty = canonical.get();
         List<?> rawEntries = PlanEditArguments.array(args.get("entries"));
-        String fields = AUTH_LIST.equals(resolvedProperty)
-                ? "{url, username, password, domain, realm, mechanism}" : "{name, value}";
+        String fields = switch (resolvedProperty) {
+            case AUTH_LIST -> "{url, username, password, domain, realm, mechanism}";
+            case "UserParameters.thread_values" -> "one object per user, keyed by variable name";
+            default -> "{name, value}";
+        };
         if (rawEntries == null) {
             return ToolResult.error(ERR_INVALID_ENTRIES, "'entries' must be a JSON array of objects shaped "
                     + fields + "; use [] to clear the list.");
