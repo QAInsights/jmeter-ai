@@ -21,8 +21,10 @@ import org.apache.jmeter.gui.GuiPackage;
 import org.apache.jmeter.gui.UndoHistory;
 import org.apache.jmeter.gui.tree.JMeterTreeModel;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
+import org.apache.jmeter.modifiers.UserParameters;
 import org.apache.jmeter.save.SaveService;
 import org.apache.jmeter.testelement.TestPlan;
+import org.apache.jmeter.testelement.property.CollectionProperty;
 import org.apache.jmeter.threads.ThreadGroup;
 import org.apache.jmeter.util.JMeterUtils;
 import org.junit.jupiter.api.BeforeAll;
@@ -196,6 +198,37 @@ class AtomicAddElementTest {
         assertTrue(proposal.undo());
         module.resolveReplacementSubTree(root);
         assertSame(first, module.getSelectedNode());
+    }
+
+    @Test
+    void removingUserParameterNamePreservesSurvivingColumnOnApprovalAndUndo() {
+        Plan plan = new Plan();
+        var parameters = new UserParameters();
+        var node = new JMeterTreeNode(parameters, plan.model);
+        node.setName("Inputs");
+        parameters.setNames(List.of("a", "b", "c"));
+        parameters.setThreadLists(List.of(List.of("a1", "b1", "c1"), List.of("a2", "b2", "c2")));
+        plan.model.insertNodeInto(node, plan.group, 0);
+        var proposal = plan.capture();
+        ok(proposal.stage("set_property_list", Map.of("element_id", plan.ids.idOf(node),
+                "property", UserParameters.NAMES, "values", List.of("c", "b"))));
+        var review = proposal.review();
+        assertEquals(PlanEditProposal.Status.APPLIED,
+                proposal.commit(review, Set.of(review.groups().get(0).id())).status());
+        assertEquals("c", parameters.getNames().get(0).getStringValue());
+        assertEquals("b", parameters.getNames().get(1).getStringValue());
+        for (int i = 0; i < 2; i++) {
+            var row = assertInstanceOf(CollectionProperty.class, parameters.getThreadLists().get(i));
+            assertEquals(2, row.size());
+            assertEquals("c" + (i + 1), row.get(0).getStringValue());
+            assertEquals("b" + (i + 1), row.get(1).getStringValue());
+        }
+        assertTrue(proposal.undo());
+        assertEquals("a", parameters.getNames().get(0).getStringValue());
+        var restored = assertInstanceOf(CollectionProperty.class, parameters.getThreadLists().get(0));
+        assertEquals("a1", restored.get(0).getStringValue());
+        assertEquals("b1", restored.get(1).getStringValue());
+        assertEquals("c1", restored.get(2).getStringValue());
     }
 
     @Test

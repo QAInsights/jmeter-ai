@@ -231,6 +231,9 @@ public final class JMeterTreeMutator {
         if (!isFlatStringListOrAbsent(element.getProperty(property))) {
             return false;
         }
+        if (element instanceof UserParameters parameters && UserParameters.NAMES.equals(property)) {
+            return replaceUserParameterNames(parameters, values);
+        }
         clearModuleSelectionForProperty(element, property);
         element.setProperty(new CollectionProperty(property, new ArrayList<>(values)));
         return true;
@@ -240,6 +243,28 @@ public final class JMeterTreeMutator {
         if (element instanceof ModuleController module && "ModuleController.node_path".equals(property)) {
             module.setSelectedNode(null);
         }
+    }
+
+    private static boolean replaceUserParameterNames(UserParameters parameters, List<String> names) {
+        if (parameters.getProperty(UserParameters.NAMES) instanceof CollectionProperty previous
+                && parameters.getProperty(UserParameters.THREAD_VALUES) instanceof CollectionProperty threadValues) {
+            List<String> oldNames = new ArrayList<>();
+            previous.forEach(name -> oldNames.add(name.getStringValue()));
+            if (!oldNames.equals(names) && !oldNames.isEmpty()) {
+                var columns = names.stream().map(oldNames::lastIndexOf).toList();
+                List<List<String>> rows = new ArrayList<>();
+                for (JMeterProperty item : threadValues) {
+                    if (!(item instanceof CollectionProperty row)) {
+                        return false;
+                    }
+                    rows.add(columns.stream().map(index -> index >= 0 && index < row.size()
+                            ? row.get(index).getStringValue() : "").toList());
+                }
+                parameters.setThreadLists(rows);
+            }
+        }
+        parameters.setNames(names);
+        return true;
     }
 
     /** True when {@code property} is absent, or is a CollectionProperty made only of plain strings. */

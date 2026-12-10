@@ -473,7 +473,8 @@ public final class ElementPropertyCatalog {
                         + "for Graphite or influxdbUrl for InfluxDB. Use the client's endpoint parameter for other clients."));
 
         put(map, "UserParameters",
-                required("UserParameters.names", "list<string>", "Variable names in display order."),
+                required("UserParameters.names", "list<string>",
+                        "Variable names in display order. Editing the list keeps values for retained names."),
                 required("UserParameters.thread_values", "list<object>",
                         "One object per user, keyed by variable name; use an empty string for intentionally blank values."),
                 p("UserParameters.per_iteration", "bool", "Update once per iteration."));
