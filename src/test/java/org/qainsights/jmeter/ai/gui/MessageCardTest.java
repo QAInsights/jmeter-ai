@@ -1,6 +1,10 @@
 package org.qainsights.jmeter.ai.gui;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.extension.ExtensionContext;
+import org.junit.jupiter.api.extension.InvocationInterceptor;
+import org.junit.jupiter.api.extension.ReflectiveInvocationContext;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 
@@ -9,8 +13,13 @@ import java.awt.Component;
 import java.awt.Container;
 import java.awt.Dimension;
 import java.awt.Font;
+import java.lang.reflect.Method;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import javax.swing.JButton;
@@ -24,7 +33,31 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+@ExtendWith(MessageCardTest.OnEdt.class)
 class MessageCardTest {
+
+    static class OnEdt implements InvocationInterceptor {
+        @Override
+        public void interceptTestMethod(Invocation<Void> invocation,
+                ReflectiveInvocationContext<Method> method, ExtensionContext context) throws Throwable {
+            CompletableFuture<Void> result = new CompletableFuture<>();
+            SwingUtilities.invokeLater(() -> {
+                try {
+                    invocation.proceed();
+                    result.complete(null);
+                } catch (Throwable failure) {
+                    result.completeExceptionally(failure);
+                }
+            });
+            try {
+                result.get(10, TimeUnit.SECONDS);
+            } catch (ExecutionException failure) {
+                throw failure.getCause();
+            } catch (TimeoutException timeout) {
+                throw new AssertionError(method.getExecutable().getName() + " did not finish on the EDT", timeout);
+            }
+        }
+    }
 
     private MessageCard card(MessageCard.Role role) {
         return new MessageCard(role, null, new MessageProcessor());
@@ -110,72 +143,68 @@ class MessageCardTest {
     }
 
     @Test
-    void themeRefreshRecolorsMarkdownAndAttachmentChipsWithoutLosingSelection() throws Exception {
-        javax.swing.SwingUtilities.invokeAndWait(() -> {
-            Object old = UIManager.put("Panel.background", Color.WHITE);
-            try {
-                MessageCard assistant = card(MessageCard.Role.ASSISTANT);
-                assistant.setMarkdownContent("[example](https://example.com)\n\n```text\ncode\n```");
-                var body = findBody(assistant);
-                body.select(1, 4);
-                var document = body.getStyledDocument();
-                Color oldLink = StyleConstants.getForeground(document.getCharacterElement(0).getAttributes());
+    void themeRefreshRecolorsMarkdownAndAttachmentChipsWithoutLosingSelection() {
+        Object old = UIManager.put("Panel.background", Color.WHITE);
+        try {
+            MessageCard assistant = card(MessageCard.Role.ASSISTANT);
+            assistant.setMarkdownContent("[example](https://example.com)\n\n```text\ncode\n```");
+            var body = findBody(assistant);
+            body.select(1, 4);
+            var document = body.getStyledDocument();
+            Color oldLink = StyleConstants.getForeground(document.getCharacterElement(0).getAttributes());
 
-                MessageCard user = card(MessageCard.Role.USER);
-                user.setPlainContent("Hello [file:sample]");
-                JLabel chip = descendants(user).filter(JLabel.class::isInstance).map(JLabel.class::cast)
-                        .filter(label -> "[file:sample]".equals(label.getText())).findFirst().orElseThrow();
+            MessageCard user = card(MessageCard.Role.USER);
+            user.setPlainContent("Hello [file:sample]");
+            JLabel chip = descendants(user).filter(JLabel.class::isInstance).map(JLabel.class::cast)
+                    .filter(label -> "[file:sample]".equals(label.getText())).findFirst().orElseThrow();
 
-                UIManager.put("Panel.background", Color.BLACK);
-                assistant.applyTheme();
-                user.applyTheme();
+            UIManager.put("Panel.background", Color.BLACK);
+            assistant.applyTheme();
+            user.applyTheme();
 
-                assertFalse(oldLink.equals(ThemeColors.accent()));
-                assertEquals(ThemeColors.accent(),
-                        StyleConstants.getForeground(document.getCharacterElement(0).getAttributes()));
-                Component code = java.util.stream.IntStream.range(0, document.getLength())
-                        .mapToObj(i -> StyleConstants.getComponent(document.getCharacterElement(i).getAttributes()))
-                        .filter(java.util.Objects::nonNull).findFirst().orElseThrow();
-                assertEquals(ThemeColors.codeBackground(), code.getBackground());
-                assertEquals(ThemeColors.secondaryText(), chip.getForeground());
-                assertEquals("xam", body.getSelectedText());
-            } finally {
-                UIManager.put("Panel.background", old);
-            }
-        });
+            assertFalse(oldLink.equals(ThemeColors.accent()));
+            assertEquals(ThemeColors.accent(),
+                    StyleConstants.getForeground(document.getCharacterElement(0).getAttributes()));
+            Component code = java.util.stream.IntStream.range(0, document.getLength())
+                    .mapToObj(i -> StyleConstants.getComponent(document.getCharacterElement(i).getAttributes()))
+                    .filter(java.util.Objects::nonNull).findFirst().orElseThrow();
+            assertEquals(ThemeColors.codeBackground(), code.getBackground());
+            assertEquals(ThemeColors.secondaryText(), chip.getForeground());
+            assertEquals("xam", body.getSelectedText());
+        } finally {
+            UIManager.put("Panel.background", old);
+        }
     }
 
     @Test
-    void themeRebuildPreservesEachCodeSelectionAndResizesTheCard() throws Exception {
-        SwingUtilities.invokeAndWait(() -> {
-            Object old = UIManager.put("TextField.font", new Font(Font.DIALOG, Font.PLAIN, 12));
-            try {
-                MessageCard card = card(MessageCard.Role.ASSISTANT);
-                card.setMarkdownContent("```text\nfirst line\nsecond line\nthird line\n```\n\n"
-                        + "```text\nother block\n```");
-                int oldHeight = card.getPreferredSize().height;
-                card.setMaximumSize(new Dimension(Integer.MAX_VALUE, oldHeight));
-                List<JTextArea> before = codeAreas(card);
-                assertEquals(2, before.size());
-                before.get(0).getCaret().setDot(5);
-                before.get(0).getCaret().moveDot(0);
-                before.get(0).getCaret().setSelectionVisible(true);
-                before.get(1).select(6, 11);
+    void themeRebuildPreservesEachCodeSelectionAndResizesTheCard() {
+        Object old = UIManager.put("TextField.font", new Font(Font.DIALOG, Font.PLAIN, 12));
+        try {
+            MessageCard card = card(MessageCard.Role.ASSISTANT);
+            card.setMarkdownContent("```text\nfirst line\nsecond line\nthird line\n```\n\n"
+                    + "```text\nother block\n```");
+            int oldHeight = card.getPreferredSize().height;
+            card.setMaximumSize(new Dimension(Integer.MAX_VALUE, oldHeight));
+            List<JTextArea> before = codeAreas(card);
+            assertEquals(2, before.size());
+            before.get(0).getCaret().setDot(5);
+            before.get(0).getCaret().moveDot(0);
+            before.get(0).getCaret().setSelectionVisible(true);
+            before.get(1).select(6, 11);
 
-                UIManager.put("TextField.font", new Font(Font.DIALOG, Font.PLAIN, 32));
-                card.applyTheme();
+            UIManager.put("TextField.font", new Font(Font.DIALOG, Font.PLAIN, 32));
+            card.applyTheme();
 
-                List<JTextArea> after = codeAreas(card);
-                assertEquals("first", after.get(0).getSelectedText());
-                assertEquals(0, after.get(0).getCaret().getDot());
-                assertTrue(after.get(0).getCaret().isSelectionVisible());
-                assertEquals("block", after.get(1).getSelectedText());
-                assertTrue(card.getPreferredSize().height > oldHeight);
-                assertEquals(card.getPreferredSize().height, card.getMaximumSize().height);
-            } finally {
-                UIManager.put("TextField.font", old);
-            }
-        });
+            List<JTextArea> after = codeAreas(card);
+            assertEquals("first", after.get(0).getSelectedText());
+            assertEquals(0, after.get(0).getCaret().getDot());
+            assertTrue(after.get(0).getCaret().isSelectionVisible());
+            assertEquals("block", after.get(1).getSelectedText());
+            assertTrue(card.getPreferredSize().height > oldHeight);
+            assertEquals(card.getPreferredSize().height, card.getMaximumSize().height);
+        } finally {
+            UIManager.put("TextField.font", old);
+        }
     }
 
     private static List<JTextArea> codeAreas(MessageCard card) {
@@ -214,6 +243,7 @@ class MessageCardTest {
 
     @Test
     void zoomDuringActiveSelectionKeepsDeferredStreamTokensPending() {
+        assertTrue(SwingUtilities.isEventDispatchThread(), "zoom must not race Swing's document updates");
         MessageCard assistant = card(MessageCard.Role.ASSISTANT);
         assistant.setMarkdownContent("hello world");
         var body = findBody(assistant);
