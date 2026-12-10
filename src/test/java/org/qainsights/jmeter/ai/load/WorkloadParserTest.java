@@ -89,6 +89,17 @@ class WorkloadParserTest {
     }
 
     @Test
+    void parsesStepRampIntoThePerStepSchedule() {
+        WorkloadSpec spec = WorkloadParser.parse(
+                "@load step 100 to 500 rps by 100 every 5 min ramp 60s ramp down 2 min");
+        assertEquals(WorkloadShape.STEP, spec.shapeConfig().shape());
+        assertEquals(60, spec.shapeConfig().rampSeconds());
+        assertEquals(120, spec.shapeConfig().rampDownSeconds());
+        assertNull(spec.rampSeconds());
+        assertTrue(spec.unrecognized().isEmpty());
+    }
+
+    @Test
     void parsesCommonRampUpPhrasesWithAnExplicitTarget() {
         for (String phrase : new String[]{"ramp 60s", "ramp-up 60s", "ramp up 60s", "rampup 60s", "over 60s"}) {
             WorkloadSpec spec = WorkloadParser.parse("/load 50 users " + phrase + " for 5 min");

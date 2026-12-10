@@ -116,11 +116,19 @@ public final class WorkloadParser {
                 unrecognized.add(leftover);
             }
         }
+        WorkloadShapeConfig config = shapeParse.config();
+        if (config.shape() == WorkloadShape.STEP && values.rampSeconds != null) {
+            config = new WorkloadShapeConfig(config.shape(), config.startTarget(), config.endTarget(),
+                    config.stepTarget(), config.stepDurationSeconds(), values.rampSeconds,
+                    config.baselineTarget(), config.peakTarget(), config.warmupSeconds(), config.spikeSeconds(),
+                    config.recoverySeconds(), config.customStages(), config.rampDownSeconds(), config.arrivalMode());
+            values.rampSeconds = null;
+        }
         return new WorkloadSpec(values.requestsPerSecond, values.messagesPerSecond,
                 values.iterationsPerSecond, values.users,
                 values.rampSeconds, values.holdSeconds, values.thinkMillis, values.responseMillis,
                 values.agents, values.generatorVcpus, values.generatorRamGb,
-                unsupported, unrecognized, values.duplicates, shapeParse.config());
+                unsupported, unrecognized, values.duplicates, config);
     }
 
     private static ShapeParse parseShape(String body, Values values) {
