@@ -3,6 +3,7 @@ package org.qainsights.jmeter.ai.agent.jmeter;
 import org.apache.jmeter.config.Arguments;
 import org.apache.jmeter.config.CSVDataSet;
 import org.apache.jmeter.config.ConfigTestElement;
+import org.apache.jmeter.config.gui.SimpleConfigGui;
 import org.apache.jmeter.control.GenericController;
 import org.apache.jmeter.control.ModuleController;
 import org.apache.jmeter.control.TestFragmentController;
@@ -33,6 +34,34 @@ class PlanReadinessTest {
     private final TestPlan plan = new TestPlan("Plan");
     private final HashTree planTree = tree.add(plan);
     private final HashTree group = planTree.add(named(new ThreadGroup(), "Users"));
+
+    @Test
+    void jdbcAndHttpInheritOnlyApplicableEnabledSimpleConfigProperties() {
+        HashTree unrelated = group.add(named(new GenericController(), "Unrelated"));
+        HashTree branch = group.add(named(new GenericController(), "Requests"));
+        JDBCSampler jdbc = named(new JDBCSampler(), "Query");
+        branch.add(jdbc);
+        HTTPSamplerProxy http = request(branch, "HTTP");
+        DataSourceElement pool = named(new DataSourceElement(), "Database");
+        pool.setProperty("dataSource", "db");
+        planTree.add(pool);
+
+        ConfigTestElement config = named(new ConfigTestElement(), "Shared settings");
+        config.setProperty(TestElement.GUI_CLASS, SimpleConfigGui.class.getName());
+        config.setProperty("dataSource", "db");
+        config.setProperty(HTTPSamplerBase.DOMAIN, "example.test");
+        unrelated.add(config);
+        assertEquals(2, inspect().blockers().size());
+        branch.add(config);
+        config.setEnabled(false);
+        assertEquals(2, inspect().blockers().size());
+        config.setEnabled(true);
+        assertTrue(inspect().blockers().isEmpty());
+        assertEquals("", jdbc.getPropertyAsString("dataSource"));
+        assertEquals("", http.getDomain());
+        jdbc.setProperty("dataSource", "explicit-missing");
+        assertEquals(1, inspect().blockers().size());
+    }
 
     @Test
     void moduleChecksTheCachedFragmentEvenWhenItsSavedNameIsStale() {

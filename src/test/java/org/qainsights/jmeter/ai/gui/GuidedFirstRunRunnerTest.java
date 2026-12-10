@@ -980,7 +980,9 @@ class GuidedFirstRunRunnerTest {
         ConfigTestElement disabled = httpDefaults("off-target.example");
         disabled.setEnabled(false);
         group.add(disabled);
-        group.add(httpDefaults("api.example.com"));
+        ConfigTestElement simple = httpDefaults("api.example.com");
+        simple.setProperty(TestElement.GUI_CLASS, "org.apache.jmeter.config.gui.SimpleConfigGui");
+        group.add(simple);
         group.add(httpDefaults("off-target.example"));
         assertDoesNotThrow(() -> GuidedFirstRunRunner.validateScopedTree(tree, approved));
 

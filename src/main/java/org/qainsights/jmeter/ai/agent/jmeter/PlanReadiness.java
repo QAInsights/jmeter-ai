@@ -25,7 +25,8 @@ import org.apache.jmeter.control.TestFragmentController;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.apache.jmeter.modifiers.CounterConfig;
 import org.apache.jmeter.modifiers.UserParameters;
-import org.apache.jmeter.protocol.http.config.gui.HttpDefaultsGui;
+import org.apache.jmeter.engine.util.ConfigMergabilityIndicator;
+import org.apache.jmeter.engine.util.NoConfigMerge;
 import org.apache.jmeter.protocol.http.sampler.HTTPSamplerBase;
 import org.apache.jmeter.protocol.java.sampler.JavaSampler;
 import org.apache.jmeter.testelement.TestElement;
@@ -217,7 +218,8 @@ public final class PlanReadiness {
                 poolNames.add(name);
             }
         } else if (JDBC_REQUEST.equals(element.getClass().getName())) {
-            jdbcRequests.add(new Dependency(path, element.getPropertyAsString("dataSource")));
+            jdbcRequests.add(new Dependency(path, effective(element, "dataSource", scopes,
+                    ((ConfigMergabilityIndicator) element)::applies)));
         } else if (element instanceof JavaSampler java) {
             String name = effective(java, JavaSampler.CLASSNAME, scopes, java::applies);
             if (canCheckClient(name, path, "Java Request")) {
@@ -252,11 +254,9 @@ public final class PlanReadiness {
     }
 
     private void checkHttp(HTTPSamplerBase sampler, Deque<List<ConfigTestElement>> scopes, String path) {
-        Predicate<ConfigTestElement> defaults = config ->
-                HttpDefaultsGui.class.getName().equals(config.getPropertyAsString(TestElement.GUI_CLASS));
-        String domain = effective(sampler, HTTPSamplerBase.DOMAIN, scopes, defaults);
-        String protocol = effective(sampler, HTTPSamplerBase.PROTOCOL, scopes, defaults);
-        String requestPath = effective(sampler, HTTPSamplerBase.PATH, scopes, defaults);
+        String domain = effective(sampler, HTTPSamplerBase.DOMAIN, scopes, sampler::applies);
+        String protocol = effective(sampler, HTTPSamplerBase.PROTOCOL, scopes, sampler::applies);
+        String requestPath = effective(sampler, HTTPSamplerBase.PATH, scopes, sampler::applies);
         if (!domain.isBlank() || "file".equalsIgnoreCase(protocol)
                 || requestPath.startsWith("http://") || requestPath.startsWith("https://")) {
             return;
@@ -276,7 +276,7 @@ public final class PlanReadiness {
         if (!value.isEmpty()) {
             return value;
         }
-        return scopes.stream().flatMap(List::stream).filter(applies)
+        return scopes.stream().flatMap(List::stream).filter(config -> !(config instanceof NoConfigMerge)).filter(applies)
                 .map(config -> config.getPropertyAsString(key)).filter(v -> !v.isEmpty()).findFirst().orElse("");
     }
 

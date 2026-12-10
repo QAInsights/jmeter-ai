@@ -32,11 +32,11 @@ import org.apache.jmeter.config.Argument;
 import org.apache.jmeter.config.Arguments;
 import org.apache.jmeter.config.ConfigTestElement;
 import org.apache.jmeter.control.LoopController;
+import org.apache.jmeter.engine.util.NoConfigMerge;
 import org.apache.jmeter.gui.GuiPackage;
 import org.apache.jmeter.gui.action.ActionNames;
 import org.apache.jmeter.gui.action.ActionRouter;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
-import org.apache.jmeter.protocol.http.config.gui.HttpDefaultsGui;
 import org.apache.jmeter.protocol.http.control.CacheManager;
 import org.apache.jmeter.protocol.http.control.CookieManager;
 import org.apache.jmeter.protocol.http.control.HeaderManager;
@@ -719,7 +719,7 @@ final class GuidedFirstRunRunner {
         Map<String, String> variables = new LinkedHashMap<>();
         collectVariables(scopedTree, variables);
         int[] samplerCount = new int[1];
-        validateSubtree(scopedTree, approvedTarget, variables, Map.of(), samplerCount);
+        validateSubtree(scopedTree, approvedTarget, variables, List.of(), samplerCount);
         if (samplerCount[0] == 0) {
             throw new TestPlanRunner.TestExecutionException(
                     "Add an HTTPSamplerProxy under the new Thread Group before running get_test_results.");
@@ -749,12 +749,12 @@ final class GuidedFirstRunRunner {
             HashTree tree,
             FirstRunTarget approvedTarget,
             Map<String, String> variables,
-            Map<String, String> inheritedDefaults,
+            List<ConfigTestElement> inheritedDefaults,
             int[] samplerCount) {
         if (tree == null) {
             return;
         }
-        Map<String, String> scope = scopedHttpDefaults(tree, inheritedDefaults);
+        List<ConfigTestElement> scope = scopedHttpConfigs(tree, inheritedDefaults);
         for (Object key : tree.list()) {
             TestElement element = elementOf(key);
             if (element == null || !element.isEnabled()) {
@@ -768,39 +768,33 @@ final class GuidedFirstRunRunner {
             HashTree children = tree.getTree(key);
             if (element instanceof HTTPSamplerBase sampler) {
                 samplerCount[0]++;
-                validateSampler(sampler, approvedTarget, variables, scopedHttpDefaults(children, scope));
+                validateSampler(sampler, approvedTarget, variables, scopedHttpConfigs(children, scope));
             }
             validateSubtree(children, approvedTarget, variables, scope, samplerCount);
         }
     }
 
-    private static Map<String, String> scopedHttpDefaults(HashTree tree, Map<String, String> inherited) {
-        Map<String, String> defaults = new LinkedHashMap<>();
+    private static List<ConfigTestElement> scopedHttpConfigs(HashTree tree, List<ConfigTestElement> inherited) {
+        List<ConfigTestElement> configs = new ArrayList<>();
         if (tree != null) {
             for (Object key : tree.list()) {
                 TestElement element = elementOf(key);
-                if (element instanceof ConfigTestElement cfg && cfg.isEnabled()
-                        && HttpDefaultsGui.class.getName().equals(cfg.getPropertyAsString(TestElement.GUI_CLASS))) {
-                    for (String property : List.of(HTTPSamplerBase.DOMAIN, HTTPSamplerBase.PROTOCOL,
-                            HTTPSamplerBase.PORT, HTTPSamplerBase.PATH)) {
-                        String value = cfg.getPropertyAsString(property);
-                        if (!value.isEmpty()) {
-                            defaults.putIfAbsent(property, value);
-                        }
-                    }
+                if (element instanceof ConfigTestElement cfg && cfg.isEnabled() && !(cfg instanceof NoConfigMerge)) {
+                    configs.add(cfg);
                 }
             }
         }
-        inherited.forEach(defaults::putIfAbsent);
-        return defaults;
+        configs.addAll(inherited);
+        return configs;
     }
 
     private static void validateSampler(
             HTTPSamplerBase sampler,
             FirstRunTarget approvedTarget,
             Map<String, String> variables,
-            Map<String, String> defaults) {
-        String method = sampler.getMethod();
+            List<ConfigTestElement> configs) {
+        List<ConfigTestElement> defaults = configs.stream().filter(sampler::applies).toList();
+        String method = resolveSamplerProperty(sampler, HTTPSamplerBase.METHOD, defaults, variables);
         if (method != null && !method.isBlank() && !"GET".equalsIgnoreCase(method.trim())) {
             throw new TestPlanRunner.TestExecutionException(
                     "Guided First Run only permits GET requests (found " + method.trim() + ").");
@@ -941,9 +935,10 @@ final class GuidedFirstRunRunner {
     }
 
     private static String resolveSamplerProperty(HTTPSamplerBase sampler, String key,
-                                                 Map<String, String> defaults, Map<String, String> variables) {
+                                                 List<ConfigTestElement> defaults, Map<String, String> variables) {
         String value = sampler.getPropertyAsString(key);
-        return resolveVars(value.isEmpty() ? defaults.getOrDefault(key, "") : value, variables);
+        return resolveVars(value.isEmpty() ? defaults.stream().map(cfg -> cfg.getPropertyAsString(key))
+                .filter(v -> !v.isEmpty()).findFirst().orElse("") : value, variables);
     }
 
     private static void validateNoDisallowedFunctions(TestElement element) {
