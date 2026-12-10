@@ -147,8 +147,11 @@ public class AiChatPanel
 
     private record Submission(String session, TestPlanContext plan, Object planRoot,
                               String display, String prompt, List<Attachment> attachments,
-                              String model, boolean agent, AgentReviewMode review, boolean recording,
+                              String model, boolean agent, AgentReviewMode review, String recordingDirectory,
                               JMeterTreeNode slaTarget, Runnable dispatch) {
+        boolean recording() {
+            return recordingDirectory != null;
+        }
     }
     private final java.util.concurrent.atomic.AtomicInteger streamGeneration =
             new java.util.concurrent.atomic.AtomicInteger();
@@ -2548,8 +2551,9 @@ public class AiChatPanel
                 display, prompt, attachments, modelSelectorPanel.getSelectedModel(),
                 interactionModeSelector != null && interactionModeSelector.isAgentSelected(),
                 interactionModeSelector == null ? AgentReviewMode.configured() : interactionModeSelector.reviewMode(),
-                recordingIsArmed() && (activeSubmission == null || !activeSubmission.recording())
-                        && submissions.pending().stream().noneMatch(Submission::recording),
+                (activeSubmission == null || !activeSubmission.recording())
+                        && submissions.pending().stream().noneMatch(Submission::recording)
+                        ? armedRecordingDirectory() : null,
                 "@sla".equals(CommandDispatcher.getCommand(prompt))
                         ? org.qainsights.jmeter.ai.sla.SlaCommandHandler.selectedNode() : null,
                 dispatch);
@@ -2616,8 +2620,11 @@ public class AiChatPanel
         } else if (next.agent() && !CommandDispatcher.shouldUseAgent(
                 JMeterAgent.isEnabled(), true, next.model())) {
             error = "Agent Mode is no longer available for the queued message.";
-        } else if (next.recording() && !recordingIsArmed()) {
-            error = "The recording for the queued message is no longer armed.";
+        } else if (next.recording() && !next.recordingDirectory().equals(armedRecordingDirectory())) {
+            submissions.pause();
+            appendRedMessage("The recording changed after this message was queued. Remove the message and send a new brief.");
+            refreshQueueControls();
+            return;
         }
         if (error == null) {
             dispatchSubmission(submissions.next());
@@ -2700,9 +2707,10 @@ public class AiChatPanel
         }
     }
 
-    private static boolean recordingIsArmed() {
-        return org.qainsights.jmeter.ai.record.RecordingSessionController.getInstance().getSnapshot().state()
-                == org.qainsights.jmeter.ai.record.RecordingSessionState.ARMED;
+    private static String armedRecordingDirectory() {
+        var recording = org.qainsights.jmeter.ai.record.RecordingSessionController.getInstance().getSnapshot();
+        return recording.state() == org.qainsights.jmeter.ai.record.RecordingSessionState.ARMED
+                ? recording.artifactDirectory() : null;
     }
 
     @Override

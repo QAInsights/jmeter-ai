@@ -737,7 +737,29 @@ class AiChatPanelTest {
         });
     }
 
-    private AiChatPanel queueTestPanel() throws ReflectiveOperationException {
+    @Test
+    void queuedRecordingDoesNotRunOnAReplacementArm() throws Exception {
+        onEdtWithPanelConfig(() -> {
+            AiChatPanel panel = queueTestPanel();
+            var recording = org.qainsights.jmeter.ai.record.RecordingSessionController.getInstance();
+            try {
+                recording.startSession(new org.qainsights.jmeter.ai.record.SessionConfig("", "https://first.test", "chromium"),
+                        "recording-first");
+                queueWhileBlocked(panel, "original recording brief");
+                recording.resetToOff();
+                recording.startSession(new org.qainsights.jmeter.ai.record.SessionConfig("", "https://second.test", "chromium"),
+                        "recording-second");
+                completeBlockedRequest(panel);
+                assertTrue(hasLabel(findComponent(panel, QueueStrip.class), "1 queued · paused"));
+                assertTrue(panel.getConversationHistory().isEmpty());
+                assertEquals("recording-second", recording.getSnapshot().artifactDirectory());
+            } finally {
+                recording.resetToOff();
+            }
+        });
+    }
+
+    private AiChatPanel queueTestPanel() throws Exception {
         AiChatPanel panel = new AiChatPanel();
         ((java.util.concurrent.atomic.AtomicInteger) panelField(panel, "modelLoadGeneration")).incrementAndGet();
         var router = mock(AiResponseRouter.class);
