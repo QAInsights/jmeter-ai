@@ -1250,6 +1250,48 @@ class WorkloadDesignerDialogTest {
     }
 
     @Test
+    void prefilledTargetUnitsAndRampMatchTheSlashCommand() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        Preferences preferences = Preferences.userRoot()
+                .node("org/qainsights/jmeter/ai/gui/prefilled-units-" + UUID.randomUUID());
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                JMeterTreeNode group = new JMeterTreeNode(new ThreadGroup(), null);
+                group.add(new JMeterTreeNode(new HTTPSamplerProxy(), null));
+                LoadCommandHandler.Preparation preparation = new LoadCommandHandler.Preparation(null,
+                        WorkloadParser.parse("/load 50 users ramp 75s"), List.of(group), group, 1, null, "plan.jmx");
+                WorkloadDesignerDialog dialog = new WorkloadDesignerDialog(preparation, null, null, preferences);
+                try {
+                    JComboBox<?> types = dialogField(dialog, "targetCombo", JComboBox.class);
+                    JLabel suffix = dialogField(dialog, "targetSuffixLabel", JLabel.class);
+                    JTable stages = dialogField(dialog, "customStagesTable", JTable.class);
+                    assertEquals(WorkloadInputs.TargetType.USERS, types.getSelectedItem());
+                    assertEquals("users", suffix.getText());
+                    assertEquals("Target (users)", stages.getColumnName(0));
+                    assertEquals("75", dialogField(dialog, "ramp", JTextField.class).getText());
+                    assertEquals(75, dialogField(dialog, "evaluation", WorkloadFormState.Evaluation.class)
+                            .plan().rampSeconds());
+
+                    types.setSelectedItem(WorkloadInputs.TargetType.REQUEST_RATE);
+                    assertEquals("samples/s", suffix.getText());
+                    types.setSelectedItem(WorkloadInputs.TargetType.ITERATION_RATE);
+                    assertEquals("iterations/s", suffix.getText());
+                    types.setSelectedItem(WorkloadInputs.TargetType.MESSAGE_RATE);
+                    assertEquals("messages/s", suffix.getText());
+                    types.setSelectedItem(WorkloadInputs.TargetType.USERS);
+                    assertEquals("users", suffix.getText());
+                } catch (ReflectiveOperationException e) {
+                    throw new AssertionError(e);
+                } finally {
+                    dialog.dispose();
+                }
+            });
+        } finally {
+            preferences.removeNode();
+        }
+    }
+
+    @Test
     void oversizedPrefilledAndSuggestedTargetsRemainVisibleForLimitErrors() throws Exception {
         assumeFalse(GraphicsEnvironment.isHeadless());
         Preferences preferences = Preferences.userRoot()

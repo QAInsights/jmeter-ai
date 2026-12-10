@@ -386,6 +386,7 @@ public final class WorkloadDesignerDialog extends DsDialog {
             }
         });
         prefill(preparation.spec());
+        updateTargetTypePresentation();
         installListeners();
         updatePreview();
     }
@@ -920,9 +921,7 @@ public final class WorkloadDesignerDialog extends DsDialog {
             rebuildFormRows();
             updatePreview();
         });
-        updateCustomTableHeader();
         updateShapeRows();
-        updateTargetSuffix();
         rebuildFormRows();
         return form;
     }
@@ -1161,10 +1160,8 @@ public final class WorkloadDesignerDialog extends DsDialog {
         rebuildFormRows();
     }
 
-    private void updateTargetSuffix() {
-        if (targetSuffixLabel == null) {
-            return;
-        }
+    private void updateTargetTypePresentation() {
+        updateCustomTableHeader();
         WorkloadInputs.TargetType type = (WorkloadInputs.TargetType) targetCombo.getSelectedItem();
         String suffix = switch (type) {
             case REQUEST_RATE -> "samples/s";
@@ -1952,8 +1949,7 @@ public final class WorkloadDesignerDialog extends DsDialog {
             }
         });
         targetCombo.addActionListener(event -> {
-            updateCustomTableHeader();
-            updateTargetSuffix();
+            updateTargetTypePresentation();
             updateTargetRows();
             updatePreview();
         });

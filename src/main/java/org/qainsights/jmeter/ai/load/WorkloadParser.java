@@ -48,8 +48,9 @@ public final class WorkloadParser {
             "(?i)(?<![\\w.])" + NUMBER + "\\s+(?:(?:concurrent|virtual)\\s+)?"
                     + "(users?|threads?|vus)(?!\\s+per\\b)\\b");
     private static final Pattern RAMP_PREFIX = Pattern.compile(
-            "(?i)\\bramp\\s*[- ]?\\s*up\\s*(?:(?:of|over|in)\\s+)?(" + DURATION + ")");
+            "(?i)\\bramp(?:\\s*-?\\s*up)?\\b\\s*(?:(?:of|over|in)\\s+)?(" + DURATION + ")");
     private static final Pattern RAMP_SUFFIX = Pattern.compile("(?i)" + DURATION + "\\s+ramp\\s*[- ]?\\s*up\\b");
+    private static final Pattern RAMP_OVER = Pattern.compile("(?i)^\\s*over\\s+(" + DURATION + ")\\s*$");
     private static final Pattern HOLD_PREFIX = Pattern.compile(
             "(?i)\\b(?:for|hold(?:ing)?|steady\\s+state(?:\\s+for)?|soak(?:\\s+for)?|duration)\\s+(" + DURATION + ")");
     private static final Pattern HOLD_SUFFIX = Pattern.compile(
@@ -106,6 +107,10 @@ public final class WorkloadParser {
             remaining = consumeAgents(remaining, values);
             remaining = consumeGeneratorVcpus(remaining, values);
             remaining = consumeGeneratorRam(remaining, values);
+            if (values.users != null || values.requestsPerSecond != null
+                    || values.iterationsPerSecond != null || values.messagesPerSecond != null) {
+                remaining = consumeDuration(remaining, values, "ramp-up", LongValue.RAMP, RAMP_OVER);
+            }
             String leftover = remaining.replaceAll("[\\s:]+", " ").trim();
             if (!leftover.isEmpty()) {
                 unrecognized.add(leftover);

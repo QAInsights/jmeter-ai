@@ -89,6 +89,19 @@ class WorkloadParserTest {
     }
 
     @Test
+    void parsesCommonRampUpPhrasesWithAnExplicitTarget() {
+        for (String phrase : new String[]{"ramp 60s", "ramp-up 60s", "ramp up 60s", "rampup 60s", "over 60s"}) {
+            WorkloadSpec spec = WorkloadParser.parse("/load 50 users " + phrase + " for 5 min");
+            assertEquals(50, spec.users(), phrase);
+            assertEquals(60, spec.rampSeconds(), phrase);
+            assertEquals(300, spec.holdSeconds(), phrase);
+            assertTrue(spec.unrecognized().isEmpty(), phrase);
+        }
+        assertNull(WorkloadParser.parse("/load over 60s").rampSeconds());
+        assertNull(WorkloadParser.parse("/load 50 users think time over 60s").rampSeconds());
+    }
+
+    @Test
     void parsesHoldAndSoakDurations() {
         assertEquals(3600, WorkloadParser.parse("for 1 hour").holdSeconds());
         assertEquals(120, WorkloadParser.parse("hold 2 min").holdSeconds());
