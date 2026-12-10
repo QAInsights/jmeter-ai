@@ -642,8 +642,10 @@ class GuidedFirstRunRunnerTest {
         assertEquals(FixResult.Status.FIXED, cb.lastFixResult.get().status());
     }
 
-    @Test
-    void missingAssertionIsAddedAndExecutedAndReportedInDiff() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void missingAssertionIsAddedAndRunResultsAreReusedOnlyForMatchingModes(boolean exerciseIterationModes)
+            throws Exception {
         FirstRunState state = new FirstRunState(tempDir.resolve("first-run-assertion-fallback"));
         RecordingCallback cb = new RecordingCallback();
         CountDownLatch doneLatch = new CountDownLatch(1);
@@ -651,6 +653,13 @@ class GuidedFirstRunRunnerTest {
 
         FakePlanEnv env = new FakePlanEnv(createBasicTree(), tempDir);
         env.samplesToReturn = List.of(sample("GET /", 12, true));
+        List<Map<String, Object>> runRequests = exerciseIterationModes
+                ? List.of(Map.of(), Map.of("mode", "single"), Map.of("mode", "single"),
+                        Map.of("mode", "iterations", "threads", 1, "loops", 1),
+                        Map.of("mode", "iterations", "threads", 1, "loops", 1),
+                        Map.of("mode", "iterations", "threads", 2, "loops", 1),
+                        Map.of("mode", "iterations", "threads", 2, "loops", 2))
+                : List.of(Map.of(), Map.of());
 
         AtomicInteger step = new AtomicInteger();
         JMeterAgent agent = new JMeterAgent(
@@ -669,14 +678,15 @@ class GuidedFirstRunRunnerTest {
 
                     @Override
                     public AssistantTurn next(List<ToolOutcome> toolOutcomes) {
-                        if (step.incrementAndGet() <= 3) {
+                        int index = step.getAndIncrement() - 1;
+                        if (index < runRequests.size()) {
                             return new AssistantTurn("", List.of(
-                                    new AssistantTurn.ToolCall("run" + step.get(), "mock_get_results", Map.of())));
+                                    new AssistantTurn.ToolCall("run" + index, "mock_get_results", runRequests.get(index))));
                         }
                         return new AssistantTurn("Built and ran.", List.of());
                     }
                 },
-                6, null, null);
+                runRequests.size() + 3, null, null);
 
         GuidedFirstRunRunner runner = new GuidedFirstRunRunner(
                 cb, ignored -> agent, StarterAiService::new, state,
@@ -686,9 +696,13 @@ class GuidedFirstRunRunnerTest {
                 runner.run(FirstRunWizardCard.ProviderChoice.CONNECTED_AGENT, FirstRunTarget.demoTarget(), () -> { }));
 
         assertTrue(doneLatch.await(5, TimeUnit.SECONDS));
-        assertEquals(1, env.assertionFallbackCalls.get());
-        assertEquals(List.of(1), env.checkedAssertionCounts);
-        assertEquals(1, env.scopedRunnerCalls.get());
+        List<String> expectedRuns = exerciseIterationModes
+                ? List.of("default", "single", "iterations:1:1", "iterations:2:1", "iterations:2:2")
+                : List.of("default");
+        assertEquals(expectedRuns, env.scopedRunModes);
+        assertEquals(expectedRuns.size(), env.assertionFallbackCalls.get());
+        assertEquals(java.util.Collections.nCopies(expectedRuns.size(), 1), env.checkedAssertionCounts);
+        assertEquals(expectedRuns.size(), env.scopedRunnerCalls.get());
         FixResult result = cb.lastFixResult.get();
         long assertions = result.planDiff().added().stream()
                 .filter(PlanDiff.ElementChange::isResponseAssertion).count();
@@ -961,6 +975,7 @@ class GuidedFirstRunRunnerTest {
         boolean listenersDelivered;
         Set<JMeterTreeNode> lastExcludedGroups = Set.of();
         final AtomicInteger scopedRunnerCalls = new AtomicInteger();
+        final List<String> scopedRunModes = new ArrayList<>();
         final AtomicInteger unpinCalls = new AtomicInteger();
         final AtomicInteger assertionFallbackCalls = new AtomicInteger();
         final List<Integer> checkedAssertionCounts = new ArrayList<>();
@@ -1040,15 +1055,33 @@ class GuidedFirstRunRunnerTest {
                 Set<JMeterTreeNode> preExistingGroups,
                 FirstRunTarget approvedTarget,
                 AtomicReference<List<SampleResult>> capturedSamples) {
-            return timeout -> {
-                scopedRunnerCalls.incrementAndGet();
-                checkedAssertionCounts.add((int) tree.search(mockSampler).list().stream()
-                        .filter(key -> key instanceof JMeterTreeNode node
-                                && node.getTestElement() instanceof ResponseAssertion assertion
-                                && assertion.isMatchType() && assertion.getTestStrings().size() == 1)
-                        .count());
-                capturedSamples.set(samplesToReturn);
-                return TestRunSummary.of(samplesToReturn, false, 120L);
+            return new TestResultsRunner() {
+                @Override
+                public TestRunSummary run(long timeoutSeconds) {
+                    return recordRun("default");
+                }
+
+                @Override
+                public TestRunSummary runSingleIteration(long timeoutSeconds) {
+                    return recordRun("single");
+                }
+
+                @Override
+                public TestRunSummary runIterations(long timeoutSeconds, int threads, int loops) {
+                    return recordRun("iterations:" + threads + ":" + loops);
+                }
+
+                private TestRunSummary recordRun(String mode) {
+                    scopedRunModes.add(mode);
+                    scopedRunnerCalls.incrementAndGet();
+                    checkedAssertionCounts.add((int) tree.search(mockSampler).list().stream()
+                            .filter(key -> key instanceof JMeterTreeNode node
+                                    && node.getTestElement() instanceof ResponseAssertion assertion
+                                    && assertion.isMatchType() && assertion.getTestStrings().size() == 1)
+                            .count());
+                    capturedSamples.set(samplesToReturn);
+                    return TestRunSummary.of(samplesToReturn, false, 120L);
+                }
             };
         }
 
@@ -1111,6 +1144,9 @@ class GuidedFirstRunRunnerTest {
                 public ToolSpec getSpec() {
                     return ToolSpec.builder("mock_get_results")
                             .description("Executes scoped runner")
+                            .addParameter(ToolParameter.builder("mode", ParamType.STRING).build())
+                            .addParameter(ToolParameter.builder("threads", ParamType.INTEGER).build())
+                            .addParameter(ToolParameter.builder("loops", ParamType.INTEGER).build())
                             .build();
                 }
 
@@ -1119,7 +1155,13 @@ class GuidedFirstRunRunnerTest {
                     if (onHandlerExecuted != null) {
                         onHandlerExecuted.run();
                     }
-                    TestRunSummary summary = scopedRunner.run(30L);
+                    TestRunSummary summary = switch (String.valueOf(arguments.getOrDefault("mode", ""))) {
+                        case "single" -> scopedRunner.runSingleIteration(30L);
+                        case "iterations" -> scopedRunner.runIterations(30L,
+                                ((Number) arguments.get("threads")).intValue(),
+                                ((Number) arguments.get("loops")).intValue());
+                        default -> scopedRunner.run(30L);
+                    };
                     capturedSummary.accept(summary);
                     return ToolResult.ok("Ran plan");
                 }

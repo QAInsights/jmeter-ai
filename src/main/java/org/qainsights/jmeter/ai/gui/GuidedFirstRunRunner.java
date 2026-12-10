@@ -425,34 +425,51 @@ final class GuidedFirstRunRunner {
 
         AtomicReference<TestRunSummary> capturedSummary = new AtomicReference<>();
         AtomicReference<List<SampleResult>> capturedSamples = new AtomicReference<>(List.of());
-        AtomicReference<List<ExecutableElement>> summarySnapshotRef = new AtomicReference<>();
+        AtomicReference<CompletedRun> completedRun = new AtomicReference<>();
         AtomicBoolean anyToolExecuted = new AtomicBoolean();
 
         TestResultsRunner baseRunner = env.scopedRunner(preExistingGroups, target, capturedSamples);
-        TestResultsRunner trackingRunner = timeoutSeconds -> {
-            if (cancelled.get()) {
-                throw new CancellationException();
+        TestResultsRunner trackingRunner = new TestResultsRunner() {
+            @Override
+            public TestRunSummary run(long timeoutSeconds) {
+                return runTracked(new RunOptions(RunMode.DEFAULT, 0, 0), () -> baseRunner.run(timeoutSeconds));
             }
-            List<ExecutableElement> snapshot = executableSnapshot(buildScopedTree(env.liveTree(), preExistingGroups));
-            TestRunSummary previous = capturedSummary.get();
-            if (previous != null && snapshot.equals(summarySnapshotRef.get())) {
-                return previous;
+
+            @Override
+            public TestRunSummary runSingleIteration(long timeoutSeconds) {
+                return runTracked(new RunOptions(RunMode.SINGLE_ITERATION, 1, 1),
+                        () -> baseRunner.runSingleIteration(timeoutSeconds));
             }
-            if (env.ensureAssertions(preExistingGroups)) {
-                progress.accept("Configuring HTTP 2xx Response Assertions…");
-                snapshot = executableSnapshot(buildScopedTree(env.liveTree(), preExistingGroups));
-                if (previous != null && snapshot.equals(summarySnapshotRef.get())) {
-                    return previous;
+
+            @Override
+            public TestRunSummary runIterations(long timeoutSeconds, int threads, int loops) {
+                return runTracked(new RunOptions(RunMode.ITERATIONS, threads, loops),
+                        () -> baseRunner.runIterations(timeoutSeconds, threads, loops));
+            }
+
+            private TestRunSummary runTracked(RunOptions options, Supplier<TestRunSummary> execute) {
+                if (cancelled.get()) {
+                    throw new CancellationException();
                 }
+                List<ExecutableElement> snapshot = executableSnapshot(buildScopedTree(env.liveTree(), preExistingGroups));
+                CompletedRun previous = completedRun.get();
+                if (previous != null && previous.matches(options, snapshot)) {
+                    return previous.summary();
+                }
+                if (env.ensureAssertions(preExistingGroups)) {
+                    progress.accept("Configuring HTTP 2xx Response Assertions…");
+                    snapshot = executableSnapshot(buildScopedTree(env.liveTree(), preExistingGroups));
+                    if (previous != null && previous.matches(options, snapshot)) {
+                        return previous.summary();
+                    }
+                }
+                if (cancelled.get()) {
+                    throw new CancellationException();
+                }
+                TestRunSummary result = execute.get();
+                completedRun.set(result == null ? null : new CompletedRun(options, snapshot, result));
+                return result;
             }
-            if (cancelled.get()) {
-                throw new CancellationException();
-            }
-            TestRunSummary result = baseRunner.run(timeoutSeconds);
-            if (result != null) {
-                summarySnapshotRef.set(snapshot);
-            }
-            return result;
         };
 
         ToolRegistry registry = env.createRegistry(
@@ -500,9 +517,10 @@ final class GuidedFirstRunRunner {
             PlanDiff preVerifyDiff = PlanDiff.between(beforeSnapshot, PlanDiff.snapshotWithNodeIdentity(env.liveTree()));
             List<ExecutableElement> currentExecutableSnapshot =
                     executableSnapshot(buildScopedTree(env.liveTree(), preExistingGroups));
+            CompletedRun previous = completedRun.get();
             boolean needsRun = hasAddedSampler(preVerifyDiff)
-                    && (capturedSummary.get() == null
-                    || !currentExecutableSnapshot.equals(summarySnapshotRef.get()));
+                    && (capturedSummary.get() == null || previous == null
+                    || !currentExecutableSnapshot.equals(previous.snapshot()));
             if (!cancelled.get() && needsRun) {
                 progress.accept("Running newly built plan to verify final changes…");
                 capturedSummary.set(trackingRunner.run(TEST_TIMEOUT_SECONDS));
@@ -654,6 +672,17 @@ final class GuidedFirstRunRunner {
             }
         }
         return false;
+    }
+
+    private enum RunMode { DEFAULT, SINGLE_ITERATION, ITERATIONS }
+
+    private record RunOptions(RunMode mode, int threads, int loops) {
+    }
+
+    private record CompletedRun(RunOptions options, List<ExecutableElement> snapshot, TestRunSummary summary) {
+        private boolean matches(RunOptions requestedOptions, List<ExecutableElement> currentSnapshot) {
+            return options.equals(requestedOptions) && snapshot.equals(currentSnapshot);
+        }
     }
 
     private record ExecutableElement(Class<?> type, TestElement configuration, List<ExecutableElement> children) {
