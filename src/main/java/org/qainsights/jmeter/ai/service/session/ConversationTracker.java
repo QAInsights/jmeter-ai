@@ -2,6 +2,7 @@ package org.qainsights.jmeter.ai.service.session;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 import org.qainsights.jmeter.ai.service.attach.Attachment;
 import org.qainsights.jmeter.ai.service.session.ConversationSession.UndoMarker;
@@ -84,11 +85,10 @@ public final class ConversationTracker {
         return ctx == null ? TestPlanContext.NONE : ctx;
     }
 
-    private void captureTestPlanIfNeededLocked(boolean firstTurn) {
+    private void captureTestPlanIfNeededLocked(boolean firstTurn, TestPlanContext ctx) {
         if (!firstTurn && !testPlanKey.isEmpty() && !testPlanKey.startsWith("unsaved:")) {
             return;
         }
-        TestPlanContext ctx = safeTestPlanContext();
         if (firstTurn) {
             testPlanKey = ctx.key();
             testPlanName = ctx.displayName();
@@ -121,7 +121,7 @@ public final class ConversationTracker {
             roles.add(role);
             timestamps.add(System.currentTimeMillis());
             undoMarkers.add(UndoMarker.NONE);
-            captureTestPlanIfNeededLocked(firstTurn);
+            captureTestPlanIfNeededLocked(firstTurn, safeTestPlanContext());
             if (!customTitle && title.isEmpty() && "user".equals(role)) {
                 String generated = SessionTitleGenerator.fromPrompt(entry);
                 if (!generated.isEmpty()) {
@@ -137,19 +137,34 @@ public final class ConversationTracker {
         return !roles.isEmpty() && "user".equals(roles.get(roles.size() - 1));
     }
 
-    /** Inserts a completed concurrent exchange in its original submission order. */
-    public void addExchangeAt(int index, String prompt, String answer, long sentAt, String model,
+    /** Appends and saves a concurrent prompt before its response starts. */
+    public int addConcurrentPrompt(String prompt, long sentAt, TestPlanContext plan, String model,
             List<Attachment> attachments) {
+        int index;
         synchronized (this) {
-            boolean firstTurn = history.isEmpty();
-            history.addAll(index, List.of(prompt, answer));
-            roles.addAll(index, List.of("user", "assistant"));
-            timestamps.addAll(index, List.of(sentAt, System.currentTimeMillis()));
-            undoMarkers.addAll(index, List.of(UndoMarker.NONE, UndoMarker.NONE));
-            captureTestPlanIfNeededLocked(firstTurn);
-            if (!customTitle && (index == 0 || title.isEmpty())) {
+            index = history.size();
+            history.add(prompt);
+            roles.add("user");
+            timestamps.add(sentAt);
+            undoMarkers.add(UndoMarker.NONE);
+            captureTestPlanIfNeededLocked(index == 0, plan);
+            if (!customTitle && title.isEmpty()) {
                 title = SessionTitleGenerator.fromPrompt(prompt);
             }
+            store.save(snapshotLocked(model, attachments));
+        }
+        notifyChanged();
+        return index;
+    }
+
+    /** Saves the response directly after its prompt, without re-linking the session. */
+    public void addConcurrentAnswer(int promptIndex, String answer, String model, List<Attachment> attachments) {
+        synchronized (this) {
+            int index = promptIndex + 1;
+            history.add(index, answer);
+            roles.add(index, "assistant");
+            timestamps.add(index, System.currentTimeMillis());
+            undoMarkers.add(index, UndoMarker.NONE);
             store.save(snapshotLocked(model, attachments));
         }
         notifyChanged();
@@ -199,9 +214,16 @@ public final class ConversationTracker {
 
     /** Projects explicit roles onto the alternating format expected by providers. */
     public synchronized List<String> providerHistory(boolean omitLatest) {
+        return providerHistory(omitLatest, Set.of());
+    }
+
+    public synchronized List<String> providerHistory(boolean omitLatest, Set<Integer> pendingPrompts) {
         List<String> turns = new ArrayList<>();
         int limit = omitLatest ? history.size() - 1 : history.size();
         for (int i = 0; i < limit; i++) {
+            if (pendingPrompts.contains(i)) {
+                continue;
+            }
             boolean user = "user".equals(roles.get(i));
             if (user && turns.size() % 2 != 0) {
                 turns.add(org.qainsights.jmeter.ai.service.HistoryWindow.FAILED_REPLY);

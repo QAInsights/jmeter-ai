@@ -81,6 +81,7 @@ import org.qainsights.jmeter.ai.service.prefs.ModelSelectorPreferences;
 import org.qainsights.jmeter.ai.service.session.ConversationSession;
 import org.qainsights.jmeter.ai.service.session.ConversationStore;
 import org.qainsights.jmeter.ai.service.session.ConversationTracker;
+import org.qainsights.jmeter.ai.service.session.TestPlanContext;
 import org.qainsights.jmeter.ai.service.usage.ContextEstimator;
 import org.qainsights.jmeter.ai.service.usage.UsageStats;
 import org.qainsights.jmeter.ai.service.reasoning.ModelCapabilityCatalog;
@@ -153,19 +154,18 @@ public class AiChatPanel
     private record RetryPrompt(String display, String model) {
     }
 
-    private record ChatSnapshot(AiResponseRouter.ChatStream stream, List<String> priorTurns, long sentAt) {
+    private record ChatSnapshot(AiResponseRouter.ChatStream stream, List<String> priorTurns, long sentAt,
+                                TestPlanContext plan) {
     }
 
     private static final class RunningChat {
-        final Submission submission;
         final MessageCard card;
         final StringBuilder answer = new StringBuilder();
         int historyIndex;
         Runnable cancel;
         boolean stopped;
 
-        RunningChat(Submission submission, MessageCard card, int historyIndex) {
-            this.submission = submission;
+        RunningChat(MessageCard card, int historyIndex) {
             this.card = card;
             this.historyIndex = historyIndex;
         }
@@ -2597,8 +2597,10 @@ public class AiChatPanel
             var stream = aiResponseRouter.concurrentChatStream(model);
             if (stream != null) {
                 chat = new ChatSnapshot(stream,
-                        List.copyOf(conversationTracker.providerHistory(conversationTracker.lastTurnIsUser())),
-                        System.currentTimeMillis());
+                        List.copyOf(conversationTracker.providerHistory(conversationTracker.lastTurnIsUser(),
+                                immediateChats.values().stream().map(run -> run.historyIndex)
+                                        .collect(java.util.stream.Collectors.toSet()))),
+                        System.currentTimeMillis(), TestPlanContext.current());
             }
         }
         return new Submission(conversationTracker.sessionId(), currentPlanRoot(),
@@ -2673,7 +2675,9 @@ public class AiChatPanel
         transcript.addUserMessage(item.display() + markers);
         MessageCard card = transcript.beginImmediateReply(ModelDisplay.parse(item.model())[0] + " · Chat",
                 () -> stopImmediateChat(id));
-        var run = new RunningChat(item, card, conversationTracker.history().size());
+        int historyIndex = conversationTracker.addConcurrentPrompt(item.prompt() + markers,
+                item.chat().sentAt(), item.chat().plan(), getPickerModel(), attachmentRegistry.all());
+        var run = new RunningChat(card, historyIndex);
         immediateChats.put(id, run);
         ArrayList<String> history = new ArrayList<>(item.chat().priorTurns());
         history.add(item.prompt() + markers);
@@ -2744,12 +2748,10 @@ public class AiChatPanel
                 playResponseChime();
             }
         }
-        conversationTracker.addExchangeAt(run.historyIndex,
-                run.submission.prompt() + attachmentMarkers(run.submission), answer, run.submission.chat().sentAt(),
-                getPickerModel(), attachmentRegistry.all());
+        conversationTracker.addConcurrentAnswer(run.historyIndex, answer, getPickerModel(), attachmentRegistry.all());
         immediateChats.forEach((laterId, later) -> {
             if (laterId > id) {
-                later.historyIndex += 2;
+                later.historyIndex++;
             }
         });
         refreshDeliveryPreference();

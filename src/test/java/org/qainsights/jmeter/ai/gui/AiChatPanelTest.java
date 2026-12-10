@@ -78,6 +78,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockConstruction;
@@ -592,7 +593,10 @@ class AiChatPanelTest {
             assertEquals("gpt-4o", requests.get(0).model());
             assertEquals("other", requests.get(1).model());
             assertEquals(List.of("second question"), requests.get(1).history());
-            assertTrue(chat.getConversationHistory().isEmpty());
+            List<String> pending = List.of("first question", "second question", "third question");
+            var snapshot = chat.buildSession();
+            assertEquals(pending, snapshot.toHistory());
+            assertEquals(pending, ConversationStore.open().load(snapshot.id()).orElseThrow().toHistory());
             requests.get(1).token().accept("second answer");
             requests.get(1).done().run();
             flushImmediateCallbacks();
@@ -619,6 +623,31 @@ class AiChatPanelTest {
         onEdtWithPanelConfig(() -> {
             var saved = ConversationStore.open().load(panel.buildSession().id()).orElseThrow();
             assertEquals(panel.getConversationHistory(), saved.turns().stream().map(turn -> turn.text()).toList());
+        });
+    }
+
+    @Test
+    void immediateChatKeepsThePlanFromSendTimeWhenAnAnswerFinishesAfterAPlanSwitch() throws Exception {
+        delivery = MessageDelivery.IMMEDIATE;
+        streamingEnabled = true;
+        onEdtWithPanelConfig(() -> {
+            var requests = new java.util.ArrayList<ImmediateRequest>();
+            AiChatPanel chat = immediateTestPanel(requests);
+            var original = new TestPlanContext("unsaved:original", "Original");
+            var replacement = new TestPlanContext("/replacement.jmx", "replacement.jmx");
+            try (var plan = mockStatic(TestPlanContext.class, CALLS_REAL_METHODS)) {
+                plan.when(TestPlanContext::current).thenReturn(original);
+                send(chat, "original question");
+                assertEquals(original.key(), chat.buildSession().testPlanKey());
+                plan.when(TestPlanContext::current).thenReturn(replacement);
+                requests.get(0).token().accept("original answer");
+                requests.get(0).done().run();
+                flushImmediateCallbacks();
+                var saved = ConversationStore.open().load(chat.buildSession().id()).orElseThrow();
+                assertEquals(original.key(), saved.testPlanKey());
+                assertEquals(original.displayName(), saved.testPlanName());
+                assertEquals(List.of("original question", "original answer"), saved.toHistory());
+            }
         });
     }
 
