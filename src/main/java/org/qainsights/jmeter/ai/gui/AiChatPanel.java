@@ -2687,7 +2687,7 @@ public class AiChatPanel
                     () -> SwingUtilities.invokeLater(() -> finishImmediateChat(id, null)),
                     error -> SwingUtilities.invokeLater(() -> finishImmediateChat(id, error)));
         } catch (RuntimeException error) {
-            finishImmediateChat(id, error);
+            SwingUtilities.invokeLater(() -> finishImmediateChat(id, error));
         }
         refreshDeliveryPreference();
     }
@@ -2708,7 +2708,6 @@ public class AiChatPanel
         if (run == null || run.stopped) {
             return;
         }
-        submissions.pause();
         run.stopped = true;
         Telemetry.record(TelemetryFeature.OUTCOME_CANCELLED);
         transcript.updateImmediateReply(run.card, immediateAnswer(run), true);
@@ -2789,19 +2788,25 @@ public class AiChatPanel
     }
 
     private void sendNextQueued() {
+        while (dispatchNextQueuedChat()) {
+            // Fill available Chat slots without bypassing the head of the queue.
+        }
+        refreshQueueControls();
+    }
+
+    private boolean dispatchNextQueuedChat() {
         if (isSerialRequestBusy() || confirmingQueueDiscard || submissions.isPaused() || !submissions.hasPending()) {
-            return;
+            return false;
         }
         Submission next = submissions.pending().get(0);
         if (waitForTestRun && testRunActive()) {
             submissions.pause();
             queueNotice = "A test is still running. Resume after it stops.";
-            refreshQueueControls();
-            return;
+            return false;
         }
         waitForTestRun = false;
         if (next.chat() == null ? !immediateChats.isEmpty() : !canStartImmediateChat()) {
-            return;
+            return false;
         }
         String error = null;
         if (!next.session().equals(conversationTracker.sessionId())
@@ -2817,8 +2822,7 @@ public class AiChatPanel
         } else if (next.recording() && !next.recordingDirectory().equals(armedRecordingDirectory())) {
             submissions.pause();
             appendRedMessage("The recording changed after this message was queued. Remove the message and send a new brief.");
-            refreshQueueControls();
-            return;
+            return false;
         }
         if (error == null) {
             if (next.chat() == null) {
@@ -2826,12 +2830,13 @@ public class AiChatPanel
             } else {
                 submissions.remove(next);
                 startImmediateChat(next);
+                return true;
             }
         } else {
             submissions.pause();
             appendRedMessage(error + " Remove the message or restore its settings and resume.");
         }
-        refreshQueueControls();
+        return false;
     }
 
     private void refreshQueueControls() {

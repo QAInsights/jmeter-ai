@@ -631,21 +631,51 @@ class AiChatPanelTest {
             send(chat, "first");
             send(chat, "second");
             send(chat, "third");
+            send(chat, "fourth");
             var transcript = findComponent(chat, TranscriptView.class);
             findButtonByText(transcript, "Stop").doClick(0);
             assertTrue(requests.get(0).stopped().get());
             chat.stopCurrentResponse();
             assertTrue(requests.get(2).stopped().get());
             assertFalse(requests.get(1).stopped().get());
+            requests.get(1).token().accept("kept");
+            requests.get(1).done().run();
+            flushImmediateCallbacks();
+            assertEquals(4, requests.size());
+            assertEquals(List.of("fourth"), requests.get(3).history());
             requests.get(0).token().accept("late text");
             requests.get(0).done().run();
             requests.get(0).done().run();
             requests.get(2).done().run();
-            requests.get(1).token().accept("kept");
-            requests.get(1).done().run();
+            requests.get(3).token().accept("fourth answer");
+            requests.get(3).done().run();
             flushImmediateCallbacks();
             assertEquals(List.of("first", AiChatPanel.STOPPED_REPLY, "second", "kept",
-                    "third", AiChatPanel.STOPPED_REPLY), chat.getConversationHistory());
+                    "third", AiChatPanel.STOPPED_REPLY, "fourth", "fourth answer"), chat.getConversationHistory());
+        });
+    }
+
+    @Test
+    void resumingImmediateChatFillsAllAvailableSlots() throws Exception {
+        delivery = MessageDelivery.IMMEDIATE;
+        streamingEnabled = true;
+        onEdtWithPanelConfig(() -> {
+            var requests = new java.util.ArrayList<ImmediateRequest>();
+            AiChatPanel chat = immediateTestPanel(requests);
+            for (int i = 0; i < 7; i++) {
+                send(chat, "question " + i);
+            }
+            assertEquals(3, requests.size());
+            var field = AiChatPanel.class.getDeclaredField("submissions");
+            field.setAccessible(true);
+            ((SubmissionQueue<?>) field.get(chat)).pause();
+            requests.forEach(request -> request.done().run());
+            flushImmediateCallbacks();
+            assertEquals(3, requests.size());
+            QueueStrip strip = findComponent(chat, QueueStrip.class);
+            findButtonByText(strip, "Resume").doClick(0);
+            assertEquals(6, requests.size());
+            assertTrue(hasLabel(strip, "1 queued"));
         });
     }
 
