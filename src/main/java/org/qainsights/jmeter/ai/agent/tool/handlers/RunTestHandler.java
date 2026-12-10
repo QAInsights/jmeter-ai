@@ -4,6 +4,7 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
+import org.apache.jmeter.gui.GuiPackage;
 import org.apache.jmeter.gui.action.ActionNames;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.qainsights.jmeter.ai.agent.jmeter.EdtExecutor;
@@ -33,6 +34,7 @@ public final class RunTestHandler {
 
     private final Supplier<JMeterTreeNode> rootSupplier;
     private final TestRunController controller;
+    private final Runnable commitEditor;
 
     /** Production constructor wiring the live JMeter tree and {@code ActionRouter}. */
     public RunTestHandler() {
@@ -40,12 +42,22 @@ public final class RunTestHandler {
     }
 
     public RunTestHandler(TestRunController controller) {
-        this(ReadToolHandlers.guiPackageTree()::getRoot, controller);
+        this(ReadToolHandlers.guiPackageTree()::getRoot, controller, () -> {
+            GuiPackage gui = GuiPackage.getInstance();
+            if (gui != null) {
+                gui.updateCurrentGui();
+            }
+        });
     }
 
     public RunTestHandler(Supplier<JMeterTreeNode> rootSupplier, TestRunController controller) {
+        this(rootSupplier, controller, () -> { });
+    }
+
+    private RunTestHandler(Supplier<JMeterTreeNode> rootSupplier, TestRunController controller, Runnable commitEditor) {
         this.rootSupplier = rootSupplier;
         this.controller = controller;
+        this.commitEditor = commitEditor;
     }
 
     public Tool tool() {
@@ -91,6 +103,7 @@ public final class RunTestHandler {
             return ToolResult.error(ERR_ALREADY_RUNNING,
                     "A test is already running. Use stop_test to stop it before starting a new run.");
         }
+        commitEditor.run();
         PlanReadiness.Result readiness = PlanReadiness.inspect(root);
         if (!readiness.blockers().isEmpty()) {
             return ToolResult.error(ERR_NOT_READY, readiness.blockedMessage());
