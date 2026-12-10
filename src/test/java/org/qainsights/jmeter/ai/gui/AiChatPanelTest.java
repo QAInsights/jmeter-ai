@@ -766,6 +766,7 @@ class AiChatPanelTest {
         streamingEnabled = true;
         onEdtWithPanelConfig(() -> {
             AiChatPanel panel = queueTestPanel();
+            findComponent(panel, InteractionModeSelector.class).chatButton().doClick(0);
             findComponent(panel, RichComposerPane.class).setText("failed request");
             findComponent(panel, InputOptionsRow.class).sendButton().doClick(0);
             queueWhileBlocked(panel, "waiting follow-up");
