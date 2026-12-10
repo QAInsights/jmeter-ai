@@ -265,7 +265,6 @@ public final class WorkloadDesignerDialog extends DsDialog {
     private boolean messagesPerSampleRowVisible;
     private boolean completed;
     private boolean updatingPreview;
-    private boolean targetTouched;
     private boolean stackedColumns;
     private boolean lookAndFeelListenerRegistered;
     private WorkloadFormState.Evaluation evaluation;
@@ -305,7 +304,7 @@ public final class WorkloadDesignerDialog extends DsDialog {
         this.aiCall = aiCall;
         this.preferences = preferences;
         shellCombo.setSelectedItem(CommandShell.forOsName(System.getProperty("os.name")));
-        target.setPlaceholder("100");
+        target.setPlaceholder("Enter a value");
         target.setColumns(6);
         maxThreadsPerGenerator.setToolTipText(
                 "From a calibration run on one generator at under 80% CPU");
@@ -345,31 +344,6 @@ public final class WorkloadDesignerDialog extends DsDialog {
         hostsRow = new FormRow(formLabel("Generator hosts"),
                 createFieldShell(generatorHosts, (JComponent) null), generatorsCard, true);
         installInputFilters();
-        target.addFocusListener(new java.awt.event.FocusAdapter() {
-            @Override
-            public void focusLost(java.awt.event.FocusEvent event) {
-                if (!targetTouched) {
-                    targetTouched = true;
-                    updatePreview();
-                }
-            }
-        });
-        target.getDocument().addDocumentListener(new DocumentListener() {
-            @Override
-            public void insertUpdate(DocumentEvent e) {
-                markTargetTouched();
-            }
-
-            @Override
-            public void removeUpdate(DocumentEvent e) {
-                markTargetTouched();
-            }
-
-            @Override
-            public void changedUpdate(DocumentEvent e) {
-                markTargetTouched();
-            }
-        });
         buildAiPanel();
         bodyPanel().add(buildContent(), BorderLayout.CENTER);
         setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
@@ -412,6 +386,7 @@ public final class WorkloadDesignerDialog extends DsDialog {
             }
         });
         prefill(preparation.spec());
+        updateTargetTypePresentation();
         installListeners();
         updatePreview();
     }
@@ -473,7 +448,7 @@ public final class WorkloadDesignerDialog extends DsDialog {
         footer.setOpaque(false);
         errorLabel.setForeground(ThemeColors.error());
         errorLabel.setVisible(false);
-        footer.add(errorLabel, BorderLayout.CENTER);
+        footer.add(errorLabel, BorderLayout.NORTH);
         JPanel leftButtons = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
         leftButtons.setOpaque(false);
         askAiButton.setVisible(aiCall != null);
@@ -946,9 +921,7 @@ public final class WorkloadDesignerDialog extends DsDialog {
             rebuildFormRows();
             updatePreview();
         });
-        updateCustomTableHeader();
         updateShapeRows();
-        updateTargetSuffix();
         rebuildFormRows();
         return form;
     }
@@ -1187,10 +1160,8 @@ public final class WorkloadDesignerDialog extends DsDialog {
         rebuildFormRows();
     }
 
-    private void updateTargetSuffix() {
-        if (targetSuffixLabel == null) {
-            return;
-        }
+    private void updateTargetTypePresentation() {
+        updateCustomTableHeader();
         WorkloadInputs.TargetType type = (WorkloadInputs.TargetType) targetCombo.getSelectedItem();
         String suffix = switch (type) {
             case REQUEST_RATE -> "samples/s";
@@ -1876,6 +1847,8 @@ public final class WorkloadDesignerDialog extends DsDialog {
         } else if (spec.messagesPerSecond() != null) {
             type = WorkloadInputs.TargetType.MESSAGE_RATE;
             amount = spec.messagesPerSecond();
+        } else if (spec.isEmpty() && spec.unrecognized().isEmpty() && spec.unsupported().isEmpty()) {
+            amount = 1.0;
         }
         targetCombo.setSelectedItem(type);
         setDouble(target, amount);
@@ -1976,8 +1949,7 @@ public final class WorkloadDesignerDialog extends DsDialog {
             }
         });
         targetCombo.addActionListener(event -> {
-            updateCustomTableHeader();
-            updateTargetSuffix();
+            updateTargetTypePresentation();
             updateTargetRows();
             updatePreview();
         });
@@ -2063,9 +2035,14 @@ public final class WorkloadDesignerDialog extends DsDialog {
                     (String) rampUnit.getSelectedItem(), hold.getText(), (String) holdUnit.getSelectedItem(),
                     agents.getText(), samplers, prefix.getText(), preparation.planFileName(), context, shapeConfig);
         }
-        String error = samplers == 0 ? LoadCommandHandler.NO_REQUESTS : evaluation.error();
-        preflightPanel.setAvailable(error.isBlank() && evaluation.valid());
         WorkloadShape selectedShape = (WorkloadShape) shapeCombo.getSelectedItem();
+        String groupError = samplers == 0 ? LoadCommandHandler.NO_REQUESTS
+                : WorkloadApplier.shapeCompatibilityError(node, selectedShape);
+        if (!groupError.isBlank()) {
+            evaluation = new WorkloadFormState.Evaluation(null, groupError);
+        }
+        String error = evaluation.error();
+        preflightPanel.setAvailable(evaluation.valid());
         boolean blankTargetError = evaluation.field() == WorkloadField.TARGET
                 && target.getText().isBlank()
                 && (selectedShape == null || !selectedShape.usesOpenModelThreadGroup());
@@ -2079,9 +2056,7 @@ public final class WorkloadDesignerDialog extends DsDialog {
             advancedExpanded = true;
             rebuildFormRows();
         }
-        boolean hideBlankTargetError = blankTargetError && !targetTouched && samplers > 0;
-        String displayedError = hideBlankTargetError ? "" : error;
-        showValidationStatus(errorLabel, displayedError);
+        showValidationStatus(errorLabel, error);
         WorkloadPlan plan = evaluation.plan();
         boolean chartError = plan == null && !blankTargetError && error != null && !error.isBlank();
         chart.setPlan(plan, chartError ? error : null, chartError);
@@ -2152,12 +2127,6 @@ public final class WorkloadDesignerDialog extends DsDialog {
         FieldShell shell = fieldShells.get(field);
         if (shell != null) {
             shell.setEnabled(enabled);
-        }
-    }
-
-    private void markTargetTouched() {
-        if (!updatingPreview && !targetTouched) {
-            targetTouched = true;
         }
     }
 
@@ -2586,29 +2555,28 @@ public final class WorkloadDesignerDialog extends DsDialog {
         if (evaluation == null || !evaluation.valid()) {
             return;
         }
+        WorkloadApplier.ApplyResult result;
         try {
             JMeterTreeNode node = (JMeterTreeNode) groupCombo.getSelectedItem();
-            WorkloadApplier.ApplyResult result = WorkloadApplier.apply(
-                    preparation.model(), node, evaluation.plan());
-            cancelAiWorker();
-            completed = true;
-            onFinish.accept(new Completion(evaluation.plan(), result, "", false, selectedShell()));
-            dispose();
+            result = WorkloadApplier.apply(preparation.model(), node, evaluation.plan());
         } catch (Exception e) {
-            cancelAiWorker();
-            completed = true;
-            onFinish.accept(new Completion(null, null,
-                    e.getMessage() == null ? "Could not apply the workload." : e.getMessage(),
-                    false, selectedShell()));
-            dispose();
+            log.warn("Could not apply workload profile", e);
+            showValidationStatus(errorLabel, e.getMessage() == null
+                    ? "Could not apply the workload. Check the selected Thread Group and try again."
+                    : e.getMessage());
+            return;
         }
+        cancelAiWorker();
+        completed = true;
+        onFinish.accept(new Completion(evaluation.plan(), result, false, selectedShell()));
+        dispose();
     }
 
     private void cancel() {
         if (!completed) {
             cancelAiWorker();
             completed = true;
-            onFinish.accept(new Completion(null, null, "", true, selectedShell()));
+            onFinish.accept(new Completion(null, null, true, selectedShell()));
         }
         dispose();
     }
@@ -2749,16 +2717,11 @@ public final class WorkloadDesignerDialog extends DsDialog {
         }
     }
 
-    public record Completion(WorkloadPlan plan, WorkloadApplier.ApplyResult result, String error,
+    public record Completion(WorkloadPlan plan, WorkloadApplier.ApplyResult result,
                              boolean cancelled, CommandShell commandShell) {
         public Completion {
             commandShell = commandShell == null
                     ? CommandShell.forOsName(System.getProperty("os.name")) : commandShell;
-        }
-
-        public Completion(WorkloadPlan plan, WorkloadApplier.ApplyResult result,
-                          String error, boolean cancelled) {
-            this(plan, result, error, cancelled, CommandShell.forOsName(System.getProperty("os.name")));
         }
     }
 

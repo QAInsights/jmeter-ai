@@ -7,6 +7,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class CommandDispatcherParsingTest {
 
     @Test
+    void slashLoadIsAnExactAliasForTheLocalWorkloadCommand() {
+        assertEquals("@load", CommandDispatcher.getCommand("/load"));
+        assertEquals("@load", CommandDispatcher.getCommand("/load\u00A020 users"));
+        assertEquals("", CommandDispatcher.getCommand("/load-test"));
+        assertEquals("", CommandDispatcher.getCommand("/load/file.jmx"));
+    }
+
+    @Test
     void nonBreakingWhitespaceSeparatesCommandsFromArguments() {
         assertEquals("@testplan", CommandDispatcher.getCommand("@testplan\u00A0what can be improved?"));
         assertEquals("what can be improved?",

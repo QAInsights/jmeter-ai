@@ -9,6 +9,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class WorkloadParserTest {
 
     @Test
+    void slashCommandProducesTheSameSpecAsTheAtCommand() {
+        assertEquals(WorkloadParser.parse("@load 20 users for 5 min"),
+                WorkloadParser.parse("/load 20 users for 5 min"));
+        assertEquals(WorkloadParser.parse("@load"), WorkloadParser.parse("/load"));
+    }
+
+    @Test
     void parsesRequestRateUnitsAndThousandSeparators() {
         assertEquals(200.0, WorkloadParser.parse("@load 12,000 requests per minute").requestsPerSecond(), 0.0001);
         assertEquals(10_000.0 / 60, WorkloadParser.parse("10k rpm").requestsPerSecond(), 0.0001);
@@ -79,6 +86,48 @@ class WorkloadParserTest {
         assertEquals(2, WorkloadParser.parse("ramp up over 1.5 s").rampSeconds());
         assertEquals(20, WorkloadParser.parse("ramp-up of 20 secs").rampSeconds());
         assertEquals(60, WorkloadParser.parse("1 minute ramp up").rampSeconds());
+    }
+
+    @Test
+    void acceptsCompactRampupWithoutASpaceBeforeTheDuration() {
+        WorkloadSpec spec = WorkloadParser.parse("@load 50 users rampup90s");
+        assertEquals(90, spec.rampSeconds());
+        assertTrue(spec.unrecognized().isEmpty());
+    }
+
+    @Test
+    void parsesStepRampIntoThePerStepSchedule() {
+        WorkloadSpec spec = WorkloadParser.parse(
+                "@load step 100 to 500 rps by 100 every 5 min ramp 60s ramp down 2 min");
+        assertEquals(WorkloadShape.STEP, spec.shapeConfig().shape());
+        assertEquals(60, spec.shapeConfig().rampSeconds());
+        assertEquals(120, spec.shapeConfig().rampDownSeconds());
+        assertNull(spec.rampSeconds());
+        assertTrue(spec.unrecognized().isEmpty());
+    }
+
+    @Test
+    void parsesCommonRampUpPhrasesWithAnExplicitTarget() {
+        for (String phrase : new String[]{"ramp 60s", "ramp-up 60s", "ramp up 60s", "rampup 60s", "over 60s"}) {
+            WorkloadSpec spec = WorkloadParser.parse("/load 50 users " + phrase + " for 5 min");
+            assertEquals(50, spec.users(), phrase);
+            assertEquals(60, spec.rampSeconds(), phrase);
+            assertEquals(300, spec.holdSeconds(), phrase);
+            assertTrue(spec.unrecognized().isEmpty(), phrase);
+        }
+        assertNull(WorkloadParser.parse("/load over 60s").rampSeconds());
+        assertNull(WorkloadParser.parse("/load 50 users think time over 60s").rampSeconds());
+    }
+
+    @Test
+    void lastRampTimingInTheTextWinsAcrossRampPhrases() {
+        for (String ramp : new String[]{"over 60s ramp-up 30s", "ramp-up 60s over 30s",
+                "60s ramp-up ramp 30s", "over 60s, ramp-up 30s"}) {
+            WorkloadSpec spec = WorkloadParser.parse("/load 50 users " + ramp);
+            assertEquals(30, spec.rampSeconds(), ramp);
+            assertEquals(java.util.List.of("Repeated ramp-up value; the last value wins."), spec.duplicates(), ramp);
+            assertTrue(spec.unrecognized().isEmpty(), ramp);
+        }
     }
 
     @Test

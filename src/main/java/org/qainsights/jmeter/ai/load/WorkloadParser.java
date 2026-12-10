@@ -3,6 +3,9 @@ package org.qainsights.jmeter.ai.load;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.function.BiConsumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -48,8 +51,9 @@ public final class WorkloadParser {
             "(?i)(?<![\\w.])" + NUMBER + "\\s+(?:(?:concurrent|virtual)\\s+)?"
                     + "(users?|threads?|vus)(?!\\s+per\\b)\\b");
     private static final Pattern RAMP_PREFIX = Pattern.compile(
-            "(?i)\\bramp\\s*[- ]?\\s*up\\s*(?:(?:of|over|in)\\s+)?(" + DURATION + ")");
+            "(?i)\\bramp(?:\\s*-?\\s*up)?\\s*(?:(?:of|over|in)\\s+)?(" + DURATION + ")");
     private static final Pattern RAMP_SUFFIX = Pattern.compile("(?i)" + DURATION + "\\s+ramp\\s*[- ]?\\s*up\\b");
+    private static final Pattern RAMP_OVER = Pattern.compile("(?i)^\\s*over\\s+(" + DURATION + ")\\s*$");
     private static final Pattern HOLD_PREFIX = Pattern.compile(
             "(?i)\\b(?:for|hold(?:ing)?|steady\\s+state(?:\\s+for)?|soak(?:\\s+for)?|duration)\\s+(" + DURATION + ")");
     private static final Pattern HOLD_SUFFIX = Pattern.compile(
@@ -75,12 +79,10 @@ public final class WorkloadParser {
     private WorkloadParser() {
     }
 
-    /** Parses a message, ignoring a leading {@code @load} token. */
+    /** Parses a message, ignoring a leading {@code @load} or {@code /load} token. */
     public static WorkloadSpec parse(String message) {
         String body = message == null ? "" : message.trim();
-        if (body.matches("(?is)^@load\\b.*")) {
-            body = body.replaceFirst("(?is)^@load\\b", "").trim();
-        }
+        body = body.replaceFirst("(?i)^[@/]load(?=\\s|$)", "").trim();
         body = normalizeThousands(body).toLowerCase(Locale.ROOT);
 
         Values values = new Values();
@@ -101,23 +103,37 @@ public final class WorkloadParser {
             remaining = consumeRate(remaining, values);
             remaining = consumeIterationRate(remaining, values);
             remaining = consumeUsers(remaining, values);
-            remaining = consumeRamp(remaining, values);
+            Map<Integer, Long> ramps = new TreeMap<>();
+            remaining = consumeDuration(remaining, LongValue.RAMP, ramps::put, RAMP_PREFIX, RAMP_SUFFIX);
             remaining = consumeHold(remaining, values);
             remaining = consumeThinkTime(remaining, values);
             remaining = consumeResponseTime(remaining, values);
             remaining = consumeAgents(remaining, values);
             remaining = consumeGeneratorVcpus(remaining, values);
             remaining = consumeGeneratorRam(remaining, values);
+            if (values.users != null || values.requestsPerSecond != null
+                    || values.iterationsPerSecond != null || values.messagesPerSecond != null) {
+                remaining = consumeDuration(remaining, LongValue.RAMP, ramps::put, RAMP_OVER);
+            }
+            ramps.values().forEach(ramp -> values.set("ramp-up", ramp, () -> values.rampSeconds = ramp));
             String leftover = remaining.replaceAll("[\\s:]+", " ").trim();
             if (!leftover.isEmpty()) {
                 unrecognized.add(leftover);
             }
         }
+        WorkloadShapeConfig config = shapeParse.config();
+        if (config.shape() == WorkloadShape.STEP && values.rampSeconds != null) {
+            config = new WorkloadShapeConfig(config.shape(), config.startTarget(), config.endTarget(),
+                    config.stepTarget(), config.stepDurationSeconds(), values.rampSeconds,
+                    config.baselineTarget(), config.peakTarget(), config.warmupSeconds(), config.spikeSeconds(),
+                    config.recoverySeconds(), config.customStages(), config.rampDownSeconds(), config.arrivalMode());
+            values.rampSeconds = null;
+        }
         return new WorkloadSpec(values.requestsPerSecond, values.messagesPerSecond,
                 values.iterationsPerSecond, values.users,
                 values.rampSeconds, values.holdSeconds, values.thinkMillis, values.responseMillis,
                 values.agents, values.generatorVcpus, values.generatorRamGb,
-                unsupported, unrecognized, values.duplicates, shapeParse.config());
+                unsupported, unrecognized, values.duplicates, config);
     }
 
     private static ShapeParse parseShape(String body, Values values) {
@@ -295,10 +311,6 @@ public final class WorkloadParser {
         return rest.toString();
     }
 
-    private static String consumeRamp(String text, Values values) {
-        return consumeDuration(text, values, "ramp-up", LongValue.RAMP, RAMP_PREFIX, RAMP_SUFFIX);
-    }
-
     private static String consumeHold(String text, Values values) {
         return consumeDuration(text, values, "hold", LongValue.HOLD, HOLD_PREFIX, HOLD_SUFFIX);
     }
@@ -313,6 +325,12 @@ public final class WorkloadParser {
 
     private static String consumeDuration(String text, Values values, String name, LongValue target,
                                           Pattern... patterns) {
+        return consumeDuration(text, target,
+                (position, value) -> values.set(name, value, () -> values.put(target, value)), patterns);
+    }
+
+    private static String consumeDuration(String text, LongValue target, BiConsumer<Integer, Long> onMatch,
+                                          Pattern... patterns) {
         String remaining = text;
         for (Pattern pattern : patterns) {
             Matcher matcher = pattern.matcher(remaining);
@@ -326,7 +344,7 @@ public final class WorkloadParser {
                 double millis = durationMillis(matcher.group(numberGroup), matcher.group(numberGroup + 1));
                 long value = target == LongValue.THINK || target == LongValue.RESPONSE
                         ? (long) Math.ceil(millis) : (long) Math.ceil(millis / 1000.0);
-                values.set(name, value, () -> values.put(target, value));
+                onMatch.accept(matcher.start(numberGroup), value);
             }
             rest.append(remaining.substring(cursor));
             remaining = rest.toString();

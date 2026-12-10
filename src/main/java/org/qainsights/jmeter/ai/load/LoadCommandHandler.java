@@ -23,8 +23,9 @@ import org.apache.jmeter.threads.openmodel.OpenModelThreadGroup;
 /** Resolves the Thread Group and sampler count for an {@code @load} dialog. */
 public final class LoadCommandHandler {
     public static final String NO_GUI = "The JMeter GUI is not available, so I can't design a workload.";
-    public static final String NO_THREAD_GROUP = "Add a Thread Group with samples first, then run `@load` again.";
-    public static final String NO_REQUESTS = "Add samples to the Thread Group first.";
+    public static final String NO_THREAD_GROUP = "Add or enable a standard Thread Group in your Test Plan, "
+            + "add a sampler (for example, an HTTP Request), then reopen Workload Designer.";
+    public static final String NO_REQUESTS = "Add or enable a sampler in the Thread Group (for example, an HTTP Request).";
 
     private LoadCommandHandler() {
     }

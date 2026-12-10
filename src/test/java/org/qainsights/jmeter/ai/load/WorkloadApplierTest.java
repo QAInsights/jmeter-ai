@@ -484,14 +484,14 @@ class WorkloadApplierTest {
                 .getPropertyAsString(WorkloadApplier.OPEN_MODEL_SCHEDULE));
         IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
                 () -> WorkloadApplier.apply(fixture.model, openModelNode, plan("load", 20, 60, 660, 600.0, 0)));
-        assertEquals("Load and Endurance need a standard Thread Group. Select the original group, "
+        assertEquals("Load and Endurance need a standard Thread Group. Select one, "
                 + "or pick Step, Spike, Stress or Custom.", error.getMessage());
         WorkloadPlan endurance = WorkloadCalculator.calculate(new WorkloadInputs(
                 WorkloadInputs.TargetType.REQUEST_RATE, 10, null, 500L, 0L,
                 60L, 600L, 1, 1, "load", "plan.jmx"));
         IllegalArgumentException enduranceError = assertThrows(IllegalArgumentException.class,
                 () -> WorkloadApplier.apply(fixture.model, openModelNode, endurance));
-        assertEquals("Load and Endurance need a standard Thread Group. Select the original group, "
+        assertEquals("Load and Endurance need a standard Thread Group. Select one, "
                 + "or pick Step, Spike, Stress or Custom.", enduranceError.getMessage());
     }
 
@@ -508,7 +508,7 @@ class WorkloadApplierTest {
         IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
                 () -> WorkloadApplier.apply(fixture.model, handMadeNode, openModelPlan()));
 
-        assertEquals("Only Open Model Thread Groups created by Workload Designer can be updated.",
+        assertEquals("This Open Model Thread Group was not created by Workload Designer. Select a standard Thread Group.",
                 error.getMessage());
     }
 
