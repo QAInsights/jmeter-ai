@@ -159,13 +159,15 @@ public class AiChatPanel
     }
 
     private static final class RunningChat {
+        final Submission submission;
         final MessageCard card;
         final StringBuilder answer = new StringBuilder();
         int historyIndex;
         Runnable cancel;
         boolean stopped;
 
-        RunningChat(MessageCard card, int historyIndex) {
+        RunningChat(Submission submission, MessageCard card, int historyIndex) {
+            this.submission = submission;
             this.card = card;
             this.historyIndex = historyIndex;
         }
@@ -2677,7 +2679,7 @@ public class AiChatPanel
                 () -> stopImmediateChat(id));
         int historyIndex = conversationTracker.addConcurrentPrompt(item.prompt() + markers,
                 item.chat().sentAt(), item.chat().plan(), getPickerModel(), attachmentRegistry.all());
-        var run = new RunningChat(card, historyIndex);
+        var run = new RunningChat(item, card, historyIndex);
         immediateChats.put(id, run);
         ArrayList<String> history = new ArrayList<>(item.chat().priorTurns());
         history.add(item.prompt() + markers);
@@ -2748,7 +2750,11 @@ public class AiChatPanel
                 playResponseChime();
             }
         }
-        conversationTracker.addConcurrentAnswer(run.historyIndex, answer, getPickerModel(), attachmentRegistry.all());
+        Object planRoot = run.submission.planRoot();
+        TestPlanContext currentPlan = planRoot != null && planRoot == currentPlanRoot()
+                ? TestPlanContext.current() : TestPlanContext.NONE;
+        conversationTracker.addConcurrentAnswer(run.historyIndex, answer, run.submission.chat().plan(), currentPlan,
+                getPickerModel(), attachmentRegistry.all());
         immediateChats.forEach((laterId, later) -> {
             if (laterId > id) {
                 later.historyIndex++;

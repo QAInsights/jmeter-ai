@@ -652,6 +652,38 @@ class AiChatPanelTest {
     }
 
     @Test
+    void immediateChatRecognizesFirstSaveOnlyForTheSamePlanRoot() throws Exception {
+        delivery = MessageDelivery.IMMEDIATE;
+        streamingEnabled = true;
+        onEdtWithPanelConfig(() -> {
+            for (boolean replacePlan : List.of(false, true)) {
+                var requests = new java.util.ArrayList<ImmediateRequest>();
+                AiChatPanel chat = immediateTestPanel(requests);
+                var gui = mock(GuiPackage.class);
+                var draft = new org.apache.jmeter.testelement.TestPlan();
+                draft.setName("Draft");
+                var tree = new org.apache.jmeter.gui.tree.JMeterTreeModel(draft);
+                when(gui.getTreeModel()).thenReturn(tree);
+                try (var singleton = mockStatic(GuiPackage.class)) {
+                    singleton.when(GuiPackage::getInstance).thenReturn(gui);
+                    send(chat, "question before first save");
+                    String draftKey = chat.buildSession().testPlanKey();
+                    assertTrue(draftKey.startsWith("unsaved:"), draftKey);
+                    when(gui.getTestPlanFile()).thenReturn("saved.jmx");
+                    if (replacePlan) {
+                        tree.clearTestPlan(new org.apache.jmeter.testelement.TestPlan());
+                    }
+                    requests.get(0).done().run();
+                    flushImmediateCallbacks();
+                    var saved = ConversationStore.open().load(chat.buildSession().id()).orElseThrow();
+                    assertEquals(replacePlan ? draftKey : TestPlanContext.fromFilePath("saved.jmx").key(),
+                            saved.testPlanKey());
+                }
+            }
+        });
+    }
+
+    @Test
     void immediateChatStopsOnlyTheTargetAndIgnoresLateCallbacks() throws Exception {
         delivery = MessageDelivery.IMMEDIATE;
         streamingEnabled = true;

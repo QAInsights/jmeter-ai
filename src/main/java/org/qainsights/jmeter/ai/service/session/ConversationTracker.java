@@ -157,14 +157,19 @@ public final class ConversationTracker {
         return index;
     }
 
-    /** Saves the response directly after its prompt, without re-linking the session. */
-    public void addConcurrentAnswer(int promptIndex, String answer, String model, List<Attachment> attachments) {
+    /** Saves the response directly after its prompt, recognizing a first save of the same plan. */
+    public void addConcurrentAnswer(int promptIndex, String answer, TestPlanContext planAtSend,
+            TestPlanContext samePlanNow, String model, List<Attachment> attachments) {
         synchronized (this) {
             int index = promptIndex + 1;
             history.add(index, answer);
             roles.add(index, "assistant");
             timestamps.add(index, System.currentTimeMillis());
             undoMarkers.add(index, UndoMarker.NONE);
+            if (testPlanKey.equals(planAtSend.key()) && samePlanNow.isPresent()
+                    && !samePlanNow.key().startsWith("unsaved:")) {
+                captureTestPlanIfNeededLocked(false, samePlanNow);
+            }
             store.save(snapshotLocked(model, attachments));
         }
         notifyChanged();
