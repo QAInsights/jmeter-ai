@@ -138,6 +138,10 @@ class AtomicAddElementTest {
                 "JSONPostProcessor.jsonPathExprs", "$.one;$.two",
                 "JSONPostProcessor.defaultValues", "none;none",
                 "JSONPostProcessor.match_numbers", "-1;${match}"))));
+        ok(proposal.stage(ADD, plan.arguments("JSONPostProcessor", Map.of(
+                "JSONPostProcessor.referenceNames", "item",
+                "JSONPostProcessor.jsonPathExprs", "$.item",
+                "JSONPostProcessor.match_numbers", "${__property(match;a,,1)}"))));
     }
 
     @Test

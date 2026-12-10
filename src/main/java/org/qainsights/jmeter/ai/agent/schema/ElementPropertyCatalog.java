@@ -376,20 +376,17 @@ public final class ElementPropertyCatalog {
                         + "number of semicolon-separated values.");
             }
             String matches = element.getPropertyAsString("JSONPostProcessor.match_numbers");
-            if (!matches.isBlank()) {
+            if (!matches.isBlank() && !matches.contains("${")) {
                 String[] numbers = matches.split(";");
                 for (String number : numbers) {
-                    if (!number.contains("${")) {
-                        try {
-                            Integer.parseInt(number.trim());
-                        } catch (NumberFormatException e) {
-                            return Optional.of("JSONPostProcessor.match_numbers must contain semicolon-separated "
-                                    + "integers or JMeter expressions.");
-                        }
+                    try {
+                        Integer.parseInt(number.trim());
+                    } catch (NumberFormatException e) {
+                        return Optional.of("JSONPostProcessor.match_numbers must contain semicolon-separated "
+                                + "integers or JMeter expressions.");
                     }
                 }
-                if (!matches.contains("${") && !defaults.contains("${")
-                        && numbers.length > defaults.split(";").length) {
+                if (!defaults.contains("${") && numbers.length > defaults.split(";").length) {
                     return Optional.of("JSONPostProcessor.match_numbers cannot contain more entries than "
                             + "JSONPostProcessor.defaultValues.");
                 }
