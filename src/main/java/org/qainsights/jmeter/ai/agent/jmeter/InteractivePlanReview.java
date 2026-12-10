@@ -143,6 +143,10 @@ public final class InteractivePlanReview {
         if (result.status() == PlanEditProposal.Status.CANCELLED) {
             return repeat(calls, cancelled());
         }
+        if (result.status() == PlanEditProposal.Status.INVALID_JAVA_CLIENT) {
+            return outcomes(calls, staged, changes, List.of(),
+                    ToolResult.error("invalid_classname", result.message()));
+        }
         if (result.status() != PlanEditProposal.Status.APPLIED) {
             return outcomes(calls, staged, changes, List.of(), stale());
         }

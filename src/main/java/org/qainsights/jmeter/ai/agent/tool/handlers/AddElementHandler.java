@@ -40,6 +40,7 @@ public final class AddElementHandler {
     private final SchemaGrounding schema;
     private final ElementAdder adder;
     private final BiFunction<JMeterTreeNode, TestElement, JMeterTreeNode> configuredAdder;
+    private final JavaSamplerClients.Configurator configureJava;
 
     /** Production constructor wiring the live JMeter tree and GUI-backed adder. */
     public AddElementHandler() {
@@ -49,17 +50,20 @@ public final class AddElementHandler {
 
     public AddElementHandler(Supplier<JMeterTreeNode> rootSupplier, ElementIdResolver resolver,
                              SchemaGrounding schema, ElementAdder adder) {
-        this(rootSupplier, resolver, schema, adder, GuiElementAdder.revealing()::addConfigured);
+        this(rootSupplier, resolver, schema, adder, GuiElementAdder.revealing()::addConfigured,
+                JavaSamplerClients::configure);
     }
 
     public AddElementHandler(Supplier<JMeterTreeNode> rootSupplier, ElementIdResolver resolver,
                              SchemaGrounding schema, ElementAdder adder,
-                             BiFunction<JMeterTreeNode, TestElement, JMeterTreeNode> configuredAdder) {
+                             BiFunction<JMeterTreeNode, TestElement, JMeterTreeNode> configuredAdder,
+                             JavaSamplerClients.Configurator configureJava) {
         this.rootSupplier = rootSupplier;
         this.resolver = resolver;
         this.schema = schema;
         this.adder = adder;
         this.configuredAdder = configuredAdder;
+        this.configureJava = configureJava;
     }
 
     public Tool tool() {
@@ -151,7 +155,7 @@ public final class AddElementHandler {
         sampler.setName(name == null ? "Java Request" : name);
         sampler.setProperty(TestElement.GUI_CLASS, JavaTestSamplerGui.class.getName());
         sampler.setProperty(TestElement.TEST_CLASS, JavaSampler.class.getName());
-        JavaSamplerClients.configure(parent, sampler, classname);
+        configureJava.configure(parent, sampler, classname);
         return configuredAdder.apply(parent, sampler);
     }
 

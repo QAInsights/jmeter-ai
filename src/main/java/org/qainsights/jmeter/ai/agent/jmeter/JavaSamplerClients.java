@@ -30,6 +30,11 @@ public final class JavaSamplerClients {
     public static final String DEFAULT_CLIENT = JavaTest.class.getName();
     public static final String TEST_PLAN_CLASSPATH = "TestPlan.user_define_classpath";
 
+    @FunctionalInterface
+    public interface Configurator {
+        void configure(JMeterTreeNode node, JavaSampler sampler, String classname);
+    }
+
     private JavaSamplerClients() {
     }
 
@@ -66,9 +71,13 @@ public final class JavaSamplerClients {
     }
 
     public static void configure(JMeterTreeNode node, JavaSampler sampler, String classname) {
+        configure(sampler, classname, planPaths(node));
+    }
+
+    static void configure(JavaSampler sampler, String classname, String[] paths) {
         String name = classname.trim();
         Arguments merged;
-        try (URLClassLoader loader = loader(planPaths(node))) {
+        try (URLClassLoader loader = loader(paths)) {
             Constructor<? extends JavaSamplerClient> constructor = clientConstructor(name, loader);
             Thread thread = Thread.currentThread();
             ClassLoader previous = thread.getContextClassLoader();
@@ -100,7 +109,7 @@ public final class JavaSamplerClients {
         sampler.setArguments(merged);
     }
 
-    static void validate(JMeterTreeNode node, String classname) {
+    public static void validate(JMeterTreeNode node, String classname) {
         String name = classname.trim();
         try (URLClassLoader loader = loader(planPaths(node))) {
             clientConstructor(name, loader);

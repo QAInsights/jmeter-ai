@@ -1,10 +1,12 @@
 package org.qainsights.jmeter.ai.agent.jmeter;
 
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Supplier;
 
 import org.apache.jmeter.gui.tree.JMeterTreeModel;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
+import org.apache.jmeter.protocol.java.sampler.JavaSampler;
 import org.apache.jmeter.testelement.TestElement;
 import org.qainsights.jmeter.ai.agent.schema.SchemaGrounding;
 import org.qainsights.jmeter.ai.agent.tool.Tool;
@@ -47,19 +49,21 @@ final class StagedPlanTools {
     }
 
     private final JMeterTreeModel model;
+    private final Set<JavaSampler> pendingClients;
     private JMeterTreeNode moved;
 
-    StagedPlanTools(JMeterTreeModel model) {
+    StagedPlanTools(JMeterTreeModel model, Set<JavaSampler> pendingClients) {
         this.model = model;
+        this.pendingClients = pendingClients;
     }
 
     ToolResult execute(String name, Map<String, Object> arguments) {
-        JMeterTreeMutator mutator = new JMeterTreeMutator(EdtExecutor.direct(), node -> { });
+        JMeterTreeMutator mutator = new JMeterTreeMutator(EdtExecutor.direct(), node -> { }, this::stageJava);
         ElementIdResolver ids = new ElementIdResolver();
         Supplier<JMeterTreeNode> root = () -> (JMeterTreeNode) model.getRoot();
         Tool tool = switch (name == null ? "" : name) {
             case AddElementHandler.ADD_ELEMENT -> new AddElementHandler(root, ids, new SchemaGrounding(),
-                    this::add, this::insert).tool();
+                    this::add, this::insert, this::stageJava).tool();
             case UpdateElementPropertyHandler.UPDATE_ELEMENT_PROPERTY -> new UpdateElementPropertyHandler(root, ids,
                     (node, property, value) -> mutator.updatePropertyOrThrow(model, node, property, value)).tool();
             case SetPropertyListHandler.SET_PROPERTY_LIST -> new SetPropertyListHandler(root, ids,
@@ -74,7 +78,13 @@ final class StagedPlanTools {
             case MoveElementHandler.MOVE_ELEMENT -> new MoveElementHandler(root, ids,
                     (node, parent) -> recordMove(node, mutator.moveElement(model, node, parent))).tool();
             case DuplicateElementHandler.DUPLICATE_ELEMENT -> new DuplicateElementHandler(root, ids,
-                    node -> mutator.duplicateElement(model, node)).tool();
+                    node -> {
+                        JMeterTreeNode copy = mutator.duplicateElement(model, node);
+                        if (copy != null) {
+                            copyPendingClients(node, copy);
+                        }
+                        return copy;
+                    }).tool();
             case RenameElementHandler.RENAME_ELEMENT -> new RenameElementHandler(root, ids,
                     (node, label) -> mutator.renameElement(model, node, label)).tool();
             case ReorderElementHandler.REORDER_ELEMENT -> new ReorderElementHandler(root, ids,
@@ -92,6 +102,21 @@ final class StagedPlanTools {
 
     JMeterTreeNode movedNode() {
         return moved;
+    }
+
+    private void stageJava(JMeterTreeNode node, JavaSampler sampler, String classname) {
+        JavaSamplerClients.validate(node, classname);
+        sampler.setClassname(classname.trim());
+        pendingClients.add(sampler);
+    }
+
+    private void copyPendingClients(JMeterTreeNode source, JMeterTreeNode copy) {
+        if (source.getTestElement() instanceof JavaSampler sampler && pendingClients.contains(sampler)) {
+            pendingClients.add((JavaSampler) copy.getTestElement());
+        }
+        for (int i = 0; i < source.getChildCount(); i++) {
+            copyPendingClients((JMeterTreeNode) source.getChildAt(i), (JMeterTreeNode) copy.getChildAt(i));
+        }
     }
 
     private boolean recordMove(JMeterTreeNode node, boolean success) {

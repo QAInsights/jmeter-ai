@@ -15,7 +15,10 @@ import java.util.function.Supplier;
 import org.apache.jmeter.gui.GuiPackage;
 import org.apache.jmeter.gui.tree.JMeterTreeModel;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
+import org.apache.jmeter.protocol.java.sampler.JavaSampler;
+import org.apache.jmeter.testelement.TestPlan;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.Group;
+import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.Kind;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.NodeId;
 import org.qainsights.jmeter.ai.agent.tool.ToolResult;
 
@@ -23,9 +26,13 @@ import org.qainsights.jmeter.ai.agent.tool.ToolResult;
 public final class PlanEditProposal {
     record StagedCall(ToolResult result, PlanChangeSet changes) { }
 
-    public enum Status { APPLIED, STALE, REVIEW_CHANGED, CLOSED, CANCELLED }
+    public enum Status { APPLIED, STALE, REVIEW_CHANGED, CLOSED, CANCELLED, INVALID_JAVA_CLIENT }
 
-    public record CommitResult(Status status, List<Group> applied, Map<NodeId, JMeterTreeNode> survivingNodes) {
+    public record CommitResult(Status status, List<Group> applied, Map<NodeId, JMeterTreeNode> survivingNodes,
+                               String message) {
+        public CommitResult(Status status, List<Group> applied, Map<NodeId, JMeterTreeNode> survivingNodes) {
+            this(status, applied, survivingNodes, null);
+        }
         public CommitResult {
             applied = List.copyOf(applied);
             survivingNodes = Collections.unmodifiableMap(new LinkedHashMap<>(survivingNodes));
@@ -53,6 +60,7 @@ public final class PlanEditProposal {
     private final LivePlan original;
     private final JMeterTreeNode originalRoot;
     private final JMeterTreeModel staged = new JMeterTreeModel(new Object());
+    private final Set<JavaSampler> pendingClients = Collections.newSetFromMap(new IdentityHashMap<>());
     private final Map<JMeterTreeNode, NodeId> liveIds = new IdentityHashMap<>();
     private final Map<JMeterTreeNode, NodeId> stagedIds = new IdentityHashMap<>();
     private final Set<NodeId> relocated = new LinkedHashSet<>();
@@ -113,7 +121,7 @@ public final class PlanEditProposal {
                 return;
             }
             PlanTreeSnapshot previous = stagedSnapshot;
-            StagedPlanTools tools = new StagedPlanTools(staged);
+            StagedPlanTools tools = new StagedPlanTools(staged, pendingClients);
             ToolResult outcome = tools.execute(tool, arguments);
             PlanChangeSet delta = new PlanChangeSet(List.of());
             if (outcome.isSuccess() && !StagedPlanTools.reads(tool)) {
@@ -169,7 +177,7 @@ public final class PlanEditProposal {
             }
             PlanChangeSet inverse = PlanProposalChanges.between(committed, baseline, committedMoves);
             live.apply(() -> PlanProposalCommit.apply(live.model(), inverse.groups(), baseline, committedNodes,
-                    Set.of()));
+                    Set.of(), Map.of()));
             committed = null;
             committedNodes = null;
             committedMoves = null;
@@ -204,9 +212,15 @@ public final class PlanEditProposal {
         Map<NodeId, JMeterTreeNode> nodes = new LinkedHashMap<>();
         liveIds.forEach((node, id) -> nodes.put(id, node));
         Set<NodeId> rejectedMoves = PlanProposalChanges.rejectedMoves(review, selected);
+        Map<NodeId, JavaSampler> configuredClients;
+        try {
+            configuredClients = configureApprovedClients(selected);
+        } catch (JavaSamplerClients.InvalidClientException e) {
+            return new CommitResult(Status.INVALID_JAVA_CLIENT, List.of(), Map.of(), e.getMessage());
+        }
         CommitResult[] result = new CommitResult[1];
         live.apply(() -> result[0] = PlanProposalCommit.apply(live.model(), selected, stagedSnapshot, nodes,
-                rejectedMoves));
+                rejectedMoves, configuredClients));
         live.changed().run();
         committed = snapshot(live, nodes);
         committedNodes = nodes;
@@ -215,6 +229,40 @@ public final class PlanEditProposal {
                 .filter(node -> node.kinds().contains(PlanChangeSet.Kind.MOVED))
                 .forEach(node -> committedMoves.add(node.id()));
         return result[0];
+    }
+
+    private Map<NodeId, JavaSampler> configureApprovedClients(List<Group> selected) {
+        Set<NodeId> classpathEdits = new LinkedHashSet<>();
+        selected.stream().flatMap(group -> group.nodes().stream())
+                .filter(change -> change.properties().stream()
+                        .anyMatch(property -> JavaSamplerClients.TEST_PLAN_CLASSPATH.equals(property.name())))
+                .forEach(change -> classpathEdits.add(change.id()));
+        Map<NodeId, JavaSampler> configured = new LinkedHashMap<>();
+        stagedIds.forEach((node, id) -> {
+            if (node.getTestElement() instanceof JavaSampler sampler && pendingClients.contains(sampler)) {
+                boolean approved = selected.stream().flatMap(group -> group.nodes().stream())
+                        .anyMatch(change -> id.equals(change.id()) && (change.kinds().contains(Kind.ADDED)
+                                || change.properties().stream().anyMatch(p -> JavaSampler.CLASSNAME.equals(p.name()))));
+                if (!approved) {
+                    return;
+                }
+                String[] paths = new String[0];
+                for (NodeId parent = stagedSnapshot.nodes.get(id).position().parent(); parent != null;
+                        parent = stagedSnapshot.nodes.get(parent).position().parent()) {
+                    var candidate = stagedSnapshot.nodes.get(parent);
+                    if (candidate.element() instanceof TestPlan plan) {
+                        var old = baseline.nodes.get(parent);
+                        paths = (old == null || classpathEdits.contains(parent)
+                                ? plan : (TestPlan) old.element()).getTestPlanClasspathArray();
+                        break;
+                    }
+                }
+                JavaSampler copy = (JavaSampler) sampler.clone();
+                JavaSamplerClients.configure(copy, copy.getClassname(), paths);
+                configured.put(id, copy);
+            }
+        });
+        return configured;
     }
 
     private LivePlan currentLivePlan() {

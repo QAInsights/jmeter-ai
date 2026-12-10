@@ -172,6 +172,35 @@ public class JavaSamplerClientsTest {
     }
 
     @Test
+    void stagingAndDecliningJavaClientNeverInitializesIt() throws Exception {
+        Path jar = createClientJar();
+        Plan plan = new Plan();
+        plan.plan.setTestPlanClasspath(jar.toString());
+        System.clearProperty(INITIALIZED);
+        try {
+            var declined = plan.capture();
+            ok(declined.stage(ADD, plan.add(CUSTOM)));
+            assertNull(System.getProperty(INITIALIZED));
+            assertEquals(PlanEditProposal.Status.APPLIED, declined.commit(declined.review(), Set.of()).status());
+            assertNull(System.getProperty(INITIALIZED));
+            assertEquals(0, plan.group.getChildCount());
+
+            var accepted = plan.capture();
+            ok(accepted.stage(ADD, plan.add()));
+            commitAll(accepted);
+            var edit = plan.capture();
+            ok(edit.stage(UPDATE, plan.updateSampler(CUSTOM)));
+            assertNull(System.getProperty(INITIALIZED));
+            commitAll(edit);
+            assertEquals("true", System.getProperty(INITIALIZED));
+            assertEquals(CUSTOM, plan.sampler().getClassname());
+            assertEquals("from jar", plan.sampler().getArguments().getArgumentsAsMap().get("newArgument"));
+        } finally {
+            System.clearProperty(INITIALIZED);
+        }
+    }
+
+    @Test
     void customClientConfigurationSurvivesJmxRoundTrip() throws Exception {
         Path aliases = temp.resolve("saveservice.properties");
         try (var input = getClass().getResourceAsStream("/scalar-saveservice.properties")) {
@@ -204,9 +233,10 @@ public class JavaSamplerClientsTest {
     public static void main(String[] args) throws Exception {
         initializeJMeter();
         Plan plan = new Plan();
-        StagedPlanTools tools = new StagedPlanTools(plan.model);
-        ok(tools.execute(UPDATE, plan.classpath(Path.of(args[0]))));
-        ok(tools.execute(ADD, plan.add(CUSTOM)));
+        var proposal = plan.capture();
+        ok(proposal.stage(UPDATE, plan.classpath(Path.of(args[0]))));
+        ok(proposal.stage(ADD, plan.add(CUSTOM)));
+        commitAll(proposal);
         Path jmx = Path.of(args[1]);
         ElementSaver.writeTree(plan.model.getTestPlan(), jmx.toFile());
         HashTree reopened = SaveService.loadTree(jmx.toFile());
@@ -257,6 +287,12 @@ public class JavaSamplerClientsTest {
 
     private static void ok(ToolResult result) {
         assertTrue(result.isSuccess(), result.getMessage());
+    }
+
+    private static void commitAll(PlanEditProposal proposal) {
+        var review = proposal.review();
+        var result = proposal.commit(review, Set.copyOf(review.groups().stream().map(PlanChangeSet.Group::id).toList()));
+        assertEquals(PlanEditProposal.Status.APPLIED, result.status(), result.message());
     }
 
     public abstract static class AbstractClient extends AbstractJavaSamplerClient {

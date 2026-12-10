@@ -51,6 +51,7 @@ public final class JMeterTreeMutator {
 
     private final EdtExecutor edt;
     private final Consumer<JMeterTreeNode> refresh;
+    private final JavaSamplerClients.Configurator configureJava;
 
     public JMeterTreeMutator() {
         this(EdtExecutor.swing());
@@ -61,8 +62,14 @@ public final class JMeterTreeMutator {
     }
 
     JMeterTreeMutator(EdtExecutor edt, Consumer<JMeterTreeNode> refresh) {
+        this(edt, refresh, JavaSamplerClients::configure);
+    }
+
+    JMeterTreeMutator(EdtExecutor edt, Consumer<JMeterTreeNode> refresh,
+                      JavaSamplerClients.Configurator configureJava) {
         this.edt = edt == null ? EdtExecutor.swing() : edt;
         this.refresh = refresh;
+        this.configureJava = configureJava;
     }
 
     private void nodeChanged(JMeterTreeModel model, JMeterTreeNode node) {
@@ -123,7 +130,7 @@ public final class JMeterTreeMutator {
                         JavaSamplerClients.validate(node, safeValue);
                         return true;
                     }
-                    JavaSamplerClients.configure(node, javaSampler, safeValue);
+                    configureJava.configure(node, javaSampler, safeValue);
                 } else {
                     ScalarPropertyType.resolve(target, property, existing).write(target, property, safeValue);
                 }
