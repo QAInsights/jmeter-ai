@@ -9,7 +9,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
-import org.apache.jmeter.protocol.java.sampler.JavaSampler;
 import org.apache.jmeter.testelement.TestPlan;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.Group;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.Kind;
@@ -78,10 +77,9 @@ final class PlanProposalChanges {
                         }
                         if (previous != null && previous.element() instanceof TestPlan originalPlan
                                 && stagedParent.element() instanceof TestPlan stagedPlan
-                                && after.get(node.id()).element() instanceof JavaSampler javaSampler
-                                && node.properties().stream().anyMatch(p -> JavaSampler.CLASSNAME.equals(p.name()))
                                 && !originalPlan.getTestPlanClasspath().equals(stagedPlan.getTestPlanClasspath())
-                                && !JavaSamplerClients.loadable(javaSampler.getClassname(), originalPlan)) {
+                                && node.deferredJavaClients().stream()
+                                        .anyMatch(name -> !JavaSamplerClients.loadable(name, originalPlan))) {
                             require(requires, groupId, groupIds.get(parent));
                         }
                         parent = stagedParent.position().parent();

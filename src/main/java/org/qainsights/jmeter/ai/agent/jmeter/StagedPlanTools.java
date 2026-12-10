@@ -1,7 +1,8 @@
 package org.qainsights.jmeter.ai.agent.jmeter;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.function.Supplier;
 
 import org.apache.jmeter.gui.tree.JMeterTreeModel;
@@ -49,10 +50,10 @@ final class StagedPlanTools {
     }
 
     private final JMeterTreeModel model;
-    private final Set<JavaSampler> pendingClients;
+    private final Map<JavaSampler, List<String>> pendingClients;
     private JMeterTreeNode moved;
 
-    StagedPlanTools(JMeterTreeModel model, Set<JavaSampler> pendingClients) {
+    StagedPlanTools(JMeterTreeModel model, Map<JavaSampler, List<String>> pendingClients) {
         this.model = model;
         this.pendingClients = pendingClients;
     }
@@ -106,13 +107,14 @@ final class StagedPlanTools {
 
     private void stageJava(JMeterTreeNode node, JavaSampler sampler, String classname) {
         JavaSamplerClients.validate(node, classname);
-        sampler.setClassname(classname.trim());
-        pendingClients.add(sampler);
+        String name = classname.trim();
+        sampler.setClassname(name);
+        pendingClients.computeIfAbsent(sampler, ignored -> new ArrayList<>()).add(name);
     }
 
     private void copyPendingClients(JMeterTreeNode source, JMeterTreeNode copy) {
-        if (source.getTestElement() instanceof JavaSampler sampler && pendingClients.contains(sampler)) {
-            pendingClients.add((JavaSampler) copy.getTestElement());
+        if (source.getTestElement() instanceof JavaSampler sampler && pendingClients.containsKey(sampler)) {
+            pendingClients.put((JavaSampler) copy.getTestElement(), new ArrayList<>(pendingClients.get(sampler)));
         }
         for (int i = 0; i < source.getChildCount(); i++) {
             copyPendingClients((JMeterTreeNode) source.getChildAt(i), (JMeterTreeNode) copy.getChildAt(i));

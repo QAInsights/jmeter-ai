@@ -208,6 +208,11 @@ final class PlanReviewCard extends DsCard {
                 addValue(entry, indent(depth) + UiTokens.SPACE_4, "Java Request parameters", null,
                         "Client defaults loaded on approval. Values for matching parameters are kept; "
                                 + "parameters not supported by the selected client are removed.");
+                if (node.deferredJavaClients().size() > 1) {
+                    for (String client : node.deferredJavaClients()) {
+                        addValue(entry, indent(depth) + UiTokens.SPACE_4, "Load defaults in order", null, client);
+                    }
+                }
             }
         }
         JPanel row = new JPanel(new BorderLayout()) {

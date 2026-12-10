@@ -61,7 +61,7 @@ public final class PlanEditProposal {
     private final LivePlan original;
     private final JMeterTreeNode originalRoot;
     private final JMeterTreeModel staged = new JMeterTreeModel(new Object());
-    private final Set<JavaSampler> pendingClients = Collections.newSetFromMap(new IdentityHashMap<>());
+    private final Map<JavaSampler, List<String>> pendingClients = new IdentityHashMap<>();
     private final Map<JMeterTreeNode, NodeId> liveIds = new IdentityHashMap<>();
     private final Map<JMeterTreeNode, NodeId> stagedIds = new IdentityHashMap<>();
     private final Set<NodeId> relocated = new LinkedHashSet<>();
@@ -292,14 +292,12 @@ public final class PlanEditProposal {
                 .filter(PlanEditProposal::changesClasspath)
                 .forEach(change -> classpathEdits.add(change.id()));
         Map<NodeId, JavaSampler> configured = new LinkedHashMap<>();
-        stagedIds.forEach((node, id) -> {
-            if (node.getTestElement() instanceof JavaSampler sampler && pendingClients.contains(sampler)) {
-                boolean approved = selected.stream().flatMap(group -> group.nodes().stream())
-                        .anyMatch(change -> id.equals(change.id()) && (change.kinds().contains(Kind.ADDED)
-                                || changesClassname(change)));
-                if (!approved) {
-                    return;
+        for (Group group : selected) {
+            for (NodeChange change : group.nodes()) {
+                if (change.deferredJavaClients().isEmpty()) {
+                    continue;
                 }
+                NodeId id = change.id();
                 String[] paths = new String[0];
                 NodeId parent = testPlanAncestor(stagedSnapshot, id);
                 if (parent != null) {
@@ -307,11 +305,13 @@ public final class PlanEditProposal {
                             ? stagedSnapshot : baseline;
                     paths = ((TestPlan) snapshot.nodes.get(parent).element()).getTestPlanClasspathArray();
                 }
-                JavaSampler copy = (JavaSampler) sampler.clone();
-                JavaSamplerClients.configure(copy, copy.getClassname(), paths);
+                JavaSampler copy = (JavaSampler) stagedSnapshot.nodes.get(id).element().clone();
+                for (String name : change.deferredJavaClients()) {
+                    JavaSamplerClients.configure(copy, name, paths);
+                }
                 configured.put(id, copy);
             }
-        });
+        }
         return configured;
     }
 
@@ -353,10 +353,10 @@ public final class PlanEditProposal {
         stagedIds.keySet().retainAll(present);
         Map<NodeId, List<String>> deferredJavaClients = new LinkedHashMap<>();
         stagedIds.forEach((node, id) -> {
-            if (node.getTestElement() instanceof JavaSampler sampler && pendingClients.contains(sampler)) {
+            if (node.getTestElement() instanceof JavaSampler sampler && pendingClients.containsKey(sampler)) {
                 var old = baseline.nodes.get(id);
                 if (old == null || !sampler.getClassname().equals(((JavaSampler) old.element()).getClassname())) {
-                    deferredJavaClients.put(id, List.of(sampler.getClassname()));
+                    deferredJavaClients.put(id, pendingClients.get(sampler));
                 }
             }
         });

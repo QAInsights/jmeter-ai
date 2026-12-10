@@ -3,6 +3,7 @@ package org.qainsights.jmeter.ai.agent.jmeter;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
@@ -200,6 +201,24 @@ public class JavaSamplerClientsTest {
         } finally {
             System.clearProperty(INITIALIZED);
         }
+    }
+
+    @Test
+    void stagedAddThenSwitchKeepsMatchingDefaultsFromTheInitialClient() throws Exception {
+        Path jar = createClientJar();
+        Plan plan = new Plan();
+        var proposal = plan.capture();
+        ok(proposal.stage(UPDATE, plan.classpath(jar)));
+        ok(proposal.stage(ADD, plan.add()));
+        ok(proposal.stage(UPDATE, Map.of("element_id", plan.ids.idOf(plan.group) + "/Java Request",
+                "property", JavaSampler.CLASSNAME, "value", CUSTOM)));
+        var samplerChange = proposal.review().groups().stream().flatMap(group -> group.nodes().stream())
+                .filter(node -> JavaSampler.class.getName().equals(node.className())).findFirst().orElseThrow();
+        assertEquals(List.of(JavaSamplerClients.DEFAULT_CLIENT, CUSTOM), samplerChange.deferredJavaClients());
+        commitAll(proposal);
+        assertEquals(CUSTOM, plan.sampler().getClassname());
+        assertEquals(Map.of("Sleep_Time", "100", "newArgument", "from jar"),
+                plan.sampler().getArguments().getArgumentsAsMap());
     }
 
     @Test
