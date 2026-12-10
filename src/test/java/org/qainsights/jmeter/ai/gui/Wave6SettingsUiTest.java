@@ -80,7 +80,7 @@ class Wave6SettingsUiTest {
         removeJMeterProp(MotionPreference.REDUCE_MOTION_KEY);
 
         JMenu menu = PreferencesMenuBuilder.build(null, props);
-        assertEquals(5, menu.getItemCount());
+        assertEquals(6, menu.getItemCount());
 
         JCheckBoxMenuItem chime = (JCheckBoxMenuItem) menu.getItem(3);
         assertEquals("Response chime", chime.getText());
@@ -99,5 +99,25 @@ class Wave6SettingsUiTest {
         assertTrue(Files.readString(props).contains("jmeter.ai.ui.reduce_motion=true"));
         assertTrue(MotionPreference.isReduceMotionEnabled());
         removeJMeterProp(MotionPreference.REDUCE_MOTION_KEY);
+    }
+
+    @Test
+    void messageDeliveryDefaultsToQueueAndPersistsWait() throws Exception {
+        Path props = tempDir.resolve("user.properties");
+        Files.writeString(props, "");
+        if (JMeterUtils.getJMeterProperties() == null) {
+            JMeterUtils.loadJMeterProperties(props.toString());
+        }
+        removeJMeterProp(MessageDelivery.KEY);
+        try {
+            JMenu delivery = (JMenu) PreferencesMenuBuilder.build(null, props).getItem(5);
+            assertEquals("Message delivery", delivery.getText());
+            assertTrue(delivery.getItem(0).isSelected());
+            delivery.getItem(1).doClick(0);
+            assertEquals(MessageDelivery.WAIT, MessageDelivery.configured());
+            assertTrue(Files.readString(props).contains("jmeter.ai.message.delivery=wait"));
+        } finally {
+            removeJMeterProp(MessageDelivery.KEY);
+        }
     }
 }

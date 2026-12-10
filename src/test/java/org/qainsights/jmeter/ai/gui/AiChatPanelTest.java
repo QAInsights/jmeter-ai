@@ -155,6 +155,11 @@ class AiChatPanelTest {
                     fix.doClick(0);
                     verify(dispatcher).submitFix(plan);
 
+                    panel.requestFinished(true);
+                    var completion = java.awt.Toolkit.getDefaultToolkit().getSystemEventQueue()
+                            .createSecondaryLoop();
+                    SwingUtilities.invokeLater(completion::exit);
+                    completion.enter();
                     SmokeRunCardTest.action(card, "Explain").doClick(0);
                     var prompt = ArgumentCaptor.forClass(String.class);
                     verify(dispatcher).submitChat(eq("Explain this smoke run's failures"), prompt.capture());
@@ -471,6 +476,7 @@ class AiChatPanelTest {
 
     private MockedStatic<AiConfig> mockPanelConfig() {
         MockedStatic<AiConfig> config = mockStatic(AiConfig.class);
+        config.when(AiConfig::isStreamingEnabled).thenAnswer(invocation -> streamingEnabled);
         config.when(() -> AiConfig.getProperty(anyString(), anyString())).thenAnswer(invocation -> {
             String key = invocation.getArgument(0);
             String defaultValue = invocation.getArgument(1);
@@ -564,6 +570,67 @@ class AiChatPanelTest {
     private boolean restoreSessions;
     private boolean freeOnly;
     private boolean recordingEnabled;
+    private boolean streamingEnabled;
+
+    @Test
+    void queuesComposerMessagesWithTheirOwnModelAndAttachmentsAndUsesCompletedHistory() throws Exception {
+        streamingEnabled = true;
+        record Request(String model, List<String> history, Consumer<String> token, Runnable done) {}
+        var requests = new java.util.ArrayList<Request>();
+        var router = mock(AiResponseRouter.class);
+        var service = mock(org.qainsights.jmeter.ai.service.AiService.class);
+        when(router.resolveAiService(anyString())).thenReturn(service);
+        when(router.generateStreamResponse(anyString(), any(), any(), any(), any(), any()))
+                .thenAnswer(call -> {
+                    requests.add(new Request(call.getArgument(0), call.getArgument(1),
+                            call.getArgument(2), call.getArgument(4)));
+                    return (Runnable) () -> { };
+                });
+        AiChatPanel panel = callOnEdtWithPanelConfig(() -> {
+            AiChatPanel chat = new AiChatPanel();
+            ((java.util.concurrent.atomic.AtomicInteger) panelField(chat, "modelLoadGeneration"))
+                    .incrementAndGet();
+            var field = AiChatPanel.class.getDeclaredField("aiResponseRouter");
+            field.setAccessible(true);
+            field.set(chat, router);
+            var models = findComponent(chat, ModelSelectorPanel.class);
+            models.setModels(List.of("openai:gpt-4o", "openai:gpt-4o-mini"), "openai:gpt-4o");
+            findComponent(chat, InteractionModeSelector.class).chatButton().doClick(0);
+            var row = findComponent(chat, InputOptionsRow.class);
+            var composer = findComponent(chat, RichComposerPane.class);
+            composer.setText("first question");
+            row.sendButton().doClick(0);
+            assertTrue(row.isStopShowing());
+            assertTrue(row.sendButton().isEnabled());
+            models.applyIfAvailable("openai:gpt-4o-mini");
+            var file = chat.attachmentRegistry().register("fixture.txt", "fixture contents",
+                    org.qainsights.jmeter.ai.service.attach.FileContentPreparer.Mode.RAW);
+            findComponent(chat, AttachmentBar.class).addChip(file);
+            composer.setText("follow-up question");
+            row.sendButton().doClick(0);
+            models.applyIfAvailable("openai:gpt-4o");
+            assertEquals("1 pending", row.queueButton().getText());
+            assertEquals(List.of("first question"), chat.getConversationHistory());
+            assertTrue(chat.buildSession().attachments().isEmpty());
+            assertEquals(1, requests.size(), () -> org.mockito.Mockito.mockingDetails(router).printInvocations());
+            return chat;
+        });
+        onEdtWithPanelConfig(() -> {
+            requests.get(0).token().accept("first answer");
+            requests.get(0).done().run();
+            var completion = java.awt.Toolkit.getDefaultToolkit().getSystemEventQueue()
+                    .createSecondaryLoop();
+            SwingUtilities.invokeLater(() -> SwingUtilities.invokeLater(
+                    () -> SwingUtilities.invokeLater(completion::exit)));
+            completion.enter();
+            assertEquals(2, requests.size());
+            assertEquals("openai:gpt-4o-mini", requests.get(1).model());
+            assertEquals(List.of("first question", "first answer", "follow-up question [file:f1]"),
+                    requests.get(1).history());
+            assertEquals(1, panel.buildSession().attachments().size());
+            assertFalse(findComponent(panel, InputOptionsRow.class).queueButton().isVisible());
+        });
+    }
 
     private void onEdtWithPanelConfig(Executable action) throws Exception {
         callOnEdtWithPanelConfig(() -> {

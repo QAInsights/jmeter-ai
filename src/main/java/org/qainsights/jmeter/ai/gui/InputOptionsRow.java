@@ -28,6 +28,7 @@ class InputOptionsRow extends JPanel {
     private final JPanel actionPanel;
     private final JLabel hintLabel;
     private final QuietButton sendButton;
+    private final QuietButton queueButton = new QuietButton("").compact();
     private StopButton stopButton;
 
     InputOptionsRow(Component popupParent, AttachmentBar attachmentBar, JButton attachButton) {
@@ -52,6 +53,10 @@ class InputOptionsRow extends JPanel {
         modelSlot.setMaximumSize(new Dimension(Integer.MAX_VALUE, UiTokens.CONTROL_HEIGHT + UiTokens.SPACE_1));
         modelSlot.setVisible(false);
         add(modelSlot);
+
+        queueButton.setAlignmentX(Component.LEFT_ALIGNMENT);
+        queueButton.setVisible(false);
+        add(queueButton);
 
         attachButton.setIcon(AttachIcons.paperclip(15));
         attachButton.setToolTipText("Attach a file (jmeter.log, results, or any text file)");
@@ -138,11 +143,18 @@ class InputOptionsRow extends JPanel {
      * processing. The send action returns on {@link #hideStop()}.
      */
     void showStop(Runnable onStop) {
+        showStop(onStop, false);
+    }
+
+    void showStop(Runnable onStop, boolean keepSend) {
         if (stopButton == null) {
             stopButton = new StopButton(onStop);
         }
         actionPanel.removeAll();
         actionPanel.add(stopButton);
+        if (keepSend) {
+            actionPanel.add(sendButton);
+        }
         revalidate();
         repaint();
     }
@@ -157,8 +169,23 @@ class InputOptionsRow extends JPanel {
 
     /** True while the stop button is showing (for tests). */
     boolean isStopShowing() {
-        return actionPanel.getComponentCount() == 1
+        return actionPanel.getComponentCount() > 0
                 && actionPanel.getComponent(0) instanceof StopButton;
+    }
+
+    void setQueueStatus(int count, boolean paused, Runnable onOpen) {
+        for (var listener : queueButton.getActionListeners()) {
+            queueButton.removeActionListener(listener);
+        }
+        queueButton.setVisible(count > 0);
+        queueButton.setText(count + " pending" + (paused ? " (paused)" : ""));
+        queueButton.addActionListener(event -> onOpen.run());
+        revalidate();
+        repaint();
+    }
+
+    JButton queueButton() {
+        return queueButton;
     }
 
     /** Adds another input-adjacent option button next to the paperclip. */

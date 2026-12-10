@@ -103,7 +103,7 @@ final class FeatherWandWindow {
     void toggle() {
         if (split == null) {
             open();
-        } else {
+        } else if (panel.confirmQueueDiscard()) {
             detachFromMain();
             Telemetry.record(TelemetryFeature.PANEL_CLOSE);
         }

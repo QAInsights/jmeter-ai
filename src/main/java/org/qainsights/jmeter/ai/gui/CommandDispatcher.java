@@ -96,7 +96,8 @@ public class CommandDispatcher {
         appendSubmission(displayMessage, message);
 
         // An armed Record Mode session consumes the next message as its recording brief.
-        if (org.qainsights.jmeter.ai.record.RecordingSessionController.getInstance().getSnapshot()
+        if (!cb.skipRecording()
+                && org.qainsights.jmeter.ai.record.RecordingSessionController.getInstance().getSnapshot()
                 .state() == org.qainsights.jmeter.ai.record.RecordingSessionState.ARMED
                 && recordingRouter().route(message, cb)) {
             Telemetry.record(TelemetryFeature.RECORDING_RUN);
@@ -113,6 +114,7 @@ public class CommandDispatcher {
                     cb.appendMessageToChat("Parameterize this is disabled by jmeter.ai.param.enabled=false.");
                 }
                 cb.setInputEnabled(true);
+                cb.requestFinished(org.qainsights.jmeter.ai.param.ParameterizeThisMenu.enabled());
                 return;
             case "@this":
                 Telemetry.record(TelemetryFeature.CMD_THIS);
@@ -127,6 +129,7 @@ public class CommandDispatcher {
                 cb.appendRedMessage(
                         "The @code command is disabled. Please use the right-click context menu in the JSR223 editor instead.");
                 cb.setInputEnabled(true);
+                cb.requestFinished(false);
                 return;
             case "@lint":
                 Telemetry.record(TelemetryFeature.CMD_LINT);
@@ -180,6 +183,7 @@ public class CommandDispatcher {
             cb.processAiResponse(elementResponse);
             cb.addToConversationHistory(elementResponse);
             cb.setInputEnabled(true);
+            cb.requestFinished(true);
             return;
         }
 
@@ -287,23 +291,23 @@ public class CommandDispatcher {
                     + "Based on the above test plan, please answer: " + userPrompt;
             history.set(lastIndex, combinedPrompt);
 
-            cb.getAiStreamResponse(
-                userPrompt,
-                token -> {
-                    fullResponse.append(token);
-                    cb.appendStreamToken(token);
-                },
-                () -> {
-                    String response = fullResponse.toString();
-                    cb.onStreamComplete(response);
-                    cb.addToConversationHistory(response);
-                },
-                e -> cb.onStreamError("Error getting AI stream response", e, chatErrorMessage(e), model)
-            );
-
-            // Restore the original user message in the conversation history immediately
-            // so subsequent turns don't bloat the history with the massive tree
-            history.set(lastIndex, originalUserMessage);
+            try {
+                cb.getAiStreamResponse(
+                    userPrompt,
+                    token -> {
+                        fullResponse.append(token);
+                        cb.appendStreamToken(token);
+                    },
+                    () -> {
+                        String response = fullResponse.toString();
+                        cb.onStreamComplete(response);
+                        cb.addToConversationHistory(response);
+                    },
+                    e -> cb.onStreamError("Error getting AI stream response", e, chatErrorMessage(e), model)
+                );
+            } finally {
+                history.set(lastIndex, originalUserMessage);
+            }
         } else {
             new SwingWorker<String, Void>() {
                 @Override
@@ -465,8 +469,7 @@ public class CommandDispatcher {
             try {
                 LoadCommandHandler.Preparation preparation = LoadCommandHandler.prepare(message, selected, model);
                 if (preparation.error() != null) {
-                    cb.onWorkerSuccess(preparation.error());
-                    cb.setInputEnabled(true);
+                    cb.onCommandRejected(preparation.error());
                     return;
                 }
                 String selectedModel = cb.getSelectedModel();
@@ -474,7 +477,7 @@ public class CommandDispatcher {
                 new WorkloadDesignerDialog(preparation, completion -> {
                     if (completion.cancelled()) {
                         Telemetry.record(TelemetryFeature.LOAD_CANCELLED);
-                        cb.onWorkerSuccess("Workload Designer closed. No changes made.");
+                        cb.onCommandRejected("Workload Designer closed. No changes made.");
                     } else if (!completion.error().isBlank()) {
                         cb.onWorkerError("Error applying @load",
                                 new IllegalStateException(completion.error()), completion.error());
