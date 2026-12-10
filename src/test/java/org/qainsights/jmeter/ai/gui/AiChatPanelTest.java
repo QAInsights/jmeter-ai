@@ -603,6 +603,8 @@ class AiChatPanelTest {
             assertTrue(row.isStopShowing());
             assertTrue(row.sendButton().isEnabled());
             models.applyIfAvailable("openai:gpt-4o-mini");
+            assertEquals("openai:gpt-4o-mini", chat.getPickerModel());
+            assertEquals("openai:gpt-4o", chat.getSelectedModel());
             var file = chat.attachmentRegistry().register("fixture.txt", "fixture contents",
                     org.qainsights.jmeter.ai.service.attach.FileContentPreparer.Mode.RAW);
             findComponent(chat, AttachmentBar.class).addChip(file);

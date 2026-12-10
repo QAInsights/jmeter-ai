@@ -3132,7 +3132,11 @@ public class AiChatPanel
     @Override
     public String getSelectedModel() {
         Submission item = activeSubmission;
-        return item == null ? modelSelectorPanel.getSelectedModel() : item.model();
+        return item == null ? getPickerModel() : item.model();
+    }
+
+    String getPickerModel() {
+        return modelSelectorPanel.getSelectedModel();
     }
 
     @Override
