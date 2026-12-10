@@ -1,10 +1,13 @@
 package org.qainsights.jmeter.ai.agent.jmeter;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
 
 import org.apache.jmeter.gui.tree.JMeterTreeModel;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
+import org.apache.jmeter.protocol.java.sampler.JavaSampler;
 import org.apache.jmeter.testelement.TestElement;
 import org.qainsights.jmeter.ai.agent.schema.SchemaGrounding;
 import org.qainsights.jmeter.ai.agent.tool.Tool;
@@ -30,7 +33,8 @@ final class StagedPlanTools {
     static boolean reads(String name) {
         return ReadToolHandlers.GET_TREE_STATE.equals(name)
                 || ReadToolHandlers.GET_ELEMENT_CONFIG.equals(name)
-                || ReadToolHandlers.GET_ELEMENT_CHILDREN.equals(name);
+                || ReadToolHandlers.GET_ELEMENT_CHILDREN.equals(name)
+                || ReadToolHandlers.LIST_JAVA_SAMPLER_CLIENTS.equals(name);
     }
 
     static Support support(String name) {
@@ -46,18 +50,21 @@ final class StagedPlanTools {
     }
 
     private final JMeterTreeModel model;
+    private final Map<JavaSampler, List<String>> pendingClients;
     private JMeterTreeNode moved;
 
-    StagedPlanTools(JMeterTreeModel model) {
+    StagedPlanTools(JMeterTreeModel model, Map<JavaSampler, List<String>> pendingClients) {
         this.model = model;
+        this.pendingClients = pendingClients;
     }
 
     ToolResult execute(String name, Map<String, Object> arguments) {
-        JMeterTreeMutator mutator = new JMeterTreeMutator(EdtExecutor.direct(), node -> { });
+        JMeterTreeMutator mutator = new JMeterTreeMutator(EdtExecutor.direct(), node -> { }, this::stageJava);
         ElementIdResolver ids = new ElementIdResolver();
         Supplier<JMeterTreeNode> root = () -> (JMeterTreeNode) model.getRoot();
         Tool tool = switch (name == null ? "" : name) {
-            case AddElementHandler.ADD_ELEMENT -> new AddElementHandler(root, ids, new SchemaGrounding(), this::add).tool();
+            case AddElementHandler.ADD_ELEMENT -> new AddElementHandler(root, ids, new SchemaGrounding(),
+                    this::add, this::insert, this::stageJava).tool();
             case UpdateElementPropertyHandler.UPDATE_ELEMENT_PROPERTY -> new UpdateElementPropertyHandler(root, ids,
                     (node, property, value) -> mutator.updatePropertyOrThrow(model, node, property, value)).tool();
             case SetPropertyListHandler.SET_PROPERTY_LIST -> new SetPropertyListHandler(root, ids,
@@ -72,7 +79,13 @@ final class StagedPlanTools {
             case MoveElementHandler.MOVE_ELEMENT -> new MoveElementHandler(root, ids,
                     (node, parent) -> recordMove(node, mutator.moveElement(model, node, parent))).tool();
             case DuplicateElementHandler.DUPLICATE_ELEMENT -> new DuplicateElementHandler(root, ids,
-                    node -> mutator.duplicateElement(model, node)).tool();
+                    node -> {
+                        JMeterTreeNode copy = mutator.duplicateElement(model, node);
+                        if (copy != null) {
+                            copyPendingClients(node, copy);
+                        }
+                        return copy;
+                    }).tool();
             case RenameElementHandler.RENAME_ELEMENT -> new RenameElementHandler(root, ids,
                     (node, label) -> mutator.renameElement(model, node, label)).tool();
             case ReorderElementHandler.REORDER_ELEMENT -> new ReorderElementHandler(root, ids,
@@ -92,6 +105,22 @@ final class StagedPlanTools {
         return moved;
     }
 
+    private void stageJava(JMeterTreeNode node, JavaSampler sampler, String classname) {
+        JavaSamplerClients.validate(node, classname);
+        String name = classname.trim();
+        sampler.setClassname(name);
+        pendingClients.computeIfAbsent(sampler, ignored -> new ArrayList<>()).add(name);
+    }
+
+    private void copyPendingClients(JMeterTreeNode source, JMeterTreeNode copy) {
+        if (source.getTestElement() instanceof JavaSampler sampler && pendingClients.containsKey(sampler)) {
+            pendingClients.put((JavaSampler) copy.getTestElement(), new ArrayList<>(pendingClients.get(sampler)));
+        }
+        for (int i = 0; i < source.getChildCount(); i++) {
+            copyPendingClients((JMeterTreeNode) source.getChildAt(i), (JMeterTreeNode) copy.getChildAt(i));
+        }
+    }
+
     private boolean recordMove(JMeterTreeNode node, boolean success) {
         if (success) {
             moved = node;
@@ -105,11 +134,15 @@ final class StagedPlanTools {
             if (element == null) {
                 return null;
             }
-            JMeterTreeNode created = new JMeterTreeNode(element, model);
-            model.insertNodeInto(created, parent, parent.getChildCount());
-            return created;
+            return insert(parent, element);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
             return null;
         }
+    }
+
+    private JMeterTreeNode insert(JMeterTreeNode parent, TestElement element) {
+        JMeterTreeNode created = new JMeterTreeNode(element, model);
+        model.insertNodeInto(created, parent, parent.getChildCount());
+        return created;
     }
 }

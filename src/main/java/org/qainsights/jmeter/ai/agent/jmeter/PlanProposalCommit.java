@@ -9,6 +9,7 @@ import java.util.Set;
 
 import org.apache.jmeter.gui.tree.JMeterTreeModel;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
+import org.apache.jmeter.protocol.java.sampler.JavaSampler;
 import org.apache.jmeter.testelement.TestElement;
 import org.apache.jmeter.testelement.property.JMeterProperty;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.Group;
@@ -23,7 +24,8 @@ final class PlanProposalCommit {
     private PlanProposalCommit() { }
 
     static CommitResult apply(JMeterTreeModel model, List<Group> selected, PlanTreeSnapshot staged,
-                              Map<NodeId, JMeterTreeNode> live, Set<NodeId> rejectedMoves) {
+                              Map<NodeId, JMeterTreeNode> live, Set<NodeId> rejectedMoves,
+                              Map<NodeId, JavaSampler> configuredClients) {
         List<NodeChange> changes = selected.stream().flatMap(group -> group.nodes().stream()).toList();
         Set<NodeId> insert = new HashSet<>();
         Set<NodeId> remove = new HashSet<>();
@@ -32,7 +34,10 @@ final class PlanProposalCommit {
                 model.removeNodeFromParent(live.get(change.id()));
                 insert.add(change.id());
             } else if (change.kinds().contains(Kind.ADDED)) {
-                TestElement copy = (TestElement) staged.nodes.get(change.id()).element().clone();
+                TestElement copy = configuredClients.get(change.id());
+                if (copy == null) {
+                    copy = (TestElement) staged.nodes.get(change.id()).element().clone();
+                }
                 live.put(change.id(), new JMeterTreeNode(copy, model));
                 insert.add(change.id());
             } else if (change.kinds().contains(Kind.REMOVED)) {
@@ -82,6 +87,10 @@ final class PlanProposalCommit {
                     } else {
                         node.getTestElement().setProperty(value);
                     }
+                }
+                JavaSampler configured = configuredClients.get(change.id());
+                if (configured != null) {
+                    ((JavaSampler) node.getTestElement()).setArguments(configured.getArguments());
                 }
                 model.nodeChanged(node);
             }

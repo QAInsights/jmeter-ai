@@ -1,18 +1,24 @@
 package org.qainsights.jmeter.ai.agent.tool.handlers;
 
 import java.util.Map;
+import java.util.function.BiFunction;
 import java.util.function.Supplier;
 
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
+import org.apache.jmeter.protocol.java.control.gui.JavaTestSamplerGui;
+import org.apache.jmeter.protocol.java.sampler.JavaSampler;
+import org.apache.jmeter.testelement.TestElement;
 import org.qainsights.jmeter.ai.agent.jmeter.ElementAdder;
 import org.qainsights.jmeter.ai.agent.jmeter.ElementIdResolver;
 import org.qainsights.jmeter.ai.agent.jmeter.GuiElementAdder;
+import org.qainsights.jmeter.ai.agent.jmeter.JavaSamplerClients;
 import org.qainsights.jmeter.ai.agent.schema.SchemaGrounding;
 import org.qainsights.jmeter.ai.agent.tool.ParamType;
 import org.qainsights.jmeter.ai.agent.tool.Tool;
 import org.qainsights.jmeter.ai.agent.tool.ToolParameter;
 import org.qainsights.jmeter.ai.agent.tool.ToolResult;
 import org.qainsights.jmeter.ai.agent.tool.ToolSpec;
+import org.qainsights.jmeter.ai.utils.JMeterElementManager;
 
 /**
  * The {@code add_element} agent tool. Resolves {@code parent_id} to a live tree
@@ -33,6 +39,8 @@ public final class AddElementHandler {
     private final ElementIdResolver resolver;
     private final SchemaGrounding schema;
     private final ElementAdder adder;
+    private final BiFunction<JMeterTreeNode, TestElement, JMeterTreeNode> configuredAdder;
+    private final JavaSamplerClients.Configurator configureJava;
 
     /** Production constructor wiring the live JMeter tree and GUI-backed adder. */
     public AddElementHandler() {
@@ -42,10 +50,20 @@ public final class AddElementHandler {
 
     public AddElementHandler(Supplier<JMeterTreeNode> rootSupplier, ElementIdResolver resolver,
                              SchemaGrounding schema, ElementAdder adder) {
+        this(rootSupplier, resolver, schema, adder, GuiElementAdder.revealing()::addConfigured,
+                JavaSamplerClients::configure);
+    }
+
+    public AddElementHandler(Supplier<JMeterTreeNode> rootSupplier, ElementIdResolver resolver,
+                             SchemaGrounding schema, ElementAdder adder,
+                             BiFunction<JMeterTreeNode, TestElement, JMeterTreeNode> configuredAdder,
+                             JavaSamplerClients.Configurator configureJava) {
         this.rootSupplier = rootSupplier;
         this.resolver = resolver;
         this.schema = schema;
         this.adder = adder;
+        this.configuredAdder = configuredAdder;
+        this.configureJava = configureJava;
     }
 
     public Tool tool() {
@@ -60,6 +78,10 @@ public final class AddElementHandler {
                         .required(true).build())
                 .addParameter(ToolParameter.builder("name", ParamType.STRING)
                         .description("Optional name for the new element; a sensible default is used if omitted.")
+                        .build())
+                .addParameter(ToolParameter.builder("classname", ParamType.STRING)
+                        .description("Java Request only: a full JavaSamplerClient class name from "
+                                + "list_java_sampler_clients. Defaults to the bundled JavaTest if omitted.")
                         .build())
                 .addPrecondition("parent_id must reference an element returned by get_tree_state")
                 .addPrecondition("element_type must be a type from the provided schema hierarchy")
@@ -99,7 +121,19 @@ public final class AddElementHandler {
         }
 
         String name = optionalName(args.get("name"));
-        JMeterTreeNode created = adder.add(parent, elementType.getAddAlias(), name);
+        boolean javaRequest = "JavaSampler".equals(elementType.getType());
+        Object classname = args.get("classname");
+        if (classname != null && (!javaRequest || !(classname instanceof String))) {
+            return ToolResult.error("invalid_classname", "'classname' must be a string and only applies to Java Request.");
+        }
+        JMeterTreeNode created;
+        try {
+            created = javaRequest ? addJavaSampler(parent, name,
+                    classname == null ? JavaSamplerClients.DEFAULT_CLIENT : (String) classname)
+                    : adder.add(parent, elementType.getAddAlias(), name);
+        } catch (JavaSamplerClients.InvalidClientException e) {
+            return ToolResult.error("invalid_classname", e.getMessage());
+        }
         if (created == null) {
             return ToolResult.error(ERR_ADD_FAILED,
                     "Could not add '" + elementType.getType() + "' under '" + parentId + "' ("
@@ -111,6 +145,18 @@ public final class AddElementHandler {
         String label = name == null ? type : type + " '" + name + "'";
         return ToolResult.ok("Added " + label + " under '" + parentId + "'. New element id: "
                 + resolver.idOf(created));
+    }
+
+    private JMeterTreeNode addJavaSampler(JMeterTreeNode parent, String name, String classname) {
+        if (!JMeterElementManager.isNodeCompatible(parent, "javarequest")) {
+            return null;
+        }
+        JavaSampler sampler = new JavaSampler();
+        sampler.setName(name == null ? "Java Request" : name);
+        sampler.setProperty(TestElement.GUI_CLASS, JavaTestSamplerGui.class.getName());
+        sampler.setProperty(TestElement.TEST_CLASS, JavaSampler.class.getName());
+        configureJava.configure(parent, sampler, classname);
+        return configuredAdder.apply(parent, sampler);
     }
 
     private static String optionalName(Object raw) {

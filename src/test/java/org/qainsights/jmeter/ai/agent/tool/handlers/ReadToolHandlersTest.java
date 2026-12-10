@@ -7,6 +7,7 @@ import java.util.Map;
 
 import org.apache.jmeter.config.ConfigTestElement;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
+import org.apache.jmeter.testelement.TestPlan;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.qainsights.jmeter.ai.agent.jmeter.ElementIdResolver;
@@ -59,9 +60,26 @@ class ReadToolHandlersTest {
     }
 
     @Test
-    void tools_exposesTheFourReadTools() {
+    void tools_exposesReadTools() {
         List<Tool> tools = handlers.tools();
-        assertEquals(4, tools.size());
+        assertEquals(5, tools.size());
+    }
+
+    @Test
+    void configKeepsEntireClasspathSoNewEntriesCanBeAppended() {
+        TestPlan plan = new TestPlan();
+        plan.setName("Test Plan");
+        String classpath = "/plugins/" + "directory/".repeat(31) + "client.jar,/plugins/last.jar";
+        plan.setTestPlanClasspath(classpath);
+        JMeterTreeNode wrapper = new JMeterTreeNode();
+        wrapper.add(new JMeterTreeNode(plan, null));
+        handlers = new ReadToolHandlers(() -> wrapper, new ElementIdResolver(), new SchemaGrounding());
+
+        ToolResult result = toolNamed(ReadToolHandlers.GET_ELEMENT_CONFIG)
+                .execute(args("element_id", "Test Plan"));
+        assertTrue(result.isSuccess(), result.getMessage());
+        assertTrue(result.getData().contains("TestPlan.user_define_classpath = " + classpath + "\n"),
+                result.getData());
     }
 
     @Test

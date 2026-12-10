@@ -13,6 +13,7 @@ import java.util.stream.Stream;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JLabel;
+import javax.swing.JTextPane;
 import javax.swing.SwingUtilities;
 import javax.swing.plaf.basic.BasicHTML;
 
@@ -39,6 +40,20 @@ class PlanReviewCardTest {
     private final Group child = group("Sampler", Set.of(parent.id()));
     private final Group other = group("Timer", Set.of());
     private final PlanChangeSet changes = new PlanChangeSet(List.of(parent, child, other));
+
+    @Test
+    void disclosesDeferredJavaRequestParametersBeforeApproval() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            PathEntry sampler = pathEntry("Java Request");
+            var change = new NodeChange(sampler.id(), Set.of(Kind.CHANGED), sampler.name(), "JavaSampler",
+                    null, null, List.of(ROOT, sampler), List.of(ROOT, sampler), List.of(), List.of("CustomClient"));
+            var card = new PlanReviewCard(new PlanChangeSet(List.of(new Group(sampler.id(), List.of(change), Set.of()))),
+                    ignored -> { }, () -> false);
+            assertTrue(children(card).filter(JTextPane.class::isInstance).map(JTextPane.class::cast)
+                    .map(JTextPane::getText).anyMatch(text -> text.contains("Client defaults loaded on approval")
+                            && text.contains("parameters not supported by the selected client are removed")));
+        });
+    }
 
     @Test
     void rendersMarkupLikeNodeNamesAsPlainText() throws Exception {

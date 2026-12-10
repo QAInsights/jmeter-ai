@@ -107,6 +107,9 @@ class FixLoopTest {
                 }).tool());
         var guarded = FixTools.guardEdits(registry, () -> cardPlan.equals(openPlan.get()));
         var tool = guarded.get(UpdateElementPropertyHandler.UPDATE_ELEMENT_PROPERTY);
+        assertEquals("unsupported_java_client_edit", tool.execute(Map.of("element_id", "Test Plan",
+                "property", "TestPlan.user_define_classpath", "value", "/custom.jar")).getErrorCode());
+        assertEquals(0, edits.get());
         var arguments = Map.<String, Object>of("element_id", "Test Plan/Request",
                 "property", "HTTPSampler.path", "value", "/new");
         var runs = new AtomicInteger();

@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
+import org.apache.jmeter.testelement.TestPlan;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.Group;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.Kind;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.NodeChange;
@@ -21,6 +22,11 @@ final class PlanProposalChanges {
     private PlanProposalChanges() { }
 
     static PlanChangeSet between(PlanTreeSnapshot baseline, PlanTreeSnapshot staged, Set<NodeId> relocated) {
+        return between(baseline, staged, relocated, Map.of());
+    }
+
+    static PlanChangeSet between(PlanTreeSnapshot baseline, PlanTreeSnapshot staged, Set<NodeId> relocated,
+                                 Map<NodeId, List<String>> deferredJavaClients) {
         Map<NodeId, Node> before = baseline.nodes;
         Map<NodeId, Node> after = staged.nodes;
         Map<NodeId, List<NodeChange>> changes = new LinkedHashMap<>();
@@ -51,7 +57,8 @@ final class PlanProposalChanges {
                 changes.computeIfAbsent(groupId, key -> new ArrayList<>()).add(new NodeChange(id, kinds,
                         element.getName(), element.getClass().getName(),
                         old == null ? null : old.position(), next == null ? null : next.position(),
-                        path(id, before), path(id, after), properties));
+                        path(id, before), path(id, after), properties,
+                        deferredJavaClients.getOrDefault(id, List.of())));
             }
         }
 
@@ -63,11 +70,20 @@ final class PlanProposalChanges {
                     NodeId parent = node.after().parent();
                     while (parent != null) {
                         Node previous = before.get(parent);
+                        Node stagedParent = after.get(parent);
                         if (previous == null || !Objects.equals(previous.position().parent(),
-                                after.get(parent).position().parent())) {
+                                stagedParent.position().parent())) {
                             require(requires, groupId, groupIds.get(parent));
                         }
-                        parent = after.get(parent).position().parent();
+                        if (previous != null && previous.element() instanceof TestPlan originalPlan
+                                && stagedParent.element() instanceof TestPlan stagedPlan
+                                && !originalPlan.getTestPlanClasspath().equals(stagedPlan.getTestPlanClasspath())
+                                && !node.deferredJavaClients().isEmpty()
+                                && !JavaSamplerClients.loadable(node.deferredJavaClients()
+                                        .get(node.deferredJavaClients().size() - 1), originalPlan)) {
+                            require(requires, groupId, groupIds.get(parent));
+                        }
+                        parent = stagedParent.position().parent();
                     }
                 }
                 if (node.kinds().contains(Kind.MOVED)) {

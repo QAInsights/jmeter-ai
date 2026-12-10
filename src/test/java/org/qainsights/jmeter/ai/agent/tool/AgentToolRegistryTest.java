@@ -35,6 +35,7 @@ class AgentToolRegistryTest {
         assertTrue(registry.isRegistered(ReadToolHandlers.GET_TREE_STATE));
         assertTrue(registry.isRegistered(ReadToolHandlers.GET_ELEMENT_CONFIG));
         assertTrue(registry.isRegistered(ReadToolHandlers.GET_ELEMENT_SCHEMA));
+        assertTrue(registry.isRegistered(ReadToolHandlers.LIST_JAVA_SAMPLER_CLIENTS));
         assertTrue(registry.isRegistered(AddElementHandler.ADD_ELEMENT));
         assertTrue(registry.isRegistered(UpdateElementPropertyHandler.UPDATE_ELEMENT_PROPERTY));
         assertTrue(registry.isRegistered(SetPropertyListHandler.SET_PROPERTY_LIST));
@@ -55,6 +56,6 @@ class AgentToolRegistryTest {
         assertTrue(registry.isRegistered(ApplyCorrelationHandler.APPLY_CORRELATION));
         assertTrue(registry.isRegistered(ParameterizeValuesHandler.PARAMETERIZE_VALUES));
         assertTrue(JMeterAgent.destructiveTools().contains(ImportPlanContentHandler.IMPORT_PLAN_CONTENT));
-        assertEquals(23, registry.size());
+        assertEquals(24, registry.size());
     }
 }

@@ -117,7 +117,7 @@ final class FixCommandRunner {
             return !planChanged.get();
         };
         Runnable afterRestore = plan == null ? null : () -> expectedPlan.set(TestPlanContext.currentForRun());
-        ToolRegistry registry = planMatches == null ? tools : FixTools.guardEdits(tools, planMatches);
+        ToolRegistry registry = FixTools.guardEdits(tools, planMatches == null ? () -> true : planMatches);
         FixRequest request = FixRequest.fromConfig();
         AtomicBoolean cancelled = new AtomicBoolean();
         AtomicReference<Thread> workerThread = new AtomicReference<>();

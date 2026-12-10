@@ -14,6 +14,7 @@ import org.apache.jmeter.testelement.property.NullProperty;
 import org.qainsights.jmeter.ai.agent.jmeter.EdtExecutor;
 import org.qainsights.jmeter.ai.agent.jmeter.ElementIdResolver;
 import org.qainsights.jmeter.ai.agent.jmeter.JMeterTreeMutator;
+import org.qainsights.jmeter.ai.agent.jmeter.JavaSamplerClients;
 import org.qainsights.jmeter.ai.agent.jmeter.PropertyUpdater;
 import org.qainsights.jmeter.ai.agent.schema.ElementPropertyCatalog;
 import org.qainsights.jmeter.ai.agent.tool.ParamType;
@@ -139,7 +140,7 @@ public final class UpdateElementPropertyHandler {
         boolean updated;
         try {
             updated = updater.update(node, property, value);
-        } catch (JMeterTreeMutator.InvalidScalarValueException e) {
+        } catch (JMeterTreeMutator.InvalidScalarValueException | JavaSamplerClients.InvalidClientException e) {
             return ToolResult.error(ERR_INVALID_PROPERTY, e.getMessage());
         }
         if (!updated) {

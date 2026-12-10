@@ -829,7 +829,7 @@ public class JMeterElementManager {
      * @param elementType The type of element to add
      * @return true if the node is compatible, false otherwise
      */
-    static boolean isNodeCompatible(JMeterTreeNode currentNode, String elementType) {
+    public static boolean isNodeCompatible(JMeterTreeNode currentNode, String elementType) {
         String nodeType = currentNode.getTestElement().getClass().getSimpleName();
         String nodeGuiClass = currentNode.getTestElement().getPropertyAsString(TestElement.GUI_CLASS);
 

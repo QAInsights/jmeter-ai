@@ -21,6 +21,7 @@ import org.apache.jmeter.protocol.http.control.Header;
 import org.apache.jmeter.protocol.http.control.HeaderManager;
 import org.apache.jmeter.protocol.http.sampler.HTTPSamplerBase;
 import org.apache.jmeter.protocol.http.util.HTTPArgument;
+import org.apache.jmeter.protocol.java.sampler.JavaSampler;
 import org.apache.jmeter.testelement.TestElement;
 import org.apache.jmeter.testelement.TestElementSchema;
 import org.apache.jmeter.testelement.property.CollectionProperty;
@@ -50,6 +51,7 @@ public final class JMeterTreeMutator {
 
     private final EdtExecutor edt;
     private final Consumer<JMeterTreeNode> refresh;
+    private final JavaSamplerClients.Configurator configureJava;
 
     public JMeterTreeMutator() {
         this(EdtExecutor.swing());
@@ -60,8 +62,14 @@ public final class JMeterTreeMutator {
     }
 
     JMeterTreeMutator(EdtExecutor edt, Consumer<JMeterTreeNode> refresh) {
+        this(edt, refresh, JavaSamplerClients::configure);
+    }
+
+    JMeterTreeMutator(EdtExecutor edt, Consumer<JMeterTreeNode> refresh,
+                      JavaSamplerClients.Configurator configureJava) {
         this.edt = edt == null ? EdtExecutor.swing() : edt;
         this.refresh = refresh;
+        this.configureJava = configureJava;
     }
 
     private void nodeChanged(JMeterTreeModel model, JMeterTreeNode node) {
@@ -93,7 +101,7 @@ public final class JMeterTreeMutator {
     public boolean updateProperty(JMeterTreeModel model, JMeterTreeNode node, String property, String value) {
         try {
             return updatePropertyOrThrow(model, node, property, value);
-        } catch (InvalidScalarValueException e) {
+        } catch (InvalidScalarValueException | JavaSamplerClients.InvalidClientException e) {
             return false;
         }
     }
@@ -104,7 +112,7 @@ public final class JMeterTreeMutator {
             return false;
         }
         String safeValue = value == null ? "" : value;
-        AtomicReference<InvalidScalarValueException> invalidValue = new AtomicReference<>();
+        AtomicReference<IllegalArgumentException> invalidValue = new AtomicReference<>();
         boolean updated = mutate(() -> {
             TestElement target = resolvePropertyOwner(node.getTestElement(), property);
             JMeterProperty existing = target.getProperty(property);
@@ -117,8 +125,16 @@ public final class JMeterTreeMutator {
             boolean wasRaw = sampler != null && HTTPSamplerBase.POST_BODY_RAW.equals(property)
                     && sampler.getPostBodyRaw();
             try {
-                ScalarPropertyType.resolve(target, property, existing).write(target, property, safeValue);
-            } catch (InvalidScalarValueException e) {
+                if (target instanceof JavaSampler javaSampler && JavaSampler.CLASSNAME.equals(property)) {
+                    if (safeValue.trim().equals(javaSampler.getClassname())) {
+                        JavaSamplerClients.validate(node, safeValue);
+                        return true;
+                    }
+                    configureJava.configure(node, javaSampler, safeValue);
+                } else {
+                    ScalarPropertyType.resolve(target, property, existing).write(target, property, safeValue);
+                }
+            } catch (InvalidScalarValueException | JavaSamplerClients.InvalidClientException e) {
                 invalidValue.set(e);
                 return false;
             }

@@ -11,6 +11,7 @@ import javax.swing.tree.TreeNode;
 
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.qainsights.jmeter.ai.agent.jmeter.ElementIdResolver;
+import org.qainsights.jmeter.ai.agent.jmeter.JavaSamplerClients;
 import org.qainsights.jmeter.ai.agent.jmeter.TestResultsRunner;
 import org.qainsights.jmeter.ai.agent.jmeter.TestRunController;
 import org.qainsights.jmeter.ai.agent.jmeter.TestRunSummary;
@@ -173,6 +174,11 @@ public final class FirstRunTools {
                     return ToolResult.error(
                             ERR_DISALLOWED_FUNCTION,
                             "JMeter function expressions (${__...}) are not permitted during Guided First Run.");
+                }
+                if (UpdateElementPropertyHandler.UPDATE_ELEMENT_PROPERTY.equals(spec.getName())
+                        && arguments != null && JavaSamplerClients.isClientConfigurationProperty(arguments.get("property"))) {
+                    return ToolResult.error(ERR_DISALLOWED_ELEMENT_TYPE,
+                            "Guided First Run cannot change Java Request clients or the Test Plan classpath.");
                 }
                 onHandlerExecuted.run();
                 return delegate.execute(arguments);

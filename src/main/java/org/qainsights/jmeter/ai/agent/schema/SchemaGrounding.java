@@ -166,7 +166,8 @@ public final class SchemaGrounding {
     public String schemaFor(String type) {
         ElementType et = get(type);
         if (et == null) {
-            return null;
+            return "TestPlan".equalsIgnoreCase(type) ? "Element type: TestPlan\n"
+                    + ElementPropertyCatalog.describe("TestPlan") : null;
         }
         StringBuilder sb = new StringBuilder()
                 .append("Element type: ").append(et.getType()).append("\n")
