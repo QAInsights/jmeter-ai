@@ -79,7 +79,6 @@ import org.qainsights.jmeter.ai.service.prefs.ModelSelectorPreferences;
 import org.qainsights.jmeter.ai.service.session.ConversationSession;
 import org.qainsights.jmeter.ai.service.session.ConversationStore;
 import org.qainsights.jmeter.ai.service.session.ConversationTracker;
-import org.qainsights.jmeter.ai.service.session.TestPlanContext;
 import org.qainsights.jmeter.ai.service.usage.ContextEstimator;
 import org.qainsights.jmeter.ai.service.usage.UsageStats;
 import org.qainsights.jmeter.ai.service.reasoning.ModelCapabilityCatalog;
@@ -145,7 +144,7 @@ public class AiChatPanel
     private record RetryPrompt(String display, String model) {
     }
 
-    private record Submission(String session, TestPlanContext plan, Object planRoot,
+    private record Submission(String session, Object planRoot,
                               String display, String prompt, List<Attachment> attachments,
                               String model, boolean agent, AgentReviewMode review, String recordingDirectory,
                               JMeterTreeNode slaTarget, Runnable dispatch) {
@@ -2551,7 +2550,7 @@ public class AiChatPanel
 
     private Submission captureSubmission(String display, String prompt, List<Attachment> attachments,
                                          Runnable dispatch) {
-        return new Submission(conversationTracker.sessionId(), TestPlanContext.currentForRun(), currentPlanRoot(),
+        return new Submission(conversationTracker.sessionId(), currentPlanRoot(),
                 display, prompt, attachments, modelSelectorPanel.getSelectedModel(),
                 interactionModeSelector != null && interactionModeSelector.isAgentSelected(),
                 interactionModeSelector == null ? AgentReviewMode.configured() : interactionModeSelector.reviewMode(),
@@ -2615,7 +2614,6 @@ public class AiChatPanel
         Submission next = submissions.pending().get(0);
         String error = null;
         if (!next.session().equals(conversationTracker.sessionId())
-                || !next.plan().key().equals(TestPlanContext.currentForRun().key())
                 || next.planRoot() != currentPlanRoot()) {
             error = "The queued message belongs to a different test plan or chat.";
         } else if (next.model() == null || !modelSelectorPanel.availableModels().contains(next.model())

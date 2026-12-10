@@ -783,6 +783,35 @@ class AiChatPanelTest {
         });
     }
 
+    @Test
+    void queuedSubmissionSurvivesFirstSaveButNotReplacingThePlan() throws Exception {
+        streamingEnabled = true;
+        onEdtWithPanelConfig(() -> {
+            for (boolean replacePlan : List.of(false, true)) {
+                AiChatPanel panel = queueTestPanel();
+                var gui = mock(GuiPackage.class);
+                var tree = new org.apache.jmeter.gui.tree.JMeterTreeModel(new org.apache.jmeter.testelement.TestPlan());
+                when(gui.getTreeModel()).thenReturn(tree);
+                try (var singleton = mockStatic(GuiPackage.class)) {
+                    singleton.when(GuiPackage::getInstance).thenReturn(gui);
+                    queueWhileBlocked(panel, "queued before save");
+                    when(gui.getTestPlanFile()).thenReturn("saved.jmx");
+                    if (replacePlan) {
+                        tree.clearTestPlan(new org.apache.jmeter.testelement.TestPlan());
+                    }
+                    completeBlockedRequest(panel);
+                    if (replacePlan) {
+                        assertTrue(hasLabel(findComponent(panel, QueueStrip.class), "1 queued · paused"));
+                        assertTrue(panel.getConversationHistory().isEmpty());
+                    } else {
+                        assertFalse(findComponent(panel, QueueStrip.class).isVisible());
+                        assertEquals(List.of("queued before save"), panel.getConversationHistory());
+                    }
+                }
+            }
+        });
+    }
+
     private AiChatPanel queueTestPanel() throws Exception {
         AiChatPanel panel = new AiChatPanel();
         ((java.util.concurrent.atomic.AtomicInteger) panelField(panel, "modelLoadGeneration")).incrementAndGet();
