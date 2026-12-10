@@ -2,9 +2,14 @@ package org.qainsights.jmeter.ai.agent.tool.handlers;
 
 import java.util.Collections;
 
-import org.apache.jmeter.config.ConfigTestElement;
+import javax.swing.SwingUtilities;
+
+import org.apache.jmeter.gui.GuiPackage;
 import org.apache.jmeter.gui.action.ActionNames;
+import org.apache.jmeter.gui.tree.JMeterTreeModel;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
+import org.apache.jmeter.protocol.http.sampler.HTTPSamplerProxy;
+import org.apache.jmeter.testelement.TestPlan;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.qainsights.jmeter.ai.agent.jmeter.TestRunController;
@@ -12,6 +17,7 @@ import org.qainsights.jmeter.ai.agent.tool.Tool;
 import org.qainsights.jmeter.ai.agent.tool.ToolResult;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
 /** Unit tests for {@link RunTestHandler} using an in-memory tree and fake controller. */
 class RunTestHandlerTest {
@@ -40,12 +46,56 @@ class RunTestHandlerTest {
 
     @BeforeEach
     void setUp() {
-        ConfigTestElement rootElement = new ConfigTestElement();
+        TestPlan rootElement = new TestPlan();
         rootElement.setName("Test Plan");
         root = new JMeterTreeNode(rootElement, null);
 
         controller = new FakeController();
         tool = new RunTestHandler(() -> root, controller).tool();
+    }
+
+    @Test
+    void liveHandlerChecksTheEditorValueCommittedOnTheEdt() throws Exception {
+        HTTPSamplerProxy sampler = new HTTPSamplerProxy();
+        sampler.setName("Open request");
+        root.add(new JMeterTreeNode(sampler, null));
+
+        SwingUtilities.invokeAndWait(() -> {
+            GuiPackage gui = mock(GuiPackage.class);
+            JMeterTreeModel model = mock(JMeterTreeModel.class);
+            when(gui.getTreeModel()).thenReturn(model);
+            when(model.getRoot()).thenReturn(root);
+            doAnswer(call -> {
+                assertTrue(SwingUtilities.isEventDispatchThread());
+                sampler.setDomain("committed.example");
+                return null;
+            }).when(gui).updateCurrentGui();
+            try (var guiPackage = mockStatic(GuiPackage.class)) {
+                guiPackage.when(GuiPackage::getInstance).thenReturn(gui);
+                ToolResult result = new RunTestHandler(controller).tool().execute(Collections.emptyMap());
+                assertTrue(result.isSuccess());
+                assertEquals(ActionNames.ACTION_START, controller.lastAction);
+                verify(gui).updateCurrentGui();
+            }
+        });
+    }
+
+    @Test
+    void readinessBlocksDispatchButWarningsDoNot() {
+        HTTPSamplerProxy sampler = new HTTPSamplerProxy();
+        sampler.setName("Draft request");
+        root.add(new JMeterTreeNode(sampler, null));
+
+        ToolResult blocked = tool.execute(Collections.emptyMap());
+        assertEquals(RunTestHandler.ERR_NOT_READY, blocked.getErrorCode());
+        assertTrue(blocked.getMessage().contains("Test Plan / Draft request"));
+        assertNull(controller.lastAction);
+
+        sampler.setDomain("${providedAtRuntime}");
+        ToolResult started = tool.execute(Collections.emptyMap());
+        assertTrue(started.isSuccess());
+        assertTrue(started.getData().contains("${providedAtRuntime}"));
+        assertEquals(ActionNames.ACTION_START, controller.lastAction);
     }
 
     @Test

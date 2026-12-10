@@ -25,6 +25,7 @@ import org.apache.jmeter.config.ConfigTestElement;
 import org.apache.jmeter.control.LoopController;
 import org.apache.jmeter.gui.tree.JMeterTreeModel;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
+import org.apache.jmeter.protocol.http.config.gui.HttpDefaultsGui;
 import org.apache.jmeter.protocol.http.sampler.HTTPSamplerBase;
 import org.apache.jmeter.protocol.http.sampler.HTTPSamplerProxy;
 import org.apache.jmeter.samplers.SampleResult;
@@ -968,6 +969,34 @@ class GuidedFirstRunRunnerTest {
         disallowedElementTree.getTree(planKey).add(new org.apache.jmeter.testelement.AbstractTestElement() { });
         assertThrows(org.qainsights.jmeter.ai.agent.jmeter.TestPlanRunner.TestExecutionException.class,
                 () -> GuidedFirstRunRunner.validateScopedTree(disallowedElementTree, approved));
+    }
+
+    @Test
+    void scopedValidationUsesEnabledHttpDefaultsWithJMeterPrecedence() {
+        HashTree tree = buildSingleSamplerTree("", "", "", "/health", "GET");
+        HashTree plan = tree.getTree(tree.list().iterator().next());
+        HashTree group = plan.getTree(plan.list().iterator().next());
+        var approved = FirstRunTarget.parseCustomUrl("https://api.example.com/health").target();
+        ConfigTestElement disabled = httpDefaults("off-target.example");
+        disabled.setEnabled(false);
+        group.add(disabled);
+        ConfigTestElement simple = httpDefaults("api.example.com");
+        simple.setProperty(TestElement.GUI_CLASS, "org.apache.jmeter.config.gui.SimpleConfigGui");
+        group.add(simple);
+        group.add(httpDefaults("off-target.example"));
+        assertDoesNotThrow(() -> GuidedFirstRunRunner.validateScopedTree(tree, approved));
+
+        Object sampler = group.list().iterator().next();
+        group.getTree(sampler).add(httpDefaults("off-target.example"));
+        assertThrows(TestExecutionException.class, () -> GuidedFirstRunRunner.validateScopedTree(tree, approved));
+    }
+
+    private static ConfigTestElement httpDefaults(String hostname) {
+        ConfigTestElement defaults = new ConfigTestElement();
+        defaults.setProperty(TestElement.GUI_CLASS, HttpDefaultsGui.class.getName());
+        defaults.setProperty(HTTPSamplerBase.DOMAIN, hostname);
+        defaults.setProperty(HTTPSamplerBase.PROTOCOL, "https");
+        return defaults;
     }
 
     private static HashTree buildSingleSamplerTree(

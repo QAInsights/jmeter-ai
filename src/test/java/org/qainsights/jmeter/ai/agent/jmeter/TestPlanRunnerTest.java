@@ -5,6 +5,7 @@ import java.util.List;
 
 import org.apache.jmeter.control.LoopController;
 import org.apache.jmeter.protocol.http.sampler.HTTPSampleResult;
+import org.apache.jmeter.protocol.http.sampler.HTTPSamplerProxy;
 import org.apache.jmeter.reporters.ResultCollector;
 import org.apache.jmeter.sampler.DebugSampler;
 import org.apache.jmeter.samplers.AbstractSampler;
@@ -88,6 +89,18 @@ class TestPlanRunnerTest {
         HashTree tree = new ListedHashTree();
         tree.add(testPlan).add(threadGroup).add(sampler);
         return tree;
+    }
+
+    @Test
+    void refusesUnconfiguredSamplerBeforeStartingAndReleasesRunSlot() {
+        HTTPSamplerProxy sampler = new HTTPSamplerProxy();
+        sampler.setName("Draft HTTP request");
+        TestPlanRunner runner = new TestPlanRunner();
+        var failure = assertThrows(TestPlanRunner.TestExecutionException.class,
+                () -> runner.runTree(planWithSampler(sampler), 2));
+        assertTrue(failure.getMessage().contains("Test Plan / Thread Group / Draft HTTP request"));
+        assertTrue(TestPlanRunner.lastSampleResults().isEmpty());
+        assertFalse(TestPlanRunner.hasActiveRun());
     }
 
     @Test

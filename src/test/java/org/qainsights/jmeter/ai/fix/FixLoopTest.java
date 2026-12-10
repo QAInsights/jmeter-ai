@@ -579,6 +579,24 @@ class FixLoopTest {
     }
 
     @Test
+    void missingJDBCPoolStopsBeforeAnyRepair() {
+        var tree = new org.apache.jorphan.collections.ListedHashTree();
+        var jdbc = new org.apache.jmeter.protocol.jdbc.sampler.JDBCSampler();
+        jdbc.setName("Query");
+        jdbc.setProperty("dataSource", "missing");
+        tree.add(new org.apache.jmeter.testelement.TestPlan("Plan")).add(jdbc);
+        var runner = new org.qainsights.jmeter.ai.agent.jmeter.TestPlanRunner();
+        FixLoop fixLoop = new FixLoop(timeout -> runner.runSubtree(tree, timeout, 1, 1),
+                noOpBackups(), stableCensus(), ignored -> fail("No repair should be attempted"), () -> false);
+
+        FixResult result = fixLoop.run(new FixRequest(1, 120), null);
+
+        assertEquals(FixResult.Status.NOTHING_RAN, result.status());
+        assertTrue(result.reason().contains("Plan / Query: No enabled JDBC Connection Configuration"));
+        assertEquals("missing", jdbc.getPropertyAsString("dataSource"));
+    }
+
+    @Test
     void providerFailureRestoresRoundAndReturnsReason() {
         AtomicInteger restores = new AtomicInteger();
         AtomicInteger discards = new AtomicInteger();
