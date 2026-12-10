@@ -112,12 +112,16 @@ public final class JavaSamplerClients {
     }
 
     public static void validate(JMeterTreeNode node, String classname) {
+        validate(classname, planPaths(node));
+    }
+
+    static void validate(String classname, String[] paths) {
         String name = classname.trim();
-        try (URLClassLoader loader = loader(planPaths(node))) {
+        try (URLClassLoader loader = loader(paths)) {
             clientConstructor(name, loader);
         } catch (ClassNotFoundException e) {
             throw missing(name);
-        } catch (IOException | LinkageError e) {
+        } catch (IOException | LinkageError | SecurityException e) {
             throw invalid("Could not load Java Request client '" + name + "'. Check the client JAR and its dependencies.");
         }
     }
@@ -178,7 +182,7 @@ public final class JavaSamplerClients {
     }
 
     // Mirror NewDriver.addURL's directory expansion without changing the JVM loader during discovery or staging.
-    private static URLClassLoader loader(String[] paths) throws IOException {
+    static URLClassLoader loader(String[] paths) throws IOException {
         List<URL> urls = new ArrayList<>();
         for (String path : paths) {
             File file = new File(path);

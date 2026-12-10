@@ -10,6 +10,7 @@ import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.qainsights.jmeter.ai.agent.AgentTriageConfig;
 import org.qainsights.jmeter.ai.agent.FailureTriage;
 import org.qainsights.jmeter.ai.agent.TriageNotice;
+import org.qainsights.jmeter.ai.agent.jmeter.PlanReadiness;
 import org.qainsights.jmeter.ai.agent.jmeter.TestPlanRunner;
 import org.qainsights.jmeter.ai.agent.jmeter.TestResultsRunner;
 import org.qainsights.jmeter.ai.agent.jmeter.TestRunController;
@@ -207,7 +208,7 @@ public final class GetTestResultsHandler {
                         .append(" more failure(s) not shown.");
             }
         }
-        return sb.toString();
+        return sb.append(PlanReadiness.formatWarnings(summary.readinessWarnings())).toString();
     }
 
     private static Long integer(Object value) {

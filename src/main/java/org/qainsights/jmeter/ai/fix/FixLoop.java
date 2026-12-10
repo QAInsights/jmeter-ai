@@ -5,6 +5,7 @@ import java.net.URI;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -16,6 +17,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
 
 import org.qainsights.jmeter.ai.agent.loop.AgentLoop;
+import org.qainsights.jmeter.ai.agent.jmeter.PlanReadiness;
 import org.qainsights.jmeter.ai.agent.jmeter.TestPlanRunner;
 import org.qainsights.jmeter.ai.agent.jmeter.TestRunSummary;
 import org.qainsights.jmeter.ai.agent.jmeter.TestRunSummary.Failure;
@@ -94,6 +96,7 @@ public final class FixLoop {
     private TestRunSummary concurrencyAfter;
     private String concurrencyReason = "";
     private final List<String> skippedPageChecks = new ArrayList<>();
+    private final Set<String> readinessWarnings = new LinkedHashSet<>();
     private boolean assertionTelemetryRecorded;
     private boolean softFailureTelemetryRecorded;
     private boolean concurrencyFixedTelemetryRecorded;
@@ -165,6 +168,7 @@ public final class FixLoop {
         concurrencyAfter = null;
         concurrencyReason = "";
         skippedPageChecks.clear();
+        readinessWarnings.clear();
         assertionTelemetryRecorded = false;
         softFailureTelemetryRecorded = false;
         concurrencyFixedTelemetryRecorded = false;
@@ -506,6 +510,7 @@ public final class FixLoop {
     }
 
     private void recordCheck(TestRunSummary summary) {
+        readinessWarnings.addAll(summary.readinessWarnings());
         SmokeRunSnapshot smoke = summary.smokeRun();
         if (smoke != null && smoke.source() == Source.FIX_INTERMEDIATE) {
             smokeChecks.add(smoke);
@@ -608,7 +613,7 @@ public final class FixLoop {
             int afterTotal = after == null ? beforeTotal : after.getTotalSamples();
             List<Failure> remaining = after == null ? List.of() : after.getFailures();
             FixResult result = new FixResult(status, beforeFailed, beforeTotal, afterFailed, afterTotal,
-                    rounds, rollbacks, overall, summaries, remaining, reason,
+                    rounds, rollbacks, overall, summaries, remaining, reason + PlanReadiness.formatWarnings(readinessWarnings),
                     PlanDiff.between(startSnapshot, PlanDiff.liveSnapshot()), roundDiffs,
                     concurrencyBefore != null,
                     concurrencyBefore == null ? 0 : concurrencyBefore.getFailureCount(),

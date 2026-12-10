@@ -36,6 +36,7 @@ import org.apache.jmeter.gui.GuiPackage;
 import org.apache.jmeter.gui.action.ActionNames;
 import org.apache.jmeter.gui.action.ActionRouter;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
+import org.apache.jmeter.protocol.http.config.gui.HttpDefaultsGui;
 import org.apache.jmeter.protocol.http.control.CacheManager;
 import org.apache.jmeter.protocol.http.control.CookieManager;
 import org.apache.jmeter.protocol.http.control.HeaderManager;
@@ -718,7 +719,7 @@ final class GuidedFirstRunRunner {
         Map<String, String> variables = new LinkedHashMap<>();
         collectVariables(scopedTree, variables);
         int[] samplerCount = new int[1];
-        validateSubtree(scopedTree, approvedTarget, variables, null, null, null, samplerCount);
+        validateSubtree(scopedTree, approvedTarget, variables, Map.of(), samplerCount);
         if (samplerCount[0] == 0) {
             throw new TestPlanRunner.TestExecutionException(
                     "Add an HTTPSamplerProxy under the new Thread Group before running get_test_results.");
@@ -730,7 +731,11 @@ final class GuidedFirstRunRunner {
             return false;
         }
         for (Object key : tree.list()) {
-            if (elementOf(key) instanceof AbstractThreadGroup) {
+            TestElement element = elementOf(key);
+            if (element == null || !element.isEnabled()) {
+                continue;
+            }
+            if (element instanceof AbstractThreadGroup) {
                 return true;
             }
             if (hasAnyThreadGroup(tree.getTree(key))) {
@@ -744,68 +749,66 @@ final class GuidedFirstRunRunner {
             HashTree tree,
             FirstRunTarget approvedTarget,
             Map<String, String> variables,
-            String inheritedProtocol,
-            String inheritedDomain,
-            String inheritedPort,
+            Map<String, String> inheritedDefaults,
             int[] samplerCount) {
         if (tree == null) {
             return;
         }
-        String levelProtocol = inheritedProtocol;
-        String levelDomain = inheritedDomain;
-        String levelPort = inheritedPort;
+        Map<String, String> scope = scopedHttpDefaults(tree, inheritedDefaults);
         for (Object key : tree.list()) {
             TestElement element = elementOf(key);
-            if (element instanceof ConfigTestElement cfg) {
-                String domain = cfg.getPropertyAsString(HTTPSamplerBase.DOMAIN);
-                if (domain != null && !domain.isBlank()) {
-                    levelDomain = domain;
-                }
-                String protocol = cfg.getPropertyAsString(HTTPSamplerBase.PROTOCOL);
-                if (protocol != null && !protocol.isBlank()) {
-                    levelProtocol = protocol;
-                }
-                String port = cfg.getPropertyAsString(HTTPSamplerBase.PORT);
-                if (port != null && !port.isBlank()) {
-                    levelPort = port;
+            if (element == null || !element.isEnabled()) {
+                continue;
+            }
+            if (!ALLOWED_SCOPED_ELEMENT_CLASSES.contains(element.getClass())) {
+                throw new TestPlanRunner.TestExecutionException(
+                        "Element type not permitted in Guided First Run: " + element.getClass().getSimpleName());
+            }
+            validateNoDisallowedFunctions(element);
+            HashTree children = tree.getTree(key);
+            if (element instanceof HTTPSamplerBase sampler) {
+                samplerCount[0]++;
+                validateSampler(sampler, approvedTarget, variables, scopedHttpDefaults(children, scope));
+            }
+            validateSubtree(children, approvedTarget, variables, scope, samplerCount);
+        }
+    }
+
+    private static Map<String, String> scopedHttpDefaults(HashTree tree, Map<String, String> inherited) {
+        Map<String, String> defaults = new LinkedHashMap<>();
+        if (tree != null) {
+            for (Object key : tree.list()) {
+                TestElement element = elementOf(key);
+                if (element instanceof ConfigTestElement cfg && cfg.isEnabled()
+                        && HttpDefaultsGui.class.getName().equals(cfg.getPropertyAsString(TestElement.GUI_CLASS))) {
+                    for (String property : List.of(HTTPSamplerBase.DOMAIN, HTTPSamplerBase.PROTOCOL,
+                            HTTPSamplerBase.PORT, HTTPSamplerBase.PATH)) {
+                        String value = cfg.getPropertyAsString(property);
+                        if (!value.isEmpty()) {
+                            defaults.putIfAbsent(property, value);
+                        }
+                    }
                 }
             }
         }
-        for (Object key : tree.list()) {
-            TestElement element = elementOf(key);
-            if (element != null) {
-                if (!ALLOWED_SCOPED_ELEMENT_CLASSES.contains(element.getClass())) {
-                    throw new TestPlanRunner.TestExecutionException(
-                            "Element type not permitted in Guided First Run: " + element.getClass().getSimpleName());
-                }
-                validateNoDisallowedFunctions(element);
-                if (element instanceof HTTPSamplerBase sampler) {
-                    samplerCount[0]++;
-                    validateSampler(sampler, approvedTarget, variables, levelProtocol, levelDomain, levelPort);
-                }
-            }
-            validateSubtree(tree.getTree(key), approvedTarget, variables,
-                    levelProtocol, levelDomain, levelPort, samplerCount);
-        }
+        inherited.forEach(defaults::putIfAbsent);
+        return defaults;
     }
 
     private static void validateSampler(
             HTTPSamplerBase sampler,
             FirstRunTarget approvedTarget,
             Map<String, String> variables,
-            String levelProtocol,
-            String levelDomain,
-            String levelPort) {
+            Map<String, String> defaults) {
         String method = sampler.getMethod();
         if (method != null && !method.isBlank() && !"GET".equalsIgnoreCase(method.trim())) {
             throw new TestPlanRunner.TestExecutionException(
                     "Guided First Run only permits GET requests (found " + method.trim() + ").");
         }
-        String rawProtocol = resolveVars(firstNonBlank(sampler.getProtocol(), levelProtocol), variables);
-        String rawDomain = resolveVars(firstNonBlank(sampler.getDomain(), levelDomain), variables);
-        String rawPort = resolveVars(
-                firstNonBlank(sampler.getPropertyAsString(HTTPSamplerBase.PORT), levelPort), variables);
-        String rawPath = resolveVars(sampler.getPath(), variables);
+        String rawProtocol = resolveSamplerProperty(sampler, HTTPSamplerBase.PROTOCOL, defaults, variables);
+        String rawDomain = resolveSamplerProperty(sampler, HTTPSamplerBase.DOMAIN, defaults, variables);
+        String rawPort = resolveSamplerProperty(sampler, HTTPSamplerBase.PORT, defaults, variables);
+        String rawPath = resolveSamplerProperty(sampler, HTTPSamplerBase.PATH, defaults, variables);
 
         if (containsUnresolvedOrControl(rawProtocol)
                 || containsUnresolvedOrControl(rawDomain)
@@ -817,16 +820,13 @@ final class GuidedFirstRunRunner {
 
         int expectedPort = effectiveTargetPort(approvedTarget);
         if (hasUrlSchemeOrAuthority(rawPath)) {
-            if (rawPath.contains("${")) {
+            if (rawPath.contains("${") || !(rawPath.startsWith("http://") || rawPath.startsWith("https://"))) {
                 throw new TestPlanRunner.TestExecutionException(
-                        "Sampler URL path contains unresolved variables.");
+                        "Use a complete HTTP or HTTPS URL without unresolved variables for the sampler path.");
             }
             URI uri;
             try {
-                String normalized = rawPath.trim().startsWith("//")
-                        ? approvedTarget.protocol() + ":" + rawPath.trim()
-                        : rawPath.trim();
-                uri = new URI(normalized);
+                uri = new URI(rawPath);
             } catch (URISyntaxException e) {
                 throw new TestPlanRunner.TestExecutionException("Invalid sampler target URL: " + e.getMessage());
             }
@@ -940,11 +940,10 @@ final class GuidedFirstRunRunner {
         return false;
     }
 
-    private static String firstNonBlank(String primary, String fallback) {
-        if (primary != null && !primary.isBlank()) {
-            return primary;
-        }
-        return fallback == null ? "" : fallback;
+    private static String resolveSamplerProperty(HTTPSamplerBase sampler, String key,
+                                                 Map<String, String> defaults, Map<String, String> variables) {
+        String value = sampler.getPropertyAsString(key);
+        return resolveVars(value.isEmpty() ? defaults.getOrDefault(key, "") : value, variables);
     }
 
     private static void validateNoDisallowedFunctions(TestElement element) {
@@ -982,6 +981,9 @@ final class GuidedFirstRunRunner {
         }
         for (Object key : tree.list()) {
             TestElement element = elementOf(key);
+            if (element == null || !element.isEnabled()) {
+                continue;
+            }
             if (element instanceof TestPlan testPlan) {
                 Map<String, String> udv = testPlan.getUserDefinedVariables();
                 if (udv != null) {
@@ -1462,10 +1464,13 @@ final class GuidedFirstRunRunner {
                 @Override
                 public TestRunSummary runIterations(long timeoutSeconds, int threads, int loops) {
                     HashTree tree = buildScopedTree(liveTree(), preExistingGroups);
-                    validateScopedTree(tree, approvedTarget);
+                    if (tree == null || tree.isEmpty()) {
+                        validateScopedTree(tree, approvedTarget);
+                    }
                     int effectiveThreads = GUIDED_MAX_THREADS;
                     int effectiveLoops = (loops > 0 && loops <= GUIDED_MAX_LOOPS) ? loops : GUIDED_MAX_LOOPS;
-                    TestRunSummary summary = runner.runSubtree(tree, timeoutSeconds, effectiveThreads, effectiveLoops);
+                    TestRunSummary summary = runner.runSubtree(tree, timeoutSeconds, effectiveThreads, effectiveLoops,
+                            () -> validateScopedTree(tree, approvedTarget));
                     capturedSamples.set(TestPlanRunner.lastSampleResults());
                     return summary;
                 }

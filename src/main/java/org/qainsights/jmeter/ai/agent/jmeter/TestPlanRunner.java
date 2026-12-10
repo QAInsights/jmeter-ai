@@ -109,10 +109,15 @@ public final class TestPlanRunner {
 
     /** Runs a specific detached/filtered test plan subtree without disturbing existing Thread Groups. */
     public TestRunSummary runSubtree(HashTree testPlanTree, long timeoutSeconds, int threads, int loops) {
+        return runSubtree(testPlanTree, timeoutSeconds, threads, loops, null);
+    }
+
+    public TestRunSummary runSubtree(HashTree testPlanTree, long timeoutSeconds, int threads, int loops,
+                                     Runnable additionalValidation) {
         if (testPlanTree == null || testPlanTree.size() == 0) {
             throw new TestExecutionException("No test plan subtree provided.");
         }
-        return runTree(testPlanTree, timeoutSeconds, threads, loops);
+        return runTree(testPlanTree, timeoutSeconds, threads, loops, additionalValidation);
     }
 
     private TestRunSummary run(long timeoutSeconds, int threads, int loops) {
@@ -143,13 +148,24 @@ public final class TestPlanRunner {
     }
 
     synchronized TestRunSummary runTree(HashTree testPlanTree, long timeoutSeconds, int threads, int loops) {
+        return runTree(testPlanTree, timeoutSeconds, threads, loops, null);
+    }
+
+    private synchronized TestRunSummary runTree(HashTree testPlanTree, long timeoutSeconds, int threads, int loops,
+                                                Runnable additionalValidation) {
         ensureNoActiveRun();
         HashTree execTree;
         CountDownLatch done;
         StandardJMeterEngine engine;
         SmokeRunProbe smokeProbe;
+        PlanReadiness.Result readiness;
         long start;
         try {
+            lastSampleResults = Collections.emptyList();
+            readiness = PlanReadiness.requireReady(testPlanTree);
+            if (additionalValidation != null) {
+                additionalValidation.run();
+            }
             execTree = prepareExecutionTree(testPlanTree, threads, loops);
             smokeProbe = SmokeRunProbe.attach(execTree, TestPlanContext.currentForRun(), smokeSource);
 
@@ -158,7 +174,6 @@ public final class TestPlanRunner {
             // here would not survive that clone. Collector/Ender therefore coordinate via static state,
             // reset per call by prepare().
             SampleCollector.prepare();
-            lastSampleResults = Collections.emptyList();
             done = new CountDownLatch(1);
             RunEndedListener.prepare(done);
             for (Object key : execTree.list()) {
@@ -231,7 +246,7 @@ public final class TestPlanRunner {
                 results.subList(0, Math.min(results.size(), 1000))));
         SmokeRunSnapshot smoke = smokeProbe == null ? null : smokeProbe.snapshot(timedOut);
         TestRunSummary summary = TestRunSummary.of(results, collected.totalSamples(), collected.successCount(),
-                collected.failureCount(), timedOut, elapsed, smoke);
+                collected.failureCount(), timedOut, elapsed, smoke, readiness.warnings());
         if (smoke != null && smokeSource != Source.FIX_INTERMEDIATE) {
             SmokeRunEvents.publish(smoke);
         }

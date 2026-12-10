@@ -860,6 +860,8 @@ Changing the class applies the new client's default parameters and retains exist
 
 Type `@fix` or click the **Make it pass** offer after a recording or a failed Agent test. Feather Wand backs up the plan, runs a real JMeter check with one user and one loop, and asks the selected Agent provider to repair failures using a restricted set of plan-editing tools. It also detects common soft failures such as an error page returned with HTTP 200, adds title-based response assertions, and installs View Results Tree and Summary Report listeners when missing. After a passing one-user run, it checks two users for two loops and repairs multi-user failures within the same round limit by default. JMeter results decide whether the plan passes. A result card includes a redacted plan diff, remaining failures, and an Open report action. Markdown reports are retained under `~/.jmeter-ai/fix-reports/`, keeping the latest 20.
 
+Make it pass reports missing dependencies, such as a JDBC pool or a Java Request client JAR, before attempting repairs. Install or configure the dependency, then retry; Feather Wand does not replace the sampler.
+
 Before the first run, Feather Wand shows the HTTP sampler and HTTP Request Defaults hosts and asks for confirmation. Host variables are resolved when their values are available; unresolved placeholders remain literal. Confirmed host sets are remembered only for the current JMeter session. The repair agent cannot remove, disable, or move requests; remove or weaken assertions; add or change scripts (JSR223, BeanShell, or `__groovy`-style functions) or non-HTTP samplers; or change Thread Group settings or variables used in hosts. A result card offers **Keep**, **Undo all**, and JMeter's **Save as** action. Undo all asks before discarding edits made after the fix finished. Automatic backups are saved under `~/.jmeter-ai/fix-backups/`; the newest ten are kept.
 
 | Property | Description | Default |
@@ -1073,9 +1075,11 @@ The agent has 24 tools at its disposal. Jev Smart Routing can advertise a focuse
 
 | Tool | What it does |
 |------|--------------|
-| `run_test` | Starts the test plan (same as JMeter's Start button). |
+| `run_test` | Checks readiness, then starts the test with JMeter's normal Start action. |
 | `stop_test` | Stops the running test (`force=true` for immediate shutdown). |
 | `get_test_results` | Runs the plan in a private engine, blocks until completion or timeout, and reports pass/fail counts with failure details. |
+
+Before a plugin-initiated run, `run_test`, `get_test_results`, Make it pass, and Guided First Run check the tree they're about to run without editing it. Missing HTTP destinations (including scoped HTTP Request Defaults), JDBC pools, Module Controller targets, and unloadable Java Request or Backend Listener clients block the run. Messages identify the element and what to fix. Disabled branches are skipped, and unresolved variable references are warnings, not errors. JMeter's own Start button is unchanged.
 
 **Correlation**
 

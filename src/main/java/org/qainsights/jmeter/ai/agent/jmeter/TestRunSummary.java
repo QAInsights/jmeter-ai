@@ -31,10 +31,11 @@ public final class TestRunSummary {
     private final List<Failure> failures;
     private final List<Observation> observations;
     private final SmokeRunSnapshot smokeRun;
+    private final List<String> readinessWarnings;
 
     private TestRunSummary(int totalSamples, int successCount, int failureCount, boolean timedOut,
                            long elapsedMillis, List<Failure> failures, List<Observation> observations,
-                           SmokeRunSnapshot smokeRun) {
+                           SmokeRunSnapshot smokeRun, List<String> readinessWarnings) {
         this.totalSamples = totalSamples;
         this.successCount = successCount;
         this.failureCount = failureCount;
@@ -43,6 +44,7 @@ public final class TestRunSummary {
         this.failures = Collections.unmodifiableList(failures);
         this.observations = Collections.unmodifiableList(observations);
         this.smokeRun = smokeRun;
+        this.readinessWarnings = List.copyOf(readinessWarnings);
     }
 
     /** Builds a summary by aggregating the raw sample results collected during a run. */
@@ -62,11 +64,12 @@ public final class TestRunSummary {
     /** Builds a summary with aggregate counts from every sample and details from retained samples. */
     public static TestRunSummary of(List<SampleResult> retainedResults, int totalSamples, int successCount,
                                     int failureCount, boolean timedOut, long elapsedMillis) {
-        return of(retainedResults, totalSamples, successCount, failureCount, timedOut, elapsedMillis, null);
+        return of(retainedResults, totalSamples, successCount, failureCount, timedOut, elapsedMillis, null, List.of());
     }
 
     static TestRunSummary of(List<SampleResult> retainedResults, int totalSamples, int successCount,
-                             int failureCount, boolean timedOut, long elapsedMillis, SmokeRunSnapshot smokeRun) {
+                             int failureCount, boolean timedOut, long elapsedMillis, SmokeRunSnapshot smokeRun,
+                             List<String> readinessWarnings) {
         List<Failure> failures = new ArrayList<>();
         List<Observation> observations = new ArrayList<>();
         for (SampleResult result : retainedResults) {
@@ -106,7 +109,11 @@ public final class TestRunSummary {
             }
         }
         return new TestRunSummary(totalSamples, successCount, failureCount, timedOut, elapsedMillis,
-                failures, observations, smokeRun);
+                failures, observations, smokeRun, readinessWarnings);
+    }
+
+    public List<String> readinessWarnings() {
+        return readinessWarnings;
     }
 
     public SmokeRunSnapshot smokeRun() {

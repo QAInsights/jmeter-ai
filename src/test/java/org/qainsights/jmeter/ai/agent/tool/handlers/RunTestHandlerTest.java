@@ -2,9 +2,10 @@ package org.qainsights.jmeter.ai.agent.tool.handlers;
 
 import java.util.Collections;
 
-import org.apache.jmeter.config.ConfigTestElement;
 import org.apache.jmeter.gui.action.ActionNames;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
+import org.apache.jmeter.protocol.http.sampler.HTTPSamplerProxy;
+import org.apache.jmeter.testelement.TestPlan;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.qainsights.jmeter.ai.agent.jmeter.TestRunController;
@@ -40,12 +41,30 @@ class RunTestHandlerTest {
 
     @BeforeEach
     void setUp() {
-        ConfigTestElement rootElement = new ConfigTestElement();
+        TestPlan rootElement = new TestPlan();
         rootElement.setName("Test Plan");
         root = new JMeterTreeNode(rootElement, null);
 
         controller = new FakeController();
         tool = new RunTestHandler(() -> root, controller).tool();
+    }
+
+    @Test
+    void readinessBlocksDispatchButWarningsDoNot() {
+        HTTPSamplerProxy sampler = new HTTPSamplerProxy();
+        sampler.setName("Draft request");
+        root.add(new JMeterTreeNode(sampler, null));
+
+        ToolResult blocked = tool.execute(Collections.emptyMap());
+        assertEquals(RunTestHandler.ERR_NOT_READY, blocked.getErrorCode());
+        assertTrue(blocked.getMessage().contains("Test Plan / Draft request"));
+        assertNull(controller.lastAction);
+
+        sampler.setDomain("${providedAtRuntime}");
+        ToolResult started = tool.execute(Collections.emptyMap());
+        assertTrue(started.isSuccess());
+        assertTrue(started.getData().contains("${providedAtRuntime}"));
+        assertEquals(ActionNames.ACTION_START, controller.lastAction);
     }
 
     @Test
