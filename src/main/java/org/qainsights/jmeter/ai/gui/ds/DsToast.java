@@ -60,6 +60,8 @@ public final class DsToast extends JPanel {
     }
 
     static final int MAX_WIDTH = 420;
+    /** Below this an owner is too narrow to read a wrapped notice in, so the window hosts it instead. */
+    static final int MIN_ANCHOR_WIDTH = 280;
     private static final String CURRENT_KEY = "featherWand.dsToast";
 
     private final Tone tone;
@@ -209,7 +211,7 @@ public final class DsToast extends JPanel {
             area = area.intersection(SwingUtilities.convertRectangle(
                     anchor.getParent(), anchor.getBounds(), host));
         }
-        if (area.width < 160 || area.height < 160) {
+        if (area.width < MIN_ANCHOR_WIDTH || area.height < 160) {
             area = new java.awt.Rectangle(0, 0, host.getWidth(), host.getHeight());
         } else if (area.width < host.getWidth() || area.height < host.getHeight()) {
             anchored = true;
@@ -223,9 +225,21 @@ public final class DsToast extends JPanel {
                 + insets.top + insets.bottom;
         // A panel keeps its input and actions along the bottom edge, so a notice anchored to one sits at its top.
         int y = anchored ? area.y + margin : Math.max(area.y, area.y + area.height - height - margin);
+        y = Math.max(0, Math.min(y, host.getHeight() - height - margin));
         setBounds(area.x + (area.width - width) / 2, y, width, height);
         revalidate();
         repaint();
+    }
+
+    @Override
+    public void updateUI() {
+        super.updateUI();
+        if (text != null) {
+            // Zoom and theme changes arrive here; an explicitly set font is otherwise kept at its old size.
+            text.setFont(UiTokens.body(UIManager.getFont("Label.font")));
+            text.setForeground(ThemeColors.foreground());
+            place();
+        }
     }
 
     /** Removes the notice. Safe to call more than once. */

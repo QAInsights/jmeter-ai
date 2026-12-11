@@ -295,7 +295,7 @@ class DsComponentsTest {
         SwingUtilities.invokeAndWait(() -> {
             javax.swing.JFrame frame = new javax.swing.JFrame();
             try {
-                frame.setSize(300, 240);
+                frame.setSize(300, 700);
                 frame.setVisible(true);
                 String longMessage = "Could not save preference to user.properties: " + "path ".repeat(30);
 
@@ -314,6 +314,27 @@ class DsComponentsTest {
                 assertTrue(error.getY() >= 0 && error.getY() + error.getHeight() <= layered.getHeight());
                 assertTrue(error.getHeight() > first.getHeight(), "long text wraps instead of clipping");
                 paintToImage(error, error.getWidth(), error.getHeight());
+
+                java.awt.Font before = javax.swing.UIManager.getFont("Label.font");
+                try {
+                    javax.swing.UIManager.put("Label.font", before.deriveFont(before.getSize2D() * 2f));
+                    int heightBefore = error.getHeight();
+                    SwingUtilities.updateComponentTreeUI(error);
+                    assertTrue(error.getHeight() > heightBefore, "open notice follows zoom");
+                    assertTrue(error.getY() >= 0 && error.getY() + error.getHeight() <= layered.getHeight());
+                } finally {
+                    javax.swing.UIManager.put("Label.font", before);
+                }
+
+                javax.swing.JPanel narrow = new javax.swing.JPanel();
+                frame.getContentPane().setLayout(null);
+                frame.getContentPane().add(narrow);
+                narrow.setBounds(0, 0, 200, 200);
+                DsToast inNarrowPane = DsToast.warning(narrow, longMessage);
+                assertTrue(inNarrowPane.getWidth() > narrow.getWidth(), "narrow owner falls back to the window");
+                assertTrue(inNarrowPane.getY() >= 0
+                        && inNarrowPane.getY() + inNarrowPane.getHeight() <= layered.getHeight());
+                error = inNarrowPane;
 
                 error.dismiss();
                 error.dismiss();
