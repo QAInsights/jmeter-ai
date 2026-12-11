@@ -6,14 +6,13 @@ import java.awt.Window;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
-import javax.swing.JDialog;
 import javax.swing.JLabel;
-import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
 
+import org.qainsights.jmeter.ai.gui.ds.DsConfirm;
 import org.qainsights.jmeter.ai.gui.ds.DsDialog;
 import org.qainsights.jmeter.ai.gui.ds.DsField;
 import org.qainsights.jmeter.ai.gui.ds.DsScrollPane;
@@ -179,10 +178,9 @@ public final class PromptEditDialog extends DsDialog {
             return;
         }
         if (wouldOverwrite(library, name, editingOriginal)
-                && JOptionPane.showConfirmDialog(this,
+                && !DsConfirm.ask(this, "Overwrite prompt",
                         "A prompt named \"" + name + "\" already exists. Overwrite it?",
-                        "Overwrite prompt", JOptionPane.OK_CANCEL_OPTION,
-                        JOptionPane.WARNING_MESSAGE) != JOptionPane.OK_OPTION) {
+                        "Overwrite", "Cancel", true)) {
             return;
         }
         if (!persistEdit(library, name, body, editingOriginal)) {

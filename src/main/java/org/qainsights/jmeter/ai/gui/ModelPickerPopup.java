@@ -28,7 +28,6 @@ import javax.swing.DefaultListModel;
 import javax.swing.JComponent;
 import javax.swing.JDialog;
 import javax.swing.JList;
-import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTextField;
@@ -40,6 +39,7 @@ import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 
 import org.qainsights.jmeter.ai.cli.SubscriptionCliProvider;
+import org.qainsights.jmeter.ai.gui.ds.DsPrompt;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 import org.qainsights.jmeter.ai.service.prefs.ModelSelectorPreferences;
@@ -317,9 +317,8 @@ class ModelPickerPopup extends JDialog {
     private void promptForCustomModel(SubscriptionCliProvider provider) {
         Window owner = getOwner();
         setVisible(false);
-        String id = JOptionPane.showInputDialog(owner,
-                "Model id to send to the " + provider.displayName() + " CLI:",
-                provider.displayName() + " custom model", JOptionPane.PLAIN_MESSAGE);
+        String id = DsPrompt.text(owner, provider.displayName() + " custom model",
+                "Model id to send to the " + provider.displayName() + " CLI", "");
         if (id == null || id.isBlank()) {
             dispose();
             return;

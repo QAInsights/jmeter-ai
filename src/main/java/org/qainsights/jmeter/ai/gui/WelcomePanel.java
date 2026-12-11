@@ -26,6 +26,7 @@ import javax.swing.text.Position;
 import javax.swing.text.Style;
 import javax.swing.text.StyleConstants;
 import javax.swing.text.StyledDocument;
+import org.qainsights.jmeter.ai.gui.ds.DsMessage;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 
@@ -159,10 +160,8 @@ final class WelcomePanel extends JPanel {
                 actionRow.add(connectButton);
                 if (WelcomeMessages.freeWelcome().equals(this.markdown)) {
                     QuietButton howFreeWorks = new QuietButton("How Free works", QuietButton.Kind.GHOST).compact();
-                    howFreeWorks.addActionListener(event -> javax.swing.JOptionPane.showMessageDialog(
-                            this, WelcomeMessages.freeDetails(),
-                            "How Feather Wand Free works",
-                            javax.swing.JOptionPane.INFORMATION_MESSAGE));
+                    howFreeWorks.addActionListener(event -> DsMessage.show(
+                            this, "How Feather Wand Free works", WelcomeMessages.freeDetails()));
                     actionRow.add(howFreeWorks);
                 }
                 body.add(actionRow);

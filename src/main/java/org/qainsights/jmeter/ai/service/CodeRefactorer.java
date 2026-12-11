@@ -3,6 +3,7 @@ package org.qainsights.jmeter.ai.service;
 import org.apache.jmeter.gui.GuiPackage;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.fife.ui.rsyntaxtextarea.RSyntaxTextArea;
+import org.qainsights.jmeter.ai.gui.ds.DsToast;
 import org.qainsights.jmeter.ai.utils.AiConfig;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -66,7 +67,7 @@ public class CodeRefactorer {
      * @return true if refactoring was successful, false otherwise
      */
     public boolean refactorSelectedCode(RSyntaxTextArea textArea) {
-        return processRefactoring(textArea, REFACTOR_PROMPT, "Refactor Code");
+        return processRefactoring(textArea, REFACTOR_PROMPT);
     }
 
     /**
@@ -76,25 +77,24 @@ public class CodeRefactorer {
      * @return true if refactoring was successful, false otherwise
      */
     public boolean refactorTryCatchFinally(RSyntaxTextArea textArea) {
-        return processRefactoring(textArea, REFACTOR_TRY_CATCH_FINALLY_PROMPT, "Refactor Try, Catch, Finally");
+        return processRefactoring(textArea, REFACTOR_TRY_CATCH_FINALLY_PROMPT);
     }
 
     public void refactorSelectedCodeAsync(RSyntaxTextArea textArea) {
-        processRefactoringAsync(textArea, REFACTOR_PROMPT, "Refactor Code");
+        processRefactoringAsync(textArea, REFACTOR_PROMPT);
     }
 
     public void refactorTryCatchFinallyAsync(RSyntaxTextArea textArea) {
-        processRefactoringAsync(textArea, REFACTOR_TRY_CATCH_FINALLY_PROMPT, "Refactor Try, Catch, Finally");
+        processRefactoringAsync(textArea, REFACTOR_TRY_CATCH_FINALLY_PROMPT);
     }
 
-    private void processRefactoringAsync(RSyntaxTextArea textArea, String promptTemplate, String messageTitle) {
+    private void processRefactoringAsync(RSyntaxTextArea textArea, String promptTemplate) {
         if (textArea.getClientProperty(ACTIVE_REFACTOR) != null) {
             return;
         }
         String selectedText = textArea.getSelectedText();
         if (selectedText == null || selectedText.isEmpty()) {
-            JOptionPane.showMessageDialog(
-                    textArea, "Please select some code first", messageTitle, JOptionPane.INFORMATION_MESSAGE);
+            DsToast.info(textArea, "Please select some code first");
             return;
         }
         int selectionStart = textArea.getSelectionStart();
@@ -135,11 +135,7 @@ public class CodeRefactorer {
                     Throwable cause = ex instanceof java.util.concurrent.ExecutionException && ex.getCause() != null
                             ? ex.getCause() : ex;
                     log.error("Error during code refactoring", cause);
-                    JOptionPane.showMessageDialog(
-                            textArea,
-                            "Error during refactoring: " + cause.getMessage(),
-                            "Refactoring Error",
-                            JOptionPane.ERROR_MESSAGE);
+                    DsToast.error(textArea, "Error during refactoring: " + cause.getMessage());
                 }
             }
         }.execute();
@@ -194,22 +190,16 @@ public class CodeRefactorer {
     }
 
     /**
-     * Processes the refactoring operation using the specified prompt and message
-     * title.
+     * Processes the refactoring operation using the specified prompt.
      *
      * @param textArea       The text area containing the code to refactor
      * @param promptTemplate The prompt template to use for refactoring
-     * @param messageTitle   The title to use for dialog messages
      * @return true if refactoring was successful, false otherwise
      */
-    private boolean processRefactoring(RSyntaxTextArea textArea, String promptTemplate, String messageTitle) {
+    private boolean processRefactoring(RSyntaxTextArea textArea, String promptTemplate) {
         String selectedText = textArea.getSelectedText();
         if (selectedText == null || selectedText.isEmpty()) {
-            JOptionPane.showMessageDialog(
-                    textArea,
-                    "Please select some code first",
-                    messageTitle,
-                    JOptionPane.INFORMATION_MESSAGE);
+            DsToast.info(textArea, "Please select some code first");
             return false;
         }
 
@@ -221,11 +211,7 @@ public class CodeRefactorer {
             return true;
         } catch (Exception ex) {
             log.error("Error during code refactoring", ex);
-            JOptionPane.showMessageDialog(
-                    textArea,
-                    "Error during refactoring: " + ex.getMessage(),
-                    "Refactoring Error",
-                    JOptionPane.ERROR_MESSAGE);
+            DsToast.error(textArea, "Error during refactoring: " + ex.getMessage());
             return false;
         }
     }
