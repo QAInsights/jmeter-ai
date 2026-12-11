@@ -109,8 +109,9 @@ class MarkdownRenderer {
         // HTML breaks emitted by some models render as newlines instead of leaking
         text = replaceHtmlBreaksOutsideCode(text);
         // One blank line around a code block comes from the renderer; drop the source's own.
-        text = text.replaceAll("(\\n[ \\t]*)+\\n(\\[CODE_BLOCK:[^\\]\\n]*\\])", "\n$2")
-                .replaceAll("(\\[CODE_BLOCK:[^\\]\\n]*\\])\\n([ \\t]*\\n)+", "$1\n");
+        // Character classes, not repeated groups: a long run of blank lines must not recurse.
+        text = text.replaceAll("\\n[ \\t\\n]*\\n(\\[CODE_BLOCK:[^\\]\\n]*\\])", "\n$1")
+                .replaceAll("(\\[CODE_BLOCK:[^\\]\\n]*\\])\\n[ \\t\\n]*\\n", "$1\n");
         String[] lines = text.split("\n");
 
         SimpleAttributeSet normal = new SimpleAttributeSet();
