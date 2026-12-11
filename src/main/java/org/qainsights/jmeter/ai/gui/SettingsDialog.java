@@ -4,6 +4,7 @@ import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
+import java.awt.Rectangle;
 import java.awt.Window;
 import java.util.ArrayList;
 import java.util.List;
@@ -20,6 +21,7 @@ import javax.swing.JMenuItem;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
+import javax.swing.Scrollable;
 import javax.swing.ScrollPaneConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
@@ -101,7 +103,7 @@ final class SettingsDialog extends DsDialog {
         list.add(empty);
         list.add(Box.createVerticalGlue());
 
-        JPanel top = new JPanel(new BorderLayout());
+        JPanel top = new ViewportWidthPanel();
         top.setOpaque(false);
         top.add(list, BorderLayout.NORTH);
         JScrollPane scroll = DsScrollPane.style(new JScrollPane(top), false);
@@ -128,6 +130,38 @@ final class SettingsDialog extends DsDialog {
         setSize(WIDTH, HEIGHT);
         setLocationRelativeTo(owner);
         SwingUtilities.invokeLater(search::requestFocusInWindow);
+    }
+
+    /** Keeps rows as wide as the viewport, so a control never sits outside it when text grows with zoom. */
+    private static final class ViewportWidthPanel extends JPanel implements Scrollable {
+        ViewportWidthPanel() {
+            super(new BorderLayout());
+        }
+
+        @Override
+        public Dimension getPreferredScrollableViewportSize() {
+            return getPreferredSize();
+        }
+
+        @Override
+        public int getScrollableUnitIncrement(Rectangle visible, int orientation, int direction) {
+            return UiTokens.SPACE_4;
+        }
+
+        @Override
+        public int getScrollableBlockIncrement(Rectangle visible, int orientation, int direction) {
+            return Math.max(UiTokens.SPACE_4, visible.height - UiTokens.SPACE_4);
+        }
+
+        @Override
+        public boolean getScrollableTracksViewportWidth() {
+            return true;
+        }
+
+        @Override
+        public boolean getScrollableTracksViewportHeight() {
+            return false;
+        }
     }
 
     /** Builds the rows from the Preferences menu and, when given, the telemetry toggle. */
