@@ -101,8 +101,9 @@ class SessionMenuButton extends QuietButton {
         menu.add(exportItem("Export chat as Markdown…", ConversationExporter.Format.MARKDOWN));
         menu.add(exportItem("Export chat as HTML…", ConversationExporter.Format.HTML));
         menu.addSeparator();
-        menu.add(PreferencesMenuBuilder.build(dialogParent));
-        menu.add(telemetryToggleItem());
+        JMenuItem settings = new JMenuItem("Settings…");
+        settings.addActionListener(e -> showSettingsDialog());
+        menu.add(settings);
         addExtraActions(extraActions == null ? ExtraActions.NONE : extraActions);
         addActionListener(e -> {
             org.qainsights.jmeter.ai.gui.ds.DsPopup.styleMenu(menu);
@@ -147,7 +148,18 @@ class SessionMenuButton extends QuietButton {
 
     /** Every enabled action in this menu, for the command palette. */
     java.util.List<CommandPalette.Command> commands() {
-        return CommandPalette.fromMenu(menu);
+        java.util.List<CommandPalette.Command> commands = new java.util.ArrayList<>(CommandPalette.fromMenu(menu));
+        // Settings live in a dialog now; the palette still offers each one directly.
+        JPopupMenu settings = new JPopupMenu();
+        settings.add(PreferencesMenuBuilder.build(dialogParent));
+        settings.add(telemetryToggleItem());
+        commands.addAll(CommandPalette.fromMenu(settings));
+        return commands;
+    }
+
+    private void showSettingsDialog() {
+        new SettingsDialog(resolveOwnerWindow(), SettingsDialog.fromMenu(
+                PreferencesMenuBuilder.build(dialogParent), telemetryToggleItem())).setVisible(true);
     }
 
     private void addExtraActions(ExtraActions actions) {

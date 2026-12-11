@@ -31,12 +31,13 @@ class SessionMenuButtonTest {
                 "s1", 0L, "", List.of("hello"), List.of(1L), List.of());
         SessionMenuButton button = new SessionMenuButton(null, () -> session, () -> { });
 
-        assertEquals(10, button.menuItemCount());
+        assertEquals(9, button.menuItemCount());
         assertEquals("Connect a provider…", button.menuItemLabel(0));
-        assertEquals("Preferences", button.menuItemLabel(5));
-        assertEquals("Send anonymous usage telemetry", button.menuItemLabel(6));
-        assertEquals("Keyboard shortcuts", button.menuItemLabel(8));
-        assertEquals("About Feather Wand", button.menuItemLabel(9));
+        assertEquals("Settings…", button.menuItemLabel(5));
+        assertEquals("Keyboard shortcuts", button.menuItemLabel(7));
+        assertEquals("About Feather Wand", button.menuItemLabel(8));
+        assertTrue(button.commands().stream().anyMatch(
+                command -> command.title().startsWith("Preferences: Reduce motion")));
         assertEquals("", button.getText());
         assertNotNull(button.getIcon());
         assertEquals("More actions", button.getToolTipText());
@@ -126,13 +127,13 @@ class SessionMenuButtonTest {
                 null, () -> null, () -> { },
                 new SessionMenuButton.ExtraActions(() -> { }, () -> { }, () -> { }, () -> { }));
 
-        assertEquals(14, button.menuItemCount());
-        assertEquals("Help & docs", button.menuItemLabel(8));
-        assertEquals("Keyboard shortcuts", button.menuItemLabel(9));
-        assertEquals("What's new", button.menuItemLabel(10));
-        assertEquals("Share a testimonial", button.menuItemLabel(11));
-        assertEquals("Support Feather Wand", button.menuItemLabel(12));
-        assertEquals("About Feather Wand", button.menuItemLabel(13));
+        assertEquals(13, button.menuItemCount());
+        assertEquals("Help & docs", button.menuItemLabel(7));
+        assertEquals("Keyboard shortcuts", button.menuItemLabel(8));
+        assertEquals("What's new", button.menuItemLabel(9));
+        assertEquals("Share a testimonial", button.menuItemLabel(10));
+        assertEquals("Support Feather Wand", button.menuItemLabel(11));
+        assertEquals("About Feather Wand", button.menuItemLabel(12));
         for (int i = 0; i < button.menuItemCount(); i++) {
             assertNotEquals("Recent chats", button.menuItemLabel(i));
         }

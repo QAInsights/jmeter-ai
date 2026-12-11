@@ -124,4 +124,58 @@ class Wave6SettingsUiTest {
             removeJMeterProp(MessageDelivery.KEY);
         }
     }
+
+    @Test
+    void settingsDialogSavesThroughTheSameItemsAndFiltersBySearch() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeFalse(java.awt.GraphicsEnvironment.isHeadless());
+        Path props = tempDir.resolve("user.properties");
+        Files.writeString(props, "");
+        if (JMeterUtils.getJMeterProperties() == null) {
+            JMeterUtils.loadJMeterProperties(props.toString());
+        }
+        removeJMeterProp(PreferencesMenuBuilder.RESPONSE_CHIME_KEY);
+        removeJMeterProp(MessageDelivery.KEY);
+        try {
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                java.util.List<SettingsDialog.Setting> settings =
+                        SettingsDialog.fromMenu(PreferencesMenuBuilder.build(null, props), null);
+                assertEquals(java.util.List.of("Stream responses", "Default agent mode", "Restore last chat on open",
+                                "Response chime", "Reduce motion", "Message delivery"),
+                        settings.stream().map(SettingsDialog.Setting::title).toList());
+                settings.forEach(setting -> assertFalse(setting.description().isEmpty(), setting.title()));
+
+                javax.swing.JCheckBox chime = (javax.swing.JCheckBox) settings.get(3).control();
+                assertFalse(chime.isSelected());
+                chime.doClick(0);
+                assertTrue(chime.isSelected());
+
+                @SuppressWarnings("unchecked")
+                javax.swing.JComboBox<javax.swing.JMenuItem> delivery = (javax.swing.JComboBox<javax.swing.JMenuItem>)
+                        ((org.qainsights.jmeter.ai.gui.ds.DsField) settings.get(5).control()).control();
+                assertEquals("Queue messages", delivery.getItemAt(delivery.getSelectedIndex()).getText());
+                delivery.setSelectedIndex(1);
+                assertEquals(MessageDelivery.WAIT, MessageDelivery.configured());
+
+                SettingsDialog dialog = new SettingsDialog(null, settings);
+                try {
+                    assertEquals(6, dialog.visibleTitles().size());
+                    dialog.searchField().setText("chime");
+                    assertEquals(java.util.List.of("Response chime"), dialog.visibleTitles());
+                    dialog.searchField().setText("send immediately");
+                    assertEquals(java.util.List.of("Message delivery"), dialog.visibleTitles());
+                    dialog.searchField().setText("no such setting");
+                    assertTrue(dialog.visibleTitles().isEmpty());
+                    assertTrue(dialog.isEmptyStateVisible());
+                } finally {
+                    dialog.dispose();
+                }
+            });
+            String saved = Files.readString(props);
+            assertTrue(saved.contains("jmeter.ai.response.chime=true"));
+            assertTrue(saved.contains("jmeter.ai.message.delivery=wait"));
+        } finally {
+            removeJMeterProp(PreferencesMenuBuilder.RESPONSE_CHIME_KEY);
+            removeJMeterProp(MessageDelivery.KEY);
+        }
+    }
 }

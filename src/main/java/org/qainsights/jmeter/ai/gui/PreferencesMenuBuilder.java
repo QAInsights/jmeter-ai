@@ -68,6 +68,7 @@ final class PreferencesMenuBuilder {
 
     private static JMenu messageDelivery(Component dialogParent, Path propertiesPath) {
         JMenu menu = new JMenu("Message delivery");
+        menu.setToolTipText("What happens to a message you send while a response is still running");
         ButtonGroup group = new ButtonGroup();
         for (MessageDelivery mode : MessageDelivery.values()) {
             JRadioButtonMenuItem item = new JRadioButtonMenuItem(mode.label);
@@ -102,6 +103,7 @@ final class PreferencesMenuBuilder {
 
     private static JMenu defaultAgentMode(Component dialogParent, Path propertiesPath) {
         JMenu menu = new JMenu("Default agent mode");
+        menu.setToolTipText("How agent edits to the test plan are applied in new chats");
         ButtonGroup group = new ButtonGroup();
         for (AgentReviewMode mode : AgentReviewMode.values()) {
             JRadioButtonMenuItem item = new JRadioButtonMenuItem(mode.label());
