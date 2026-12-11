@@ -199,6 +199,8 @@ final class AgentCommandRunner {
             private java.io.File backupFile;
             private String beforeHash;
             private java.util.Map<String, org.qainsights.jmeter.ai.fix.PlanDiff.ElementSnapshot> beforeSnapshot;
+            private TelemetryFeature outcome;
+            private int agentSteps;
 
             @Override
             protected String doInBackground() {
@@ -290,9 +292,9 @@ final class AgentCommandRunner {
                     } finally {
                         glowController.onRunFinished();
                     }
-                    Telemetry.record(result.isCompleted()
-                            ? TelemetryFeature.OUTCOME_COMPLETED : TelemetryFeature.OUTCOME_STEP_LIMIT);
-                    Telemetry.recordAgentSteps(result.getIterations());
+                    outcome = result.isCompleted()
+                            ? TelemetryFeature.OUTCOME_COMPLETED : TelemetryFeature.OUTCOME_STEP_LIMIT;
+                    agentSteps = result.getIterations();
                     String summary = result.getFinalText();
                     if (!result.isCompleted()) {
                         failed.set(true);
@@ -310,18 +312,21 @@ final class AgentCommandRunner {
                         throw agentError;
                     }
                     if (attemptedPlanEdit.get()) {
-                        Telemetry.record(TelemetryFeature.OUTCOME_ERROR);
+                        outcome = TelemetryFeature.OUTCOME_ERROR;
                         Telemetry.recordError(agentError);
                         log.error("Agent loop failed after attempting a plan edit; skipping plain-chat fallback", agentError);
                         return finish("Error: The agent stopped while editing the test plan ("
                                 + agentError.getMessage() + ").");
                     }
-                    Telemetry.record(TelemetryFeature.OUTCOME_FALLBACK);
                     Telemetry.recordError(agentError);
                     log.error("Agent loop failed, degrading to plain AI response", agentError);
                     publish(AgentChunk.progress("[Agent error: " + agentError.getMessage()
                             + " - falling back to a plain answer.]"));
-                    return finish(cb.getAiResponse(message, selectedModel));
+                    String answer = cb.getAiResponse(message, selectedModel);
+                    outcome = answer == null || answer.isBlank()
+                            || answer.startsWith("Error:") || answer.startsWith("Error generating response:")
+                            ? TelemetryFeature.OUTCOME_ERROR : TelemetryFeature.OUTCOME_FALLBACK;
+                    return finish(answer);
                 }
             }
 
@@ -366,6 +371,12 @@ final class AgentCommandRunner {
                     if (cancelled.get()) {
                         cb.requestFinished(false);
                         return;
+                    }
+                    if (outcome != null) {
+                        Telemetry.record(outcome);
+                    }
+                    if (agentSteps > 0) {
+                        Telemetry.recordAgentSteps(agentSteps);
                     }
                     if (failed.get()) {
                         cb.requestFinished(false);

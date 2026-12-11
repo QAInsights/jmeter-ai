@@ -24,6 +24,8 @@ import org.qainsights.jmeter.ai.agent.loop.AssistantTurn;
 import org.qainsights.jmeter.ai.agent.loop.ToolOutcome;
 import org.qainsights.jmeter.ai.cli.CliProviderException;
 import org.qainsights.jmeter.ai.service.AiService;
+import org.qainsights.jmeter.ai.telemetry.TelemetryCapture;
+import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
 import org.qainsights.jmeter.ai.utils.AiConfig;
 
 import java.util.List;
@@ -354,9 +356,13 @@ class CommandDispatcherAgentModeTest {
         agentRunThrows(new IllegalStateException("tool registry broken"));
         when(cb.getAiResponse(MESSAGE, "openai:gpt-4o")).thenReturn("Plain answer");
 
-        commandDispatcher.dispatch(MESSAGE);
+        try (var telemetry = new TelemetryCapture()) {
+            commandDispatcher.dispatch(MESSAGE);
 
-        assertEquals("Plain answer", awaitWorkerSuccess());
+            assertEquals("Plain answer", awaitWorkerSuccess());
+            assertEquals(1, telemetry.count(TelemetryFeature.OUTCOME_FALLBACK));
+            assertEquals(0, telemetry.count(TelemetryFeature.OUTCOME_ERROR));
+        }
         verify(cb, timeout(WORKER_TIMEOUT_MS)).appendToolActivity(
                 "[Agent error: tool registry broken - falling back to a plain answer.]");
         verify(cb, never()).onWorkerError(anyString(), any(), anyString(), anyString());
@@ -368,12 +374,58 @@ class CommandDispatcherAgentModeTest {
         agentRunThrows(new IllegalStateException("tool registry broken"));
         when(cb.getAiResponse(MESSAGE, "openai:gpt-4o")).thenThrow(new IllegalStateException("chat also failed"));
 
-        commandDispatcher.dispatch(MESSAGE);
+        try (var telemetry = new TelemetryCapture()) {
+            commandDispatcher.dispatch(MESSAGE);
 
-        verify(cb, timeout(WORKER_TIMEOUT_MS)).onWorkerError(eq("Error running the agent"), any(),
-                eq("Error: Sorry, I encountered an error while running the agent. Provider said: chat also failed.\n\n"
-                        + "Full details are in jmeter.log."), eq("openai:gpt-4o"));
+            verify(cb, timeout(WORKER_TIMEOUT_MS)).onWorkerError(eq("Error running the agent"), any(),
+                    eq("Error: Sorry, I encountered an error while running the agent. Provider said: chat also failed.\n\n"
+                            + "Full details are in jmeter.log."), eq("openai:gpt-4o"));
+            assertEquals(0, telemetry.count(TelemetryFeature.OUTCOME_FALLBACK));
+            assertEquals(1, telemetry.count(TelemetryFeature.OUTCOME_ERROR));
+        }
         verify(cb, never()).onWorkerSuccess(anyString());
+    }
+
+    @Test
+    void errorReturnedByPlainChatIsNotCountedAsFallback() {
+        agentResolvesTo(agent);
+        agentRunThrows(new IllegalStateException("tool request failed"));
+        when(cb.getAiResponse(MESSAGE, "openai:gpt-4o")).thenReturn("Error: chat also failed");
+
+        try (var telemetry = new TelemetryCapture()) {
+            commandDispatcher.dispatch(MESSAGE);
+
+            assertEquals("Error: chat also failed", awaitWorkerSuccess());
+            assertEquals(0, telemetry.count(TelemetryFeature.OUTCOME_FALLBACK));
+            assertEquals(1, telemetry.count(TelemetryFeature.OUTCOME_ERROR));
+        }
+    }
+
+    @Test
+    void cancellationWhilePlainChatIsRunningDoesNotRecordFallbackOrError() throws Exception {
+        agentResolvesTo(agent);
+        agentRunThrows(new IllegalStateException("tool request failed"));
+        CountDownLatch fallbackStarted = new CountDownLatch(1);
+        when(cb.getAiResponse(MESSAGE, "openai:gpt-4o")).thenAnswer(invocation -> {
+            fallbackStarted.countDown();
+            try {
+                new CountDownLatch(1).await(WORKER_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+            return "Plain answer";
+        });
+        try (var telemetry = new TelemetryCapture()) {
+            commandDispatcher.dispatch(MESSAGE);
+            assertTrue(fallbackStarted.await(WORKER_TIMEOUT_MS, TimeUnit.MILLISECONDS));
+            var cancelHandle = ArgumentCaptor.forClass(Runnable.class);
+            verify(cb).setCancelHandle(cancelHandle.capture());
+            cancelHandle.getValue().run();
+
+            verify(cb, timeout(WORKER_TIMEOUT_MS)).requestFinished(false);
+            assertEquals(0, telemetry.count(TelemetryFeature.OUTCOME_FALLBACK));
+            assertEquals(0, telemetry.count(TelemetryFeature.OUTCOME_ERROR));
+        }
     }
 
     // ==================== Streaming final text ====================
