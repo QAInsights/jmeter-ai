@@ -23,8 +23,7 @@ class NoStockOptionPaneTest {
             while (files.hasNext()) {
                 Path file = files.next();
                 String relative = sourceRoot.relativize(file).toString().replace('\\', '/');
-                if (relative.startsWith("org/qainsights/jmeter/ai/agent/dev/")
-                        || relative.equals("org/qainsights/jmeter/ai/gui/ds/DsToast.java")) {
+                if (relative.startsWith("org/qainsights/jmeter/ai/agent/dev/")) {
                     continue;
                 }
                 if (Files.readString(file).contains("JOptionPane.show")) {
