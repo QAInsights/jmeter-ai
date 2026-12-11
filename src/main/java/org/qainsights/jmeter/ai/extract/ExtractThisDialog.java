@@ -1,6 +1,7 @@
 package org.qainsights.jmeter.ai.extract;
 
 import org.qainsights.jmeter.ai.gui.ds.DsButton;
+import org.qainsights.jmeter.ai.gui.ds.DsCheckBox;
 import org.qainsights.jmeter.ai.gui.ds.DsDialog;
 import org.qainsights.jmeter.ai.gui.ds.DsField;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
@@ -60,7 +61,7 @@ final class ExtractThisDialog extends DsDialog {
                 UiTokens.SPACE_4, UiTokens.SPACE_4, UiTokens.SPACE_3, UiTokens.SPACE_4));
 
         JTextField variable = new JTextField(suggestions.get(0).variableName(), 22);
-        JCheckBox replace = new JCheckBox();
+        JCheckBox replace = new DsCheckBox();
         boolean[] edited = {false};
         boolean[] updatingProgrammatically = {false};
 
