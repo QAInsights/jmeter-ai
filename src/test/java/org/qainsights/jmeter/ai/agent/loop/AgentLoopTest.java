@@ -331,7 +331,7 @@ class AgentLoopTest {
         var result = new AgentLoop(model, new ToolExecutor(registry), 10).run("inspect", progress::add);
 
         assertTrue(result.isCompleted());
-        assertTrue(progress.contains("← " + expected.get(3).substring(0, 300) + "…"));
+        assertTrue(progress.contains("← " + expected.get(3)), "activity keeps the whole result");
         assertTrue(toolResults.isEmpty());
         assertEquals(expected.size(), model.received.size());
         for (int i = 0; i < expected.size(); i++) {

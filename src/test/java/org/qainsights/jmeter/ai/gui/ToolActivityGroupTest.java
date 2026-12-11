@@ -80,6 +80,33 @@ class ToolActivityGroupTest {
     }
 
     @Test
+    void longSingleLineResultIsShortInTheRowButWholeInTheCopiedText() {
+        ToolActivityGroup group = new ToolActivityGroup();
+        try {
+            String result = "\u2190 " + "x".repeat(5000);
+            group.addLine(result);
+
+            assertEquals(result, group.getText());
+            java.util.List<javax.swing.JLabel> labels = new java.util.ArrayList<>();
+            collectLabels(group, labels);
+            assertTrue(labels.stream().noneMatch(label -> label.getText() != null && label.getText().length() > 301));
+        } finally {
+            group.dispose();
+        }
+    }
+
+    private static void collectLabels(java.awt.Container parent, java.util.List<javax.swing.JLabel> out) {
+        for (java.awt.Component child : parent.getComponents()) {
+            if (child instanceof javax.swing.JLabel label) {
+                out.add(label);
+            }
+            if (child instanceof java.awt.Container container) {
+                collectLabels(container, out);
+            }
+        }
+    }
+
+    @Test
     void finishStopsSpinnerAndAutoCollapses() {
         ToolActivityGroup group = new ToolActivityGroup();
         try {

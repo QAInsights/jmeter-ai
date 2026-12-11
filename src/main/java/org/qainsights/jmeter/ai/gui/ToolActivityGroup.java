@@ -33,6 +33,8 @@ class ToolActivityGroup extends JPanel {
     private static final String ROW_KIND = "fw.activity.kind";
 
     private final RowsPanel rows;
+    /** A row is one line; the full result stays available through the tooltip and Copy activity. */
+    private static final int MAX_ROW_CHARS = 300;
     private final StringBuilder text = new StringBuilder();
     private Font rowFont;
     private final JPanel bodyWrapper;
@@ -287,6 +289,9 @@ class ToolActivityGroup extends JPanel {
         String shown = parts.length == 0 ? "" : parts[0].strip();
         if (result && parts.length > 1) {
             shown = "Returned " + parts.length + " lines";
+        }
+        if (shown.length() > MAX_ROW_CHARS) {
+            shown = shown.substring(0, MAX_ROW_CHARS) + "\u2026";
         }
         JLabel label = new JLabel(shown);
         label.putClientProperty(ROW_KIND, call ? "call" : body.startsWith("ERROR") ? "error" : "detail");
