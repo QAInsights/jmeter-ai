@@ -68,6 +68,7 @@ import javax.swing.UIManager;
 import javax.swing.border.Border;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
+import org.qainsights.jmeter.ai.gui.ds.DsCheckBox;
 import org.qainsights.jmeter.ai.gui.ds.DsDialog;
 import org.qainsights.jmeter.ai.gui.ds.DsScrollPane;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
@@ -566,11 +567,9 @@ final class ProviderSetupDialog extends DsDialog {
         details.setMaximumSize(new Dimension(Integer.MAX_VALUE, details.getPreferredSize().height));
         addLeftAligned(content, details);
 
-        routingEnabled = new JCheckBox("Route Agent Mode requests", routingSelection);
-        triageEnabled = new JCheckBox(
+        routingEnabled = new DsCheckBox("Route Agent Mode requests", routingSelection);
+        triageEnabled = new DsCheckBox(
                 "Failure triage", triageSelectedForBackend(smartBackend, lastTriageChoice));
-        routingEnabled.setOpaque(false);
-        triageEnabled.setOpaque(false);
         JPanel toggles = new JPanel();
         toggles.setOpaque(false);
         toggles.setLayout(new BoxLayout(toggles, BoxLayout.Y_AXIS));

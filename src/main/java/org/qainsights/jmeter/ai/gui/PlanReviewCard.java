@@ -38,6 +38,7 @@ import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.NodeId;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.PathEntry;
 import org.qainsights.jmeter.ai.gui.ds.DsButton;
 import org.qainsights.jmeter.ai.gui.ds.DsCard;
+import org.qainsights.jmeter.ai.gui.ds.DsCheckBox;
 import org.qainsights.jmeter.ai.gui.ds.DsPill;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
@@ -99,8 +100,7 @@ final class PlanReviewCard extends DsCard {
         actions.setOpaque(false);
         footer().add(actions, BorderLayout.CENTER);
         for (Group group : changes.groups()) {
-            JCheckBox check = new JCheckBox();
-            check.setOpaque(false);
+            JCheckBox check = new DsCheckBox();
             check.setSelected(true);
             check.getAccessibleContext().setAccessibleName("Select " + group.nodes().get(0).name());
             check.addActionListener(event -> updateChoices());
