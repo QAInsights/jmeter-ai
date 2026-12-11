@@ -4,6 +4,7 @@ import java.awt.*;
 import java.net.URI;
 import javax.swing.*;
 import org.apache.jmeter.gui.GuiPackage;
+import org.qainsights.jmeter.ai.gui.FieldComboBox;
 import org.qainsights.jmeter.ai.gui.ds.DsButton;
 import org.qainsights.jmeter.ai.gui.ds.DsDialog;
 import org.qainsights.jmeter.ai.gui.ds.DsField;
@@ -18,7 +19,8 @@ public final class RecordingConfigDialog extends DsDialog {
 
     private final JTextArea promptArea = new JTextArea(4, 30);
     private final JTextField baseUriField = new JTextField(30);
-    private final JComboBox<String> browserCombo = new JComboBox<>(new String[]{"chromium", "firefox"});
+    private final JComboBox<String> browserCombo = new FieldComboBox<>(
+            new String[]{"chromium", "firefox"}, java.util.function.Function.identity());
     private final JCheckBox discardChangesCheck = new JCheckBox("Unsaved changes detected. Discard and replace current test plan?", false);
     private final JLabel validationMessage = new JLabel();
 

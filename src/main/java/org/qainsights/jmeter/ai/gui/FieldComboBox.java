@@ -11,12 +11,14 @@ import java.util.Objects;
 import java.util.function.Function;
 
 import javax.swing.BorderFactory;
+import javax.swing.ComboBoxEditor;
 import javax.swing.DefaultListCellRenderer;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JList;
 import javax.swing.ListCellRenderer;
+import javax.swing.JTextField;
 import javax.swing.UIManager;
 import javax.swing.border.Border;
 import javax.swing.plaf.basic.BasicComboBoxUI;
@@ -51,6 +53,29 @@ public class FieldComboBox<T> extends JComboBox<T> {
         setFont(UiTokens.body(UIManager.getFont("Label.font")));
         if (labeler != null) {
             setRenderer(new FieldComboRenderer<>(labeler, this));
+        }
+        styleEditor();
+    }
+
+    @Override
+    public void setEditable(boolean editable) {
+        super.setEditable(editable);
+        styleEditor();
+    }
+
+    @Override
+    public void setEditor(ComboBoxEditor editor) {
+        super.setEditor(editor);
+        styleEditor();
+    }
+
+    private void styleEditor() {
+        if (getEditor() != null && getEditor().getEditorComponent() instanceof JTextField editorField) {
+            editorField.setBorder(BorderFactory.createEmptyBorder());
+            editorField.setOpaque(false);
+            editorField.setFont(getFont());
+            editorField.setForeground(ThemeColors.foreground());
+            editorField.setCaretColor(ThemeColors.foreground());
         }
     }
 }

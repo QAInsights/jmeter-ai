@@ -36,6 +36,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import javax.accessibility.AccessibleContext;
 import javax.accessibility.AccessibleRole;
@@ -74,6 +75,7 @@ import org.qainsights.jmeter.ai.gui.ds.DsDialog;
 import org.qainsights.jmeter.ai.gui.ds.DsMnemonics;
 import org.qainsights.jmeter.ai.gui.ds.DsScrollPane;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
+import org.qainsights.jmeter.ai.gui.ds.DsField;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 import org.qainsights.jmeter.ai.apple.AppleFoundationHelper;
 import org.qainsights.jmeter.ai.agent.AgentJudgmentConfig;
@@ -261,7 +263,7 @@ final class ProviderSetupDialog extends DsDialog {
         super(owner,
                 "Connect a provider",
                 "Connect an AI provider or local model for Chat and Agent Mode",
-                BrandLogo.icon("featherwand", 22),
+                null,
                 true,
                 true);
         this.onSaved = onSaved == null ? (option, verified) -> { } : onSaved;
@@ -1429,21 +1431,19 @@ final class ProviderSetupDialog extends DsDialog {
         JLabel modelLabel = new JLabel("Default model");
         modelLabel.setFont(UiTokens.label(modelLabel.getFont()));
         modelLabel.setForeground(ThemeColors.foreground());
-        ollamaModelCombo = new JComboBox<>();
+        ollamaModelCombo = new FieldComboBox<>(Function.identity());
         modelLabel.setLabelFor(ollamaModelCombo);
         ollamaModelCombo.setEditable(true);
-        ollamaModelCombo.setBackground(ThemeColors.surface());
-        ollamaModelCombo.setForeground(ThemeColors.foreground());
-        Dimension modelSize = ollamaModelCombo.getPreferredSize();
-        ollamaModelCombo.setPreferredSize(new Dimension(
-                420, Math.max(UiTokens.CONTROL_HEIGHT, modelSize.height)));
+        DsField modelField = new DsField(ollamaModelCombo);
+        Dimension modelSize = modelField.getPreferredSize();
+        modelField.setPreferredSize(new Dimension(420, modelSize.height));
         String configuredModel = AiConfig.getProperty("ollama.default.model", DEFAULT_OLLAMA_MODEL);
         prefilledOllamaModel = configuredModel;
         ollamaModelCombo.addItem(configuredModel);
         JPanel modelBox = new JPanel(new BorderLayout(0, UiTokens.SPACE_1));
         modelBox.setOpaque(false);
         modelBox.add(modelLabel, BorderLayout.NORTH);
-        modelBox.add(ollamaModelCombo, BorderLayout.CENTER);
+        modelBox.add(modelField, BorderLayout.CENTER);
         fields.add(modelBox, BorderLayout.CENTER);
         DocumentListener ollamaChanged = new DocumentListener() {
             @Override

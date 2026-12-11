@@ -10,7 +10,9 @@ import org.apache.jmeter.gui.action.ActionNames;
 import org.apache.jmeter.gui.action.ActionRouter;
 import org.apache.jmeter.save.SaveService;
 import org.apache.jorphan.collections.HashTree;
+import org.qainsights.jmeter.ai.gui.FieldComboBox;
 import org.qainsights.jmeter.ai.gui.ds.DsConfirm;
+import org.qainsights.jmeter.ai.gui.ds.DsField;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 import org.qainsights.jmeter.ai.terminal.DisabledTtyConnector;
@@ -152,11 +154,11 @@ public class ClaudeCodePanel extends JPanel {
             titleLabel.setForeground(ThemeColors.foreground());
             leftPanel.add(titleLabel);
         } else {
-            cliComboBox = new JComboBox<>(availableClis.toArray(new AiCliAdapter[0]));
+            cliComboBox = new FieldComboBox<>(
+                    availableClis.toArray(new AiCliAdapter[0]), AiCliAdapter::getName);
             if (selectedCli != null) {
                 cliComboBox.setSelectedItem(selectedCli);
             }
-            cliComboBox.setFont(UiTokens.heading(cliComboBox.getFont()));
             cliComboBox.addActionListener(e -> {
                 AiCliAdapter newSelected = (AiCliAdapter) cliComboBox.getSelectedItem();
                 if (newSelected != null && !newSelected.equals(selectedCli)) {
@@ -164,7 +166,7 @@ public class ClaudeCodePanel extends JPanel {
                     restartClaudeCode();
                 }
             });
-            leftPanel.add(cliComboBox);
+            leftPanel.add(new DsField(cliComboBox));
         }
 
         statusLabel = new JLabel("\u25CF Starting...");

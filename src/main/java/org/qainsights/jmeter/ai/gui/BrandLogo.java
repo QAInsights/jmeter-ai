@@ -39,14 +39,18 @@ public final class BrandLogo {
     }
 
     static Icon icon(String name, int size) {
-        if ("featherwand".equals(name) && size > 0) {
-            return featherWandIcon(size);
+        if ("featherwand".equals(name)) {
+            return featherWand(size);
         }
         return themedIcon(name, size, LOGO_RESOURCE_PREFIX);
     }
 
+    public static Icon featherWand(int size) {
+        return size <= 0 ? null : featherWandIcon(size);
+    }
+
     private static Icon featherWandIcon(int size) {
-        java.net.URL url = BrandLogo.class.getResource("/org/qainsights/jmeter/ai/featherwand-32x32.png");
+        java.net.URL url = BrandLogo.class.getResource("/org/qainsights/jmeter/ai/featherwand-48x48.png");
         if (url == null) {
             return null;
         }
