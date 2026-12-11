@@ -16,6 +16,7 @@ import javax.swing.JTextArea;
 
 import org.qainsights.jmeter.ai.claudecode.ClaudeCodeCliProvider;
 import org.qainsights.jmeter.ai.codex.CodexCliProvider;
+import org.qainsights.jmeter.ai.gui.ds.DsCheckBox;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 import org.qainsights.jmeter.ai.service.ProviderSetupOption;
@@ -47,8 +48,7 @@ final class CliSubscriptionSetupPane extends JPanel {
         add(Box.createVerticalStrut(UiTokens.SPACE_4));
 
         boolean currentlyEnabled = Boolean.parseBoolean(AiConfig.getProperty(enabledKey, "false"));
-        enabledBox = new JCheckBox("Enable " + option.displayName() + " in Feather Wand", true);
-        enabledBox.setOpaque(false);
+        enabledBox = new DsCheckBox("Enable " + option.displayName() + " in Feather Wand", true);
         enabledBox.setForeground(ThemeColors.foreground());
         enabledBox.setAlignmentX(Component.LEFT_ALIGNMENT);
         if (currentlyEnabled) {

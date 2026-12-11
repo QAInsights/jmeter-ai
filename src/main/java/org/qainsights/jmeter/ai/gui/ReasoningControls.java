@@ -17,6 +17,7 @@ import javax.swing.JPopupMenu;
 import javax.swing.JRadioButtonMenuItem;
 import javax.swing.SwingConstants;
 
+import org.qainsights.jmeter.ai.gui.ds.DsCheckBox;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 import org.qainsights.jmeter.ai.service.reasoning.ReasoningCapabilities;
@@ -46,8 +47,7 @@ class ReasoningControls extends JPanel {
         setOpaque(false);
         this.settings = settings;
 
-        thinkingToggle = new JCheckBox("Thinking");
-        thinkingToggle.setOpaque(false);
+        thinkingToggle = new DsCheckBox("Thinking");
         thinkingToggle.setMargin(new Insets(0, 1, 0, 1));
         thinkingToggle.setAlignmentY(Component.CENTER_ALIGNMENT);
         thinkingToggle.setFont(UiTokens.caption(thinkingToggle.getFont()));

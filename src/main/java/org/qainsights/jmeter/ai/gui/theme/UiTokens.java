@@ -22,6 +22,7 @@ public final class UiTokens {
     public static final int COMPACT_CONTROL_HEIGHT = 28;
     public static final int PILL_HEIGHT = 24;
     public static final int DIALOG_HEADER_HEIGHT = 48;
+    public static final int CHECKBOX_SIZE = 16;
     public static final int TABLE_ROW_HEIGHT = 28;
     public static final int ICON_BUTTON_SIZE = 32;
     public static final int BUTTON_COMPACT_HORIZONTAL_INSET = 6;

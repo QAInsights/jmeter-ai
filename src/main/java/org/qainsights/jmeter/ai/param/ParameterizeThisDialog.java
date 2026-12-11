@@ -5,6 +5,7 @@ import org.apache.jmeter.gui.GuiPackage;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.apache.jmeter.services.FileServer;
 import org.qainsights.jmeter.ai.gui.ParameterDialogControls;
+import org.qainsights.jmeter.ai.gui.ds.DsCheckBox;
 import org.qainsights.jmeter.ai.gui.ds.DsConfirm;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
@@ -52,15 +53,15 @@ final class ParameterizeThisDialog extends JDialog {
     private final JTable table;
     private final JTextField filename;
     private final JTextField delimiter = new JTextField(",", 3);
-    private final JCheckBox recycle = new JCheckBox("Recycle on EOF", true);
-    private final JCheckBox stop = new JCheckBox("Stop thread on EOF", false);
+    private final JCheckBox recycle = new DsCheckBox("Recycle on EOF", true);
+    private final JCheckBox stop = new DsCheckBox("Stop thread on EOF", false);
     private final JComboBox<String> sharing =
             new JComboBox<>(new String[] {"All threads", "Current thread group", "Current thread"});
     private final JLabel error = new JLabel(" ");
     private final GuiPackage gui;
     private final JMeterTreeNode scope;
     private final Function<String, String> aiCall;
-    private final JCheckBox askAi = new JCheckBox("Ask AI for sample rows");
+    private final JCheckBox askAi = new DsCheckBox("Ask AI for sample rows");
     private final JSpinner sampleCount = new JSpinner(new SpinnerNumberModel(10, 1, 500, 1));
     private final JButton applyButton = ParameterDialogControls.button("Apply variables", true);
     private final JButton cancelButton = ParameterDialogControls.button("Cancel", false);
@@ -181,8 +182,6 @@ final class ParameterizeThisDialog extends JDialog {
         JPanel eof = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
         eof.setOpaque(false);
         eof.setAlignmentX(LEFT_ALIGNMENT);
-        recycle.setOpaque(false);
-        stop.setOpaque(false);
         recycle.setBorder(BorderFactory.createEmptyBorder(8, 0, 8, 20));
         eof.add(recycle);
         eof.add(stop);
@@ -213,7 +212,6 @@ final class ParameterizeThisDialog extends JDialog {
     }
 
     private JPanel sampleOptions() {
-        askAi.setOpaque(false);
         askAi.setEnabled(aiCall != null && !candidates.isEmpty());
         askAi.setToolTipText(sampleTooltip(aiCall != null));
         sampleCount.setEnabled(false);
