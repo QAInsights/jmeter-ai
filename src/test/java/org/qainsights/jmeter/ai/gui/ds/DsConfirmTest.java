@@ -13,6 +13,7 @@ import java.util.function.Consumer;
 import javax.swing.Action;
 import javax.swing.JComponent;
 import javax.swing.KeyStroke;
+import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 import org.junit.jupiter.api.Test;
@@ -72,9 +73,32 @@ class DsConfirmTest {
         }));
     }
 
+    @Test
+    void bodyOverloadUsesTheProvidedComponentAndDefaultsDestructiveActionToCancel() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        JPanel body = new JPanel();
+
+        assertFalse(askBodyAndResolve(body, dialog -> {
+            assertEquals("Confirm action", dialog.getTitle());
+            assertTrue(SwingUtilities.isDescendingFrom(body, dialog.bodyPanel()));
+            assertEquals("Cancel", dialog.getRootPane().getDefaultButton().getText());
+            assertEquals(DsButton.Kind.DANGER, findButton(dialog, "Proceed").kind());
+            findButton(dialog, "Cancel").doClick(0);
+        }));
+    }
+
     private static boolean askAndResolve(boolean destructive, Consumer<DsDialog> resolve) throws Exception {
-        FutureTask<Boolean> ask = new FutureTask<>(
-                () -> DsConfirm.ask(null, "Confirm action", "The action message", "Confirm", "Cancel", destructive));
+        return resolve(new FutureTask<>(
+                () -> DsConfirm.ask(null, "Confirm action", "The action message", "Confirm", "Cancel", destructive)),
+                resolve);
+    }
+
+    private static boolean askBodyAndResolve(JComponent body, Consumer<DsDialog> resolve) throws Exception {
+        return resolve(new FutureTask<>(
+                () -> DsConfirm.ask(null, "Confirm action", body, "Proceed", "Cancel", true)), resolve);
+    }
+
+    private static boolean resolve(FutureTask<Boolean> ask, Consumer<DsDialog> resolve) throws Exception {
         AtomicReference<Throwable> failure = new AtomicReference<>();
         int[] attempts = {0};
         Timer watcher = new Timer(20, event -> {

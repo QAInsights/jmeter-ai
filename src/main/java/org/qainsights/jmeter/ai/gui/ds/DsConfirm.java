@@ -6,6 +6,7 @@ import java.awt.FlowLayout;
 import java.awt.GraphicsEnvironment;
 import java.awt.Window;
 import javax.swing.BorderFactory;
+import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.SwingConstants;
@@ -27,6 +28,19 @@ public final class DsConfirm {
             String confirmLabel,
             String cancelLabel,
             boolean destructive) {
+        String resolvedMessage = message == null ? "" : message;
+        JLabel body = wrappedMessage(resolvedMessage);
+        body.getAccessibleContext().setAccessibleName(resolvedMessage);
+        return ask(parent, title, body, confirmLabel, cancelLabel, destructive);
+    }
+
+    public static boolean ask(
+            Component parent,
+            String title,
+            JComponent body,
+            String confirmLabel,
+            String cancelLabel,
+            boolean destructive) {
         if (GraphicsEnvironment.isHeadless()) {
             return false;
         }
@@ -34,22 +48,23 @@ public final class DsConfirm {
         Window owner = parent == null
                 ? null
                 : parent instanceof Window window ? window : SwingUtilities.getWindowAncestor(parent);
-        String resolvedMessage = message == null ? "" : message;
         DsDialog dialog = new DsDialog(owner, title, null, null, true, false);
-        dialog.getAccessibleContext().setAccessibleDescription(resolvedMessage);
+        JComponent resolvedBody = body == null ? wrappedMessage("") : body;
+        if (resolvedBody.getAccessibleContext() != null) {
+            String description = resolvedBody.getAccessibleContext().getAccessibleDescription();
+            if (description == null || description.isBlank()) {
+                description = resolvedBody.getAccessibleContext().getAccessibleName();
+            }
+            if (description != null && !description.isBlank()) {
+                dialog.getAccessibleContext().setAccessibleDescription(description);
+            }
+        }
 
         JPanel content = new JPanel(new BorderLayout(0, UiTokens.SPACE_4));
         content.setOpaque(false);
         content.setBorder(BorderFactory.createEmptyBorder(
                 UiTokens.SPACE_3, UiTokens.SPACE_4, UiTokens.SPACE_3, UiTokens.SPACE_4));
-
-        JLabel body = new JLabel("<html><body width=\"" + UiTokens.CONFIRMATION_MESSAGE_MAX_WIDTH + "\">"
-                + html(resolvedMessage) + "</body></html>");
-        body.setFont(UiTokens.body(UIManager.getFont("Label.font")));
-        body.setForeground(ThemeColors.foreground());
-        body.setVerticalAlignment(SwingConstants.TOP);
-        body.getAccessibleContext().setAccessibleName(resolvedMessage);
-        content.add(body, BorderLayout.CENTER);
+        content.add(resolvedBody, BorderLayout.CENTER);
 
         DsButton cancel = new DsButton(cancelLabel, DsButton.Kind.OUTLINED);
         cancel.getAccessibleContext().setAccessibleName(cancelLabel);
@@ -79,6 +94,17 @@ public final class DsConfirm {
         SwingUtilities.invokeLater(initialFocus::requestFocusInWindow);
         dialog.setVisible(true);
         return confirmed[0];
+    }
+
+    static JLabel wrappedMessage(String message) {
+        String resolvedMessage = message == null ? "" : message;
+        JLabel body = new JLabel("<html><body width=\"" + UiTokens.CONFIRMATION_MESSAGE_MAX_WIDTH + "\">"
+                + html(resolvedMessage) + "</body></html>");
+        body.setFont(UiTokens.body(UIManager.getFont("Label.font")));
+        body.setForeground(ThemeColors.foreground());
+        body.setVerticalAlignment(SwingConstants.TOP);
+        body.getAccessibleContext().setAccessibleName(resolvedMessage);
+        return body;
     }
 
     static String html(String text) {

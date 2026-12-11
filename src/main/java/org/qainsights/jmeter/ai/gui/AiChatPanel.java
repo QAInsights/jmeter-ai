@@ -40,7 +40,10 @@ import org.qainsights.jmeter.ai.codex.CodexCliProvider;
 import org.qainsights.jmeter.ai.gui.composer.ComposerToken;
 import org.qainsights.jmeter.ai.gui.composer.LinkTokenFactory;
 import org.qainsights.jmeter.ai.gui.composer.RichComposerPane;
+import org.qainsights.jmeter.ai.gui.ds.DsButton;
 import org.qainsights.jmeter.ai.gui.ds.DsConfirm;
+import org.qainsights.jmeter.ai.gui.ds.DsField;
+import org.qainsights.jmeter.ai.gui.ds.DsMessage;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 import org.qainsights.jmeter.ai.utils.AiConfig;
@@ -1587,23 +1590,20 @@ public class AiChatPanel
     }
 
     static void showOpenLinkFailureDialog(Component parent, String url) {
-        if (GraphicsEnvironment.isHeadless()) {
-            return;
-        }
         JPanel content = new JPanel(new BorderLayout(UiTokens.SPACE_2, UiTokens.SPACE_2));
-        content.add(new JLabel("<html>Couldn't open your browser.<br>Open this link manually:</html>"),
-                BorderLayout.NORTH);
+        content.add(new JLabel("Couldn't open your browser. Open this link manually:"), BorderLayout.NORTH);
         JTextField linkField = new JTextField(url, 42);
         linkField.setEditable(false);
         linkField.setCaretPosition(0);
-        JButton copyButton = new JButton("Copy link");
+        DsButton copyButton = new DsButton("Copy link", DsButton.Kind.OUTLINED);
+        copyButton.getAccessibleContext().setAccessibleName("Copy link");
         copyButton.addActionListener(event -> Toolkit.getDefaultToolkit().getSystemClipboard()
                 .setContents(new java.awt.datatransfer.StringSelection(url), null));
         JPanel linkRow = new JPanel(new BorderLayout(UiTokens.SPACE_2, 0));
-        linkRow.add(linkField, BorderLayout.CENTER);
+        linkRow.add(new DsField(linkField), BorderLayout.CENTER);
         linkRow.add(copyButton, BorderLayout.EAST);
         content.add(linkRow, BorderLayout.CENTER);
-        JOptionPane.showMessageDialog(parent, content, "Open link", JOptionPane.INFORMATION_MESSAGE);
+        DsMessage.show(parent, "Open link", content);
     }
 
     private JPanel createHeaderActionsPanel() {
