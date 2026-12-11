@@ -23,6 +23,7 @@ import javax.swing.plaf.basic.BasicComboBoxUI;
 import javax.swing.plaf.basic.BasicComboPopup;
 import javax.swing.plaf.basic.ComboPopup;
 
+import org.qainsights.jmeter.ai.gui.ds.DsField;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 
@@ -101,11 +102,17 @@ final class FieldComboUI extends BasicComboBoxUI {
     }
 
     static Rectangle popupBoundsFor(JComboBox<?> combo, int x, int y, int width, int height) {
-        if (combo.getParent() instanceof FieldShell shell) {
+        if (combo.getParent() instanceof FieldShell || combo.getParent() instanceof DsField) {
+            Component shell = combo.getParent();
             return new Rectangle(-combo.getX(), shell.getHeight() - combo.getY() + POPUP_GAP,
                     shell.getWidth(), height);
         }
         return new Rectangle(x, y, width, height);
+    }
+
+    /** Width the popup needs to show its longest option in full, borders included. */
+    static int popupWidthFor(JComboBox<?> combo, Insets insets) {
+        return cellSizeFor(combo).width + insets.left + insets.right;
     }
 
     static Border popupBorder() {
@@ -116,10 +123,15 @@ final class FieldComboUI extends BasicComboBoxUI {
     }
 
     static int fixedCellHeightFor(JComboBox<?> combo) {
+        return Math.max(1, cellSizeFor(combo).height);
+    }
+
+    private static Dimension cellSizeFor(JComboBox<?> combo) {
         ListCellRenderer<?> renderer = combo.getRenderer();
         if (renderer == null) {
             renderer = new DefaultListCellRenderer();
         }
+        int width = 0;
         int height = 0;
         JList<?> probeList = new JList<>();
         probeList.setFont(combo.getFont());
@@ -131,9 +143,11 @@ final class FieldComboUI extends BasicComboBoxUI {
             if (cell instanceof JComponent component) {
                 component.setFont(combo.getFont());
             }
-            height = Math.max(height, cell.getPreferredSize().height);
+            Dimension preferred = cell.getPreferredSize();
+            width = Math.max(width, preferred.width);
+            height = Math.max(height, preferred.height);
         }
-        return Math.max(1, height);
+        return new Dimension(width, height);
     }
 
     static int popupHeightFor(int itemCount, int maximumRowCount, int cellHeight, Insets insets) {
@@ -168,9 +182,17 @@ final class FieldComboUI extends BasicComboBoxUI {
             int popupHeight = popupHeightFor(comboBox.getItemCount(),
                     comboBox.getMaximumRowCount(), cellHeight, insets);
             Rectangle requested = popupBoundsFor(comboBox, x, y, width, height);
+            int popupWidth = Math.max(requested.width, popupWidthFor(comboBox, insets));
+            int popupX = requested.x;
+            java.awt.Window window = javax.swing.SwingUtilities.getWindowAncestor(comboBox);
+            if (popupWidth > requested.width && window != null) {
+                // Grow leftwards when growing rightwards would leave the window, as for right-aligned fields.
+                int right = javax.swing.SwingUtilities.convertPoint(comboBox, requested.x + popupWidth, 0, window).x;
+                popupX -= Math.min(popupWidth - requested.width, Math.max(0, right - window.getWidth()));
+            }
             return super.computePopupBounds(
-                    requested.x, requested.y,
-                    Math.max(0, requested.width - insets.left - insets.right),
+                    popupX, requested.y,
+                    Math.max(0, popupWidth - insets.left - insets.right),
                     Math.max(0, popupHeight - insets.top - insets.bottom));
         }
     }
