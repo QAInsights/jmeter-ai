@@ -57,6 +57,7 @@ import org.qainsights.jmeter.ai.agent.jmeter.InteractivePlanReview.Decision;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanEditProposal;
 import org.qainsights.jmeter.ai.gui.composer.RichComposerPane;
+import org.qainsights.jmeter.ai.gui.ds.DsDialog;
 import org.qainsights.jmeter.ai.record.RecordingControlPanel;
 import org.qainsights.jmeter.ai.record.RecordingPromptRouter;
 import org.qainsights.jmeter.ai.record.RecordingSessionController;
@@ -1039,7 +1040,8 @@ class AiChatPanelTest {
                             .filter(Window::isShowing)
                             .filter(javax.swing.JDialog.class::isInstance)
                             .map(javax.swing.JDialog.class::cast)
-                            .filter(window -> findComponent(window, javax.swing.JOptionPane.class) != null)
+                            .filter(DsDialog.class::isInstance)
+                            .filter(window -> "Clear queue".equals(window.getTitle()))
                             .findFirst().orElseThrow();
                     try {
                         assertEquals("Clear queue", dialog.getTitle());

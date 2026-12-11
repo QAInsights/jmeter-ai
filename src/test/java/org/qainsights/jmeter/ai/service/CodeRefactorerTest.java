@@ -16,6 +16,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.qainsights.jmeter.ai.gui.ds.DsToast;
 import org.qainsights.jmeter.ai.utils.AiConfig;
 
 import javax.swing.*;
@@ -46,14 +47,14 @@ class CodeRefactorerTest {
 
     // Static mocks shared across all test methods
     private static MockedStatic<AiConfig> aiConfigMockedStatic;
-    private static MockedStatic<JOptionPane> jOptionPaneMock;
+    private static MockedStatic<DsToast> dsToastMock;
 
     @BeforeAll
     static void setUpAll() {
         // Set up static mocks once for all tests
         aiConfigMockedStatic = mockStatic(AiConfig.class);
 
-        jOptionPaneMock = mockStatic(JOptionPane.class);
+        dsToastMock = mockStatic(DsToast.class);
     }
 
     @AfterAll
@@ -62,14 +63,15 @@ class CodeRefactorerTest {
         if (aiConfigMockedStatic != null) {
             aiConfigMockedStatic.close();
         }
-        if (jOptionPaneMock != null) {
-            jOptionPaneMock.close();
+        if (dsToastMock != null) {
+            dsToastMock.close();
         }
     }
 
     @BeforeEach
     void setUp() {
         aiConfigMockedStatic.reset();
+        dsToastMock.reset();
         aiConfigMockedStatic.when(() -> AiConfig.getProperty("jmeter.ai.service.type", "openai")).thenReturn("openai");
         aiConfigMockedStatic.when(() -> AiConfig.getProperty("openai.default.model", "gpt-4o")).thenReturn("gpt-4o");
         codeRefactorer = new CodeRefactorer(aiService);
@@ -298,12 +300,7 @@ class CodeRefactorerTest {
         // Assert
         assertFalse(result);
 
-        // Verify an error dialog was shown
-        jOptionPaneMock.verify(() -> JOptionPane.showMessageDialog(
-                eq(textArea),
-                any(String.class),
-                eq("Refactoring Error"),
-                eq(JOptionPane.ERROR_MESSAGE)));
+        dsToastMock.verify(() -> DsToast.error(eq(textArea), eq("Error during refactoring: API error")));
 
         // Verify no replacement was made
         verify(textArea, never()).replaceSelection(any());

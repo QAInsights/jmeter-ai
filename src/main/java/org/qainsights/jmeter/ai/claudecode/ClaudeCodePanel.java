@@ -10,6 +10,7 @@ import org.apache.jmeter.gui.action.ActionNames;
 import org.apache.jmeter.gui.action.ActionRouter;
 import org.apache.jmeter.save.SaveService;
 import org.apache.jorphan.collections.HashTree;
+import org.qainsights.jmeter.ai.gui.ds.DsConfirm;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 import org.qainsights.jmeter.ai.terminal.DisabledTtyConnector;
@@ -650,8 +651,8 @@ public class ClaudeCodePanel extends JPanel {
                     log.info("Skipping auto-reload because the current test plan has unsaved edits.");
                     return;
                 }
-                if (JOptionPane.showConfirmDialog(this, "Discard unsaved changes and reload from disk?",
-                        "Reload test plan", JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION
+                if (!DsConfirm.ask(this, "Reload test plan", "Discard unsaved changes and reload from disk?",
+                        "Discard and reload", "Cancel", true)
                         || !TestPlanReloader.samePlan(expected, openPlanFile())
                         || TestPlanReloader.isFileServerBusy()) {
                     return;

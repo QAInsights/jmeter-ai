@@ -22,13 +22,13 @@ import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JFileChooser;
 import javax.swing.JLabel;
 import javax.swing.JMenuItem;
-import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
 import javax.swing.SwingConstants;
 import javax.swing.filechooser.FileNameExtensionFilter;
 
 import org.qainsights.jmeter.ai.gui.ds.DsButton;
+import org.qainsights.jmeter.ai.gui.ds.DsConfirm;
 import org.qainsights.jmeter.ai.gui.ds.DsDialog;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
@@ -471,9 +471,8 @@ class SessionMenuButton extends QuietButton {
         if (!target.getFileName().toString().endsWith(format.extension())) {
             target = target.resolveSibling(target.getFileName() + format.extension());
         }
-        if (java.nio.file.Files.exists(target) && JOptionPane.showConfirmDialog(dialogParent,
-                "Replace the existing file?\n" + target.getFileName(),
-                "Export chat", JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) {
+        if (java.nio.file.Files.exists(target) && !DsConfirm.ask(dialogParent, "Export chat",
+                "Replace the existing file?\n" + target.getFileName(), "Replace", "Cancel", true)) {
             return;
         }
         try {

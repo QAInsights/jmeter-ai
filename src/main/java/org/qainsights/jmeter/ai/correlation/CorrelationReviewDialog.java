@@ -260,8 +260,7 @@ public class CorrelationReviewDialog extends DsDialog {
                         return;
                     }
                     log.error(errorMessage, cause);
-                    JOptionPane.showMessageDialog(CorrelationReviewDialog.this,
-                            errorMessage + ": " + cause.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
+                    DsToast.error(CorrelationReviewDialog.this, errorMessage + ": " + cause.getMessage());
                 }
             }
         };
@@ -303,11 +302,9 @@ public class CorrelationReviewDialog extends DsDialog {
                 timerLabel.setForeground(ThemeColors.error());
                 SwingUtilities.invokeLater(() -> {
                     if (e.getSource() == elapsedTimer && activeWorker != null && cancelBtn.isEnabled()) {
-                        JOptionPane.showMessageDialog(CorrelationReviewDialog.this,
-                                "Execution is taking longer than expected (2+ minutes).\n\n" +
-                                        "Tip: Cancel and instead run your test plan directly in JMeter,\n" +
-                                        "save results as XML JTL, then use 'Load JTL' to correlate.",
-                                "Still Running", JOptionPane.WARNING_MESSAGE);
+                        DsToast.warning(CorrelationReviewDialog.this,
+                                "This is taking more than 2 minutes. You can cancel, run the plan in JMeter, "
+                                        + "save an XML JTL, and use Load JTL to correlate.");
                     }
                 });
             }

@@ -26,6 +26,7 @@ import org.qainsights.jmeter.ai.fix.FixRequest;
 import org.qainsights.jmeter.ai.fix.FixResult;
 import org.qainsights.jmeter.ai.fix.FixTools;
 import org.qainsights.jmeter.ai.fix.HostConfirmation;
+import org.qainsights.jmeter.ai.gui.ds.DsConfirm;
 import org.qainsights.jmeter.ai.fix.PlanBackup;
 import org.qainsights.jmeter.ai.fix.PlanCensus;
 import org.qainsights.jmeter.ai.fix.PlanHosts;
@@ -318,11 +319,9 @@ final class FixCommandRunner {
     }
 
     private boolean confirmUndoPlanChange(boolean currentPlanMatches, boolean treeChanged) {
-        int choice = javax.swing.JOptionPane.showConfirmDialog(
-                cb.dialogParent(),
+        return DsConfirm.ask(cb.dialogParent(), "Undo all",
                 undoConfirmationMessage(currentPlanMatches, treeChanged),
-                "Undo all", javax.swing.JOptionPane.YES_NO_OPTION, javax.swing.JOptionPane.WARNING_MESSAGE);
-        return choice == javax.swing.JOptionPane.YES_OPTION;
+                "Undo all", "Keep changes", true);
     }
 
     static boolean treeChanged(String completedTreeHash, String currentTreeHash) {

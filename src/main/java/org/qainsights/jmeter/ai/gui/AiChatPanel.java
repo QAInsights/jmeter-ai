@@ -40,6 +40,10 @@ import org.qainsights.jmeter.ai.codex.CodexCliProvider;
 import org.qainsights.jmeter.ai.gui.composer.ComposerToken;
 import org.qainsights.jmeter.ai.gui.composer.LinkTokenFactory;
 import org.qainsights.jmeter.ai.gui.composer.RichComposerPane;
+import org.qainsights.jmeter.ai.gui.ds.DsButton;
+import org.qainsights.jmeter.ai.gui.ds.DsConfirm;
+import org.qainsights.jmeter.ai.gui.ds.DsField;
+import org.qainsights.jmeter.ai.gui.ds.DsMessage;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 import org.qainsights.jmeter.ai.utils.AiConfig;
@@ -536,10 +540,9 @@ public class AiChatPanel
                             || isRequestBusy()) {
                         return;
                     }
-                    if (attachmentBar.hasAttachments() && JOptionPane.showConfirmDialog(AiChatPanel.this,
+                    if (attachmentBar.hasAttachments() && !DsConfirm.ask(AiChatPanel.this, "Open recent chat",
                             "You have attached files not yet sent. Clear them and open this chat?",
-                            "Open recent chat", JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE)
-                            != JOptionPane.YES_OPTION) {
+                            "Clear and open", "Cancel", false)) {
                         return;
                     }
                     if (origin.equals(conversationTracker.sessionId())) {
@@ -805,10 +808,9 @@ public class AiChatPanel
                             && origin.equals(conversationTracker.sessionId())
                             && !isRequestBusy()) {
                         boolean proceed = !attachmentBar.hasAttachments()
-                                || JOptionPane.showConfirmDialog(AiChatPanel.this,
+                                || DsConfirm.ask(AiChatPanel.this, "Fork chat",
                                         "You have attached files not yet sent. Clear them and open the forked chat?",
-                                        "Fork chat", JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE)
-                                        == JOptionPane.YES_OPTION;
+                                        "Clear and open", "Cancel", false);
                         if (proceed && origin.equals(conversationTracker.sessionId())) {
                             restoreSession(forked);
                         }
@@ -1588,23 +1590,20 @@ public class AiChatPanel
     }
 
     static void showOpenLinkFailureDialog(Component parent, String url) {
-        if (GraphicsEnvironment.isHeadless()) {
-            return;
-        }
         JPanel content = new JPanel(new BorderLayout(UiTokens.SPACE_2, UiTokens.SPACE_2));
-        content.add(new JLabel("<html>Couldn't open your browser.<br>Open this link manually:</html>"),
-                BorderLayout.NORTH);
+        content.add(new JLabel("Couldn't open your browser. Open this link manually:"), BorderLayout.NORTH);
         JTextField linkField = new JTextField(url, 42);
         linkField.setEditable(false);
         linkField.setCaretPosition(0);
-        JButton copyButton = new JButton("Copy link");
+        DsButton copyButton = new DsButton("Copy link", DsButton.Kind.OUTLINED);
+        copyButton.getAccessibleContext().setAccessibleName("Copy link");
         copyButton.addActionListener(event -> Toolkit.getDefaultToolkit().getSystemClipboard()
                 .setContents(new java.awt.datatransfer.StringSelection(url), null));
         JPanel linkRow = new JPanel(new BorderLayout(UiTokens.SPACE_2, 0));
-        linkRow.add(linkField, BorderLayout.CENTER);
+        linkRow.add(new DsField(linkField), BorderLayout.CENTER);
         linkRow.add(copyButton, BorderLayout.EAST);
         content.add(linkRow, BorderLayout.CENTER);
-        JOptionPane.showMessageDialog(parent, content, "Open link", JOptionPane.INFORMATION_MESSAGE);
+        DsMessage.show(parent, "Open link", content);
     }
 
     private JPanel createHeaderActionsPanel() {
@@ -1846,10 +1845,8 @@ public class AiChatPanel
             String message = busy
                     ? "A response is still running. Stop it and start a new conversation?"
                     : "You have attached files not yet sent. Clear them and start a new conversation?";
-            int choice = JOptionPane.showConfirmDialog(
-                    this, message, "Start new conversation",
-                    JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE);
-            if (choice != JOptionPane.YES_OPTION) {
+            String confirmLabel = busy ? "Stop and start new" : "Clear and start new";
+            if (!DsConfirm.ask(this, "Start new conversation", message, confirmLabel, "Cancel", false)) {
                 return false;
             }
         }
@@ -3007,10 +3004,8 @@ public class AiChatPanel
         }
         confirmingQueueDiscard = true;
         try {
-            Object[] options = {"Clear", "Keep"};
-            if (JOptionPane.showOptionDialog(this, "Clear all queued messages? This cannot be undone.",
-                    "Clear queue", JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE,
-                    null, options, options[1]) != JOptionPane.YES_OPTION) {
+            if (!DsConfirm.ask(this, "Clear queue", "Clear all queued messages? This cannot be undone.",
+                    "Clear queue", "Keep", true)) {
                 return false;
             }
             submissions.clear();

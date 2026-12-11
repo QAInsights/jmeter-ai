@@ -71,6 +71,7 @@ import org.qainsights.jmeter.ai.agent.tool.ToolRegistry;
 import org.qainsights.jmeter.ai.fix.FixListeners;
 import org.qainsights.jmeter.ai.fix.FixReport;
 import org.qainsights.jmeter.ai.fix.FixResult;
+import org.qainsights.jmeter.ai.gui.ds.DsConfirm;
 import org.qainsights.jmeter.ai.fix.HostConfirmation;
 import org.qainsights.jmeter.ai.fix.PlanBackup;
 import org.qainsights.jmeter.ai.fix.PlanDiff;
@@ -1320,11 +1321,9 @@ final class GuidedFirstRunRunner {
     }
 
     private boolean confirmUndoPlanChange(boolean currentPlanMatches, boolean treeChanged) {
-        int choice = javax.swing.JOptionPane.showConfirmDialog(
-                cb.dialogParent(),
+        return DsConfirm.ask(cb.dialogParent(), "Undo all",
                 FixCommandRunner.undoConfirmationMessage(currentPlanMatches, treeChanged),
-                "Undo all", javax.swing.JOptionPane.YES_NO_OPTION, javax.swing.JOptionPane.WARNING_MESSAGE);
-        return choice == javax.swing.JOptionPane.YES_OPTION;
+                "Undo all", "Keep changes", true);
     }
 
     private static Exception asException(Throwable error) {

@@ -5,6 +5,7 @@ import java.io.File;
 import javax.swing.*;
 import org.apache.jmeter.gui.GuiPackage;
 import org.qainsights.jmeter.ai.gui.ActionIcons;
+import org.qainsights.jmeter.ai.gui.ds.DsToast;
 import org.qainsights.jmeter.ai.gui.theme.HeaderButtonSizing;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
@@ -112,7 +113,7 @@ public final class RecordingControlPanel extends JPanel {
                 controller.startSession(dialog.getResultConfig(), sessionDir.toAbsolutePath().toString());
             } catch (Exception ex) {
                 toggleBtn.setSelected(false);
-                JOptionPane.showMessageDialog(this, "Failed to create session directory: " + ex.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
+                DsToast.error(this, "Could not create the recording folder: " + ex.getMessage());
             }
         } else {
             toggleBtn.setSelected(false);

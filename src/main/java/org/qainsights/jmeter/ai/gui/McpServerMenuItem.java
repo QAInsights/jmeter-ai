@@ -7,6 +7,8 @@ import org.qainsights.jmeter.ai.mcpserver.FeatherWandMcpServer;
 import org.qainsights.jmeter.ai.mcpserver.McpClientSetup;
 import org.qainsights.jmeter.ai.telemetry.Telemetry;
 import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
+import org.qainsights.jmeter.ai.gui.ds.DsConfirm;
+import org.qainsights.jmeter.ai.gui.ds.DsToast;
 
 import javax.swing.BorderFactory;
 import javax.swing.Box;
@@ -15,7 +17,6 @@ import javax.swing.JButton;
 import javax.swing.JDialog;
 import javax.swing.JLabel;
 import javax.swing.JMenuItem;
-import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTabbedPane;
@@ -136,35 +137,31 @@ public class McpServerMenuItem extends JMenuItem {
                 try {
                     FeatherWandMcpServer.stop();
                 } catch (RuntimeException e) {
-                    JOptionPane.showMessageDialog(this, "The MCP server could not stop cleanly.\n" + e.getMessage(),
-                            "Feather Wand MCP Server", JOptionPane.ERROR_MESSAGE);
+                    DsToast.error(this, "The MCP server could not stop cleanly.\n" + e.getMessage());
                 }
             } else {
                 try {
                     FeatherWandMcpServer.start();
                 } catch (IOException | RuntimeException e) {
-                    JOptionPane.showMessageDialog(this, "The MCP server could not start on "
+                    DsToast.error(this, "The MCP server could not start on "
                             + FeatherWandMcpServer.url() + ".\n" + e.getMessage()
                             + "\n\nIf another program uses the port, set " + FeatherWandMcpServer.PORT_KEY
-                            + " in user.properties and click Start server again.",
-                            "Feather Wand MCP Server", JOptionPane.ERROR_MESSAGE);
+                            + " in user.properties and click Start server again.");
                 }
             }
             refresh();
         }
 
         private void onNewToken() {
-            int answer = JOptionPane.showConfirmDialog(this,
+            if (!DsConfirm.ask(this, "Replace token",
                     "Replace the token? Clients set up with the current one will need the new setup.",
-                    "Feather Wand MCP Server", JOptionPane.OK_CANCEL_OPTION);
-            if (answer != JOptionPane.OK_OPTION) {
+                    "Replace token", "Cancel", true)) {
                 return;
             }
             try {
                 FeatherWandMcpServer.regenerateToken();
             } catch (IOException | RuntimeException e) {
-                JOptionPane.showMessageDialog(this, "Could not write a new token: " + e.getMessage(),
-                        "Feather Wand MCP Server", JOptionPane.ERROR_MESSAGE);
+                DsToast.error(this, "Could not write a new token: " + e.getMessage());
             }
             refresh();
         }

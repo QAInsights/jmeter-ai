@@ -118,6 +118,11 @@ public class DsButton extends JButton {
     }
 
     @Override
+    public boolean isDefaultButton() {
+        return false;
+    }
+
+    @Override
     public void updateUI() {
         super.updateUI();
         if (kind != null) {
