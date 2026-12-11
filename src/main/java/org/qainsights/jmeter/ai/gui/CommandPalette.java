@@ -197,9 +197,15 @@ final class CommandPalette extends JDialog {
         if (title.startsWith(needle)) {
             return 0;
         }
-        int at = title.indexOf(needle);
-        if (at > 0) {
-            return Character.isLetterOrDigit(title.charAt(at - 1)) ? 2 : 1;
+        boolean inside = false;
+        for (int at = title.indexOf(needle); at > 0; at = title.indexOf(needle, at + 1)) {
+            if (!Character.isLetterOrDigit(title.charAt(at - 1))) {
+                return 1;
+            }
+            inside = true;
+        }
+        if (inside) {
+            return 2;
         }
         int next = 0;
         for (int i = 0; i < title.length() && next < needle.length(); i++) {

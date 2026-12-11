@@ -36,6 +36,9 @@ class CommandPaletteTest {
         assertEquals(List.of("Toggle sessions sidebar"), titles(CommandPalette.filter(all, "  SIDE ")));
         assertEquals(List.of("New conversation"), titles(CommandPalette.filter(all, "nwc")));
         assertEquals(titles(all), titles(CommandPalette.filter(all, " ")));
+        assertEquals(List.of("Default agent mode: Auto-accept edits", "Default agent mode: Review"),
+                titles(CommandPalette.filter(List.of(command("Default agent mode: Review"),
+                        command("Default agent mode: Auto-accept edits")), "au")));
         assertTrue(CommandPalette.filter(all, "zzz").isEmpty());
     }
 
