@@ -288,4 +288,87 @@ class DsComponentsTest {
             g2.dispose();
         }
     }
+
+    @Test
+    void dsToastShowsOnePerWindowAndKeepsErrorsUntilDismissed() throws Exception {
+        Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+        SwingUtilities.invokeAndWait(() -> {
+            javax.swing.JFrame frame = new javax.swing.JFrame();
+            try {
+                frame.setSize(300, 700);
+                frame.setVisible(true);
+                String longMessage = "Could not save preference to user.properties: " + "path ".repeat(30);
+
+                DsToast first = DsToast.info(frame.getContentPane(), "Nothing to export yet.");
+                assertNotNull(first);
+                assertTrue(DsToast.Tone.INFO.visibleMillis() > 0);
+                assertEquals(AccessibleRole.ALERT, first.getAccessibleContext().getAccessibleRole());
+                assertEquals("Notice: Nothing to export yet.", first.getAccessibleContext().getAccessibleName());
+
+                DsToast error = DsToast.error(frame.getContentPane(), longMessage);
+                assertTrue(first.isDismissed(), "a new notice replaces the previous one");
+                assertEquals(0, DsToast.Tone.ERROR.visibleMillis(), "errors stay until dismissed");
+                javax.swing.JLayeredPane layered = frame.getLayeredPane();
+                assertEquals(layered, error.getParent());
+                assertTrue(error.getX() >= 0 && error.getX() + error.getWidth() <= layered.getWidth());
+                assertTrue(error.getY() >= 0 && error.getY() + error.getHeight() <= layered.getHeight());
+                assertTrue(error.getHeight() > first.getHeight(), "long text wraps instead of clipping");
+                paintToImage(error, error.getWidth(), error.getHeight());
+
+                java.awt.Font before = javax.swing.UIManager.getFont("Label.font");
+                java.awt.Font buttonBefore = javax.swing.UIManager.getFont("Button.font");
+                try {
+                    javax.swing.UIManager.put("Label.font", before.deriveFont(before.getSize2D() * 2f));
+                    javax.swing.UIManager.put("Button.font", buttonBefore.deriveFont(buttonBefore.getSize2D() * 1.5f));
+                    int heightBefore = error.getHeight();
+                    SwingUtilities.updateComponentTreeUI(error);
+                    assertTrue(error.getHeight() > heightBefore, "open notice follows zoom");
+                    javax.swing.JTextArea body = findAll(error, javax.swing.JTextArea.class).get(0);
+                    javax.swing.JButton close = findAll(error, javax.swing.JButton.class).get(0);
+                    error.doLayout();
+                    java.awt.Insets insets = error.getInsets();
+                    assertTrue(body.getWidth() + close.getPreferredSize().width
+                                    <= error.getWidth() - insets.left - insets.right,
+                            "text is measured against the zoomed button");
+                    body.setSize(body.getWidth(), Short.MAX_VALUE);
+                    assertTrue(body.getPreferredSize().height + insets.top + insets.bottom <= error.getHeight(),
+                            "last wrapped line is not clipped");
+                    assertTrue(error.getY() >= 0 && error.getY() + error.getHeight() <= layered.getHeight());
+                } finally {
+                    javax.swing.UIManager.put("Label.font", before);
+                    javax.swing.UIManager.put("Button.font", buttonBefore);
+                }
+
+                javax.swing.JPanel narrow = new javax.swing.JPanel();
+                frame.getContentPane().setLayout(null);
+                frame.getContentPane().add(narrow);
+                narrow.setBounds(0, 0, 200, 200);
+                DsToast inNarrowPane = DsToast.warning(narrow, longMessage);
+                assertTrue(inNarrowPane.getWidth() > narrow.getWidth(), "narrow owner falls back to the window");
+                assertTrue(inNarrowPane.getY() >= 0
+                        && inNarrowPane.getY() + inNarrowPane.getHeight() <= layered.getHeight());
+                error = inNarrowPane;
+
+                error.dismiss();
+                error.dismiss();
+                assertTrue(error.isDismissed());
+                assertEquals(null, error.getParent());
+            } finally {
+                frame.dispose();
+            }
+        });
+    }
+
+    private static <T> java.util.List<T> findAll(java.awt.Container root, Class<T> type) {
+        java.util.List<T> found = new java.util.ArrayList<>();
+        for (java.awt.Component child : root.getComponents()) {
+            if (type.isInstance(child)) {
+                found.add(type.cast(child));
+            }
+            if (child instanceof java.awt.Container container) {
+                found.addAll(findAll(container, type));
+            }
+        }
+        return found;
+    }
 }

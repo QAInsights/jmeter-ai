@@ -28,6 +28,7 @@ import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutionException;
 import org.qainsights.jmeter.ai.telemetry.Telemetry;
 import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
+import org.qainsights.jmeter.ai.gui.ds.DsToast;
 
 public class CorrelationReviewDialog extends DsDialog {
 
@@ -396,9 +397,7 @@ public class CorrelationReviewDialog extends DsDialog {
             guiPackage.getMainFrame().requestFocus();
         } else {
             log.warn("Sampler '{}' not found in test plan tree", samplerName);
-            JOptionPane.showMessageDialog(this,
-                    "Sampler '" + samplerName + "' not found in the test plan.",
-                    "Navigation Failed", JOptionPane.WARNING_MESSAGE);
+            DsToast.warning(this, "Sampler '" + samplerName + "' not found in the test plan.");
         }
     }
 
@@ -421,7 +420,7 @@ public class CorrelationReviewDialog extends DsDialog {
         if (count > 0) {
             Telemetry.record(TelemetryFeature.CORRELATION_APPLY);
         }
-        JOptionPane.showMessageDialog(this, "Applied " + count + " correlation extractors to the test plan.", "Correlation Applied", JOptionPane.INFORMATION_MESSAGE);
+        DsToast.success(this, "Applied " + count + " correlation extractors to the test plan.");
     }
 
     private static class CandidateTableModel extends AbstractTableModel {

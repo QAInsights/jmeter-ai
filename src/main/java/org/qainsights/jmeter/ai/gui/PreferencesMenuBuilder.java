@@ -8,7 +8,6 @@ import java.util.LinkedHashMap;
 import javax.swing.ButtonGroup;
 import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JMenu;
-import javax.swing.JOptionPane;
 import javax.swing.JRadioButtonMenuItem;
 
 import org.qainsights.jmeter.ai.agent.AgentReviewMode;
@@ -18,6 +17,7 @@ import org.qainsights.jmeter.ai.utils.AiConfig;
 import org.qainsights.jmeter.ai.utils.UserPropertiesWriter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.qainsights.jmeter.ai.gui.ds.DsToast;
 
 /**
  * Builds the live "Preferences" submenu inside {@link SessionMenuButton},
@@ -92,9 +92,8 @@ final class PreferencesMenuBuilder {
                         }
                     });
                     log.warn("Could not update preference {}", MessageDelivery.KEY, error);
-                    JOptionPane.showMessageDialog(dialogParent,
-                            "Could not save preference to user.properties:\n" + error.getMessage(),
-                            "Preferences", JOptionPane.ERROR_MESSAGE);
+                    DsToast.error(dialogParent,
+                            "Could not save preference to user.properties:\n" + error.getMessage());
                 }
             });
         }
@@ -131,9 +130,8 @@ final class PreferencesMenuBuilder {
                         }
                     });
                     log.warn("Could not update preference {}", AgentReviewMode.KEY, ex);
-                    JOptionPane.showMessageDialog(dialogParent,
-                            "Could not save preference to user.properties:\n" + ex.getMessage(),
-                            "Preferences", JOptionPane.ERROR_MESSAGE);
+                    DsToast.error(dialogParent,
+                            "Could not save preference to user.properties:\n" + ex.getMessage());
                 }
             });
         }
@@ -158,9 +156,8 @@ final class PreferencesMenuBuilder {
             } catch (IOException ex) {
                 item.setSelected(!enabled);
                 log.warn("Could not update preference {}", propertyKey, ex);
-                JOptionPane.showMessageDialog(dialogParent,
-                        "Could not save preference to user.properties:\n" + ex.getMessage(),
-                        "Preferences", JOptionPane.ERROR_MESSAGE);
+                DsToast.error(dialogParent,
+                        "Could not save preference to user.properties:\n" + ex.getMessage());
             }
         });
         return item;
