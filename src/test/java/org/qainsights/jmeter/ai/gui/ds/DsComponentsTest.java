@@ -316,14 +316,27 @@ class DsComponentsTest {
                 paintToImage(error, error.getWidth(), error.getHeight());
 
                 java.awt.Font before = javax.swing.UIManager.getFont("Label.font");
+                java.awt.Font buttonBefore = javax.swing.UIManager.getFont("Button.font");
                 try {
                     javax.swing.UIManager.put("Label.font", before.deriveFont(before.getSize2D() * 2f));
+                    javax.swing.UIManager.put("Button.font", buttonBefore.deriveFont(buttonBefore.getSize2D() * 1.5f));
                     int heightBefore = error.getHeight();
                     SwingUtilities.updateComponentTreeUI(error);
                     assertTrue(error.getHeight() > heightBefore, "open notice follows zoom");
+                    javax.swing.JTextArea body = findAll(error, javax.swing.JTextArea.class).get(0);
+                    javax.swing.JButton close = findAll(error, javax.swing.JButton.class).get(0);
+                    error.doLayout();
+                    java.awt.Insets insets = error.getInsets();
+                    assertTrue(body.getWidth() + close.getPreferredSize().width
+                                    <= error.getWidth() - insets.left - insets.right,
+                            "text is measured against the zoomed button");
+                    body.setSize(body.getWidth(), Short.MAX_VALUE);
+                    assertTrue(body.getPreferredSize().height + insets.top + insets.bottom <= error.getHeight(),
+                            "last wrapped line is not clipped");
                     assertTrue(error.getY() >= 0 && error.getY() + error.getHeight() <= layered.getHeight());
                 } finally {
                     javax.swing.UIManager.put("Label.font", before);
+                    javax.swing.UIManager.put("Button.font", buttonBefore);
                 }
 
                 javax.swing.JPanel narrow = new javax.swing.JPanel();
@@ -344,5 +357,18 @@ class DsComponentsTest {
                 frame.dispose();
             }
         });
+    }
+
+    private static <T> java.util.List<T> findAll(java.awt.Container root, Class<T> type) {
+        java.util.List<T> found = new java.util.ArrayList<>();
+        for (java.awt.Component child : root.getComponents()) {
+            if (type.isInstance(child)) {
+                found.add(type.cast(child));
+            }
+            if (child instanceof java.awt.Container container) {
+                found.addAll(findAll(container, type));
+            }
+        }
+        return found;
     }
 }

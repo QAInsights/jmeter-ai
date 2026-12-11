@@ -238,6 +238,8 @@ public final class DsToast extends JPanel {
             // Zoom and theme changes arrive here; an explicitly set font is otherwise kept at its old size.
             text.setFont(UiTokens.body(UIManager.getFont("Label.font")));
             text.setForeground(ThemeColors.foreground());
+            // The tree refresh reaches children after this panel, and the button's new width decides the wrap.
+            dismiss.updateUI();
             place();
         }
     }
