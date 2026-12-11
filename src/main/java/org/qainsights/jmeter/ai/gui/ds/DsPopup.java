@@ -74,6 +74,7 @@ public class DsPopup extends JPanel {
         for (Component child : menu.getComponents()) {
             styleComponent(child, body);
         }
+        DsMnemonics.installMenu(menu);
         return menu;
     }
 

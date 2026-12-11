@@ -6,6 +6,7 @@ import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.apache.jmeter.services.FileServer;
 import org.qainsights.jmeter.ai.gui.ParameterDialogControls;
 import org.qainsights.jmeter.ai.gui.ds.DsCheckBox;
+import org.qainsights.jmeter.ai.gui.ds.DsMnemonics;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 import org.qainsights.jmeter.ai.telemetry.Telemetry;
@@ -134,6 +135,7 @@ final class ParameterizeThisDialog extends JDialog {
         setLocationRelativeTo(gui.getMainFrame());
         setLocation(Math.max(screen.x + insets.left + 16, getX()),
                 Math.max(screen.y + insets.top + 16, getY()));
+        DsMnemonics.install(getRootPane());
     }
 
     static JPanel content(JTable table, boolean empty, JTextField filename, JTextField delimiter,

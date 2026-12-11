@@ -1,6 +1,7 @@
 package org.qainsights.jmeter.ai.gui;
 
 import org.qainsights.jmeter.ai.agent.AgentReviewMode;
+import org.qainsights.jmeter.ai.gui.ds.DsMnemonics;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 import org.qainsights.jmeter.ai.mcpserver.FeatherWandMcpServer;
@@ -129,6 +130,7 @@ public class McpServerMenuItem extends JMenuItem {
             setMinimumSize(new Dimension(620, 420));
             pack();
             setLocationRelativeTo(owner);
+            DsMnemonics.install(getRootPane());
         }
 
         private void onToggle() {
