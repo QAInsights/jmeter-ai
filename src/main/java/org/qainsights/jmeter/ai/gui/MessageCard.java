@@ -655,11 +655,16 @@ class MessageCard extends JPanel {
     private void applySenderTheme() {
         if (senderLabel != null) {
             senderLabel.setForeground(
-                    role == Role.USER ? ThemeColors.secondaryText() : ThemeColors.accent());
+                    role == Role.USER ? userMetaColor() : ThemeColors.accent());
         }
         if (metaLabel != null) {
-            metaLabel.setForeground(ThemeColors.secondaryText());
+            metaLabel.setForeground(role == Role.USER ? userMetaColor() : ThemeColors.secondaryText());
         }
+    }
+
+    /** Secondary text measured against the bubble it sits on, not the canvas behind it. */
+    private static Color userMetaColor() {
+        return ThemeColors.secondaryText(ThemeColors.userBubbleBackground());
     }
 
     private static final double USER_BUBBLE_MAX_WIDTH_RATIO = 0.85;

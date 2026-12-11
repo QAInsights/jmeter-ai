@@ -36,6 +36,28 @@ class HorizontalBlockScrollPaneTest {
     }
 
     @Test
+    void wrappingTextViewGrowsTallerInsteadOfScrollingSideways() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            var area = new javax.swing.JTextArea("def token = prev.getResponseDataAsString() =~ /\"token\":\"(.+?)\"/");
+            area.setLineWrap(true);
+            var block = new HorizontalBlockScrollPane(area);
+            block.setBorder(null);
+            block.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+
+            block.setSize(2000, 40);
+            int oneLine = block.getPreferredSize().height;
+            block.setSize(120, 40);
+            Dimension narrow = block.getPreferredSize();
+
+            assertEquals(120, narrow.width);
+            assertTrue(narrow.height > oneLine, "wrapped code should need more rows");
+            block.setSize(narrow);
+            block.doLayout();
+            assertFalse(block.getHorizontalScrollBar().isVisible());
+        });
+    }
+
+    @Test
     void regularWheelReachesOuterScrollPaneButShiftWheelStaysHorizontal() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             JPanel view = new JPanel();

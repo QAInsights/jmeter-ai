@@ -288,7 +288,7 @@ public class RichComposerPane extends JTextPane {
         try {
             g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,
                     RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
-            g2.setColor(ThemeColors.secondaryText());
+            g2.setColor(ThemeColors.secondaryText(ThemeColors.elevatedSurface()));
             g2.setFont(getFont().deriveFont(Font.PLAIN));
             Insets insets = getInsets();
             FontMetrics metrics = g2.getFontMetrics();

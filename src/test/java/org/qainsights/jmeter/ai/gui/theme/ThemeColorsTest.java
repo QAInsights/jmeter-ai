@@ -82,6 +82,19 @@ class ThemeColorsTest {
     }
 
     @Test
+    void secondaryTextMeetsTextContrastOnEverySurfaceItSitsOn() {
+        for (Runnable theme : new Runnable[] {this::forceDarkTheme, this::forceLightTheme}) {
+            theme.run();
+            for (java.awt.Color surface : new java.awt.Color[] {
+                    ThemeColors.canvas(), ThemeColors.elevatedSurface(),
+                    ThemeColors.codeBackground(), ThemeColors.userBubbleBackground()}) {
+                double ratio = ThemeColors.contrastRatio(ThemeColors.secondaryText(surface), surface);
+                assertTrue(ratio >= 4.5, "Secondary text contrast on " + surface + " was " + ratio);
+            }
+        }
+    }
+
+    @Test
     void accentForegroundMeetsTextContrastInBothThemes() {
         forceDarkTheme();
         assertTrue(ThemeColors.contrastRatio(ThemeColors.onAccent(), ThemeColors.accent()) >= 4.5);

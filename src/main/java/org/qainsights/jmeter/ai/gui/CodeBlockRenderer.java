@@ -104,7 +104,7 @@ final class CodeBlockRenderer {
             language.isEmpty() ? "code" : language.toLowerCase()
         );
         languageLabel.setFont(UiTokens.caption(languageLabel.getFont()));
-        languageLabel.setForeground(ThemeColors.secondaryText());
+        languageLabel.setForeground(ThemeColors.secondaryText(codeBg));
         headerPanel.add(languageLabel, BorderLayout.WEST);
 
         JButton copyButton = new QuietButton("Copy").compact();
@@ -152,6 +152,8 @@ final class CodeBlockRenderer {
         float size = base != null ? Math.max(10f, base.getSize2D() - (baseProp instanceof Font ? 1f : 0f)) : 12f;
         codeArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, Math.round(size)));
         codeArea.setEditable(false);
+        codeArea.setLineWrap(true);
+        codeArea.setWrapStyleWord(false);
         codeArea.setOpaque(false);
         codeArea.setCaretColor(new Color(0, 0, 0, 0));
         codeArea.setBackground(codeBg);
@@ -160,6 +162,7 @@ final class CodeBlockRenderer {
                 UiTokens.SPACE_2, UiTokens.SPACE_3,
                 UiTokens.SPACE_2, UiTokens.SPACE_3));
         var scroll = new HorizontalBlockScrollPane(codeArea);
+        scroll.setHorizontalScrollBarPolicy(javax.swing.ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
         scroll.setBorder(BorderFactory.createEmptyBorder());
         scroll.setOpaque(false);
         scroll.getViewport().setOpaque(false);

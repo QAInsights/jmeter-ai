@@ -15,7 +15,7 @@ import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 import org.qainsights.jmeter.ai.service.usage.UsageStats;
 
 /**
- * Compact context usage ring rendered right-aligned next to Send. Hovering
+ * Compact context usage ring with its percentage, rendered right-aligned next to Send. Hovering
  * reveals a human-readable summary ("2.9k of 1M tokens used") along with the
  * exact token counts, session totals, and estimated cost.
  */
@@ -58,7 +58,9 @@ class ContextStatsLabel extends JLabel {
         usageRatio = contextWindow > 0
                 ? Math.min(1.0, Math.max(0.0, (double) contextTokens / contextWindow))
                 : 0.0;
-        setText("");
+        // A bare ring reads as a stalled spinner; the figure beside it says what it measures.
+        setText(contextWindow > 0 ? formatPercent(usageRatio) : formatTokens(contextTokens));
+        setIconTextGap(UiTokens.SPACE_1);
         setIcon(new ContextRingIcon());
 
         String summary = formatHeadline(contextTokens, estimated, contextWindow);
@@ -106,6 +108,12 @@ class ContextStatsLabel extends JLabel {
             tip.append("<br>Estimated cost (priced responses): $").append(formatUsd(stats.costUsd()));
         }
         return tip.append("</html>").toString();
+    }
+
+    /** Whole-number share of the context window: 0.031 → "3%", anything below 1% → "<1%". */
+    static String formatPercent(double ratio) {
+        long percent = Math.round(ratio * 100.0);
+        return ratio > 0 && percent < 1 ? "<1%" : percent + "%";
     }
 
     /** Compact token count with one decimal: 12345 → "12.3k", 1500000 → "1.5M". */

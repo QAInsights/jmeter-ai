@@ -999,7 +999,50 @@ final class ProviderSetupDialog extends DsDialog {
         bottom.setAlignmentX(Component.LEFT_ALIGNMENT);
         bottom.setMaximumSize(new Dimension(Integer.MAX_VALUE, bottom.getPreferredSize().height));
         pane.add(bottom);
+        if (option.requiresKey()) {
+            pane.add(Box.createVerticalStrut(UiTokens.SPACE_5));
+            pane.add(buildSetupSteps(option));
+        }
         return pane;
+    }
+
+    /** Numbered next steps under the form, so the pane guides instead of ending in blank space. */
+    private JPanel buildSetupSteps(ProviderSetupOption option) {
+        JPanel steps = new JPanel();
+        steps.setName("providerSetupSteps");
+        steps.setOpaque(false);
+        steps.setLayout(new BoxLayout(steps, BoxLayout.Y_AXIS));
+        steps.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(1, 0, 0, 0, ThemeColors.separator()),
+                BorderFactory.createEmptyBorder(UiTokens.SPACE_3, 0, 0, 0)));
+        JLabel title = new JLabel("How to connect");
+        title.setFont(UiTokens.label(title.getFont()));
+        title.setForeground(ThemeColors.foreground());
+        addLeftAligned(steps, title);
+        for (String step : setupSteps(option, propertiesPath)) {
+            addLeftAligned(steps, Box.createVerticalStrut(UiTokens.SPACE_2));
+            JLabel line = new JLabel(step);
+            line.setForeground(ThemeColors.secondaryText());
+            addLeftAligned(steps, line);
+        }
+        steps.setAlignmentX(Component.LEFT_ALIGNMENT);
+        steps.setMaximumSize(new Dimension(Integer.MAX_VALUE, steps.getPreferredSize().height));
+        return steps;
+    }
+
+    static List<String> setupSteps(ProviderSetupOption option, Path propertiesPath) {
+        java.util.ArrayList<String> steps = new java.util.ArrayList<>();
+        steps.add(option.consoleUrl() != null
+                ? "Create a key with \"Get a key\", then paste it above."
+                : "Paste your " + option.displayName() + " API key above.");
+        steps.add("Run \"Test connection\" to check the key before saving.");
+        Path file = propertiesPath == null ? null : propertiesPath.getFileName();
+        steps.add("Choose \"Save and connect\". The key is stored on this machine"
+                + (file == null ? "." : " in " + file + "."));
+        for (int i = 0; i < steps.size(); i++) {
+            steps.set(i, (i + 1) + ".  " + steps.get(i));
+        }
+        return List.copyOf(steps);
     }
 
     private JPanel buildOpenCodePane() {
