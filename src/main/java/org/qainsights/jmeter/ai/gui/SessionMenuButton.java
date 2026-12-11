@@ -145,6 +145,11 @@ class SessionMenuButton extends QuietButton {
         }
     }
 
+    /** Every enabled action in this menu, for the command palette. */
+    java.util.List<CommandPalette.Command> commands() {
+        return CommandPalette.fromMenu(menu);
+    }
+
     private void addExtraActions(ExtraActions actions) {
         menu.addSeparator();
         if (actions.guidedFirstRun() != null) {
@@ -211,6 +216,7 @@ class SessionMenuButton extends QuietButton {
 
         javax.swing.JPanel grid = new javax.swing.JPanel(new java.awt.GridLayout(0, 1, 0, UiTokens.SPACE_2));
         grid.setOpaque(false);
+        addShortcutRow(grid, "Command palette", mod + "P");
         addShortcutRow(grid, "Toggle Feather Wand", mod + "A");
         addShortcutRow(grid, "Toggle sessions sidebar", mod + "B");
         addShortcutRow(grid, "Pop out / dock Feather Wand", mod + "D");
