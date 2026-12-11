@@ -147,8 +147,10 @@ final class SettingsDialog extends DsDialog {
         bodyPanel().add(content, BorderLayout.CENTER);
 
         setMinimumSize(new Dimension(380, 320));
-        setSize(sizeFor(JMeterUIDefaults.INSTANCE.getScale(), usableBounds(owner)));
+        Rectangle usable = usableBounds(owner);
+        setSize(sizeFor(JMeterUIDefaults.INSTANCE.getScale(), usable));
         setLocationRelativeTo(owner);
+        setLocation(locationWithin(getBounds(), usable));
         SwingUtilities.invokeLater(search::requestFocusInWindow);
     }
 
@@ -158,6 +160,16 @@ final class SettingsDialog extends DsDialog {
             return size;
         }
         return new Dimension(Math.min(size.width, usable.width), Math.min(size.height, usable.height));
+    }
+
+    /** Keeps the dialog, and so its footer, off the taskbar and other reserved screen edges. */
+    static Point locationWithin(Rectangle dialog, Rectangle usable) {
+        if (usable == null) {
+            return dialog.getLocation();
+        }
+        int x = Math.max(usable.x, Math.min(dialog.x, usable.x + usable.width - dialog.width));
+        int y = Math.max(usable.y, Math.min(dialog.y, usable.y + usable.height - dialog.height));
+        return new Point(x, y);
     }
 
     private static Rectangle usableBounds(Window owner) {

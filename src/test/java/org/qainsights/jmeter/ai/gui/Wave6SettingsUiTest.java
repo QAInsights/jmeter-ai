@@ -204,4 +204,16 @@ class Wave6SettingsUiTest {
             removeJMeterProp(MessageDelivery.KEY);
         }
     }
+
+    @Test
+    void keepsTheDialogInsideTheUsableScreenArea() {
+        java.awt.Rectangle usable = new java.awt.Rectangle(0, 0, 1600, 960);
+
+        assertEquals(new java.awt.Point(100, 260), SettingsDialog.locationWithin(
+                new java.awt.Rectangle(100, 300, 520, 700), usable));
+        assertEquals(new java.awt.Point(0, 0), SettingsDialog.locationWithin(
+                new java.awt.Rectangle(-40, -10, 520, 620), usable));
+        assertEquals(new java.awt.Point(100, 100), SettingsDialog.locationWithin(
+                new java.awt.Rectangle(100, 100, 520, 620), usable));
+    }
 }
