@@ -73,6 +73,26 @@ class ToolActivityGroup extends JPanel {
         add(headerLabel, BorderLayout.NORTH);
 
         rows = new RowsPanel();
+        javax.swing.JPopupMenu copyMenu = new javax.swing.JPopupMenu();
+        javax.swing.JMenuItem copyItem = new javax.swing.JMenuItem("Copy activity");
+        copyItem.addActionListener(e -> java.awt.Toolkit.getDefaultToolkit().getSystemClipboard()
+                .setContents(new java.awt.datatransfer.StringSelection(text.toString()), null));
+        copyMenu.add(copyItem);
+        copyMenu.addPopupMenuListener(new javax.swing.event.PopupMenuListener() {
+            @Override
+            public void popupMenuWillBecomeVisible(javax.swing.event.PopupMenuEvent e) {
+                org.qainsights.jmeter.ai.gui.ds.DsPopup.styleMenu(copyMenu);
+            }
+
+            @Override
+            public void popupMenuWillBecomeInvisible(javax.swing.event.PopupMenuEvent e) {
+            }
+
+            @Override
+            public void popupMenuCanceled(javax.swing.event.PopupMenuEvent e) {
+            }
+        });
+        rows.setComponentPopupMenu(copyMenu);
         rows.setBorder(BorderFactory.createEmptyBorder(
                 0, UiTokens.SPACE_4, UiTokens.SPACE_3, UiTokens.SPACE_3));
 
@@ -277,6 +297,7 @@ class ToolActivityGroup extends JPanel {
             label.setToolTipText(shown);
         }
         label.setAlignmentX(LEFT_ALIGNMENT);
+        label.setInheritsPopupMenu(true);
         styleRow(label);
         return label;
     }
