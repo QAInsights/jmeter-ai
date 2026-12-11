@@ -19,6 +19,7 @@ import org.slf4j.LoggerFactory;
 import javax.swing.*;
 import javax.swing.event.PopupMenuEvent;
 import javax.swing.event.PopupMenuListener;
+import org.qainsights.jmeter.ai.gui.ds.DsToast;
 
 /**
  * Adds a right-click context menu to JSR223 script areas.
@@ -178,18 +179,10 @@ public class JSR223ContextMenu {
                     textArea.setText(code);
                 } catch (Exception ex) {
                     log.error("Error formatting code", ex);
-                    JOptionPane.showMessageDialog(
-                            textArea,
-                            "Error formatting code: " + ex.getMessage(),
-                            "Format Error",
-                            JOptionPane.ERROR_MESSAGE);
+                    DsToast.error(textArea, "Could not format the code: " + ex.getMessage());
                 }
             } else {
-                JOptionPane.showMessageDialog(
-                        textArea,
-                        "No code to format",
-                        "Nothing to Format",
-                        JOptionPane.INFORMATION_MESSAGE);
+                DsToast.info(textArea, "No code to format.");
             }
         });
         popupMenu.add(formatCodeItem);

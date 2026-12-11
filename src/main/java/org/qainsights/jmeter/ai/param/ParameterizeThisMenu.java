@@ -13,9 +13,9 @@ import java.awt.Toolkit;
 import java.awt.event.HierarchyEvent;
 
 import javax.swing.JMenuItem;
-import javax.swing.JOptionPane;
 import javax.swing.JPopupMenu;
 import javax.swing.SwingUtilities;
+import org.qainsights.jmeter.ai.gui.ds.DsToast;
 
 /** JMeter's MenuCreator only exposes top-level menus, not tree context menus. */
 public final class ParameterizeThisMenu {
@@ -81,11 +81,8 @@ public final class ParameterizeThisMenu {
         gui.updateCurrentNode();
         JMeterTreeNode scope = gui.getTreeListener().getCurrentNode();
         if (!eligible(scope) || ParameterPlacement.threadGroupOf(scope) == null) {
-            JOptionPane.showMessageDialog(
-                    gui.getMainFrame(),
-                    "Select a sampler, controller or Thread Group inside a Thread Group.",
-                    "Parameterize this",
-                    JOptionPane.INFORMATION_MESSAGE);
+            DsToast.info(gui.getMainFrame(),
+                    "Select a sampler, controller or Thread Group inside a Thread Group.");
             return;
         }
         ParameterizeThisDialog.show(gui, scope);

@@ -288,4 +288,40 @@ class DsComponentsTest {
             g2.dispose();
         }
     }
+
+    @Test
+    void dsToastShowsOnePerWindowAndKeepsErrorsUntilDismissed() throws Exception {
+        Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+        SwingUtilities.invokeAndWait(() -> {
+            javax.swing.JFrame frame = new javax.swing.JFrame();
+            try {
+                frame.setSize(300, 240);
+                frame.setVisible(true);
+                String longMessage = "Could not save preference to user.properties: " + "path ".repeat(30);
+
+                DsToast first = DsToast.info(frame.getContentPane(), "Nothing to export yet.");
+                assertNotNull(first);
+                assertTrue(DsToast.Tone.INFO.visibleMillis() > 0);
+                assertEquals(AccessibleRole.ALERT, first.getAccessibleContext().getAccessibleRole());
+                assertEquals("Notice: Nothing to export yet.", first.getAccessibleContext().getAccessibleName());
+
+                DsToast error = DsToast.error(frame.getContentPane(), longMessage);
+                assertTrue(first.isDismissed(), "a new notice replaces the previous one");
+                assertEquals(0, DsToast.Tone.ERROR.visibleMillis(), "errors stay until dismissed");
+                javax.swing.JLayeredPane layered = frame.getLayeredPane();
+                assertEquals(layered, error.getParent());
+                assertTrue(error.getX() >= 0 && error.getX() + error.getWidth() <= layered.getWidth());
+                assertTrue(error.getY() >= 0 && error.getY() + error.getHeight() <= layered.getHeight());
+                assertTrue(error.getHeight() > first.getHeight(), "long text wraps instead of clipping");
+                paintToImage(error, error.getWidth(), error.getHeight());
+
+                error.dismiss();
+                error.dismiss();
+                assertTrue(error.isDismissed());
+                assertEquals(null, error.getParent());
+            } finally {
+                frame.dispose();
+            }
+        });
+    }
 }

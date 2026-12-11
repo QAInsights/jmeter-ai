@@ -42,6 +42,7 @@ import org.qainsights.jmeter.ai.utils.UserPropertiesWriter;
 import org.qainsights.jmeter.ai.utils.VersionUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.qainsights.jmeter.ai.gui.ds.DsToast;
 
 /**
  * Header overflow menu for provider setup and conversation export actions.
@@ -139,9 +140,8 @@ class SessionMenuButton extends QuietButton {
             Telemetry.setEnabled(true);
         }
         if (!saved) {
-            JOptionPane.showMessageDialog(dialogParent,
-                    "The telemetry preference applies to this session but could not be saved to user.properties.",
-                    "Telemetry preference not saved", JOptionPane.WARNING_MESSAGE);
+            DsToast.warning(dialogParent,
+                    "The telemetry preference applies to this session but could not be saved to user.properties.");
         }
     }
 
@@ -436,9 +436,7 @@ class SessionMenuButton extends QuietButton {
     static void exportSessionWithDialog(
             Component dialogParent, ConversationSession session, ConversationExporter.Format format) {
         if (session == null || session.turns().isEmpty()) {
-            JOptionPane.showMessageDialog(dialogParent,
-                    "There's nothing to export yet - send a message first.",
-                    "Export chat", JOptionPane.INFORMATION_MESSAGE);
+            DsToast.info(dialogParent, "Nothing to export yet. Send a message first.");
             return;
         }
         JFileChooser chooser = new JFileChooser();
@@ -462,11 +460,10 @@ class SessionMenuButton extends QuietButton {
             ConversationExporter.write(session, target, format);
             Telemetry.record(format == ConversationExporter.Format.HTML
                     ? TelemetryFeature.EXPORT_HTML : TelemetryFeature.EXPORT_MD);
+            DsToast.success(dialogParent, "Chat exported to " + target.getFileName() + ".");
         } catch (IOException e) {
             log.warn("Could not export conversation to {}", target, e);
-            JOptionPane.showMessageDialog(dialogParent,
-                    "Could not write the export file:\n" + e.getMessage(),
-                    "Export chat", JOptionPane.ERROR_MESSAGE);
+            DsToast.error(dialogParent, "Could not write the export file:\n" + e.getMessage());
         }
     }
 }

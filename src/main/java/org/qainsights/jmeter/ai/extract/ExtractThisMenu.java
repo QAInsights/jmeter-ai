@@ -34,6 +34,7 @@ import java.awt.Toolkit;
 import java.awt.event.MouseEvent;
 import java.util.ArrayList;
 import java.util.List;
+import org.qainsights.jmeter.ai.gui.ds.DsToast;
 
 /** Adds "Extract this" to the right-click menu of View Results Tree response panes. */
 public final class ExtractThisMenu {
@@ -285,6 +286,6 @@ public final class ExtractThisMenu {
     }
 
     private static void tell(Component parent, String message) {
-        JOptionPane.showMessageDialog(parent, message, "Extract this", JOptionPane.INFORMATION_MESSAGE);
+        DsToast.info(parent, message);
     }
 }
