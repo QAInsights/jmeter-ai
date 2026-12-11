@@ -298,6 +298,7 @@ public class AiChatPanel
     private int agentUndoRequestIndex = -1;
     private boolean preservingUndoOnRemoval;
     private Runnable togglePanelPlacement;
+    private SessionMenuButton sessionMenu;
     private QuietButton panelPlacementButton;
 
     private LastCommandType lastCommandType =
@@ -1612,7 +1613,7 @@ public class AiChatPanel
         panel.setOpaque(false);
         panel.add(recordingControl);
 
-        SessionMenuButton sessionMenu = new SessionMenuButton(
+        sessionMenu = new SessionMenuButton(
                 this, this::buildSession, this::openProviderSetup,
                 new SessionMenuButton.ExtraActions(
                         this::openHelpLink,
@@ -1716,6 +1717,13 @@ public class AiChatPanel
                 toggleSessionsSidebar();
             }
         });
+        panelInputs.put(KeyStroke.getKeyStroke(KeyEvent.VK_P, mask), "commandPalette");
+        actions.put("commandPalette", new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                CommandPalette.open(AiChatPanel.this, paletteCommands());
+            }
+        });
         panelInputs.put(KeyStroke.getKeyStroke(KeyEvent.VK_M, mask), "openModelPicker");
         actions.put("openModelPicker", new AbstractAction() {
             @Override
@@ -1725,6 +1733,25 @@ public class AiChatPanel
                 }
             }
         });
+    }
+
+    /** Panel actions first, then everything in the More menu, collected fresh so toggles show their state. */
+    List<CommandPalette.Command> paletteCommands() {
+        List<CommandPalette.Command> commands = new ArrayList<>();
+        commands.add(new CommandPalette.Command("New conversation", shortcutHint("N"), this::requestNewConversation));
+        commands.add(new CommandPalette.Command(
+                "Toggle sessions sidebar", shortcutHint("B"), this::toggleSessionsSidebar));
+        if (modelSelectorPanel != null) {
+            commands.add(new CommandPalette.Command("Switch model", shortcutHint("M"), modelSelectorPanel::openPopup));
+        }
+        if (togglePanelPlacement != null) {
+            commands.add(new CommandPalette.Command(
+                    "Pop out / dock Feather Wand", shortcutHint("D"), togglePanelPlacement));
+        }
+        if (sessionMenu != null) {
+            commands.addAll(sessionMenu.commands());
+        }
+        return commands;
     }
 
     static String shortcutHint(String key) {
