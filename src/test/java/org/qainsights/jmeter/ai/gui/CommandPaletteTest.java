@@ -36,6 +36,9 @@ class CommandPaletteTest {
         assertEquals(List.of("Toggle sessions sidebar"), titles(CommandPalette.filter(all, "  SIDE ")));
         assertEquals(List.of("New conversation"), titles(CommandPalette.filter(all, "nwc")));
         assertEquals(titles(all), titles(CommandPalette.filter(all, " ")));
+        assertEquals(List.of("Default agent mode: Auto-accept edits", "Default agent mode: Review"),
+                titles(CommandPalette.filter(List.of(command("Default agent mode: Review"),
+                        command("Default agent mode: Auto-accept edits")), "au")));
         assertTrue(CommandPalette.filter(all, "zzz").isEmpty());
     }
 
@@ -73,6 +76,11 @@ class CommandPaletteTest {
                     command("New conversation"), command("Switch model"), command("About Feather Wand")));
             try {
                 assertEquals(3, palette.visibleCommands().size());
+                javax.swing.JList<?> list = (javax.swing.JList<?>) ((javax.swing.JScrollPane)
+                        ((java.awt.BorderLayout) palette.getContentPane().getLayout())
+                                .getLayoutComponent(java.awt.BorderLayout.CENTER)).getViewport().getView();
+                assertEquals("New conversation", list.getAccessibleContext().getAccessibleChild(0)
+                        .getAccessibleContext().getAccessibleName());
                 palette.searchField().setText("model");
                 assertEquals(List.of("Switch model"), titles(palette.visibleCommands()));
                 palette.searchField().setText("nothing like this");

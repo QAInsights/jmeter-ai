@@ -121,7 +121,7 @@ final class CommandPalette extends JDialog {
             @Override
             public void mouseClicked(MouseEvent e) {
                 int index = list.locationToIndex(e.getPoint());
-                if (index >= 0 && list.getCellBounds(index, index).contains(e.getPoint())) {
+                if (SwingUtilities.isLeftMouseButton(e) && index >= 0 && list.getCellBounds(index, index).contains(e.getPoint())) {
                     list.setSelectedIndex(index);
                     runSelected();
                 }
@@ -197,9 +197,15 @@ final class CommandPalette extends JDialog {
         if (title.startsWith(needle)) {
             return 0;
         }
-        int at = title.indexOf(needle);
-        if (at > 0) {
-            return Character.isLetterOrDigit(title.charAt(at - 1)) ? 2 : 1;
+        boolean inside = false;
+        for (int at = title.indexOf(needle); at > 0; at = title.indexOf(needle, at + 1)) {
+            if (!Character.isLetterOrDigit(title.charAt(at - 1))) {
+                return 1;
+            }
+            inside = true;
+        }
+        if (inside) {
+            return 2;
         }
         int next = 0;
         for (int i = 0; i < title.length() && next < needle.length(); i++) {
@@ -322,6 +328,8 @@ final class CommandPalette extends JDialog {
             title.setForeground(ThemeColors.foreground());
             keycap.setText(value.shortcut());
             keycap.setVisible(!value.shortcut().isEmpty());
+            getAccessibleContext().setAccessibleName(
+                    value.shortcut().isEmpty() ? value.title() : value.title() + ", " + value.shortcut());
             setBackground(selected ? ThemeColors.selectedBackground() : ThemeColors.popupBackground());
             return this;
         }
