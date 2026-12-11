@@ -56,6 +56,15 @@ class ProviderSetupDialogTest {
     @TempDir
     Path tempDir;
 
+    @Test void keyProviderStepsNameTheFileTheKeyIsStoredIn() {
+        java.util.List<String> steps = ProviderSetupDialog.setupSteps(
+                org.qainsights.jmeter.ai.service.ProviderSetupOption.ANTHROPIC,
+                java.nio.file.Path.of("/tmp/bin/user.properties"));
+        org.junit.jupiter.api.Assertions.assertEquals(3, steps.size());
+        org.junit.jupiter.api.Assertions.assertTrue(steps.get(0).startsWith("1.  "));
+        org.junit.jupiter.api.Assertions.assertTrue(steps.get(2).endsWith("in user.properties."));
+    }
+
     @Test void freeSetupRecordsSaveBeforeInvokingCallback() throws Exception {
         assumeFalse(GraphicsEnvironment.isHeadless());
         SwingUtilities.invokeAndWait(() -> {

@@ -17,8 +17,27 @@ final class HorizontalBlockScrollPane extends JScrollPane {
         org.qainsights.jmeter.ai.gui.ds.DsScrollPane.thinBar(getHorizontalScrollBar());
     }
 
+    /** A line-wrapping text view grows taller instead of scrolling sideways. */
+    private javax.swing.JTextArea wrappingView() {
+        return getViewport() != null && getViewport().getView() instanceof javax.swing.JTextArea area
+                && area.getLineWrap() ? area : null;
+    }
+
     @Override
     public Dimension getPreferredSize() {
+        javax.swing.JTextArea wrapping = wrappingView();
+        int wrapWidth = wrapping == null ? 0 : availableWidth();
+        if (wrapWidth > 0) {
+            Insets border = getInsets();
+            int viewWidth = Math.max(1, wrapWidth - border.left - border.right);
+            // Measure through the text view: resizing the component here would invalidate it on every layout pass.
+            Insets text = wrapping.getInsets();
+            javax.swing.text.View root = wrapping.getUI().getRootView(wrapping);
+            root.setSize(Math.max(1, viewWidth - text.left - text.right), Short.MAX_VALUE);
+            int textHeight = (int) Math.ceil(root.getPreferredSpan(javax.swing.text.View.Y_AXIS))
+                    + text.top + text.bottom;
+            return new Dimension(wrapWidth, textHeight + border.top + border.bottom);
+        }
         Dimension size = contentSize();
         int available = availableWidth();
         if (available > 0 && size.width > available) {
@@ -31,7 +50,7 @@ final class HorizontalBlockScrollPane extends JScrollPane {
     @Override
     public void setBounds(int x, int y, int width, int height) {
         super.setBounds(x, y, width, height);
-        boolean needsScrollbar = width > 0 && width < contentSize().width;
+        boolean needsScrollbar = wrappingView() == null && width > 0 && width < contentSize().width;
         if (needsScrollbar != overflow) {
             overflow = needsScrollbar;
             revalidate();

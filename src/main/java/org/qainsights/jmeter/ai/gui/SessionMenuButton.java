@@ -388,8 +388,11 @@ class SessionMenuButton extends QuietButton {
     }
 
     private static DsButton aboutLink(String label, String url, TelemetryFeature event, Consumer<String> openLink) {
-        DsButton link = new DsButton(label, DsButton.Kind.TONAL).bodyFont();
+        // Same text-link treatment as the welcome links and the licence link below.
+        DsButton link = new DsButton(label, DsButton.Kind.GHOST).bodyFont();
+        link.setForeground(ThemeColors.accent());
         link.setIcon(ActionIcons.externalLink(14));
+        link.setHorizontalTextPosition(SwingConstants.LEADING);
         link.setHorizontalAlignment(SwingConstants.LEADING);
         configureAboutLink(link, url, event, openLink);
         return link;

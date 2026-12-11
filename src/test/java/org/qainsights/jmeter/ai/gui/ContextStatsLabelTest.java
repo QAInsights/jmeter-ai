@@ -31,7 +31,7 @@ class ContextStatsLabelTest {
     void fullRenderingShowsRingAndHumanisedTooltip() {
         ContextStatsLabel label = new ContextStatsLabel();
         label.showStats(12_345, false, 400_000, stats(45_210, 3_122, 0.0412, true, 2));
-        assertEquals("", label.getText());
+        assertEquals("3%", label.getText());
         assertNotNull(label.getIcon());
         assertTrue(label.hasStats());
         assertEquals(12_345 / 400_000.0, label.usageRatio(), 1e-9);
@@ -51,6 +51,7 @@ class ContextStatsLabelTest {
         ContextStatsLabel label = new ContextStatsLabel();
         label.showStats(2_900, true, 1_000_000, stats(0, 0, 0, false, 0));
         assertNotNull(label.getIcon());
+        assertEquals("<1%", label.getText());
         String tip = label.getToolTipText();
         assertTrue(tip.contains("~2.9k of 1M tokens used"));
         assertTrue(tip.contains("estimated"));
@@ -61,6 +62,7 @@ class ContextStatsLabelTest {
         ContextStatsLabel label = new ContextStatsLabel();
         label.showStats(800, false, 0, stats(800, 100, 0, false, 1));
         assertNotNull(label.getIcon());
+        assertEquals("800", label.getText());
         assertTrue(label.getToolTipText().contains("800 tokens used"));
     }
 
