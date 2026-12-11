@@ -121,7 +121,7 @@ final class CommandPalette extends JDialog {
             @Override
             public void mouseClicked(MouseEvent e) {
                 int index = list.locationToIndex(e.getPoint());
-                if (index >= 0 && list.getCellBounds(index, index).contains(e.getPoint())) {
+                if (SwingUtilities.isLeftMouseButton(e) && index >= 0 && list.getCellBounds(index, index).contains(e.getPoint())) {
                     list.setSelectedIndex(index);
                     runSelected();
                 }
