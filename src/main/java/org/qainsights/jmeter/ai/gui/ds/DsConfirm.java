@@ -51,10 +51,10 @@ public final class DsConfirm {
         body.getAccessibleContext().setAccessibleName(resolvedMessage);
         content.add(body, BorderLayout.CENTER);
 
-        DsButton cancel = new DsButton(cancelLabel, DsButton.Kind.OUTLINED).compact();
+        DsButton cancel = new DsButton(cancelLabel, DsButton.Kind.OUTLINED);
         cancel.getAccessibleContext().setAccessibleName(cancelLabel);
         DsButton confirm = new DsButton(
-                confirmLabel, destructive ? DsButton.Kind.DANGER : DsButton.Kind.PRIMARY).compact();
+                confirmLabel, destructive ? DsButton.Kind.DANGER : DsButton.Kind.PRIMARY);
         confirm.getAccessibleContext().setAccessibleName(confirmLabel);
 
         JPanel footer = new JPanel(new FlowLayout(FlowLayout.RIGHT, UiTokens.SPACE_2, 0));

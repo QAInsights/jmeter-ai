@@ -174,7 +174,6 @@ public final class RecordingConfigDialog extends DsDialog {
         validationMessage.getAccessibleContext().setAccessibleName(message);
         if (!wasVisible) {
             pack();
-            setLocationRelativeTo(getOwner());
         }
         bodyPanel().revalidate();
         bodyPanel().repaint();
