@@ -279,6 +279,7 @@ class SessionMenuButton extends QuietButton {
         Telemetry.record(TelemetryFeature.ABOUT_OPEN);
         var owner = resolveOwnerWindow();
         DsDialog dialog = new DsDialog(owner, "About Feather Wand", null, null, false, false);
+        dialog.dialogHeader().setIcon(null);
         dialog.dialogHeader().setTitleText("About");
         DsButton close = new DsButton("Close", DsButton.Kind.PRIMARY);
         close.addActionListener(e -> dialog.dispose());

@@ -1347,7 +1347,7 @@ final class SessionSidebarPanel extends JPanel {
     private boolean confirmDangerDialog(String title, String subtitle, String htmlBody, String confirmLabel) {
         Window owner = SwingUtilities.getWindowAncestor(this);
         DsDialog dialog = new DsDialog(
-                owner, title, subtitle, BrandLogo.icon("featherwand", 18), true, false);
+                owner, title, subtitle, null, true, false);
         JPanel content = new JPanel(new BorderLayout(0, UiTokens.SPACE_4));
         content.setOpaque(false);
         content.setBorder(BorderFactory.createEmptyBorder(
