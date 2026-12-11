@@ -1,0 +1,337 @@
+package org.qainsights.jmeter.ai.gui;
+
+import java.awt.BorderLayout;
+import java.awt.Component;
+import java.awt.Dimension;
+import java.awt.Window;
+import java.awt.event.KeyAdapter;
+import java.awt.event.KeyEvent;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.awt.event.WindowEvent;
+import java.awt.event.WindowFocusListener;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
+import javax.swing.BorderFactory;
+import javax.swing.DefaultListModel;
+import javax.swing.JCheckBoxMenuItem;
+import javax.swing.JDialog;
+import javax.swing.JLabel;
+import javax.swing.JList;
+import javax.swing.JMenu;
+import javax.swing.JMenuItem;
+import javax.swing.JPanel;
+import javax.swing.JPopupMenu;
+import javax.swing.JRadioButtonMenuItem;
+import javax.swing.JTextField;
+import javax.swing.ListCellRenderer;
+import javax.swing.ListSelectionModel;
+import javax.swing.MenuElement;
+import javax.swing.SwingUtilities;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
+import org.qainsights.jmeter.ai.gui.ds.DsPill;
+import org.qainsights.jmeter.ai.gui.ds.DsScrollPane;
+import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
+import org.qainsights.jmeter.ai.gui.theme.UiTokens;
+
+/**
+ * Searchable list of every Feather Wand action, opened from the keyboard.
+ * <p>
+ * Type to filter, Up/Down to move, Enter to run, Esc to close. Commands are collected each time the
+ * palette opens, so toggles show their current state.
+ */
+final class CommandPalette extends JDialog {
+
+    /** One runnable entry. {@code shortcut} is display text and may be empty. */
+    record Command(String title, String shortcut, Runnable action) {
+        Command {
+            title = title == null ? "" : title.strip();
+            shortcut = shortcut == null ? "" : shortcut;
+        }
+    }
+
+    private static final int WIDTH = 460;
+    private static final int MAX_VISIBLE_ROWS = 9;
+
+    private final List<Command> commands;
+    private final JTextField search;
+    private final DefaultListModel<Command> model = new DefaultListModel<>();
+    private final JList<Command> list = new JList<>(model);
+    private final JLabel empty = new JLabel("No matching command");
+
+    CommandPalette(Window owner, List<Command> commands) {
+        super(owner);
+        setUndecorated(true);
+        this.commands = List.copyOf(commands);
+
+        PlaceholderTextField field = new PlaceholderTextField();
+        field.setPlaceholder("Search commands");
+        search = field;
+        search.getAccessibleContext().setAccessibleName("Search commands");
+        search.setFont(UiTokens.body(search.getFont()));
+        search.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 0, 1, 0, ThemeColors.separator()),
+                BorderFactory.createEmptyBorder(
+                        UiTokens.SPACE_3, UiTokens.SPACE_3, UiTokens.SPACE_3, UiTokens.SPACE_3)));
+        search.setBackground(ThemeColors.popupBackground());
+        search.getDocument().addDocumentListener(new DocumentListener() {
+            @Override
+            public void insertUpdate(DocumentEvent e) {
+                refresh();
+            }
+
+            @Override
+            public void removeUpdate(DocumentEvent e) {
+                refresh();
+            }
+
+            @Override
+            public void changedUpdate(DocumentEvent e) {
+                refresh();
+            }
+        });
+        search.addKeyListener(new KeyAdapter() {
+            @Override
+            public void keyPressed(KeyEvent e) {
+                switch (e.getKeyCode()) {
+                    case KeyEvent.VK_ENTER -> runSelected();
+                    case KeyEvent.VK_ESCAPE -> dispose();
+                    case KeyEvent.VK_DOWN -> move(1);
+                    case KeyEvent.VK_UP -> move(-1);
+                    case KeyEvent.VK_PAGE_DOWN -> move(MAX_VISIBLE_ROWS);
+                    case KeyEvent.VK_PAGE_UP -> move(-MAX_VISIBLE_ROWS);
+                    default -> {
+                        return;
+                    }
+                }
+                e.consume();
+            }
+        });
+
+        list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        list.setFocusable(false);
+        list.setBackground(ThemeColors.popupBackground());
+        list.setFixedCellHeight(UiTokens.CONTROL_HEIGHT + UiTokens.SPACE_1);
+        list.setCellRenderer(new Row());
+        list.getAccessibleContext().setAccessibleName("Commands");
+        list.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                int index = list.locationToIndex(e.getPoint());
+                if (SwingUtilities.isLeftMouseButton(e) && index >= 0 && list.getCellBounds(index, index).contains(e.getPoint())) {
+                    list.setSelectedIndex(index);
+                    runSelected();
+                }
+            }
+        });
+
+        empty.setFont(UiTokens.body(empty.getFont()));
+        empty.setForeground(ThemeColors.secondaryText(ThemeColors.popupBackground()));
+        empty.setBorder(BorderFactory.createEmptyBorder(
+                UiTokens.SPACE_3, UiTokens.SPACE_3, UiTokens.SPACE_3, UiTokens.SPACE_3));
+
+        JPanel content = new JPanel(new BorderLayout());
+        content.setBackground(ThemeColors.popupBackground());
+        content.setBorder(BorderFactory.createLineBorder(ThemeColors.border()));
+        content.add(search, BorderLayout.NORTH);
+        javax.swing.JScrollPane scroll = DsScrollPane.style(new javax.swing.JScrollPane(list), false);
+        scroll.setHorizontalScrollBarPolicy(javax.swing.ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+        scroll.setBorder(BorderFactory.createEmptyBorder(UiTokens.SPACE_1, 0, UiTokens.SPACE_1, 0));
+        scroll.getViewport().setBackground(ThemeColors.popupBackground());
+        content.add(scroll, BorderLayout.CENTER);
+        content.add(empty, BorderLayout.SOUTH);
+        setContentPane(content);
+
+        addWindowFocusListener(new WindowFocusListener() {
+            @Override
+            public void windowGainedFocus(WindowEvent e) {
+            }
+
+            @Override
+            public void windowLostFocus(WindowEvent e) {
+                dispose();
+            }
+        });
+        refresh();
+    }
+
+    /** Opens the palette near the top of {@code anchor}, the way editors place theirs. */
+    static CommandPalette open(Component anchor, List<Command> commands) {
+        Window owner = anchor instanceof Window window ? window : SwingUtilities.getWindowAncestor(anchor);
+        CommandPalette palette = new CommandPalette(owner, commands);
+        java.awt.Point origin = anchor.isShowing() ? anchor.getLocationOnScreen() : new java.awt.Point();
+        int width = Math.min(WIDTH, Math.max(260, anchor.getWidth() - 2 * UiTokens.SPACE_3));
+        palette.setSize(width, palette.getPreferredSize().height);
+        palette.setLocation(origin.x + (anchor.getWidth() - width) / 2, origin.y + UiTokens.SPACE_8 * 2);
+        palette.setVisible(true);
+        palette.search.requestFocusInWindow();
+        return palette;
+    }
+
+    /**
+     * Ranks commands for a query: title prefix, then word prefix, then substring, then letters in
+     * order. Ties keep the original order. A blank query returns everything.
+     */
+    static List<Command> filter(List<Command> commands, String query) {
+        String needle = query == null ? "" : query.strip().toLowerCase(Locale.ROOT);
+        if (needle.isEmpty()) {
+            return List.copyOf(commands);
+        }
+        record Scored(Command command, int score, int order) {
+        }
+        List<Scored> scored = new ArrayList<>();
+        for (int i = 0; i < commands.size(); i++) {
+            int score = score(commands.get(i).title().toLowerCase(Locale.ROOT), needle);
+            if (score < Integer.MAX_VALUE) {
+                scored.add(new Scored(commands.get(i), score, i));
+            }
+        }
+        scored.sort(Comparator.comparingInt(Scored::score).thenComparingInt(Scored::order));
+        return scored.stream().map(Scored::command).toList();
+    }
+
+    private static int score(String title, String needle) {
+        if (title.startsWith(needle)) {
+            return 0;
+        }
+        boolean inside = false;
+        for (int at = title.indexOf(needle); at > 0; at = title.indexOf(needle, at + 1)) {
+            if (!Character.isLetterOrDigit(title.charAt(at - 1))) {
+                return 1;
+            }
+            inside = true;
+        }
+        if (inside) {
+            return 2;
+        }
+        int next = 0;
+        for (int i = 0; i < title.length() && next < needle.length(); i++) {
+            if (title.charAt(i) == needle.charAt(next)) {
+                next++;
+            }
+        }
+        return next == needle.length() ? 3 : Integer.MAX_VALUE;
+    }
+
+    /**
+     * Turns a menu into commands so the palette always matches it. Submenu items are prefixed with the
+     * submenu name, toggles and choices show their state, and disabled items are left out.
+     */
+    static List<Command> fromMenu(JPopupMenu menu) {
+        List<Command> out = new ArrayList<>();
+        collect(menu, "", out);
+        return out;
+    }
+
+    private static void collect(MenuElement parent, String prefix, List<Command> out) {
+        for (MenuElement element : parent.getSubElements()) {
+            if (element instanceof JMenu submenu) {
+                if (submenu.isEnabled()) {
+                    collect(submenu.getPopupMenu(), prefix + clean(submenu.getText()) + ": ", out);
+                }
+            } else if (element instanceof JMenuItem item && item.isEnabled()
+                    && item.getText() != null && !item.getText().isBlank()) {
+                String title = prefix + clean(item.getText());
+                if (item instanceof JCheckBoxMenuItem) {
+                    title += item.isSelected() ? " (on)" : " (off)";
+                } else if (item instanceof JRadioButtonMenuItem && item.isSelected()) {
+                    title += " (current)";
+                }
+                out.add(new Command(title, "", () -> item.doClick(0)));
+            } else if (element instanceof JPopupMenu nested) {
+                collect(nested, prefix, out);
+            }
+        }
+    }
+
+    private static String clean(String text) {
+        String stripped = text == null ? "" : text.strip();
+        return stripped.endsWith("\u2026") ? stripped.substring(0, stripped.length() - 1) : stripped;
+    }
+
+    private void refresh() {
+        model.clear();
+        filter(commands, search.getText()).forEach(model::addElement);
+        empty.setVisible(model.isEmpty());
+        list.setVisibleRowCount(Math.max(1, Math.min(MAX_VISIBLE_ROWS, model.size())));
+        if (!model.isEmpty()) {
+            list.setSelectedIndex(0);
+            list.ensureIndexIsVisible(0);
+        }
+        if (isDisplayable()) {
+            setSize(getWidth(), getPreferredSize().height);
+            validate();
+        }
+    }
+
+    private void move(int delta) {
+        if (model.isEmpty()) {
+            return;
+        }
+        int index = Math.max(0, Math.min(model.size() - 1, list.getSelectedIndex() + delta));
+        list.setSelectedIndex(index);
+        list.ensureIndexIsVisible(index);
+    }
+
+    private void runSelected() {
+        Command command = list.getSelectedValue();
+        if (command == null) {
+            return;
+        }
+        dispose();
+        if (command.action() != null) {
+            // After the palette is gone, so focus returns to the owner before the action opens anything.
+            SwingUtilities.invokeLater(command.action());
+        }
+    }
+
+    List<Command> visibleCommands() {
+        List<Command> out = new ArrayList<>();
+        for (int i = 0; i < model.size(); i++) {
+            out.add(model.get(i));
+        }
+        return out;
+    }
+
+    JTextField searchField() {
+        return search;
+    }
+
+    @Override
+    public Dimension getPreferredSize() {
+        Dimension size = super.getPreferredSize();
+        return new Dimension(isDisplayable() && getWidth() > 0 ? getWidth() : WIDTH, size.height);
+    }
+
+    private static final class Row extends JPanel implements ListCellRenderer<Command> {
+        private final JLabel title = new JLabel();
+        private final DsPill keycap = new DsPill("", DsPill.Tone.NEUTRAL).monoFont();
+
+        Row() {
+            super(new BorderLayout(UiTokens.SPACE_3, 0));
+            setBorder(BorderFactory.createEmptyBorder(0, UiTokens.SPACE_3, 0, UiTokens.SPACE_3));
+            title.setFont(UiTokens.body(title.getFont()));
+            add(title, BorderLayout.CENTER);
+            JPanel trailing = new JPanel(new java.awt.GridBagLayout());
+            trailing.setOpaque(false);
+            trailing.add(keycap);
+            add(trailing, BorderLayout.EAST);
+        }
+
+        @Override
+        public Component getListCellRendererComponent(
+                JList<? extends Command> list, Command value, int index, boolean selected, boolean focused) {
+            title.setText(value.title());
+            title.setForeground(ThemeColors.foreground());
+            keycap.setText(value.shortcut());
+            keycap.setVisible(!value.shortcut().isEmpty());
+            getAccessibleContext().setAccessibleName(
+                    value.shortcut().isEmpty() ? value.title() : value.title() + ", " + value.shortcut());
+            setBackground(selected ? ThemeColors.selectedBackground() : ThemeColors.popupBackground());
+            return this;
+        }
+    }
+}
