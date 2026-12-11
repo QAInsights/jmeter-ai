@@ -51,12 +51,22 @@ public final class DsScrollPane {
         }
         bar.setUnitIncrement(16);
         bar.setUI(new ThinBarUi());
+        if (bar.getClientProperty(THIN_BAR_KEY) == null) {
+            bar.putClientProperty(THIN_BAR_KEY, Boolean.TRUE);
+            // A look-and-feel refresh (theme switch, JMeter zoom) reinstalls the stock delegate.
+            bar.addPropertyChangeListener("UI", event -> {
+                if (!(bar.getUI() instanceof ThinBarUi)) {
+                    thinBar(bar);
+                }
+            });
+        }
         bar.setOpaque(false);
         boolean vertical = bar.getOrientation() == JScrollBar.VERTICAL;
         bar.setPreferredSize(new Dimension(vertical ? BAR_SIZE : 0, vertical ? 0 : BAR_SIZE));
     }
 
     private static final int BAR_SIZE = 10;
+    private static final String THIN_BAR_KEY = "fw.ds.thinBar";
 
     private static final class ThinBarUi extends BasicScrollBarUI {
         @Override

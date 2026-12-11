@@ -549,7 +549,7 @@ final class PlanReviewCard extends DsCard {
         Font bodyFont = UiTokens.body(base);
         titleLabel().setFont(UiTokens.button(base));
         for (Component action : actions.getComponents()) {
-            action.setFont(UiTokens.compactButton(base));
+            action.setFont(UiTokens.body(base));
         }
         for (JLabel label : labels) {
             label.setForeground(ThemeColors.secondaryText());

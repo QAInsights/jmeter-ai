@@ -337,7 +337,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         for (java.util.Map.Entry<String, Runnable> entry : actions) {
             QuietButton button = new QuietButton(entry.getKey(), QuietButton.Kind.OUTLINED).compact();
             if (baseFont != null) {
-                button.setFont(UiTokens.compactButton(baseFont));
+                button.setFont(UiTokens.body(baseFont));
             }
             button.addActionListener(event -> entry.getValue().run());
             strip.add(button);
@@ -566,7 +566,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         footer.add(summaryLabel, java.awt.BorderLayout.CENTER);
 
         QuietButton undoBtn = new QuietButton("Undo changes", QuietButton.Kind.OUTLINED).compact();
-        undoBtn.setFont(UiTokens.caption(baseFont != null ? baseFont : undoBtn.getFont()));
+        undoBtn.setFont(UiTokens.body(baseFont != null ? baseFont : undoBtn.getFont()));
         undoBtn.addActionListener(e -> undoAction.run());
         footer.add(undoBtn, java.awt.BorderLayout.EAST);
 
