@@ -87,6 +87,36 @@ class FieldComboBoxTest {
     }
 
     @Test
+    void alignsPopupWithItsDsField() {
+        FieldComboBox<String> combo = new FieldComboBox<>(
+                new String[]{"one"}, value -> value);
+        org.qainsights.jmeter.ai.gui.ds.DsField field = new org.qainsights.jmeter.ai.gui.ds.DsField(combo);
+        field.setSize(300, 40);
+        combo.setBounds(8, 0, 284, 32);
+
+        java.awt.Rectangle popup = FieldComboUI.popupBoundsFor(combo, 0, 32, 284, 120);
+
+        assertEquals(-combo.getX(), popup.x);
+        assertEquals(field.getHeight() + UiTokens.SPACE_1, popup.y);
+        assertEquals(field.getWidth(), popup.width);
+    }
+
+    @Test
+    void popupIsWideEnoughForTheLongestOption() {
+        FieldComboBox<String> combo = new FieldComboBox<>(
+                new String[]{"Queue messages", "Wait for the current response to finish"}, value -> value);
+        java.awt.Insets insets = new java.awt.Insets(4, 4, 4, 4);
+        javax.swing.JList<String> list = new javax.swing.JList<>();
+        list.setFont(combo.getFont());
+        @SuppressWarnings("unchecked")
+        java.awt.Component longest = ((javax.swing.ListCellRenderer<Object>) combo.getRenderer())
+                .getListCellRendererComponent(list, combo.getItemAt(1), 1, false, false);
+
+        assertTrue(FieldComboUI.popupWidthFor(combo, insets)
+                >= longest.getPreferredSize().width + insets.left + insets.right);
+    }
+
+    @Test
     void popupHeightFitsVisibleRowsAndPopupInsets() {
         FieldComboBox<String> combo = new FieldComboBox<>(
                 new String[]{"one", "two", "three", "four"}, value -> value);
