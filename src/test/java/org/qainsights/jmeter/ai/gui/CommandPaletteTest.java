@@ -1,5 +1,6 @@
 package org.qainsights.jmeter.ai.gui;
 
+import java.awt.BorderLayout;
 import java.awt.GraphicsEnvironment;
 import java.util.ArrayList;
 import java.util.List;
@@ -88,6 +89,31 @@ class CommandPaletteTest {
             } finally {
                 palette.dispose();
                 frame.dispose();
+            }
+        });
+    }
+
+    @Test
+    void longCommandRowsTrackTheViewportWidthAndKeepTheirShortcutVisible() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        SwingUtilities.invokeAndWait(() -> {
+            CommandPalette palette = new CommandPalette(null, List.of(
+                    new CommandPalette.Command("A".repeat(80), "Ctrl+Shift+N", null)));
+            try {
+                palette.setSize(300, palette.getPreferredSize().height);
+                palette.setVisible(true);
+                palette.validate();
+                javax.swing.JScrollPane scrollPane = (javax.swing.JScrollPane)
+                        ((BorderLayout) palette.getContentPane().getLayout())
+                                .getLayoutComponent(BorderLayout.CENTER);
+                javax.swing.JList<?> list = (javax.swing.JList<?>) scrollPane.getViewport().getView();
+                assertTrue(scrollPane.getViewport().getWidth() > 0);
+                assertTrue(list.getPreferredSize().width > scrollPane.getViewport().getWidth(),
+                        "the long title must exercise the list's non-tracking preferred width");
+                assertTrue(list.getWidth() <= scrollPane.getViewport().getWidth(),
+                        "the list must not extend beyond its viewport and clip the shortcut pill");
+            } finally {
+                palette.dispose();
             }
         });
     }

@@ -1,5 +1,7 @@
 package org.qainsights.jmeter.ai.gui;
 
+import java.awt.Dimension;
+import java.awt.Rectangle;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
@@ -23,6 +25,15 @@ class Wave6SettingsUiTest {
 
     @TempDir
     Path tempDir;
+
+    @Test
+    void settingsDialogSizeScalesAndClampsToUsableBounds() {
+        Dimension scaled = SettingsDialog.sizeFor(1.5f, new Rectangle(0, 0, 1_000, 1_100));
+        assertEquals(new Dimension(780, 930), scaled);
+        assertEquals(new Dimension(780, 930), SettingsDialog.sizeFor(1.5f, null));
+        assertEquals(new Dimension(700, 800),
+                SettingsDialog.sizeFor(1.5f, new Rectangle(0, 0, 700, 800)));
+    }
 
     @Test
     void gatewaySectionSupportsOpenAiAndAnthropicOnly() {
@@ -192,5 +203,17 @@ class Wave6SettingsUiTest {
             removeJMeterProp(PreferencesMenuBuilder.RESPONSE_CHIME_KEY);
             removeJMeterProp(MessageDelivery.KEY);
         }
+    }
+
+    @Test
+    void keepsTheDialogInsideTheUsableScreenArea() {
+        java.awt.Rectangle usable = new java.awt.Rectangle(0, 0, 1600, 960);
+
+        assertEquals(new java.awt.Point(100, 260), SettingsDialog.locationWithin(
+                new java.awt.Rectangle(100, 300, 520, 700), usable));
+        assertEquals(new java.awt.Point(0, 0), SettingsDialog.locationWithin(
+                new java.awt.Rectangle(-40, -10, 520, 620), usable));
+        assertEquals(new java.awt.Point(100, 100), SettingsDialog.locationWithin(
+                new java.awt.Rectangle(100, 100, 520, 620), usable));
     }
 }

@@ -4,8 +4,15 @@ import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
+import java.awt.GraphicsConfiguration;
+import java.awt.GraphicsEnvironment;
+import java.awt.Insets;
+import java.awt.Point;
 import java.awt.Rectangle;
+import java.awt.Toolkit;
 import java.awt.Window;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -28,6 +35,7 @@ import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
+import org.apache.jorphan.gui.JMeterUIDefaults;
 import org.qainsights.jmeter.ai.gui.ds.DsButton;
 import org.qainsights.jmeter.ai.gui.ds.DsDialog;
 import org.qainsights.jmeter.ai.gui.ds.DsField;
@@ -116,6 +124,12 @@ final class SettingsDialog extends DsDialog {
         scroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
         scroll.setOpaque(false);
         scroll.getViewport().setOpaque(false);
+        addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowOpened(WindowEvent event) {
+                SwingUtilities.invokeLater(() -> scroll.getViewport().setViewPosition(new Point(0, 0)));
+            }
+        });
 
         DsButton close = new DsButton("Close", DsButton.Kind.PRIMARY).compact();
         close.addActionListener(e -> dispose());
@@ -133,9 +147,46 @@ final class SettingsDialog extends DsDialog {
         bodyPanel().add(content, BorderLayout.CENTER);
 
         setMinimumSize(new Dimension(380, 320));
-        setSize(WIDTH, HEIGHT);
+        Rectangle usable = usableBounds(owner);
+        setSize(sizeFor(JMeterUIDefaults.INSTANCE.getScale(), usable));
         setLocationRelativeTo(owner);
+        setLocation(locationWithin(getBounds(), usable));
         SwingUtilities.invokeLater(search::requestFocusInWindow);
+    }
+
+    static Dimension sizeFor(float scale, Rectangle usable) {
+        Dimension size = new Dimension(Math.round(WIDTH * scale), Math.round(HEIGHT * scale));
+        if (usable == null) {
+            return size;
+        }
+        return new Dimension(Math.min(size.width, usable.width), Math.min(size.height, usable.height));
+    }
+
+    /** Keeps the dialog, and so its footer, off the taskbar and other reserved screen edges. */
+    static Point locationWithin(Rectangle dialog, Rectangle usable) {
+        if (usable == null) {
+            return dialog.getLocation();
+        }
+        int x = Math.max(usable.x, Math.min(dialog.x, usable.x + usable.width - dialog.width));
+        int y = Math.max(usable.y, Math.min(dialog.y, usable.y + usable.height - dialog.height));
+        return new Point(x, y);
+    }
+
+    private static Rectangle usableBounds(Window owner) {
+        if (owner == null || GraphicsEnvironment.isHeadless()) {
+            return null;
+        }
+        GraphicsConfiguration configuration = owner.getGraphicsConfiguration();
+        if (configuration == null) {
+            return null;
+        }
+        Rectangle bounds = configuration.getBounds();
+        Insets insets = Toolkit.getDefaultToolkit().getScreenInsets(configuration);
+        return new Rectangle(
+                bounds.x + insets.left,
+                bounds.y + insets.top,
+                Math.max(0, bounds.width - insets.left - insets.right),
+                Math.max(0, bounds.height - insets.top - insets.bottom));
     }
 
     /** Keeps rows as wide as the viewport, so a control never sits outside it when text grows with zoom. */
