@@ -30,10 +30,13 @@ final class HorizontalBlockScrollPane extends JScrollPane {
         if (wrapWidth > 0) {
             Insets border = getInsets();
             int viewWidth = Math.max(1, wrapWidth - border.left - border.right);
-            if (wrapping.getWidth() != viewWidth) {
-                wrapping.setSize(viewWidth, Short.MAX_VALUE);
-            }
-            return new Dimension(wrapWidth, wrapping.getPreferredSize().height + border.top + border.bottom);
+            // Measure through the text view: resizing the component here would invalidate it on every layout pass.
+            Insets text = wrapping.getInsets();
+            javax.swing.text.View root = wrapping.getUI().getRootView(wrapping);
+            root.setSize(Math.max(1, viewWidth - text.left - text.right), Short.MAX_VALUE);
+            int textHeight = (int) Math.ceil(root.getPreferredSpan(javax.swing.text.View.Y_AXIS))
+                    + text.top + text.bottom;
+            return new Dimension(wrapWidth, textHeight + border.top + border.bottom);
         }
         Dimension size = contentSize();
         int available = availableWidth();

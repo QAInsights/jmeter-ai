@@ -49,6 +49,7 @@ class HorizontalBlockScrollPaneTest {
             block.setSize(120, 40);
             Dimension narrow = block.getPreferredSize();
 
+            assertEquals(0, area.getWidth(), "measuring must not resize the live text area");
             assertEquals(120, narrow.width);
             assertTrue(narrow.height > oneLine, "wrapped code should need more rows");
             block.setSize(narrow);
