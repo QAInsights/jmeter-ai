@@ -330,9 +330,23 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         if (actions == null || actions.isEmpty()) {
             return;
         }
-        JPanel strip = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, UiTokens.SPACE_2, 0));
+        WrapLayout wrap = new WrapLayout(java.awt.FlowLayout.LEFT, UiTokens.SPACE_2, UiTokens.SPACE_1);
+        // Height follows the wrapped row count so a second row of actions is not clipped.
+        JPanel strip = new JPanel(wrap) {
+            @Override
+            public Dimension getPreferredSize() {
+                java.awt.Container parent = getParent();
+                int width = parent == null ? 0 : parent.getWidth();
+                return width > 0 ? wrap.preferredLayoutSizeForWidth(this, width) : super.getPreferredSize();
+            }
+
+            @Override
+            public Dimension getMaximumSize() {
+                return new Dimension(Integer.MAX_VALUE, getPreferredSize().height);
+            }
+        };
         strip.setOpaque(false);
-        strip.setBorder(BorderFactory.createEmptyBorder(0, UiTokens.SPACE_2, UiTokens.SPACE_2, UiTokens.SPACE_2));
+        strip.setBorder(BorderFactory.createEmptyBorder(0, UiTokens.SPACE_2, UiTokens.SPACE_1, UiTokens.SPACE_2));
         strip.setAlignmentX(Component.LEFT_ALIGNMENT);
         for (java.util.Map.Entry<String, Runnable> entry : actions) {
             QuietButton button = new QuietButton(entry.getKey(), QuietButton.Kind.OUTLINED).compact();
