@@ -16,6 +16,7 @@ import org.qainsights.jmeter.ai.service.ProviderSetupOption;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class Wave6SettingsUiTest {
@@ -156,8 +157,22 @@ class Wave6SettingsUiTest {
                 delivery.setSelectedIndex(1);
                 assertEquals(MessageDelivery.WAIT, MessageDelivery.configured());
 
-                SettingsDialog dialog = new SettingsDialog(null, settings);
+                java.awt.Component[] noticeParent = new java.awt.Component[1];
+                SettingsDialog dialog = new SettingsDialog(null, parent -> {
+                    noticeParent[0] = parent;
+                    return settings;
+                });
                 try {
+                    assertSame(dialog, noticeParent[0], "save notices must show on the dialog, not behind it");
+                    dialog.setSize(380, 320);
+                    dialog.validate();
+                    java.awt.Container row = chime.getParent().getParent();
+                    javax.swing.JViewport viewport = (javax.swing.JViewport)
+                            javax.swing.SwingUtilities.getAncestorOfClass(javax.swing.JViewport.class, row);
+                    assertEquals(viewport.getWidth(), viewport.getView().getWidth(),
+                            "rows must not grow wider than the viewport");
+                    assertTrue(javax.swing.SwingUtilities.convertRectangle(chime.getParent(), chime.getBounds(),
+                            viewport).getMaxX() <= viewport.getWidth(), "the control stays inside the viewport");
                     assertEquals(6, dialog.visibleTitles().size());
                     dialog.searchField().setText("chime");
                     assertEquals(java.util.List.of("Response chime"), dialog.visibleTitles());

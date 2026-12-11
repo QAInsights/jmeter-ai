@@ -111,7 +111,7 @@ class SessionMenuButton extends QuietButton {
         });
     }
 
-    private JCheckBoxMenuItem telemetryToggleItem() {
+    private JCheckBoxMenuItem telemetryToggleItem(Component noticeParent) {
         TelemetryConfig config = new TelemetryConfig();
         boolean environmentOptOut = config.isEnvironmentOptOut();
         JCheckBoxMenuItem item = new JCheckBoxMenuItem(
@@ -120,11 +120,11 @@ class SessionMenuButton extends QuietButton {
         item.setToolTipText(environmentOptOut
                 ? "Disabled by DO_NOT_TRACK or FEATHER_WAND_TELEMETRY."
                 : "Anonymous daily usage counts only — never prompts, API keys, or test plans. Saved to user.properties.");
-        item.addActionListener(e -> applyTelemetryPreference(item.isSelected()));
+        item.addActionListener(e -> applyTelemetryPreference(item.isSelected(), noticeParent));
         return item;
     }
 
-    private void applyTelemetryPreference(boolean enabled) {
+    private void applyTelemetryPreference(boolean enabled, Component noticeParent) {
         if (!enabled) {
             Telemetry.setEnabled(false);
         }
@@ -141,7 +141,7 @@ class SessionMenuButton extends QuietButton {
             Telemetry.setEnabled(true);
         }
         if (!saved) {
-            DsToast.warning(dialogParent,
+            DsToast.warning(noticeParent,
                     "The telemetry preference applies to this session but could not be saved to user.properties.");
         }
     }
@@ -152,14 +152,14 @@ class SessionMenuButton extends QuietButton {
         // Settings live in a dialog now; the palette still offers each one directly.
         JPopupMenu settings = new JPopupMenu();
         settings.add(PreferencesMenuBuilder.build(dialogParent));
-        settings.add(telemetryToggleItem());
+        settings.add(telemetryToggleItem(dialogParent));
         commands.addAll(CommandPalette.fromMenu(settings));
         return commands;
     }
 
     private void showSettingsDialog() {
-        new SettingsDialog(resolveOwnerWindow(), SettingsDialog.fromMenu(
-                PreferencesMenuBuilder.build(dialogParent), telemetryToggleItem())).setVisible(true);
+        new SettingsDialog(resolveOwnerWindow(), dialog -> SettingsDialog.fromMenu(
+                PreferencesMenuBuilder.build(dialog), telemetryToggleItem(dialog))).setVisible(true);
     }
 
     private void addExtraActions(ExtraActions actions) {

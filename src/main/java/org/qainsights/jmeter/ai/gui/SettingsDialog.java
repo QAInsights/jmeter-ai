@@ -9,6 +9,7 @@ import java.awt.Window;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Function;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
@@ -64,9 +65,14 @@ final class SettingsDialog extends DsDialog {
     private final JLabel empty = new JLabel("No matching setting");
 
     SettingsDialog(Window owner, List<Setting> settings) {
+        this(owner, parent -> settings);
+    }
+
+    /** {@code source} receives this dialog, so a notice about a failed save shows on it and not behind it. */
+    SettingsDialog(Window owner, Function<Component, List<Setting>> source) {
         super(owner, "Settings", "Changes are saved to user.properties as you make them",
                 BrandLogo.icon("featherwand", 20), false, false);
-        this.settings = List.copyOf(settings);
+        this.settings = List.copyOf(source.apply(this));
 
         search.setPlaceholder("Search settings");
         search.getAccessibleContext().setAccessibleName("Search settings");
