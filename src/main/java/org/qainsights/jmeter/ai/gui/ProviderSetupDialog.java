@@ -260,7 +260,7 @@ final class ProviderSetupDialog extends DsDialog {
         super(owner,
                 "Connect a provider",
                 "Connect an AI provider or local model for Chat and Agent Mode",
-                BrandLogo.icon("featherwand", 22),
+                null,
                 true,
                 true);
         this.onSaved = onSaved == null ? (option, verified) -> { } : onSaved;

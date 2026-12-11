@@ -80,7 +80,7 @@ final class SettingsDialog extends DsDialog {
     /** {@code source} receives this dialog, so a notice about a failed save shows on it and not behind it. */
     SettingsDialog(Window owner, Function<Component, List<Setting>> source) {
         super(owner, "Settings", "Changes are saved to user.properties as you make them",
-                BrandLogo.icon("featherwand", 20), false, false);
+                null, false, false);
         this.settings = List.copyOf(source.apply(this));
 
         search.setPlaceholder("Search settings");

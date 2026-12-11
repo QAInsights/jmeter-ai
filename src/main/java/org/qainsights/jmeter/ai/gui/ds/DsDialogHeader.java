@@ -23,6 +23,8 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
+import org.apache.jorphan.gui.JMeterUIDefaults;
+import org.qainsights.jmeter.ai.gui.BrandLogo;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 
@@ -30,9 +32,10 @@ import org.qainsights.jmeter.ai.gui.theme.UiTokens;
  * Custom single-bar dialog header replacing duplicate OS title bars across
  * Feather Wand dialogs.
  * <p>
- * Supports optional leading icon, title, optional subtitle, optional trailing
- * actions, optional maximize/restore button for resizable dialogs, vector close
- * button, drag-to-move with screen-insets clamping, and double-click maximize.
+ * Leads with the Feather Wand mark by default, followed by a title, optional
+ * subtitle, optional trailing actions, optional maximize/restore button for
+ * resizable dialogs, vector close button, drag-to-move with screen-insets
+ * clamping, and double-click maximize.
  */
 public class DsDialogHeader extends JPanel {
 
@@ -57,8 +60,12 @@ public class DsDialogHeader extends JPanel {
         JPanel left = new JPanel(new BorderLayout(UiTokens.SPACE_2 + 2, 0));
         left.setOpaque(false);
 
-        iconLabel.setVisible(icon != null);
-        iconLabel.setIcon(icon);
+        Icon leadingIcon = icon == null
+                ? BrandLogo.featherWand(Math.round(
+                        UiTokens.DIALOG_HEADER_ICON_SIZE * JMeterUIDefaults.INSTANCE.getScale()))
+                : icon;
+        iconLabel.setVisible(leadingIcon != null);
+        iconLabel.setIcon(leadingIcon);
         left.add(iconLabel, BorderLayout.WEST);
 
         JPanel textColumn = new JPanel(new BorderLayout(0, 2));
@@ -117,6 +124,10 @@ public class DsDialogHeader extends JPanel {
     public void setIcon(Icon icon) {
         iconLabel.setIcon(icon);
         iconLabel.setVisible(icon != null);
+    }
+
+    public Icon icon() {
+        return iconLabel.getIcon();
     }
 
     public void addTrailingAction(Component action) {
