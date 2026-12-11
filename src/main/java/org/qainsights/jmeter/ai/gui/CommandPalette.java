@@ -328,6 +328,8 @@ final class CommandPalette extends JDialog {
             title.setForeground(ThemeColors.foreground());
             keycap.setText(value.shortcut());
             keycap.setVisible(!value.shortcut().isEmpty());
+            getAccessibleContext().setAccessibleName(
+                    value.shortcut().isEmpty() ? value.title() : value.title() + ", " + value.shortcut());
             setBackground(selected ? ThemeColors.selectedBackground() : ThemeColors.popupBackground());
             return this;
         }

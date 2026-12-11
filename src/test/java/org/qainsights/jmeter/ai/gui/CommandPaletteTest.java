@@ -76,6 +76,11 @@ class CommandPaletteTest {
                     command("New conversation"), command("Switch model"), command("About Feather Wand")));
             try {
                 assertEquals(3, palette.visibleCommands().size());
+                javax.swing.JList<?> list = (javax.swing.JList<?>) ((javax.swing.JScrollPane)
+                        ((java.awt.BorderLayout) palette.getContentPane().getLayout())
+                                .getLayoutComponent(java.awt.BorderLayout.CENTER)).getViewport().getView();
+                assertEquals("New conversation", list.getAccessibleContext().getAccessibleChild(0)
+                        .getAccessibleContext().getAccessibleName());
                 palette.searchField().setText("model");
                 assertEquals(List.of("Switch model"), titles(palette.visibleCommands()));
                 palette.searchField().setText("nothing like this");
