@@ -81,12 +81,35 @@ public final class DsConfirm {
         return confirmed[0];
     }
 
-    private static String html(String text) {
-        return text.replace("&", "&amp;")
+    static String html(String text) {
+        String escapedAndNormalized = text.replace("&", "&amp;")
                 .replace("<", "&lt;")
                 .replace(">", "&gt;")
                 .replace("\r\n", "\n")
-                .replace('\r', '\n')
-                .replace("\n", "<br>");
+                .replace('\r', '\n');
+        StringBuilder html = new StringBuilder(escapedAndNormalized.length());
+        boolean atLineStart = true;
+        boolean previousWasSpace = false;
+        for (int i = 0; i < escapedAndNormalized.length(); i++) {
+            char character = escapedAndNormalized.charAt(i);
+            if (character == '\n') {
+                html.append("<br>");
+                atLineStart = true;
+                previousWasSpace = false;
+            } else if (character == '\t') {
+                html.append("&nbsp;&nbsp;&nbsp;&nbsp;");
+                atLineStart = false;
+                previousWasSpace = true;
+            } else if (character == ' ') {
+                html.append(atLineStart || previousWasSpace ? "&nbsp;" : " ");
+                atLineStart = false;
+                previousWasSpace = true;
+            } else {
+                html.append(character);
+                atLineStart = false;
+                previousWasSpace = false;
+            }
+        }
+        return html.toString();
     }
 }

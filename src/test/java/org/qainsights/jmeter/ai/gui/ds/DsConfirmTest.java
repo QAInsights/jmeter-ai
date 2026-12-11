@@ -26,6 +26,16 @@ import static org.junit.jupiter.api.Assumptions.assumeFalse;
 class DsConfirmTest {
 
     @Test
+    void htmlPreservesWhitespaceAndEscapesMarkup() {
+        assertEquals("a &nbsp;b", DsConfirm.html("a  b"));
+        assertEquals("a &nbsp;&nbsp;b", DsConfirm.html("a   b"));
+        assertEquals("&nbsp;x", DsConfirm.html(" x"));
+        assertEquals("x<br>&nbsp;y", DsConfirm.html("x\n y"));
+        assertEquals("a&lt;b &amp; c", DsConfirm.html("a<b & c"));
+        assertEquals("a&nbsp;&nbsp;&nbsp;&nbsp;b", DsConfirm.html("a\tb"));
+    }
+
+    @Test
     void confirmAndCancelButtonsHaveTheExpectedKindsLabelsAndDefault() throws Exception {
         assumeFalse(GraphicsEnvironment.isHeadless());
 
