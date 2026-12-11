@@ -179,7 +179,7 @@ final class WelcomePanel extends JPanel {
             }
         }
         for (int i = 0; i < cards.size(); i++) {
-            body.add(Box.createVerticalStrut(i == 0 ? UiTokens.SPACE_5 : UiTokens.SPACE_3));
+            body.add(Box.createVerticalStrut(i == 0 ? UiTokens.SPACE_4 : UiTokens.SPACE_2));
             body.add(cards.get(i));
         }
 

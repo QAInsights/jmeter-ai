@@ -302,6 +302,10 @@ final class MessageActionsBar extends JPanel {
 
     @Override
     public void paint(Graphics g) {
+        if (!isActionsVisible() && editButton != null) {
+            // User-message actions stay out of the way until the card is hovered or focused.
+            return;
+        }
         if (!isActionsVisible() && g instanceof java.awt.Graphics2D g2d) {
             java.awt.Graphics2D muted = (java.awt.Graphics2D) g2d.create();
             try {

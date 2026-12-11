@@ -143,7 +143,7 @@ public class DsCard extends JPanel {
 
     public void refreshTheme() {
         Font base = UIManager.getFont("Label.font");
-        titleLabel.setFont(UiTokens.label(base));
+        titleLabel.setFont(UiTokens.button(base));
         titleLabel.setForeground(titleColor());
         captionLabel.setFont(UiTokens.caption(base));
         captionLabel.setForeground(ThemeColors.secondaryText());

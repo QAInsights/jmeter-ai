@@ -262,7 +262,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         Color bg = ThemeColors.subtleSurface();
         Color tone = color != null ? color : ThemeColors.secondaryText(bg);
         styleSystemNote(note, tone, bg);
-        note.setFont(UiTokens.caption(baseFont != null ? baseFont : note.getFont()));
+        note.setFont(UiTokens.compactButton(baseFont != null ? baseFont : note.getFont()));
         note.setAlignmentX(Component.LEFT_ALIGNMENT);
         insertBeforeGlue(note);
         relayout(note);
@@ -301,8 +301,9 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
     }
 
     private static void styleSystemNote(JTextArea note, Color tone, Color bg) {
-        note.setForeground(tone);
-        note.setBackground(bg);
+        boolean status = !tone.equals(ThemeColors.secondaryText(bg));
+        note.setForeground(status ? ThemeColors.foreground() : tone);
+        note.setBackground(status ? ThemeColors.blend(tone, bg, 0.12f) : bg);
         note.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createMatteBorder(0, 3, 0, 0, tone),
                 BorderFactory.createEmptyBorder(
@@ -335,6 +336,9 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         strip.setAlignmentX(Component.LEFT_ALIGNMENT);
         for (java.util.Map.Entry<String, Runnable> entry : actions) {
             QuietButton button = new QuietButton(entry.getKey(), QuietButton.Kind.OUTLINED).compact();
+            if (baseFont != null) {
+                button.setFont(UiTokens.compactButton(baseFont));
+            }
             button.addActionListener(event -> entry.getValue().run());
             strip.add(button);
         }
@@ -512,6 +516,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
 
     void addPlanReview(PlanReviewCard card) {
         dismissWelcome();
+        card.applyFont(baseFont);
         insertBeforeGlue(card);
         relayout(card);
     }
@@ -708,6 +713,9 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
                 card.applyFont(font);
                 relayout(card);
             } else if (child instanceof SmokeRunCard card) {
+                card.applyFont(font);
+                relayout(card);
+            } else if (child instanceof PlanReviewCard card) {
                 card.applyFont(font);
                 relayout(card);
             } else if (child instanceof JevRouteCard card) {

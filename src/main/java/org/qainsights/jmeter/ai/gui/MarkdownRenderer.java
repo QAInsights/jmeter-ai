@@ -108,6 +108,9 @@ class MarkdownRenderer {
         throws BadLocationException {
         // HTML breaks emitted by some models render as newlines instead of leaking
         text = replaceHtmlBreaksOutsideCode(text);
+        // One blank line around a code block comes from the renderer; drop the source's own.
+        text = text.replaceAll("(\\n[ \\t]*)+\\n(\\[CODE_BLOCK:[^\\]\\n]*\\])", "\n$2")
+                .replaceAll("(\\[CODE_BLOCK:[^\\]\\n]*\\])\\n([ \\t]*\\n)+", "$1\n");
         String[] lines = text.split("\n");
 
         SimpleAttributeSet normal = new SimpleAttributeSet();

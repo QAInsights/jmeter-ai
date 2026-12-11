@@ -14,6 +14,7 @@ final class HorizontalBlockScrollPane extends JScrollPane {
 
     HorizontalBlockScrollPane(Component view) {
         super(view, VERTICAL_SCROLLBAR_NEVER, HORIZONTAL_SCROLLBAR_AS_NEEDED);
+        org.qainsights.jmeter.ai.gui.ds.DsScrollPane.thinBar(getHorizontalScrollBar());
     }
 
     @Override

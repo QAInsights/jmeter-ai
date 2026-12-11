@@ -243,7 +243,17 @@ class TranscriptViewTest {
                 .filter(javax.swing.JTextArea.class::isInstance)
                 .map(javax.swing.JTextArea.class::cast)
                 .toList();
-        assertEquals(2, areas.size(), "expected ThinkingCard and ToolActivityGroup text areas");
+        assertEquals(1, areas.size(), "expected the ThinkingCard text area");
+        javax.swing.JLabel activityRow = java.util.Arrays.stream(view.getComponents())
+                .filter(ToolActivityGroup.class::isInstance)
+                .flatMap(c -> descendants((java.awt.Container) c))
+                .filter(javax.swing.JLabel.class::isInstance)
+                .map(javax.swing.JLabel.class::cast)
+                .filter(label -> "Inspect test plan()".equals(label.getText())
+                        || label.getText().contains("inspect_test_plan"))
+                .findFirst().orElseThrow();
+        assertEquals(zoomed.getSize(), activityRow.getFont().getSize(),
+                "activity rows must scale with zoom");
         for (javax.swing.JTextArea area : areas) {
             assertEquals(expectedMono, area.getFont().getSize(),
                     "thinking/activity body font must scale with zoom");

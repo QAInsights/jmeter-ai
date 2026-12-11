@@ -130,6 +130,7 @@ final class InteractionModeSelector extends JPanel {
                 refreshApproval();
             });
         }
+        org.qainsights.jmeter.ai.gui.ds.DsPopup.styleMenu(menu);
         menu.show(approval, 0, approval.getHeight());
     }
 

@@ -6,6 +6,7 @@ import java.awt.Color;
 import java.awt.Composite;
 import java.awt.Graphics2D;
 import java.awt.LinearGradientPaint;
+import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 
 /**
  * Shared painting logic for the rotating, Google-Gemini-style multi-color gradient
@@ -20,15 +21,13 @@ import java.awt.LinearGradientPaint;
  */
 public final class AnimatedGradientPainter {
 
-    /** The five-stop Gemini-style color cycle (blue -> purple -> pink/red -> cyan -> blue). */
-    private static final Color[] COLORS = {
-            new Color(0x42, 0x85, 0xF4),
-            new Color(0x9b, 0x51, 0xe0),
-            new Color(0xea, 0x43, 0x35),
-            new Color(0x24, 0xb4, 0xf4),
-            new Color(0x42, 0x85, 0xF4)
-    };
-    private static final float[] FRACTIONS = {0.0f, 0.25f, 0.5f, 0.75f, 1.0f};
+    /** Single-hue sweep: the theme accent travels around a hairline, so motion alone signals activity. */
+    private static Color[] colors() {
+        Color accent = ThemeColors.accent();
+        Color rest = ThemeColors.separator();
+        return new Color[] {accent, rest, rest, rest, accent};
+    }
+    private static final float[] FRACTIONS = {0.0f, 0.35f, 0.5f, 0.65f, 1.0f};
 
     private AnimatedGradientPainter() {
     }
@@ -68,7 +67,7 @@ public final class AnimatedGradientPainter {
         if (clampedAlpha < 1f) {
             g2d.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, clampedAlpha));
         }
-        LinearGradientPaint paint = new LinearGradientPaint(x1, y1, x2, y2, FRACTIONS, COLORS);
+        LinearGradientPaint paint = new LinearGradientPaint(x1, y1, x2, y2, FRACTIONS, colors());
         g2d.setPaint(paint);
         g2d.setStroke(new BasicStroke(strokeWidth));
         g2d.drawRoundRect(inset, inset, width - inset * 2, height - inset * 2, arcRadius, arcRadius);

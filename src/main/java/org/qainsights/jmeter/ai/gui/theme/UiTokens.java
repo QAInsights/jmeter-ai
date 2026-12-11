@@ -65,6 +65,16 @@ public final class UiTokens {
         return font(base, Font.BOLD, -1f);
     }
 
+    /** Standard button text: body size, bold, so actions never read smaller than the copy around them. */
+    public static Font button(Font base) {
+        return font(base, Font.BOLD, 0f);
+    }
+
+    /** Compact button text: one step below body. */
+    public static Font compactButton(Font base) {
+        return font(base, Font.PLAIN, -1f);
+    }
+
     public static Font caption(Font base) {
         return font(base, Font.PLAIN, -2f);
     }

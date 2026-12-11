@@ -57,7 +57,7 @@ final class WelcomeLinkCard extends JPanel {
         description.setAlignmentX(Component.LEFT_ALIGNMENT);
         link.setAlignmentX(Component.LEFT_ALIGNMENT);
         copy.add(title);
-        copy.add(Box.createVerticalStrut(UiTokens.SPACE_2));
+        copy.add(Box.createVerticalStrut(2));
         copy.add(description);
         copy.add(Box.createVerticalStrut(UiTokens.SPACE_1));
         link.setHorizontalTextPosition(SwingConstants.LEADING);
@@ -69,14 +69,14 @@ final class WelcomeLinkCard extends JPanel {
     }
 
     void applyFont(Font font) {
-        title.setFont(UiTokens.heading(font));
-        description.setFont(UiTokens.body(font));
+        title.setFont(UiTokens.button(font));
+        description.setFont(UiTokens.compactButton(font));
         sizeLink();
     }
 
     void applyTheme() {
         title.setForeground(ThemeColors.foreground());
-        description.setForeground(ThemeColors.secondaryText());
+        description.setForeground(ThemeColors.secondaryText(ThemeColors.canvas()));
         setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createMatteBorder(1, 0, 0, 0, ThemeColors.separator()),
                 BorderFactory.createEmptyBorder(UiTokens.SPACE_3, 0, 0, 0)));

@@ -1022,7 +1022,8 @@ public class AiChatPanel
         scrollPane.setBorder(BorderFactory.createEmptyBorder(
                 0, UiTokens.SPACE_2, 0, UiTokens.SPACE_2));
         scrollPane.getViewport().setBackground(ThemeColors.canvas());
-        scrollPane.getVerticalScrollBar().setUnitIncrement(UiTokens.SPACE_4);
+        org.qainsights.jmeter.ai.gui.ds.DsScrollPane.thinBar(scrollPane.getVerticalScrollBar());
+        org.qainsights.jmeter.ai.gui.ds.DsScrollPane.thinBar(scrollPane.getHorizontalScrollBar());
         chatPanel.add(new TranscriptScrollContainer(scrollPane), BorderLayout.CENTER);
         return chatPanel;
     }
@@ -1201,7 +1202,7 @@ public class AiChatPanel
     private JPanel createInputPanel(Font font) {
         geminiBorderPanel = new GeminiBorderPanel();
 
-        RichComposerPane input = new RichComposerPane(3, 6, 20);
+        RichComposerPane input = new RichComposerPane(2, 6, 20);
         input.setUndoRedoFallbacks(transcript.getActionMap().get("undoAction"),
                 transcript.getActionMap().get("redoAction"));
         input.setPlaceholder("Ask about your test plan, or type @ for commands & elements");

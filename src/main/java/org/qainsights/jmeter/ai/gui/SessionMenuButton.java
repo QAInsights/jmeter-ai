@@ -226,7 +226,7 @@ class SessionMenuButton extends QuietButton {
         javax.swing.JPanel footer = new javax.swing.JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 0, 0));
         footer.setOpaque(false);
         org.qainsights.jmeter.ai.gui.ds.DsButton done =
-                new org.qainsights.jmeter.ai.gui.ds.DsButton("Done", org.qainsights.jmeter.ai.gui.ds.DsButton.Kind.PRIMARY)
+                new org.qainsights.jmeter.ai.gui.ds.DsButton("Close", org.qainsights.jmeter.ai.gui.ds.DsButton.Kind.PRIMARY)
                         .compact();
         done.addActionListener(e -> dialog.dispose());
         footer.add(done);
