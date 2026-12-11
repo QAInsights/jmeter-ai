@@ -2,17 +2,55 @@ package org.qainsights.jmeter.ai.claudecode;
 
 import java.awt.BorderLayout;
 import java.awt.FlowLayout;
+import java.awt.GraphicsEnvironment;
 import java.awt.GridLayout;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.util.List;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
 import org.junit.jupiter.api.Test;
+import org.qainsights.jmeter.ai.gui.FieldComboBox;
+import org.qainsights.jmeter.ai.gui.ds.DsField;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class ClaudeCodePanelTest {
+
+    @Test
+    void cliDropdownUsesFieldComboBoxInsideDsFieldWithoutFlowLayoutCollapse() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+        org.junit.jupiter.api.Assumptions.assumeFalse(
+                hasAvailableCli(), "A configured CLI would start during panel construction");
+        SwingUtilities.invokeAndWait(() -> {
+            ClaudeCodePanel panel = new ClaudeCodePanel();
+            try {
+                AiCliAdapter cli = new ClaudeCodeCliAdapter();
+                setField(panel, "availableClis", List.of(cli));
+                setField(panel, "selectedCli", cli);
+                Method createHeader = ClaudeCodePanel.class.getDeclaredMethod("createHeaderPanel");
+                createHeader.setAccessible(true);
+                createHeader.invoke(panel);
+                Field comboField = ClaudeCodePanel.class.getDeclaredField("cliComboBox");
+                comboField.setAccessible(true);
+                JComboBox<?> combo = (JComboBox<?>) comboField.get(panel);
+
+                assertTrue(combo instanceof FieldComboBox<?>
+                        && combo.getParent() instanceof DsField);
+
+                DsField field = (DsField) combo.getParent();
+                JPanel identity = (JPanel) field.getParent();
+                identity.setSize(identity.getPreferredSize());
+                identity.doLayout();
+                assertTrue(field.getWidth() >= combo.getPreferredSize().width);
+            } catch (ReflectiveOperationException e) {
+                throw new RuntimeException(e);
+            }
+        });
+    }
 
     @Test
     void stacksActionsAtNarrowWidthsAndReturnsThemToTheHeaderRowWhenWidened() throws Exception {
@@ -55,5 +93,24 @@ class ClaudeCodePanelTest {
         header.doLayout();
         identity.doLayout();
         actions.doLayout();
+    }
+
+    private static boolean hasAvailableCli() {
+        return List.of(
+                new ClaudeCodeCliAdapter(),
+                new OpenAiCodexCliAdapter(),
+                new OpenCodeCliAdapter(),
+                new CopilotCliAdapter(),
+                new AntigravityCliAdapter(),
+                new GrokCliAdapter())
+                .stream()
+                .anyMatch(adapter -> adapter.isEnabled() && adapter.detect());
+    }
+
+    private static void setField(ClaudeCodePanel panel, String fieldName, Object value)
+            throws ReflectiveOperationException {
+        Field field = ClaudeCodePanel.class.getDeclaredField(fieldName);
+        field.setAccessible(true);
+        field.set(panel, value);
     }
 }

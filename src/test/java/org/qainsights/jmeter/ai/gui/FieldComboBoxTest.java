@@ -1,9 +1,13 @@
 package org.qainsights.jmeter.ai.gui;
 
 import java.awt.Font;
+import java.util.function.Function;
 
 import javax.swing.JList;
 import javax.swing.JLabel;
+import javax.swing.JTextField;
+import javax.swing.SwingUtilities;
+import javax.swing.border.EmptyBorder;
 
 import org.junit.jupiter.api.Test;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
@@ -26,6 +30,22 @@ class FieldComboBoxTest {
         assertInstanceOf(FieldComboUI.class, combo.getUI());
         assertFalse(combo.isOpaque());
         assertEquals(UiTokens.body(javax.swing.UIManager.getFont("Label.font")), combo.getFont());
+    }
+
+    @Test
+    void editableEditorUsesFieldStylesAfterUiRefreshAndKeepsCustomText() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            FieldComboBox<String> combo = new FieldComboBox<>(
+                    new String[] {"llama3.1", "qwen2.5"}, Function.identity());
+            combo.setEditable(true);
+
+            assertEditableEditor(combo);
+            SwingUtilities.updateComponentTreeUI(combo);
+            JTextField editor = assertEditableEditor(combo);
+            editor.setText("custom-model");
+
+            assertEquals("custom-model", combo.getEditor().getItem());
+        });
     }
 
     @Test
@@ -177,5 +197,16 @@ class FieldComboBoxTest {
         assertEquals(shell.getWidth(), popupSize.width);
         assertEquals(Math.min(itemCount, maximumRowCount) * cellHeight + insets.top + insets.bottom,
                 popupSize.height);
+    }
+
+    private static JTextField assertEditableEditor(FieldComboBox<String> combo) {
+        JTextField editor = assertInstanceOf(
+                JTextField.class, combo.getEditor().getEditorComponent());
+        assertInstanceOf(EmptyBorder.class, editor.getBorder());
+        assertFalse(editor.isOpaque());
+        assertEquals(combo.getFont(), editor.getFont());
+        assertEquals(ThemeColors.foreground(), editor.getForeground());
+        assertEquals(ThemeColors.foreground(), editor.getCaretColor());
+        return editor;
     }
 }
