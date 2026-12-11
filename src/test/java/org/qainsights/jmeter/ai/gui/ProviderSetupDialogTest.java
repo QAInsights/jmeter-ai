@@ -2,6 +2,7 @@ package org.qainsights.jmeter.ai.gui;
 
 import java.awt.Color;
 import java.awt.Component;
+import java.awt.Container;
 import java.awt.Font;
 import java.awt.FontMetrics;
 import java.awt.GraphicsEnvironment;
@@ -23,9 +24,11 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.accessibility.AccessibleRole;
+import javax.swing.AbstractButton;
 import javax.swing.BoxLayout;
 import javax.swing.JCheckBox;
 import javax.swing.JLabel;
+import javax.swing.JMenuItem;
 import javax.swing.JPanel;
 import javax.swing.JRadioButton;
 import javax.swing.JTextArea;
@@ -39,6 +42,7 @@ import org.qainsights.jmeter.ai.agent.AgentJudgmentConfig;
 import org.qainsights.jmeter.ai.agent.AgentRoutingConfig;
 import org.qainsights.jmeter.ai.agent.AgentTriageConfig;
 import org.qainsights.jmeter.ai.cli.CliProviderException;
+import org.qainsights.jmeter.ai.gui.ds.DsMnemonics;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.opencode.OpenCodeCliProvider;
 import org.qainsights.jmeter.ai.service.OllamaEmbeddingClient;
@@ -88,6 +92,39 @@ class ProviderSetupDialogTest {
                 } finally { dialog.dispose(); }
             }
         });
+    }
+
+    @Test
+    void providerSwitchAssignsMnemonicsToNewButtonsWhileDialogIsVisible() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        Field enabled = DsMnemonics.class.getDeclaredField("enabled");
+        enabled.setAccessible(true);
+        boolean originalEnabled = enabled.getBoolean(null);
+        enabled.setBoolean(null, true);
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                ProviderSetupDialog dialog = new ProviderSetupDialog(null, option -> { }, false,
+                        new ProviderConnectionTester(request -> {
+                            throw new AssertionError("Unexpected provider request");
+                        }), tempDir.resolve("provider-mnemonics.properties"));
+                try {
+                    dialog.setModal(false);
+                    dialog.setVisible(true);
+                    dialog.selectOption(ProviderSetupOption.OPENAI);
+
+                    List<AbstractButton> buttons = new ArrayList<>();
+                    collectTextButtons(dialog.getRootPane(), buttons);
+                    assertFalse(buttons.isEmpty());
+                    assertTrue(buttons.stream().allMatch(button -> button.getMnemonic() != 0));
+                    assertEquals(buttons.size(),
+                            buttons.stream().map(AbstractButton::getMnemonic).distinct().count());
+                } finally {
+                    dialog.dispose();
+                }
+            });
+        } finally {
+            enabled.setBoolean(null, originalEnabled);
+        }
     }
 
     @Test
@@ -768,6 +805,20 @@ class ProviderSetupDialogTest {
                     .orElseThrow();
         } catch (ReflectiveOperationException e) {
             throw new RuntimeException(e);
+        }
+    }
+
+    private static void collectTextButtons(Component component, List<AbstractButton> buttons) {
+        if (component instanceof AbstractButton button && !(button instanceof JMenuItem)) {
+            String text = button.getText();
+            if (text != null && !text.isBlank() && !text.regionMatches(true, 0, "<html>", 0, 6)) {
+                buttons.add(button);
+            }
+        }
+        if (component instanceof Container container) {
+            for (Component child : container.getComponents()) {
+                collectTextButtons(child, buttons);
+            }
         }
     }
 
