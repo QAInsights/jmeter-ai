@@ -37,6 +37,7 @@ import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import org.apache.jorphan.gui.JMeterUIDefaults;
 import org.qainsights.jmeter.ai.gui.ds.DsButton;
+import org.qainsights.jmeter.ai.gui.ds.DsCheckBox;
 import org.qainsights.jmeter.ai.gui.ds.DsDialog;
 import org.qainsights.jmeter.ai.gui.ds.DsField;
 import org.qainsights.jmeter.ai.gui.ds.DsScrollPane;
@@ -238,8 +239,7 @@ final class SettingsDialog extends DsDialog {
     }
 
     private static Setting toggle(JCheckBoxMenuItem item) {
-        JCheckBox box = new JCheckBox();
-        box.setOpaque(false);
+        JCheckBox box = new DsCheckBox();
         box.setSelected(item.isSelected());
         box.setEnabled(item.isEnabled());
         box.getAccessibleContext().setAccessibleName(item.getText());

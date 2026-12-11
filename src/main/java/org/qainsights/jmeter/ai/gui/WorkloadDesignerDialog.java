@@ -75,6 +75,7 @@ import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.apache.jmeter.services.FileServer;
 import org.apache.jmeter.util.JMeterUtils;
 import javax.swing.tree.TreePath;
+import org.qainsights.jmeter.ai.gui.ds.DsCheckBox;
 import org.qainsights.jmeter.ai.gui.ds.DsDialog;
 import org.qainsights.jmeter.ai.gui.ds.DsScrollPane;
 import org.qainsights.jmeter.ai.gui.ds.DsTable;
@@ -162,7 +163,7 @@ public final class WorkloadDesignerDialog extends DsDialog {
     private final PlaceholderTextField stressStep = new PlaceholderTextField();
     private final PlaceholderTextField stressDuration = new PlaceholderTextField();
     private final PlaceholderTextField rampDown = new PlaceholderTextField();
-    private final JCheckBox rampDownEnabled = new JCheckBox("Enable");
+    private final JCheckBox rampDownEnabled = new DsCheckBox("Enable");
     private final FieldComboBox<ArrivalMode> arrivalModeCombo =
             new FieldComboBox<>(ArrivalMode.values(), ArrivalMode::toString);
     private final DefaultTableModel customStageModel = new DefaultTableModel(
