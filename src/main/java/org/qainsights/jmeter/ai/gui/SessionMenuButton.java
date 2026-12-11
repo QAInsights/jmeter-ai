@@ -159,7 +159,8 @@ class SessionMenuButton extends QuietButton {
 
     private void showSettingsDialog() {
         new SettingsDialog(resolveOwnerWindow(), dialog -> SettingsDialog.fromMenu(
-                PreferencesMenuBuilder.build(dialog), telemetryToggleItem(dialog))).setVisible(true);
+                PreferencesMenuBuilder.build(dialogParent, dialog, UserPropertiesWriter.resolve()),
+                telemetryToggleItem(dialog))).setVisible(true);
     }
 
     private void addExtraActions(ExtraActions actions) {
