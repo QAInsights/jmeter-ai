@@ -306,10 +306,17 @@ public final class AgentLoop {
         }
     }
 
+    /** Large enough that copied activity holds whole tool results; bounds what the transcript keeps per call. */
+    static final int MAX_ACTIVITY_RESULT_CHARS = 20_000;
+
     private static String truncate(String s) {
         if (s == null) {
             return "";
         }
-        return s.length() <= 300 ? s : s.substring(0, 300) + "\u2026";
+        if (s.length() <= MAX_ACTIVITY_RESULT_CHARS) {
+            return s;
+        }
+        return s.substring(0, MAX_ACTIVITY_RESULT_CHARS)
+                + "\u2026 (" + (s.length() - MAX_ACTIVITY_RESULT_CHARS) + " more characters)";
     }
 }
