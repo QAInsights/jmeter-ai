@@ -252,6 +252,7 @@ class ModelPickerPopup extends JDialog {
         getContentPane().add(filterField, BorderLayout.NORTH);
         modelScroll = new JScrollPane(modelList);
         modelScroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+        org.qainsights.jmeter.ai.gui.ds.DsScrollPane.thinBar(modelScroll.getVerticalScrollBar());
         modelScroll.setBorder(BorderFactory.createLineBorder(ThemeColors.separator()));
         modelScroll.getViewport().setBackground(ThemeColors.elevatedSurface());
         getContentPane().add(modelScroll, BorderLayout.CENTER);

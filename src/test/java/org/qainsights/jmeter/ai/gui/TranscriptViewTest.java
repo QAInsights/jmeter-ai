@@ -243,7 +243,17 @@ class TranscriptViewTest {
                 .filter(javax.swing.JTextArea.class::isInstance)
                 .map(javax.swing.JTextArea.class::cast)
                 .toList();
-        assertEquals(2, areas.size(), "expected ThinkingCard and ToolActivityGroup text areas");
+        assertEquals(1, areas.size(), "expected the ThinkingCard text area");
+        javax.swing.JLabel activityRow = java.util.Arrays.stream(view.getComponents())
+                .filter(ToolActivityGroup.class::isInstance)
+                .flatMap(c -> descendants((java.awt.Container) c))
+                .filter(javax.swing.JLabel.class::isInstance)
+                .map(javax.swing.JLabel.class::cast)
+                .filter(label -> "Inspect test plan()".equals(label.getText())
+                        || label.getText().contains("inspect_test_plan"))
+                .findFirst().orElseThrow();
+        assertEquals(zoomed.getSize(), activityRow.getFont().getSize(),
+                "activity rows must scale with zoom");
         for (javax.swing.JTextArea area : areas) {
             assertEquals(expectedMono, area.getFont().getSize(),
                     "thinking/activity body font must scale with zoom");
@@ -263,5 +273,44 @@ class TranscriptViewTest {
                 child instanceof java.awt.Container nested
                         ? java.util.stream.Stream.concat(java.util.stream.Stream.of(child), descendants(nested))
                         : java.util.stream.Stream.of(child));
+    }
+
+    @Test
+    void errorRecoveryActionsGrowToASecondRowWhenTheyWrap() throws Exception {
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            TranscriptView view = new TranscriptView(new java.awt.Font("SansSerif", java.awt.Font.PLAIN, 13));
+            view.addErrorRecoveryActions(java.util.List.of(
+                    java.util.Map.entry("Set up Claude Code CLI", () -> { }),
+                    java.util.Map.entry("Retry", () -> { })));
+            javax.swing.JButton retry = descendants(view)
+                    .filter(javax.swing.JButton.class::isInstance).map(javax.swing.JButton.class::cast)
+                    .filter(button -> "Retry".equals(button.getText())).findFirst().orElseThrow();
+            java.awt.Container strip = retry.getParent();
+
+            view.setSize(1000, 600);
+            layoutTree(view);
+            int oneRow = strip.getHeight();
+            view.setSize(retry.getPreferredSize().width + 150, 600);
+            layoutTree(view);
+            layoutTree(view);
+
+            assertTrue(strip.getHeight() > oneRow, "strip should grow when actions wrap");
+            assertTrue(retry.getY() + retry.getHeight() <= strip.getHeight(), "Retry must be fully visible");
+        });
+    }
+
+    private static void layoutTree(java.awt.Container root) {
+        descendants(root).forEach(java.awt.Component::invalidate);
+        root.invalidate();
+        layoutRecursively(root);
+    }
+
+    private static void layoutRecursively(java.awt.Container container) {
+        container.doLayout();
+        for (java.awt.Component child : container.getComponents()) {
+            if (child instanceof java.awt.Container nested) {
+                layoutRecursively(nested);
+            }
+        }
     }
 }

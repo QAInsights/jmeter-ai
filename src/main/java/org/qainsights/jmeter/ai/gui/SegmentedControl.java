@@ -134,7 +134,7 @@ final class SegmentedControl<T> extends JComponent {
     void refreshFonts() {
         java.awt.Font base = UIManager.getFont("Button.font");
         for (SegmentButton button : buttons) {
-            button.setFont(UiTokens.caption(base));
+            button.setFont(UiTokens.compactButton(base));
         }
         revalidate();
         repaint();

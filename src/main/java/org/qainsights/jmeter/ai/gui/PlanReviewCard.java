@@ -3,6 +3,7 @@ package org.qainsights.jmeter.ai.gui;
 import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Dimension;
+import java.awt.Font;
 import java.awt.FlowLayout;
 import java.awt.Graphics;
 import java.util.ArrayList;
@@ -64,6 +65,8 @@ final class PlanReviewCard extends DsCard {
     };
     private final Map<NodeId, JCheckBox> choices = new LinkedHashMap<>();
     private final List<JLabel> labels = new ArrayList<>();
+    private Font baseFont;
+    private final List<JLabel> changedNames = new ArrayList<>();
     private final List<DiffText> values = new ArrayList<>();
     private final DsButton reject = button("Reject", DsButton.Kind.GHOST);
     private final DsButton acceptRun = button("Accept all for the rest of this run", DsButton.Kind.GHOST);
@@ -89,6 +92,7 @@ final class PlanReviewCard extends DsCard {
         scroll.setOpaque(false);
         scroll.getViewport().setOpaque(false);
         scroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        org.qainsights.jmeter.ai.gui.ds.DsScrollPane.thinBar(scroll.getVerticalScrollBar());
         scroll.getVerticalScrollBar().setUnitIncrement(UiTokens.CONTROL_HEIGHT);
         body().add(scroll, BorderLayout.CENTER);
         body().add(result, BorderLayout.SOUTH);
@@ -126,6 +130,7 @@ final class PlanReviewCard extends DsCard {
 
     private void renderTree(List<Group> groups, boolean selectable) {
         rows.removeAll();
+        changedNames.clear();
         labels.clear();
         values.clear();
         Map<NodeId, DiffBranch> branches = new LinkedHashMap<>();
@@ -185,6 +190,9 @@ final class PlanReviewCard extends DsCard {
             heading.add(branch.check);
         }
         JLabel name = node == null ? text(branch.path.name()) : plainLabel(node.name());
+        if (node != null) {
+            changedNames.add(name);
+        }
         name.setIcon(icon(branch.path));
         heading.add(name);
         if (node != null) {
@@ -384,7 +392,7 @@ final class PlanReviewCard extends DsCard {
     }
 
     void rejected() {
-        collapse("Rejected, no changes made");
+        collapse("Rejected, no changes made", ThemeColors::secondaryText);
     }
 
     void rejectUnavailable() {
@@ -393,7 +401,7 @@ final class PlanReviewCard extends DsCard {
 
     void stopped() {
         Telemetry.record(TelemetryFeature.REVIEW_STOPPED);
-        collapse("Stopped, no changes made");
+        collapse("Stopped, no changes made", ThemeColors::warning);
     }
 
     void stale() {
@@ -442,7 +450,7 @@ final class PlanReviewCard extends DsCard {
             var insets = getInsets();
             View view = getUI().getRootView(this);
             int available = Math.max(1, contentWidth() - indentation - UiTokens.SPACE_3);
-            int labelWidth = Math.min(120, available / 3);
+            int labelWidth = Math.min(180, available * 2 / 5);
             int width = label ? labelWidth : available - labelWidth - UiTokens.SPACE_2;
             view.setSize(Math.max(1, width), Integer.MAX_VALUE);
             return new Dimension(label ? labelWidth : 0, (int) Math.ceil(view.getPreferredSpan(View.Y_AXIS))
@@ -483,7 +491,7 @@ final class PlanReviewCard extends DsCard {
         }
         Telemetry.record(applied.size() != changes.groups().size() ? TelemetryFeature.REVIEW_ACCEPT_PARTIAL
                 : acceptForRun ? TelemetryFeature.REVIEW_ACCEPT_REST_OF_RUN : TelemetryFeature.REVIEW_ACCEPT_ALL);
-        collapse("Applied " + applied.size() + " of " + changes.groups().size() + " changes");
+        collapse("Applied " + applied.size() + " of " + changes.groups().size() + " changes", ThemeColors::success);
         renderTree(applied, false);
         applyTheme();
         DsButton view = button("View diff", DsButton.Kind.GHOST);
@@ -496,7 +504,7 @@ final class PlanReviewCard extends DsCard {
         undoButton.addActionListener(event -> {
             if (undo.getAsBoolean()) {
                 Telemetry.record(TelemetryFeature.REVIEW_UNDO);
-                collapse("Undone");
+                collapse("Undone", ThemeColors::secondaryText);
             } else {
                 result.setText("Undo unavailable while an agent is running or after the plan changes.");
                 result.setVisible(true);
@@ -504,6 +512,7 @@ final class PlanReviewCard extends DsCard {
         });
         actions.add(view);
         actions.add(undoButton);
+        applyTheme();
         footer();
     }
 
@@ -513,9 +522,11 @@ final class PlanReviewCard extends DsCard {
         actions.repaint();
     }
 
-    private void collapse(String title) {
+    private void collapse(String title, java.util.function.Supplier<java.awt.Color> status) {
         stopWaiting();
         setTitle(title);
+        titleLabel().setIcon(ActionIcons.statusDot(UiTokens.SPACE_2, status));
+        titleLabel().setIconTextGap(UiTokens.SPACE_2);
         setHeaderTrailing(null);
         notice.setVisible(false);
         scroll.setVisible(false);
@@ -525,17 +536,36 @@ final class PlanReviewCard extends DsCard {
         repaint();
     }
 
+    /** Sizes the card from the transcript font so it follows chat zoom. */
+    void applyFont(Font font) {
+        baseFont = font;
+        applyTheme();
+        revalidate();
+    }
+
     void applyTheme() {
         refreshTheme();
+        Font base = baseFont != null ? baseFont : javax.swing.UIManager.getFont("Label.font");
+        Font bodyFont = UiTokens.body(base);
+        titleLabel().setFont(UiTokens.button(base));
+        for (Component action : actions.getComponents()) {
+            action.setFont(UiTokens.body(base));
+        }
         for (JLabel label : labels) {
             label.setForeground(ThemeColors.secondaryText());
-            label.setFont(UiTokens.caption(label.getFont()));
+            label.setFont(bodyFont);
         }
+        for (JLabel label : changedNames) {
+            label.setForeground(ThemeColors.foreground());
+            label.setFont(UiTokens.button(base));
+        }
+        notice.setFont(bodyFont);
+        result.setFont(bodyFont);
         notice.setForeground(ThemeColors.secondaryText());
         result.setForeground(ThemeColors.secondaryText());
         values.forEach(value -> {
             value.setForeground(value.label ? ThemeColors.secondaryText() : ThemeColors.foreground());
-            value.setFont(UiTokens.caption(value.getFont()));
+            value.setFont(UiTokens.compactButton(base));
             if (value.accentStart >= 0) {
                 SimpleAttributeSet accent = new SimpleAttributeSet();
                 StyleConstants.setForeground(accent, ThemeColors.accent());

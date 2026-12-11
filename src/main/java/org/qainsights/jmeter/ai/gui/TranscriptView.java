@@ -262,7 +262,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         Color bg = ThemeColors.subtleSurface();
         Color tone = color != null ? color : ThemeColors.secondaryText(bg);
         styleSystemNote(note, tone, bg);
-        note.setFont(UiTokens.caption(baseFont != null ? baseFont : note.getFont()));
+        note.setFont(UiTokens.compactButton(baseFont != null ? baseFont : note.getFont()));
         note.setAlignmentX(Component.LEFT_ALIGNMENT);
         insertBeforeGlue(note);
         relayout(note);
@@ -301,8 +301,9 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
     }
 
     private static void styleSystemNote(JTextArea note, Color tone, Color bg) {
-        note.setForeground(tone);
-        note.setBackground(bg);
+        boolean status = !tone.equals(ThemeColors.secondaryText(bg));
+        note.setForeground(status ? ThemeColors.foreground() : tone);
+        note.setBackground(status ? ThemeColors.blend(tone, bg, 0.12f) : bg);
         note.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createMatteBorder(0, 3, 0, 0, tone),
                 BorderFactory.createEmptyBorder(
@@ -329,12 +330,29 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         if (actions == null || actions.isEmpty()) {
             return;
         }
-        JPanel strip = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, UiTokens.SPACE_2, 0));
+        WrapLayout wrap = new WrapLayout(java.awt.FlowLayout.LEFT, UiTokens.SPACE_2, UiTokens.SPACE_1);
+        // Height follows the wrapped row count so a second row of actions is not clipped.
+        JPanel strip = new JPanel(wrap) {
+            @Override
+            public Dimension getPreferredSize() {
+                java.awt.Container parent = getParent();
+                int width = parent == null ? 0 : parent.getWidth();
+                return width > 0 ? wrap.preferredLayoutSizeForWidth(this, width) : super.getPreferredSize();
+            }
+
+            @Override
+            public Dimension getMaximumSize() {
+                return new Dimension(Integer.MAX_VALUE, getPreferredSize().height);
+            }
+        };
         strip.setOpaque(false);
-        strip.setBorder(BorderFactory.createEmptyBorder(0, UiTokens.SPACE_2, UiTokens.SPACE_2, UiTokens.SPACE_2));
+        strip.setBorder(BorderFactory.createEmptyBorder(0, UiTokens.SPACE_2, UiTokens.SPACE_1, UiTokens.SPACE_2));
         strip.setAlignmentX(Component.LEFT_ALIGNMENT);
         for (java.util.Map.Entry<String, Runnable> entry : actions) {
             QuietButton button = new QuietButton(entry.getKey(), QuietButton.Kind.OUTLINED).compact();
+            if (baseFont != null) {
+                button.setFont(UiTokens.body(baseFont));
+            }
             button.addActionListener(event -> entry.getValue().run());
             strip.add(button);
         }
@@ -512,6 +530,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
 
     void addPlanReview(PlanReviewCard card) {
         dismissWelcome();
+        card.applyFont(baseFont);
         insertBeforeGlue(card);
         relayout(card);
     }
@@ -561,7 +580,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         footer.add(summaryLabel, java.awt.BorderLayout.CENTER);
 
         QuietButton undoBtn = new QuietButton("Undo changes", QuietButton.Kind.OUTLINED).compact();
-        undoBtn.setFont(UiTokens.caption(baseFont != null ? baseFont : undoBtn.getFont()));
+        undoBtn.setFont(UiTokens.body(baseFont != null ? baseFont : undoBtn.getFont()));
         undoBtn.addActionListener(e -> undoAction.run());
         footer.add(undoBtn, java.awt.BorderLayout.EAST);
 
@@ -708,6 +727,9 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
                 card.applyFont(font);
                 relayout(card);
             } else if (child instanceof SmokeRunCard card) {
+                card.applyFont(font);
+                relayout(card);
+            } else if (child instanceof PlanReviewCard card) {
                 card.applyFont(font);
                 relayout(card);
             } else if (child instanceof JevRouteCard card) {

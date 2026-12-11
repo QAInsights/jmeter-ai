@@ -153,6 +153,10 @@ public final class ThemeColors {
 
     /** De-emphasized text (hints, placeholders, status lines). */
     public static Color secondaryText() {
+        return secondaryText(canvas());
+    }
+
+    private static Color rawSecondaryText() {
         Color c = UIManager.getColor("Label.disabledForeground");
         if (c == null) {
             c = UIManager.getColor("textInactiveText");
@@ -167,9 +171,9 @@ public final class ThemeColors {
     /** Secondary text adjusted to meet WCAG AA contrast against the given background. */
     public static Color secondaryText(Color background) {
         if (background == null) {
-            return secondaryText();
+            return rawSecondaryText();
         }
-        Color preferred = secondaryText();
+        Color preferred = rawSecondaryText();
         if (contrastRatio(preferred, background) >= 4.5) {
             return preferred;
         }

@@ -184,6 +184,19 @@ class DsComponentsTest {
     }
 
     @Test
+    void thinScrollBarSurvivesLookAndFeelRefresh() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            javax.swing.JScrollBar bar = new javax.swing.JScrollBar(javax.swing.JScrollBar.VERTICAL);
+            DsScrollPane.thinBar(bar);
+            Object thinUi = bar.getUI().getClass();
+
+            bar.updateUI();
+
+            assertEquals(thinUi, bar.getUI().getClass());
+        });
+    }
+
+    @Test
     void dsDialogEliminatesOsChromePreservesTitleAndHandlesEscapeResizeAndMaximize() throws Exception {
         Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "Requires display (Xvfb) for JDialog");
         SwingUtilities.invokeAndWait(() -> {

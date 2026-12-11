@@ -148,7 +148,7 @@ class ContextStatsLabel extends JLabel {
                         ? new BasicStroke(2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND)
                         : new BasicStroke(2f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND,
                                 10f, new float[] { 2f, 2f }, 0f));
-                g2.setColor(ThemeColors.separator());
+                g2.setColor(ThemeColors.blend(ThemeColors.secondaryText(), ThemeColors.elevatedSurface(), 0.55f));
                 g2.drawOval(x + pad, y + pad, diameter, diameter);
 
                 int angle = Math.max(usageRatio > 0 ? 12 : 0, (int) Math.round(usageRatio * 360.0));

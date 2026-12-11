@@ -201,7 +201,7 @@ public class DsButton extends JButton {
         Font resolved = base != null ? base : getFont();
         setFont(bodyFont
                 ? UiTokens.body(resolved)
-                : compact ? UiTokens.caption(resolved) : UiTokens.label(resolved));
+                : compact ? UiTokens.compactButton(resolved) : UiTokens.button(resolved));
         setForeground(foregroundFor());
     }
 

@@ -1,17 +1,30 @@
 package org.qainsights.jmeter.ai.gui.ds;
 
+import java.awt.BasicStroke;
 import java.awt.BorderLayout;
+import java.awt.Color;
 import java.awt.Component;
 import java.awt.Font;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.awt.RenderingHints;
+import java.awt.geom.Path2D;
+import javax.swing.AbstractButton;
 import javax.swing.BorderFactory;
+import javax.swing.ButtonModel;
+import javax.swing.Icon;
+import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JMenu;
 import javax.swing.JMenuItem;
 import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
+import javax.swing.JRadioButtonMenuItem;
 import javax.swing.JSeparator;
 import javax.swing.UIManager;
+import javax.swing.plaf.basic.BasicCheckBoxMenuItemUI;
+import javax.swing.plaf.basic.BasicMenuItemUI;
+import javax.swing.plaf.basic.BasicMenuUI;
+import javax.swing.plaf.basic.BasicRadioButtonMenuItemUI;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiElevation;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
@@ -75,21 +88,159 @@ public class DsPopup extends JPanel {
 
     private static void styleComponent(Component component, Font body) {
         if (component instanceof JMenu subMenu) {
-            subMenu.setFont(body);
-            subMenu.setForeground(ThemeColors.foreground());
-            subMenu.setBackground(ThemeColors.popupBackground());
-            subMenu.setBorder(BorderFactory.createEmptyBorder(
-                    UiTokens.SPACE_1 + 1, UiTokens.SPACE_2, UiTokens.SPACE_1 + 1, UiTokens.SPACE_2));
+            subMenu.setUI(new MenuUi());
+            styleItem(subMenu, body);
             styleMenu(subMenu.getPopupMenu());
         } else if (component instanceof JMenuItem item) {
-            item.setFont(body);
-            item.setForeground(ThemeColors.foreground());
-            item.setBackground(ThemeColors.popupBackground());
-            item.setBorder(BorderFactory.createEmptyBorder(
-                    UiTokens.SPACE_1 + 1, UiTokens.SPACE_2, UiTokens.SPACE_1 + 1, UiTokens.SPACE_2));
+            if (item instanceof JRadioButtonMenuItem) {
+                item.setUI(new RadioItemUi());
+            } else if (item instanceof JCheckBoxMenuItem) {
+                item.setUI(new CheckItemUi());
+            } else if (item.getClass() == JMenuItem.class || !(item.getUI() instanceof ItemUi)) {
+                item.setUI(new ItemUi());
+            }
+            styleItem(item, body);
         } else if (component instanceof JSeparator separator) {
             separator.setForeground(ThemeColors.separator());
             separator.setBackground(ThemeColors.popupBackground());
+        }
+    }
+
+    private static void styleItem(JMenuItem item, Font body) {
+        item.setOpaque(false);
+        item.setFont(body);
+        item.setForeground(ThemeColors.foreground());
+        item.setBackground(ThemeColors.popupBackground());
+        item.setBorder(BorderFactory.createEmptyBorder(
+                UiTokens.SPACE_1 + 2, UiTokens.SPACE_2, UiTokens.SPACE_1 + 2, UiTokens.SPACE_3));
+    }
+
+    private static void paintRow(Graphics graphics, JMenuItem item) {
+        ButtonModel model = item.getModel();
+        boolean active = item.isEnabled()
+                && (model.isArmed() || (item instanceof JMenu && model.isSelected()));
+        if (!active) {
+            return;
+        }
+        Graphics2D g2 = (Graphics2D) graphics.create();
+        try {
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setColor(ThemeColors.hoverBackground());
+            g2.fillRoundRect(0, 0, item.getWidth(), item.getHeight(),
+                    UiTokens.RADIUS_SMALL, UiTokens.RADIUS_SMALL);
+        } finally {
+            g2.dispose();
+        }
+    }
+
+    private static final class ItemUi extends BasicMenuItemUI {
+        @Override
+        protected void installDefaults() {
+            super.installDefaults();
+            selectionForeground = ThemeColors.foreground();
+            disabledForeground = ThemeColors.secondaryText(ThemeColors.popupBackground());
+        }
+
+        @Override
+        protected void paintBackground(Graphics graphics, JMenuItem item, Color background) {
+            paintRow(graphics, item);
+        }
+    }
+
+    private static final class MenuUi extends BasicMenuUI {
+        @Override
+        protected void installDefaults() {
+            super.installDefaults();
+            selectionForeground = ThemeColors.foreground();
+            arrowIcon = new StateIcon(StateIcon.Kind.ARROW);
+        }
+
+        @Override
+        protected void paintBackground(Graphics graphics, JMenuItem item, Color background) {
+            paintRow(graphics, item);
+        }
+    }
+
+    private static final class CheckItemUi extends BasicCheckBoxMenuItemUI {
+        @Override
+        protected void installDefaults() {
+            super.installDefaults();
+            selectionForeground = ThemeColors.foreground();
+            disabledForeground = ThemeColors.secondaryText(ThemeColors.popupBackground());
+            checkIcon = new StateIcon(StateIcon.Kind.CHECK);
+        }
+
+        @Override
+        protected void paintBackground(Graphics graphics, JMenuItem item, Color background) {
+            paintRow(graphics, item);
+        }
+    }
+
+    private static final class RadioItemUi extends BasicRadioButtonMenuItemUI {
+        @Override
+        protected void installDefaults() {
+            super.installDefaults();
+            selectionForeground = ThemeColors.foreground();
+            disabledForeground = ThemeColors.secondaryText(ThemeColors.popupBackground());
+            checkIcon = new StateIcon(StateIcon.Kind.CHECK);
+        }
+
+        @Override
+        protected void paintBackground(Graphics graphics, JMenuItem item, Color background) {
+            paintRow(graphics, item);
+        }
+    }
+
+    /** Vector check mark (selected state only) and submenu arrow, drawn in theme colors. */
+    private static final class StateIcon implements Icon {
+        enum Kind { CHECK, ARROW }
+
+        private static final int SIZE = 14;
+        private final Kind kind;
+
+        StateIcon(Kind kind) {
+            this.kind = kind;
+        }
+
+        @Override
+        public void paintIcon(Component component, Graphics graphics, int x, int y) {
+            boolean enabled = component.isEnabled();
+            if (kind == Kind.CHECK
+                    && !(component instanceof AbstractButton button && button.isSelected())) {
+                return;
+            }
+            Graphics2D g2 = (Graphics2D) graphics.create();
+            try {
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
+                g2.setStroke(new BasicStroke(1.6f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                Path2D path = new Path2D.Float();
+                if (kind == Kind.CHECK) {
+                    g2.setColor(enabled ? ThemeColors.accent()
+                            : ThemeColors.secondaryText(ThemeColors.popupBackground()));
+                    path.moveTo(x + 2.5, y + 7.5);
+                    path.lineTo(x + 5.8, y + 10.5);
+                    path.lineTo(x + 11.5, y + 3.8);
+                } else {
+                    g2.setColor(ThemeColors.secondaryText(ThemeColors.popupBackground()));
+                    path.moveTo(x + 5, y + 3.5);
+                    path.lineTo(x + 9, y + 7);
+                    path.lineTo(x + 5, y + 10.5);
+                }
+                g2.draw(path);
+            } finally {
+                g2.dispose();
+            }
+        }
+
+        @Override
+        public int getIconWidth() {
+            return SIZE;
+        }
+
+        @Override
+        public int getIconHeight() {
+            return SIZE;
         }
     }
 }

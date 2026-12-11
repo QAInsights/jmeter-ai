@@ -55,9 +55,9 @@ final class GatewayEndpointSection extends JPanel {
         String savedModels = AiConfig.getProperty(modelsKey, "");
         expanded = !savedBaseUrl.isBlank() || !savedHeaders.isBlank() || !savedModels.isBlank();
 
-        toggleButton = new QuietButton(toggleLabel(expanded), QuietButton.Kind.GHOST).compact();
+        toggleButton = new QuietButton(toggleLabel(expanded), QuietButton.Kind.GHOST);
         toggleButton.setAlignmentX(Component.LEFT_ALIGNMENT);
-        toggleButton.setForeground(ThemeColors.secondaryText());
+        toggleButton.setForeground(ThemeColors.foreground());
         toggleButton.addActionListener(e -> setExpanded(!expanded));
         add(toggleButton);
 

@@ -141,6 +141,7 @@ class ReasoningControls extends JPanel {
             group.add(item);
             menu.add(item);
         }
+        org.qainsights.jmeter.ai.gui.ds.DsPopup.styleMenu(menu);
         menu.show(effortButton, 0, effortButton.getHeight());
     }
 

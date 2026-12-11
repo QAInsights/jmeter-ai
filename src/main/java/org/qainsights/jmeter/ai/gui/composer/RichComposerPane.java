@@ -292,7 +292,15 @@ public class RichComposerPane extends JTextPane {
             g2.setFont(getFont().deriveFont(Font.PLAIN));
             Insets insets = getInsets();
             FontMetrics metrics = g2.getFontMetrics();
-            g2.drawString(placeholder, insets.left, insets.top + metrics.getAscent());
+            String shown = placeholder;
+            int available = getWidth() - insets.left - insets.right;
+            if (available > 0 && metrics.stringWidth(shown) > available) {
+                while (shown.length() > 1 && metrics.stringWidth(shown + "\u2026") > available) {
+                    shown = shown.substring(0, shown.length() - 1);
+                }
+                shown = shown.stripTrailing() + "\u2026";
+            }
+            g2.drawString(shown, insets.left, insets.top + metrics.getAscent());
         } finally {
             g2.dispose();
         }

@@ -10,9 +10,7 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.SwingUtilities;
-import javax.swing.JTextArea;
 import javax.swing.Timer;
-import javax.swing.text.DefaultCaret;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 
@@ -30,7 +28,13 @@ class ToolActivityGroup extends JPanel {
 
     private final JLabel headerLabel;
     private final SpinnerIcon spinner = new SpinnerIcon(12);
-    private final JTextArea bodyArea;
+    private static final String CALL_PREFIX = "\u2192";
+    private static final String RESULT_PREFIX = "\u2190";
+    private static final String ROW_KIND = "fw.activity.kind";
+
+    private final RowsPanel rows;
+    private final StringBuilder text = new StringBuilder();
+    private Font rowFont;
     private final JPanel bodyWrapper;
     private final Timer spinnerTimer;
     private final long startedAtNanos = System.nanoTime();
@@ -68,19 +72,32 @@ class ToolActivityGroup extends JPanel {
         );
         add(headerLabel, BorderLayout.NORTH);
 
-        bodyArea = new JTextArea();
-        bodyArea.setEditable(false);
-        ((DefaultCaret) bodyArea.getCaret()).setUpdatePolicy(DefaultCaret.NEVER_UPDATE);
-        bodyArea.setOpaque(false);
-        bodyArea.setLineWrap(true);
-        bodyArea.setWrapStyleWord(true);
-        bodyArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 11));
-        bodyArea.setForeground(ThemeColors.secondaryText(ThemeColors.subtleSurface()));
-        bodyArea.setBorder(BorderFactory.createEmptyBorder(
+        rows = new RowsPanel();
+        javax.swing.JPopupMenu copyMenu = new javax.swing.JPopupMenu();
+        javax.swing.JMenuItem copyItem = new javax.swing.JMenuItem("Copy activity");
+        copyItem.addActionListener(e -> java.awt.Toolkit.getDefaultToolkit().getSystemClipboard()
+                .setContents(new java.awt.datatransfer.StringSelection(text.toString()), null));
+        copyMenu.add(copyItem);
+        copyMenu.addPopupMenuListener(new javax.swing.event.PopupMenuListener() {
+            @Override
+            public void popupMenuWillBecomeVisible(javax.swing.event.PopupMenuEvent e) {
+                org.qainsights.jmeter.ai.gui.ds.DsPopup.styleMenu(copyMenu);
+            }
+
+            @Override
+            public void popupMenuWillBecomeInvisible(javax.swing.event.PopupMenuEvent e) {
+            }
+
+            @Override
+            public void popupMenuCanceled(javax.swing.event.PopupMenuEvent e) {
+            }
+        });
+        rows.setComponentPopupMenu(copyMenu);
+        rows.setBorder(BorderFactory.createEmptyBorder(
                 0, UiTokens.SPACE_4, UiTokens.SPACE_3, UiTokens.SPACE_3));
 
         JScrollPane bodyScroll = new JScrollPane(
-                bodyArea,
+                rows,
                 javax.swing.ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED,
                 javax.swing.ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER) {
             @Override
@@ -90,6 +107,7 @@ class ToolActivityGroup extends JPanel {
                 return new java.awt.Dimension(pref.width, Math.min(pref.height, cap));
             }
         };
+        org.qainsights.jmeter.ai.gui.ds.DsScrollPane.style(bodyScroll, false);
         bodyScroll.setBorder(BorderFactory.createEmptyBorder());
         bodyScroll.setOpaque(false);
         bodyScroll.getViewport().setOpaque(false);
@@ -157,13 +175,14 @@ class ToolActivityGroup extends JPanel {
     /** Appends one tool-activity line to the group body. */
     void addLine(String line) {
         lineCount++;
-        if (line != null && line.startsWith("\u2192")) {
+        if (line != null && line.startsWith(CALL_PREFIX)) {
             toolCallCount++;
         }
-        if (bodyArea.getDocument().getLength() > 0) {
-            bodyArea.append("\n");
+        if (text.length() > 0) {
+            text.append('\n');
         }
-        bodyArea.append(line);
+        text.append(line);
+        rows.add(row(line == null ? "" : line));
         updateHeader();
         revalidate();
     }
@@ -211,7 +230,7 @@ class ToolActivityGroup extends JPanel {
 
     /** The activity text (one call per line). */
     String getText() {
-        return bodyArea.getText();
+        return text.toString();
     }
 
     void applyFont(Font font) {
@@ -219,14 +238,18 @@ class ToolActivityGroup extends JPanel {
             return;
         }
         headerLabel.setFont(UiTokens.label(font));
-        int monoSize = Math.max(9, Math.round(font.getSize2D() - 2f));
-        bodyArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, monoSize));
+        rowFont = font;
+        for (java.awt.Component child : rows.getComponents()) {
+            styleRow((JLabel) child);
+        }
         revalidate();
         repaint();
     }
 
     void applyTheme() {
-        bodyArea.setForeground(ThemeColors.secondaryText(ThemeColors.subtleSurface()));
+        for (java.awt.Component child : rows.getComponents()) {
+            styleRow((JLabel) child);
+        }
         updateHeader();
         repaint();
     }
@@ -256,27 +279,91 @@ class ToolActivityGroup extends JPanel {
         super.paintComponent(graphics);
     }
 
+    private JLabel row(String line) {
+        boolean call = line.startsWith(CALL_PREFIX);
+        boolean result = line.startsWith(RESULT_PREFIX);
+        String body = call || result ? line.substring(1).strip() : line.strip();
+        String[] parts = body.split("\\R");
+        String shown = parts.length == 0 ? "" : parts[0].strip();
+        if (result && parts.length > 1) {
+            shown = "Returned " + parts.length + " lines";
+        }
+        JLabel label = new JLabel(shown);
+        label.putClientProperty(ROW_KIND, call ? "call" : body.startsWith("ERROR") ? "error" : "detail");
+        if (!shown.equals(body)) {
+            String tip = body.length() > 1200 ? body.substring(0, 1200) + "\u2026" : body;
+            label.setToolTipText("<html><pre>" + tip.replace("&", "&amp;").replace("<", "&lt;") + "</pre></html>");
+        } else {
+            label.setToolTipText(shown);
+        }
+        label.setAlignmentX(LEFT_ALIGNMENT);
+        label.setInheritsPopupMenu(true);
+        styleRow(label);
+        return label;
+    }
+
+    private void styleRow(JLabel label) {
+        Object kind = label.getClientProperty(ROW_KIND);
+        Font base = rowFont != null ? rowFont : label.getFont();
+        boolean call = "call".equals(kind);
+        label.setFont(call ? UiTokens.body(base) : UiTokens.caption(base));
+        label.setForeground("error".equals(kind) ? ThemeColors.error()
+                : call ? ThemeColors.foreground() : ThemeColors.secondaryText(ThemeColors.subtleSurface()));
+        label.setBorder(BorderFactory.createEmptyBorder(
+                call ? UiTokens.SPACE_1 : 0, call ? 0 : UiTokens.SPACE_3, call ? 0 : UiTokens.SPACE_1, 0));
+    }
+
+    /** Rows track the viewport width so long lines truncate instead of scrolling sideways. */
+    private static final class RowsPanel extends JPanel implements javax.swing.Scrollable {
+        RowsPanel() {
+            setLayout(new javax.swing.BoxLayout(this, javax.swing.BoxLayout.Y_AXIS));
+            setOpaque(false);
+        }
+
+        @Override
+        public java.awt.Dimension getPreferredScrollableViewportSize() {
+            return getPreferredSize();
+        }
+
+        @Override
+        public int getScrollableUnitIncrement(java.awt.Rectangle visible, int orientation, int direction) {
+            return 16;
+        }
+
+        @Override
+        public int getScrollableBlockIncrement(java.awt.Rectangle visible, int orientation, int direction) {
+            return Math.max(16, visible.height - 16);
+        }
+
+        @Override
+        public boolean getScrollableTracksViewportWidth() {
+            return true;
+        }
+
+        @Override
+        public boolean getScrollableTracksViewportHeight() {
+            return false;
+        }
+    }
+
     private void updateHeader() {
-        String chevron = collapsed ? "▸ " : "▾ ";
+        String chevron = collapsed ? "\u25B8 " : "\u25BE ";
         int displayCount = toolCallCount > 0 ? toolCallCount : lineCount;
         headerLabel.setForeground(running
                 ? ThemeColors.accent() : ThemeColors.secondaryText(ThemeColors.subtleSurface()));
-        if (running) {
-            long seconds = java.util.concurrent.TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - startedAtNanos);
-            headerLabel.setIcon(spinner);
-            headerLabel.setIconTextGap(UiTokens.SPACE_1);
-            headerLabel.setText(
-                chevron + "Agent activity"
-                    + (displayCount > 0 ? " (" + displayCount + ")" : "")
-                    + (seconds >= 2 ? " \u00B7 " + seconds + "s" : "")
-            );
-        } else {
-            headerLabel.setIcon(null);
-            headerLabel.setText(
-                chevron + "\u2699 Agent activity - " + (stopped ? "stopped after " : "") + displayCount
-                    + (displayCount == 1 ? " tool call" : " tool calls")
-                    + (elapsedSeconds >= 1 ? " \u00B7 " + elapsedSeconds + "s" : "")
-            );
+        long seconds = running
+                ? java.util.concurrent.TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - startedAtNanos)
+                : elapsedSeconds;
+        headerLabel.setIcon(running ? spinner : null);
+        headerLabel.setIconTextGap(UiTokens.SPACE_1);
+        StringBuilder title = new StringBuilder(chevron).append("Agent activity");
+        if (displayCount > 0) {
+            title.append(" \u00B7 ").append(stopped ? "stopped after " : "").append(displayCount)
+                    .append(displayCount == 1 ? " tool call" : " tool calls");
         }
+        if (seconds >= (running ? 2 : 1)) {
+            title.append(" \u00B7 ").append(seconds).append('s');
+        }
+        headerLabel.setText(title.toString());
     }
 }
