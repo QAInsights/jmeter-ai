@@ -7,8 +7,8 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
+import org.qainsights.jmeter.ai.gui.ds.DsConfirm;
 
 /** Session-memory confirmation gate for real HTTP requests initiated by Make it pass. */
 public final class HostConfirmation {
@@ -27,11 +27,11 @@ public final class HostConfirmation {
         AtomicBoolean accepted = new AtomicBoolean();
         Runnable show = () -> {
             String list = hostSet.isEmpty() ? "no HTTP host could be determined" : String.join(", ", hostSet);
-            int choice = JOptionPane.showConfirmDialog(parent,
+            accepted.set(DsConfirm.ask(parent,
+                    "Make it pass",
                     "Make it pass will send real requests from 1 user (then 2 users for a final check) to: "
                             + list + ". This can create real data such as orders or emails on these hosts.",
-                    "Make it pass", JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE);
-            accepted.set(choice == JOptionPane.OK_OPTION);
+                    "Send requests", "Cancel", true));
         };
         if (SwingUtilities.isEventDispatchThread()) {
             show.run();

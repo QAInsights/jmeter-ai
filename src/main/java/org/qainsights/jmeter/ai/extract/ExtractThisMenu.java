@@ -11,11 +11,11 @@ import org.apache.jmeter.visualizers.ViewResultsFullVisualizer;
 import org.qainsights.jmeter.ai.telemetry.Telemetry;
 import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
 import org.qainsights.jmeter.ai.utils.AiConfig;
+import org.qainsights.jmeter.ai.gui.ds.DsPrompt;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import javax.swing.JMenuItem;
-import javax.swing.JOptionPane;
 import javax.swing.JPopupMenu;
 import javax.swing.JTabbedPane;
 import javax.swing.JTextField;
@@ -236,15 +236,9 @@ public final class ExtractThisMenu {
         for (int i = 0; i < paths.length; i++) {
             paths[i] = (i + 1) + ". " + ExtractPlacement.pathOf(matches.get(i));
         }
-        Object picked = JOptionPane.showInputDialog(parent,
-                matches.size() + " samplers have this name. Which one produced this response?",
-                "Extract this", JOptionPane.QUESTION_MESSAGE, null, paths, paths[0]);
-        for (int i = 0; i < paths.length; i++) {
-            if (paths[i].equals(picked)) {
-                return matches.get(i);
-            }
-        }
-        return null;
+        int picked = DsPrompt.choice(parent, "Extract this",
+                matches.size() + " samplers have this name. Which one produced this response?", paths, 0);
+        return picked >= 0 && picked < matches.size() ? matches.get(picked) : null;
     }
 
     /** {top-level result, highlighted result}, or null when no sample is selected. */

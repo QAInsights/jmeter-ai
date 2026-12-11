@@ -20,6 +20,8 @@ import javax.swing.SwingUtilities;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import org.qainsights.jmeter.ai.gui.composer.RichComposerPane;
+import org.qainsights.jmeter.ai.gui.ds.DsConfirm;
+import org.qainsights.jmeter.ai.gui.ds.DsToast;
 import org.qainsights.jmeter.ai.telemetry.Telemetry;
 import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
 
@@ -593,15 +595,11 @@ public class InputBoxIntellisense {
             return;
         }
         if (selected.builtin()) {
-            javax.swing.JOptionPane.showMessageDialog(textArea,
-                "Built-in prompts can't be deleted.",
-                "Prompt library", javax.swing.JOptionPane.INFORMATION_MESSAGE);
+            DsToast.info(textArea, "Built-in prompts can't be deleted.");
             return;
         }
-        if (javax.swing.JOptionPane.showConfirmDialog(textArea,
-                "Delete prompt \"" + selected.name() + "\"?",
-                "Delete prompt", javax.swing.JOptionPane.YES_NO_OPTION,
-                javax.swing.JOptionPane.WARNING_MESSAGE) == javax.swing.JOptionPane.YES_OPTION) {
+        if (DsConfirm.ask(textArea, "Delete prompt", "Delete prompt \"" + selected.name() + "\"?",
+                "Delete", "Cancel", true)) {
             promptLibrary.delete(selected.name());
         }
     }

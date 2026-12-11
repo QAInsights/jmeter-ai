@@ -26,6 +26,7 @@ import org.qainsights.jmeter.ai.agent.loop.AssistantTurn;
 import org.qainsights.jmeter.ai.agent.tool.handlers.ParameterizeValuesHandler;
 import org.qainsights.jmeter.ai.cli.CliProviderException;
 import org.qainsights.jmeter.ai.fix.PlanBackup;
+import org.qainsights.jmeter.ai.gui.ds.DsConfirm;
 import org.qainsights.jmeter.ai.service.AiService;
 import org.qainsights.jmeter.ai.utils.AiConfig;
 import org.qainsights.jmeter.ai.utils.ProviderErrors;
@@ -499,9 +500,8 @@ final class AgentCommandRunner {
                 String warning = currentPlanMatches
                         ? "The plan has changed since the agent finished. Undo also discards those changes."
                         : "The open test plan is different from the agent's original plan. Undo will replace it.";
-                if (javax.swing.JOptionPane.showConfirmDialog(cb.dialogParent(),
-                        warning + " Continue?", "Undo agent changes", javax.swing.JOptionPane.YES_NO_OPTION,
-                        javax.swing.JOptionPane.WARNING_MESSAGE) != javax.swing.JOptionPane.YES_OPTION) {
+                if (!DsConfirm.ask(cb.dialogParent(), "Undo agent changes", warning,
+                        "Undo changes", "Keep changes", true)) {
                     return false;
                 }
             }

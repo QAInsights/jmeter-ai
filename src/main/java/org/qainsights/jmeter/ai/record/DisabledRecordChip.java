@@ -3,9 +3,9 @@ package org.qainsights.jmeter.ai.record;
 import java.awt.Cursor;
 import java.awt.Insets;
 import javax.swing.JComponent;
-import javax.swing.JOptionPane;
 import javax.swing.JToggleButton;
 import org.qainsights.jmeter.ai.gui.ActionIcons;
+import org.qainsights.jmeter.ai.gui.ds.DsToast;
 import org.qainsights.jmeter.ai.gui.theme.HeaderButtonSizing;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 
@@ -36,13 +36,8 @@ public final class DisabledRecordChip {
         button.getAccessibleContext().setAccessibleName("Record browser flow");
         button.addActionListener(e -> {
             button.setSelected(false);
-            JOptionPane.showMessageDialog(
-                    button,
-                    "To enable browser recording, add:\n\n"
-                            + "jmeter.ai.record.enabled=true\n\n"
-                            + "to your JMeter user.properties and restart JMeter.",
-                    "Record Mode",
-                    JOptionPane.INFORMATION_MESSAGE);
+            DsToast.info(button,
+                    "To record, set jmeter.ai.record.enabled=true in user.properties and restart JMeter.");
         });
         return button;
     }

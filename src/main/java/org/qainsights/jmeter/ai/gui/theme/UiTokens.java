@@ -46,6 +46,7 @@ public final class UiTokens {
     public static final int FAVORITE_HEIGHT = 28;
     public static final int PROMPT_DIALOG_MIN_WIDTH = 520;
     public static final int PROMPT_DIALOG_MIN_HEIGHT = 360;
+    public static final int CONFIRMATION_MESSAGE_MAX_WIDTH = 420;
 
     private UiTokens() {
     }
