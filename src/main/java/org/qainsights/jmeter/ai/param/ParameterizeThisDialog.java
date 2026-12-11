@@ -7,7 +7,9 @@ import org.apache.jmeter.services.FileServer;
 import org.qainsights.jmeter.ai.gui.FieldComboBox;
 import org.qainsights.jmeter.ai.gui.ParameterDialogControls;
 import org.qainsights.jmeter.ai.gui.ds.DsCheckBox;
+import org.qainsights.jmeter.ai.gui.ds.DsConfirm;
 import org.qainsights.jmeter.ai.gui.ds.DsField;
+import org.qainsights.jmeter.ai.gui.ds.DsMessage;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 import org.qainsights.jmeter.ai.telemetry.Telemetry;
@@ -35,7 +37,6 @@ import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JDialog;
 import javax.swing.JLabel;
-import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
@@ -484,9 +485,11 @@ final class ParameterizeThisDialog extends JDialog {
                             throw new IllegalArgumentException("Variable names must not collide with existing variables or CSV columns.");
                         }
                     }
-                    if (result.exists() && JOptionPane.showConfirmDialog(ParameterizeThisDialog.this,
-                            (reuse == null ? "Replace existing CSV file?\n" : "Append columns to existing CSV file?\n")
-                                    + target, "Confirm CSV change", JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) {
+                    boolean replace = reuse == null;
+                    String confirmLabel = replace ? "Replace file" : "Append columns";
+                    if (result.exists() && !DsConfirm.ask(ParameterizeThisDialog.this, "Confirm CSV change",
+                            (replace ? "Replace existing CSV file?\n" : "Append columns to existing CSV file?\n")
+                                    + target, confirmLabel, "Cancel", replace)) {
                         setBusy(false);
                         error.setForeground(org.qainsights.jmeter.ai.gui.theme.ThemeColors.error());
                         error.setText(" ");
@@ -599,16 +602,13 @@ final class ParameterizeThisDialog extends JDialog {
                     Telemetry.record(TelemetryFeature.PARAM_APPLIED);
                     ParameterDialogControls.parameterizationApplied();
                     dispose();
-                    JOptionPane.showMessageDialog(
-                            gui.getMainFrame(),
+                    DsMessage.show(gui.getMainFrame(), "Parameterize this",
                             "Variables: " + String.join(", ", names)
                                     + "\nReplaced occurrences: " + changed
                                     + "\nCSV file: " + target
                                     + "\nAI sample rows: " + samples.size()
                                     + "\nCtrl+Z in Feather Wand chat restores the plan, not the CSV file."
-                                    + (reuse == null ? "" : "\nExisting quoting, encoding, delimiter, EOF and sharing settings were preserved. The CSV header is skipped."),
-                            "Parameterize this",
-                            JOptionPane.INFORMATION_MESSAGE);
+                                    + (reuse == null ? "" : "\nExisting quoting, encoding, delimiter, EOF and sharing settings were preserved. The CSV header is skipped."));
                 } catch (Exception exception) {
                     setBusy(false);
                     error.setForeground(ThemeColors.error());

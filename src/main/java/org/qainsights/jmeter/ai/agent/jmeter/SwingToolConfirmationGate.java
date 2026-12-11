@@ -14,9 +14,7 @@ import java.util.function.Supplier;
 
 import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
-import javax.swing.JCheckBox;
 import javax.swing.JLabel;
-import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.UIManager;
 
@@ -24,6 +22,8 @@ import org.apache.jmeter.gui.GuiPackage;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.qainsights.jmeter.ai.agent.tool.ToolConfirmationGate;
 import org.qainsights.jmeter.ai.agent.tool.handlers.ReadToolHandlers;
+import org.qainsights.jmeter.ai.gui.ds.DsCheckBox;
+import org.qainsights.jmeter.ai.gui.ds.DsConfirm;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 
 /**
@@ -131,18 +131,15 @@ public final class SwingToolConfirmationGate implements ToolConfirmationGate {
 
     private boolean showDialog(String toolName, ConfirmationPreview.Preview preview,
             Set<String> approvedForRun) {
-        Object[] options = {"Allow", "Deny"};
-        JCheckBox rememberBox = approvedForRun != null && toolName != null && !toolName.isBlank()
-                ? new JCheckBox("Allow '" + toolName + "' for the rest of this run")
+        DsCheckBox rememberBox = approvedForRun != null && toolName != null && !toolName.isBlank()
+                ? new DsCheckBox("Allow '" + toolName + "' for the rest of this run")
                 : null;
         JPanel body = buildConfirmPanel(preview, rememberBox);
         GuiPackage gui = GuiPackage.getInstance();
         Component parent = dialogParent != null ? dialogParent.get() : gui == null ? null : gui.getMainFrame();
-        int choice = JOptionPane.showOptionDialog(parent, body,
-                "Confirm AI Agent Action", JOptionPane.YES_NO_OPTION,
-                JOptionPane.WARNING_MESSAGE, null, options,
-                defaultOptionFor(preview.level(), options));
-        boolean allowed = choice == JOptionPane.YES_OPTION;
+        boolean destructive = preview.level() == ConfirmationPreview.Level.WARN
+                || preview.level() == ConfirmationPreview.Level.DANGER;
+        boolean allowed = DsConfirm.ask(parent, "Confirm agent action", body, "Allow", "Deny", destructive);
         if (allowed && rememberBox != null && rememberBox.isSelected()) {
             approvedForRun.add(toolName);
         }
@@ -157,7 +154,7 @@ public final class SwingToolConfirmationGate implements ToolConfirmationGate {
         return buildConfirmPanel(preview, null);
     }
 
-    static JPanel buildConfirmPanel(ConfirmationPreview.Preview preview, JCheckBox rememberBox) {
+    static JPanel buildConfirmPanel(ConfirmationPreview.Preview preview, DsCheckBox rememberBox) {
         JPanel panel = new JPanel(new BorderLayout(0, 8));
         panel.setBorder(BorderFactory.createEmptyBorder(4, 4, 4, 4));
 

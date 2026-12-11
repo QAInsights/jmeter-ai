@@ -19,7 +19,6 @@ import javax.accessibility.AccessibleRole;
 import javax.swing.BorderFactory;
 import javax.swing.JLabel;
 import javax.swing.JLayeredPane;
-import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JRootPane;
 import javax.swing.JTextArea;
@@ -136,9 +135,7 @@ public final class DsToast extends JPanel {
         JRootPane root = rootPaneFor(owner);
         if (root == null) {
             if (!GraphicsEnvironment.isHeadless()) {
-                JOptionPane.showMessageDialog(owner, body, "Feather Wand", resolved == Tone.ERROR
-                        ? JOptionPane.ERROR_MESSAGE
-                        : resolved == Tone.WARNING ? JOptionPane.WARNING_MESSAGE : JOptionPane.INFORMATION_MESSAGE);
+                DsMessage.show(owner, "Feather Wand", body);
             }
             return null;
         }

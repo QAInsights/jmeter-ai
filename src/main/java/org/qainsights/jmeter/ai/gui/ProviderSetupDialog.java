@@ -70,6 +70,7 @@ import javax.swing.border.Border;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import org.qainsights.jmeter.ai.gui.ds.DsCheckBox;
+import org.qainsights.jmeter.ai.gui.ds.DsConfirm;
 import org.qainsights.jmeter.ai.gui.ds.DsDialog;
 import org.qainsights.jmeter.ai.gui.ds.DsScrollPane;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
@@ -1362,13 +1363,8 @@ final class ProviderSetupDialog extends DsDialog {
     }
 
     private void removeConfiguredKey(ProviderSetupOption option) {
-        int choice = javax.swing.JOptionPane.showConfirmDialog(
-                this,
-                "Remove the saved API key for " + option.displayName() + "?",
-                "Remove key",
-                javax.swing.JOptionPane.YES_NO_OPTION,
-                javax.swing.JOptionPane.WARNING_MESSAGE);
-        if (choice != javax.swing.JOptionPane.YES_OPTION) {
+        if (!DsConfirm.ask(this, "Remove key",
+                "Remove the saved API key for " + option.displayName() + "?", "Remove key", "Cancel", true)) {
             return;
         }
         persistKeyRemoval(option);
