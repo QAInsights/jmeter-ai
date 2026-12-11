@@ -1,5 +1,7 @@
 package org.qainsights.jmeter.ai.gui;
 
+import java.awt.Dimension;
+import java.awt.Rectangle;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
@@ -23,6 +25,15 @@ class Wave6SettingsUiTest {
 
     @TempDir
     Path tempDir;
+
+    @Test
+    void settingsDialogSizeScalesAndClampsToUsableBounds() {
+        Dimension scaled = SettingsDialog.sizeFor(1.5f, new Rectangle(0, 0, 1_000, 1_100));
+        assertEquals(new Dimension(780, 930), scaled);
+        assertEquals(new Dimension(780, 930), SettingsDialog.sizeFor(1.5f, null));
+        assertEquals(new Dimension(700, 800),
+                SettingsDialog.sizeFor(1.5f, new Rectangle(0, 0, 700, 800)));
+    }
 
     @Test
     void gatewaySectionSupportsOpenAiAndAnthropicOnly() {

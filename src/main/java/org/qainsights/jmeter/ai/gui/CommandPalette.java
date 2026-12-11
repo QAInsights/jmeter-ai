@@ -32,6 +32,7 @@ import javax.swing.MenuElement;
 import javax.swing.SwingUtilities;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
+import org.apache.jorphan.gui.JMeterUIDefaults;
 import org.qainsights.jmeter.ai.gui.ds.DsPill;
 import org.qainsights.jmeter.ai.gui.ds.DsScrollPane;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
@@ -59,7 +60,12 @@ final class CommandPalette extends JDialog {
     private final List<Command> commands;
     private final JTextField search;
     private final DefaultListModel<Command> model = new DefaultListModel<>();
-    private final JList<Command> list = new JList<>(model);
+    private final JList<Command> list = new JList<>(model) {
+        @Override
+        public boolean getScrollableTracksViewportWidth() {
+            return true;
+        }
+    };
     private final JLabel empty = new JLabel("No matching command");
 
     CommandPalette(Window owner, List<Command> commands) {
@@ -163,7 +169,8 @@ final class CommandPalette extends JDialog {
         Window owner = anchor instanceof Window window ? window : SwingUtilities.getWindowAncestor(anchor);
         CommandPalette palette = new CommandPalette(owner, commands);
         java.awt.Point origin = anchor.isShowing() ? anchor.getLocationOnScreen() : new java.awt.Point();
-        int width = Math.min(WIDTH, Math.max(260, anchor.getWidth() - 2 * UiTokens.SPACE_3));
+        int scaledWidth = Math.round(WIDTH * JMeterUIDefaults.INSTANCE.getScale());
+        int width = Math.min(scaledWidth, Math.max(260, anchor.getWidth() - 2 * UiTokens.SPACE_3));
         palette.setSize(width, palette.getPreferredSize().height);
         palette.setLocation(origin.x + (anchor.getWidth() - width) / 2, origin.y + UiTokens.SPACE_8 * 2);
         palette.setVisible(true);
@@ -303,7 +310,8 @@ final class CommandPalette extends JDialog {
     @Override
     public Dimension getPreferredSize() {
         Dimension size = super.getPreferredSize();
-        return new Dimension(isDisplayable() && getWidth() > 0 ? getWidth() : WIDTH, size.height);
+        int scaledWidth = Math.round(WIDTH * JMeterUIDefaults.INSTANCE.getScale());
+        return new Dimension(isDisplayable() && getWidth() > 0 ? getWidth() : scaledWidth, size.height);
     }
 
     private static final class Row extends JPanel implements ListCellRenderer<Command> {
