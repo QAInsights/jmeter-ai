@@ -72,6 +72,7 @@ import javax.swing.event.DocumentListener;
 import org.qainsights.jmeter.ai.gui.ds.DsCheckBox;
 import org.qainsights.jmeter.ai.gui.ds.DsConfirm;
 import org.qainsights.jmeter.ai.gui.ds.DsDialog;
+import org.qainsights.jmeter.ai.gui.ds.DsMnemonics;
 import org.qainsights.jmeter.ai.gui.ds.DsScrollPane;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.ds.DsField;
@@ -491,6 +492,7 @@ final class ProviderSetupDialog extends DsDialog {
         }
         contentCard.revalidate();
         contentCard.repaint();
+        DsMnemonics.install(getRootPane());
     }
 
     private JPanel buildSmartRoutingPane() {

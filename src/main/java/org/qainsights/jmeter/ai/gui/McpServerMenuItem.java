@@ -1,6 +1,7 @@
 package org.qainsights.jmeter.ai.gui;
 
 import org.qainsights.jmeter.ai.agent.AgentReviewMode;
+import org.qainsights.jmeter.ai.gui.ds.DsMnemonics;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 import org.qainsights.jmeter.ai.mcpserver.FeatherWandMcpServer;
@@ -130,6 +131,7 @@ public class McpServerMenuItem extends JMenuItem {
             setMinimumSize(new Dimension(620, 420));
             pack();
             setLocationRelativeTo(owner);
+            DsMnemonics.install(getRootPane());
         }
 
         private void onToggle() {
@@ -187,6 +189,7 @@ public class McpServerMenuItem extends JMenuItem {
             addClient("Cursor", "Add to ~/.cursor/mcp.json:", McpClientSetup::cursor, url, token, tokenError);
             addClient("Codex", "Add to ~/.codex/config.toml:", McpClientSetup::codex, url, token, tokenError);
             clients.setSelectedIndex(Math.min(selected, clients.getTabCount() - 1));
+            DsMnemonics.install(getRootPane());
         }
 
         private void addClient(String name, String hint, BiFunction<String, String, String> setup,

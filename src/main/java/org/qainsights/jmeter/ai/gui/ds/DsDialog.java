@@ -167,6 +167,14 @@ public class DsDialog extends JDialog {
         return bodyContainer;
     }
 
+    @Override
+    public void setVisible(boolean visible) {
+        if (visible) {
+            DsMnemonics.install(getRootPane());
+        }
+        super.setVisible(visible);
+    }
+
     public boolean isEdgeResizable() {
         return edgeResizable;
     }

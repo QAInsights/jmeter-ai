@@ -9,11 +9,14 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 
 import javax.swing.JLabel;
+import javax.swing.JMenuItem;
+import javax.swing.JPopupMenu;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.qainsights.jmeter.ai.gui.ds.DsButton;
+import org.qainsights.jmeter.ai.gui.ds.DsPopup;
 import org.qainsights.jmeter.ai.service.session.ConversationSession;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -46,6 +49,27 @@ class SessionMenuButtonTest {
                 button.getPreferredSize().width);
         assertEquals(org.qainsights.jmeter.ai.gui.theme.UiTokens.HEADER_CONTROL_HEIGHT,
                 button.getPreferredSize().height);
+    }
+
+    @Test
+    void moreMenuItemsReceiveUniqueMnemonics() throws ReflectiveOperationException {
+        SessionMenuButton button = new SessionMenuButton(null, () -> null, () -> { });
+        var menuField = SessionMenuButton.class.getDeclaredField("menu");
+        menuField.setAccessible(true);
+        JPopupMenu menu = (JPopupMenu) menuField.get(button);
+
+        DsPopup.styleMenu(menu);
+
+        List<JMenuItem> items = Arrays.stream(menu.getComponents())
+                .filter(JMenuItem.class::isInstance)
+                .map(JMenuItem.class::cast)
+                .toList();
+        String mnemonics = String.join(", ", items.stream()
+                .map(item -> item.getText() + "=" + (char) item.getMnemonic())
+                .toList());
+        System.out.println("More menu mnemonics: " + mnemonics);
+        assertTrue(items.stream().allMatch(item -> item.getMnemonic() != 0));
+        assertEquals(items.size(), items.stream().map(JMenuItem::getMnemonic).distinct().count());
     }
 
     @Test
