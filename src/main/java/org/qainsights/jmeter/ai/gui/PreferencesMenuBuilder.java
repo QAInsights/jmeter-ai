@@ -40,6 +40,14 @@ final class PreferencesMenuBuilder {
     }
 
     static JMenu build(Component dialogParent, Path propertiesPath) {
+        return build(dialogParent, dialogParent, propertiesPath);
+    }
+
+    /**
+     * {@code owner} is the chat panel the preferences act on; {@code dialogParent} is where a failed-save
+     * notice shows, which differs when the items back another window such as the Settings dialog.
+     */
+    static JMenu build(Component owner, Component dialogParent, Path propertiesPath) {
         JMenu menu = new JMenu("Preferences");
         menu.add(toggle(dialogParent, propertiesPath,
                 "Stream responses",
@@ -62,12 +70,13 @@ final class PreferencesMenuBuilder {
                 MotionPreference.REDUCE_MOTION_KEY, false,
                 TelemetryFeature.PREF_REDUCE_MOTION_ON, TelemetryFeature.PREF_REDUCE_MOTION_OFF,
                 "Replace rotating borders and tree glow animations with static indicators"));
-        menu.add(messageDelivery(dialogParent, propertiesPath));
+        menu.add(messageDelivery(owner, dialogParent, propertiesPath));
         return menu;
     }
 
-    private static JMenu messageDelivery(Component dialogParent, Path propertiesPath) {
+    private static JMenu messageDelivery(Component owner, Component dialogParent, Path propertiesPath) {
         JMenu menu = new JMenu("Message delivery");
+        menu.setToolTipText("What happens to a message you send while a response is still running");
         ButtonGroup group = new ButtonGroup();
         for (MessageDelivery mode : MessageDelivery.values()) {
             JRadioButtonMenuItem item = new JRadioButtonMenuItem(mode.label);
@@ -81,7 +90,7 @@ final class PreferencesMenuBuilder {
                     LinkedHashMap<String, String> settings = new LinkedHashMap<>();
                     settings.put(MessageDelivery.KEY, mode.value);
                     UserPropertiesWriter.apply(propertiesPath, settings);
-                    if (dialogParent instanceof AiChatPanel panel) {
+                    if (owner instanceof AiChatPanel panel) {
                         panel.refreshDeliveryPreference();
                     }
                 } catch (IOException error) {
@@ -102,6 +111,7 @@ final class PreferencesMenuBuilder {
 
     private static JMenu defaultAgentMode(Component dialogParent, Path propertiesPath) {
         JMenu menu = new JMenu("Default agent mode");
+        menu.setToolTipText("How agent edits to the test plan are applied in new chats");
         ButtonGroup group = new ButtonGroup();
         for (AgentReviewMode mode : AgentReviewMode.values()) {
             JRadioButtonMenuItem item = new JRadioButtonMenuItem(mode.label());

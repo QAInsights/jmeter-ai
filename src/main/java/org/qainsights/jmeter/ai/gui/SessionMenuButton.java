@@ -101,8 +101,9 @@ class SessionMenuButton extends QuietButton {
         menu.add(exportItem("Export chat as Markdown…", ConversationExporter.Format.MARKDOWN));
         menu.add(exportItem("Export chat as HTML…", ConversationExporter.Format.HTML));
         menu.addSeparator();
-        menu.add(PreferencesMenuBuilder.build(dialogParent));
-        menu.add(telemetryToggleItem());
+        JMenuItem settings = new JMenuItem("Settings…");
+        settings.addActionListener(e -> showSettingsDialog());
+        menu.add(settings);
         addExtraActions(extraActions == null ? ExtraActions.NONE : extraActions);
         addActionListener(e -> {
             org.qainsights.jmeter.ai.gui.ds.DsPopup.styleMenu(menu);
@@ -110,7 +111,7 @@ class SessionMenuButton extends QuietButton {
         });
     }
 
-    private JCheckBoxMenuItem telemetryToggleItem() {
+    private JCheckBoxMenuItem telemetryToggleItem(Component noticeParent) {
         TelemetryConfig config = new TelemetryConfig();
         boolean environmentOptOut = config.isEnvironmentOptOut();
         JCheckBoxMenuItem item = new JCheckBoxMenuItem(
@@ -119,11 +120,11 @@ class SessionMenuButton extends QuietButton {
         item.setToolTipText(environmentOptOut
                 ? "Disabled by DO_NOT_TRACK or FEATHER_WAND_TELEMETRY."
                 : "Anonymous daily usage counts only — never prompts, API keys, or test plans. Saved to user.properties.");
-        item.addActionListener(e -> applyTelemetryPreference(item.isSelected()));
+        item.addActionListener(e -> applyTelemetryPreference(item.isSelected(), noticeParent));
         return item;
     }
 
-    private void applyTelemetryPreference(boolean enabled) {
+    private void applyTelemetryPreference(boolean enabled, Component noticeParent) {
         if (!enabled) {
             Telemetry.setEnabled(false);
         }
@@ -140,14 +141,26 @@ class SessionMenuButton extends QuietButton {
             Telemetry.setEnabled(true);
         }
         if (!saved) {
-            DsToast.warning(dialogParent,
+            DsToast.warning(noticeParent,
                     "The telemetry preference applies to this session but could not be saved to user.properties.");
         }
     }
 
     /** Every enabled action in this menu, for the command palette. */
     java.util.List<CommandPalette.Command> commands() {
-        return CommandPalette.fromMenu(menu);
+        java.util.List<CommandPalette.Command> commands = new java.util.ArrayList<>(CommandPalette.fromMenu(menu));
+        // Settings live in a dialog now; the palette still offers each one directly.
+        JPopupMenu settings = new JPopupMenu();
+        settings.add(PreferencesMenuBuilder.build(dialogParent));
+        settings.add(telemetryToggleItem(dialogParent));
+        commands.addAll(CommandPalette.fromMenu(settings));
+        return commands;
+    }
+
+    private void showSettingsDialog() {
+        new SettingsDialog(resolveOwnerWindow(), dialog -> SettingsDialog.fromMenu(
+                PreferencesMenuBuilder.build(dialogParent, dialog, UserPropertiesWriter.resolve()),
+                telemetryToggleItem(dialog))).setVisible(true);
     }
 
     private void addExtraActions(ExtraActions actions) {
