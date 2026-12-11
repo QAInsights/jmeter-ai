@@ -25,6 +25,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import javax.accessibility.AccessibleRole;
 import javax.swing.BoxLayout;
 import javax.swing.JCheckBox;
+import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JRadioButton;
@@ -39,6 +40,7 @@ import org.qainsights.jmeter.ai.agent.AgentJudgmentConfig;
 import org.qainsights.jmeter.ai.agent.AgentRoutingConfig;
 import org.qainsights.jmeter.ai.agent.AgentTriageConfig;
 import org.qainsights.jmeter.ai.cli.CliProviderException;
+import org.qainsights.jmeter.ai.gui.ds.DsField;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.opencode.OpenCodeCliProvider;
 import org.qainsights.jmeter.ai.service.OllamaEmbeddingClient;
@@ -95,6 +97,24 @@ class ProviderSetupDialogTest {
         assertEquals("custom-model",
                 ProviderSetupDialog.modelAfterRefresh(
                         "custom-model", "llama3.1", List.of("llama3.1", "qwen2.5")));
+    }
+
+    @Test
+    void ollamaModelComboUsesFieldComboBoxInsideDsField() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        SwingUtilities.invokeAndWait(() -> {
+            ProviderSetupDialog dialog = newDialog(tempDir.resolve("ollama-model-field.properties"));
+            try {
+                dialog.selectOption(ProviderSetupOption.OLLAMA);
+                JComboBox<?> model = (JComboBox<?>) component(
+                        dialog, "ollamaModelCombo", JComboBox.class);
+
+                assertTrue(model instanceof FieldComboBox<?>
+                        && model.getParent() instanceof DsField);
+            } finally {
+                dialog.dispose();
+            }
+        });
     }
 
     @Test

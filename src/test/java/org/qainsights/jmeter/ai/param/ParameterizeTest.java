@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import org.apache.jmeter.config.Arguments;
 import org.apache.jmeter.config.CSVDataSet;
 import org.apache.jmeter.engine.event.LoopIterationEvent;
+import org.apache.jmeter.gui.GuiPackage;
 import org.apache.jmeter.gui.tree.JMeterTreeModel;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.apache.jmeter.protocol.http.control.Header;
@@ -21,13 +22,18 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.qainsights.jmeter.ai.extract.ExtractPlacement;
+import org.qainsights.jmeter.ai.gui.FieldComboBox;
+import org.qainsights.jmeter.ai.gui.ds.DsField;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.lang.reflect.Field;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
+import javax.swing.JComboBox;
+import javax.swing.SwingUtilities;
 
 class ParameterizeTest {
     @TempDir Path directory;
@@ -45,6 +51,29 @@ class ParameterizeTest {
 
     private Set<String> values(JMeterTreeNode scope) {
         return ParameterScanner.scan(scope).stream().map(c -> c.value).collect(Collectors.toSet());
+    }
+
+    @Test
+    void sharingDropdownUsesFieldComboBoxInsideDsField() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            JMeterTreeNode group = node(new ThreadGroup());
+            JMeterTreeNode scope = node(new HTTPSamplerProxy());
+            group.add(scope);
+            ParameterizeThisDialog dialog = new ParameterizeThisDialog(
+                    org.mockito.Mockito.mock(GuiPackage.class), scope, null);
+            try {
+                Field field = ParameterizeThisDialog.class.getDeclaredField("sharing");
+                field.setAccessible(true);
+                JComboBox<?> sharing = (JComboBox<?>) field.get(dialog);
+
+                assertTrue(sharing instanceof FieldComboBox<?>
+                        && sharing.getParent() instanceof DsField);
+            } catch (ReflectiveOperationException e) {
+                throw new RuntimeException(e);
+            } finally {
+                dialog.dispose();
+            }
+        });
     }
 
     @Test

@@ -4,7 +4,9 @@ import org.apache.jmeter.config.CSVDataSet;
 import org.apache.jmeter.gui.GuiPackage;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.apache.jmeter.services.FileServer;
+import org.qainsights.jmeter.ai.gui.FieldComboBox;
 import org.qainsights.jmeter.ai.gui.ParameterDialogControls;
+import org.qainsights.jmeter.ai.gui.ds.DsField;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 import org.qainsights.jmeter.ai.telemetry.Telemetry;
@@ -54,7 +56,9 @@ final class ParameterizeThisDialog extends JDialog {
     private final JCheckBox recycle = new JCheckBox("Recycle on EOF", true);
     private final JCheckBox stop = new JCheckBox("Stop thread on EOF", false);
     private final JComboBox<String> sharing =
-            new JComboBox<>(new String[] {"All threads", "Current thread group", "Current thread"});
+            new FieldComboBox<>(
+                    new String[] {"All threads", "Current thread group", "Current thread"},
+                    Function.identity());
     private final JLabel error = new JLabel(" ");
     private final GuiPackage gui;
     private final JMeterTreeNode scope;
@@ -332,7 +336,9 @@ final class ParameterizeThisDialog extends JDialog {
     private static JPanel field(String label, JComponent control, String hint) {
         JLabel heading = new JLabel(label);
         heading.setFont(UiTokens.label(heading.getFont()));
-        JPanel panel = column(heading, ParameterDialogControls.field(control), helper(hint));
+        JComponent field = control instanceof JComboBox<?> ? new DsField(control)
+                : ParameterDialogControls.field(control);
+        JPanel panel = column(heading, field, helper(hint));
         panel.setBorder(BorderFactory.createEmptyBorder(0, 0, 12, 0));
         return panel;
     }
