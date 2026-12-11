@@ -45,6 +45,10 @@ public class DsCheckBox extends JCheckBox {
         return keyboardFocus;
     }
 
+    static Color uncheckedBorder() {
+        return ThemeColors.blend(ThemeColors.foreground(), ThemeColors.elevatedSurface(), 0.55f);
+    }
+
     @Override
     public void updateUI() {
         setUI(new DsCheckBoxUI());
@@ -94,7 +98,9 @@ public class DsCheckBox extends JCheckBox {
             if (text == null || text.isEmpty()) {
                 return;
             }
-            graphics.setColor(button.isEnabled() ? button.getForeground() : ThemeColors.secondaryText());
+            graphics.setColor(button.isEnabled()
+                    ? button.getForeground()
+                    : ThemeColors.blend(ThemeColors.foreground(), ThemeColors.canvas(), 0.5f));
             FontMetrics metrics = graphics.getFontMetrics(button.getFont());
             int baseline = textRect.y + metrics.getAscent();
             if (graphics instanceof Graphics2D graphics2D) {
@@ -183,7 +189,7 @@ public class DsCheckBox extends JCheckBox {
         private static Color fillFor(boolean enabled, boolean selected, boolean rollover) {
             if (!enabled) {
                 return selected
-                        ? ThemeColors.blend(ThemeColors.accent(), ThemeColors.subtleSurface(), 0.4f)
+                        ? ThemeColors.blend(ThemeColors.accent(), ThemeColors.canvas(), 0.42f)
                         : ThemeColors.subtleSurface();
             }
             if (selected) {
@@ -199,7 +205,7 @@ public class DsCheckBox extends JCheckBox {
                 return ThemeColors.separator();
             }
             if (!selected) {
-                return rollover ? ThemeColors.accent() : ThemeColors.border();
+                return rollover ? ThemeColors.accent() : uncheckedBorder();
             }
             return null;
         }

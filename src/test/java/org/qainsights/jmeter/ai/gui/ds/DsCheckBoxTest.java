@@ -90,6 +90,12 @@ class DsCheckBoxTest {
         });
     }
 
+    @Test
+    void uncheckedBorderHasAtLeastThreeToOneContrastAgainstCanvas() throws Exception {
+        SwingUtilities.invokeAndWait(() -> assertTrue(
+                ThemeColors.contrastRatio(DsCheckBox.uncheckedBorder(), ThemeColors.canvas()) >= 3.0));
+    }
+
     private static void assertOwnBasicUi(DsCheckBox checkBox) {
         assertTrue(checkBox.getUI() instanceof BasicCheckBoxUI);
         assertEquals(DsCheckBox.class.getName() + "$DsCheckBoxUI", checkBox.getUI().getClass().getName());
