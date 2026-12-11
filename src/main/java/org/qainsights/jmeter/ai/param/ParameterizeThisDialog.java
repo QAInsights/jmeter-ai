@@ -5,6 +5,7 @@ import org.apache.jmeter.gui.GuiPackage;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.apache.jmeter.services.FileServer;
 import org.qainsights.jmeter.ai.gui.ParameterDialogControls;
+import org.qainsights.jmeter.ai.gui.ds.DsConfirm;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 import org.qainsights.jmeter.ai.telemetry.Telemetry;
@@ -480,9 +481,11 @@ final class ParameterizeThisDialog extends JDialog {
                             throw new IllegalArgumentException("Variable names must not collide with existing variables or CSV columns.");
                         }
                     }
-                    if (result.exists() && JOptionPane.showConfirmDialog(ParameterizeThisDialog.this,
-                            (reuse == null ? "Replace existing CSV file?\n" : "Append columns to existing CSV file?\n")
-                                    + target, "Confirm CSV change", JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) {
+                    boolean replace = reuse == null;
+                    String confirmLabel = replace ? "Replace file" : "Append columns";
+                    if (result.exists() && !DsConfirm.ask(ParameterizeThisDialog.this, "Confirm CSV change",
+                            (replace ? "Replace existing CSV file?\n" : "Append columns to existing CSV file?\n")
+                                    + target, confirmLabel, "Cancel", replace)) {
                         setBusy(false);
                         error.setForeground(org.qainsights.jmeter.ai.gui.theme.ThemeColors.error());
                         error.setText(" ");

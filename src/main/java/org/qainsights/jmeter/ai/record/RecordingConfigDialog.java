@@ -8,6 +8,7 @@ import org.qainsights.jmeter.ai.gui.ds.DsButton;
 import org.qainsights.jmeter.ai.gui.ds.DsDialog;
 import org.qainsights.jmeter.ai.gui.ds.DsField;
 import org.qainsights.jmeter.ai.gui.ds.DsScrollPane;
+import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 
 /**
@@ -19,6 +20,7 @@ public final class RecordingConfigDialog extends DsDialog {
     private final JTextField baseUriField = new JTextField(30);
     private final JComboBox<String> browserCombo = new JComboBox<>(new String[]{"chromium", "firefox"});
     private final JCheckBox discardChangesCheck = new JCheckBox("Unsaved changes detected. Discard and replace current test plan?", false);
+    private final JLabel validationMessage = new JLabel();
 
     private SessionConfig resultConfig;
     private boolean confirmed = false;
@@ -45,12 +47,46 @@ public final class RecordingConfigDialog extends DsDialog {
         gbc.insets = new Insets(UiTokens.SPACE_1, UiTokens.SPACE_1, UiTokens.SPACE_1, UiTokens.SPACE_1);
 
         setupFields(panel, gbc);
+        installValidationListeners();
 
         root.add(panel, BorderLayout.CENTER);
-        root.add(createButtonsPanel(), BorderLayout.SOUTH);
+        validationMessage.setFont(UiTokens.body(validationMessage.getFont()));
+        validationMessage.setForeground(ThemeColors.error());
+        validationMessage.setBorder(BorderFactory.createEmptyBorder(
+                0, UiTokens.SPACE_4, UiTokens.SPACE_2, UiTokens.SPACE_4));
+        validationMessage.setVisible(false);
+        validationMessage.getAccessibleContext().setAccessibleName("");
+
+        JPanel footer = new JPanel(new BorderLayout(0, UiTokens.SPACE_2));
+        footer.setOpaque(false);
+        footer.add(validationMessage, BorderLayout.NORTH);
+        footer.add(createButtonsPanel(), BorderLayout.SOUTH);
+        root.add(footer, BorderLayout.SOUTH);
         bodyPanel().add(root, BorderLayout.CENTER);
         pack();
         setLocationRelativeTo(getParent());
+    }
+
+    private void installValidationListeners() {
+        javax.swing.event.DocumentListener clearOnEdit = new javax.swing.event.DocumentListener() {
+            @Override
+            public void insertUpdate(javax.swing.event.DocumentEvent event) {
+                clearValidationMessage();
+            }
+
+            @Override
+            public void removeUpdate(javax.swing.event.DocumentEvent event) {
+                clearValidationMessage();
+            }
+
+            @Override
+            public void changedUpdate(javax.swing.event.DocumentEvent event) {
+                clearValidationMessage();
+            }
+        };
+        promptArea.getDocument().addDocumentListener(clearOnEdit);
+        baseUriField.getDocument().addDocumentListener(clearOnEdit);
+        discardChangesCheck.addActionListener(event -> clearValidationMessage());
     }
 
     private void setupFields(JPanel panel, GridBagConstraints gbc) {
@@ -103,27 +139,61 @@ public final class RecordingConfigDialog extends DsDialog {
         String prompt = promptArea.getText().trim();
         String baseUri = baseUriField.getText().trim();
         if (prompt.isEmpty() || baseUri.isEmpty()) {
-            JOptionPane.showMessageDialog(this, "Prompt and Base URI are required.", "Error", JOptionPane.ERROR_MESSAGE);
+            showValidationMessage("Enter a prompt and a base URI.", prompt.isEmpty() ? promptArea : baseUriField);
             return;
         }
         try {
             URI uri = new URI(baseUri);
-            if (uri.getScheme() == null || uri.getHost() == null) {
+            if (!uri.isAbsolute()
+                    || !("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme()))
+                    || uri.getHost() == null) {
                 throw new Exception("Invalid host or scheme");
             }
         } catch (Exception e) {
-            JOptionPane.showMessageDialog(this, "Base URI must be a valid absolute HTTP/HTTPS URL.", "Error", JOptionPane.ERROR_MESSAGE);
+            showValidationMessage("Base URI must be an absolute http:// or https:// URL.", baseUriField);
             return;
         }
 
         if (GuiPackage.getInstance() != null && GuiPackage.getInstance().isDirty() && !discardChangesCheck.isSelected()) {
-            JOptionPane.showMessageDialog(this, "The current test plan has unsaved changes. Please save them or check the box to discard and continue.", "Unsaved Changes", JOptionPane.WARNING_MESSAGE);
+            showValidationMessage(
+                    "Save the test plan first, or tick the box to discard unsaved changes.",
+                    discardChangesCheck);
             return;
         }
 
+        clearValidationMessage();
         resultConfig = new SessionConfig(prompt, baseUri, (String) browserCombo.getSelectedItem());
         confirmed = true;
         dispose();
+    }
+
+    private void showValidationMessage(String message, Component focusTarget) {
+        boolean wasVisible = validationMessage.isVisible();
+        validationMessage.setText(message);
+        validationMessage.setVisible(true);
+        validationMessage.getAccessibleContext().setAccessibleName(message);
+        if (!wasVisible) {
+            pack();
+            setLocationRelativeTo(getOwner());
+        }
+        bodyPanel().revalidate();
+        bodyPanel().repaint();
+        focusTarget.requestFocusInWindow();
+    }
+
+    private void clearValidationMessage() {
+        if (validationMessage.getText().isEmpty()) {
+            return;
+        }
+        validationMessage.setText("");
+        validationMessage.setVisible(false);
+        validationMessage.getAccessibleContext().setAccessibleName("");
+        bodyPanel().revalidate();
+        bodyPanel().repaint();
+    }
+
+    String validationMessageText() {
+        return validationMessage.getText();
     }
 
     public boolean isConfirmed() {
