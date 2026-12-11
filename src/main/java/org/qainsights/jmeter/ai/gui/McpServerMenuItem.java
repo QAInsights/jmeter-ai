@@ -192,6 +192,7 @@ public class McpServerMenuItem extends JMenuItem {
             addClient("Cursor", "Add to ~/.cursor/mcp.json:", McpClientSetup::cursor, url, token, tokenError);
             addClient("Codex", "Add to ~/.codex/config.toml:", McpClientSetup::codex, url, token, tokenError);
             clients.setSelectedIndex(Math.min(selected, clients.getTabCount() - 1));
+            DsMnemonics.install(getRootPane());
         }
 
         private void addClient(String name, String hint, BiFunction<String, String, String> setup,
