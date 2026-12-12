@@ -10,6 +10,7 @@ import javax.swing.SwingUtilities;
 import org.apache.jmeter.gui.GuiPackage;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
+import org.qainsights.jmeter.ai.gui.ds.DsCheckBox;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -19,6 +20,20 @@ import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 
 class RecordingConfigDialogTest {
+
+    @Test
+    void discardChangesCheckboxUsesDesignSystemControl() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        SwingUtilities.invokeAndWait(() -> {
+            RecordingConfigDialog dialog = new RecordingConfigDialog(null);
+            try {
+                JCheckBox discard = field(dialog, "discardChangesCheck", JCheckBox.class);
+                assertTrue(discard instanceof DsCheckBox);
+            } finally {
+                dialog.dispose();
+            }
+        });
+    }
 
     @Test
     void validationMessagesAppearInlineAndClearAfterEditingValidValues() throws Exception {
