@@ -4,6 +4,7 @@ import java.awt.Color;
 import java.awt.Component;
 import java.awt.Font;
 import java.awt.FontMetrics;
+import java.awt.Graphics;
 import java.awt.Insets;
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -11,6 +12,7 @@ import java.util.List;
 import java.util.Optional;
 import javax.swing.BorderFactory;
 import javax.swing.DefaultListCellRenderer;
+import javax.swing.Icon;
 import javax.swing.JList;
 
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
@@ -32,16 +34,29 @@ class ModelPickerRenderer extends DefaultListCellRenderer {
     private final ModelSelectorPreferences prefs;
     private final ModelCapabilityCatalog catalog;
     private final List<String> featuredModels;
+    private final String currentModel;
+    private Icon currentCheck;
 
     ModelPickerRenderer(ModelSelectorPreferences prefs, ModelCapabilityCatalog catalog) {
-        this(prefs, catalog, List.of());
+        this(prefs, catalog, List.of(), null);
     }
 
     ModelPickerRenderer(ModelSelectorPreferences prefs, ModelCapabilityCatalog catalog,
-                        List<String> featuredModels) {
+                        List<String> featuredModels, String currentModel) {
         this.prefs = prefs;
         this.catalog = catalog;
         this.featuredModels = featuredModels == null ? List.of() : List.copyOf(featuredModels);
+        this.currentModel = currentModel;
+    }
+
+    @Override
+    protected void paintComponent(Graphics graphics) {
+        super.paintComponent(graphics);
+        if (currentCheck != null) {
+            currentCheck.paintIcon(this, graphics,
+                    getWidth() - UiTokens.SPACE_3 - currentCheck.getIconWidth(),
+                    (getHeight() - currentCheck.getIconHeight()) / 2);
+        }
     }
 
     int rowHeight(JList<?> list) {
@@ -161,7 +176,7 @@ class ModelPickerRenderer extends DefaultListCellRenderer {
         String[] parts = ModelDisplay.parse(modelId);
         String friendly = ModelDisplay.friendlyName(modelId);
         String rawSecondLine = secondLineFor(modelId, catalog);
-        String secondLine = (!parts[0].equalsIgnoreCase(friendly) && !parts[0].isEmpty())
+        String fullSecondLine = (!parts[0].equalsIgnoreCase(friendly) && !parts[0].isEmpty())
                 ? (rawSecondLine.isEmpty() ? parts[0] : parts[0] + " · " + rawSecondLine)
                 : rawSecondLine;
         boolean pinned = prefs.isPinned(modelId);
@@ -171,34 +186,42 @@ class ModelPickerRenderer extends DefaultListCellRenderer {
         Component c = super.getListCellRendererComponent(
                 list, modelId, index, isSelected, cellHasFocus);
         javax.swing.JLabel label = (javax.swing.JLabel) c;
+        Font caption = UiTokens.caption(label.getFont());
+        int checkSize = label.getFont().getSize();
+        // Hover and arrow keys move the list selection independently of the active model.
+        boolean current = modelId.equals(currentModel);
+        currentCheck = current ? ActionIcons.check(checkSize) : null;
+        label.getAccessibleContext().setAccessibleName(current
+                ? friendly + ", current model, " + fullSecondLine : null);
         label.setBorder(BorderFactory.createEmptyBorder(
                 UiTokens.SPACE_2, UiTokens.SPACE_3,
-                UiTokens.SPACE_2, UiTokens.SPACE_3));
+                UiTokens.SPACE_2, UiTokens.SPACE_3 + checkSize + UiTokens.SPACE_1));
         Color outlineStarColor = isSelected ? ThemeColors.foreground() : ThemeColors.secondaryText();
         label.setIcon(pinned ? StarIcons.filled(STAR_SIZE) : StarIcons.outline(STAR_SIZE, outlineStarColor));
         label.setIconTextGap(UiTokens.SPACE_1);
         label.setToolTipText(null);
         String title = friendly;
+        String secondLine = fullSecondLine;
+        boolean showRecommendation = recommendedForAgent;
         if (list.getWidth() > 0) {
             Insets insets = label.getInsets();
             Font labelFont = label.getFont();
             FontMetrics regularMetrics = label.getFontMetrics(labelFont);
             FontMetrics boldMetrics = label.getFontMetrics(labelFont.deriveFont(Font.BOLD));
-            FontMetrics smallMetrics = label.getFontMetrics(labelFont.deriveFont(9f));
+            FontMetrics smallMetrics = label.getFontMetrics(caption);
+            int textWidth = list.getWidth() - insets.left - insets.right
+                    - STAR_SIZE - label.getIconTextGap() - UiTokens.SPACE_2;
             int providerWidth = parts[1].isEmpty()
                     ? 0 : regularMetrics.stringWidth(" · " + parts[1]);
             int tagWidth = recommendedForAgent
                     ? smallMetrics.stringWidth(" · Recommended for Agent") : 0;
-            int availableWidth = list.getWidth() - insets.left - insets.right
-                    - STAR_SIZE - label.getIconTextGap() - providerWidth - tagWidth - 8;
-            title = ellipsize(title, boldMetrics, availableWidth);
-            int subtitleWidth = list.getWidth() - insets.left - insets.right
-                    - STAR_SIZE - label.getIconTextGap() - 8;
-            secondLine = ellipsize(secondLine, smallMetrics, subtitleWidth);
-            if (!title.equals(friendly) || !secondLine.equals(
-                    (!parts[0].equalsIgnoreCase(friendly) && !parts[0].isEmpty())
-                            ? (rawSecondLine.isEmpty() ? parts[0] : parts[0] + " · " + rawSecondLine)
-                            : rawSecondLine)) {
+            showRecommendation = recommendedForAgent
+                    && boldMetrics.stringWidth(title) + providerWidth + tagWidth <= textWidth;
+            title = ellipsize(title, boldMetrics, textWidth - providerWidth);
+            secondLine = ellipsize(fullSecondLine, smallMetrics, textWidth);
+            if (recommendedForAgent && !showRecommendation) {
+                label.setToolTipText(friendly + " (" + modelId + ") · Recommended for Agent");
+            } else if (!title.equals(friendly) || !secondLine.equals(fullSecondLine)) {
                 label.setToolTipText(friendly + " (" + modelId + ")");
             }
         }
@@ -213,16 +236,16 @@ class ModelPickerRenderer extends DefaultListCellRenderer {
         if (!parts[1].isEmpty()) {
             html.append(" · ").append(escapeHtml(parts[1]));
         }
-        if (recommendedForAgent) {
+        if (showRecommendation) {
             html.append(" <span style='color:rgb(").append(accent.getRed()).append(',')
                     .append(accent.getGreen()).append(',').append(accent.getBlue())
-                    .append(");font-size:9px;'>· Recommended for Agent</span>");
+                    .append(");font-size:").append(caption.getSize()).append("pt;'>· Recommended for Agent</span>");
         }
         html.append("</span></nobr>");
         html.append("<br><nobr><span style='color:rgb(")
                 .append(secondary.getRed()).append(',')
                 .append(secondary.getGreen()).append(',').append(secondary.getBlue())
-                .append(");font-size:9px;'>").append(escapeHtml(secondLine))
+                .append(");font-size:").append(caption.getSize()).append("pt;'>").append(escapeHtml(secondLine))
                 .append("</span></nobr>");
         html.append("</html>");
         label.setText(html.toString());

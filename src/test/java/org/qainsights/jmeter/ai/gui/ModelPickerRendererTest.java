@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import javax.swing.JLabel;
 import javax.swing.JList;
 
+import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 import org.qainsights.jmeter.ai.service.prefs.ModelSelectorPreferences;
 import org.qainsights.jmeter.ai.service.reasoning.ModelCapabilityCatalog;
 
@@ -245,10 +246,35 @@ class ModelPickerRendererTest {
     }
 
     @Test
+    void currentModelSurvivesHighlightChangesAndCaptionsFollowZoom() {
+        String current = "openai:gpt-5.1";
+        ModelPickerRenderer renderer = new ModelPickerRenderer(prefs(), ModelCapabilityCatalog.getInstance(),
+                java.util.List.of(current), current);
+        JList<String> list = new JList<>();
+        list.setSize(800, 100);
+        for (int size : new int[] {12, 20}) {
+            list.setFont(new Font(Font.DIALOG, Font.PLAIN, size));
+            JLabel active = (JLabel) renderer.getListCellRendererComponent(list, current, 0, false, false);
+            assertTrue(active.getAccessibleContext().getAccessibleName().contains("current model"));
+            String caption = "font-size:" + UiTokens.caption(list.getFont()).getSize() + "pt;";
+            assertTrue(active.getText().contains(caption + "'>· Recommended for Agent"));
+            assertTrue(active.getText().contains(caption + "'>400k ctx"));
+
+            JLabel highlighted = (JLabel) renderer.getListCellRendererComponent(
+                    list, "openai:gpt-4o", 1, true, false);
+            assertFalse(highlighted.getAccessibleContext().getAccessibleName().contains("current model"));
+        }
+        list.setSize(340, 100);
+        JLabel narrow = (JLabel) renderer.getListCellRendererComponent(list, current, 0, true, false);
+        assertTrue(narrow.getText().contains("GPT-5.1"));
+        assertTrue(narrow.getToolTipText().contains("Recommended for Agent"));
+    }
+
+    @Test
     void cellRendersTwoLinesWithFriendlyNameRawIdAndMetadata() {
         ModelPickerRenderer renderer =
                 new ModelPickerRenderer(prefs(), ModelCapabilityCatalog.getInstance(),
-                        java.util.List.of("openai:gpt-5.1"));
+                        java.util.List.of("openai:gpt-5.1"), null);
         Component c = renderer.getListCellRendererComponent(
                 new JList<>(), "openai:gpt-5.1", 0, false, false);
         String html = ((JLabel) c).getText();

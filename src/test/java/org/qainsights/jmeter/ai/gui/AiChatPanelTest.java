@@ -919,6 +919,29 @@ class AiChatPanelTest {
     }
 
     @Test
+    void composerHintTracksDeliveryModeAndRequestCompletion() throws Exception {
+        onEdtWithPanelConfig(() -> {
+            AiChatPanel panel = queueTestPanel();
+            var row = findComponent(panel, InputOptionsRow.class);
+            assertEquals("Send message", row.sendButton().getToolTipText());
+            panel.setInputEnabled(false);
+            assertTrue(hasLabel(row, "Enter to queue · Shift+Enter for newline"));
+            assertEquals("Queue message", row.sendButton().getToolTipText());
+            assertEquals("Queue message", row.sendButton().getAccessibleContext().getAccessibleName());
+
+            delivery = MessageDelivery.IMMEDIATE;
+            panel.refreshDeliveryPreference();
+            assertTrue(hasLabel(row, "Enter to send · Shift+Enter for newline"));
+            delivery = MessageDelivery.QUEUE;
+            panel.refreshDeliveryPreference();
+            assertEquals("Queue message", row.sendButton().getToolTipText());
+            panel.setInputEnabled(true);
+            assertEquals("Send message", row.sendButton().getToolTipText());
+            assertTrue(hasLabel(row, "Enter to send · Shift+Enter for newline"));
+        });
+    }
+
+    @Test
     void queuesComposerMessagesWithTheirOwnModelAndAttachmentsAndUsesCompletedHistory() throws Exception {
         streamingEnabled = true;
         record Request(String model, List<String> history, Consumer<String> token, Runnable done) {}
