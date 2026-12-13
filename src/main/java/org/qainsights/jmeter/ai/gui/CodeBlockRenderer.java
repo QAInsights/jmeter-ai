@@ -3,16 +3,11 @@ package org.qainsights.jmeter.ai.gui;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
-import java.awt.Cursor;
 import java.awt.Font;
-import java.awt.event.ActionEvent;
-import java.awt.event.ActionListener;
 import javax.swing.BorderFactory;
-import javax.swing.JButton;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JTextArea;
-import javax.swing.Timer;
 import javax.swing.UIManager;
 import javax.swing.text.BadLocationException;
 import javax.swing.text.Caret;
@@ -107,40 +102,7 @@ final class CodeBlockRenderer {
         languageLabel.setForeground(ThemeColors.secondaryText(codeBg));
         headerPanel.add(languageLabel, BorderLayout.WEST);
 
-        JButton copyButton = new QuietButton("Copy").compact();
-        copyButton.setIcon(ActionIcons.copy(12));
-        copyButton.setIconTextGap(UiTokens.SPACE_1);
-        copyButton.setToolTipText("Copy code to clipboard");
-        copyButton.setFont(UiTokens.caption(copyButton.getFont()));
-        copyButton.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        copyButton.setText("Copied \u2713");
-        java.awt.Dimension copiedSize = copyButton.getPreferredSize();
-        copyButton.setText("Copy");
-        copyButton.setPreferredSize(new java.awt.Dimension(
-                Math.max(copyButton.getPreferredSize().width, copiedSize.width),
-                Math.max(copyButton.getPreferredSize().height, copiedSize.height)));
-        Timer resetTimer = new Timer(2000, event -> copyButton.setText("Copy"));
-        resetTimer.setRepeats(false);
-        copyButton.addActionListener(
-            new ActionListener() {
-                @Override
-                public void actionPerformed(ActionEvent e) {
-                    // Copy code to clipboard
-                    java.awt.Toolkit.getDefaultToolkit()
-                        .getSystemClipboard()
-                        .setContents(
-                            new java.awt.datatransfer.StringSelection(code),
-                            null
-                        );
-
-                    // Provide visual feedback
-                    copyButton.setText("Copied \u2713");
-                    resetTimer.restart();
-                }
-            }
-        );
-
-        headerPanel.add(copyButton, BorderLayout.EAST);
+        headerPanel.add(CopyButton.forCode(code), BorderLayout.EAST);
         return headerPanel;
     }
 

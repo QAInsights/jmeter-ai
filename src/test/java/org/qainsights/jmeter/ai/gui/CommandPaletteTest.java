@@ -69,6 +69,37 @@ class CommandPaletteTest {
     }
 
     @Test
+    void highlightsTheRankedMatchAndKeepsAccessibleNamesPlain() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        SwingUtilities.invokeAndWait(() -> {
+            String title = "Switch model & <mode>";
+            CommandPalette palette = new CommandPalette(null, List.of(command(title)));
+            try {
+                var scroll = (javax.swing.JScrollPane) ((BorderLayout) palette.getContentPane().getLayout())
+                        .getLayoutComponent(BorderLayout.CENTER);
+                var list = (javax.swing.JList<?>) scroll.getViewport().getView();
+                palette.searchField().setText("sm");
+                assertEquals(title, list.getAccessibleContext().getAccessibleChild(0)
+                        .getAccessibleContext().getAccessibleName());
+                assertEquals("<html><b><u>S</u></b>witch&nbsp;<b><u>m</u></b>odel&nbsp;&amp;&nbsp;&lt;mode&gt;</html>",
+                        renderedTitle(list));
+                palette.searchField().setText("MODE");
+                assertTrue(renderedTitle(list).contains("<b><u>mode</u></b>l"));
+                palette.searchField().setText("");
+                assertEquals(title, renderedTitle(list));
+            } finally {
+                palette.dispose();
+            }
+        });
+    }
+
+    private static <T> String renderedTitle(javax.swing.JList<T> list) {
+        var row = (javax.swing.JPanel) list.getCellRenderer().getListCellRendererComponent(
+                list, list.getModel().getElementAt(0), 0, true, false);
+        return ((javax.swing.JLabel) row.getComponent(0)).getText();
+    }
+
+    @Test
     void typingNarrowsTheListAndAnUnmatchedQueryShowsNoRows() throws Exception {
         assumeFalse(GraphicsEnvironment.isHeadless());
         SwingUtilities.invokeAndWait(() -> {

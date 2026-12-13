@@ -107,6 +107,27 @@ class ToolActivityGroupTest {
     }
 
     @Test
+    void summaryCountsErrorRowsOnceAndPreservesToolCallCount() {
+        ToolActivityGroup group = new ToolActivityGroup();
+        try {
+            var header = (javax.swing.JLabel) group.getComponent(0);
+            group.addLine("→ ERROR in a tool name");
+            group.addLine("← No ERROR");
+            assertFalse(header.getText().contains(" error"));
+            group.addLine("→ Inspect missing element");
+            group.addLine("← ERROR [not_found] Missing\nERROR detail");
+            assertTrue(header.getText().contains("2 tool calls · 1 error"));
+            group.addLine("→ Inspect another missing element");
+            group.addLine("← ERROR [not_found] Missing");
+            group.finish();
+            assertTrue(group.isCollapsed());
+            assertTrue(header.getText().contains("3 tool calls · 2 errors"));
+        } finally {
+            group.dispose();
+        }
+    }
+
+    @Test
     void finishStopsSpinnerAndAutoCollapses() {
         ToolActivityGroup group = new ToolActivityGroup();
         try {

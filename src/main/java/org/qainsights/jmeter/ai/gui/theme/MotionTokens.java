@@ -8,6 +8,7 @@ import org.qainsights.jmeter.ai.utils.AiConfig;
 public final class MotionTokens {
 
     public static final int TRANSITION_MILLIS = 150;
+    public static final int COPY_CONFIRMATION_MILLIS = 2000;
     public static final String REDUCE_MOTION_KEY = "jmeter.ai.ui.reduce_motion";
 
     private MotionTokens() {

@@ -46,6 +46,7 @@ class ToolActivityGroup extends JPanel {
     private long elapsedSeconds;
     private int lineCount = 0;
     private int toolCallCount = 0;
+    private int errorCount;
     private boolean running = true;
     private boolean stopped = false;
     private boolean collapsed = false;
@@ -184,7 +185,11 @@ class ToolActivityGroup extends JPanel {
             text.append('\n');
         }
         text.append(line);
-        rows.add(row(line == null ? "" : line));
+        JLabel activity = row(line == null ? "" : line);
+        if ("error".equals(activity.getClientProperty(ROW_KIND))) {
+            errorCount++;
+        }
+        rows.add(activity);
         updateHeader();
         revalidate();
     }
@@ -366,9 +371,13 @@ class ToolActivityGroup extends JPanel {
             title.append(" \u00B7 ").append(stopped ? "stopped after " : "").append(displayCount)
                     .append(displayCount == 1 ? " tool call" : " tool calls");
         }
+        if (errorCount > 0) {
+            title.append(" · ").append(errorCount).append(errorCount == 1 ? " error" : " errors");
+        }
         if (seconds >= (running ? 2 : 1)) {
             title.append(" \u00B7 ").append(seconds).append('s');
         }
         headerLabel.setText(title.toString());
+        headerLabel.setToolTipText(title.substring(chevron.length()));
     }
 }
