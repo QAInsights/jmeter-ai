@@ -31,6 +31,7 @@ import org.qainsights.jmeter.ai.service.reasoning.ModelCapabilityCatalog;
 class ModelPickerRenderer extends DefaultListCellRenderer {
 
     private static final int STAR_SIZE = 12;
+    private static final String RECOMMENDATION = "Recommended for Agent";
     private final ModelSelectorPreferences prefs;
     private final ModelCapabilityCatalog catalog;
     private final List<String> featuredModels;
@@ -191,8 +192,9 @@ class ModelPickerRenderer extends DefaultListCellRenderer {
         // Hover and arrow keys move the list selection independently of the active model.
         boolean current = modelId.equals(currentModel);
         currentCheck = current ? ActionIcons.check(checkSize) : null;
-        label.getAccessibleContext().setAccessibleName(current
-                ? friendly + ", current model, " + fullSecondLine : null);
+        label.getAccessibleContext().setAccessibleName(friendly + ", " + parts[1]
+                + (current ? ", current model" : "")
+                + (recommendedForAgent ? ", " + RECOMMENDATION : "") + ", " + fullSecondLine);
         label.setBorder(BorderFactory.createEmptyBorder(
                 UiTokens.SPACE_2, UiTokens.SPACE_3,
                 UiTokens.SPACE_2, UiTokens.SPACE_3 + checkSize + UiTokens.SPACE_1));
@@ -202,7 +204,7 @@ class ModelPickerRenderer extends DefaultListCellRenderer {
         label.setToolTipText(null);
         String title = friendly;
         String secondLine = fullSecondLine;
-        boolean showRecommendation = recommendedForAgent;
+        boolean recommendationInTitle = recommendedForAgent;
         if (list.getWidth() > 0) {
             Insets insets = label.getInsets();
             Font labelFont = label.getFont();
@@ -213,15 +215,14 @@ class ModelPickerRenderer extends DefaultListCellRenderer {
                     - STAR_SIZE - label.getIconTextGap() - UiTokens.SPACE_2;
             int providerWidth = parts[1].isEmpty()
                     ? 0 : regularMetrics.stringWidth(" · " + parts[1]);
-            int tagWidth = recommendedForAgent
-                    ? smallMetrics.stringWidth(" · Recommended for Agent") : 0;
-            showRecommendation = recommendedForAgent
-                    && boldMetrics.stringWidth(title) + providerWidth + tagWidth <= textWidth;
+            if (recommendedForAgent && boldMetrics.stringWidth(title) + providerWidth
+                    + smallMetrics.stringWidth(" · " + RECOMMENDATION) > textWidth) {
+                recommendationInTitle = false;
+                fullSecondLine = RECOMMENDATION + " · " + fullSecondLine;
+            }
             title = ellipsize(title, boldMetrics, textWidth - providerWidth);
             secondLine = ellipsize(fullSecondLine, smallMetrics, textWidth);
-            if (recommendedForAgent && !showRecommendation) {
-                label.setToolTipText(friendly + " (" + modelId + ") · Recommended for Agent");
-            } else if (!title.equals(friendly) || !secondLine.equals(fullSecondLine)) {
+            if (!title.equals(friendly) || !secondLine.equals(fullSecondLine)) {
                 label.setToolTipText(friendly + " (" + modelId + ")");
             }
         }
@@ -236,10 +237,11 @@ class ModelPickerRenderer extends DefaultListCellRenderer {
         if (!parts[1].isEmpty()) {
             html.append(" · ").append(escapeHtml(parts[1]));
         }
-        if (showRecommendation) {
+        if (recommendationInTitle) {
             html.append(" <span style='color:rgb(").append(accent.getRed()).append(',')
                     .append(accent.getGreen()).append(',').append(accent.getBlue())
-                    .append(");font-size:").append(caption.getSize()).append("pt;'>· Recommended for Agent</span>");
+                    .append(");font-size:").append(caption.getSize()).append("pt;'>· ")
+                    .append(RECOMMENDATION).append("</span>");
         }
         html.append("</span></nobr>");
         html.append("<br><nobr><span style='color:rgb(")

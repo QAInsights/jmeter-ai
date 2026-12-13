@@ -267,7 +267,8 @@ class ModelPickerRendererTest {
         list.setSize(340, 100);
         JLabel narrow = (JLabel) renderer.getListCellRendererComponent(list, current, 0, true, false);
         assertTrue(narrow.getText().contains("GPT-5.1"));
-        assertTrue(narrow.getToolTipText().contains("Recommended for Agent"));
+        assertTrue(narrow.getText().split("<br>")[1].contains("Recommended for Agent"));
+        assertTrue(narrow.getAccessibleContext().getAccessibleName().contains("Recommended for Agent"));
     }
 
     @Test
