@@ -184,8 +184,9 @@ class ModelPickerPopup extends JDialog {
         modelList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         modelList.setSelectionBackground(ThemeColors.selectedBackground());
         modelList.setSelectionForeground(ThemeColors.foreground());
-        ModelPickerRenderer renderer = new ModelPickerRenderer(prefs, catalog, this.featuredModels);
+        ModelPickerRenderer renderer = new ModelPickerRenderer(prefs, catalog, this.featuredModels, currentModel);
         modelList.setCellRenderer(renderer);
+        javax.swing.ToolTipManager.sharedInstance().registerComponent(modelList);
         modelList.setFixedCellHeight(renderer.rowHeight(modelList));
         modelList.setFixedCellWidth(MIN_WIDTH);
         modelList.addComponentListener(new ComponentAdapter() {

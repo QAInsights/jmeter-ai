@@ -71,7 +71,7 @@ class InputOptionsRow extends JPanel {
         statsPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, UiTokens.SPACE_2, 0));
         statsPanel.setOpaque(false);
 
-        hintLabel = new JLabel("Enter to send · Shift+Enter for newline");
+        hintLabel = new JLabel();
         hintLabel.setForeground(ThemeColors.secondaryText());
         hintLabel.setFont(UiTokens.caption(hintLabel.getFont()));
         hintPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, UiTokens.SPACE_2, 0));
@@ -85,13 +85,12 @@ class InputOptionsRow extends JPanel {
 
         sendButton = new QuietButton("", QuietButton.Kind.PRIMARY).iconOnly();
         sendButton.setIcon(ActionIcons.send(16));
-        sendButton.setToolTipText("Send message");
-        sendButton.getAccessibleContext().setAccessibleName("Send message");
         sendButton.addActionListener(e -> onSend.run());
 
         actionPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
         actionPanel.setOpaque(false);
         actionPanel.add(sendButton);
+        setQueueHint(false);
 
         JPanel actionRow = new JPanel(new BorderLayout(UiTokens.SPACE_2, 0));
         actionRow.setOpaque(false);
@@ -150,6 +149,7 @@ class InputOptionsRow extends JPanel {
         if (keepSend) {
             actionPanel.add(sendButton);
         }
+        refreshHintVisibility();
         revalidate();
         repaint();
     }
@@ -158,6 +158,7 @@ class InputOptionsRow extends JPanel {
     void hideStop() {
         actionPanel.removeAll();
         actionPanel.add(sendButton);
+        refreshHintVisibility();
         revalidate();
         repaint();
     }
@@ -193,6 +194,15 @@ class InputOptionsRow extends JPanel {
 
     void setSendEnabled(boolean enabled) {
         sendButton.setEnabled(enabled);
+    }
+
+    void setQueueHint(boolean queue) {
+        String action = queue ? "Queue message" : "Send message";
+        hintLabel.setText(queue ? "Enter to queue · Shift+Enter for newline"
+                : "Enter to send · Shift+Enter for newline");
+        sendButton.setToolTipText(action);
+        sendButton.getAccessibleContext().setAccessibleName(action);
+        refreshHintVisibility();
     }
 
     JButton sendButton() {

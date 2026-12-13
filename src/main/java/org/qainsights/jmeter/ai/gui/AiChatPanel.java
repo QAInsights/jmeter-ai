@@ -2877,6 +2877,7 @@ public class AiChatPanel
         if (queueStrip == null || interactionModeSelector == null) {
             return;
         }
+        refreshQueueHint();
         String selectedModel = modelSelectorPanel.getSelectedModel();
         boolean agent = interactionModeSelector.isAgentSelected();
         queueStrip.update(submissions.pending().stream().map(item -> {
@@ -2906,6 +2907,13 @@ public class AiChatPanel
             waitForTestRun = false;
         }
         queueStrip.showNotice(queueNotice);
+    }
+
+    private void refreshQueueHint() {
+        if (inputOptionsRow != null) {
+            inputOptionsRow.setQueueHint((isRequestBusy() || submissions.hasPending())
+                    && MessageDelivery.configured() == MessageDelivery.QUEUE);
+        }
     }
 
     private boolean queueKeysAvailable() {
@@ -3120,6 +3128,7 @@ public class AiChatPanel
         }
         if (inputOptionsRow != null) {
             inputOptionsRow.setSendEnabled(allowCompose);
+            refreshQueueHint();
         }
         if (geminiBorderPanel != null) {
             geminiBorderPanel.setThinking(!enabled || !immediateChats.isEmpty());
