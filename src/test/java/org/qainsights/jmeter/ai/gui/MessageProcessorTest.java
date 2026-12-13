@@ -144,7 +144,8 @@ class MessageProcessorTest {
             }
         });
 
-        assertEquals("Copied \u2713", copyButton.getText());
+        assertEquals("Copied", copyButton.getText());
+        assertEquals("Copied code", copyButton.getAccessibleContext().getAccessibleName());
     }
 
     @Test

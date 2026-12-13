@@ -1,12 +1,9 @@
 package org.qainsights.jmeter.ai.gui;
 
 import java.awt.Cursor;
-import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.Graphics;
-import java.awt.Toolkit;
-import java.awt.datatransfer.StringSelection;
 import java.awt.event.FocusAdapter;
 import java.awt.event.FocusEvent;
 import java.util.function.Consumer;
@@ -14,7 +11,6 @@ import java.util.function.Supplier;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JPanel;
-import javax.swing.Timer;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 import org.qainsights.jmeter.ai.telemetry.Telemetry;
@@ -29,21 +25,19 @@ final class MessageActionsBar extends JPanel {
 
     enum Rating { NONE, GOOD, BAD }
 
-    private final QuietButton copyButton;
+    private final CopyButton copyButton;
     private QuietButton editButton;
     private QuietButton savePromptButton;
     private QuietButton retryButton;
     private QuietButton streamStop;
     private QuietButton goodButton;
     private QuietButton badButton;
-    private Timer copyResetTimer;
 
     private Consumer<String> editHandler;
     private Consumer<String> savePromptHandler;
     private Runnable retryHandler;
     private boolean hovered;
     private boolean childFocused;
-    private boolean copiedFeedbackActive;
     private Rating rating = Rating.NONE;
 
     MessageActionsBar(
@@ -57,12 +51,7 @@ final class MessageActionsBar extends JPanel {
         setOpaque(false);
         setBorder(BorderFactory.createEmptyBorder(UiTokens.SPACE_1, 0, 0, 0));
 
-        copyButton = new QuietButton("").compact().iconOnly(24);
-        copyButton.setIcon(ActionIcons.copy(14));
-        copyButton.setToolTipText("Copy this message");
-        copyButton.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        copyButton.getAccessibleContext().setAccessibleName("Copy message");
-        copyButton.addActionListener(e -> copyToClipboard(clipboardTextSupplier.get()));
+        copyButton = CopyButton.forMessage(clipboardTextSupplier);
         attachFocusTracking(copyButton);
 
         if (role == MessageCard.Role.USER) {
@@ -125,32 +114,6 @@ final class MessageActionsBar extends JPanel {
         }
     }
 
-    private void copyToClipboard(String text) {
-        Toolkit.getDefaultToolkit()
-                .getSystemClipboard()
-                .setContents(new StringSelection(text), null);
-        copyButton.setIcon(ActionIcons.check(14));
-        copyButton.setForeground(ThemeColors.success());
-        copyButton.setToolTipText("Copied");
-        copyButton.getAccessibleContext().setAccessibleName("Copied message");
-        copiedFeedbackActive = true;
-        repaint();
-        if (copyResetTimer == null) {
-            copyResetTimer = new Timer(2000, ev -> resetCopyFeedback());
-            copyResetTimer.setRepeats(false);
-        }
-        copyResetTimer.restart();
-    }
-
-    private void resetCopyFeedback() {
-        copyButton.setIcon(ActionIcons.copy(14));
-        copyButton.setForeground(ThemeColors.secondaryText());
-        copyButton.setToolTipText("Copy this message");
-        copyButton.getAccessibleContext().setAccessibleName("Copy message");
-        copiedFeedbackActive = false;
-        repaint();
-    }
-
     private void setRating(Rating next) {
         if (rating == next) {
             rating = Rating.NONE;
@@ -211,7 +174,7 @@ final class MessageActionsBar extends JPanel {
     }
 
     boolean isActionsVisible() {
-        return streamStop != null || hovered || childFocused || copiedFeedbackActive || rating != Rating.NONE;
+        return streamStop != null || hovered || childFocused || copyButton.isCopied() || rating != Rating.NONE;
     }
 
     void setStreamStop(Runnable stop) {
@@ -276,7 +239,7 @@ final class MessageActionsBar extends JPanel {
 
     void applyTheme() {
         java.awt.Color defaultFg = ThemeColors.secondaryText(ThemeColors.canvas());
-        copyButton.setForeground(copiedFeedbackActive ? ThemeColors.success() : defaultFg);
+        copyButton.setForeground(copyButton.isCopied() ? ThemeColors.success() : defaultFg);
         for (JButton action : new JButton[] {retryButton, editButton, savePromptButton, streamStop}) {
             if (action != null) {
                 action.setForeground(defaultFg);
@@ -292,12 +255,7 @@ final class MessageActionsBar extends JPanel {
     }
 
     void stopTimers() {
-        if (copyResetTimer != null) {
-            copyResetTimer.stop();
-        }
-        if (copiedFeedbackActive) {
-            resetCopyFeedback();
-        }
+        copyButton.clearFeedback();
     }
 
     @Override

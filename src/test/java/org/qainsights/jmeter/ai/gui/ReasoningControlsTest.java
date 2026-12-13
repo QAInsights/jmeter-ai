@@ -83,6 +83,25 @@ class ReasoningControlsTest {
     }
 
     @Test
+    void effortWidthTracksZoomEvenWhenTheModelDoesNotChange() {
+        controls.updateForModel("claude-sonnet-4-6");
+        var button = controls.getEffortButton();
+        int originalWidth = button.getPreferredSize().width;
+        controls.getEffortCombo().setSelectedItem("low");
+        button.setFont(button.getFont().deriveFont(button.getFont().getSize2D() * 2));
+        controls.setSize(controls.getPreferredSize());
+        controls.doLayout();
+        assertTrue(button.getWidth() > originalWidth);
+        int available = button.getWidth() - button.getInsets().left - button.getInsets().right
+                - button.getIcon().getIconWidth() - button.getIconTextGap();
+        var metrics = button.getFontMetrics(button.getFont());
+        for (int i = 0; i < controls.getEffortCombo().getItemCount(); i++) {
+            controls.getEffortCombo().setSelectedIndex(i);
+            assertTrue(available >= metrics.stringWidth(button.getText()), button.getText());
+        }
+    }
+
+    @Test
     void alwaysReasoningModelLabelsPillAsThinking() {
         controls.updateForModel("openai:o3");
         assertTrue(controls.isVisible());

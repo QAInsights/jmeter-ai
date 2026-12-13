@@ -78,7 +78,21 @@ class ReasoningControls extends JPanel {
             }
         });
 
-        effortButton = new QuietButton("Thinking: medium", QuietButton.Kind.OUTLINED).compact();
+        effortButton = new QuietButton("Thinking: medium", QuietButton.Kind.OUTLINED) {
+            @Override
+            public Dimension getPreferredSize() {
+                Dimension size = super.getPreferredSize();
+                // JMeter can change the button font while the same model stays selected.
+                size.width = Math.max(size.width, widestEffortWidth(this));
+                return size;
+            }
+
+            @Override
+            public Dimension getMaximumSize() {
+                // BoxLayout otherwise caps the button at the current label's natural width.
+                return getPreferredSize();
+            }
+        }.compact();
         effortButton.setIcon(ChevronIcons.down(9));
         effortButton.setHorizontalTextPosition(SwingConstants.LEFT);
         effortButton.setIconTextGap(UiTokens.SPACE_1);
@@ -117,7 +131,6 @@ class ReasoningControls extends JPanel {
                 }
             }
             syncEffortButtonLabel();
-            pinEffortButtonWidth(levels);
             setVisible(canToggle || hasLevels);
             syncEffortEnabled();
         } finally {
@@ -148,27 +161,25 @@ class ReasoningControls extends JPanel {
     private void syncEffortButtonLabel() {
         Object selected = effortCombo.getSelectedItem();
         String value = selected == null ? ReasoningSettings.DEFAULT_EFFORT : selected.toString();
-        String prefix = thinkingToggle.isVisible() ? "Effort: " : "Thinking: ";
-        effortButton.setText(prefix + value);
-        effortButton.getAccessibleContext().setAccessibleName(prefix + value);
+        effortButton.setText(effortLabel(value));
+        effortButton.getAccessibleContext().setAccessibleName(effortButton.getText());
     }
 
-    private void pinEffortButtonWidth(List<String> levels) {
-        String prefix = thinkingToggle.isVisible() ? "Effort: " : "Thinking: ";
-        FontMetrics metrics = effortButton.getFontMetrics(effortButton.getFont());
-        int textWidth = levels.stream()
-                .mapToInt(level -> metrics.stringWidth(prefix + level))
-                .max()
-                .orElse(0);
-        Icon icon = effortButton.getIcon();
-        Insets insets = effortButton.getInsets();
-        int iconWidth = icon == null ? 0 : icon.getIconWidth() + effortButton.getIconTextGap();
-        int width = Math.max(UiTokens.EFFORT_MIN_WIDTH,
+    private String effortLabel(String level) {
+        return (thinkingToggle.isVisible() ? "Effort: " : "Thinking: ") + level;
+    }
+
+    private int widestEffortWidth(QuietButton button) {
+        FontMetrics metrics = button.getFontMetrics(button.getFont());
+        int textWidth = 0;
+        for (int i = 0; i < effortCombo.getItemCount(); i++) {
+            textWidth = Math.max(textWidth, metrics.stringWidth(effortLabel(effortCombo.getItemAt(i))));
+        }
+        Icon icon = button.getIcon();
+        Insets insets = button.getInsets();
+        int iconWidth = icon == null ? 0 : icon.getIconWidth() + button.getIconTextGap();
+        return Math.max(UiTokens.EFFORT_MIN_WIDTH,
                 textWidth + iconWidth + insets.left + insets.right);
-        Dimension preferred = effortButton.getPreferredSize();
-        Dimension pinnedSize = new Dimension(width, preferred.height);
-        effortButton.setPreferredSize(pinnedSize);
-        effortButton.setMinimumSize(new Dimension(width, preferred.height));
     }
 
     private void syncEffortEnabled() {

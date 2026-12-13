@@ -30,6 +30,9 @@ class CodeBlockRendererTest {
         CodeBlockRenderer.render(doc, "int x = 1;", "java");
         JButton copyButton = findCopyButton(doc);
         assertNotNull(copyButton);
+        var copyIcon = copyButton.getIcon();
+        var size = copyButton.getPreferredSize();
+        assertEquals("Copy code", copyButton.getAccessibleContext().getAccessibleName());
 
         assertDoesNotThrow(() -> {
             for (ActionListener al : copyButton.getActionListeners()) {
@@ -37,7 +40,14 @@ class CodeBlockRendererTest {
             }
         });
 
-        assertEquals("Copied ✓", copyButton.getText());
+        assertEquals("Copied", copyButton.getText());
+        assertNotSame(copyIcon, copyButton.getIcon());
+        assertEquals("Copied", copyButton.getToolTipText());
+        assertEquals("Copied code", copyButton.getAccessibleContext().getAccessibleName());
+        assertEquals(size, copyButton.getPreferredSize());
+        ((CopyButton) copyButton).clearFeedback();
+        assertEquals("Copy", copyButton.getText());
+        assertEquals("Copy code to clipboard", copyButton.getToolTipText());
     }
 
     private static JButton findCopyButton(StyledDocument doc) {

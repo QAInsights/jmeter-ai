@@ -26,6 +26,8 @@ public final class UiTokens {
     public static final int CHECKBOX_SIZE = 16;
     public static final int TABLE_ROW_HEIGHT = 28;
     public static final int ICON_BUTTON_SIZE = 32;
+    public static final int MESSAGE_ACTION_SIZE = 24;
+    public static final int MESSAGE_ACTION_ICON_SIZE = 14;
     public static final int BUTTON_COMPACT_HORIZONTAL_INSET = 6;
     public static final int BUTTON_STANDARD_HORIZONTAL_INSET = 11;
     public static final int BUTTON_STANDARD_VERTICAL_INSET = 5;

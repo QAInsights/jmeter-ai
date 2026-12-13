@@ -11,6 +11,7 @@ import java.awt.event.MouseEvent;
 import java.awt.event.WindowEvent;
 import java.awt.event.WindowFocusListener;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
@@ -59,8 +60,8 @@ final class CommandPalette extends JDialog {
 
     private final List<Command> commands;
     private final JTextField search;
-    private final DefaultListModel<Command> model = new DefaultListModel<>();
-    private final JList<Command> list = new JList<>(model) {
+    private final DefaultListModel<Match> model = new DefaultListModel<>();
+    private final JList<Match> list = new JList<>(model) {
         @Override
         public boolean getScrollableTracksViewportWidth() {
             return true;
@@ -183,40 +184,67 @@ final class CommandPalette extends JDialog {
      * order. Ties keep the original order. A blank query returns everything.
      */
     static List<Command> filter(List<Command> commands, String query) {
-        String needle = query == null ? "" : query.strip().toLowerCase(Locale.ROOT);
-        if (needle.isEmpty()) {
-            return List.copyOf(commands);
-        }
-        record Scored(Command command, int score, int order) {
-        }
-        List<Scored> scored = new ArrayList<>();
-        for (int i = 0; i < commands.size(); i++) {
-            int score = score(commands.get(i).title().toLowerCase(Locale.ROOT), needle);
-            if (score < Integer.MAX_VALUE) {
-                scored.add(new Scored(commands.get(i), score, i));
-            }
-        }
-        scored.sort(Comparator.comparingInt(Scored::score).thenComparingInt(Scored::order));
-        return scored.stream().map(Scored::command).toList();
+        return matches(commands, query).stream().map(Match::command).toList();
     }
 
-    private static int score(String title, String needle) {
+    private record Match(Command command, int score, BitSet positions) {
+        String displayTitle() {
+            String title = command.title();
+            if (positions.isEmpty()) {
+                return title;
+            }
+            StringBuilder html = new StringBuilder("<html>");
+            int start = 0;
+            for (int i = positions.nextSetBit(0); i >= 0; i = positions.nextSetBit(start)) {
+                html.append(WelcomeCardSpec.escapeHtml(title.substring(start, i)));
+                start = positions.nextClearBit(i);
+                html.append("<b><u>").append(WelcomeCardSpec.escapeHtml(title.substring(i, start)))
+                        .append("</u></b>");
+            }
+            html.append(WelcomeCardSpec.escapeHtml(title.substring(start)));
+            return html.append("</html>").toString().replace(" ", "&nbsp;");
+        }
+    }
+
+    private static List<Match> matches(List<Command> commands, String query) {
+        String needle = query == null ? "" : query.strip().toLowerCase(Locale.ROOT);
+        List<Match> scored = new ArrayList<>();
+        for (Command command : commands) {
+            String title = command.title().toLowerCase(Locale.ROOT);
+            BitSet positions = new BitSet();
+            int score = score(title, needle, positions);
+            if (score < Integer.MAX_VALUE) {
+                // Case conversion can expand a character, invalidating offsets in the original.
+                if (title.length() != command.title().length()) {
+                    positions.clear();
+                }
+                scored.add(new Match(command, score, positions));
+            }
+        }
+        scored.sort(Comparator.comparingInt(Match::score));
+        return scored;
+    }
+
+    private static int score(String title, String needle, BitSet positions) {
         if (title.startsWith(needle)) {
+            positions.set(0, needle.length());
             return 0;
         }
-        boolean inside = false;
-        for (int at = title.indexOf(needle); at > 0; at = title.indexOf(needle, at + 1)) {
+        int first = title.indexOf(needle);
+        for (int at = first; at > 0; at = title.indexOf(needle, at + 1)) {
             if (!Character.isLetterOrDigit(title.charAt(at - 1))) {
+                positions.set(at, at + needle.length());
                 return 1;
             }
-            inside = true;
         }
-        if (inside) {
+        if (first >= 0) {
+            positions.set(first, first + needle.length());
             return 2;
         }
         int next = 0;
         for (int i = 0; i < title.length() && next < needle.length(); i++) {
             if (title.charAt(i) == needle.charAt(next)) {
+                positions.set(i);
                 next++;
             }
         }
@@ -261,7 +289,7 @@ final class CommandPalette extends JDialog {
 
     private void refresh() {
         model.clear();
-        filter(commands, search.getText()).forEach(model::addElement);
+        matches(commands, search.getText()).forEach(model::addElement);
         empty.setVisible(model.isEmpty());
         list.setVisibleRowCount(Math.max(1, Math.min(MAX_VISIBLE_ROWS, model.size())));
         if (!model.isEmpty()) {
@@ -284,10 +312,11 @@ final class CommandPalette extends JDialog {
     }
 
     private void runSelected() {
-        Command command = list.getSelectedValue();
-        if (command == null) {
+        Match selected = list.getSelectedValue();
+        if (selected == null) {
             return;
         }
+        Command command = selected.command();
         dispose();
         if (command.action() != null) {
             // After the palette is gone, so focus returns to the owner before the action opens anything.
@@ -298,7 +327,7 @@ final class CommandPalette extends JDialog {
     List<Command> visibleCommands() {
         List<Command> out = new ArrayList<>();
         for (int i = 0; i < model.size(); i++) {
-            out.add(model.get(i));
+            out.add(model.get(i).command());
         }
         return out;
     }
@@ -314,7 +343,7 @@ final class CommandPalette extends JDialog {
         return new Dimension(isDisplayable() && getWidth() > 0 ? getWidth() : scaledWidth, size.height);
     }
 
-    private static final class Row extends JPanel implements ListCellRenderer<Command> {
+    private static final class Row extends JPanel implements ListCellRenderer<Match> {
         private final JLabel title = new JLabel();
         private final DsPill keycap = new DsPill("", DsPill.Tone.NEUTRAL).monoFont();
 
@@ -331,8 +360,9 @@ final class CommandPalette extends JDialog {
 
         @Override
         public Component getListCellRendererComponent(
-                JList<? extends Command> list, Command value, int index, boolean selected, boolean focused) {
-            title.setText(value.title());
+                JList<? extends Match> list, Match match, int index, boolean selected, boolean focused) {
+            Command value = match.command();
+            title.setText(match.displayTitle());
             title.setForeground(ThemeColors.foreground());
             keycap.setText(value.shortcut());
             keycap.setVisible(!value.shortcut().isEmpty());
