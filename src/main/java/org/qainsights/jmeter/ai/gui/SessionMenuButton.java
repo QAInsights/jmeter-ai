@@ -5,6 +5,7 @@ import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.GridLayout;
+import java.awt.HeadlessException;
 import java.awt.Toolkit;
 import java.awt.datatransfer.StringSelection;
 import java.io.IOException;
@@ -38,6 +39,7 @@ import org.qainsights.jmeter.ai.telemetry.Telemetry;
 import org.qainsights.jmeter.ai.telemetry.TelemetryConfig;
 import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
 import org.qainsights.jmeter.ai.utils.Constants;
+import org.qainsights.jmeter.ai.utils.ShareAttribution;
 import org.qainsights.jmeter.ai.utils.UserPropertiesWriter;
 import org.qainsights.jmeter.ai.utils.VersionUtils;
 import org.slf4j.Logger;
@@ -55,6 +57,14 @@ class SessionMenuButton extends QuietButton {
     private static final int COPYRIGHT_START_YEAR = 2025;
     private static final String CREATOR = "NaveenKumar Namachivayam";
     private static final String PROJECT_URL = "https://github.com/QAInsights/jmeter-ai";
+    private static final String TEAM_INSTALL_SNIPPET = """
+            Try Feather Wand for Apache JMeter, a free, open-source AI assistant.
+
+            In JMeter: Options → Plugins Manager → Available Plugins → Feather Wand → Apply Changes and Restart JMeter.
+            Or from the JMeter directory (replace .sh with .bat on Windows):
+            bin/PluginsManagerCMD.sh install feather-wand-jmeter-ai-agent
+
+            """ + ShareAttribution.SITE_URL;
 
     private final transient Component dialogParent;
     private final transient Supplier<ConversationSession> sessionSupplier;
@@ -196,7 +206,23 @@ class SessionMenuButton extends QuietButton {
         JMenuItem about = new JMenuItem("About Feather Wand");
         about.addActionListener(e -> showAboutDialog());
         menu.add(about);
+        menu.add(shareWithTeamItem(dialogParent == null ? this : dialogParent,
+                text -> Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(text), null)));
         org.qainsights.jmeter.ai.gui.ds.DsPopup.styleMenu(menu);
+    }
+
+    static JMenuItem shareWithTeamItem(Component parent, Consumer<String> copyText) {
+        JMenuItem share = new JMenuItem("Share with team");
+        share.addActionListener(event -> {
+            try {
+                copyText.accept(TEAM_INSTALL_SNIPPET);
+            } catch (HeadlessException | IllegalStateException | SecurityException e) {
+                DsToast.warning(parent, "Could not copy the install instructions to the clipboard.");
+                return;
+            }
+            DsToast.success(parent, "Install instructions copied. Paste them into Slack or Teams.");
+        });
+        return share;
     }
 
     java.awt.Window resolveOwnerWindow() {

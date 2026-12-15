@@ -122,6 +122,8 @@ docker run --rm -v "$PWD:/jmeter" qainsights/jmeter:5.6.3 -n -t test-plan.jmx -l
 
 ## ⚙️ Configuration
 
+Chat exports (HTML and Markdown) and Fix Report files and copies include “Generated with Feather Wand — jmeter.ai” by default. To omit it from new exports and anything copied with the Fix Report dialog’s **Copy** button, set `jmeter.ai.share.attribution.enabled=false` in JMeter’s `bin/user.properties` and restart JMeter. Existing files are not rewritten.
+
 To turn off Feather Wand's activity animations while keeping the status outlines visible, toggle **⋯ → Preferences → Reduce motion** or set `jmeter.ai.ui.reduce_motion=true` in JMeter's `user.properties` and restart JMeter.
 
 ### Feather Wand Free

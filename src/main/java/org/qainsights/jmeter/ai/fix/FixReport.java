@@ -13,6 +13,7 @@ import java.util.Objects;
 
 import org.apache.jmeter.testelement.TestElement;
 import org.qainsights.jmeter.ai.utils.SafeText;
+import org.qainsights.jmeter.ai.utils.ShareAttribution;
 
 /** Writes a retained Markdown summary of a Make it pass run. */
 public final class FixReport {
@@ -117,7 +118,7 @@ public final class FixReport {
             text.append("\n## Agent turn usage\n");
             result.agentUsage().forEach(usage -> text.append("\n```text\n").append(usage).append("```\n"));
         }
-        return text.toString();
+        return ShareAttribution.forMarkdown(text.toString());
     }
 
     private static void appendChanges(StringBuilder text, String heading, List<PlanDiff.ElementChange> changes,

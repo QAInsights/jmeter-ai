@@ -14,4 +14,8 @@ public class AiConfig {
     public static boolean isResponseChimeEnabled() {
         return Boolean.parseBoolean(getProperty("jmeter.ai.response.chime", "false"));
     }
+
+    public static boolean isShareAttributionEnabled() {
+        return Boolean.parseBoolean(getProperty("jmeter.ai.share.attribution.enabled", "true"));
+    }
 }

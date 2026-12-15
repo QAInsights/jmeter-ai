@@ -4,10 +4,14 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
+import org.apache.jmeter.util.JMeterUtils;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mockStatic;
 
 /**
  * Unit tests for {@link ConversationExporter}: Markdown structure, HTML
@@ -85,5 +89,28 @@ class ConversationExporterTest {
         ConversationSession empty = new ConversationSession("s4", 0L, "", List.of(), List.of());
         assertDoesNotThrow(() -> ConversationExporter.toMarkdown(empty));
         assertDoesNotThrow(() -> ConversationExporter.toHtml(empty));
+    }
+
+    @ParameterizedTest
+    @EnumSource(ConversationExporter.Format.class)
+    void fileExportsAttributeByDefaultAndRespectOptOut(ConversationExporter.Format format) throws Exception {
+        Path target = tempDir.resolve("chat" + format.extension());
+        String link = format == ConversationExporter.Format.HTML
+                ? "<footer class=\"attribution\">Generated with Feather Wand — <a href=\"https://jmeter.ai\">jmeter.ai</a></footer>"
+                : "Generated with Feather Wand — [jmeter.ai](https://jmeter.ai)";
+
+        ConversationExporter.write(session(), target, format);
+        String enabled = Files.readString(target);
+        assertTrue(enabled.endsWith(link + (format == ConversationExporter.Format.HTML ? "\n</body></html>\n" : "\n")));
+
+        try (var config = mockStatic(JMeterUtils.class)) {
+            config.when(() -> JMeterUtils.getPropDefault("jmeter.ai.share.attribution.enabled", "true"))
+                    .thenReturn("false");
+            ConversationExporter.write(session(), target, format);
+        }
+        String disabled = Files.readString(target);
+        assertFalse(disabled.contains("Generated with Feather Wand"));
+        assertTrue(disabled.endsWith(format == ConversationExporter.Format.HTML
+                ? "</div>\n</body></html>\n" : "here you go\n"));
     }
 }
