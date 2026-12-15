@@ -18,14 +18,18 @@ import javax.swing.JTextPane;
 import javax.swing.SwingUtilities;
 import javax.swing.text.BadLocationException;
 
+import org.apache.jmeter.util.JMeterUtils;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
+import static org.mockito.Mockito.mockStatic;
 
 class FixReportDialogTest {
     @TempDir
@@ -81,8 +85,11 @@ class FixReportDialogTest {
         }
     }
 
-    @Test
-    void copyPutsMarkdownOnTheSystemClipboardWhenAvailable() throws Exception {
+    @ParameterizedTest
+    @CsvSource({"true,false,false", "true,true,false", "false,false,false", "false,true,false",
+            "true,true,true", "false,true,true"})
+    void copyPutsMarkdownOnTheSystemClipboardWhenAvailable(
+            boolean enabled, boolean existingFooter, boolean unfinishedFence) throws Exception {
         assumeFalse(GraphicsEnvironment.isHeadless());
         Clipboard clipboard;
         try {
@@ -92,13 +99,25 @@ class FixReportDialogTest {
             return;
         }
 
-        String markdown = "# Copy this report\n\nKeep the Markdown.";
+        String markdown = "# Copy this report\n\nKeep the Markdown."
+                + (unfinishedFence ? "\n\n```text\nexample" : "");
+        String footer = "\n\nGenerated with Feather Wand — [jmeter.ai](https://jmeter.ai)\n";
         Path report = tempDir.resolve("copy.md");
-        Files.writeString(report, markdown);
+        Files.writeString(report, existingFooter ? markdown + footer : markdown);
         FixReportDialog dialog = showDialog(report);
         try {
             JButton copyButton = findButton(dialog, "Copy");
-            SwingUtilities.invokeAndWait(copyButton::doClick);
+            SwingUtilities.invokeAndWait(() -> {
+                if (enabled) {
+                    copyButton.doClick();
+                } else {
+                    try (var config = mockStatic(JMeterUtils.class)) {
+                        config.when(() -> JMeterUtils.getPropDefault("jmeter.ai.share.attribution.enabled", "true"))
+                                .thenReturn("false");
+                        copyButton.doClick();
+                    }
+                }
+            });
             Transferable contents;
             try {
                 contents = clipboard.getContents(null);
@@ -108,7 +127,10 @@ class FixReportDialogTest {
             }
             assertNotNull(contents);
             assertTrue(contents.isDataFlavorSupported(DataFlavor.stringFlavor));
-            assertEquals(markdown, contents.getTransferData(DataFlavor.stringFlavor));
+            String expected = enabled ? markdown + (unfinishedFence ? "\n```" : "") + footer
+                    : existingFooter ? markdown + "\n" : markdown;
+            assertEquals(expected,
+                    contents.getTransferData(DataFlavor.stringFlavor));
             SwingUtilities.invokeAndWait(() -> assertEquals("Copied", copyButton.getText()));
         } finally {
             dispose(dialog);

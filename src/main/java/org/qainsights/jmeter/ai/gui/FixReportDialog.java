@@ -39,6 +39,7 @@ import org.qainsights.jmeter.ai.gui.ds.DsDialog;
 import org.qainsights.jmeter.ai.gui.ds.DsScrollPane;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
+import org.qainsights.jmeter.ai.utils.ShareAttribution;
 
 /** Displays a Make it pass Markdown report inside JMeter. */
 final class FixReportDialog extends DsDialog {
@@ -226,7 +227,7 @@ final class FixReportDialog extends DsDialog {
     private void copyMarkdown() {
         try {
             Toolkit.getDefaultToolkit().getSystemClipboard()
-                    .setContents(new StringSelection(markdown), null);
+                    .setContents(new StringSelection(ShareAttribution.refreshMarkdown(markdown)), null);
             copyButton.setText("Copied");
             Timer timer = new Timer(1500, event -> copyButton.setText("Copy"));
             timer.setRepeats(false);

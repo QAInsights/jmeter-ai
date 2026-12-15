@@ -1,5 +1,7 @@
 package org.qainsights.jmeter.ai.fix;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 
@@ -7,14 +9,40 @@ import org.apache.jmeter.assertions.ResponseAssertion;
 import org.apache.jmeter.reporters.ResultCollector;
 import org.apache.jmeter.testelement.TestElement;
 import org.apache.jmeter.testelement.TestPlan;
+import org.apache.jmeter.util.JMeterUtils;
 import org.apache.jorphan.collections.HashTree;
 import org.apache.jorphan.collections.ListedHashTree;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mockStatic;
 
 class FixReportTest {
+    @Test
+    void retainedReportIncludesAttributionByDefaultAndOmitsItWhenDisabled(@TempDir Path home) throws Exception {
+        FixResult result = new FixResult(FixResult.Status.ALREADY_PASSING, 0, 1, 0, 1,
+                0, 0, null, List.of(), List.of(), "", null, List.of());
+        String originalHome = System.getProperty("user.home");
+        System.setProperty("user.home", home.toString());
+        try {
+            FixReport report = new FixReport();
+            String enabled = Files.readString(report.write(result).toPath());
+            String disabled;
+            try (var config = mockStatic(JMeterUtils.class)) {
+                config.when(() -> JMeterUtils.getPropDefault("jmeter.ai.share.attribution.enabled", "true"))
+                        .thenReturn("false");
+                disabled = Files.readString(report.write(result).toPath());
+            }
+            assertTrue(disabled.endsWith("Not run.\n"));
+            assertEquals(disabled + "\nGenerated with Feather Wand — [jmeter.ai](https://jmeter.ai)\n", enabled);
+        } finally {
+            System.setProperty("user.home", originalHome);
+        }
+    }
+
     @Test
     void markdownContainsRequiredSectionsAndMultiUserSummary() {
         PlanDiff.ElementSnapshot sampler = new PlanDiff.ElementSnapshot("HTTPSamplerProxy", Map.of("path", "/old"));

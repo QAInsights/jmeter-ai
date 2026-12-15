@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.regex.Matcher;
 
 import org.qainsights.jmeter.ai.service.attach.AttachmentMarkerParser;
+import org.qainsights.jmeter.ai.utils.ShareAttribution;
 
 /**
  * Renders a {@link ConversationSession} as a shareable document - Markdown for
@@ -67,10 +68,10 @@ public final class ConversationExporter {
             }
             out.append("\n\n").append(substituteMarkers(turn.text(), names)).append("\n");
         }
-        return out.toString();
+        return ShareAttribution.forMarkdown(out.toString());
     }
 
-    /** Self-contained HTML page with inline CSS (no external references). */
+    /** Self-contained HTML page with inline CSS. */
     public static String toHtml(ConversationSession session) {
         Map<String, String> names = attachmentNames(session);
         StringBuilder out = new StringBuilder();
@@ -80,6 +81,7 @@ public final class ConversationExporter {
                 .append(".turn{margin:1em 0;padding:.6em 1em;border-radius:8px;white-space:pre-wrap}")
                 .append(".user{background:#eef3fb}.assistant{background:#f6f6f6}")
                 .append(".who{font-weight:bold;font-size:.85em;color:#555;margin-bottom:.3em}")
+                .append(".attribution{margin-top:2em;padding-top:.75em;border-top:1px solid #ddd;color:#555;font-size:.85em}")
                 .append("</style></head><body>\n");
         out.append("<h1>Feather Wand conversation</h1>\n");
         if (!session.model().isEmpty()) {
@@ -96,7 +98,7 @@ public final class ConversationExporter {
                     .append(escape(substituteMarkers(turn.text(), names)))
                     .append("</div>\n");
         }
-        out.append("</body></html>\n");
+        out.append(ShareAttribution.htmlFooter()).append("</body></html>\n");
         return out.toString();
     }
 

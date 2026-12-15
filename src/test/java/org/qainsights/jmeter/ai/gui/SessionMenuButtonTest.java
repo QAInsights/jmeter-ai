@@ -2,6 +2,9 @@ package org.qainsights.jmeter.ai.gui;
 
 import java.awt.Component;
 import java.awt.Container;
+import java.awt.GraphicsEnvironment;
+import java.awt.Toolkit;
+import java.awt.datatransfer.DataFlavor;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -11,15 +14,19 @@ import java.util.stream.Stream;
 import javax.swing.JLabel;
 import javax.swing.JMenuItem;
 import javax.swing.JPopupMenu;
+import javax.swing.SwingUtilities;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.qainsights.jmeter.ai.gui.ds.DsButton;
 import org.qainsights.jmeter.ai.gui.ds.DsPopup;
+import org.qainsights.jmeter.ai.gui.ds.DsToast;
 import org.qainsights.jmeter.ai.service.session.ConversationSession;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
+import static org.mockito.Mockito.mockStatic;
 
 /**
  * Unit tests for {@link SessionMenuButton}: popup contents. The file-save
@@ -34,7 +41,7 @@ class SessionMenuButtonTest {
                 "s1", 0L, "", List.of("hello"), List.of(1L), List.of());
         SessionMenuButton button = new SessionMenuButton(null, () -> session, () -> { });
 
-        assertEquals(9, button.menuItemCount());
+        assertEquals(10, button.menuItemCount());
         assertEquals("Connect a provider…", button.menuItemLabel(0));
         assertEquals("Settings…", button.menuItemLabel(5));
         assertEquals("Keyboard shortcuts", button.menuItemLabel(7));
@@ -151,7 +158,7 @@ class SessionMenuButtonTest {
                 null, () -> null, () -> { },
                 new SessionMenuButton.ExtraActions(() -> { }, () -> { }, () -> { }, () -> { }));
 
-        assertEquals(13, button.menuItemCount());
+        assertEquals(14, button.menuItemCount());
         assertEquals("Help & docs", button.menuItemLabel(7));
         assertEquals("Keyboard shortcuts", button.menuItemLabel(8));
         assertEquals("What's new", button.menuItemLabel(9));
@@ -201,6 +208,36 @@ class SessionMenuButtonTest {
 
         activateByLabel(button, "Guided first run (60s demo)");
         assertEquals(1, replay.get());
+    }
+
+    @Test
+    void shareWithTeamCopiesInstallSnippetAndShowsConfirmation() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        SwingUtilities.invokeAndWait(() -> {
+            SessionMenuButton button = new SessionMenuButton(null, () -> null, () -> { });
+            try (var toast = mockStatic(DsToast.class)) {
+                activateByLabel(button, "Share with team");
+                toast.verify(() -> DsToast.success(button, "Install instructions copied. Paste them into Slack or Teams."));
+            }
+        });
+
+        var clipboard = Toolkit.getDefaultToolkit().getSystemClipboard();
+        String snippet = (String) clipboard.getData(DataFlavor.stringFlavor);
+        assertTrue(snippet.contains("Feather Wand for Apache JMeter"));
+        assertTrue(snippet.contains("Options → Plugins Manager → Available Plugins"));
+        assertTrue(snippet.contains("bin/PluginsManagerCMD.sh install feather-wand-jmeter-ai-agent"));
+        assertTrue(snippet.endsWith("https://jmeter.ai"));
+    }
+
+    @Test
+    void shareWithTeamReportsClipboardFailure() {
+        try (var toast = mockStatic(DsToast.class)) {
+            SessionMenuButton.shareWithTeamItem(null, text -> {
+                throw new IllegalStateException();
+            }).doClick();
+            toast.verify(() -> DsToast.warning(null, "Could not copy the install instructions to the clipboard."));
+            toast.verifyNoMoreInteractions();
+        }
     }
 
     private static void activateByLabel(SessionMenuButton button, String label) {
