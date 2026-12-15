@@ -171,14 +171,14 @@ public class CodeRefactorer {
         }
         String aiServiceType = AiConfig.getProperty("jmeter.ai.service.type", "openai");
         if ("openai".equalsIgnoreCase(aiServiceType)) {
-            return AiConfig.getProperty("openai.default.model", "gpt-4o");
+            return AiConfig.getProperty("openai.default.model", OpenAiService.DEFAULT_MODEL);
         } else if ("anthropic".equalsIgnoreCase(aiServiceType)) {
             return firstConfigured(
                     AiConfig.getProperty("anthropic.default.model", ""),
                     AiConfig.getProperty("claude.default.model", ""),
                     AiConfig.getProperty("anthropic.model", "claude-sonnet-4-6"));
         } else if ("google".equalsIgnoreCase(aiServiceType)) {
-            return AiConfig.getProperty("google.default.model", "gemini-2.5-flash");
+            return AiConfig.getProperty("google.default.model", GoogleAiService.DEFAULT_MODEL);
         } else if ("ollama".equalsIgnoreCase(aiServiceType)) {
             return AiConfig.getProperty("ollama.default.model", "deepseek-r1:1.5b");
         } else if ("deepseek".equalsIgnoreCase(aiServiceType)) {
@@ -186,7 +186,7 @@ public class CodeRefactorer {
         } else if ("apple".equalsIgnoreCase(aiServiceType)) {
             return "on-device";
         }
-        return AiConfig.getProperty("openai.default.model", "gpt-4o");
+        return AiConfig.getProperty("openai.default.model", OpenAiService.DEFAULT_MODEL);
     }
 
     /**

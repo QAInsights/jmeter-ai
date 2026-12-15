@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.function.Consumer;
 
 public class GoogleAiService implements AiService {
+    public static final String DEFAULT_MODEL = "gemini-3.5-flash-lite";
     private static final Logger log = LoggerFactory.getLogger(GoogleAiService.class);
     private final Client googleClient;
     private final float temperature;
@@ -28,7 +29,7 @@ public class GoogleAiService implements AiService {
     private org.qainsights.jmeter.ai.service.usage.UsageStats usageStats;
 
     public GoogleAiService(Client googleClient) {
-        this.model = AiConfig.getProperty("google.default.model", "gemini-2.5-flash");
+        this.model = AiConfig.getProperty("google.default.model", DEFAULT_MODEL);
         this.temperature = parseTemperature(AiConfig.getProperty("google.temperature", "0.7"));
         this.maxHistorySize = Integer.parseInt(AiConfig.getProperty("google.max.history.size", "10"));
         this.maxOutputTokens = (int) Long.parseLong(AiConfig.getProperty("google.max.tokens", "4096"));
@@ -277,14 +278,12 @@ public class GoogleAiService implements AiService {
             models = new ArrayList<>();
             Iterable<Model> googleModels = googleClient.models.list(null);
             for (Model model : googleModels) {
-                String modelId = String.valueOf(model.name());
-                if (modelId.startsWith("Optional[")) {
-                    modelId = modelId.substring(9, modelId.length() - 1);
-                }
+                String modelId = model.name().orElse("");
                 if (modelId.startsWith("models/")) {
                     modelId = modelId.substring(7);
                 }
-                if (!isChatModel(modelId)) {
+                if (!isChatModel(modelId) || !model.supportedActions()
+                        .map(actions -> actions.contains("generateContent")).orElse(true)) {
                     continue;
                 }
                 log.info("Google model: {}", modelId);

@@ -48,17 +48,17 @@ public final class GoogleToolAdapter {
         for (Map.Entry<String, Object> property : JsonSchemaMapper.properties(spec).entrySet()) {
             properties.put(property.getKey(), toSchema(property.getValue()));
         }
-        Schema parameters = Schema.builder()
-                .type("OBJECT")
-                .properties(properties)
-                .required(JsonSchemaMapper.required(spec))
-                .build();
-
-        return FunctionDeclaration.builder()
+        FunctionDeclaration.Builder declaration = FunctionDeclaration.builder()
                 .name(spec.getName())
-                .description(spec.getDescription())
-                .parameters(parameters)
-                .build();
+                .description(spec.getDescription());
+        if (!properties.isEmpty()) {
+            declaration.parameters(Schema.builder()
+                    .type("OBJECT")
+                    .properties(properties)
+                    .required(JsonSchemaMapper.required(spec))
+                    .build());
+        }
+        return declaration.build();
     }
 
     /**

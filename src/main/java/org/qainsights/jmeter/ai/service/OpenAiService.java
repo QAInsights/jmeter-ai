@@ -23,6 +23,7 @@ import org.qainsights.jmeter.ai.usage.OpenAiUsage;
 
 public class OpenAiService implements AiService {
 
+    public static final String DEFAULT_MODEL = "gpt-6-luna";
     private static final Logger log = LoggerFactory.getLogger(OpenAiService.class);
     private final OpenAIClient client;
     private boolean systemPromptInitialized = false;
@@ -61,7 +62,7 @@ public class OpenAiService implements AiService {
         }
 
         this.maxHistorySize = Integer.parseInt(AiConfig.getProperty("openai.max.history.size", "10"));
-        this.currentModelId = AiConfig.getProperty("openai.default.model", "gpt-4o");
+        this.currentModelId = AiConfig.getProperty("openai.default.model", DEFAULT_MODEL);
         this.temperature = Float.parseFloat(AiConfig.getProperty("openai.temperature", "0.7"));
         this.systemPrompt = Constants.DEFAULT_JMETER_SYSTEM_PROMPT;
         this.maxTokens = Long.parseLong(AiConfig.getProperty("openai.max.tokens", "4096"));

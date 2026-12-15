@@ -9,6 +9,8 @@ import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.qainsights.jmeter.ai.agent.loop.AssistantTurn;
 import org.qainsights.jmeter.ai.agent.tool.ToolSpec;
 
@@ -122,11 +124,12 @@ class ClaudeChatModelThinkingTest {
         assertNull(model.consumeLastReasoning());
     }
 
-    @Test
-    void adaptiveRunSendsOutputConfigEffort() {
+    @ParameterizedTest
+    @ValueSource(strings = {"claude-fable-5", "claude-opus-4-7"})
+    void adaptiveRunSendsOutputConfigEffort(String modelId) {
         List<MessageCreateParams> captured = new ArrayList<>();
         ClaudeChatModel model = new ClaudeChatModel(capturing(captured), new ClaudeToolAdapter(),
-                Collections.<ToolSpec>emptyList(), "system", "claude-fable-5", 1024,
+                Collections.<ToolSpec>emptyList(), "system", modelId, 1024,
                 Collections.emptyList(), 1L, "xhigh");
 
         model.start("inspect the plan");
@@ -202,7 +205,7 @@ class ClaudeChatModelThinkingTest {
                     .thenAnswer(invocation -> invocation.getArgument(1));
 
             ClaudeChatModel chatModel = (ClaudeChatModel) org.qainsights.jmeter.ai.agent.JMeterAgent
-                    .claudeFactory(params -> textMessage("x"), "claude-opus-4-8", 4096,
+                    .claudeFactory(params -> textMessage("x"), "claude-opus-4-5", 4096,
                             new org.qainsights.jmeter.ai.service.reasoning.ReasoningSettings(true, "high"))
                     .create(Collections.emptyList(), "system", Collections.emptyList());
 

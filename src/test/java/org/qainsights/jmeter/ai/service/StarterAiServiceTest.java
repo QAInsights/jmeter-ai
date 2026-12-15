@@ -88,11 +88,13 @@ class StarterAiServiceTest {
         var failure = assertThrows(StarterAiService.Failure.class,
                 () -> service().generateResponse(List.of("x".repeat(70_000))));
         assertTrue(failure.getMessage().contains("too long"));
+        assertEquals("bad_request", ProviderErrors.category(failure));
         assertNull(request.get());
         status = 400;
         response = "{\"error\":{\"code\":\"invalid_request\"}}";
         failure = assertThrows(StarterAiService.Failure.class, () -> service().generateResponse(List.of("Hello")));
         assertTrue(failure.getMessage().contains("Start a new chat"));
+        assertEquals("bad_request", ProviderErrors.category(failure));
     }
 
     @Test void doesNotChangePermissionsWhenTheIdPathIsADirectory() throws Exception {
@@ -137,7 +139,9 @@ class StarterAiServiceTest {
     @Test void mapsQuotaErrorsWithoutLeakingUpstreamDetails() {
         status = 402;
         response = "{\"error\":{\"code\":\"starter_quota_exhausted\",\"message\":\"private upstream detail\"}}";
-        String answer = assertThrows(StarterAiService.Failure.class, () -> service().generateResponse(List.of("Hi"))).getMessage();
+        var failure = assertThrows(StarterAiService.Failure.class, () -> service().generateResponse(List.of("Hi")));
+        assertEquals("rate_limit", ProviderErrors.category(failure));
+        String answer = failure.getMessage();
         assertTrue(answer.contains("free messages are used up"));
         assertTrue(answer.contains("Connect a provider"));
         assertFalse(answer.contains("private"));
@@ -265,6 +269,7 @@ class StarterAiServiceTest {
             assertEquals(0, completions.get());
             assertEquals("", tokens.toString());
             assertEquals("", service.getRemainingMessage());
+            assertEquals("server", ProviderErrors.category(new java.util.concurrent.ExecutionException(failure.get())));
             assertEquals("Free messages are unavailable right now. Try later or connect a provider.",
                     ProviderErrors.describe(new java.util.concurrent.ExecutionException(failure.get())));
         }
@@ -295,8 +300,9 @@ class StarterAiServiceTest {
         StarterAiService service = new StarterAiService(HttpClient.newHttpClient(),
                 "http://127.0.0.1:" + server.getAddress().getPort() + "/v1/starter", home.resolve("id"), Duration.ofMillis(100));
         try {
-            assertTimeoutPreemptively(Duration.ofSeconds(3), () ->
+            var failure = assertTimeoutPreemptively(Duration.ofSeconds(3), () ->
                     assertThrows(StarterAiService.Failure.class, () -> service.generateResponse(List.of("Hi"))));
+            assertEquals("timeout", ProviderErrors.category(failure));
             CountDownLatch done = new CountDownLatch(1);
             service.generateStreamResponse(List.of("Hi"), null, token -> fail("unexpected token"),
                     () -> fail("unexpected completion"), error -> done.countDown());

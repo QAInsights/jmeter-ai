@@ -86,7 +86,7 @@ public class AiMenuItem extends JMenuItem implements ActionListener {
             if ("openai".equalsIgnoreCase(serviceType)) {
                 // Check if OpenAI API key is configured
                 String apiKey = AiConfig.getProperty("openai.api.key", "");
-                String model = AiConfig.getProperty("openai.default.model", "gpt-4o");
+                String model = AiConfig.getProperty("openai.default.model", OpenAiService.DEFAULT_MODEL);
                 boolean apiKeyOk = apiKey != null && !apiKey.isEmpty() && !apiKey.equals("YOUR_API_KEY");
                 if ((apiKeyOk || GatewayConfig.hasOpenAiGatewayCredentials())
                         && model != null && !model.isEmpty()) {
@@ -118,7 +118,7 @@ public class AiMenuItem extends JMenuItem implements ActionListener {
                 }
             } else if ("google".equalsIgnoreCase(serviceType)) {
                 String apiKey = AiConfig.getProperty("google.api.key", "");
-                String model = AiConfig.getProperty("google.default.model", "gemini-2.5-flash");
+                String model = AiConfig.getProperty("google.default.model", GoogleAiService.DEFAULT_MODEL);
                 if (apiKey != null && !apiKey.isEmpty() && !apiKey.equals("YOUR_GOOGLE_API_KEY")
                         && !apiKey.equals("YOUR_API_KEY") && model != null && !model.isEmpty()) {
                     Client googleClient = Client.builder().apiKey(apiKey).build();

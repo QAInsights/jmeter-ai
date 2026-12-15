@@ -119,7 +119,8 @@ class AnthropicThinkingTest {
     @Test
     void isAdaptiveThinkingModelDetection() {
         assertTrue(AnthropicThinking.isAdaptiveThinkingModel("claude-fable-5"));
-        assertFalse(AnthropicThinking.isAdaptiveThinkingModel("claude-opus-4-8"));
+        assertTrue(AnthropicThinking.isAdaptiveThinkingModel("claude-opus-4-8"));
+        assertFalse(AnthropicThinking.isAdaptiveThinkingModel("claude-opus-4-5"));
         assertFalse(AnthropicThinking.isAdaptiveThinkingModel(null));
     }
 
@@ -164,4 +165,3 @@ class AnthropicThinkingTest {
         assertEquals("part one part two", AnthropicThinking.extractText(content));
     }
 }
-
