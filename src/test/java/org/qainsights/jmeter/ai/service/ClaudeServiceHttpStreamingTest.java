@@ -32,7 +32,7 @@ class ClaudeServiceHttpStreamingTest {
 
     private static final String SYSTEM_PROMPT = "You are a JMeter test assistant.";
     private static final String MESSAGES = "/v1/messages";
-    private static final String THINKING_MODEL = "claude-opus-4-8-20251101";
+    private static final String THINKING_MODEL = "claude-opus-4-5-20251101";
 
     private StreamingFixtureServer fixture;
     private MockedStatic<AiConfig> aiConfig;
@@ -114,6 +114,30 @@ class ClaudeServiceHttpStreamingTest {
         assertFalse(body.has("temperature"), "extended thinking forbids temperature: " + body);
         assertTrue(body.get("max_tokens").asLong() > body.get("thinking").get("budget_tokens").asLong());
         assertEquals("test-anthropic-key", fixture.onlyRequest().header("x-api-key"));
+    }
+
+    @Test
+    void adaptiveOnlyModelSendsNoTemperatureAndUsesAdaptiveThinkingWhenEnabled() throws Exception {
+        String model = "claude-opus-4-8";
+        fixture.respondSse(MESSAGES, streamBody(model));
+        StreamCallbacks off = new StreamCallbacks();
+        service.generateStreamResponse(List.of("Hi"), model, off.onToken, off.onComplete, off.onError);
+        off.awaitTerminal();
+
+        service.setReasoningSettings(new ReasoningSettings(true, "high"));
+        StreamCallbacks on = new StreamCallbacks();
+        service.generateStreamResponse(List.of("Hi"), model, on.onToken, on.onComplete, on.onError);
+        on.awaitTerminal();
+
+        JsonNode offBody = fixture.requests().get(0).json();
+        assertFalse(offBody.has("temperature"));
+        assertFalse(offBody.has("thinking"));
+        JsonNode onBody = fixture.requests().get(1).json();
+        assertFalse(onBody.has("temperature"));
+        assertEquals("adaptive", onBody.path("thinking").path("type").asText());
+        assertFalse(onBody.path("thinking").has("budget_tokens"));
+        assertEquals("high", onBody.path("output_config").path("effort").asText());
+        assertEquals(1024, onBody.path("max_tokens").asInt());
     }
 
     @Test

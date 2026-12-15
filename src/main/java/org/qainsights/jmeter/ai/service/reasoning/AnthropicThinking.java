@@ -1,6 +1,7 @@
 package org.qainsights.jmeter.ai.service.reasoning;
 
 import java.util.Locale;
+import java.util.regex.Pattern;
 
 import com.anthropic.models.messages.ContentBlock;
 import com.anthropic.models.messages.Message;
@@ -22,6 +23,8 @@ public final class AnthropicThinking {
 
     /** Headroom added on top of the thinking budget when bumping max_tokens. */
     public static final long MAX_TOKENS_HEADROOM = 1024;
+    private static final Pattern ADAPTIVE_ONLY = Pattern.compile(
+            "claude-(?:[a-z]+-4-(?:[7-9]|[1-9][0-9]+)(?:[.-].*)?|mythos(?:[.-].*)?)");
 
     private AnthropicThinking() {
     }
@@ -34,11 +37,18 @@ public final class AnthropicThinking {
     }
 
     /**
-     * True for models that use adaptive thinking (the claude 5 "fable" family):
+     * True for models that use adaptive thinking:
      * the request carries no budget - the model decides how deeply to think.
      */
     public static boolean isAdaptiveThinkingModel(String model) {
-        return ReasoningCapabilities.isAdaptiveClaude(model);
+        String id = ReasoningCapabilities.bareModelId(model);
+        return ADAPTIVE_ONLY.matcher(id).matches()
+                || (ReasoningCapabilities.isAdaptiveClaude(id) && !hasCatalogBudget(id));
+    }
+
+    public static boolean supportsTemperature(String model) {
+        String id = ReasoningCapabilities.bareModelId(model);
+        return !ADAPTIVE_ONLY.matcher(id).matches() && !ReasoningCapabilities.isAdaptiveClaude(id);
     }
 
     /**
@@ -54,7 +64,7 @@ public final class AnthropicThinking {
         if (!applies(settings, model)) {
             return 0;
         }
-        if (isAdaptiveThinkingModel(model) && !hasCatalogBudget(model)) {
+        if (isAdaptiveThinkingModel(model)) {
             builder.thinking(ThinkingConfigAdaptive.builder()
                     .display(ThinkingConfigAdaptive.Display.SUMMARIZED)
                     .build());

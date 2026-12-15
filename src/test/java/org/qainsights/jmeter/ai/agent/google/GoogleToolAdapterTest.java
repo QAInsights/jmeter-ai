@@ -55,6 +55,18 @@ class GoogleToolAdapterTest {
     }
 
     @Test
+    void toFunctionDeclaration_omitsTheSchemaForParameterlessTools() {
+        ToolSpec spec = ToolSpec.builder("list_java_sampler_clients")
+                .description("Lists available Java sampler clients")
+                .build();
+
+        FunctionDeclaration declaration = adapter.toFunctionDeclaration(spec);
+
+        assertEquals("list_java_sampler_clients", declaration.name().orElseThrow());
+        assertTrue(declaration.parameters().isEmpty());
+    }
+
+    @Test
     void toFunctionDeclaration_stringArrayParam_setsArrayTypeAndStringItems() {
         ToolSpec spec = ToolSpec.builder("set_property_list")
                 .description("Replaces a list property")

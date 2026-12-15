@@ -73,7 +73,8 @@ class CodeRefactorerTest {
         aiConfigMockedStatic.reset();
         dsToastMock.reset();
         aiConfigMockedStatic.when(() -> AiConfig.getProperty("jmeter.ai.service.type", "openai")).thenReturn("openai");
-        aiConfigMockedStatic.when(() -> AiConfig.getProperty("openai.default.model", "gpt-4o")).thenReturn("gpt-4o");
+        aiConfigMockedStatic.when(() -> AiConfig.getProperty("openai.default.model", OpenAiService.DEFAULT_MODEL))
+                .thenReturn("gpt-4o");
         codeRefactorer = new CodeRefactorer(aiService);
     }
 
@@ -272,7 +273,7 @@ class CodeRefactorerTest {
         String refactoredCode = "log.info('hello')";
 
         aiConfigMockedStatic.when(() -> AiConfig.getProperty("jmeter.ai.service.type", "openai")).thenReturn("google");
-        aiConfigMockedStatic.when(() -> AiConfig.getProperty("google.default.model", "gemini-2.5-flash"))
+        aiConfigMockedStatic.when(() -> AiConfig.getProperty("google.default.model", GoogleAiService.DEFAULT_MODEL))
                 .thenReturn("gemini-2.5-flash");
         when(textArea.getSelectedText()).thenReturn(selectedCode);
         when(aiService.generateResponse(any(), any())).thenReturn(refactoredCode);

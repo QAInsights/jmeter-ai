@@ -83,7 +83,7 @@ public final class ClaudeChatModel implements ChatModel {
 
     /**
      * @param thinkingBudget extended-thinking budget in tokens (or the adaptive marker), or null
-     * @param thinkingEffort effort level for adaptive-thinking models (fable family),
+     * @param thinkingEffort effort level for adaptive-thinking models,
      *                       sent via {@code output_config}; may be null
      */
     public ClaudeChatModel(MessageService service, ClaudeToolAdapter adapter, List<ToolSpec> specs,
@@ -174,7 +174,7 @@ public final class ClaudeChatModel implements ChatModel {
 
     private AssistantTurn send() {
         boolean thinkingOn = thinkingBudget != null && thinkingBudget > 0;
-        // Adaptive-thinking models (fable family) take no budget and need no
+        // Adaptive-thinking models take no budget and need no
         // max_tokens bump; a non-null thinkingBudget is just the "on" marker.
         boolean adaptive = thinkingOn
                 && org.qainsights.jmeter.ai.service.reasoning.AnthropicThinking

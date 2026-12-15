@@ -169,7 +169,7 @@ public final class JMeterAgent {
 
     /**
      * The thinking budget for an agent run, or null when thinking does not
-     * apply. Adaptive-thinking models (fable family) get the marker value 1:
+     * apply. Adaptive-thinking models get the marker value 1:
      * {@link ClaudeChatModel} substitutes the adaptive config and ignores the
      * number.
      */

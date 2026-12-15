@@ -271,8 +271,7 @@ public class ClaudeService implements AiService {
                     requestModel,
                     thinkingBudget > 0 ? thinkingBudget : "adaptive"
                 );
-            } else if (!requestModel.contains("fable")) {
-                // Extended thinking forbids a custom temperature
+            } else if (AnthropicThinking.supportsTemperature(requestModel)) {
                 paramsBuilder.temperature(temperature);
             }
 
@@ -448,8 +447,7 @@ public class ClaudeService implements AiService {
                 reasoningSettings,
                 modelToUse
             );
-        } else if (!modelToUse.contains("fable")) {
-            // Extended thinking forbids a custom temperature
+        } else if (AnthropicThinking.supportsTemperature(modelToUse)) {
             paramsBuilder.temperature(temperature);
         }
 

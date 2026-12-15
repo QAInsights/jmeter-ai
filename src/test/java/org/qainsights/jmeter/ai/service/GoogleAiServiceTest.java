@@ -251,6 +251,16 @@ class GoogleAiServiceTest {
     }
 
     @Test
+    void listModelsExcludesGeminiModelsThatCannotGenerateContent() throws Exception {
+        Model supported = Model.builder().name("models/gemini-chat").supportedActions(List.of("generateContent")).build();
+        Model unsupported = Model.builder().name("models/gemini-no-content").supportedActions(List.of("countTokens")).build();
+        Pager<Model> pager = createPager(List.of(supported, unsupported));
+        when(modelsStub.list(null)).thenReturn(pager);
+
+        assertEquals(List.of("gemini-chat"), googleService.listModels());
+    }
+
+    @Test
     void testListModels_handlesException_returnsEmptyList() throws Exception {
         when(modelsStub.list(null)).thenThrow(new RuntimeException("API error"));
 

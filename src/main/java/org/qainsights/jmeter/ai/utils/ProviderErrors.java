@@ -2,6 +2,7 @@ package org.qainsights.jmeter.ai.utils;
 
 import org.qainsights.jmeter.ai.service.ProviderCredentialsException;
 import org.qainsights.jmeter.ai.service.BedrockAiService;
+import org.qainsights.jmeter.ai.service.StarterAiService;
 import org.qainsights.jmeter.ai.telemetry.Telemetry;
 import java.io.InterruptedIOException;
 import java.net.ConnectException;
@@ -108,15 +109,16 @@ public final class ProviderErrors {
             return "rate_limit";
         }
         int status = statusCode(error);
+        boolean starter = chain(error).stream().anyMatch(StarterAiService.Failure.class::isInstance);
         if (status == 401) {
             return "auth";
         } else if (status == 403) {
             return "forbidden";
         } else if (status == 404) {
             return "not_found";
-        } else if (status == 400 || status == 422) {
+        } else if (status == 400 || status == 422 || (starter && status == 413)) {
             return "bad_request";
-        } else if (status == 429) {
+        } else if (status == 429 || (starter && status == 402)) {
             return "rate_limit";
         } else if (status == 408 || status >= 500) {
             return "server";
@@ -183,6 +185,9 @@ public final class ProviderErrors {
             }
             if (t instanceof com.google.genai.errors.ApiException) {
                 return ((com.google.genai.errors.ApiException) t).code();
+            }
+            if (t instanceof StarterAiService.Failure failure && failure.httpStatus() > 0) {
+                return failure.httpStatus();
             }
             if (t instanceof software.amazon.awssdk.awscore.exception.AwsServiceException) {
                 int status = ((software.amazon.awssdk.awscore.exception.AwsServiceException) t).statusCode();
@@ -288,7 +293,7 @@ public final class ProviderErrors {
         return text + " Provider said: " + detail + (punctuated ? "" : ".");
     }
 
-    private static Iterable<Throwable> chain(Throwable error) {
+    private static List<Throwable> chain(Throwable error) {
         Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
         List<Throwable> list = new ArrayList<>();
         for (Throwable t = error; t != null && seen.add(t); t = t.getCause()) {

@@ -99,6 +99,13 @@ class OpenAiReasoningTest {
     }
 
     @Test
+    void modelSwitchDoesNotSendEffortUnsupportedByTheNewModel() {
+        ReasoningSettings retainedSettings = new ReasoningSettings(true, "minimal");
+        assertEquals(Optional.of(ReasoningEffort.MINIMAL), OpenAiReasoning.effortFor(retainedSettings, "gpt-5"));
+        assertEquals(Optional.of(ReasoningEffort.MEDIUM), OpenAiReasoning.effortFor(retainedSettings, "gpt-5.1"));
+    }
+
+    @Test
     void toEffortMapping() {
         assertEquals(ReasoningEffort.NONE, OpenAiReasoning.toEffort("none"));
         assertEquals(ReasoningEffort.MINIMAL, OpenAiReasoning.toEffort("minimal"));

@@ -82,7 +82,7 @@ class JMeterAgentThinkingEffortTest {
                 JMeterAgent.THINKING_EFFORT_KEY, "")).thenReturn("high");
         ReasoningSettings settings = new ReasoningSettings(true, "medium");
 
-        ClaudeChatModel chat = (ClaudeChatModel) createModel("claude-opus-4-8", settings);
+        ClaudeChatModel chat = (ClaudeChatModel) createModel("claude-opus-4-5", settings);
 
         // property (high -> 16384) beats the toolbar's medium (8192)
         assertEquals(16384L, chat.getThinkingBudget());
@@ -93,7 +93,7 @@ class JMeterAgentThinkingEffortTest {
     void toolbarEffortUsedWhenPropertyUnset() {
         ReasoningSettings settings = new ReasoningSettings(true, "low");
 
-        ClaudeChatModel chat = (ClaudeChatModel) createModel("claude-opus-4-8", settings);
+        ClaudeChatModel chat = (ClaudeChatModel) createModel("claude-opus-4-5", settings);
 
         assertEquals(2048L, chat.getThinkingBudget());
         assertEquals("low", JMeterAgent.effectiveAgentEffort(settings));

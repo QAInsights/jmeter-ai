@@ -42,8 +42,8 @@ public final class OpenAiReasoning {
         // Toggleable = the model accepts "none" as an effort (catalog data)
         boolean toggleable = levels.contains("none");
         boolean thinkingOn = settings != null && settings.isThinkingEnabled();
-        if (toggleable) {
-            return Optional.of(thinkingOn ? toEffort(settings.getEffort()) : ReasoningEffort.NONE);
+        if (toggleable && !thinkingOn) {
+            return Optional.of(ReasoningEffort.NONE);
         }
 
         String effort = settings != null ? settings.getEffort() : ReasoningSettings.DEFAULT_EFFORT;

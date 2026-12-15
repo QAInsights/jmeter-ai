@@ -1,5 +1,6 @@
 package org.qainsights.jmeter.ai.service;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -7,12 +8,14 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.qainsights.jmeter.ai.utils.AiConfig;
 
 import java.io.BufferedReader;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -63,7 +66,20 @@ public final class StarterAiService implements AiService {
     }
 
     public static final class Failure extends RuntimeException {
-        private Failure(String message, Throwable cause) { super(message, cause); }
+        private final int httpStatus;
+
+        private Failure(String message, Throwable cause) {
+            this(message, cause, -1);
+        }
+
+        private Failure(String message, Throwable cause, int httpStatus) {
+            super(message, cause);
+            this.httpStatus = httpStatus;
+        }
+
+        public int httpStatus() {
+            return httpStatus;
+        }
     }
 
     public record ChatMessage(String role, String content) {
@@ -136,7 +152,7 @@ public final class StarterAiService implements AiService {
             throw new Failure(UNAVAILABLE, e);
         }
         if (encoded.length > 65_536) {
-            throw new Failure(errorMessage(400, "invalid_request"), null);
+            throw new Failure(errorMessage(400, "invalid_request"), null, 400);
         }
         return executeEncodedRequest(encoded, false, ignored -> { }, new AtomicReference<>());
     }
@@ -189,7 +205,7 @@ public final class StarterAiService implements AiService {
                 for (int i = 0; i < remove; i++) messages.remove(0);
                 encoded = mapper.writeValueAsBytes(body);
             }
-            if (encoded.length > 65_536) throw new Failure(errorMessage(400, "invalid_request"), null);
+            if (encoded.length > 65_536) throw new Failure(errorMessage(400, "invalid_request"), null, 400);
         } catch (Failure e) {
             remainingMessage = "";
             throw e;
@@ -222,7 +238,7 @@ public final class StarterAiService implements AiService {
                 if (response.statusCode() / 100 != 2) {
                     String code = "";
                     try { code = mapper.readTree(input).path("error").path("code").asText(); } catch (Exception ignored) { }
-                    throw new Failure(errorMessage(response.statusCode(), code), null);
+                    throw new Failure(errorMessage(response.statusCode(), code), null, response.statusCode());
                 }
                 if (stream) {
                     boolean answered = false;
@@ -235,7 +251,7 @@ public final class StarterAiService implements AiService {
                             String data = line.substring(5).trim();
                             if ("[DONE]".equals(data)) break;
                             JsonNode event = mapper.readTree(data);
-                            if (event.has("error")) throw new Failure(UNAVAILABLE, null);
+                            if (event.has("error")) throw new Failure(UNAVAILABLE, null, 502);
                             String content = event.path("choices").path(0).path("delta").path("content").asText("");
                             if (!content.isBlank()) answered = true;
                             if (!content.isEmpty()) {
@@ -245,14 +261,15 @@ public final class StarterAiService implements AiService {
                             recordUsage(event);
                         }
                     }
-                    if (!answered) throw new Failure(UNAVAILABLE, null);
-                    if (expired.get()) throw new Failure(UNAVAILABLE, null);
+                    if (expired.get()) throw new HttpTimeoutException("Free response timed out");
+                    if (!answered) throw new Failure(UNAVAILABLE, null, 502);
                     return new CompletionResult(fullContent.toString(), 0L, 0L);
                 } else {
                     JsonNode completion = mapper.readTree(input);
-                    String content = completion.path("choices").path(0).path("message").path("content").asText("");
-                    if (completion.has("error") || content.isBlank()) throw new Failure(UNAVAILABLE, null);
-                    if (expired.get()) throw new Failure(UNAVAILABLE, null);
+                    if (expired.get()) throw new HttpTimeoutException("Free response timed out");
+                    String content = completion == null ? ""
+                            : completion.path("choices").path(0).path("message").path("content").asText("");
+                    if (content.isBlank() || completion.has("error")) throw new Failure(UNAVAILABLE, null, 502);
                     output.accept(content);
                     recordUsage(completion);
                     JsonNode usage = completion.path("usage");
@@ -260,6 +277,14 @@ public final class StarterAiService implements AiService {
                     long outputTokens = usage.isObject() ? Math.max(0L, usage.path("completion_tokens").asLong()) : 0L;
                     return new CompletionResult(content, inputTokens, outputTokens);
                 }
+            } catch (IOException e) {
+                if (expired.get()) {
+                    throw new Failure(UNAVAILABLE, new HttpTimeoutException("Free response timed out"));
+                }
+                if (e instanceof JsonProcessingException) {
+                    throw new Failure(UNAVAILABLE, e, 502);
+                }
+                throw e;
             } finally {
                 deadline.cancel(false);
                 activeBody.set(null);
