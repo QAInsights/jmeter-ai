@@ -7,6 +7,7 @@
 **AI-powered assistant for Apache JMeter**
 
 [![Release](https://img.shields.io/github/v/release/QAInsights/jmeter-ai?logo=github&style=flat-square)](https://github.com/QAInsights/jmeter-ai/releases)
+[![Downloads](https://img.shields.io/github/downloads/QAInsights/jmeter-ai/total?logo=github&style=flat-square&label=downloads)](https://github.com/QAInsights/jmeter-ai/releases)
 [![PerfAtlas](https://img.shields.io/badge/PerfAtlas-View_Plugin-b0d600?logo=apachejmeter&logoColor=white&style=flat-square)](https://plugins.jmeter.ai/plugin/feather-wand-jmeter-ai-agent/)
 [![License](https://img.shields.io/badge/license-MIT-green?style=flat-square)](LICENSE)
 [![Stars](https://img.shields.io/github/stars/QAInsights/jmeter-ai?style=flat-square&logo=github)](https://github.com/QAInsights/jmeter-ai)
