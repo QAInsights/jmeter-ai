@@ -1,9 +1,13 @@
 package org.qainsights.jmeter.ai.utils;
 
+import org.commonmark.node.FencedCodeBlock;
+import org.commonmark.parser.Parser;
+
 public final class ShareAttribution {
     public static final String SITE_URL = "https://jmeter.ai";
     private static final String LABEL = "Generated with Feather Wand — ";
     private static final String MARKDOWN_FOOTER = "\n" + LABEL + "[jmeter.ai](" + SITE_URL + ")\n";
+    private static final Parser MARKDOWN_PARSER = Parser.builder().build();
 
     private ShareAttribution() {
     }
@@ -12,13 +16,18 @@ public final class ShareAttribution {
         if (!AiConfig.isShareAttributionEnabled() || content.isBlank()) {
             return content;
         }
-        return content + (content.endsWith("\n") ? "" : "\n") + MARKDOWN_FOOTER;
+        String lineBreak = content.endsWith("\n") ? "" : "\n";
+        String closingFence = "";
+        if (MARKDOWN_PARSER.parse(content).getLastChild() instanceof FencedCodeBlock fence
+                && fence.getClosingFenceLength() == null) {
+            closingFence = fence.getFenceCharacter().repeat(fence.getOpeningFenceLength()) + "\n";
+        }
+        return content + lineBreak + closingFence + MARKDOWN_FOOTER;
     }
 
     public static String refreshMarkdown(String content) {
         if (content.endsWith(MARKDOWN_FOOTER)) {
-            return AiConfig.isShareAttributionEnabled()
-                    ? content : content.substring(0, content.length() - MARKDOWN_FOOTER.length());
+            content = content.substring(0, content.length() - MARKDOWN_FOOTER.length());
         }
         return forMarkdown(content);
     }
