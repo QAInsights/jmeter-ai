@@ -4,6 +4,7 @@ import org.qainsights.jmeter.ai.agent.claude.ClaudeChatModel;
 import org.qainsights.jmeter.ai.agent.google.GoogleChatModel;
 import org.qainsights.jmeter.ai.agent.jmeter.SwingToolConfirmationGate;
 import org.qainsights.jmeter.ai.agent.openai.OpenAiChatModel;
+import org.qainsights.jmeter.ai.agent.openai.OpenAiToolAdapter;
 import org.qainsights.jmeter.ai.agent.tool.ToolConfirmationGate;
 import org.qainsights.jmeter.ai.service.AiService;
 import org.qainsights.jmeter.ai.service.ClaudeService;
@@ -162,7 +163,11 @@ final class JMeterAgentProviderResolver {
             return JMeterAgent.claudeFactory(params -> client.messages().create(params),
                     deepseek.getCurrentModel(), maxTokens, null, false);
         }
-        return JMeterAgent.openAiCompatibleFactory(deepseek.getClient(), deepseek.getCurrentModel(), maxTokens);
+        OpenAIClient client = deepseek.getClient();
+        String model = deepseek.getCurrentModel();
+        return (specs, systemPrompt, priorTurns) -> new OpenAiChatModel(
+                params -> client.chat().completions().create(params), new OpenAiToolAdapter(),
+                specs, systemPrompt, model, maxTokens, OpenAiChatModel.toSeedHistory(priorTurns), null, true);
     }
 
     private static AgentChatModelFactory factoryFor(GrokAiService grok, long maxTokens) {

@@ -11,6 +11,7 @@ import org.qainsights.jmeter.ai.agent.loop.TokenUsageTracker;
 import org.qainsights.jmeter.ai.agent.loop.ProviderTokenUsage;
 import org.qainsights.jmeter.ai.agent.loop.ToolOutcome;
 import org.qainsights.jmeter.ai.agent.tool.ToolSpec;
+import org.qainsights.jmeter.ai.service.reasoning.DeepSeekReasoning;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -51,6 +52,7 @@ public final class OpenAiChatModel implements ChatModel {
     private final String model;
     private final long maxTokens;
     private final Optional<ReasoningEffort> reasoningEffort;
+    private final boolean replayReasoningContent;
     private final List<ChatCompletionMessageParam> history;
     private final TokenUsageTracker usage = new TokenUsageTracker("openai");
 
@@ -79,6 +81,14 @@ public final class OpenAiChatModel implements ChatModel {
                            String systemPrompt, String model, long maxTokens,
                            List<ChatCompletionMessageParam> seedHistory,
                            org.qainsights.jmeter.ai.service.reasoning.ReasoningSettings reasoningSettings) {
+        this(service, adapter, specs, systemPrompt, model, maxTokens, seedHistory, reasoningSettings, false);
+    }
+
+    public OpenAiChatModel(CompletionService service, OpenAiToolAdapter adapter, List<ToolSpec> specs,
+                           String systemPrompt, String model, long maxTokens,
+                           List<ChatCompletionMessageParam> seedHistory,
+                           org.qainsights.jmeter.ai.service.reasoning.ReasoningSettings reasoningSettings,
+                           boolean replayReasoningContent) {
         this.service = service;
         this.adapter = adapter;
         this.specs = new ArrayList<>(specs);
@@ -86,6 +96,7 @@ public final class OpenAiChatModel implements ChatModel {
         this.model = model;
         this.maxTokens = maxTokens;
         this.reasoningEffort = OpenAiReasoningPolicy.forToolCalling(model, reasoningSettings);
+        this.replayReasoningContent = replayReasoningContent;
         this.history = new ArrayList<>(seedHistory);
     }
 
@@ -163,7 +174,16 @@ public final class OpenAiChatModel implements ChatModel {
             throw new IllegalStateException("OpenAI returned no choices for the agent request");
         }
         ChatCompletionMessage message = completion.choices().get(0).message();
-        history.add(ChatCompletionMessageParam.ofAssistant(message.toParam()));
+        ChatCompletionAssistantMessageParam replay = message.toParam();
+        if (replayReasoningContent) {
+            var reasoning = message._additionalProperties().get(DeepSeekReasoning.REASONING_CONTENT_KEY);
+            if (reasoning != null) {
+                replay = replay.toBuilder()
+                        .putAdditionalProperty(DeepSeekReasoning.REASONING_CONTENT_KEY, reasoning)
+                        .build();
+            }
+        }
+        history.add(ChatCompletionMessageParam.ofAssistant(replay));
         return adapter.toAssistantTurn(message);
     }
 
