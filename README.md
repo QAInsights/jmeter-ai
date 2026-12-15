@@ -92,6 +92,28 @@
 **Requirements:** Apache JMeter 5.6.3+ running on Java 17 or newer. Feather Wand is compiled for Java 17 (class version 61), although JMeter itself runs on Java 8+. On Java 8 or 11, JMeter cannot load the plugin and its toolbar button will not appear.
 Check with `java -version` or in JMeter's `jmeter.log`.
 
+### One-Command Installer *(No Plugins Manager needed)*
+
+Detects `$JMETER_HOME`, checks Java 17+, downloads and SHA-256-verifies the latest JAR into `lib/ext/`, and prints the launch command:
+
+**macOS / Linux:**
+
+```sh
+curl -fsSL https://jmeter.ai/install.sh | sh
+```
+
+**Windows (PowerShell):**
+
+```powershell
+irm https://jmeter.ai/install.ps1 | iex
+```
+
+To target a specific JMeter directory or release version:
+
+```sh
+curl -fsSL https://jmeter.ai/install.sh | JMETER_HOME=/path/to/apache-jmeter-5.6.3 FEATHER_WAND_VERSION=4.0.6 sh
+```
+
 ### Plugins Manager *(Recommended)*
 
 ```text
