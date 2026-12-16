@@ -946,12 +946,24 @@ final class ProviderSetupDialog extends DsDialog {
         JPanel pane = new JPanel();
         pane.setOpaque(false);
         pane.setLayout(new BoxLayout(pane, BoxLayout.Y_AXIS));
-        JPanel heading = new JPanel(new BorderLayout(UiTokens.SPACE_2, 0));
+        JPanel heading = new JPanel(new BorderLayout(UiTokens.SPACE_2, 0)) {
+            @Override
+            public Dimension getMaximumSize() {
+                return new Dimension(Integer.MAX_VALUE, getPreferredSize().height);
+            }
+        };
         heading.setOpaque(false);
         JLabel name = new JLabel(option.displayName());
         name.setFont(UiTokens.heading(name.getFont()));
         name.setForeground(ThemeColors.foreground());
-        JLabel hint = new JLabel(option.description());
+        JTextArea hint = new JTextArea(option.description());
+        hint.setName("providerDescription");
+        hint.setEditable(false);
+        hint.setFocusable(false);
+        hint.setOpaque(false);
+        hint.setLineWrap(true);
+        hint.setWrapStyleWord(true);
+        hint.setFont(UiTokens.body(name.getFont()));
         hint.setForeground(ThemeColors.secondaryText());
         hint.setBorder(BorderFactory.createEmptyBorder(UiTokens.SPACE_1, 0, 0, 0));
         JPanel titleCopy = new JPanel();
@@ -959,11 +971,11 @@ final class ProviderSetupDialog extends DsDialog {
         titleCopy.setLayout(new BoxLayout(titleCopy, BoxLayout.Y_AXIS));
         addLeftAligned(titleCopy, name);
         addLeftAligned(titleCopy, hint);
-        heading.add(new JLabel(BrandLogo.tile(BrandLogo.logoFor(option), 36, 24)),
-                BorderLayout.WEST);
+        JLabel logo = new JLabel(BrandLogo.tile(BrandLogo.logoFor(option), 36, 24));
+        logo.setVerticalAlignment(SwingConstants.TOP);
+        heading.add(logo, BorderLayout.WEST);
         heading.add(titleCopy, BorderLayout.CENTER);
         heading.setAlignmentX(Component.LEFT_ALIGNMENT);
-        heading.setMaximumSize(new Dimension(Integer.MAX_VALUE, heading.getPreferredSize().height));
         pane.add(heading);
         pane.add(Box.createVerticalStrut(UiTokens.SPACE_4));
         testButton.setVisible(true);

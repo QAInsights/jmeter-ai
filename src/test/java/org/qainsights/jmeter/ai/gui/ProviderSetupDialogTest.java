@@ -97,6 +97,44 @@ class ProviderSetupDialogTest {
     }
 
     @Test
+    void freeProviderDescriptionWrapsInsteadOfTruncating() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        SwingUtilities.invokeAndWait(() -> {
+            ProviderSetupDialog dialog = new ProviderSetupDialog(null, option -> { }, false,
+                    new ProviderConnectionTester(request -> {
+                        throw new AssertionError("Unexpected provider request");
+                    }), tempDir.resolve("free-description.properties"));
+            try {
+                dialog.selectOption(ProviderSetupOption.FREE);
+                JTextArea description = findNamedComponent(dialog.getContentPane(),
+                        "providerDescription", JTextArea.class);
+                org.junit.jupiter.api.Assertions.assertNotNull(description);
+                assertEquals(ProviderSetupOption.FREE.description(), description.getText());
+                assertTrue(description.getLineWrap());
+                assertTrue(description.getWrapStyleWord());
+                assertFalse(description.isEditable());
+            } finally {
+                dialog.dispose();
+            }
+        });
+    }
+
+    private static <T extends Component> T findNamedComponent(Component root, String name, Class<T> type) {
+        if (type.isInstance(root) && name.equals(root.getName())) {
+            return type.cast(root);
+        }
+        if (root instanceof java.awt.Container container) {
+            for (Component child : container.getComponents()) {
+                T found = findNamedComponent(child, name, type);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+
+    @Test
     void providerSwitchAssignsMnemonicsToNewButtonsWhileDialogIsVisible() throws Exception {
         assumeFalse(GraphicsEnvironment.isHeadless());
         Field enabled = DsMnemonics.class.getDeclaredField("enabled");
