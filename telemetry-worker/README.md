@@ -9,10 +9,9 @@ Each install can send one ping per UTC day. Stored fields: a random install UUID
 plugin/JMeter/Java version, OS name, CPU arch, AI provider name, agent-mode
 enabled flag, first-run flag, aggregate input/output token counts, coarse feature usage counts, and the country code
 Cloudflare reports for the request. Day and timestamp are assigned server side.
-IP addresses are used for burst rate limiting and starter lifetime quotas, and
+IP addresses are used for burst rate limiting and monthly starter quotas, and
 are never stored in plaintext. Starter quota records retain an HMAC-SHA-256 IP
-hash keyed by `STARTER_IP_HASH_SECRET` for the lifetime of the quota, alongside
-the independent starter UUID.
+hash keyed by `STARTER_IP_HASH_SECRET` alongside the independent starter UUID.
 
 ## Starter chat
 
@@ -87,15 +86,15 @@ it is not a hard token bound (64 KiB / 4 is 16,384 tokens, costing $0.00131072
 with 2,048 output tokens). Actual tokenization
 varies. Admission uses the more conservative UTF-8-byte bound described below.
 
-D1 migration 0003 stores lifetime reservations per install UUID and HMAC-SHA-256 IP
-hash (not raw IP), plus UTC-month usage, upstream name and estimated cost. It
-never stores chat content. Default lifetime allowances are 10 per install and 30
-per IP; failed requests with no answer text refund the message. A stream that
+D1 migration 0003 and migration 0007 store UTC-month quota reservations per install UUID (`chat` and `guided` buckets) and HMAC-SHA-256 IP
+hash (not raw IP), plus UTC-month usage, upstream name, estimated cost, and bounded monthly aggregate `402` rejection counters (`starter_rejections`, at most 3 rows per month for `install`, `ip`, `guided`, pruned after 12 months with no install IDs or IP hashes). It
+never stores chat content. Default monthly allowances are 25 chat messages per install, 10 Guided First Run turns per install, and 250 total messages per IP
+(pre-migration rows with an empty `month` do not count toward the current month); failed requests with no answer text refund the message. A stream that
 delivers answer text consumes a message even if it later disconnects. Empty
 streams return an error with the refunded allowance before sending headers.
 Bursts are limited to 60/IP/minute. Each upstream attempt has a 120-second deadline.
-Responses include `X-Starter-Remaining` and `X-Starter-Limit`. Quota exhaustion
-returns 402 `starter_quota_exhausted`; missing starter secrets return 503
+Responses include `X-Starter-Remaining` and `X-Starter-Limit` (tracking the monthly chat allowance). Quota exhaustion
+returns 402 `starter_quota_exhausted` (with `reason` set to `install`, `ip`, or `guided`); missing starter secrets return 503
 `starter_unavailable`. The default $50 monthly budget cap returns 503
 `starter_budget_exhausted` when exhausted. The $50 cap
 covers all starter calls; at the cap they return
@@ -196,7 +195,9 @@ Every number leaves out installs that ever reported a tool from `TEST_ONLY_FEATU
 the plugin's Surefire config set `DO_NOT_TRACK=1`, each `mvn verify` run (CI included) pinged as a fresh install.
 The plugin now also skips telemetry in any JUnit Platform test JVM (Maven, Gradle or an IDE). The filter is a lower
 bound: an old test run that pinged before reaching a fake tool is still counted.
-The page shows how many were hidden, plus week-over-week growth, messages per active install,
+The page shows how many were hidden, plus week-over-week growth, engaged WAU/MAU and engaged retention
+(filtering out passive JMeter startup pings), activation by plugin-version cohort (`4.0.6+`, `4.0.1–4.0.5`, `<= 4.0.0`),
+messages per active install, current-month Feather Wand Free usage and `402` rejection reasons (`install`, `ip`, `guided`),
 and 30-day token usage reported by plugins. Token totals are separate from the starter cost accounting:
 starter tokens can appear in both places because one measures product usage and the other measures upstream spend.
 

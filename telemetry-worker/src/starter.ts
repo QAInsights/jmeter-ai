@@ -8,6 +8,7 @@ export interface StarterEnv {
 	STARTER_MAX_OUTPUT_TOKENS?: string;
 	STARTER_FREE_MESSAGES?: string;
 	STARTER_IP_MESSAGES?: string;
+	STARTER_GUIDED_MESSAGES?: string;
 	STARTER_INPUT_USD_PER_MTOK?: string;
 	STARTER_OUTPUT_USD_PER_MTOK?: string;
 	STARTER_MONTHLY_BUDGET_USD?: string;
@@ -16,6 +17,20 @@ export interface StarterEnv {
 function number(value: string | undefined, fallback: number): number {
 	const n = value === undefined ? fallback : Number(value);
 	return Number.isFinite(n) && n >= 0 ? n : fallback;
+}
+
+function isGuidedFirstRunRequest(request: Request, body: Record<string, unknown>): boolean {
+	if (request.headers.get("X-Starter-Purpose")?.trim().toLowerCase() === "guided_first_run") {
+		return true;
+	}
+	if (body.stream !== true && Array.isArray(body.messages) && body.messages.length > 0) {
+		const first = body.messages[0] as { role?: unknown; content?: unknown } | undefined;
+		if (first?.role === "system" && typeof first.content === "string"
+			&& first.content.includes("You are executing H1 Guided First Run")) {
+			return true;
+		}
+	}
+	return false;
 }
 
 export async function starterStats(env: StarterEnv) {
@@ -29,23 +44,45 @@ export async function starterStats(env: StarterEnv) {
 	const upstreams = (await env.DB.prepare(`SELECT upstream, COUNT(*) AS requests,
 	 COALESCE(SUM(cost_usd),0) AS estimatedCostUsd FROM starter_usage WHERE month = ? GROUP BY upstream`)
 		.bind(month).all()).results;
-	return { month, ...totals, upstreams };
+	const rej = await env.DB.prepare(`SELECT COALESCE(SUM(count), 0) AS total,
+	 COALESCE(SUM(CASE WHEN reason = 'install' THEN count ELSE 0 END), 0) AS install,
+	 COALESCE(SUM(CASE WHEN reason = 'ip' THEN count ELSE 0 END), 0) AS ip,
+	 COALESCE(SUM(CASE WHEN reason = 'guided' THEN count ELSE 0 END), 0) AS guided
+	 FROM starter_rejections WHERE month = ?`).bind(month).first<{
+		total: number; install: number; ip: number; guided: number;
+	}>();
+	return {
+		month,
+		...totals,
+		upstreams,
+		rejections: {
+			total: rej?.total ?? 0,
+			install: rej?.install ?? 0,
+			ip: rej?.ip ?? 0,
+			guided: rej?.guided ?? 0,
+		},
+	};
 }
 
 export async function handleStarter(request: Request, env: StarterEnv, ctx: ExecutionContext, uuid: RegExp): Promise<Response> {
-	const limit = Math.floor(number(env.STARTER_FREE_MESSAGES, 10));
+	const requestDate = new Date();
+	const month = requestDate.toISOString().slice(0, 7);
+	const limit = Math.floor(number(env.STARTER_FREE_MESSAGES, 25));
+	const ipLimit = Math.floor(number(env.STARTER_IP_MESSAGES, 250));
+	const guidedLimit = Math.floor(number(env.STARTER_GUIDED_MESSAGES, 10));
 	const install = (request.headers.get("Authorization") ?? "").replace(/^Bearer /, "");
 	let remaining = limit;
 	const headers = () => ({ "X-Starter-Remaining": String(remaining), "X-Starter-Limit": String(limit) });
-	const error = (status: number, code: string, message: string) => new Response(JSON.stringify({ error: { code, message } }), {
-		status, headers: { ...headers(), "Content-Type": "application/json" },
-	});
+	const error = (status: number, code: string, message: string, extra?: Record<string, unknown>) =>
+		new Response(JSON.stringify({ error: { code, message, ...extra } }), {
+			status, headers: { ...headers(), "Content-Type": "application/json" },
+		});
 	if (!request.headers.get("Authorization")?.startsWith("Bearer ") || !uuid.test(install)) {
 		return error(401, "invalid_install", "A Feather Wand starter ID is required.");
 	}
 	const installId = install.toLowerCase();
-	const used = await env.DB.prepare("SELECT COUNT(*) AS n FROM starter_messages WHERE install_id = ?")
-		.bind(installId).first<{ n: number }>();
+	const used = await env.DB.prepare("SELECT COUNT(*) AS n FROM starter_messages WHERE install_id = ? AND month = ? AND kind = 'chat'")
+		.bind(installId, month).first<{ n: number }>();
 	remaining = Math.max(0, limit - (used?.n ?? 0));
 	const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
 	if (!(await env.STARTER_LIMITER.limit({ key: ip })).success) return error(429, "starter_rate_limited", "Please try again in a minute.");
@@ -95,17 +132,48 @@ export async function handleStarter(request: Request, env: StarterEnv, ctx: Exec
 	const hash = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(ip));
 	const ipHash = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
 	const id = crypto.randomUUID();
-	const reservation = await env.DB.prepare(`INSERT INTO starter_messages(id, install_id, ip_hash)
-	 SELECT ?, ?, ? WHERE (SELECT COUNT(*) FROM starter_messages WHERE install_id = ?) < ?
-	 AND (SELECT COUNT(*) FROM starter_messages WHERE ip_hash = ?) < ?`)
-		.bind(id, installId, ipHash, installId, limit, ipHash, Math.floor(number(env.STARTER_IP_MESSAGES, 30))).run();
+	const kind = isGuidedFirstRunRequest(request, body) ? "guided" : "chat";
+	const installQuota = kind === "guided" ? guidedLimit : limit;
+	const [countRes, reservation] = await env.DB.batch([
+		env.DB.prepare(`SELECT
+		 (SELECT COUNT(*) FROM starter_messages WHERE install_id = ?1 AND month = ?2 AND kind = ?3) AS installUsed,
+		 (SELECT COUNT(*) FROM starter_messages WHERE ip_hash = ?4 AND month = ?2) AS ipUsed`)
+			.bind(installId, month, kind, ipHash),
+		env.DB.prepare(`INSERT INTO starter_messages(id, install_id, ip_hash, month, kind)
+		 SELECT ?1, ?2, ?3, ?4, ?5
+		 WHERE (SELECT COUNT(*) FROM starter_messages WHERE install_id = ?2 AND month = ?4 AND kind = ?5) < ?6
+		 AND (SELECT COUNT(*) FROM starter_messages WHERE ip_hash = ?3 AND month = ?4) < ?7`)
+			.bind(id, installId, ipHash, month, kind, installQuota, ipLimit),
+	]);
 	const refreshRemaining = async () => {
-		const row = await env.DB.prepare("SELECT COUNT(*) AS n FROM starter_messages WHERE install_id = ?")
-			.bind(installId).first<{ n: number }>();
+		const row = await env.DB.prepare("SELECT COUNT(*) AS n FROM starter_messages WHERE install_id = ? AND month = ? AND kind = 'chat'")
+			.bind(installId, month).first<{ n: number }>();
 		remaining = Math.max(0, limit - (row?.n ?? 0));
 	};
 	await refreshRemaining();
-	if (!reservation.meta.changes) return error(402, "starter_quota_exhausted", "Free starter messages exhausted. Connect your own provider to continue.");
+	if (!reservation.meta.changes) {
+		const counts = countRes.results[0] as { installUsed: number; ipUsed: number } | undefined;
+		const reason: "install" | "ip" | "guided" = (counts?.installUsed ?? 0) >= installQuota
+			? (kind === "guided" ? "guided" : "install")
+			: (counts?.ipUsed ?? 0) >= ipLimit
+				? "ip"
+				: (kind === "guided" ? "guided" : "install");
+		const retainSince = new Date(Date.UTC(requestDate.getUTCFullYear(), requestDate.getUTCMonth() - 12, 1))
+			.toISOString().slice(0, 7);
+		try {
+			await env.DB.batch([
+				env.DB.prepare(
+					`INSERT INTO starter_rejections(month, reason, count) VALUES (?, ?, 1)
+					 ON CONFLICT(month, reason) DO UPDATE SET count = count + 1`
+				).bind(month, reason),
+				env.DB.prepare("DELETE FROM starter_rejections WHERE month < ?").bind(retainSince),
+			]);
+		} catch { /* Rejection telemetry must never break the 402 response. */ }
+		const exhaustedMessage = reason === "guided"
+			? "Free guided starter allowance exhausted. Connect your own provider to continue."
+			: "Free starter messages exhausted. Connect your own provider to continue.";
+		return error(402, "starter_quota_exhausted", exhaustedMessage, { reason });
+	}
 	const refund = async () => {
 		await env.DB.prepare("DELETE FROM starter_messages WHERE id = ?").bind(id).run();
 		await refreshRemaining();
@@ -114,7 +182,6 @@ export async function handleStarter(request: Request, env: StarterEnv, ctx: Exec
 		await refund();
 		return error(502, "starter_upstream_error", "Starter request was cancelled.");
 	}
-	const month = new Date().toISOString().slice(0, 7);
 	const attemptId = crypto.randomUUID();
 	const inputBound = new TextEncoder().encode(JSON.stringify({ ...body, model: upstream.model })).byteLength;
 	const outputBound = Math.max(Number(body.max_tokens) || 0, Number(body.max_completion_tokens) || 0);

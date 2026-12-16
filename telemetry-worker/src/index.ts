@@ -2,7 +2,7 @@ import { posthogEvents, sendToPostHog, type PostHogEvent } from "./posthog";
 import { FEATHER_WAND_ICON } from "./brand";
 import { TEST_INSTALLS, TEST_ONLY_FEATURES } from "./test-installs";
 import { handleStarter, starterStats, type StarterEnv } from "./starter";
-import { handleWelcome } from "./welcome";
+import { compareVersions, handleWelcome } from "./welcome";
 
 export interface Env extends StarterEnv {
 	DB: D1Database;
@@ -357,6 +357,37 @@ async function handlePostHogBackfill(request: Request, env: Env): Promise<Respon
 export { TEST_ONLY_FEATURES };
 const REAL = `install_id NOT IN (${TEST_INSTALLS})`;
 
+function engagedFeatureWhere(col = "feature"): string {
+	return `(
+		${col} IN (
+			'panel_open', 'ai_terminal_toggle', 'chat_message', 'agent_run',
+			'first_chat_message', 'first_agent_run', 'first_run_started_demo',
+			'first_run_started_url', 'first_run_completed',
+			'mcp_setup_copy', 'mcp_tool_call',
+			'load_toolbar_open', 'load_applied', 'load_open_model_applied',
+			'correlation_studio_open', 'correlation_run',
+			'extract_opened', 'extract_added', 'param_opened', 'param_applied',
+			'jsr223_refactor', 'recording_run', 'picker_open', 'picker_select',
+			'setup_open'
+		)
+		OR substr(${col}, 1, 4) IN ('msg_', 'cmd_', 'cli_')
+		OR substr(${col}, 1, 5) = 'tool_'
+		OR substr(${col}, 1, 9) = 'agentrun_'
+		OR substr(${col}, 1, 11) = 'setup_save_'
+	)`;
+}
+
+const ENGAGED_FEATURE = engagedFeatureWhere("feature");
+const ENGAGED_FC_FEATURE = engagedFeatureWhere("fc.feature");
+
+interface CohortBucket {
+	cohort: string;
+	installs: number;
+	engagedInstalls: number;
+	messagingInstalls: number;
+	messages: number;
+}
+
 async function gatherStats(env: Env): Promise<Record<string, unknown>> {
 	const today = todayUTC();
 	const wauSince = dateOffset(6);
@@ -368,7 +399,8 @@ async function gatherStats(env: Env): Promise<Record<string, unknown>> {
 	};
 
 	const prevWeekSince = dateOffset(13);
-	const [dau, wau, mau, totalInstalls, testInstalls, wauPrev, newThisWeek, newPrevWeek] = await Promise.all([
+	const [dau, wau, mau, totalInstalls, testInstalls, wauPrev, newThisWeek, newPrevWeek,
+		engagedDau, engagedWau, engagedWauPrev, engagedMau] = await Promise.all([
 		scalar(`SELECT COUNT(DISTINCT install_id) AS n FROM pings WHERE day = ? AND ${REAL}`, today),
 		scalar(`SELECT COUNT(DISTINCT install_id) AS n FROM pings WHERE day >= ? AND ${REAL}`, wauSince),
 		scalar(`SELECT COUNT(DISTINCT install_id) AS n FROM pings WHERE day >= ? AND ${REAL}`, mauSince),
@@ -380,6 +412,11 @@ async function gatherStats(env: Env): Promise<Record<string, unknown>> {
 			 GROUP BY install_id) WHERE first_day >= ?`, wauSince),
 		scalar(`SELECT COUNT(*) AS n FROM (SELECT MIN(day) AS first_day FROM pings WHERE ${REAL}
 			 GROUP BY install_id) WHERE first_day >= ? AND first_day < ?`, prevWeekSince, wauSince),
+		scalar(`SELECT COUNT(DISTINCT install_id) AS n FROM feature_counts WHERE day = ? AND ${ENGAGED_FEATURE} AND ${REAL}`, today),
+		scalar(`SELECT COUNT(DISTINCT install_id) AS n FROM feature_counts WHERE day >= ? AND ${ENGAGED_FEATURE} AND ${REAL}`, wauSince),
+		scalar(`SELECT COUNT(DISTINCT install_id) AS n FROM feature_counts WHERE day >= ? AND day < ? AND ${ENGAGED_FEATURE} AND ${REAL}`,
+			prevWeekSince, wauSince),
+		scalar(`SELECT COUNT(DISTINCT install_id) AS n FROM feature_counts WHERE day >= ? AND ${ENGAGED_FEATURE} AND ${REAL}`, mauSince),
 	]);
 
 	const dailyActive = (await env.DB.prepare(
@@ -435,6 +472,87 @@ async function gatherStats(env: Env): Promise<Record<string, unknown>> {
 		return { days, cohort: r?.cohort ?? 0, retained: r?.retained ?? 0 };
 	}));
 
+	const engagedRetention = await Promise.all([1, 7, 30].map(async (days) => {
+		const r = await env.DB.prepare(
+			`WITH firsts AS (
+				SELECT install_id, MIN(day) AS first_day FROM feature_counts
+				WHERE ${ENGAGED_FEATURE} AND ${REAL} GROUP BY install_id
+			 )
+			 SELECT COUNT(*) AS cohort,
+				SUM(CASE WHEN EXISTS (
+					SELECT 1 FROM feature_counts fc WHERE fc.install_id = f.install_id
+					AND ${ENGAGED_FC_FEATURE}
+					AND julianday(fc.day) - julianday(f.first_day) >= ?2
+				) THEN 1 ELSE 0 END) AS retained
+			 FROM firsts f WHERE julianday(?1) - julianday(f.first_day) >= ?2`
+		).bind(today, days).first<{ cohort: number; retained: number | null }>();
+		return { days, cohort: r?.cohort ?? 0, retained: r?.retained ?? 0 };
+	}));
+
+	const cohortRows = (await env.DB.prepare(
+		`WITH latest AS (
+			SELECT install_id, plugin_version FROM (
+				SELECT install_id, plugin_version,
+					ROW_NUMBER() OVER (PARTITION BY install_id ORDER BY ts DESC) AS rn
+				FROM pings WHERE day >= ?1 AND ${REAL}
+			) WHERE rn = 1
+		 ),
+		 eng AS (
+			SELECT DISTINCT install_id FROM feature_counts
+			WHERE day >= ?1 AND ${ENGAGED_FEATURE} AND ${REAL}
+		 ),
+		 msg AS (
+			SELECT install_id, SUM(count) AS messages FROM feature_counts
+			WHERE day >= ?1 AND feature IN ('chat_message', 'agent_run') AND ${REAL}
+			GROUP BY install_id
+		 )
+		 SELECT l.plugin_version AS version,
+		        COUNT(*) AS installs,
+		        COUNT(e.install_id) AS engagedInstalls,
+		        COUNT(m.install_id) AS messagingInstalls,
+		        COALESCE(SUM(m.messages), 0) AS messages
+		 FROM latest l
+		 LEFT JOIN eng e ON e.install_id = l.install_id
+		 LEFT JOIN msg m ON m.install_id = l.install_id
+		 GROUP BY l.plugin_version`
+	).bind(mauSince).all<{
+		version: string | null;
+		installs: number;
+		engagedInstalls: number;
+		messagingInstalls: number;
+		messages: number;
+	}>()).results;
+
+	const buckets: Record<string, CohortBucket> = {
+		"4.0.6+": { cohort: "4.0.6+", installs: 0, engagedInstalls: 0, messagingInstalls: 0, messages: 0 },
+		"4.0.1–4.0.5": { cohort: "4.0.1–4.0.5", installs: 0, engagedInstalls: 0, messagingInstalls: 0, messages: 0 },
+		"<= 4.0.0": { cohort: "<= 4.0.0", installs: 0, engagedInstalls: 0, messagingInstalls: 0, messages: 0 },
+		"Other / unknown": { cohort: "Other / unknown", installs: 0, engagedInstalls: 0, messagingInstalls: 0, messages: 0 },
+	};
+	for (const row of cohortRows) {
+		let key = "Other / unknown";
+		if (row.version) {
+			const cmp406 = compareVersions(row.version, "4.0.6");
+			const cmp401 = compareVersions(row.version, "4.0.1");
+			if (cmp406 !== null && cmp401 !== null) {
+				if (cmp406 >= 0) key = "4.0.6+";
+				else if (cmp401 >= 0) key = "4.0.1–4.0.5";
+				else key = "<= 4.0.0";
+			}
+		}
+		const b = buckets[key];
+		b.installs += Number(row.installs);
+		b.engagedInstalls += Number(row.engagedInstalls);
+		b.messagingInstalls += Number(row.messagingInstalls);
+		b.messages += Number(row.messages);
+	}
+	const activationByCohort: CohortBucket[] = [
+		buckets["4.0.6+"],
+		buckets["4.0.1–4.0.5"],
+		buckets["<= 4.0.0"],
+		...(buckets["Other / unknown"].installs > 0 ? [buckets["Other / unknown"]] : []),
+	];
+
 	const messagers = await env.DB.prepare(
 		`SELECT COALESCE(SUM(count), 0) AS total, COUNT(DISTINCT install_id) AS installs
 		 FROM feature_counts WHERE day >= ? AND feature IN ('chat_message', 'agent_run') AND ${REAL}`
@@ -469,6 +587,14 @@ async function gatherStats(env: Env): Promise<Record<string, unknown>> {
 		today, dau, wau, mau, totalInstalls, testInstalls,
 		starter: await starterStats(env),
 		growth: { newThisWeek, newPrevWeek, wau, wauPrev },
+		engaged: {
+			dau: engagedDau,
+			wau: engagedWau,
+			wauPrev: engagedWauPrev,
+			mau: engagedMau,
+			retention: engagedRetention,
+		},
+		activationByCohort,
 		engagement: { messages: messagers?.total ?? 0, messagingInstalls: messagers?.installs ?? 0, activeInstalls: mau },
 		tokenUsage: tokenUsage ?? { inputTokens: 0, outputTokens: 0, totalTokens: 0, installs: 0 },
 		dailyActive, newInstalls, retention, versionAdoption,
@@ -885,6 +1011,17 @@ function statsPage(s: Record<string, unknown>): string {
 	const retention = s.retention as { days: number; cohort: number; retained: number }[];
 	const g = s.growth as { newThisWeek: number; newPrevWeek: number; wau: number; wauPrev: number };
 	const e = s.engagement as { messages: number; messagingInstalls: number; activeInstalls: number };
+	const engaged = (s.engaged as {
+		dau: number; wau: number; wauPrev: number; mau: number;
+		retention: { days: number; cohort: number; retained: number }[];
+	} | undefined) ?? { dau: 0, wau: 0, wauPrev: 0, mau: 0, retention: [] };
+	const cohorts = (s.activationByCohort as CohortBucket[] | undefined) ?? [];
+	const starter = (s.starter as {
+		month?: string; requests?: number; inputTokens?: number; outputTokens?: number;
+		estimatedCostUsd?: number; installs?: number;
+		rejections?: { total?: number; install?: number; ip?: number; guided?: number };
+	} | undefined) ?? {};
+	const rej = starter.rejections ?? {};
 	const tokens = s.tokenUsage as { inputTokens: number; outputTokens: number; totalTokens: number; installs: number };
 	const today = String(s.today);
 	const messagesPerActive = e.activeInstalls > 0 ? (e.messages / e.activeInstalls).toFixed(1) : "-";
@@ -895,6 +1032,8 @@ function statsPage(s: Record<string, unknown>): string {
 ${kpi("Daily active", Number(s.dau), `<span class="muted">Installs active today</span>`)}
 ${kpi("Weekly active", g.wau, delta(g.wau, g.wauPrev))}
 ${kpi("Monthly active", Number(s.mau), `<span class="muted">${esc(pct(e.messagingInstalls, e.activeInstalls))} sent a message</span>`)}
+${kpi("Engaged WAU", engaged.wau, delta(engaged.wau, engaged.wauPrev))}
+${kpi("Engaged MAU", engaged.mau, `<span class="muted">${esc(pct(engaged.mau, Number(s.mau)))} of active installs</span>`)}
 ${kpi("New this week", g.newThisWeek, delta(g.newThisWeek, g.newPrevWeek))}
 ${kpi("Messages, 30 days", e.messages, `<span class="muted">${esc(messagesPerActive)} per active install</span>`)}
 ${kpi("Total installs", Number(s.totalInstalls), `<span class="muted">All time</span>`)}
@@ -932,6 +1071,17 @@ ${table("Engagement (30d)", ["Metric", "Value"], [
 	])}
 ${table("Retention (all time)", ["After", "Eligible", "Returned", "Rate"],
 		retention.map(r => [`${r.days} day${r.days === 1 ? "" : "s"}`, r.cohort, r.retained, pct(r.retained, r.cohort)]))}
+${table("Engaged retention (all time)", ["After", "Eligible", "Returned", "Rate"],
+		engaged.retention.map(r => [`${r.days} day${r.days === 1 ? "" : "s"}`, r.cohort, r.retained, pct(r.retained, r.cohort)]),
+		{ note: "Tracks installs returning with actual Feather Wand interactions rather than passive JMeter startups." })}
+${table("Activation by version cohort (30d)", ["Cohort", "Installs", "Engaged", "Messaged", "Messages"],
+		cohorts.map(c => [
+			c.cohort,
+			c.installs,
+			`${c.engagedInstalls} (${pct(c.engagedInstalls, c.installs)})`,
+			`${c.messagingInstalls} (${pct(c.messagingInstalls, c.installs)})`,
+			c.messages,
+		]), { span2: true, note: "Based on each active install's latest reported plugin version." })}
 </div></section>
 ${group("audience", "Audience", "Who runs Feather Wand, based on each install's latest ping.", `
 ${adoptionCard(today, s.versionAdoption as StatsRow[])}
@@ -956,6 +1106,18 @@ ${table("Token usage reported by plugins (30d)", ["Metric", "Value"], [
 	["Total tokens", tokens.totalTokens],
 	["Installs reporting usage", tokens.installs],
 ], { note: "Aggregate unacknowledged usage attributed to the ping day; very large backlogs can be split across pings. Counts are provider-reported, or local estimates in some chat paths when a provider omits usage. Providers and Agent turns that do not report usage, and older plugin versions, are omitted." })}
+${table("Feather Wand Free / Starter (current month)", ["Metric", "Value"], [
+	["Month", starter.month ?? "-"],
+	["Requests", Number(starter.requests ?? 0)],
+	["Unique installs", Number(starter.installs ?? 0)],
+	["Input tokens", Number(starter.inputTokens ?? 0)],
+	["Output tokens", Number(starter.outputTokens ?? 0)],
+	["Estimated spend", `$${Number(starter.estimatedCostUsd ?? 0).toFixed(4)}`],
+	["Quota rejections (402) total", Number(rej.total ?? 0)],
+	["Install cap rejections", Number(rej.install ?? 0)],
+	["Shared IP cap rejections", Number(rej.ip ?? 0)],
+	["Guided cap rejections", Number(rej.guided ?? 0)],
+])}
 ${table("Feature usage (30d)", usageHead("Feature"), usageRows(usage))}
 ${table("Chat messages by provider (30d)", usageHead("Provider"), usageRows(chatProviders, "msg_"))}
 ${table("Make it pass (30d)", usageHead("Event"), usageRows(fixUsage, "fix_"))}
