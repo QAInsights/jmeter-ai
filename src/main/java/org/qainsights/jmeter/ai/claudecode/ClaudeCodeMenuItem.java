@@ -143,7 +143,7 @@ public class ClaudeCodeMenuItem extends JMenuItem implements ActionListener {
             splitPane = null;
             log.info("Claude Code panel hidden (session preserved)");
         } else {
-            // Panel is not shown — create or re-dock the existing session
+            // Panel is not shown; create or re-dock the existing session
             if (currentPanel == null) {
                 currentPanel = new ClaudeCodePanel();
                 ClaudeCodePanel panelRef = currentPanel;

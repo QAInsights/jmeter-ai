@@ -27,7 +27,7 @@ import org.slf4j.LoggerFactory;
  * yields empty preferences. Views (toolbar star, picker rows) subscribe via
  * {@link #addChangeListener} so every pin surface stays in sync.
  * <p>
- * This is the first resident of {@code ~/.jmeter-ai/} — the session store
+ * This is the first resident of {@code ~/.jmeter-ai/}; the session store
  * (conversation persistence) follows the same one-file-per-owner pattern.
  */
 public final class ModelSelectorPreferences {

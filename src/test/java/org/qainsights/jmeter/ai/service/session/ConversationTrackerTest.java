@@ -87,7 +87,7 @@ class ConversationTrackerTest {
         String note = restored.agentUndoReminder();
         assertTrue(note.contains("The plan was restored to its pre-run state."));
         assertEquals(List.of("Earlier request", "Earlier reply",
-                "[Reverted by user via Undo — do not reapply]\n\nRename Group C", note,
+                "[Reverted by user via Undo - do not reapply]\n\nRename Group C", note,
                 "Later request", "Later reply"), restored.providerHistory(false));
         assertEquals(tracker.historyCopy(), restored.historyCopy());
         restored.rotate("", List.of());

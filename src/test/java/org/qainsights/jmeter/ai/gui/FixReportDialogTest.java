@@ -101,7 +101,7 @@ class FixReportDialogTest {
 
         String markdown = "# Copy this report\n\nKeep the Markdown."
                 + (unfinishedFence ? "\n\n```text\nexample" : "");
-        String footer = "\n\nGenerated with Feather Wand — [jmeter.ai](https://jmeter.ai)\n";
+        String footer = "\n\nGenerated with Feather Wand - [jmeter.ai](https://jmeter.ai)\n";
         Path report = tempDir.resolve("copy.md");
         Files.writeString(report, existingFooter ? markdown + footer : markdown);
         FixReportDialog dialog = showDialog(report);

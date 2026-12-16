@@ -312,9 +312,9 @@ public final class ConfirmationPreview {
         return id == null || id.isBlank() ? "?" : id;
     }
 
-    /** Display name plus a friendly type, e.g. "Login Sampler — ConfigTestElement". */
+    /** Display name plus a friendly type, e.g. "Login Sampler - ConfigTestElement". */
     private static String label(JMeterTreeNode node) {
-        return node.getName() + " — " + typeName(node);
+        return node.getName() + " - " + typeName(node);
     }
 
     private static String typeName(JMeterTreeNode node) {
