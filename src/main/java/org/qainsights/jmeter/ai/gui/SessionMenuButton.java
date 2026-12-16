@@ -71,6 +71,8 @@ class SessionMenuButton extends QuietButton {
     private final transient Component dialogParent;
     private final transient Supplier<ConversationSession> sessionSupplier;
     private final JPopupMenu menu;
+    private JMenuItem updateItem;
+    private JPopupMenu.Separator updateSeparator;
 
     record ExtraActions(Runnable help, Runnable whatsNew, Runnable testimonial, Runnable donate,
                         Runnable guidedFirstRun, Runnable mcpServer) {
@@ -126,6 +128,35 @@ class SessionMenuButton extends QuietButton {
             org.qainsights.jmeter.ai.gui.ds.DsPopup.styleMenu(menu);
             menu.show(this, 0, getHeight());
         });
+    }
+
+    void setAvailableUpdate(String version, Runnable action) {
+        if (version == null || version.isBlank() || action == null) {
+            if (updateItem != null) {
+                menu.remove(updateItem);
+                updateItem = null;
+            }
+            if (updateSeparator != null) {
+                menu.remove(updateSeparator);
+                updateSeparator = null;
+            }
+            org.qainsights.jmeter.ai.gui.ds.DsPopup.styleMenu(menu);
+            return;
+        }
+        if (updateItem == null) {
+            updateItem = new JMenuItem();
+            updateSeparator = new JPopupMenu.Separator();
+            menu.insert(updateItem, 0);
+            menu.insert(updateSeparator, 1);
+        }
+        for (java.awt.event.ActionListener existing : updateItem.getActionListeners()) {
+            updateItem.removeActionListener(existing);
+        }
+        updateItem.addActionListener(e -> action.run());
+        updateItem.setText("Update available (v" + version.trim() + ")…");
+        updateItem.setMnemonic(0);
+        updateItem.setDisplayedMnemonicIndex(-1);
+        org.qainsights.jmeter.ai.gui.ds.DsPopup.styleMenu(menu);
     }
 
     private JCheckBoxMenuItem telemetryToggleItem(Component noticeParent) {

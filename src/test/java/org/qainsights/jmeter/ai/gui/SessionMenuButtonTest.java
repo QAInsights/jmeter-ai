@@ -237,6 +237,43 @@ class SessionMenuButtonTest {
     }
 
     @Test
+    void availableUpdateMenuItemIsAddedUpdatedClearedAndKeepsUniqueMnemonics()
+            throws ReflectiveOperationException {
+        AtomicInteger clicks = new AtomicInteger();
+        SessionMenuButton button = new SessionMenuButton(
+                null, () -> null, () -> { },
+                new SessionMenuButton.ExtraActions(
+                        () -> { }, () -> { }, () -> { }, () -> { },
+                        () -> { }, () -> { }));
+        int baseCount = button.menuItemCount();
+
+        button.setAvailableUpdate("4.0.7", clicks::incrementAndGet);
+        assertEquals(baseCount + 2, button.menuItemCount());
+        assertEquals("Update available (v4.0.7)…", button.menuItemLabel(0));
+        assertTrue(button.commands().stream().anyMatch(cmd -> "Update available (v4.0.7)".equals(cmd.title())));
+        activateByLabel(button, "Update available (v4.0.7)…");
+        assertEquals(1, clicks.get());
+
+        var menuField = SessionMenuButton.class.getDeclaredField("menu");
+        menuField.setAccessible(true);
+        JPopupMenu menu = (JPopupMenu) menuField.get(button);
+        List<JMenuItem> items = Arrays.stream(menu.getComponents())
+                .filter(JMenuItem.class::isInstance)
+                .map(JMenuItem.class::cast)
+                .toList();
+        assertTrue(items.stream().allMatch(item -> item.getMnemonic() != 0));
+        assertEquals(items.size(), items.stream().map(JMenuItem::getMnemonic).distinct().count());
+
+        button.setAvailableUpdate("4.0.8", clicks::incrementAndGet);
+        assertEquals(baseCount + 2, button.menuItemCount());
+        assertEquals("Update available (v4.0.8)…", button.menuItemLabel(0));
+
+        button.setAvailableUpdate(null, null);
+        assertEquals(baseCount, button.menuItemCount());
+        assertFalse(button.commands().stream().anyMatch(cmd -> cmd.title().startsWith("Update available")));
+    }
+
+    @Test
     void shareWithTeamCopiesInstallSnippetAndShowsConfirmation() throws Exception {
         assumeFalse(GraphicsEnvironment.isHeadless());
         SwingUtilities.invokeAndWait(() -> {

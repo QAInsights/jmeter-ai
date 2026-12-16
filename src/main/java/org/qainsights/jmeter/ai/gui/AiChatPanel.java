@@ -216,6 +216,8 @@ public class AiChatPanel
     private JLabel versionLabel;
     private Component updateBadgeGap;
     private DsPill updateBadge;
+    private Component compactUpdateGap;
+    private DsPill compactUpdateBadge;
     private WelcomeCardStore.UpdateInfo availableUpdate;
     private JSeparator headerSeparator;
     private JComponent recordingControl;
@@ -1483,6 +1485,15 @@ public class AiChatPanel
         titleStack.add(versionRow);
         titleStack.setAlignmentY(Component.CENTER_ALIGNMENT);
         identityPanel.add(titleStack);
+        compactUpdateGap = Box.createHorizontalStrut(UiTokens.SPACE_2);
+        compactUpdateGap.setVisible(false);
+        compactUpdateBadge = new DsPill("", DsPill.Tone.ACCENT);
+        compactUpdateBadge.putClientProperty("html.disable", Boolean.TRUE);
+        compactUpdateBadge.setAlignmentY(Component.CENTER_ALIGNMENT);
+        compactUpdateBadge.setVisible(false);
+        compactUpdateBadge.onClick(this::openUpdateReleaseLink);
+        identityPanel.add(compactUpdateGap);
+        identityPanel.add(compactUpdateBadge);
         titleRow.add(identityPanel, BorderLayout.WEST);
         recordingEnabled = Boolean.parseBoolean(
                 AiConfig.getProperty("jmeter.ai.record.enabled", "false"));
@@ -1533,6 +1544,20 @@ public class AiChatPanel
         return updateBadge;
     }
 
+    DsPill compactUpdateBadge() {
+        return compactUpdateBadge;
+    }
+
+    private void syncCompactUpdateBadgeVisibility() {
+        boolean showCompact = availableUpdate != null && titleStack != null && !titleStack.isVisible();
+        if (compactUpdateGap != null) {
+            compactUpdateGap.setVisible(showCompact);
+        }
+        if (compactUpdateBadge != null) {
+            compactUpdateBadge.setVisible(showCompact);
+        }
+    }
+
     private void refreshUpdateBadge() {
         Optional<WelcomeCardStore.UpdateInfo> maybe = welcomeCardStore == null
                 ? Optional.empty() : welcomeCardStore.availableUpdate();
@@ -1542,16 +1567,28 @@ public class AiChatPanel
         }
         boolean hasUpdate = availableUpdate != null;
         if (hasUpdate) {
+            String tooltip = "Feather Wand " + availableUpdate.latestVersion()
+                    + " is available — click for release notes and update instructions.";
+            String accessible = "Update available: version " + availableUpdate.latestVersion();
             updateBadge.setText("Update v" + availableUpdate.latestVersion());
-            updateBadge.setToolTipText("Feather Wand " + availableUpdate.latestVersion()
-                    + " is available — click for release notes and update instructions.");
-            updateBadge.getAccessibleContext()
-                    .setAccessibleName("Update available: version " + availableUpdate.latestVersion());
+            updateBadge.setToolTipText(tooltip);
+            updateBadge.getAccessibleContext().setAccessibleName(accessible);
+            if (compactUpdateBadge != null) {
+                compactUpdateBadge.setText("v" + availableUpdate.latestVersion());
+                compactUpdateBadge.setToolTipText(tooltip);
+                compactUpdateBadge.getAccessibleContext().setAccessibleName(accessible);
+            }
+        }
+        if (sessionMenu != null) {
+            sessionMenu.setAvailableUpdate(
+                    hasUpdate ? availableUpdate.latestVersion() : null,
+                    hasUpdate ? this::openUpdateReleaseLink : null);
         }
         if (updateBadgeGap != null) {
             updateBadgeGap.setVisible(hasUpdate);
         }
         updateBadge.setVisible(hasUpdate);
+        syncCompactUpdateBadgeVisibility();
         if (headerPanel != null && headerActions != null && headerIdentity != null
                 && titleStack != null && sessionSidebar != null) {
             refreshPanelMinimum();
@@ -1936,6 +1973,7 @@ public class AiChatPanel
             int compactWithTitle = measureCompactHeaderWidthWithTitle();
             boolean ultraNarrow = width > 0 && width < compactWithTitle;
             titleStack.setVisible(!ultraNarrow && (!narrow || !recordingEnabled));
+            syncCompactUpdateBadgeVisibility();
         }
     }
 
@@ -1946,7 +1984,8 @@ public class AiChatPanel
         }
         Insets insets = headerPanel.getInsets();
         int total = insets.left + insets.right + UiTokens.SPACE_3;
-        total += headerIdentity.getPreferredSize().width + headerActions.getPreferredSize().width;
+        total += headerIdentity.getPreferredSize().width + headerActions.getPreferredSize().width
+                - compactUpdateVisibleWidth();
         if (titleStack != null && !titleStack.isVisible()) {
             total += titleStack.getPreferredSize().width;
         }
@@ -1962,7 +2001,7 @@ public class AiChatPanel
             return UiTokens.HEADER_COMPACT_WIDTH;
         }
         Insets insets = headerPanel.getInsets();
-        int total = insets.left + insets.right + UiTokens.SPACE_3;
+        int total = insets.left + insets.right + UiTokens.SPACE_3 - compactUpdateVisibleWidth();
         for (Component child : titleRow.getComponents()) {
             total += child.getPreferredSize().width;
         }
@@ -1970,6 +2009,15 @@ public class AiChatPanel
             total += titleStack.getPreferredSize().width;
         }
         return total;
+    }
+
+    private int compactUpdateVisibleWidth() {
+        if (compactUpdateBadge == null || !compactUpdateBadge.isVisible()) {
+            return 0;
+        }
+        int gapWidth = compactUpdateGap != null && compactUpdateGap.isVisible()
+                ? compactUpdateGap.getPreferredSize().width : 0;
+        return gapWidth + compactUpdateBadge.getPreferredSize().width;
     }
 
     private void refreshPanelMinimum() {
@@ -4096,6 +4144,9 @@ public class AiChatPanel
         }
         if (updateBadge != null) {
             updateBadge.setTone(DsPill.Tone.ACCENT);
+        }
+        if (compactUpdateBadge != null) {
+            compactUpdateBadge.setTone(DsPill.Tone.ACCENT);
         }
         if (headerSeparator != null) {
             headerSeparator.setForeground(ThemeColors.separator());

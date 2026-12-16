@@ -58,6 +58,7 @@ final class WelcomeCardStore {
     private final Clock clock;
     private final String pluginVersion;
     private final Map<String, CompletableFuture<List<WelcomeCardSpec>>> inFlight = new HashMap<>();
+    private volatile InMemoryUpdate lastFetchedUpdate;
 
     WelcomeCardStore() {
         this(defaultDir(), defaultHttpClient(), Clock.systemUTC(), TelemetryClient.pluginVersion());
@@ -81,7 +82,15 @@ final class WelcomeCardStore {
         if (!isRemoteEnabled()) {
             return Optional.empty();
         }
-        return readCache(sourceUrl())
+        String source = sourceUrl();
+        if (!WelcomeCardSpec.isSafeHttpsUrl(source)) {
+            return Optional.empty();
+        }
+        InMemoryUpdate inMemory = lastFetchedUpdate;
+        if (inMemory != null && source.equals(inMemory.source()) && pluginVersion.equals(inMemory.pluginVersion())) {
+            return toUpdateInfo(inMemory.latestVersion(), inMemory.releaseUrl(), pluginVersion);
+        }
+        return readCache(source)
                 .flatMap(cached -> toUpdateInfo(cached.latestVersion, cached.releaseUrl, pluginVersion));
     }
 
@@ -156,6 +165,8 @@ final class WelcomeCardStore {
             if (!isRemoteEnabled() || !source.equals(sourceUrl())) {
                 return Optional.empty();
             }
+            lastFetchedUpdate = new InMemoryUpdate(
+                    source, pluginVersion, trimToNull(payload.latestVersion), trimToNull(payload.releaseUrl));
             writeCache(source, cards, payload.latestVersion, payload.releaseUrl);
             return Optional.of(cards);
         } catch (InterruptedException e) {
@@ -357,6 +368,9 @@ final class WelcomeCardStore {
                 .proxy(ProxySelector.getDefault())
                 .connectTimeout(TIMEOUT)
                 .build();
+    }
+
+    private record InMemoryUpdate(String source, String pluginVersion, String latestVersion, String releaseUrl) {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
