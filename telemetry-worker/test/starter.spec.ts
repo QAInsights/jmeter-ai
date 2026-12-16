@@ -316,15 +316,47 @@ describe("starter chat", () => {
 			expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM starter_messages").first()).toEqual({ n: 0 });
 		} finally { vi.useRealTimers(); }
 	});
+	function mockAccountingBatch(batchImpl: (statements: D1PreparedStatement[]) => Promise<D1Result<unknown>[]>) {
+		const usageStatements = new WeakSet<object>();
+		return new Proxy(env.DB, {
+			get(target, key) {
+				if (key === "prepare") {
+					return (sql: string) => {
+						const stmt = target.prepare(sql);
+						if (!sql.includes("INSERT INTO starter_usage")) return stmt;
+						return new Proxy(stmt, {
+							get(sTarget, sKey) {
+								if (sKey === "bind") {
+									return (...args: unknown[]) => {
+										const bound = sTarget.bind(...args);
+										usageStatements.add(bound);
+										return bound;
+									};
+								}
+								const val = Reflect.get(sTarget, sKey);
+								return typeof val === "function" ? val.bind(sTarget) : val;
+							},
+						});
+					};
+				}
+				if (key === "batch") {
+					return (statements: D1PreparedStatement[]) =>
+						statements.some(s => usageStatements.has(s))
+							? batchImpl(statements)
+							: target.batch(statements);
+				}
+				const val = Reflect.get(target, key);
+				return typeof val === "function" ? val.bind(target) : val;
+			},
+		});
+	}
 	it("keeps refunds independent of accounting failure", async () => {
 		const ctx = createExecutionContext();
 		const batch = vi.fn().mockImplementationOnce(async (statements: D1PreparedStatement[]) => {
 			await env.DB.batch(statements);
 			throw new Error("lost accounting acknowledgement");
 		}).mockImplementation((statements: D1PreparedStatement[]) => env.DB.batch(statements));
-		const db = new Proxy(env.DB, { get(target, key) {
-			return key === "batch" ? batch : key === "prepare" ? target.prepare.bind(target) : Reflect.get(target, key);
-		} });
+		const db = mockAccountingBatch(batch);
 		const spy = vi.spyOn(globalThis, "fetch").mockImplementationOnce(async () => new Response("limited", { status: 429 }))
 			.mockImplementation(async () => completion());
 		const res = await handleStarter(new Request("https://example.com/v1/starter/chat/completions", {
@@ -340,9 +372,7 @@ describe("starter chat", () => {
 	it("expires paid reservations when both accounting writes fail", async () => {
 		const ctx = createExecutionContext();
 		const batch = vi.fn().mockRejectedValue(new Error("accounting unavailable"));
-		const db = new Proxy(env.DB, { get(target, key) {
-			return key === "batch" ? batch : key === "prepare" ? target.prepare.bind(target) : Reflect.get(target, key);
-		} });
+		const db = mockAccountingBatch(batch);
 		const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => completion());
 		const directChat = () => handleStarter(new Request("https://example.com/v1/starter/chat/completions", {
 			method: "POST", headers: { Authorization: `Bearer ${UUID}`, "CF-Connecting-IP": ip },
@@ -449,6 +479,7 @@ describe("starter chat", () => {
 		const ctx = createExecutionContext();
 		const disconnect = new AbortController();
 		const db = new Proxy(env.DB, { get(target, key) {
+			if (key === "batch") return target.batch.bind(target);
 			if (key !== "prepare") return Reflect.get(target, key);
 			return (sql: string) => {
 				const statement = target.prepare(sql);
@@ -634,5 +665,57 @@ describe("starter chat", () => {
 		});
 		expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM starter_rejections").first()).toEqual({ n: 3 });
 		expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM starter_rejections WHERE month = '2024-01'").first()).toEqual({ n: 0 });
+	});
+	it("captures the blocking quota reason atomically even if another request refunds concurrently", async () => {
+		vi.spyOn(globalThis, "fetch").mockImplementation(async () => completion());
+		const address = "198.51.100.99";
+		const limitedEnv = { ...env, STARTER_FREE_MESSAGES: "25", STARTER_IP_MESSAGES: "2" };
+		for (let i = 0; i < 2; i++) {
+			const ctx = createExecutionContext();
+			const res = await handleStarter(new Request("https://example.com/v1/starter/chat/completions", {
+				method: "POST",
+				headers: { Authorization: `Bearer ${crypto.randomUUID()}`, "CF-Connecting-IP": address },
+				body: JSON.stringify({ messages: [{ role: "user", content: "Hi" }] }),
+			}), limitedEnv, ctx, UUID_RE);
+			await waitOnExecutionContext(ctx);
+			expect(res.status).toBe(200);
+		}
+
+		let cleared = false;
+		const db = new Proxy(env.DB, {
+			get(target, key) {
+				if (key === "prepare") return target.prepare.bind(target);
+				if (key === "batch") {
+					return async (statements: D1PreparedStatement[]) => {
+						const results = await target.batch(statements);
+						if (!cleared && results.length === 2 && results[1]?.meta?.changes === 0) {
+							cleared = true;
+							await target.prepare("DELETE FROM starter_messages").run();
+						}
+						return results;
+					};
+				}
+				const val = Reflect.get(target, key);
+				return typeof val === "function" ? val.bind(target) : val;
+			},
+		});
+
+		const ctx = createExecutionContext();
+		const blocked = await handleStarter(new Request("https://example.com/v1/starter/chat/completions", {
+			method: "POST",
+			headers: { Authorization: `Bearer ${UUID}`, "CF-Connecting-IP": address },
+			body: JSON.stringify({ messages: [{ role: "user", content: "Hi" }] }),
+		}), { ...limitedEnv, DB: db }, ctx, UUID_RE);
+		await waitOnExecutionContext(ctx);
+
+		expect(cleared).toBe(true);
+		expect(blocked.status).toBe(402);
+		expect(await blocked.json()).toMatchObject({ error: { code: "starter_quota_exhausted", reason: "ip" } });
+		expect((await starterStats(limitedEnv)).rejections).toEqual({
+			total: 1,
+			install: 0,
+			ip: 1,
+			guided: 0,
+		});
 	});
 });

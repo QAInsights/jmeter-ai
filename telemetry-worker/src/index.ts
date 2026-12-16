@@ -363,7 +363,7 @@ function engagedFeatureWhere(col = "feature"): string {
 			'panel_open', 'ai_terminal_toggle', 'chat_message', 'agent_run',
 			'first_chat_message', 'first_agent_run', 'first_run_started_demo',
 			'first_run_started_url', 'first_run_completed',
-			'mcp_server_start', 'mcp_setup_copy', 'mcp_tool_call',
+			'mcp_setup_copy', 'mcp_tool_call',
 			'load_toolbar_open', 'load_applied', 'load_open_model_applied',
 			'correlation_studio_open', 'correlation_run',
 			'extract_opened', 'extract_added', 'param_opened', 'param_applied',

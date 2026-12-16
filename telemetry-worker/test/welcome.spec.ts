@@ -26,13 +26,19 @@ describe("GET /v1/welcome", () => {
 		expect(oldBody.cards[1].url).toBe("https://p95.qainsights.com/");
 		expect(oldBody.cards[2].url).toBe("https://forms.gle/mtLxtx8Vi8re4R1o8");
 
-		const currentRes = await SELF.fetch("https://example.com/v1/welcome?version=4.0.6");
-		expect(currentRes.status).toBe(200);
-		const currentBody = await currentRes.json<{
-			version: number; latestVersion?: string; releaseUrl?: string; cards: WelcomeCard[];
-		}>();
-		expect(currentBody.latestVersion).toBe("4.0.6");
-		expect(currentBody.cards.map(c => c.id)).toEqual(["p95_bench", "feedback"]);
+		for (const url of [
+			"https://example.com/v1/welcome?version=4.0.6",
+			"https://example.com/v1/welcome?version=unknown",
+			"https://example.com/v1/welcome",
+		]) {
+			const res = await SELF.fetch(url);
+			expect(res.status).toBe(200);
+			const body = await res.json<{
+				version: number; latestVersion?: string; releaseUrl?: string; cards: WelcomeCard[];
+			}>();
+			expect(body.latestVersion).toBe("4.0.6");
+			expect(body.cards.map(c => c.id)).toEqual(["p95_bench", "feedback"]);
+		}
 	});
 
 	it("filters cards by minVersion, maxVersion, and expiresAt", () => {

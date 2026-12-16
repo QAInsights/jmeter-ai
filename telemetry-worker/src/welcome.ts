@@ -7,6 +7,7 @@ export interface WelcomeCard {
 	url: string;
 	minVersion?: string;
 	maxVersion?: string;
+	requireParsedVersion?: boolean;
 	expiresAt?: string;
 }
 
@@ -29,6 +30,7 @@ export const WELCOME_CARDS: readonly WelcomeCard[] = [
 		cta: "See what's new & update",
 		url: LATEST_RELEASE_URL,
 		maxVersion: "4.0.5",
+		requireParsedVersion: true,
 	},
 	{
 		id: "p95_bench",
@@ -116,6 +118,9 @@ export function filterWelcomeCards(
 ): WelcomeCard[] {
 	const version = pluginVersion == null ? null : parseVersion(pluginVersion);
 	return cards.filter(card => {
+		if (card.requireParsedVersion && !version) {
+			return false;
+		}
 		if (card.expiresAt != null) {
 			const expires = expiryMillis(card.expiresAt);
 			if (Number.isNaN(expires) || now.getTime() >= expires) {

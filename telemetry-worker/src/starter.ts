@@ -134,10 +134,17 @@ export async function handleStarter(request: Request, env: StarterEnv, ctx: Exec
 	const id = crypto.randomUUID();
 	const kind = isGuidedFirstRunRequest(request, body) ? "guided" : "chat";
 	const installQuota = kind === "guided" ? guidedLimit : limit;
-	const reservation = await env.DB.prepare(`INSERT INTO starter_messages(id, install_id, ip_hash, month, kind)
-	 SELECT ?, ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM starter_messages WHERE install_id = ? AND month = ? AND kind = ?) < ?
-	 AND (SELECT COUNT(*) FROM starter_messages WHERE ip_hash = ? AND month = ?) < ?`)
-		.bind(id, installId, ipHash, month, kind, installId, month, kind, installQuota, ipHash, month, ipLimit).run();
+	const [countRes, reservation] = await env.DB.batch([
+		env.DB.prepare(`SELECT
+		 (SELECT COUNT(*) FROM starter_messages WHERE install_id = ?1 AND month = ?2 AND kind = ?3) AS installUsed,
+		 (SELECT COUNT(*) FROM starter_messages WHERE ip_hash = ?4 AND month = ?2) AS ipUsed`)
+			.bind(installId, month, kind, ipHash),
+		env.DB.prepare(`INSERT INTO starter_messages(id, install_id, ip_hash, month, kind)
+		 SELECT ?1, ?2, ?3, ?4, ?5
+		 WHERE (SELECT COUNT(*) FROM starter_messages WHERE install_id = ?2 AND month = ?4 AND kind = ?5) < ?6
+		 AND (SELECT COUNT(*) FROM starter_messages WHERE ip_hash = ?3 AND month = ?4) < ?7`)
+			.bind(id, installId, ipHash, month, kind, installQuota, ipLimit),
+	]);
 	const refreshRemaining = async () => {
 		const row = await env.DB.prepare("SELECT COUNT(*) AS n FROM starter_messages WHERE install_id = ? AND month = ? AND kind = 'chat'")
 			.bind(installId, month).first<{ n: number }>();
@@ -145,18 +152,12 @@ export async function handleStarter(request: Request, env: StarterEnv, ctx: Exec
 	};
 	await refreshRemaining();
 	if (!reservation.meta.changes) {
-		let reason: "install" | "ip" | "guided" = kind === "guided" ? "guided" : "install";
-		try {
-			const counts = await env.DB.prepare(`SELECT
-			 (SELECT COUNT(*) FROM starter_messages WHERE install_id = ?1 AND month = ?2 AND kind = ?3) AS installUsed,
-			 (SELECT COUNT(*) FROM starter_messages WHERE ip_hash = ?4 AND month = ?2) AS ipUsed`)
-				.bind(installId, month, kind, ipHash).first<{ installUsed: number; ipUsed: number }>();
-			if ((counts?.installUsed ?? 0) >= installQuota) {
-				reason = kind === "guided" ? "guided" : "install";
-			} else if ((counts?.ipUsed ?? 0) >= ipLimit) {
-				reason = "ip";
-			}
-		} catch { /* Classify best-effort. */ }
+		const counts = countRes.results[0] as { installUsed: number; ipUsed: number } | undefined;
+		const reason: "install" | "ip" | "guided" = (counts?.installUsed ?? 0) >= installQuota
+			? (kind === "guided" ? "guided" : "install")
+			: (counts?.ipUsed ?? 0) >= ipLimit
+				? "ip"
+				: (kind === "guided" ? "guided" : "install");
 		const retainSince = new Date(Date.UTC(requestDate.getUTCFullYear(), requestDate.getUTCMonth() - 12, 1))
 			.toISOString().slice(0, 7);
 		try {
