@@ -179,7 +179,7 @@ class JevTriageCard extends DsCard {
     }
 
     private String advisory(String modelId) {
-        return "Advisory only — " + modelName(modelId) + " still writes the diagnosis.";
+        return "Advisory only: " + modelName(modelId) + " still writes the diagnosis.";
     }
 
     /** Provider-first name for mid-sentence use, matching {@link JevRouteCard}. */

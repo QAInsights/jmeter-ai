@@ -58,7 +58,7 @@ class SessionMenuButton extends QuietButton {
     private static final String CREATOR = "NaveenKumar Namachivayam";
     private static final String PROJECT_URL = "https://github.com/QAInsights/jmeter-ai";
     private static final String TEAM_INSTALL_SNIPPET = """
-            Try Feather Wand for Apache JMeter — a free, open-source AI agent with 25 free AI messages/month (no API key required).
+            Try Feather Wand for Apache JMeter: a free, open-source AI agent with 25 free AI messages/month (no API key required).
 
             Install in one command:
             - Windows (PowerShell): irm https://jmeter.ai/install.ps1 | iex
@@ -167,7 +167,7 @@ class SessionMenuButton extends QuietButton {
         item.setEnabled(!environmentOptOut);
         item.setToolTipText(environmentOptOut
                 ? "Disabled by DO_NOT_TRACK or FEATHER_WAND_TELEMETRY."
-                : "Anonymous daily usage counts only — never prompts, API keys, or test plans. Saved to user.properties.");
+                : "Anonymous daily usage counts only; never prompts, API keys, or test plans. Saved to user.properties.");
         item.addActionListener(e -> applyTelemetryPreference(item.isSelected(), noticeParent));
         return item;
     }
@@ -238,6 +238,8 @@ class SessionMenuButton extends QuietButton {
         }
         if (actions.testimonial() != null) {
             JMenuItem testimonial = new JMenuItem("Share a testimonial");
+            testimonial.setToolTipText(
+                    "Submit a testimonial to enter a raffle for a free 1-year JetBrains license.");
             testimonial.addActionListener(e -> actions.testimonial().run());
             menu.add(testimonial);
         }

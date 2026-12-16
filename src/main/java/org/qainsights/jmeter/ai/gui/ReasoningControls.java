@@ -97,7 +97,7 @@ class ReasoningControls extends JPanel {
         effortButton.setHorizontalTextPosition(SwingConstants.LEFT);
         effortButton.setIconTextGap(UiTokens.SPACE_1);
         effortButton.setAlignmentY(Component.CENTER_ALIGNMENT);
-        effortButton.setToolTipText("Reasoning effort — controls how deeply the model thinks");
+        effortButton.setToolTipText("Reasoning effort: controls how deeply the model thinks");
         effortButton.getAccessibleContext().setAccessibleName("Reasoning effort");
         effortButton.addActionListener(e -> showEffortMenu());
         effortButton.setVisible(false);

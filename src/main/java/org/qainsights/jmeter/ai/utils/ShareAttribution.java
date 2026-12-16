@@ -5,7 +5,7 @@ import org.commonmark.parser.Parser;
 
 public final class ShareAttribution {
     public static final String SITE_URL = "https://jmeter.ai";
-    private static final String LABEL = "Generated with Feather Wand — ";
+    private static final String LABEL = "Generated with Feather Wand - ";
     private static final String MARKDOWN_FOOTER = "\n" + LABEL + "[jmeter.ai](" + SITE_URL + ")\n";
     private static final Parser MARKDOWN_PARSER = Parser.builder().build();
 

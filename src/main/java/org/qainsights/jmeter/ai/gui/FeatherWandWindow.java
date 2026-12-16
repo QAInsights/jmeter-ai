@@ -247,7 +247,7 @@ final class FeatherWandWindow {
         Object root = model.getRoot();
         Object plan = model.getChildCount(root) == 0 ? null : model.getChild(root, 0);
         String name = plan instanceof JMeterTreeNode ? ((JMeterTreeNode) plan).getName() : "";
-        floating.setTitle("Feather Wand — " + (name == null || name.isBlank() ? "Test Plan" : name));
+        floating.setTitle("Feather Wand - " + (name == null || name.isBlank() ? "Test Plan" : name));
     }
 
     private void dock() {

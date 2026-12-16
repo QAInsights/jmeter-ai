@@ -94,7 +94,7 @@ public final class WelcomeMessages {
 
     public static String freeWelcome() {
         return "# Welcome to Feather Wand\n\n"
-                + "**Feather Wand Free** includes 25 free chat messages/month (resets monthly) plus a Guided First Run demo — no API key needed.\n\n"
+                + "**Feather Wand Free** includes 25 free chat messages/month (resets monthly) plus a Guided First Run demo. No API key needed.\n\n"
                 + org.qainsights.jmeter.ai.service.StarterAiService.PRIVACY_NOTICE;
     }
 

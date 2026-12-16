@@ -31,6 +31,15 @@ class ConversationSessionTest {
     }
 
     @Test
+    void displayTurnsStripsLegacyRevertedRequestPrefix() {
+        String legacyPrefix = "[Reverted by user via Undo " + (char) 0x2014 + " do not reapply]\n\n";
+        Turn legacyReverted = new Turn("user", legacyPrefix + "Rename Group C", 1L, UndoMarker.REVERTED_REQUEST);
+        var session = new ConversationSession("s1", 0L, "", List.of(legacyReverted), List.of());
+
+        assertEquals(List.of(new Turn("user", "Rename Group C", 1L)), session.displayTurns());
+    }
+
+    @Test
     void fromHistoryAlternatesRolesAndKeepsTimestamps() {
         ConversationSession session = ConversationSession.fromHistory(
                 "s1", 1000L, "openai:gpt-5.1",

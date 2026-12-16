@@ -1568,7 +1568,7 @@ public class AiChatPanel
         boolean hasUpdate = availableUpdate != null;
         if (hasUpdate) {
             String tooltip = "Feather Wand " + availableUpdate.latestVersion()
-                    + " is available — click for release notes and update instructions.";
+                    + " is available. Click for release notes and update instructions.";
             String accessible = "Update available: version " + availableUpdate.latestVersion();
             updateBadge.setText("Update v" + availableUpdate.latestVersion());
             updateBadge.setToolTipText(tooltip);
@@ -2259,9 +2259,9 @@ public class AiChatPanel
 
     static String providerSaveNotice(String providerName, int modelCount, boolean verified) {
         if (!verified) {
-            return providerName + " saved \u2014 couldn't verify the connection";
+            return providerName + " saved - couldn't verify the connection";
         }
-        return providerName + " connected \u2014 "
+        return providerName + " connected - "
                 + modelCount + (modelCount == 1 ? " model" : " models");
     }
 

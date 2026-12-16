@@ -124,7 +124,7 @@ class ModelSelectorPanel extends JPanel {
             currentModel = null;
             if (connectProviderAction != null && cliProviders.isEmpty()) {
                 selectorButton.setText("Connect a provider\u2026");
-                selectorButton.setToolTipText("No models loaded — click to connect a provider");
+                selectorButton.setToolTipText("No models loaded. Click to connect a provider.");
                 selectorButton.setEnabled(true);
             } else {
                 selectorButton.setText("No models loaded");

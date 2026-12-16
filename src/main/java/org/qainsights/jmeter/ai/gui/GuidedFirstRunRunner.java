@@ -1303,7 +1303,7 @@ final class GuidedFirstRunRunner {
         boolean hasTitle = title != null && !title.isBlank();
         boolean hasSummary = runSummary != null && !runSummary.isBlank();
         if (hasTitle && hasSummary) {
-            return title + " — " + runSummary;
+            return title + " - " + runSummary;
         }
         if (hasTitle) {
             return title;
