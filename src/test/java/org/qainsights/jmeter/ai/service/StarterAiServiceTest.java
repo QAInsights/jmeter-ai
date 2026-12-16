@@ -34,7 +34,9 @@ class StarterAiServiceTest {
     private HttpServer server;
     private volatile String response;
     private volatile int status;
+    private volatile String limitHeader = "10";
     private final AtomicReference<String> authorization = new AtomicReference<>();
+    private final AtomicReference<String> purposeHeader = new AtomicReference<>();
     private final AtomicReference<JsonNode> request = new AtomicReference<>();
     private Properties saved;
     private java.util.concurrent.ExecutorService serverExecutor;
@@ -47,6 +49,8 @@ class StarterAiServiceTest {
         saved = (Properties) JMeterUtils.getJMeterProperties().clone();
         JMeterUtils.setProperty("jmeter.ai.starter.enabled", "true");
         status = 200;
+        limitHeader = "10";
+        purposeHeader.set(null);
         response = "{\"choices\":[{\"message\":{\"content\":\"Hello\"}}]}";
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         serverExecutor = java.util.concurrent.Executors.newCachedThreadPool(task -> {
@@ -55,9 +59,12 @@ class StarterAiServiceTest {
         server.setExecutor(serverExecutor);
         server.createContext("/v1/starter/chat/completions", exchange -> {
             authorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
+            purposeHeader.set(exchange.getRequestHeaders().getFirst(StarterAiService.HEADER_PURPOSE));
             request.set(new ObjectMapper().readTree(exchange.getRequestBody()));
             exchange.getResponseHeaders().set("X-Starter-Remaining", "7");
-            exchange.getResponseHeaders().set("X-Starter-Limit", "10");
+            if (limitHeader != null) {
+                exchange.getResponseHeaders().set("X-Starter-Limit", limitHeader);
+            }
             byte[] data = response.getBytes(StandardCharsets.UTF_8);
             exchange.sendResponseHeaders(status, data.length);
             try (var out = exchange.getResponseBody()) { out.write(data); }
@@ -338,5 +345,49 @@ class StarterAiServiceTest {
                         List.of(new StarterAiService.ChatMessage("user", "x".repeat(70_000))),
                         512));
         assertTrue(tooLarge.getMessage().contains("too long"));
+    }
+
+    @Test void defaultsMissingLimitHeaderToMonthly25AndIncludesThisMonth() {
+        limitHeader = null;
+        StarterAiService service = service();
+        service.generateResponse(List.of("Hello"));
+        assertNull(purposeHeader.get());
+        assertEquals("7 of 25 free messages left this month. Connect a provider for unlimited use.",
+                service.getRemainingMessage());
+    }
+
+    @Test void sendsGuidedFirstRunPurposeHeaderOnlyWhenRequested() {
+        StarterAiService service = service();
+        service.completeMessagesWithUsage(
+                List.of(new StarterAiService.ChatMessage("user", "Build plan")),
+                256,
+                StarterAiService.PURPOSE_GUIDED_FIRST_RUN);
+        assertEquals(StarterAiService.PURPOSE_GUIDED_FIRST_RUN, purposeHeader.get());
+
+        service.completeMessagesWithUsage(
+                List.of(new StarterAiService.ChatMessage("user", "Regular call")),
+                256);
+        assertNull(purposeHeader.get());
+    }
+
+    @Test void mapsQuotaExhaustedReasonsIndividuallyWithoutLeakingDetails() {
+        status = 402;
+        response = "{\"error\":{\"code\":\"starter_quota_exhausted\",\"reason\":\"guided\",\"message\":\"secret\"}}";
+        var guided = assertThrows(StarterAiService.Failure.class, () -> service().generateResponse(List.of("Hi")));
+        assertTrue(guided.getMessage().contains("Guided First Run"));
+        assertTrue(guided.getMessage().contains("Connect a provider"));
+        assertFalse(guided.getMessage().contains("secret"));
+
+        response = "{\"error\":{\"code\":\"starter_quota_exhausted\",\"reason\":\"ip\",\"message\":\"secret\"}}";
+        var ip = assertThrows(StarterAiService.Failure.class, () -> service().generateResponse(List.of("Hi")));
+        assertTrue(ip.getMessage().contains("network"));
+        assertTrue(ip.getMessage().contains("1st of next month"));
+        assertFalse(ip.getMessage().contains("secret"));
+
+        response = "{\"error\":{\"code\":\"starter_quota_exhausted\",\"reason\":\"install\",\"message\":\"secret\"}}";
+        var install = assertThrows(StarterAiService.Failure.class, () -> service().generateResponse(List.of("Hi")));
+        assertTrue(install.getMessage().contains("monthly free messages are used up"));
+        assertTrue(install.getMessage().contains("1st of next month"));
+        assertFalse(install.getMessage().contains("secret"));
     }
 }

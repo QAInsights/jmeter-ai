@@ -31,6 +31,8 @@ public final class StarterAiService implements AiService {
     public static final String MODEL_PREFIX = "free:";
     public static final String MODEL_ID = "free:feather-wand";
     public static final String DEFAULT_URL = "https://telemetry.jmeter.ai/v1/starter";
+    public static final String HEADER_PURPOSE = "X-Starter-Purpose";
+    public static final String PURPOSE_GUIDED_FIRST_RUN = "guided_first_run";
     public static final String PRIVACY_NOTICE = "Feather Wand Free sends messages through jmeter.ai to DeepInfra, "
             + "which doesn't train on or retain prompts. Don't include secrets.";
     private static final String UNAVAILABLE = "Free messages are unavailable right now. Try later or connect a provider.";
@@ -129,6 +131,10 @@ public final class StarterAiService implements AiService {
     }
 
     public CompletionResult completeMessagesWithUsage(List<ChatMessage> messages, int maxTokens) {
+        return completeMessagesWithUsage(messages, maxTokens, null);
+    }
+
+    public CompletionResult completeMessagesWithUsage(List<ChatMessage> messages, int maxTokens, String purpose) {
         remainingMessage = "";
         if (!isEnabled()) throw new Failure(UNAVAILABLE, null);
         if (messages == null || messages.isEmpty()) {
@@ -154,7 +160,7 @@ public final class StarterAiService implements AiService {
         if (encoded.length > 65_536) {
             throw new Failure(errorMessage(400, "invalid_request"), null, 400);
         }
-        return executeEncodedRequest(encoded, false, ignored -> { }, new AtomicReference<>());
+        return executeEncodedRequest(encoded, false, purpose, ignored -> { }, new AtomicReference<>());
     }
 
     @Override public Runnable generateStreamResponse(List<String> conversation, String model,
@@ -213,20 +219,23 @@ public final class StarterAiService implements AiService {
             remainingMessage = "";
             throw new Failure(UNAVAILABLE, e);
         }
-        executeEncodedRequest(encoded, stream, output, activeBody);
+        executeEncodedRequest(encoded, stream, null, output, activeBody);
     }
 
-    private CompletionResult executeEncodedRequest(byte[] encoded, boolean stream, Consumer<String> output,
-                                                     AtomicReference<InputStream> activeBody) {
+    private CompletionResult executeEncodedRequest(byte[] encoded, boolean stream, String purpose,
+                                                     Consumer<String> output, AtomicReference<InputStream> activeBody) {
         try {
-            HttpRequest request = HttpRequest.newBuilder(URI.create(baseUrl + "/chat/completions"))
+            HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(baseUrl + "/chat/completions"))
                     .timeout(Duration.ofSeconds(120))
                     .header("Authorization", "Bearer " + StarterId.load(idPath))
-                    .header("Content-Type", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofByteArray(encoded)).build();
+                    .header("Content-Type", "application/json");
+            if (purpose != null && !purpose.isBlank()) {
+                builder.header(HEADER_PURPOSE, purpose.trim());
+            }
+            HttpRequest request = builder.POST(HttpRequest.BodyPublishers.ofByteArray(encoded)).build();
             HttpResponse<InputStream> response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
             remainingMessage = remaining(response.headers().firstValue("X-Starter-Remaining").orElse(""),
-                    response.headers().firstValue("X-Starter-Limit").orElse("10"));
+                    response.headers().firstValue("X-Starter-Limit").orElse("25"));
             activeBody.set(response.body());
             AtomicBoolean expired = new AtomicBoolean();
             var deadline = DEADLINES.schedule(() -> {
@@ -237,8 +246,13 @@ public final class StarterAiService implements AiService {
                 if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
                 if (response.statusCode() / 100 != 2) {
                     String code = "";
-                    try { code = mapper.readTree(input).path("error").path("code").asText(); } catch (Exception ignored) { }
-                    throw new Failure(errorMessage(response.statusCode(), code), null, response.statusCode());
+                    String reason = "";
+                    try {
+                        JsonNode errorNode = mapper.readTree(input).path("error");
+                        code = errorNode.path("code").asText("");
+                        reason = errorNode.path("reason").asText("");
+                    } catch (Exception ignored) { }
+                    throw new Failure(errorMessage(response.statusCode(), code, reason), null, response.statusCode());
                 }
                 if (stream) {
                     boolean answered = false;
@@ -312,16 +326,26 @@ public final class StarterAiService implements AiService {
         try {
             int r = Integer.parseInt(remaining), l = Integer.parseInt(limit);
             if (r < 0 || l < 0 || r > l) return "";
-            return r + " of " + l + " free messages left. Connect a provider for unlimited use.";
+            return r + " of " + l + " free messages left this month. Connect a provider for unlimited use.";
         } catch (NumberFormatException e) { return ""; }
     }
 
     static String errorMessage(int status, String code) {
+        return errorMessage(status, code, "");
+    }
+
+    static String errorMessage(int status, String code, String reason) {
         if (status == 413 || status == 400 && "invalid_request".equals(code)) {
             return "This conversation is too long for Free. Start a new chat or send a shorter message.";
         }
         if (status == 402 && "starter_quota_exhausted".equals(code)) {
-            return "Your free messages are used up. Connect a provider to keep chatting with Feather Wand.";
+            if ("guided".equals(reason)) {
+                return "Your Free Guided First Run allowance is used up. Connect a provider for unlimited Agent Mode.";
+            }
+            if ("ip".equals(reason)) {
+                return "This network's monthly free messages are used up (resets on the 1st of next month). Connect a provider to keep chatting with Feather Wand.";
+            }
+            return "Your monthly free messages are used up (resets on the 1st of next month). Connect a provider to keep chatting with Feather Wand.";
         }
         return UNAVAILABLE;
     }

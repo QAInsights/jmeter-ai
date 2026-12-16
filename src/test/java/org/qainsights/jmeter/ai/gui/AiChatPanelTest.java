@@ -17,6 +17,7 @@ import java.io.IOException;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
@@ -485,6 +486,7 @@ class AiChatPanelTest {
             if (key.equals("jmeter.ai.service.type")) return freeOnly ? "" : "openai";
             if (key.equals("openai.api.key")) return freeOnly ? "" : "test-key";
             if (key.equals("openai.default.model")) return "gpt-4o";
+            if (key.equals("jmeter.ai.starter.enabled")) return String.valueOf(starterEnabled);
             if (key.equals(ConversationStore.RESTORE_PROPERTY)) return String.valueOf(restoreSessions);
             if (key.equals("jmeter.ai.record.enabled")) return String.valueOf(recordingEnabled);
             if (key.equals(MessageDelivery.KEY)) return delivery.value;
@@ -562,6 +564,37 @@ class AiChatPanelTest {
         });
     }
 
+    @Test
+    void freeOnlyFreshPanelStartsWizardOnTargetStepForOneClickDemo() throws Exception {
+        freeOnly = true;
+        starterEnabled = true;
+        onEdtWithPanelConfig(() -> {
+            AiChatPanel panel = new AiChatPanel();
+            assertTrue(panel.isFirstRunWizardActive());
+            WelcomePanel welcome = findComponent(panel, WelcomePanel.class);
+            assertNotNull(welcome);
+            FirstRunWizardCard wizard = welcome.wizardCard();
+            assertNotNull(wizard);
+            assertEquals(FirstRunWizardCard.Step.TARGET, wizard.currentStep());
+            assertTrue(wizard.buildAndRunButton().isEnabled());
+        });
+    }
+
+    @Test
+    void disabledFreeNoProviderStartsWizardOnProviderStep() throws Exception {
+        freeOnly = true;
+        starterEnabled = false;
+        onEdtWithPanelConfig(() -> {
+            AiChatPanel panel = new AiChatPanel();
+            assertTrue(panel.isFirstRunWizardActive());
+            WelcomePanel welcome = findComponent(panel, WelcomePanel.class);
+            assertNotNull(welcome);
+            FirstRunWizardCard wizard = welcome.wizardCard();
+            assertNotNull(wizard);
+            assertEquals(FirstRunWizardCard.Step.PROVIDER, wizard.currentStep());
+        });
+    }
+
     private static void restoreSystemProperty(String key, String value) {
         if (value == null) {
             System.clearProperty(key);
@@ -572,6 +605,7 @@ class AiChatPanelTest {
 
     private boolean restoreSessions;
     private boolean freeOnly;
+    private boolean starterEnabled = true;
     private boolean recordingEnabled;
     private boolean streamingEnabled;
     private MessageDelivery delivery = MessageDelivery.QUEUE;
@@ -1309,6 +1343,33 @@ class AiChatPanelTest {
         SwingUtilities.invokeAndWait(() -> {
             assertNotNull(findButtonByText(panel, current.action().label()));
             assertEquals(List.of("latest"), impressions);
+        });
+    }
+
+    @Test
+    void updateBadgeAppearsAfterAsyncRefreshEvenWhenNoLongerOnWelcome() throws Exception {
+        var callbacks = new java.util.ArrayList<Consumer<List<WelcomeCardSpec>>>();
+        var latestUpdate = new java.util.concurrent.atomic.AtomicReference<Optional<WelcomeCardStore.UpdateInfo>>(
+                Optional.empty());
+        var panel = callOnEdtWithPanelConfig(() -> {
+            var store = mock(WelcomeCardStore.class);
+            when(store.currentCards()).thenReturn(WelcomeCardSpec.defaults());
+            when(store.availableUpdate()).thenAnswer(ignored -> latestUpdate.get());
+            when(store.refreshAsync(any())).thenAnswer(call -> callbacks.add(call.getArgument(0)));
+            var chat = new AiChatPanel(store, ignored -> { });
+            assertFalse(chat.updateBadge().isVisible());
+            // Move off the welcome screen (simulating an active conversation while async fetch finishes).
+            chat.addUserToConversationHistory("Hello");
+            chat.appendUserMessage("Hello");
+            return chat;
+        });
+        assertEquals(1, callbacks.size());
+        latestUpdate.set(Optional.of(new WelcomeCardStore.UpdateInfo(
+                "4.0.7", "https://jmeter.ai/products/feather-wand/changelog/")));
+        callbacks.get(0).accept(WelcomeCardSpec.defaults());
+        SwingUtilities.invokeAndWait(() -> {
+            assertTrue(panel.updateBadge().isVisible());
+            assertEquals("Update v4.0.7", panel.updateBadge().getText());
         });
     }
 

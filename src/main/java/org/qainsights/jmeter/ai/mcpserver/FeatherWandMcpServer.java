@@ -53,6 +53,16 @@ public final class FeatherWandMcpServer {
         return url(running.port());
     }
 
+    /** Starts the server in response to an explicit user action and records manual-start engagement. */
+    public static synchronized String startManually() throws IOException {
+        boolean wasRunning = running != null;
+        String liveUrl = start();
+        if (!wasRunning) {
+            Telemetry.record(TelemetryFeature.MCP_SERVER_MANUAL_START);
+        }
+        return liveUrl;
+    }
+
     public static synchronized void stop() {
         if (running != null) {
             running.close();

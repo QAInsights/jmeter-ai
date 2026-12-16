@@ -58,11 +58,13 @@ class SessionMenuButton extends QuietButton {
     private static final String CREATOR = "NaveenKumar Namachivayam";
     private static final String PROJECT_URL = "https://github.com/QAInsights/jmeter-ai";
     private static final String TEAM_INSTALL_SNIPPET = """
-            Try Feather Wand for Apache JMeter, a free, open-source AI assistant.
+            Try Feather Wand for Apache JMeter — a free, open-source AI agent with 25 free AI messages/month (no API key required).
 
-            In JMeter: Options → Plugins Manager → Available Plugins → Feather Wand → Apply Changes and Restart JMeter.
-            Or from the JMeter directory (replace .sh with .bat on Windows):
-            bin/PluginsManagerCMD.sh install feather-wand-jmeter-ai-agent
+            Install in one command:
+            - Windows (PowerShell): irm https://jmeter.ai/install.ps1 | iex
+            - macOS / Linux: curl -fsSL https://jmeter.ai/install.sh | sh
+
+            Or in JMeter: Options → Plugins Manager → Available Plugins → Feather Wand → Apply Changes and Restart JMeter.
 
             """ + ShareAttribution.SITE_URL;
 
@@ -71,11 +73,16 @@ class SessionMenuButton extends QuietButton {
     private final JPopupMenu menu;
 
     record ExtraActions(Runnable help, Runnable whatsNew, Runnable testimonial, Runnable donate,
-                        Runnable guidedFirstRun) {
-        static final ExtraActions NONE = new ExtraActions(null, null, null, null, null);
+                        Runnable guidedFirstRun, Runnable mcpServer) {
+        static final ExtraActions NONE = new ExtraActions(null, null, null, null, null, null);
 
         ExtraActions(Runnable help, Runnable whatsNew, Runnable testimonial, Runnable donate) {
-            this(help, whatsNew, testimonial, donate, null);
+            this(help, whatsNew, testimonial, donate, null, null);
+        }
+
+        ExtraActions(Runnable help, Runnable whatsNew, Runnable testimonial, Runnable donate,
+                     Runnable guidedFirstRun) {
+            this(help, whatsNew, testimonial, donate, guidedFirstRun, null);
         }
     }
 
@@ -180,6 +187,11 @@ class SessionMenuButton extends QuietButton {
             guided.addActionListener(e -> actions.guidedFirstRun().run());
             menu.add(guided);
         }
+        if (actions.mcpServer() != null) {
+            JMenuItem mcp = new JMenuItem("MCP Server…");
+            mcp.addActionListener(e -> actions.mcpServer().run());
+            menu.add(mcp);
+        }
         if (actions.help() != null) {
             JMenuItem help = new JMenuItem("Help & docs");
             help.addActionListener(e -> actions.help().run());
@@ -220,6 +232,7 @@ class SessionMenuButton extends QuietButton {
                 DsToast.warning(parent, "Could not copy the install instructions to the clipboard.");
                 return;
             }
+            Telemetry.record(TelemetryFeature.SHARE_TEAM_CLICK);
             DsToast.success(parent, "Install instructions copied. Paste them into Slack or Teams.");
         });
         return share;

@@ -22,8 +22,11 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.qainsights.jmeter.ai.telemetry.TelemetryClient;
 import org.qainsights.jmeter.ai.utils.AiConfig;
+import org.qainsights.jmeter.ai.utils.Constants;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -32,6 +35,9 @@ import org.slf4j.LoggerFactory;
  * and refreshes them asynchronously from {@code telemetry.jmeter.ai/v1/welcome}.
  */
 final class WelcomeCardStore {
+
+    record UpdateInfo(String latestVersion, String releaseUrl) {
+    }
 
     static final String ENABLED_PROPERTY = "jmeter.ai.welcome.remote.enabled";
     static final String URL_PROPERTY = "jmeter.ai.welcome.remote.url";
@@ -43,6 +49,9 @@ final class WelcomeCardStore {
     private static final String FILE_NAME = "welcome-cards.json";
     private static final Duration CACHE_TTL = Duration.ofHours(12);
     private static final Duration TIMEOUT = Duration.ofSeconds(3);
+    private static final Pattern VERSION_PATTERN = Pattern.compile(
+            "^(\\d+(?:\\.\\d+)*)(?:-([\\da-zA-Z-]+(?:\\.[\\da-zA-Z-]+)*))?(?:\\+[\\da-zA-Z-]+(?:\\.[\\da-zA-Z-]+)*)?$");
+    private static final Pattern NUMERIC_PATTERN = Pattern.compile("^\\d+$");
 
     private final Path cacheFile;
     private final HttpClient client;
@@ -66,6 +75,14 @@ final class WelcomeCardStore {
             return WelcomeCardSpec.defaults();
         }
         return currentCards(sourceUrl());
+    }
+
+    Optional<UpdateInfo> availableUpdate() {
+        if (!isRemoteEnabled()) {
+            return Optional.empty();
+        }
+        return readCache(sourceUrl())
+                .flatMap(cached -> toUpdateInfo(cached.latestVersion, cached.releaseUrl, pluginVersion));
     }
 
     private List<WelcomeCardSpec> currentCards(String source) {
@@ -139,7 +156,7 @@ final class WelcomeCardStore {
             if (!isRemoteEnabled() || !source.equals(sourceUrl())) {
                 return Optional.empty();
             }
-            writeCache(source, cards);
+            writeCache(source, cards, payload.latestVersion, payload.releaseUrl);
             return Optional.of(cards);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -152,6 +169,103 @@ final class WelcomeCardStore {
 
     boolean isRemoteEnabled() {
         return Boolean.parseBoolean(AiConfig.getProperty(ENABLED_PROPERTY, "true"));
+    }
+
+    static boolean isNewerVersion(String candidate, String current) {
+        ParsedVersion parsedCandidate = parseVersion(candidate);
+        ParsedVersion parsedCurrent = parseVersion(current);
+        if (parsedCandidate == null || parsedCurrent == null) {
+            return false;
+        }
+        return compareParsedVersions(parsedCandidate, parsedCurrent) > 0;
+    }
+
+    private static Optional<UpdateInfo> toUpdateInfo(String latestVersion, String releaseUrl, String currentVersion) {
+        String latest = trimToNull(latestVersion);
+        if (latest == null || !isNewerVersion(latest, currentVersion)) {
+            return Optional.empty();
+        }
+        String candidateUrl = trimToNull(releaseUrl);
+        String safeUrl = candidateUrl != null && WelcomeCardSpec.isSafeHttpsUrl(candidateUrl)
+                ? candidateUrl
+                : Constants.WHATS_NEW_LINK;
+        return Optional.of(new UpdateInfo(latest, safeUrl));
+    }
+
+    private static String trimToNull(String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    private static ParsedVersion parseVersion(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        Matcher matcher = VERSION_PATTERN.matcher(raw.trim());
+        if (!matcher.matches()) {
+            return null;
+        }
+        String[] core = matcher.group(1).split("\\.");
+        String preGroup = matcher.group(2);
+        String[] pre = preGroup == null ? null : preGroup.split("\\.");
+        return new ParsedVersion(core, pre);
+    }
+
+    private static int compareDigits(String a, String b) {
+        String left = stripLeadingZeros(a);
+        String right = stripLeadingZeros(b);
+        int lengthDiff = Integer.compare(left.length(), right.length());
+        return lengthDiff != 0 ? lengthDiff : left.compareTo(right);
+    }
+
+    private static String stripLeadingZeros(String value) {
+        int index = 0;
+        while (index < value.length() && value.charAt(index) == '0') {
+            index++;
+        }
+        return value.substring(index);
+    }
+
+    private static int compareParsedVersions(ParsedVersion pa, ParsedVersion pb) {
+        int len = Math.max(pa.core.length, pb.core.length);
+        for (int i = 0; i < len; i++) {
+            String left = i < pa.core.length ? pa.core[i] : "0";
+            String right = i < pb.core.length ? pb.core[i] : "0";
+            int diff = compareDigits(left, right);
+            if (diff != 0) {
+                return diff;
+            }
+        }
+        if (pa.pre == null || pb.pre == null) {
+            return Boolean.compare(pa.pre == null, pb.pre == null);
+        }
+        int shared = Math.min(pa.pre.length, pb.pre.length);
+        for (int i = 0; i < shared; i++) {
+            String left = pa.pre[i];
+            String right = pb.pre[i];
+            if (left.equals(right)) {
+                continue;
+            }
+            boolean leftNumeric = NUMERIC_PATTERN.matcher(left).matches();
+            boolean rightNumeric = NUMERIC_PATTERN.matcher(right).matches();
+            if (leftNumeric && rightNumeric) {
+                int diff = compareDigits(left, right);
+                if (diff != 0) {
+                    return diff;
+                }
+            } else if (leftNumeric != rightNumeric) {
+                return leftNumeric ? -1 : 1;
+            } else {
+                return left.compareTo(right);
+            }
+        }
+        return Integer.compare(pa.pre.length, pb.pre.length);
+    }
+
+    private record ParsedVersion(String[] core, String[] pre) {
     }
 
     private static boolean isDefaultUrlInTestJvm(String source) {
@@ -203,7 +317,7 @@ final class WelcomeCardStore {
         }
     }
 
-    private void writeCache(String source, List<WelcomeCardSpec> cards) {
+    private void writeCache(String source, List<WelcomeCardSpec> cards, String latestVersion, String releaseUrl) {
         Path tmp = null;
         try {
             Files.createDirectories(cacheFile.getParent());
@@ -211,6 +325,8 @@ final class WelcomeCardStore {
             cached.fetchedAtEpochMs = clock.millis();
             cached.source = source;
             cached.pluginVersion = pluginVersion;
+            cached.latestVersion = trimToNull(latestVersion);
+            cached.releaseUrl = trimToNull(releaseUrl);
             cached.cards = cards.stream().map(WelcomeCardSpec.RawCard::fromSpec).toList();
             tmp = Files.createTempFile(cacheFile.getParent(), FILE_NAME, ".tmp");
             MAPPER.writeValue(tmp.toFile(), cached);
@@ -246,6 +362,8 @@ final class WelcomeCardStore {
     @JsonIgnoreProperties(ignoreUnknown = true)
     static final class RemotePayload {
         public int version;
+        public String latestVersion;
+        public String releaseUrl;
         public List<WelcomeCardSpec.RawCard> cards;
     }
 
@@ -254,6 +372,8 @@ final class WelcomeCardStore {
         public long fetchedAtEpochMs;
         public String source;
         public String pluginVersion;
+        public String latestVersion;
+        public String releaseUrl;
         public List<WelcomeCardSpec.RawCard> cards;
     }
 }

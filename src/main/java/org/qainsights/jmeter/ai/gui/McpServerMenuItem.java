@@ -1,15 +1,20 @@
 package org.qainsights.jmeter.ai.gui;
 
 import org.qainsights.jmeter.ai.agent.AgentReviewMode;
+import org.qainsights.jmeter.ai.gui.ds.DsCheckBox;
+import org.qainsights.jmeter.ai.gui.ds.DsConfirm;
 import org.qainsights.jmeter.ai.gui.ds.DsMnemonics;
+import org.qainsights.jmeter.ai.gui.ds.DsToast;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 import org.qainsights.jmeter.ai.mcpserver.FeatherWandMcpServer;
 import org.qainsights.jmeter.ai.mcpserver.McpClientSetup;
 import org.qainsights.jmeter.ai.telemetry.Telemetry;
 import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
-import org.qainsights.jmeter.ai.gui.ds.DsConfirm;
-import org.qainsights.jmeter.ai.gui.ds.DsToast;
+import org.qainsights.jmeter.ai.utils.AiConfig;
+import org.qainsights.jmeter.ai.utils.UserPropertiesWriter;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import javax.swing.BorderFactory;
 import javax.swing.Box;
@@ -33,37 +38,47 @@ import java.awt.Toolkit;
 import java.awt.Window;
 import java.awt.datatransfer.StringSelection;
 import java.io.IOException;
+import java.nio.file.Path;
+import java.util.LinkedHashMap;
 import java.util.function.BiFunction;
 
 /** Run menu entry that opens the MCP server panel: status, start/stop and client setup. */
 public class McpServerMenuItem extends JMenuItem {
+
+    private static final Logger log = LoggerFactory.getLogger(McpServerMenuItem.class);
+    private static McpServerDialog sharedDialog;
 
     public McpServerMenuItem() {
         super("Feather Wand MCP Server");
         addActionListener(e -> showDialog());
     }
 
-    private McpServerDialog dialog;
-
     private void showDialog() {
-        if (dialog == null || !dialog.isDisplayable()) {
+        showDialogFor(this);
+    }
+
+    static void showDialogFor(Component anchor) {
+        if (sharedDialog == null || !sharedDialog.isDisplayable()) {
             org.apache.jmeter.gui.GuiPackage gui = org.apache.jmeter.gui.GuiPackage.getInstance();
             Window owner = gui != null && gui.getMainFrame() != null
                     ? gui.getMainFrame()
-                    : SwingUtilities.getWindowAncestor(this);
-            dialog = new McpServerDialog(owner);
+                    : anchor instanceof Window window ? window
+                    : anchor != null ? SwingUtilities.getWindowAncestor(anchor) : null;
+            sharedDialog = new McpServerDialog(owner);
         } else {
-            dialog.refresh();
+            sharedDialog.refresh();
         }
-        dialog.setVisible(true);
-        dialog.toFront();
+        sharedDialog.setVisible(true);
+        sharedDialog.toFront();
     }
 
     static final class McpServerDialog extends JDialog {
 
         private final JLabel status = new JLabel();
         private final JButton toggle = new QuietButton("Start server", QuietButton.Kind.PRIMARY);
+        private final DsCheckBox autoStart = new DsCheckBox("Start automatically when JMeter launches");
         private final JTabbedPane clients = new JTabbedPane();
+        private boolean syncingAutoStart;
 
         McpServerDialog(Window owner) {
             super(owner, "Feather Wand MCP Server", ModalityType.MODELESS);
@@ -78,7 +93,8 @@ public class McpServerMenuItem extends JMenuItem {
             heading.setOpaque(false);
             JLabel title = new JLabel("Feather Wand MCP Server");
             title.setFont(UiTokens.title(title.getFont()));
-            JLabel subtitle = new JLabel("Let Claude Code, Cursor or Codex read, edit and run the plan open in JMeter.");
+            JLabel subtitle = new JLabel(
+                    "Let Claude Code, Cursor, VS Code, Windsurf or Codex read, edit and run the plan open in JMeter.");
             subtitle.setFont(UiTokens.caption(subtitle.getFont()));
             subtitle.setForeground(ThemeColors.secondaryText());
             status.setFont(UiTokens.label(status.getFont()));
@@ -94,6 +110,11 @@ public class McpServerMenuItem extends JMenuItem {
 
             root.add(clients, BorderLayout.CENTER);
 
+            autoStart.setFont(UiTokens.body(autoStart.getFont()));
+            autoStart.setToolTipText("Saves " + FeatherWandMcpServer.ENABLED_KEY
+                    + " in user.properties so external AI tools can connect as soon as JMeter opens.");
+            autoStart.addActionListener(e -> onAutoStartToggled());
+
             JLabel note = new JLabel("<html>Only this computer can connect, and every request needs the token. "
                     + (FeatherWandMcpServer.confirmsDestructive()
                             ? "Delete, move, open and correlation edits still ask you in JMeter first."
@@ -102,6 +123,11 @@ public class McpServerMenuItem extends JMenuItem {
                     + "</html>");
             note.setFont(UiTokens.caption(note.getFont()));
             note.setForeground(ThemeColors.secondaryText());
+
+            JPanel info = new JPanel(new BorderLayout(0, UiTokens.SPACE_2));
+            info.setOpaque(false);
+            info.add(autoStart, BorderLayout.NORTH);
+            info.add(note, BorderLayout.CENTER);
 
             JButton newToken = new QuietButton("New token");
             newToken.setToolTipText("Replace the token. Clients set up with the old one stop working.");
@@ -118,7 +144,7 @@ public class McpServerMenuItem extends JMenuItem {
 
             JPanel south = new JPanel(new BorderLayout(0, UiTokens.SPACE_3));
             south.setOpaque(false);
-            south.add(note, BorderLayout.NORTH);
+            south.add(info, BorderLayout.NORTH);
             south.add(buttons, BorderLayout.SOUTH);
             root.add(south, BorderLayout.SOUTH);
 
@@ -128,7 +154,7 @@ public class McpServerMenuItem extends JMenuItem {
                     javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ESCAPE, 0),
                     javax.swing.JComponent.WHEN_IN_FOCUSED_WINDOW);
             refresh();
-            setMinimumSize(new Dimension(620, 420));
+            setMinimumSize(new Dimension(620, 440));
             pack();
             setLocationRelativeTo(owner);
             DsMnemonics.install(getRootPane());
@@ -143,7 +169,7 @@ public class McpServerMenuItem extends JMenuItem {
                 }
             } else {
                 try {
-                    FeatherWandMcpServer.start();
+                    FeatherWandMcpServer.startManually();
                 } catch (IOException | RuntimeException e) {
                     DsToast.error(this, "The MCP server could not start on "
                             + FeatherWandMcpServer.url() + ".\n" + e.getMessage()
@@ -152,6 +178,32 @@ public class McpServerMenuItem extends JMenuItem {
                 }
             }
             refresh();
+        }
+
+        private void onAutoStartToggled() {
+            if (syncingAutoStart) {
+                return;
+            }
+            if (!saveAutoStartPreference(autoStart.isSelected(), UserPropertiesWriter.resolve())) {
+                DsToast.warning(this,
+                        "Auto-start preference applies to this session but could not be saved to user.properties.");
+            }
+        }
+
+        static boolean isAutoStartEnabled() {
+            return Boolean.parseBoolean(AiConfig.getProperty(FeatherWandMcpServer.ENABLED_KEY, "false"));
+        }
+
+        static boolean saveAutoStartPreference(boolean enabled, Path userPropertiesPath) {
+            LinkedHashMap<String, String> values = new LinkedHashMap<>();
+            values.put(FeatherWandMcpServer.ENABLED_KEY, String.valueOf(enabled));
+            try {
+                UserPropertiesWriter.apply(userPropertiesPath, values);
+                return true;
+            } catch (IOException e) {
+                log.warn("Could not persist MCP auto-start preference to {}", userPropertiesPath, e);
+                return false;
+            }
         }
 
         private void onNewToken() {
@@ -175,6 +227,13 @@ public class McpServerMenuItem extends JMenuItem {
             status.setForeground(running ? ThemeColors.success() : ThemeColors.secondaryText());
             toggle.setText(running ? "Stop server" : "Start server");
 
+            syncingAutoStart = true;
+            try {
+                autoStart.setSelected(isAutoStartEnabled());
+            } finally {
+                syncingAutoStart = false;
+            }
+
             String token;
             String tokenError = null;
             try {
@@ -187,6 +246,9 @@ public class McpServerMenuItem extends JMenuItem {
             clients.removeAll();
             addClient("Claude Code", "Run in a terminal:", McpClientSetup::claudeCode, url, token, tokenError);
             addClient("Cursor", "Add to ~/.cursor/mcp.json:", McpClientSetup::cursor, url, token, tokenError);
+            addClient("VS Code", "Add to .vscode/mcp.json:", McpClientSetup::vsCode, url, token, tokenError);
+            addClient("Windsurf", "Add to ~/.codeium/windsurf/mcp_config.json:", McpClientSetup::windsurf,
+                    url, token, tokenError);
             addClient("Codex", "Add to ~/.codex/config.toml:", McpClientSetup::codex, url, token, tokenError);
             clients.setSelectedIndex(Math.min(selected, clients.getTabCount() - 1));
             DsMnemonics.install(getRootPane());

@@ -136,7 +136,10 @@ class StarterAgentChatModelTest {
 
         StarterAiService mockService = Mockito.mock(StarterAiService.class);
         List<List<StarterAiService.ChatMessage>> seen = new ArrayList<>();
-        Mockito.when(mockService.completeMessagesWithUsage(Mockito.anyList(), Mockito.anyInt()))
+        Mockito.when(mockService.completeMessagesWithUsage(
+                        Mockito.anyList(),
+                        Mockito.anyInt(),
+                        Mockito.eq(StarterAiService.PURPOSE_GUIDED_FIRST_RUN)))
                 .thenAnswer(inv -> {
                     seen.add(inv.getArgument(0));
                     return new StarterAiService.CompletionResult("{\"final\":\"done\"}", 5, 5);

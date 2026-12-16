@@ -409,7 +409,9 @@ class GuidedFirstRunRunnerTest {
         StarterAiService starter = org.mockito.Mockito.mock(StarterAiService.class);
         AtomicInteger callIdx = new AtomicInteger();
         org.mockito.Mockito.when(starter.completeMessagesWithUsage(
-                        org.mockito.Mockito.anyList(), org.mockito.Mockito.anyInt()))
+                        org.mockito.Mockito.anyList(),
+                        org.mockito.Mockito.anyInt(),
+                        org.mockito.Mockito.eq(StarterAiService.PURPOSE_GUIDED_FIRST_RUN)))
                 .thenAnswer(inv -> {
                     if (callIdx.getAndIncrement() == 0) {
                         return new StarterAiService.CompletionResult(
@@ -460,7 +462,9 @@ class GuidedFirstRunRunnerTest {
         StarterAiService starter = org.mockito.Mockito.mock(StarterAiService.class);
         AtomicInteger turns = new AtomicInteger();
         org.mockito.Mockito.when(starter.completeMessagesWithUsage(
-                        org.mockito.Mockito.anyList(), org.mockito.Mockito.anyInt()))
+                        org.mockito.Mockito.anyList(),
+                        org.mockito.Mockito.anyInt(),
+                        org.mockito.Mockito.eq(StarterAiService.PURPOSE_GUIDED_FIRST_RUN)))
                 .thenAnswer(invocation -> new StarterAiService.CompletionResult(
                         turns.getAndIncrement() == 0
                                 ? "{\"tool_calls\":[{\"name\":\"add_mock_sampler\",\"arguments\":{}}]}"
@@ -493,7 +497,9 @@ class GuidedFirstRunRunnerTest {
         StarterAiService starter = org.mockito.Mockito.mock(StarterAiService.class);
         AtomicInteger callIdx = new AtomicInteger();
         org.mockito.Mockito.when(starter.completeMessagesWithUsage(
-                        org.mockito.Mockito.anyList(), org.mockito.Mockito.anyInt()))
+                        org.mockito.Mockito.anyList(),
+                        org.mockito.Mockito.anyInt(),
+                        org.mockito.Mockito.eq(StarterAiService.PURPOSE_GUIDED_FIRST_RUN)))
                 .thenAnswer(inv -> {
                     if (callIdx.getAndIncrement() == 0) {
                         return new StarterAiService.CompletionResult(

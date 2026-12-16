@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
@@ -44,6 +45,7 @@ import org.qainsights.jmeter.ai.gui.ds.DsButton;
 import org.qainsights.jmeter.ai.gui.ds.DsConfirm;
 import org.qainsights.jmeter.ai.gui.ds.DsField;
 import org.qainsights.jmeter.ai.gui.ds.DsMessage;
+import org.qainsights.jmeter.ai.gui.ds.DsPill;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 import org.qainsights.jmeter.ai.utils.AiConfig;
@@ -212,6 +214,9 @@ public class AiChatPanel
     private JPanel bottomPanel;
     private JPanel titleStack;
     private JLabel versionLabel;
+    private Component updateBadgeGap;
+    private DsPill updateBadge;
+    private WelcomeCardStore.UpdateInfo availableUpdate;
     private JSeparator headerSeparator;
     private JComponent recordingControl;
     private boolean recordingEnabled;
@@ -385,6 +390,9 @@ public class AiChatPanel
         // Display welcome message (skipped when a previous session is restored)
         if (!restoreLastSessionIfEnabled()) {
             displayWelcomeMessage();
+        } else {
+            refreshUpdateBadge();
+            welcomeCardStore.refreshAsync(ignored -> SwingUtilities.invokeLater(this::refreshUpdateBadge));
         }
         refreshSessionsSidebarAsync();
         addHierarchyListener(event -> {
@@ -1456,9 +1464,23 @@ public class AiChatPanel
         versionLabel = new JLabel("JMeter Agent · v" + VersionUtils.getVersion());
         versionLabel.setFont(UiTokens.caption(versionLabel.getFont()));
         versionLabel.setForeground(ThemeColors.secondaryText());
-        versionLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
+        versionLabel.setAlignmentY(Component.CENTER_ALIGNMENT);
+        updateBadge = new DsPill("", DsPill.Tone.ACCENT);
+        updateBadge.putClientProperty("html.disable", Boolean.TRUE);
+        updateBadge.setAlignmentY(Component.CENTER_ALIGNMENT);
+        updateBadge.setVisible(false);
+        updateBadge.onClick(this::openUpdateReleaseLink);
+        updateBadgeGap = Box.createHorizontalStrut(UiTokens.SPACE_2);
+        updateBadgeGap.setVisible(false);
+        JPanel versionRow = new JPanel();
+        versionRow.setLayout(new BoxLayout(versionRow, BoxLayout.X_AXIS));
+        versionRow.setOpaque(false);
+        versionRow.setAlignmentX(Component.LEFT_ALIGNMENT);
+        versionRow.add(versionLabel);
+        versionRow.add(updateBadgeGap);
+        versionRow.add(updateBadge);
         titleStack.add(titleLabel);
-        titleStack.add(versionLabel);
+        titleStack.add(versionRow);
         titleStack.setAlignmentY(Component.CENTER_ALIGNMENT);
         identityPanel.add(titleStack);
         titleRow.add(identityPanel, BorderLayout.WEST);
@@ -1496,6 +1518,47 @@ public class AiChatPanel
     private void openWhatsNewLink() {
         Telemetry.record(TelemetryFeature.WHATS_NEW_CLICK);
         openLink(Constants.WHATS_NEW_LINK, "what's new");
+    }
+
+    private void openUpdateReleaseLink() {
+        WelcomeCardStore.UpdateInfo info = availableUpdate;
+        if (info == null) {
+            return;
+        }
+        Telemetry.record(TelemetryFeature.UPDATE_BANNER_CLICK);
+        openLink(info.releaseUrl(), "update");
+    }
+
+    DsPill updateBadge() {
+        return updateBadge;
+    }
+
+    private void refreshUpdateBadge() {
+        Optional<WelcomeCardStore.UpdateInfo> maybe = welcomeCardStore == null
+                ? Optional.empty() : welcomeCardStore.availableUpdate();
+        availableUpdate = maybe != null ? maybe.orElse(null) : null;
+        if (updateBadge == null) {
+            return;
+        }
+        boolean hasUpdate = availableUpdate != null;
+        if (hasUpdate) {
+            updateBadge.setText("Update v" + availableUpdate.latestVersion());
+            updateBadge.setToolTipText("Feather Wand " + availableUpdate.latestVersion()
+                    + " is available — click for release notes and update instructions.");
+            updateBadge.getAccessibleContext()
+                    .setAccessibleName("Update available: version " + availableUpdate.latestVersion());
+        }
+        if (updateBadgeGap != null) {
+            updateBadgeGap.setVisible(hasUpdate);
+        }
+        updateBadge.setVisible(hasUpdate);
+        if (headerPanel != null && headerActions != null && headerIdentity != null
+                && titleStack != null && sessionSidebar != null) {
+            refreshPanelMinimum();
+            updateHeaderDensity(headerPanel.getWidth());
+        }
+        revalidate();
+        repaint();
     }
 
     private void openHelpLink() {
@@ -1619,7 +1682,8 @@ public class AiChatPanel
                         this::openWhatsNewLink,
                         this::openTestimonialLink,
                         this::openDonateLink,
-                        this::startGuidedFirstRun));
+                        this::startGuidedFirstRun,
+                        () -> McpServerMenuItem.showDialogFor(this)));
         panel.add(sessionMenu);
 
         QuietButton newChatButton = createStyledButton("", 16);
@@ -2187,15 +2251,23 @@ public class AiChatPanel
         welcomeRefreshPending = welcomeCardStore.refreshAsync(updated ->
                 SwingUtilities.invokeLater(() -> applyRemoteWelcomeCards(generation, updated)));
         activeWelcomeCards = welcomeCardStore.currentCards();
+        refreshUpdateBadge();
         firstRunWizardActive = firstRunState.shouldAutoShow(
                 sessionStore.hasAnySavedSessions(), providerStatus().isReady());
         autoAdvanceFirstRunOnConnect = false;
-        firstRunStep = providerStatus().hasAgentCapableProvider()
-                ? FirstRunWizardCard.Step.TARGET : FirstRunWizardCard.Step.PROVIDER;
+        firstRunStep = defaultFirstRunStep();
         showWelcomeForCurrentConfig();
         if (!providerStatus().isReady()) {
             probeOllamaAvailability();
         }
+    }
+
+    private FirstRunWizardCard.Step defaultFirstRunStep() {
+        boolean canLaunchTargetImmediately = providerStatus().hasAgentCapableProvider()
+                || (StarterAiService.isEnabled() && !firstRunState.isStarterAgentRunUsed());
+        return canLaunchTargetImmediately
+                ? FirstRunWizardCard.Step.TARGET
+                : FirstRunWizardCard.Step.PROVIDER;
     }
 
     private void applyRemoteWelcomeCards(long generation, List<WelcomeCardSpec> updated) {
@@ -2203,6 +2275,7 @@ public class AiChatPanel
             return;
         }
         welcomeRefreshPending = false;
+        refreshUpdateBadge();
         boolean changed = !updated.equals(activeWelcomeCards);
         activeWelcomeCards = updated;
         if (!transcript.isWelcomeShowing()) {
@@ -2266,6 +2339,11 @@ public class AiChatPanel
                         || prev.starterEnabled() != currentStarterEnabled
                         || prev.starterAgentRunUsed() != currentStarterUsed
                         || !java.util.Objects.equals(prev.activeProviderLabel(), currentProviderLabel)) {
+                    if (firstRunStep == FirstRunWizardCard.Step.TARGET
+                            && !currentStatus.hasAgentCapableProvider()
+                            && (!currentStarterEnabled || currentStarterUsed)) {
+                        firstRunStep = FirstRunWizardCard.Step.PROVIDER;
+                    }
                     showWelcomeForCurrentConfig();
                     restoreWizardUrl(preservedUrl);
                 }
@@ -2386,8 +2464,7 @@ public class AiChatPanel
         }
         firstRunWizardActive = true;
         autoAdvanceFirstRunOnConnect = false;
-        firstRunStep = providerStatus().hasAgentCapableProvider()
-                ? FirstRunWizardCard.Step.TARGET : FirstRunWizardCard.Step.PROVIDER;
+        firstRunStep = defaultFirstRunStep();
         Telemetry.record(TelemetryFeature.FIRST_RUN_REPLAYED);
         showWelcomeForCurrentConfig();
     }
@@ -4016,6 +4093,9 @@ public class AiChatPanel
         }
         if (versionLabel != null) {
             versionLabel.setForeground(ThemeColors.secondaryText());
+        }
+        if (updateBadge != null) {
+            updateBadge.setTone(DsPill.Tone.ACCENT);
         }
         if (headerSeparator != null) {
             headerSeparator.setForeground(ThemeColors.separator());

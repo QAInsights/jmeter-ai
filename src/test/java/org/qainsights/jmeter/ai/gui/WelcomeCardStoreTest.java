@@ -226,6 +226,69 @@ class WelcomeCardStoreTest {
         verifyNoInteractions(client);
     }
 
+    @Test
+    void parsesCachesAndComparesAvailableUpdateInfo() throws Exception {
+        String body = """
+                {
+                  "version": 1,
+                  "latestVersion": "4.0.7",
+                  "releaseUrl": "https://jmeter.ai/products/feather-wand/changelog/",
+                  "cards": []
+                }
+                """;
+        stubResponse(200, body, new AtomicReference<>());
+
+        WelcomeCardStore outdatedStore = storeAt(NOW, "4.0.6");
+        assertTrue(outdatedStore.fetchAndCache().isPresent());
+        assertEquals(
+                Optional.of(new WelcomeCardStore.UpdateInfo(
+                        "4.0.7", "https://jmeter.ai/products/feather-wand/changelog/")),
+                outdatedStore.availableUpdate());
+
+        // Opting out of remote welcome disables update availability.
+        props.setProperty(WelcomeCardStore.ENABLED_PROPERTY, "false");
+        assertTrue(outdatedStore.availableUpdate().isEmpty());
+        props.remove(WelcomeCardStore.ENABLED_PROPERTY);
+
+        // Unsafe releaseUrl falls back cleanly to Constants.WHATS_NEW_LINK.
+        String unsafeUrlBody = """
+                {
+                  "version": 1,
+                  "latestVersion": "4.0.8",
+                  "releaseUrl": "http://insecure.example/release",
+                  "cards": []
+                }
+                """;
+        stubResponse(200, unsafeUrlBody, new AtomicReference<>());
+        WelcomeCardStore fallbackStore = storeAt(NOW, "4.0.6");
+        assertTrue(fallbackStore.fetchAndCache().isPresent());
+        assertEquals(
+                Optional.of(new WelcomeCardStore.UpdateInfo(
+                        "4.0.8", org.qainsights.jmeter.ai.utils.Constants.WHATS_NEW_LINK)),
+                fallbackStore.availableUpdate());
+
+        // Equal or older candidate returns empty.
+        assertTrue(storeAt(NOW, "4.0.8").availableUpdate().isEmpty());
+        assertTrue(storeAt(NOW, "4.1.0").availableUpdate().isEmpty());
+    }
+
+    @Test
+    void comparesSemverVersionsCorrectlyAndRejectsUnparseable() {
+        assertTrue(WelcomeCardStore.isNewerVersion("4.0.7", "4.0.6"));
+        assertTrue(WelcomeCardStore.isNewerVersion("4.1.0", "4.0.9"));
+        assertTrue(WelcomeCardStore.isNewerVersion("5.0", "4.9.9"));
+        assertTrue(WelcomeCardStore.isNewerVersion("4.0.7", "4.0.7-rc.2"));
+        assertTrue(WelcomeCardStore.isNewerVersion("4.0.7-rc.10", "4.0.7-rc.2"));
+
+        assertFalse(WelcomeCardStore.isNewerVersion("4.0.6", "4.0.6"));
+        assertFalse(WelcomeCardStore.isNewerVersion("4.0.5", "4.0.6"));
+        assertFalse(WelcomeCardStore.isNewerVersion("4.0.7-SNAPSHOT", "4.0.7"));
+        assertFalse(WelcomeCardStore.isNewerVersion("4.0.7", "unknown"));
+        assertFalse(WelcomeCardStore.isNewerVersion("unknown", "4.0.6"));
+        assertFalse(WelcomeCardStore.isNewerVersion(null, "4.0.6"));
+        assertFalse(WelcomeCardStore.isNewerVersion("4.0.7", ""));
+    }
+
     private WelcomeCardStore storeAt(String iso, String version) {
         return new WelcomeCardStore(tempDir, client, fixedClock(iso), version);
     }

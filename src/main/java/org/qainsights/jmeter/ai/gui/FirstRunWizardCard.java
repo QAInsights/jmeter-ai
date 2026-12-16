@@ -206,7 +206,7 @@ final class FirstRunWizardCard extends DsCard {
             if (freeAvailable) {
                 freeBadge = "No API key";
                 freeTone = DsPill.Tone.ACCENT;
-                freeDesc = "Watch real Agent Mode build, assert, and run one test plan using your included Free starter allowance — no API key required.";
+                freeDesc = "Watch real Agent Mode build, assert, and run one test plan using your separate 10-turn Guided First Run allowance — without spending your 25 monthly free chat messages.";
             } else if (!state.starterEnabled()) {
                 freeBadge = "Disabled";
                 freeTone = DsPill.Tone.NEUTRAL;

@@ -26,6 +26,23 @@ class McpClientSetupTest {
     }
 
     @Test
+    void vsCodeJsonIsValid() throws Exception {
+        JsonNode server = new ObjectMapper().readTree(McpClientSetup.vsCode(URL, TOKEN))
+                .path("servers").path("feather-wand");
+        assertEquals("http", server.path("type").asText());
+        assertEquals(URL, server.path("url").asText());
+        assertEquals("Bearer " + TOKEN, server.path("headers").path("Authorization").asText());
+    }
+
+    @Test
+    void windsurfJsonIsValid() throws Exception {
+        JsonNode server = new ObjectMapper().readTree(McpClientSetup.windsurf(URL, TOKEN))
+                .path("mcpServers").path("feather-wand");
+        assertEquals(URL, server.path("serverUrl").asText());
+        assertEquals("Bearer " + TOKEN, server.path("headers").path("Authorization").asText());
+    }
+
+    @Test
     void codexToml() {
         assertEquals("[mcp_servers.feather-wand]\nurl = \"" + URL + "\"\n"
                 + "http_headers = { \"Authorization\" = \"Bearer " + TOKEN + "\" }",
