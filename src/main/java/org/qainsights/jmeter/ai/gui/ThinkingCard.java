@@ -205,6 +205,6 @@ class ThinkingCard extends JPanel {
         String preview = text.length() > MAX_HEADER_CHARS
                 ? text.substring(0, MAX_HEADER_CHARS) + "…"
                 : text;
-        return " — " + preview;
+        return " - " + preview;
     }
 }

@@ -244,7 +244,7 @@ class AiChatPanelTest {
 
     @Test
     void unverifiedProviderSaveNoticeDoesNotClaimConnection() {
-        assertEquals("OpenAI saved \u2014 couldn't verify the connection",
+        assertEquals("OpenAI saved - couldn't verify the connection",
                 AiChatPanel.providerSaveNotice("OpenAI", 3, false));
     }
 
@@ -372,7 +372,7 @@ class AiChatPanelTest {
         finished.get(5, TimeUnit.SECONDS);
         assertEquals(6, messages.size());
         assertEquals("user", messages.get(1).path("role").asText());
-        assertEquals("[Reverted by user via Undo — do not reapply]\n\nRename Group C",
+        assertEquals("[Reverted by user via Undo - do not reapply]\n\nRename Group C",
                 messages.get(1).path("content").asText());
         assertEquals("assistant", messages.get(2).path("role").asText());
         String note = messages.get(2).path("content").asText();

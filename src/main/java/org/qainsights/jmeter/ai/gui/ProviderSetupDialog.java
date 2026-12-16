@@ -1836,10 +1836,10 @@ final class ProviderSetupDialog extends DsDialog {
             case REFUSED -> "Connection refused. Start Ollama (ollama serve) and check the host and port.";
             case TIMEOUT -> "Ollama did not respond in time. Check the host, port and any firewall or proxy.";
             case HTTP_ERROR -> result.httpCode() == 404
-                    ? "Got HTTP 404 — this URL isn't an Ollama server endpoint. Check the host and port."
+                    ? "Got HTTP 404: this URL isn't an Ollama server endpoint. Check the host and port."
                     : "Got HTTP " + result.httpCode() + " from the Ollama URL. Check the server or proxy.";
             case INVALID_BODY -> "This URL did not return an Ollama model list. Check the host, port and proxy.";
-            case NO_MODELS -> "Ollama is running but has no models — run ollama pull "
+            case NO_MODELS -> "Ollama is running but has no models. Run ollama pull "
                     + (selectedModel.isBlank() ? DEFAULT_OLLAMA_MODEL : selectedModel) + ", then test again.";
             case AUTH_REJECTED -> "The Ollama server or proxy rejected the request. Check its access settings.";
             case RATE_LIMITED -> "The Ollama server or proxy is rate limiting requests. Try again shortly.";

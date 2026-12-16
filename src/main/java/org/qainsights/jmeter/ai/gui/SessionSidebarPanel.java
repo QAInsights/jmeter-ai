@@ -842,7 +842,7 @@ final class SessionSidebarPanel extends JPanel {
 
             StringBuilder tooltip = new StringBuilder(summary.title());
             if (!summary.testPlanName().isEmpty()) {
-                tooltip.append(" \u2014 ").append(summary.testPlanName());
+                tooltip.append(" - ").append(summary.testPlanName());
             }
             if (!summary.tags().isEmpty()) {
                 tooltip.append(" [").append(String.join(", ", summary.tags())).append(']');

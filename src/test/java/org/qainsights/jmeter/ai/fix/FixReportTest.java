@@ -37,7 +37,7 @@ class FixReportTest {
                 disabled = Files.readString(report.write(result).toPath());
             }
             assertTrue(disabled.endsWith("Not run.\n"));
-            assertEquals(disabled + "\nGenerated with Feather Wand — [jmeter.ai](https://jmeter.ai)\n", enabled);
+            assertEquals(disabled + "\nGenerated with Feather Wand - [jmeter.ai](https://jmeter.ai)\n", enabled);
         } finally {
             System.setProperty("user.home", originalHome);
         }

@@ -7,7 +7,7 @@ import java.util.regex.Pattern;
 import org.qainsights.jmeter.ai.utils.AiConfig;
 
 /**
- * Validated HTTP(S) target for H1 Guided First Run — either the default live
+ * Validated HTTP(S) target for H1 Guided First Run: either the default live
  * demo URL ({@link #DEFAULT_DEMO_URL}) or a user-pasted HTTP(S) URL.
  */
 public final class FirstRunTarget {

@@ -37,8 +37,8 @@ class ConversationExporterTest {
         String md = ConversationExporter.toMarkdown(session());
         assertTrue(md.startsWith("# Feather Wand conversation"));
         assertTrue(md.contains("- Model: `openai:gpt-5.1`"));
-        assertTrue(md.contains("## You — "));
-        assertTrue(md.contains("## Feather Wand — "));
+        assertTrue(md.contains("## You - "));
+        assertTrue(md.contains("## Feather Wand - "));
         assertTrue(md.contains("here you go"));
     }
 
@@ -102,7 +102,7 @@ class ConversationExporterTest {
 
         String markdown = ConversationExporter.toMarkdown(conversation);
         assertTrue(markdown.endsWith(reply + "\n" + closingFence
-                + "\nGenerated with Feather Wand — [jmeter.ai](https://jmeter.ai)\n"), markdown);
+                + "\nGenerated with Feather Wand - [jmeter.ai](https://jmeter.ai)\n"), markdown);
 
         try (var config = mockStatic(JMeterUtils.class)) {
             config.when(() -> JMeterUtils.getPropDefault("jmeter.ai.share.attribution.enabled", "true"))
@@ -126,8 +126,8 @@ class ConversationExporterTest {
     void fileExportsAttributeByDefaultAndRespectOptOut(ConversationExporter.Format format) throws Exception {
         Path target = tempDir.resolve("chat" + format.extension());
         String link = format == ConversationExporter.Format.HTML
-                ? "<footer class=\"attribution\">Generated with Feather Wand — <a href=\"https://jmeter.ai\">jmeter.ai</a></footer>"
-                : "Generated with Feather Wand — [jmeter.ai](https://jmeter.ai)";
+                ? "<footer class=\"attribution\">Generated with Feather Wand - <a href=\"https://jmeter.ai\">jmeter.ai</a></footer>"
+                : "Generated with Feather Wand - [jmeter.ai](https://jmeter.ai)";
 
         ConversationExporter.write(session(), target, format);
         String enabled = Files.readString(target);

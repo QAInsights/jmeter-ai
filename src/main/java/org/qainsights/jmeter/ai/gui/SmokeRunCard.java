@@ -58,7 +58,7 @@ final class SmokeRunCard extends DsCard {
         rate.setMinimumFractionDigits(2);
         String errorRate = run.jmeterErrors() > 0 && run.errorRate() < 0.0001
                 ? "< " + rate.format(0.0001) : rate.format(run.errorRate());
-        line("JMeter error rate: " + (run.samples() == 0 ? "—" : errorRate)
+        line("JMeter error rate: " + (run.samples() == 0 ? "-" : errorRate)
                 + " (" + run.jmeterErrors() + "/" + run.samples() + ")", Style.BODY);
         if (run.softFailures() > 0) {
             line("Feather Wand soft failures: " + run.softFailures(), Style.BODY);
@@ -194,7 +194,7 @@ final class SmokeRunCard extends DsCard {
     }
 
     private static String millis(OptionalLong value) {
-        return value.isPresent() ? value.getAsLong() + " ms" : "—";
+        return value.isPresent() ? value.getAsLong() + " ms" : "-";
     }
 
     private static String latencyText(SmokeRunSnapshot.Latency latency) {

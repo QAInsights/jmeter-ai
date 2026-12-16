@@ -64,7 +64,7 @@ public final class ConversationExporter {
         for (ConversationSession.Turn turn : session.displayTurns()) {
             out.append("\n## ").append("user".equals(turn.role()) ? "You" : "Feather Wand");
             if (turn.timestamp() > 0) {
-                out.append(" — ").append(STAMP.format(Instant.ofEpochMilli(turn.timestamp())));
+                out.append(" - ").append(STAMP.format(Instant.ofEpochMilli(turn.timestamp())));
             }
             out.append("\n\n").append(substituteMarkers(turn.text(), names)).append("\n");
         }
@@ -92,7 +92,7 @@ public final class ConversationExporter {
             out.append("<div class=\"turn ").append(user ? "user" : "assistant").append("\">")
                     .append("<div class=\"who\">").append(user ? "You" : "Feather Wand");
             if (turn.timestamp() > 0) {
-                out.append(" — ").append(STAMP.format(Instant.ofEpochMilli(turn.timestamp())));
+                out.append(" - ").append(STAMP.format(Instant.ofEpochMilli(turn.timestamp())));
             }
             out.append("</div>")
                     .append(escape(substituteMarkers(turn.text(), names)))
