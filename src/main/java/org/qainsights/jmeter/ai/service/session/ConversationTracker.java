@@ -26,6 +26,21 @@ import org.qainsights.jmeter.ai.service.session.ConversationSession.UndoMarker;
 public final class ConversationTracker {
 
     static final String REVERTED_REQUEST_PREFIX = "[Reverted by user via Undo - do not reapply]\n\n";
+    private static final String LEGACY_REVERTED_REQUEST_PREFIX =
+            "[Reverted by user via Undo " + (char) 0x2014 + " do not reapply]\n\n";
+
+    static String stripRevertedRequestPrefix(String text) {
+        if (text == null) {
+            return null;
+        }
+        if (text.startsWith(REVERTED_REQUEST_PREFIX)) {
+            return text.substring(REVERTED_REQUEST_PREFIX.length());
+        }
+        if (text.startsWith(LEGACY_REVERTED_REQUEST_PREFIX)) {
+            return text.substring(LEGACY_REVERTED_REQUEST_PREFIX.length());
+        }
+        return text;
+    }
     static final String AGENT_UNDO_NOTE =
             "[The user undid the previous agent changes. The plan was restored to its pre-run state. "
                     + "Do not reapply the reverted changes unless the current user request explicitly asks for them.]";

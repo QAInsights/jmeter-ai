@@ -346,9 +346,8 @@ public final class ConversationStore {
                                 if ("UNDO_NOTE".equals(marker)) {
                                     continue;
                                 }
-                                if ("REVERTED_REQUEST".equals(marker)
-                                        && text.startsWith(ConversationTracker.REVERTED_REQUEST_PREFIX)) {
-                                    text = text.substring(ConversationTracker.REVERTED_REQUEST_PREFIX.length());
+                                if ("REVERTED_REQUEST".equals(marker)) {
+                                    text = ConversationTracker.stripRevertedRequestPrefix(text);
                                 }
                                 displayTurns.add(new ConversationSession.Turn(role, text, ts));
                             }

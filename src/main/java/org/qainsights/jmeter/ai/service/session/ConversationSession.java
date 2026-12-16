@@ -245,10 +245,11 @@ public final class ConversationSession {
         return turns.stream()
                 .filter(turn -> turn.undoMarker() != UndoMarker.UNDO_NOTE)
                 .map(turn -> {
-                    String prefix = ConversationTracker.REVERTED_REQUEST_PREFIX;
-                    if (turn.undoMarker() == UndoMarker.REVERTED_REQUEST
-                            && turn.text() != null && turn.text().startsWith(prefix)) {
-                        return new Turn(turn.role(), turn.text().substring(prefix.length()), turn.timestamp());
+                    if (turn.undoMarker() == UndoMarker.REVERTED_REQUEST && turn.text() != null) {
+                        String stripped = ConversationTracker.stripRevertedRequestPrefix(turn.text());
+                        if (!stripped.equals(turn.text())) {
+                            return new Turn(turn.role(), stripped, turn.timestamp());
+                        }
                     }
                     return turn;
                 })
