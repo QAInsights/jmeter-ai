@@ -98,4 +98,16 @@ class WelcomeMessagesTest {
         assertFalse(setup.contains("user.properties"));
         assertFalse(setup.contains("set up [Ollama]"));
     }
+
+    @Test
+    void freeWelcomeAndDetailsReflectMonthly25QuotaAndGuidedFirstRun() {
+        String welcome = WelcomeMessages.freeWelcome();
+        assertTrue(welcome.contains("25 free chat messages/month"));
+        assertTrue(welcome.contains("Guided First Run"));
+
+        String details = WelcomeMessages.freeDetails();
+        assertTrue(details.contains("25 free chat messages each month"));
+        assertTrue(details.contains("1st of the month"));
+        assertTrue(details.contains("10-turn Guided First Run"));
+    }
 }

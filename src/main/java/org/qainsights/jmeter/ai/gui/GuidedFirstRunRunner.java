@@ -517,7 +517,9 @@ final class GuidedFirstRunRunner {
                 }
             }
 
-            if (isFree && !cancelled.get() && !agentResult.isCompleted() && capturedSummary.get() == null
+            PlanDiff postAgentDiff = PlanDiff.between(beforeSnapshot, PlanDiff.snapshotWithNodeIdentity(env.liveTree()));
+            if (isFree && !cancelled.get() && capturedSummary.get() == null
+                    && (!agentResult.isCompleted() || !hasAddedSampler(postAgentDiff))
                     && env.completeStarterPlan(preExistingGroups, target)) {
                 progress.accept("Completing the guided HTTP request…");
             }
@@ -581,8 +583,9 @@ final class GuidedFirstRunRunner {
         int afterTotal = summary == null ? 0 : summary.getTotalSamples();
         int afterFailed = summary == null ? 0 : summary.getFailureCount();
         List<TestRunSummary.Failure> failures = summary == null ? List.of() : summary.getFailures();
-        List<String> summaries = agentResult != null && !agentResult.getFinalText().isBlank()
-                ? List.of(agentResult.getFinalText()) : List.of();
+        String finalText = agentResult != null ? agentResult.getFinalText() : "";
+        List<String> summaries = !finalText.isBlank() && !isRawToolCallProtocolText(finalText)
+                ? List.of(finalText) : List.of();
         int roundsUsed = agentResult == null ? 0 : Math.max(1, agentResult.getIterations());
         String stopReason = timedOut
                 ? "Test run timed out before completing all requests."
@@ -666,6 +669,14 @@ final class GuidedFirstRunRunner {
                 ? " (from " + samples.size() + " retained samples)"
                 : "";
         return base + " · avg " + avg + " ms · p95 " + p95 + " ms" + retainedSuffix + timedOutSuffix;
+    }
+
+    static boolean isRawToolCallProtocolText(String text) {
+        if (text == null) {
+            return false;
+        }
+        String trimmed = text.trim();
+        return trimmed.startsWith("{") && trimmed.contains("\"tool_calls\"");
     }
 
     static boolean hasAddedSampler(PlanDiff diff) {

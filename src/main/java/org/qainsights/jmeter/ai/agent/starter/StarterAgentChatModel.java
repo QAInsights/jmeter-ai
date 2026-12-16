@@ -85,7 +85,8 @@ public final class StarterAgentChatModel implements ChatModel {
 
     private static BiFunction<List<ChatMessage>, Integer, CompletionResult> toCompletionFn(StarterAiService service) {
         StarterAiService required = Objects.requireNonNull(service, "service must not be null");
-        return (messages, maxTokens) -> required.completeMessagesWithUsage(messages, maxTokens);
+        return (messages, maxTokens) -> required.completeMessagesWithUsage(
+                messages, maxTokens, StarterAiService.PURPOSE_GUIDED_FIRST_RUN);
     }
 
     @Override

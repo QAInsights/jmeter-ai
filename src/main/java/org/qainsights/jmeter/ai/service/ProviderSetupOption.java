@@ -3,8 +3,8 @@ package org.qainsights.jmeter.ai.service;
 public enum ProviderSetupOption {
     FREE(
             "Feather Wand Free",
-            "10 free messages, no key",
-            "Try chat with 10 free messages. No key needed; chat only.",
+            "25 free messages/month, no key",
+            "Try chat with 25 free messages/month (resets monthly) plus a Guided First Run demo. No key needed.",
             null,
             null,
             null),

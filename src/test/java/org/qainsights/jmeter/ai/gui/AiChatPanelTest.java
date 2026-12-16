@@ -17,6 +17,7 @@ import java.io.IOException;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
@@ -485,6 +486,7 @@ class AiChatPanelTest {
             if (key.equals("jmeter.ai.service.type")) return freeOnly ? "" : "openai";
             if (key.equals("openai.api.key")) return freeOnly ? "" : "test-key";
             if (key.equals("openai.default.model")) return "gpt-4o";
+            if (key.equals("jmeter.ai.starter.enabled")) return String.valueOf(starterEnabled);
             if (key.equals(ConversationStore.RESTORE_PROPERTY)) return String.valueOf(restoreSessions);
             if (key.equals("jmeter.ai.record.enabled")) return String.valueOf(recordingEnabled);
             if (key.equals(MessageDelivery.KEY)) return delivery.value;
@@ -562,6 +564,37 @@ class AiChatPanelTest {
         });
     }
 
+    @Test
+    void freeOnlyFreshPanelStartsWizardOnTargetStepForOneClickDemo() throws Exception {
+        freeOnly = true;
+        starterEnabled = true;
+        onEdtWithPanelConfig(() -> {
+            AiChatPanel panel = new AiChatPanel();
+            assertTrue(panel.isFirstRunWizardActive());
+            WelcomePanel welcome = findComponent(panel, WelcomePanel.class);
+            assertNotNull(welcome);
+            FirstRunWizardCard wizard = welcome.wizardCard();
+            assertNotNull(wizard);
+            assertEquals(FirstRunWizardCard.Step.TARGET, wizard.currentStep());
+            assertTrue(wizard.buildAndRunButton().isEnabled());
+        });
+    }
+
+    @Test
+    void disabledFreeNoProviderStartsWizardOnProviderStep() throws Exception {
+        freeOnly = true;
+        starterEnabled = false;
+        onEdtWithPanelConfig(() -> {
+            AiChatPanel panel = new AiChatPanel();
+            assertTrue(panel.isFirstRunWizardActive());
+            WelcomePanel welcome = findComponent(panel, WelcomePanel.class);
+            assertNotNull(welcome);
+            FirstRunWizardCard wizard = welcome.wizardCard();
+            assertNotNull(wizard);
+            assertEquals(FirstRunWizardCard.Step.PROVIDER, wizard.currentStep());
+        });
+    }
+
     private static void restoreSystemProperty(String key, String value) {
         if (value == null) {
             System.clearProperty(key);
@@ -572,6 +605,7 @@ class AiChatPanelTest {
 
     private boolean restoreSessions;
     private boolean freeOnly;
+    private boolean starterEnabled = true;
     private boolean recordingEnabled;
     private boolean streamingEnabled;
     private MessageDelivery delivery = MessageDelivery.QUEUE;
@@ -1310,6 +1344,136 @@ class AiChatPanelTest {
             assertNotNull(findButtonByText(panel, current.action().label()));
             assertEquals(List.of("latest"), impressions);
         });
+    }
+
+    @Test
+    void updateBadgeAppearsAfterAsyncRefreshEvenWhenNoLongerOnWelcome() throws Exception {
+        var callbacks = new java.util.ArrayList<Consumer<List<WelcomeCardSpec>>>();
+        var latestUpdate = new java.util.concurrent.atomic.AtomicReference<Optional<WelcomeCardStore.UpdateInfo>>(
+                Optional.empty());
+        var panel = callOnEdtWithPanelConfig(() -> {
+            var store = mock(WelcomeCardStore.class);
+            when(store.currentCards()).thenReturn(WelcomeCardSpec.defaults());
+            when(store.availableUpdate()).thenAnswer(ignored -> latestUpdate.get());
+            when(store.refreshAsync(any())).thenAnswer(call -> callbacks.add(call.getArgument(0)));
+            var chat = new AiChatPanel(store, ignored -> { });
+            assertFalse(chat.updateBadge().isVisible());
+            // Move off the welcome screen (simulating an active conversation while async fetch finishes).
+            chat.addUserToConversationHistory("Hello");
+            chat.appendUserMessage("Hello");
+            return chat;
+        });
+        assertEquals(1, callbacks.size());
+        latestUpdate.set(Optional.of(new WelcomeCardStore.UpdateInfo(
+                "4.0.7", "https://jmeter.ai/products/feather-wand/changelog/")));
+        callbacks.get(0).accept(WelcomeCardSpec.defaults());
+        SwingUtilities.invokeAndWait(() -> {
+            assertTrue(panel.updateBadge().isVisible());
+            assertEquals("Update v4.0.7", panel.updateBadge().getText());
+        });
+    }
+
+    @Test
+    void compactHeaderKeepsUpdateActionReachableWhenTitleStackHides() throws Exception {
+        var callbacks = new java.util.ArrayList<Consumer<List<WelcomeCardSpec>>>();
+        String releaseUrl = "https://jmeter.ai/products/feather-wand/changelog/";
+        var latestUpdate = new java.util.concurrent.atomic.AtomicReference<>(
+                Optional.of(new WelcomeCardStore.UpdateInfo("4.0.7", releaseUrl)));
+        var menuRef = new AtomicReference<SessionMenuButton>();
+        AiChatPanel panel = callOnEdtWithPanelConfig(() -> {
+            var store = mock(WelcomeCardStore.class);
+            when(store.currentCards()).thenReturn(WelcomeCardSpec.defaults());
+            when(store.availableUpdate()).thenAnswer(ignored -> latestUpdate.get());
+            when(store.refreshAsync(any())).thenAnswer(call -> callbacks.add(call.getArgument(0)));
+            AiChatPanel chat = new AiChatPanel(store, ignored -> { });
+            javax.swing.JPanel titleStack = (javax.swing.JPanel) panelField(chat, "titleStack");
+            SessionMenuButton sessionMenu = (SessionMenuButton) panelField(chat, "sessionMenu");
+            menuRef.set(sessionMenu);
+
+            chat.setSize(250, 600);
+            chat.updateHeaderDensity(250);
+            chat.doLayout();
+
+            assertFalse(titleStack.isVisible());
+            assertFalse(isEffectivelyVisibleWithin(chat.updateBadge(), chat));
+            assertTrue(isEffectivelyVisibleWithin(chat.compactUpdateBadge(), chat));
+            assertEquals("v4.0.7", chat.compactUpdateBadge().getText());
+            assertTrue(chat.compactUpdateBadge().isClickable());
+            assertEquals("Update available (v4.0.7)…", sessionMenu.menuItemLabel(0));
+            assertTrue(sessionMenu.commands().stream()
+                    .anyMatch(cmd -> "Update available (v4.0.7)".equals(cmd.title())));
+
+            if (!GraphicsEnvironment.isHeadless()) {
+                JFrame frame = new JFrame();
+                try {
+                    frame.setContentPane(chat);
+                    frame.setSize(250, 600);
+                    frame.validate();
+                    frame.setVisible(true);
+                    chat.updateHeaderDensity(250);
+                    chat.doLayout();
+                    assertFalse(titleStack.isVisible());
+                    assertTrue(chat.compactUpdateBadge().isShowing());
+                } finally {
+                    frame.dispose();
+                }
+            }
+
+            try (var desktopStatic = mockStatic(java.awt.Desktop.class);
+                 var telemetry = mockStatic(org.qainsights.jmeter.ai.telemetry.Telemetry.class)) {
+                java.awt.Desktop mockDesktop = mock(java.awt.Desktop.class);
+                desktopStatic.when(java.awt.Desktop::isDesktopSupported).thenReturn(true);
+                desktopStatic.when(java.awt.Desktop::getDesktop).thenReturn(mockDesktop);
+                when(mockDesktop.isSupported(java.awt.Desktop.Action.BROWSE)).thenReturn(true);
+
+                assertTrue(chat.compactUpdateBadge().getAccessibleContext()
+                        .getAccessibleAction().doAccessibleAction(0));
+                sessionMenu.activateMenuItem(0);
+
+                verify(mockDesktop, org.mockito.Mockito.times(2))
+                        .browse(java.net.URI.create(releaseUrl));
+                telemetry.verify(() -> org.qainsights.jmeter.ai.telemetry.Telemetry.record(
+                        org.qainsights.jmeter.ai.telemetry.TelemetryFeature.UPDATE_BANNER_CLICK),
+                        org.mockito.Mockito.times(2));
+            }
+
+            chat.setSize(520, 600);
+            chat.updateHeaderDensity(520);
+            chat.doLayout();
+            assertTrue(titleStack.isVisible());
+            assertTrue(isEffectivelyVisibleWithin(chat.updateBadge(), chat));
+            assertFalse(chat.compactUpdateBadge().isVisible());
+
+            chat.setSize(250, 600);
+            chat.updateHeaderDensity(250);
+            chat.doLayout();
+            assertFalse(titleStack.isVisible());
+            assertTrue(isEffectivelyVisibleWithin(chat.compactUpdateBadge(), chat));
+
+            if (!callbacks.isEmpty()) {
+                latestUpdate.set(Optional.empty());
+                callbacks.get(0).accept(WelcomeCardSpec.defaults());
+            }
+            return chat;
+        });
+        SwingUtilities.invokeAndWait(() -> {
+            assertFalse(panel.updateBadge().isVisible());
+            assertFalse(panel.compactUpdateBadge().isVisible());
+            assertFalse(menuRef.get().commands().stream()
+                    .anyMatch(cmd -> cmd.title().startsWith("Update available")));
+        });
+    }
+
+    private static boolean isEffectivelyVisibleWithin(java.awt.Component component, java.awt.Component ancestor) {
+        for (java.awt.Component current = component; current != null; current = current.getParent()) {
+            if (!current.isVisible()) {
+                return false;
+            }
+            if (current == ancestor) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Test

@@ -94,13 +94,13 @@ public final class WelcomeMessages {
 
     public static String freeWelcome() {
         return "# Welcome to Feather Wand\n\n"
-                + "**Feather Wand Free** includes 10 chat messages, no key needed. Agent Mode requires a supported provider.\n\n"
+                + "**Feather Wand Free** includes 25 free chat messages/month (resets monthly) plus a Guided First Run demo — no API key needed.\n\n"
                 + org.qainsights.jmeter.ai.service.StarterAiService.PRIVACY_NOTICE;
     }
 
     /** Full details shown when the user clicks "How Free works". */
     public static String freeDetails() {
-        return "Feather Wand Free gives you 10 free chat messages with no API key required.\n\n"
+        return "Feather Wand Free gives you 25 free chat messages each month (resets on the 1st of the month) plus a separate 10-turn Guided First Run demo, with no API key required.\n\n"
                 + org.qainsights.jmeter.ai.service.StarterAiService.PRIVACY_NOTICE + "\n\n"
                 + "Use your own provider to keep chatting or choose a supported provider for Agent Mode.";
     }

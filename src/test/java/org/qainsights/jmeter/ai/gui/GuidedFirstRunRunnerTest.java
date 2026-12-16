@@ -409,7 +409,9 @@ class GuidedFirstRunRunnerTest {
         StarterAiService starter = org.mockito.Mockito.mock(StarterAiService.class);
         AtomicInteger callIdx = new AtomicInteger();
         org.mockito.Mockito.when(starter.completeMessagesWithUsage(
-                        org.mockito.Mockito.anyList(), org.mockito.Mockito.anyInt()))
+                        org.mockito.Mockito.anyList(),
+                        org.mockito.Mockito.anyInt(),
+                        org.mockito.Mockito.eq(StarterAiService.PURPOSE_GUIDED_FIRST_RUN)))
                 .thenAnswer(inv -> {
                     if (callIdx.getAndIncrement() == 0) {
                         return new StarterAiService.CompletionResult(
@@ -460,7 +462,9 @@ class GuidedFirstRunRunnerTest {
         StarterAiService starter = org.mockito.Mockito.mock(StarterAiService.class);
         AtomicInteger turns = new AtomicInteger();
         org.mockito.Mockito.when(starter.completeMessagesWithUsage(
-                        org.mockito.Mockito.anyList(), org.mockito.Mockito.anyInt()))
+                        org.mockito.Mockito.anyList(),
+                        org.mockito.Mockito.anyInt(),
+                        org.mockito.Mockito.eq(StarterAiService.PURPOSE_GUIDED_FIRST_RUN)))
                 .thenAnswer(invocation -> new StarterAiService.CompletionResult(
                         turns.getAndIncrement() == 0
                                 ? "{\"tool_calls\":[{\"name\":\"add_mock_sampler\",\"arguments\":{}}]}"
@@ -493,7 +497,9 @@ class GuidedFirstRunRunnerTest {
         StarterAiService starter = org.mockito.Mockito.mock(StarterAiService.class);
         AtomicInteger callIdx = new AtomicInteger();
         org.mockito.Mockito.when(starter.completeMessagesWithUsage(
-                        org.mockito.Mockito.anyList(), org.mockito.Mockito.anyInt()))
+                        org.mockito.Mockito.anyList(),
+                        org.mockito.Mockito.anyInt(),
+                        org.mockito.Mockito.eq(StarterAiService.PURPOSE_GUIDED_FIRST_RUN)))
                 .thenAnswer(inv -> {
                     if (callIdx.getAndIncrement() == 0) {
                         return new StarterAiService.CompletionResult(
@@ -518,6 +524,46 @@ class GuidedFirstRunRunnerTest {
 
         assertTrue(doneLatch.await(5, TimeUnit.SECONDS));
         assertFalse(state.isStarterAgentRunUsed());
+    }
+
+    @Test
+    void freeRunRecoversAndHidesRawToolCallJsonWhenStarterModelReturnsMalformedToolCall() throws Exception {
+        FirstRunState state = new FirstRunState(tempDir.resolve("first-run-free-malformed-json"));
+        RecordingCallback cb = new RecordingCallback();
+        CountDownLatch doneLatch = new CountDownLatch(1);
+        cb.onFixResultLatch = doneLatch;
+
+        FakePlanEnv env = new FakePlanEnv(createBasicTree(), tempDir);
+        env.enableStarterCompletion = true;
+        env.samplesToReturn = List.of(sample("GET /", 42, true));
+        StarterAiService starter = org.mockito.Mockito.mock(StarterAiService.class);
+        org.mockito.Mockito.when(starter.completeMessagesWithUsage(
+                        org.mockito.Mockito.anyList(),
+                        org.mockito.Mockito.anyInt(),
+                        org.mockito.Mockito.eq(StarterAiService.PURPOSE_GUIDED_FIRST_RUN)))
+                .thenReturn(new StarterAiService.CompletionResult(
+                        "{\"tool_calls\":[{\"name\":\"get_tree_state\",\"arguments\":{\"depth\":2}}]\"}",
+                        15, 5));
+
+        GuidedFirstRunRunner runner = new GuidedFirstRunRunner(
+                cb,
+                ignored -> null,
+                () -> starter,
+                state,
+                idleController(),
+                new TreeActivityGlowController(),
+                host -> true,
+                () -> env);
+
+        SwingUtilities.invokeAndWait(() ->
+                runner.run(FirstRunWizardCard.ProviderChoice.FREE_AGENT, FirstRunTarget.demoTarget(), () -> { }));
+
+        assertTrue(doneLatch.await(5, TimeUnit.SECONDS));
+        FixResult result = cb.lastFixResult.get();
+        assertNotNull(result);
+        assertEquals(FixResult.Status.FIXED, result.status());
+        assertTrue(result.roundSummaries().stream().noneMatch(s -> s.contains("\"tool_calls\"")),
+                "Raw tool_calls JSON must not leak into user summary: " + result.roundSummaries());
     }
 
     @Test
@@ -1052,6 +1098,7 @@ class GuidedFirstRunRunnerTest {
         JMeterTreeNode mockSampler;
         ResponseAssertion mockAssertion;
         boolean addBlankAssertion;
+        boolean enableStarterCompletion;
 
         FakePlanEnv(HashTree tree, Path tempDir) {
             this.tree = tree;
@@ -1106,6 +1153,22 @@ class GuidedFirstRunRunnerTest {
         @Override
         public List<String> ensureListeners() {
             return List.of();
+        }
+
+        @Override
+        public boolean completeStarterPlan(Set<JMeterTreeNode> preExistingGroups, FirstRunTarget target) {
+            if (!enableStarterCompletion) {
+                return false;
+            }
+            HTTPSamplerProxy sampler = new HTTPSamplerProxy();
+            sampler.setName("GET /");
+            sampler.setDomain(target.host());
+            sampler.setProtocol("https");
+            sampler.setPath(target.path());
+            Object planKey = tree.list().iterator().next();
+            mockSampler = new JMeterTreeNode(sampler, null);
+            tree.getTree(planKey).add(new JMeterTreeNode(new ThreadGroup(), null)).add(mockSampler);
+            return true;
         }
 
         @Override

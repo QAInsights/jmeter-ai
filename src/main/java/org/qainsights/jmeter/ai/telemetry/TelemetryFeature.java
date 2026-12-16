@@ -176,7 +176,10 @@ public enum TelemetryFeature {
     FIRST_RUN_STARTED_URL("first_run_started_url"),
     FIRST_RUN_COMPLETED("first_run_completed"),
     FIRST_RUN_SKIPPED("first_run_skipped"),
-    FIRST_RUN_REPLAYED("first_run_replayed");
+    FIRST_RUN_REPLAYED("first_run_replayed"),
+    UPDATE_BANNER_CLICK("update_banner_click"),
+    MCP_SERVER_MANUAL_START("mcp_server_manual_start"),
+    SHARE_TEAM_CLICK("share_team_click");
 
     private final String wireName;
 

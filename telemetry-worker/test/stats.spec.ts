@@ -399,6 +399,27 @@ describe("test-run filtering, growth and engagement", () => {
 		expect(html).toContain("80% of active installs");
 	});
 
+	it("counts manual MCP server start and share team click as engagement without counting boot-time start", async () => {
+		await insertPing("bootAuto", day(0), { plugin_version: "4.0.7" });
+		await insertPing("manualStart", day(0), { plugin_version: "4.0.7" });
+		await insertPing("teamShare", day(0), { plugin_version: "4.0.7" });
+
+		await env.DB.prepare(
+			`INSERT INTO feature_counts (install_id, day, feature, count) VALUES
+			 ('bootAuto', ?1, 'mcp_server_start', 1),
+			 ('manualStart', ?1, 'mcp_server_start', 1),
+			 ('manualStart', ?1, 'mcp_server_manual_start', 1),
+			 ('teamShare', ?1, 'share_team_click', 1)`
+		).bind(day(0)).run();
+
+		const s = await (await stats(`/v1/stats?token=${TOKEN}`)).json() as any;
+
+		expect(s.dau).toBe(3);
+		expect(s.engaged.dau).toBe(2);
+		expect(s.engaged.wau).toBe(2);
+		expect(s.engaged.mau).toBe(2);
+	});
+
 	it("buckets 30d activation by plugin version cohort and renders starter monthly breakdown", async () => {
 		const nowMs = Date.now();
 		await insertPing("u1", day(5), { plugin_version: "4.0.5", ts: nowMs - 5 * 86400_000 });

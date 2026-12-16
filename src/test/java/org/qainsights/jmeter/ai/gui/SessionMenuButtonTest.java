@@ -211,6 +211,79 @@ class SessionMenuButtonTest {
     }
 
     @Test
+    void mcpServerExtraActionAddsPaletteCommandInvokesCallbackAndKeepsUniqueMnemonics()
+            throws ReflectiveOperationException {
+        AtomicInteger mcp = new AtomicInteger();
+        SessionMenuButton button = new SessionMenuButton(
+                null, () -> null, () -> { },
+                new SessionMenuButton.ExtraActions(
+                        () -> { }, () -> { }, () -> { }, () -> { },
+                        () -> { }, mcp::incrementAndGet));
+
+        assertTrue(button.commands().stream().anyMatch(cmd -> "MCP Server".equals(cmd.title())));
+        activateByLabel(button, "MCP Server…");
+        assertEquals(1, mcp.get());
+
+        var menuField = SessionMenuButton.class.getDeclaredField("menu");
+        menuField.setAccessible(true);
+        JPopupMenu menu = (JPopupMenu) menuField.get(button);
+        DsPopup.styleMenu(menu);
+        List<JMenuItem> items = Arrays.stream(menu.getComponents())
+                .filter(JMenuItem.class::isInstance)
+                .map(JMenuItem.class::cast)
+                .toList();
+        if (mnemonicsEnabled()) {
+            assertTrue(items.stream().allMatch(item -> item.getMnemonic() != 0));
+            assertEquals(items.size(), items.stream().map(JMenuItem::getMnemonic).distinct().count());
+        }
+    }
+
+    @Test
+    void availableUpdateMenuItemIsAddedUpdatedClearedAndKeepsUniqueMnemonics()
+            throws ReflectiveOperationException {
+        AtomicInteger clicks = new AtomicInteger();
+        SessionMenuButton button = new SessionMenuButton(
+                null, () -> null, () -> { },
+                new SessionMenuButton.ExtraActions(
+                        () -> { }, () -> { }, () -> { }, () -> { },
+                        () -> { }, () -> { }));
+        int baseCount = button.menuItemCount();
+
+        button.setAvailableUpdate("4.0.7", clicks::incrementAndGet);
+        assertEquals(baseCount + 2, button.menuItemCount());
+        assertEquals("Update available (v4.0.7)…", button.menuItemLabel(0));
+        assertTrue(button.commands().stream().anyMatch(cmd -> "Update available (v4.0.7)".equals(cmd.title())));
+        activateByLabel(button, "Update available (v4.0.7)…");
+        assertEquals(1, clicks.get());
+
+        var menuField = SessionMenuButton.class.getDeclaredField("menu");
+        menuField.setAccessible(true);
+        JPopupMenu menu = (JPopupMenu) menuField.get(button);
+        List<JMenuItem> items = Arrays.stream(menu.getComponents())
+                .filter(JMenuItem.class::isInstance)
+                .map(JMenuItem.class::cast)
+                .toList();
+        if (mnemonicsEnabled()) {
+            assertTrue(items.stream().allMatch(item -> item.getMnemonic() != 0));
+            assertEquals(items.size(), items.stream().map(JMenuItem::getMnemonic).distinct().count());
+        }
+
+        button.setAvailableUpdate("4.0.8", clicks::incrementAndGet);
+        assertEquals(baseCount + 2, button.menuItemCount());
+        assertEquals("Update available (v4.0.8)…", button.menuItemLabel(0));
+
+        button.setAvailableUpdate(null, null);
+        assertEquals(baseCount, button.menuItemCount());
+        assertFalse(button.commands().stream().anyMatch(cmd -> cmd.title().startsWith("Update available")));
+    }
+
+    private static boolean mnemonicsEnabled() throws ReflectiveOperationException {
+        var enabled = org.qainsights.jmeter.ai.gui.ds.DsMnemonics.class.getDeclaredField("enabled");
+        enabled.setAccessible(true);
+        return enabled.getBoolean(null);
+    }
+
+    @Test
     void shareWithTeamCopiesInstallSnippetAndShowsConfirmation() throws Exception {
         assumeFalse(GraphicsEnvironment.isHeadless());
         SwingUtilities.invokeAndWait(() -> {
@@ -224,19 +297,42 @@ class SessionMenuButtonTest {
         var clipboard = Toolkit.getDefaultToolkit().getSystemClipboard();
         String snippet = (String) clipboard.getData(DataFlavor.stringFlavor);
         assertTrue(snippet.contains("Feather Wand for Apache JMeter"));
+        assertTrue(snippet.contains("25 free"));
+        assertTrue(snippet.contains("irm https://jmeter.ai/install.ps1 | iex"));
+        assertTrue(snippet.contains("curl -fsSL https://jmeter.ai/install.sh | sh"));
         assertTrue(snippet.contains("Options → Plugins Manager → Available Plugins"));
-        assertTrue(snippet.contains("bin/PluginsManagerCMD.sh install feather-wand-jmeter-ai-agent"));
         assertTrue(snippet.endsWith("https://jmeter.ai"));
     }
 
     @Test
+    void shareWithTeamCopiesWindowsFirstSnippetAndRecordsTelemetry() {
+        var copied = new java.util.concurrent.atomic.AtomicReference<String>();
+        try (var toast = mockStatic(DsToast.class);
+             var telemetry = mockStatic(org.qainsights.jmeter.ai.telemetry.Telemetry.class)) {
+            SessionMenuButton.shareWithTeamItem(null, copied::set).doClick();
+            String snippet = copied.get();
+            assertNotNull(snippet);
+            assertTrue(snippet.contains("25 free"));
+            assertTrue(snippet.contains("irm https://jmeter.ai/install.ps1 | iex"));
+            assertTrue(snippet.contains("curl -fsSL https://jmeter.ai/install.sh | sh"));
+            assertTrue(snippet.contains("Options → Plugins Manager → Available Plugins"));
+            assertTrue(snippet.endsWith("https://jmeter.ai"));
+            telemetry.verify(() -> org.qainsights.jmeter.ai.telemetry.Telemetry.record(
+                    org.qainsights.jmeter.ai.telemetry.TelemetryFeature.SHARE_TEAM_CLICK));
+            toast.verify(() -> DsToast.success(null, "Install instructions copied. Paste them into Slack or Teams."));
+        }
+    }
+
+    @Test
     void shareWithTeamReportsClipboardFailure() {
-        try (var toast = mockStatic(DsToast.class)) {
+        try (var toast = mockStatic(DsToast.class);
+             var telemetry = mockStatic(org.qainsights.jmeter.ai.telemetry.Telemetry.class)) {
             SessionMenuButton.shareWithTeamItem(null, text -> {
                 throw new IllegalStateException();
             }).doClick();
             toast.verify(() -> DsToast.warning(null, "Could not copy the install instructions to the clipboard."));
             toast.verifyNoMoreInteractions();
+            telemetry.verifyNoInteractions();
         }
     }
 
