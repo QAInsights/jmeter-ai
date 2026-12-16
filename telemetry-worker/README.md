@@ -87,7 +87,7 @@ with 2,048 output tokens). Actual tokenization
 varies. Admission uses the more conservative UTF-8-byte bound described below.
 
 D1 migration 0003 and migration 0007 store UTC-month quota reservations per install UUID (`chat` and `guided` buckets) and HMAC-SHA-256 IP
-hash (not raw IP), plus UTC-month usage, upstream name, estimated cost, and `402` rejection reasons (`install`, `ip`, `guided`). It
+hash (not raw IP), plus UTC-month usage, upstream name, estimated cost, and bounded monthly aggregate `402` rejection counters (`starter_rejections`, at most 3 rows per month for `install`, `ip`, `guided`, pruned after 12 months with no install IDs or IP hashes). It
 never stores chat content. Default monthly allowances are 25 chat messages per install, 10 Guided First Run turns per install, and 250 total messages per IP
 (pre-migration rows with an empty `month` do not count toward the current month); failed requests with no answer text refund the message. A stream that
 delivers answer text consumes a message even if it later disconnects. Empty

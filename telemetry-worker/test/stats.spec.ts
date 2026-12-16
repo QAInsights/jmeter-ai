@@ -414,15 +414,14 @@ describe("test-run filtering, growth and engagement", () => {
 		).bind(day(0), day(1), day(2), day(3), day(4), day(5)).run();
 
 		const month = new Date().toISOString().slice(0, 7);
-		const today = day(0);
 		await env.DB.prepare(
 			`INSERT INTO starter_usage (month, install_id, upstream, input_tokens, output_tokens, cost_usd, attempt_id)
 			 VALUES (?, 'u1', 'primary', 1000, 500, 0.00014, 'att-1')`
 		).bind(month).run();
 		await env.DB.prepare(
-			`INSERT INTO starter_rejections (month, day, install_id, reason) VALUES
-			 (?1, ?2, 'u1', 'install'), (?1, ?2, 'u2', 'ip'), (?1, ?2, 'u3', 'guided')`
-		).bind(month, today).run();
+			`INSERT INTO starter_rejections (month, reason, count) VALUES
+			 (?1, 'install', 1), (?1, 'ip', 1), (?1, 'guided', 1)`
+		).bind(month).run();
 
 		const s = await (await stats(`/v1/stats?token=${TOKEN}`)).json() as any;
 
@@ -433,7 +432,7 @@ describe("test-run filtering, growth and engagement", () => {
 			{ cohort: "Other / unknown", installs: 1, engagedInstalls: 1, messagingInstalls: 0, messages: 0 },
 		]);
 		expect(s.starter.rejections).toEqual({
-			total: 3, install: 1, ip: 1, guided: 1, installs: 3,
+			total: 3, install: 1, ip: 1, guided: 1,
 		});
 
 		const html = await (await stats(`/stats?token=${TOKEN}`)).text();

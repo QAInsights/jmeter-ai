@@ -44,13 +44,12 @@ export async function starterStats(env: StarterEnv) {
 	const upstreams = (await env.DB.prepare(`SELECT upstream, COUNT(*) AS requests,
 	 COALESCE(SUM(cost_usd),0) AS estimatedCostUsd FROM starter_usage WHERE month = ? GROUP BY upstream`)
 		.bind(month).all()).results;
-	const rej = await env.DB.prepare(`SELECT COUNT(*) AS total,
-	 COALESCE(SUM(CASE WHEN reason = 'install' THEN 1 ELSE 0 END), 0) AS install,
-	 COALESCE(SUM(CASE WHEN reason = 'ip' THEN 1 ELSE 0 END), 0) AS ip,
-	 COALESCE(SUM(CASE WHEN reason = 'guided' THEN 1 ELSE 0 END), 0) AS guided,
-	 COUNT(DISTINCT install_id) AS installs
+	const rej = await env.DB.prepare(`SELECT COALESCE(SUM(count), 0) AS total,
+	 COALESCE(SUM(CASE WHEN reason = 'install' THEN count ELSE 0 END), 0) AS install,
+	 COALESCE(SUM(CASE WHEN reason = 'ip' THEN count ELSE 0 END), 0) AS ip,
+	 COALESCE(SUM(CASE WHEN reason = 'guided' THEN count ELSE 0 END), 0) AS guided
 	 FROM starter_rejections WHERE month = ?`).bind(month).first<{
-		total: number; install: number; ip: number; guided: number; installs: number;
+		total: number; install: number; ip: number; guided: number;
 	}>();
 	return {
 		month,
@@ -61,7 +60,6 @@ export async function starterStats(env: StarterEnv) {
 			install: rej?.install ?? 0,
 			ip: rej?.ip ?? 0,
 			guided: rej?.guided ?? 0,
-			installs: rej?.installs ?? 0,
 		},
 	};
 }
@@ -69,7 +67,6 @@ export async function starterStats(env: StarterEnv) {
 export async function handleStarter(request: Request, env: StarterEnv, ctx: ExecutionContext, uuid: RegExp): Promise<Response> {
 	const requestDate = new Date();
 	const month = requestDate.toISOString().slice(0, 7);
-	const today = requestDate.toISOString().slice(0, 10);
 	const limit = Math.floor(number(env.STARTER_FREE_MESSAGES, 25));
 	const ipLimit = Math.floor(number(env.STARTER_IP_MESSAGES, 250));
 	const guidedLimit = Math.floor(number(env.STARTER_GUIDED_MESSAGES, 10));
@@ -160,9 +157,16 @@ export async function handleStarter(request: Request, env: StarterEnv, ctx: Exec
 				reason = "ip";
 			}
 		} catch { /* Classify best-effort. */ }
+		const retainSince = new Date(Date.UTC(requestDate.getUTCFullYear(), requestDate.getUTCMonth() - 12, 1))
+			.toISOString().slice(0, 7);
 		try {
-			await env.DB.prepare("INSERT INTO starter_rejections(month, day, install_id, reason) VALUES (?, ?, ?, ?)")
-				.bind(month, today, installId, reason).run();
+			await env.DB.batch([
+				env.DB.prepare(
+					`INSERT INTO starter_rejections(month, reason, count) VALUES (?, ?, 1)
+					 ON CONFLICT(month, reason) DO UPDATE SET count = count + 1`
+				).bind(month, reason),
+				env.DB.prepare("DELETE FROM starter_rejections WHERE month < ?").bind(retainSince),
+			]);
 		} catch { /* Rejection telemetry must never break the 402 response. */ }
 		const exhaustedMessage = reason === "guided"
 			? "Free guided starter allowance exhausted. Connect your own provider to continue."

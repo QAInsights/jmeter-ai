@@ -601,7 +601,7 @@ describe("starter chat", () => {
 		expect(await ipBlocked.json()).toMatchObject({ error: { code: "starter_quota_exhausted", reason: "ip" } });
 		expect(fetch).toHaveBeenCalledTimes(4);
 	});
-	it("records split 402 rejection counts in starterStats without storing IP hashes", async () => {
+	it("records bounded monthly 402 aggregates in starterStats and prunes rows older than 12 months", async () => {
 		vi.spyOn(globalThis, "fetch").mockImplementation(async () => completion());
 		const ctx = createExecutionContext();
 		const customEnv = { ...env, STARTER_FREE_MESSAGES: "1", STARTER_GUIDED_MESSAGES: "1", STARTER_IP_MESSAGES: "2" };
@@ -611,23 +611,28 @@ describe("starter chat", () => {
 				body: JSON.stringify({ messages: [{ role: "user", content: "Hi" }] }),
 			}), customEnv, ctx, UUID_RE);
 
+		await env.DB.prepare("INSERT INTO starter_rejections(month, reason, count) VALUES ('2024-01', 'ip', 99)").run();
+
 		const u1 = crypto.randomUUID();
 		const u2 = crypto.randomUUID();
 		const u3 = crypto.randomUUID();
+		const u4 = crypto.randomUUID();
 		expect((await call(u1, "198.51.100.1")).status).toBe(200);
 		expect((await call(u1, "198.51.100.1")).status).toBe(402);
 		expect((await call(u2, "198.51.100.1", { "X-Starter-Purpose": "guided_first_run" })).status).toBe(200);
 		expect((await call(u2, "198.51.100.1", { "X-Starter-Purpose": "guided_first_run" })).status).toBe(402);
 		expect((await call(u3, "198.51.100.1")).status).toBe(402);
+		expect((await call(u4, "198.51.100.1")).status).toBe(402);
 		await waitOnExecutionContext(ctx);
 
 		const summary = await starterStats(customEnv);
 		expect(summary.rejections).toEqual({
-			total: 3,
+			total: 4,
 			install: 1,
-			ip: 1,
+			ip: 2,
 			guided: 1,
-			installs: 3,
 		});
+		expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM starter_rejections").first()).toEqual({ n: 3 });
+		expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM starter_rejections WHERE month = '2024-01'").first()).toEqual({ n: 0 });
 	});
 });

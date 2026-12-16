@@ -1019,7 +1019,7 @@ function statsPage(s: Record<string, unknown>): string {
 	const starter = (s.starter as {
 		month?: string; requests?: number; inputTokens?: number; outputTokens?: number;
 		estimatedCostUsd?: number; installs?: number;
-		rejections?: { total?: number; install?: number; ip?: number; guided?: number; installs?: number };
+		rejections?: { total?: number; install?: number; ip?: number; guided?: number };
 	} | undefined) ?? {};
 	const rej = starter.rejections ?? {};
 	const tokens = s.tokenUsage as { inputTokens: number; outputTokens: number; totalTokens: number; installs: number };
@@ -1117,7 +1117,6 @@ ${table("Feather Wand Free / Starter (current month)", ["Metric", "Value"], [
 	["Install cap rejections", Number(rej.install ?? 0)],
 	["Shared IP cap rejections", Number(rej.ip ?? 0)],
 	["Guided cap rejections", Number(rej.guided ?? 0)],
-	["Unique installs hit by 402", Number(rej.installs ?? 0)],
 ])}
 ${table("Feature usage (30d)", usageHead("Feature"), usageRows(usage))}
 ${table("Chat messages by provider (30d)", usageHead("Provider"), usageRows(chatProviders, "msg_"))}

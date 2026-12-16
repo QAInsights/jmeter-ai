@@ -4,11 +4,8 @@ CREATE INDEX IF NOT EXISTS starter_install_month_kind ON starter_messages(instal
 CREATE INDEX IF NOT EXISTS starter_ip_month ON starter_messages(ip_hash, month);
 
 CREATE TABLE IF NOT EXISTS starter_rejections (
-	id INTEGER PRIMARY KEY,
 	month TEXT NOT NULL,
-	day TEXT NOT NULL,
-	install_id TEXT NOT NULL,
-	reason TEXT NOT NULL
+	reason TEXT NOT NULL,
+	count INTEGER NOT NULL DEFAULT 0,
+	PRIMARY KEY (month, reason)
 );
-CREATE INDEX IF NOT EXISTS starter_rejections_month ON starter_rejections(month);
-CREATE INDEX IF NOT EXISTS starter_rejections_day ON starter_rejections(day);
