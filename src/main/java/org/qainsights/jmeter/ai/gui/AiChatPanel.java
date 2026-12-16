@@ -1591,8 +1591,8 @@ public class AiChatPanel
         syncCompactUpdateBadgeVisibility();
         if (headerPanel != null && headerActions != null && headerIdentity != null
                 && titleStack != null && sessionSidebar != null) {
-            refreshPanelMinimum();
             updateHeaderDensity(headerPanel.getWidth());
+            refreshPanelMinimum();
         }
         revalidate();
         repaint();
@@ -1974,6 +1974,7 @@ public class AiChatPanel
             boolean ultraNarrow = width > 0 && width < compactWithTitle;
             titleStack.setVisible(!ultraNarrow && (!narrow || !recordingEnabled));
             syncCompactUpdateBadgeVisibility();
+            refreshPanelMinimum();
         }
     }
 
@@ -2021,6 +2022,10 @@ public class AiChatPanel
     }
 
     private void refreshPanelMinimum() {
+        if (headerPanel == null || headerActions == null || headerIdentity == null
+                || titleStack == null || sessionSidebar == null) {
+            return;
+        }
         Insets headerInsets = headerPanel.getInsets();
         Insets actionsInsets = headerActions.getInsets();
         int gap = ((FlowLayout) headerActions.getLayout()).getHgap();

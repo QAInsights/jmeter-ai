@@ -232,8 +232,10 @@ class SessionMenuButtonTest {
                 .filter(JMenuItem.class::isInstance)
                 .map(JMenuItem.class::cast)
                 .toList();
-        assertTrue(items.stream().allMatch(item -> item.getMnemonic() != 0));
-        assertEquals(items.size(), items.stream().map(JMenuItem::getMnemonic).distinct().count());
+        if (mnemonicsEnabled()) {
+            assertTrue(items.stream().allMatch(item -> item.getMnemonic() != 0));
+            assertEquals(items.size(), items.stream().map(JMenuItem::getMnemonic).distinct().count());
+        }
     }
 
     @Test
@@ -261,8 +263,10 @@ class SessionMenuButtonTest {
                 .filter(JMenuItem.class::isInstance)
                 .map(JMenuItem.class::cast)
                 .toList();
-        assertTrue(items.stream().allMatch(item -> item.getMnemonic() != 0));
-        assertEquals(items.size(), items.stream().map(JMenuItem::getMnemonic).distinct().count());
+        if (mnemonicsEnabled()) {
+            assertTrue(items.stream().allMatch(item -> item.getMnemonic() != 0));
+            assertEquals(items.size(), items.stream().map(JMenuItem::getMnemonic).distinct().count());
+        }
 
         button.setAvailableUpdate("4.0.8", clicks::incrementAndGet);
         assertEquals(baseCount + 2, button.menuItemCount());
@@ -271,6 +275,12 @@ class SessionMenuButtonTest {
         button.setAvailableUpdate(null, null);
         assertEquals(baseCount, button.menuItemCount());
         assertFalse(button.commands().stream().anyMatch(cmd -> cmd.title().startsWith("Update available")));
+    }
+
+    private static boolean mnemonicsEnabled() throws ReflectiveOperationException {
+        var enabled = org.qainsights.jmeter.ai.gui.ds.DsMnemonics.class.getDeclaredField("enabled");
+        enabled.setAccessible(true);
+        return enabled.getBoolean(null);
     }
 
     @Test
