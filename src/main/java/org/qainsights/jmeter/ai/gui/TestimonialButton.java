@@ -21,7 +21,7 @@ class TestimonialButton extends QuietButton {
             iconOnly(UiTokens.HEADER_CONTROL_HEIGHT);
         }
         addActionListener(event -> Telemetry.record(TelemetryFeature.TESTIMONIAL_CLICK));
-        setToolTipText("Share a testimonial");
+        setToolTipText("Share a testimonial (enter a raffle to win a free 1-year JetBrains license)");
         getAccessibleContext().setAccessibleName("Share a testimonial");
     }
 

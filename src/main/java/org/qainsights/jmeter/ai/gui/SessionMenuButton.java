@@ -238,6 +238,8 @@ class SessionMenuButton extends QuietButton {
         }
         if (actions.testimonial() != null) {
             JMenuItem testimonial = new JMenuItem("Share a testimonial");
+            testimonial.setToolTipText(
+                    "Submit a testimonial to enter a raffle for a free 1-year JetBrains license.");
             testimonial.addActionListener(e -> actions.testimonial().run());
             menu.add(testimonial);
         }

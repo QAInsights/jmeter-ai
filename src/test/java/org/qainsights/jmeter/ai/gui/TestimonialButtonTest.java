@@ -22,7 +22,8 @@ class TestimonialButtonTest {
         assertEquals(16, button.getIcon().getIconHeight());
         assertEquals(UiTokens.HEADER_CONTROL_HEIGHT, button.getPreferredSize().width);
         assertEquals(UiTokens.HEADER_CONTROL_HEIGHT, button.getPreferredSize().height);
-        assertEquals("Share a testimonial", button.getToolTipText());
+        assertEquals("Share a testimonial (enter a raffle to win a free 1-year JetBrains license)",
+                button.getToolTipText());
         assertEquals("Share a testimonial",
                 button.getAccessibleContext().getAccessibleName());
     }
