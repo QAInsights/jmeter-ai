@@ -10,16 +10,29 @@ beforeEach(async () => {
 });
 
 describe("GET /v1/welcome", () => {
-	it("returns the default welcome cards with cache headers", async () => {
-		const res = await SELF.fetch("https://example.com/v1/welcome?version=4.0.3");
-		expect(res.status).toBe(200);
-		expect(res.headers.get("Cache-Control")).toContain("max-age=");
+	it("returns the upgrade card to <= 4.0.5 installs and omits it on 4.0.6+", async () => {
+		const oldRes = await SELF.fetch("https://example.com/v1/welcome?version=4.0.5");
+		expect(oldRes.status).toBe(200);
+		expect(oldRes.headers.get("Cache-Control")).toContain("max-age=");
 
-		const body = await res.json<{ version: number; cards: WelcomeCard[] }>();
-		expect(body.version).toBe(1);
-		expect(body.cards.map(c => c.id)).toEqual(["p95_bench", "feedback"]);
-		expect(body.cards[0].url).toBe("https://p95.qainsights.com/");
-		expect(body.cards[1].url).toBe("https://forms.gle/mtLxtx8Vi8re4R1o8");
+		const oldBody = await oldRes.json<{
+			version: number; latestVersion?: string; releaseUrl?: string; cards: WelcomeCard[];
+		}>();
+		expect(oldBody.version).toBe(1);
+		expect(oldBody.latestVersion).toBe("4.0.6");
+		expect(oldBody.releaseUrl).toBe("https://jmeter.ai/products/feather-wand/changelog/");
+		expect(oldBody.cards.map(c => c.id)).toEqual(["upgrade_4_0_6", "p95_bench", "feedback"]);
+		expect(oldBody.cards[0].url).toBe("https://jmeter.ai/products/feather-wand/changelog/");
+		expect(oldBody.cards[1].url).toBe("https://p95.qainsights.com/");
+		expect(oldBody.cards[2].url).toBe("https://forms.gle/mtLxtx8Vi8re4R1o8");
+
+		const currentRes = await SELF.fetch("https://example.com/v1/welcome?version=4.0.6");
+		expect(currentRes.status).toBe(200);
+		const currentBody = await currentRes.json<{
+			version: number; latestVersion?: string; releaseUrl?: string; cards: WelcomeCard[];
+		}>();
+		expect(currentBody.latestVersion).toBe("4.0.6");
+		expect(currentBody.cards.map(c => c.id)).toEqual(["p95_bench", "feedback"]);
 	});
 
 	it("filters cards by minVersion, maxVersion, and expiresAt", () => {

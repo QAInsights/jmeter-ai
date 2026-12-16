@@ -33,7 +33,7 @@ function stats(path: string, token?: string) {
 }
 
 beforeEach(async () => {
-	await env.DB.exec("DELETE FROM pings; DELETE FROM feature_counts;");
+	await env.DB.exec("DELETE FROM pings; DELETE FROM feature_counts; DELETE FROM starter_messages; DELETE FROM starter_usage; DELETE FROM starter_rejections;");
 });
 
 describe("stats auth", () => {
@@ -346,5 +346,105 @@ describe("test-run filtering, growth and engagement", () => {
 		expect(html).toContain("<td>Installs that sent a message</td><td>2 of 4 (50%)</td>");
 		expect(html).toContain("<td>Messages per active install</td><td>3.0</td>");
 		expect(html).toContain("<td>Messages per messaging install</td><td>6.0</td>");
+	});
+
+	it("tracks engaged activity and engaged retention separately from passive JMeter startups", async () => {
+		await insertPing("bootOnly", day(10), { plugin_version: "4.0.5" });
+		await insertPing("bootOnly", day(0), { plugin_version: "4.0.5" });
+		await insertPing("engagedRetained", day(10), { plugin_version: "4.0.6" });
+		await insertPing("engagedRetained", day(2), { plugin_version: "4.0.6" });
+		await insertPing("engagedPrevWeek", day(9), { plugin_version: "4.0.6" });
+		await insertPing("engagedToday", day(0), { plugin_version: "4.0.6" });
+		await insertPing("testUser", day(0), { plugin_version: "4.0.6" });
+
+		await env.DB.prepare(
+			`INSERT INTO feature_counts (install_id, day, feature, count) VALUES
+			 ('bootOnly', ?1, 'wcard_imp_p95_bench', 3),
+			 ('bootOnly', ?2, 'welcome_no_provider', 1),
+			 ('bootOnly', ?2, 'setup_auto_open', 1),
+			 ('bootOnly', ?2, 'first_run_shown', 1),
+			 ('bootOnly', ?2, 'toolfail_add_element', 2),
+			 ('engagedRetained', ?1, 'panel_open', 1),
+			 ('engagedRetained', ?3, 'cmd_load', 2),
+			 ('engagedPrevWeek', ?4, 'mcp_tool_call', 5),
+			 ('engagedToday', ?2, 'extract_opened', 1),
+			 ('testUser', ?2, 'tool_boom', 1),
+			 ('testUser', ?2, 'chat_message', 10)`
+		).bind(day(10), day(0), day(2), day(9)).run();
+
+		const s = await (await stats(`/v1/stats?token=${TOKEN}`)).json() as any;
+
+		expect(s.dau).toBe(2);
+		expect(s.mau).toBe(4);
+		expect(s.engaged).toEqual({
+			dau: 1,
+			wau: 2,
+			wauPrev: 2,
+			mau: 3,
+			retention: [
+				{ days: 1, cohort: 2, retained: 1 },
+				{ days: 7, cohort: 2, retained: 1 },
+				{ days: 30, cohort: 0, retained: 0 },
+			],
+		});
+
+		const html = await (await stats(`/stats?token=${TOKEN}`)).text();
+		expect(html).toContain("Engaged WAU");
+		expect(html).toContain("Engaged MAU");
+		expect(html).toContain("Engaged retention (all time)");
+		expect(html).toContain("75% of active installs");
+	});
+
+	it("buckets 30d activation by plugin version cohort and renders starter monthly breakdown", async () => {
+		await insertPing("u1", day(0), { plugin_version: "4.0.6" });
+		await insertPing("u2", day(1), { plugin_version: "4.0.10" });
+		await insertPing("u3", day(2), { plugin_version: "4.0.6" });
+		await insertPing("u4", day(3), { plugin_version: "4.0.5" });
+		await insertPing("u5", day(4), { plugin_version: "3.9.0" });
+		await insertPing("u6", day(5), { plugin_version: "unknown" });
+
+		await env.DB.prepare(
+			`INSERT INTO feature_counts (install_id, day, feature, count) VALUES
+			 ('u1', ?1, 'panel_open', 1), ('u1', ?1, 'chat_message', 3),
+			 ('u2', ?2, 'agent_run', 2),
+			 ('u3', ?3, 'wcard_imp_p95_bench', 2),
+			 ('u4', ?4, 'load_toolbar_open', 1),
+			 ('u5', ?5, 'welcome_no_provider', 1),
+			 ('u6', ?6, 'tool_add_element', 4)`
+		).bind(day(0), day(1), day(2), day(3), day(4), day(5)).run();
+
+		const month = new Date().toISOString().slice(0, 7);
+		const today = day(0);
+		await env.DB.prepare(
+			`INSERT INTO starter_usage (month, install_id, upstream, input_tokens, output_tokens, cost_usd, attempt_id)
+			 VALUES (?, 'u1', 'primary', 1000, 500, 0.00014, 'att-1')`
+		).bind(month).run();
+		await env.DB.prepare(
+			`INSERT INTO starter_rejections (month, day, install_id, reason) VALUES
+			 (?1, ?2, 'u1', 'install'), (?1, ?2, 'u2', 'ip'), (?1, ?2, 'u3', 'guided')`
+		).bind(month, today).run();
+
+		const s = await (await stats(`/v1/stats?token=${TOKEN}`)).json() as any;
+
+		expect(s.activationByCohort).toEqual([
+			{ cohort: "4.0.6+", installs: 3, engagedInstalls: 2, messagingInstalls: 2, messages: 5 },
+			{ cohort: "4.0.1–4.0.5", installs: 1, engagedInstalls: 1, messagingInstalls: 0, messages: 0 },
+			{ cohort: "<= 4.0.0", installs: 1, engagedInstalls: 0, messagingInstalls: 0, messages: 0 },
+			{ cohort: "Other / unknown", installs: 1, engagedInstalls: 1, messagingInstalls: 0, messages: 0 },
+		]);
+		expect(s.starter.rejections).toEqual({
+			total: 3, install: 1, ip: 1, guided: 1, installs: 3,
+		});
+
+		const html = await (await stats(`/stats?token=${TOKEN}`)).text();
+		expect(html).toContain("Activation by version cohort (30d)");
+		expect(html).toContain("<td>4.0.6+</td><td>3</td><td>2 (67%)</td><td>2 (67%)</td><td>5</td>");
+		expect(html).toContain("<td>4.0.1–4.0.5</td><td>1</td><td>1 (100%)</td><td>0 (0%)</td><td>0</td>");
+		expect(html).toContain("<td>&lt;= 4.0.0</td><td>1</td><td>0 (0%)</td><td>0 (0%)</td><td>0</td>");
+		expect(html).toContain("Feather Wand Free / Starter (current month)");
+		expect(html).toContain("<td>Estimated spend</td><td>$0.0001</td>");
+		expect(html).toContain("<td>Quota rejections (402) total</td><td>3</td>");
+		expect(html).toContain("<td>Shared IP cap rejections</td><td>1</td>");
+		expect(html).toContain("<td>Guided cap rejections</td><td>1</td>");
 	});
 });

@@ -12,10 +12,24 @@ export interface WelcomeCard {
 
 export interface WelcomePayload {
 	version: number;
+	latestVersion?: string;
+	releaseUrl?: string;
 	cards: WelcomeCard[];
 }
 
+export const LATEST_PLUGIN_VERSION = "4.0.6";
+export const LATEST_RELEASE_URL = "https://jmeter.ai/products/feather-wand/changelog/";
+
 export const WELCOME_CARDS: readonly WelcomeCard[] = [
+	{
+		id: "upgrade_4_0_6",
+		icon: "announcement",
+		title: "Feather Wand 4.0.6 is out",
+		description: "Try the 60-second Guided First Run, Sessions sidebar, live Plan Review, and Agent Mode fixes. Update in Plugins Manager.",
+		cta: "See what's new & update",
+		url: LATEST_RELEASE_URL,
+		maxVersion: "4.0.5",
+	},
 	{
 		id: "p95_bench",
 		icon: "benchmark",
@@ -129,6 +143,8 @@ export function handleWelcome(request: Request, cards: readonly WelcomeCard[] = 
 	const pluginVersion = url.searchParams.get("version");
 	const payload: WelcomePayload = {
 		version: 1,
+		latestVersion: LATEST_PLUGIN_VERSION,
+		releaseUrl: LATEST_RELEASE_URL,
 		cards: filterWelcomeCards(cards, pluginVersion),
 	};
 	return new Response(JSON.stringify(payload), {
