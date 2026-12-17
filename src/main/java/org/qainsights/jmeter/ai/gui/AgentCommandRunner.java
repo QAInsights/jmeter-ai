@@ -289,7 +289,8 @@ final class AgentCommandRunner {
                                                 editedPlan.set(true);
                                             }
                                         }, testRunController, review, cb::dialogParent,
-                                        new TranscriptQuestionAsker(cb, cancelled::get)),
+                                        new TranscriptQuestionAsker(cb, cancelled::get),
+                                        cb::findAttachedApiSource),
                                 cancelled::get);
                     } finally {
                         glowController.onRunFinished();

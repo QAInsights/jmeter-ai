@@ -91,6 +91,14 @@ public interface CommandCallback {
         return turns;
     }
 
+    /**
+     * The parsed OpenAPI/Swagger document or HAR recording attached under {@code fileName},
+     * or null when there is none. Default has no attachments.
+     */
+    default org.qainsights.jmeter.ai.service.apiimport.ApiSource findAttachedApiSource(String fileName) {
+        return null;
+    }
+
     // --- Shared data ---
 
     String getSelectedModel();

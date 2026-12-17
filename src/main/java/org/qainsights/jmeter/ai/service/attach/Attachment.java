@@ -16,6 +16,7 @@ public final class Attachment {
     private final boolean image;
     private final String mimeType;
     private final String base64Data;
+    private final org.qainsights.jmeter.ai.service.apiimport.ApiSource apiSource;
     private FileContentPreparer.Mode mode;
     private String preparedContent;
 
@@ -27,6 +28,8 @@ public final class Attachment {
         this.image = false;
         this.mimeType = null;
         this.base64Data = null;
+        this.apiSource = org.qainsights.jmeter.ai.service.apiimport.ApiSourceParser
+                .parse(this.fileName, this.rawContent).orElse(null);
         setMode(mode);
     }
 
@@ -34,6 +37,7 @@ public final class Attachment {
         this.id = id;
         this.fileName = fileName == null ? "pasted-image.png" : fileName;
         this.rawContent = "";
+        this.apiSource = null;
         this.sizeBytes = sizeBytes;
         this.image = true;
         this.mimeType = mimeType == null ? "image/png" : mimeType;
@@ -95,7 +99,8 @@ public final class Attachment {
             return;
         }
         this.mode = mode == null ? FileContentPreparer.defaultMode() : mode;
-        this.preparedContent = FileContentPreparer.prepare(fileName, rawContent, this.mode);
+        this.preparedContent = FileContentPreparer.prepare(fileName, rawContent, this.mode,
+                this.mode == FileContentPreparer.Mode.RAW ? null : apiSource);
     }
 
     /** The processed text to inline into a request (already wrapped in {@code <attached>}). */
@@ -115,7 +120,13 @@ public final class Attachment {
 
     /** Human-readable chip label: name + size + mode. */
     public String chipLabel() {
-        return fileName + " · " + formatSize(sizeBytes) + " · " + modeLabel();
+        return fileName + " · " + formatSize(sizeBytes) + " · " + modeLabel()
+                + (apiSource == null ? "" : " · " + apiSource.chipLabel());
+    }
+
+    /** The requests read from this file when it is an OpenAPI/Swagger document or HAR recording, else null. */
+    public org.qainsights.jmeter.ai.service.apiimport.ApiSource getApiSource() {
+        return apiSource;
     }
 
     private String modeLabel() {

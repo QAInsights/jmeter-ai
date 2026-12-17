@@ -25,6 +25,7 @@ import org.qainsights.jmeter.ai.agent.schema.SchemaGrounding;
 import org.qainsights.jmeter.ai.agent.tool.AgentToolRegistry;
 import org.qainsights.jmeter.ai.agent.tool.Tool;
 import org.qainsights.jmeter.ai.agent.tool.handlers.AskUserHandler;
+import org.qainsights.jmeter.ai.agent.tool.handlers.ImportRequestsHandler;
 import org.qainsights.jmeter.ai.agent.tool.ToolConfirmationGate;
 import org.qainsights.jmeter.ai.agent.jmeter.InteractivePlanReview;
 import org.qainsights.jmeter.ai.agent.jmeter.SwingToolConfirmationGate;
@@ -81,6 +82,15 @@ public final class JMeterAgent {
             Arrays.asList(DeleteElementHandler.DELETE_ELEMENT, MoveElementHandler.MOVE_ELEMENT,
                     OpenPlanHandler.OPEN_PLAN, ImportPlanContentHandler.IMPORT_PLAN_CONTENT,
                     ApplyCorrelationHandler.APPLY_CORRELATION, ParameterizeValuesHandler.PARAMETERIZE_VALUES)));
+
+    static final String IMPORT_REQUESTS_INSTRUCTIONS = "Attached API files: when an attachment is an OpenAPI/"
+            + "Swagger description or a HAR recording, you see a numbered summary of its requests, not the file. "
+            + "To build a test from it call import_requests with the file name; never recreate its requests "
+            + "one by one with add_element. Before importing, if the user did not say which requests they "
+            + "want, which host to test, or the load to apply, ask with ask_user when it is available, offering "
+            + "the main groups of requests as options. After importing, set what the user asked for (users, "
+            + "ramp-up, think time, assertions), define the variables the result lists, and offer correlation "
+            + "for recorded values.";
 
     static final String ASK_USER_INSTRUCTIONS = "Asking the user: when required intent is missing and you cannot "
             + "read it from the test plan, call ask_user instead of ending your reply with a question or guessing. "
@@ -467,6 +477,13 @@ public final class JMeterAgent {
                 registry.register(askUser);
             }
         }
+        if (sinks.apiSources() != null) {
+            Tool importRequests = new ImportRequestsHandler(sinks.apiSources()).tool();
+            fullRegistry.register(importRequests);
+            if (registry != fullRegistry) {
+                registry.register(importRequests);
+            }
+        }
         AgentToolExpander expander = AgentToolExpander.registerIfEnabled(requestRouter, routingMessage,
                 fullRegistry, registry, decision, sinks.routingNotice());
         List<ToolSpec> specs = registry.getSpecs();
@@ -520,6 +537,9 @@ public final class JMeterAgent {
         }
         if (registry.isRegistered(AskUserHandler.ASK_USER)) {
             systemPrompt += "\n\n" + ASK_USER_INSTRUCTIONS;
+        }
+        if (registry.isRegistered(ImportRequestsHandler.IMPORT_REQUESTS)) {
+            systemPrompt += "\n\n" + IMPORT_REQUESTS_INSTRUCTIONS;
         }
         if (extraInstructions != null && !extraInstructions.isBlank()) {
             systemPrompt += "\n\n" + extraInstructions.trim();

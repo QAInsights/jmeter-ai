@@ -78,7 +78,7 @@
 | 📈 **Workload Designer** | Describe sample or message rates, iterations, users and generator hosts. Preview the sampler mix and closed-model load shape, apply JMeter properties and copy a ready CLI command without an AI call. |
 | 🔔 **Audio Chime** | Optional sound notification when AI finishes responding. |
 | 🐾 **Companion Pet** | A draggable animated pet that reacts to your test runs: cheers on success, frowns on failures. Pick from quill, glim, peacock, or monkey. |
-| 🤖 **Agent Mode** | AI autonomously edits your test plan through 25 tools with API-backed Claude, OpenAI, Gemini, DeepSeek, Grok, OpenRouter, Meta Muse, or the ChatGPT/Codex, Claude Code, and OpenCode CLI providers. |
+| 🤖 **Agent Mode** | AI autonomously edits your test plan through 26 tools with API-backed Claude, OpenAI, Gemini, DeepSeek, Grok, OpenRouter, Meta Muse, or the ChatGPT/Codex, Claude Code, and OpenCode CLI providers. |
 | 💬 **Agent questions** | When the agent needs information it cannot read from the plan, it shows a question card with option buttons, checkboxes, and a text field, then continues the same run with your answer. |
 | 🛠️ **Make it pass** | Run a plan once with one user, let a restricted Agent repair failures, and verify each round with a real JMeter run. |
 | **Jev Smart Routing** | Optional TypeSafe Jev (or OpenAI Decisions, OpenRouter Decisions with Microsoft-Decision-1, or local EmbeddingGemma through Ollama) intent routing gives Agent Mode a focused tool pack, with a visible route/confidence card and automatic full-tool fallback. |
@@ -772,7 +772,7 @@ See [Agent settings](docs/configuration.md#agent-settings) for approval defaults
 
 ### Available Tools
 
-The agent has 25 tools at its disposal. Jev Smart Routing can advertise a focused subset for one request, but all tools remain available through the standard fallback:
+The agent has 26 tools at its disposal. Jev Smart Routing can advertise a focused subset for one request, but all tools remain available through the standard fallback:
 
 **Read**
 
@@ -830,6 +830,7 @@ Before a plugin-initiated run, `run_test`, `get_test_results`, Make it pass, and
 | Tool | What it does |
 |------|--------------|
 | `ask_user` | Shows up to four questions in a [question card](#questions-from-the-agent), each with up to six options, optional multiple choice, and a text field, then returns your answers. Chat panel only. |
+| `import_requests` | Adds the requests of an attached OpenAPI/Swagger document or HAR recording as HTTP Request samplers in one step: a new Thread Group with HTTP Request Defaults, or under a parent you name. Takes an optional selection and target host. Chat panel only. |
 
 #### Parameterize values through Agent Mode or MCP
 
@@ -1037,14 +1038,25 @@ Pending attachments appear as **chips** above the input (name · size · mode). 
 - If the currently selected model does not support images, Feather Wand skips the upload and shows a brief inline notice above the input box without modal popups. Switching to a text-only model later in the same chat omits earlier images cleanly so text follow-ups keep working.
 - Attached images are preserved when chats are autosaved and restored from **Recent chats**.
 
+#### Import an API spec or HAR
+
+Attach an OpenAPI 3 or Swagger 2 description (JSON or YAML) or a browser `.har` recording in Agent Mode and ask for a test, for example "build a load test from this".
+
+- **What the model sees:** a numbered list of the operations or recorded requests with servers and auth schemes, not the file. HAR response bodies are dropped when the file is attached, and static assets (images, scripts, styles, fonts) are left out. The chip shows what was detected, for example `OpenAPI, 42 operations`.
+- **How requests are added:** the agent calls `import_requests`, which reads the whole attached file and creates the samplers with their paths, query and form parameters, headers and bodies. No model call is involved, so nothing is dropped or reworded. By default they go into a new Thread Group with HTTP Request Defaults (plus a Cookie Manager for a HAR); the open plan is never replaced. The change goes through [plan review](#plan-review-and-approval-modes) like any other edit.
+- **Subset and host:** the agent can import selected requests by number, range or operation id, and point them at another host such as staging. If you did not say which, it asks with a [question card](#questions-from-the-agent). One call imports at most 200 requests.
+- **Credentials:** `Cookie` headers are not copied. `Authorization`, API key, token and CSRF headers become JMeter variables such as `${authorization}`, and the agent lists the variables left to define. OpenAPI path parameters become variables such as `${petId}`.
+- **Bodies from a spec:** examples and defaults are used when the spec has them, otherwise placeholder values by type.
+- **Not covered:** fetching a spec from a URL, Postman collections, cURL, multipart uploads, GraphQL and gRPC. Raw mode sends the file text as is and turns the import off for that attachment.
+
 **Smart vs. raw processing:**
 
 | Mode | What the model receives |
 |---|---|
-| **smart** (default) | `.jtl`/`.csv` results → compact digest: sample count, error rate, avg/median/p90/p95/p99, throughput, per-label breakdown, slowest + failing samples. Log files → ERROR/WARN lines (capped), counts by logger, exceptions with stack lines, first/last lines. Other text → head + tail excerpt. |
+| **smart** (default) | `.jtl`/`.csv` results → compact digest: sample count, error rate, avg/median/p90/p95/p99, throughput, per-label breakdown, slowest + failing samples. Log files → ERROR/WARN lines (capped), counts by logger, exceptions with stack lines, first/last lines. OpenAPI/Swagger (JSON or YAML) and `.har` files → numbered request list (see [Import an API spec or HAR](#import-an-api-spec-or-har)). Other text → head + tail excerpt. |
 | **raw** | Head + tail of the file within the character budget, with an explicit truncation marker. |
 
-Attachments are inlined as text at request time, so they work on **every provider** - no vision or document-upload capability needed. Follow-up questions re-include the file automatically until the history window trims it. Each message can carry up to 3 attachments (configurable), files up to 10 MB, and only valid UTF-8 text files are accepted.
+Attachments are inlined as text at request time, so they work on **every provider** - no vision or document-upload capability needed. Follow-up questions re-include the file automatically until the history window trims it. Each message can carry up to 3 attachments (configurable), files up to 10 MB (`.har` recordings up to 50 MB), and only valid UTF-8 text files are accepted.
 
 ```properties
 # Processing mode: smart (default) or raw

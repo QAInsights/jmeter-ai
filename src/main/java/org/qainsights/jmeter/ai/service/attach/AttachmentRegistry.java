@@ -128,6 +128,27 @@ public class AttachmentRegistry {
     }
 
     /** Removes and returns the attachment with the given id (null when absent). */
+    /**
+     * The parsed OpenAPI/Swagger document or HAR recording attached under {@code fileName}
+     * (newest first), or the only such attachment when the name does not match; null if none.
+     */
+    public synchronized org.qainsights.jmeter.ai.service.apiimport.ApiSource findApiSource(String fileName) {
+        List<Attachment> candidates = new ArrayList<>();
+        for (Attachment attachment : byId.values()) {
+            if (attachment.getApiSource() != null && attachment.getMode() == FileContentPreparer.Mode.SMART) {
+                candidates.add(attachment);
+            }
+        }
+        String wanted = fileName == null ? "" : fileName.trim();
+        for (int i = candidates.size() - 1; i >= 0; i--) {
+            String name = candidates.get(i).getFileName();
+            if (name.equals(wanted) || FileContentPreparer.sanitizeName(name).equals(wanted)) {
+                return candidates.get(i).getApiSource();
+            }
+        }
+        return candidates.size() == 1 ? candidates.get(0).getApiSource() : null;
+    }
+
     public synchronized Attachment remove(String id) {
         pendingIds.remove(id);
         return byId.remove(id);

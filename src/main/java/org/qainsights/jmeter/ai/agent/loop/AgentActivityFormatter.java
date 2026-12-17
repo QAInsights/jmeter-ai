@@ -35,6 +35,7 @@ final class AgentActivityFormatter {
             case "save_plan" -> "\u2192 Save test plan";
             case "open_plan" -> "\u2192 Open test plan " + shortString(args.get("file_path"));
             case "import_plan_content" -> "\u2192 Import JMX test plan";
+            case "import_requests" -> "\u2192 Import requests from " + shortString(args.get("file"));
             case "find_correlation_candidates" -> "\u2192 Scan for dynamic correlation values";
             case "apply_correlation" -> "\u2192 Apply correlation extractors";
             case "parameterize_values" -> "\u2192 Parameterize " + shortString(args.get("element_id"));

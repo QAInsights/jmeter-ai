@@ -104,6 +104,12 @@
             <artifactId>jackson-databind</artifactId>
             <version>2.21.5</version>
         </dependency>
+        <!-- YAML OpenAPI/Swagger attachments. Relocated in the shaded jar. -->
+        <dependency>
+            <groupId>org.yaml</groupId>
+            <artifactId>snakeyaml</artifactId>
+            <version>2.4</version>
+        </dependency>
         <dependency>
             <groupId>io.github.ollama4j</groupId>
             <artifactId>ollama4j</artifactId>
@@ -440,6 +446,10 @@
                                 <relocation>
                                     <pattern>io.netty</pattern>
                                     <shadedPattern>org.qainsights.jmeter.ai.shaded.io.netty</shadedPattern>
+                                </relocation>
+                                <relocation>
+                                    <pattern>org.yaml.snakeyaml</pattern>
+                                    <shadedPattern>org.qainsights.jmeter.ai.shaded.org.yaml.snakeyaml</shadedPattern>
                                 </relocation>
                             </relocations>
                             <transformers>

@@ -1,5 +1,7 @@
 package org.qainsights.jmeter.ai.gui;
 
+import org.qainsights.jmeter.ai.service.apiimport.ApiSourceParser;
+import org.qainsights.jmeter.ai.service.apiimport.HarParser;
 import java.awt.Cursor;
 import java.awt.FlowLayout;
 import java.awt.Font;
@@ -36,6 +38,9 @@ class AttachmentBar extends JPanel {
 
     /** Files larger than this are rejected (they're for the smart digests anyway). */
     static final long MAX_FILE_BYTES = 10L * 1024 * 1024;
+
+    /** HAR recordings are mostly response bodies, which are stripped on attach, so they get a higher limit. */
+    static final long MAX_HAR_BYTES = 50L * 1024 * 1024;
 
     private static final Logger log = LoggerFactory.getLogger(AttachmentBar.class);
 
@@ -238,6 +243,9 @@ class AttachmentBar extends JPanel {
      * binary files rejected with a friendly message.
      */
     static String readCapped(File file) throws java.io.IOException {
+        if (ApiSourceParser.isHarFileName(file.getName())) {
+            return readHar(file);
+        }
         try (java.io.InputStream in = Files.newInputStream(file.toPath())) {
             byte[] bytes = in.readNBytes((int) MAX_FILE_BYTES + 1);
             if (bytes.length > MAX_FILE_BYTES) {
@@ -255,14 +263,49 @@ class AttachmentBar extends JPanel {
         }
     }
 
+    /** Reads a HAR recording without its response bodies, refusing input past {@link #MAX_HAR_BYTES}. */
+    private static String readHar(File file) throws java.io.IOException {
+        try (java.io.InputStream raw = Files.newInputStream(file.toPath());
+             java.io.InputStream in = new java.io.FilterInputStream(raw) {
+                 private long read;
+
+                 @Override
+                 public int read() throws java.io.IOException {
+                     int value = super.read();
+                     count(value < 0 ? 0 : 1);
+                     return value;
+                 }
+
+                 @Override
+                 public int read(byte[] buffer, int offset, int length) throws java.io.IOException {
+                     int count = super.read(buffer, offset, length);
+                     count(Math.max(count, 0));
+                     return count;
+                 }
+
+                 private void count(int bytes) throws java.io.IOException {
+                     read += bytes;
+                     if (read > MAX_HAR_BYTES) {
+                         throw new java.io.IOException("file exceeds 50 MB (re-verified at read time)");
+                     }
+                 }
+             }) {
+            return HarParser.slim(in);
+        } catch (com.fasterxml.jackson.core.JacksonException e) {
+            throw new java.io.IOException("not a valid HAR (JSON) file", e);
+        }
+    }
+
     /** Cheap pre-read checks (no I/O beyond file.length()); reports and returns false on rejection. */
     private boolean validate(File file) {
         if (file == null || !file.isFile()) {
             systemMessage.accept("Couldn't read that file.");
             return false;
         }
-        if (file.length() > MAX_FILE_BYTES) {
-            systemMessage.accept(file.getName() + " is larger than 10 MB - attach a smaller excerpt instead.");
+        boolean har = ApiSourceParser.isHarFileName(file.getName());
+        if (file.length() > (har ? MAX_HAR_BYTES : MAX_FILE_BYTES)) {
+            systemMessage.accept(file.getName() + " is larger than " + (har ? "50" : "10")
+                    + " MB - attach a smaller " + (har ? "recording" : "excerpt") + " instead.");
             return false;
         }
         if (!registry.canAddMore()) {
