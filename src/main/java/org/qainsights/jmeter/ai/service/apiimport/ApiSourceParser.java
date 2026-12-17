@@ -32,6 +32,8 @@ public final class ApiSourceParser {
      *
      * @return the requests found, or empty when the file is something else or cannot be parsed
      */
+    private static final int MAX_YAML_NODES = 2_000_000;
+
     public static Optional<ApiSource> parse(String fileName, String content) {
         if (content == null || content.isBlank()) {
             return Optional.empty();
@@ -54,10 +56,31 @@ public final class ApiSourceParser {
             options.setCodePointLimit(Integer.MAX_VALUE);
             options.setMaxAliasesForCollections(200);
             Object loaded = new Yaml(new SafeConstructor(options)).load(content);
+            if (!withinBudget(loaded, new int[] {MAX_YAML_NODES}, 0)) {
+                return Optional.empty();
+            }
             return fromTree(MAPPER.valueToTree(loaded));
         } catch (Exception | StackOverflowError e) {
             return Optional.empty();
         }
+    }
+
+    /**
+     * Counts the values a loaded YAML document expands to, aliases included, and stops at the
+     * budget, so nested aliases cannot grow a small file into a huge tree.
+     */
+    private static boolean withinBudget(Object value, int[] remaining, int depth) {
+        if (--remaining[0] < 0 || depth > 200) {
+            return false;
+        }
+        Iterable<?> children = value instanceof java.util.Map<?, ?> map ? map.values()
+                : value instanceof Iterable<?> list ? list : java.util.List.of();
+        for (Object child : children) {
+            if (!withinBudget(child, remaining, depth + 1)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static Optional<ApiSource> fromTree(JsonNode root) {
