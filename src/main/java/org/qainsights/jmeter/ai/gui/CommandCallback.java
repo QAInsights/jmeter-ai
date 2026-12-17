@@ -111,6 +111,10 @@ public interface CommandCallback {
         card.rejectUnavailable();
     }
 
+    default void appendQuestionCard(QuestionCard card) {
+        card.unavailable();
+    }
+
     default boolean canUndoPlanReview() {
         return false;
     }

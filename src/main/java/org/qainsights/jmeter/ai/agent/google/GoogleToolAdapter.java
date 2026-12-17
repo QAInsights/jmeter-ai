@@ -149,6 +149,16 @@ public final class GoogleToolAdapter {
         if (items != null) {
             schema.items(toSchema(items));
         }
+        if (fragment.get("properties") instanceof Map<?, ?> nested) {
+            Map<String, Schema> properties = new LinkedHashMap<>();
+            for (Map.Entry<?, ?> property : nested.entrySet()) {
+                properties.put(String.valueOf(property.getKey()), toSchema(property.getValue()));
+            }
+            schema.properties(properties);
+        }
+        if (fragment.get("required") instanceof List<?> required) {
+            schema.required(required.stream().map(String::valueOf).toList());
+        }
         return schema.build();
     }
 }

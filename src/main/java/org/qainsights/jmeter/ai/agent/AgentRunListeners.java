@@ -10,12 +10,13 @@ import org.qainsights.jmeter.ai.agent.jmeter.TestRunSummary;
 import org.qainsights.jmeter.ai.agent.jmeter.TestRunController;
 import org.qainsights.jmeter.ai.agent.loop.AssistantTurn;
 import org.qainsights.jmeter.ai.agent.loop.ToolOutcome;
+import org.qainsights.jmeter.ai.agent.tool.UserQuestionGate;
 
 /**
  * The optional per-run callbacks {@link JMeterAgent} reports to: tool-activity
  * progress lines, tool-call starts (for the tree activity cue), streamed reasoning,
  * Jev routing/expansion notices, Jev failure-triage notices, and completed test-result
- * summaries, and completed tool calls. Any slot may be null; {@link #empty()} is the no-op bundle for callers that
+ * summaries, completed tool calls, and the gate behind the {@code ask_user} tool. Any slot may be null; {@link #empty()} is the no-op bundle for callers that
  * want none of them.
  */
 public record AgentRunListeners(Consumer<String> progress,
@@ -27,7 +28,22 @@ public record AgentRunListeners(Consumer<String> progress,
                                 BiConsumer<AssistantTurn.ToolCall, ToolOutcome> toolCompleted,
                                 TestRunController testRunController,
                                 InteractivePlanReview planReview,
-                                Supplier<Component> dialogParent) {
+                                Supplier<Component> dialogParent,
+                                UserQuestionGate userQuestions) {
+
+    public AgentRunListeners(Consumer<String> progress,
+                             Consumer<AssistantTurn.ToolCall> toolCallStarted,
+                             Consumer<String> reasoning,
+                             Consumer<AgentRequestRouter.Notice> routingNotice,
+                             Consumer<TriageNotice> triageNotice,
+                             Consumer<TestRunSummary> testResults,
+                             BiConsumer<AssistantTurn.ToolCall, ToolOutcome> toolCompleted,
+                             TestRunController testRunController,
+                             InteractivePlanReview planReview,
+                             Supplier<Component> dialogParent) {
+        this(progress, toolCallStarted, reasoning, routingNotice, triageNotice, testResults, toolCompleted,
+                testRunController, planReview, dialogParent, null);
+    }
 
     public AgentRunListeners(Consumer<String> progress,
                              Consumer<AssistantTurn.ToolCall> toolCallStarted,

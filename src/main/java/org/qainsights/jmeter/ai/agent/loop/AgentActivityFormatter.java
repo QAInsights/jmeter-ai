@@ -39,6 +39,7 @@ final class AgentActivityFormatter {
             case "apply_correlation" -> "\u2192 Apply correlation extractors";
             case "parameterize_values" -> "\u2192 Parameterize " + shortString(args.get("element_id"));
             case "expand_tools" -> "\u2192 Load additional tools";
+            case "ask_user" -> "\u2192 Ask the user";
             default -> "\u2192 " + humanize(name) + targetSuffix(args);
         };
     }
@@ -78,6 +79,10 @@ final class AgentActivityFormatter {
     static String formatResult(AssistantTurn.ToolCall call, ToolOutcome outcome) {
         Map<String, Object> args = call.getArguments();
         String content = outcome.getContent();
+        if ("ask_user".equals(call.getName()) && !outcome.isError()) {
+            // Answers may hold credentials the user typed; the question card already shows them to the user.
+            return "Answers received.";
+        }
         if ("update_element_property".equals(call.getName()) && args != null
                 && SafeText.isSensitiveFieldName(propertyName(args))) {
             if (!outcome.isError()) {
