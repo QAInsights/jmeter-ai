@@ -134,6 +134,7 @@ class QuestionCardTest {
             QuestionCard card = card(SINGLE);
             card.stopped();
             assertEquals("Stopped", card.statusText());
+            assertEquals(List.of("Which environment?", "Not answered"), card.summaryLines());
             assertTrue(answers.isEmpty());
         });
     }

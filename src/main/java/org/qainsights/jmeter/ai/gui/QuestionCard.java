@@ -154,7 +154,8 @@ final class QuestionCard extends DsCard {
             WrapText question = new WrapText(questions.get(i).question());
             secondaryTexts.add(question);
             column.add(question);
-            WrapText answer = new WrapText(describe(answers.get(i)));
+            WrapText answer = new WrapText("Stopped".equals(label) && answers.get(i).skipped()
+                    ? "Not answered" : describe(answers.get(i)));
             primaryTexts.add(answer);
             column.add(answer);
         }
