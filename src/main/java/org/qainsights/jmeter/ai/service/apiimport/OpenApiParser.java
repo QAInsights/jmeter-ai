@@ -44,8 +44,8 @@ final class OpenApiParser {
 
     private ApiSource parse() {
         List<String> servers = servers();
-        URI base = servers.isEmpty() ? null : uri(servers.get(0));
-        String basePath = base == null || base.getRawPath() == null ? "" : base.getRawPath().replaceAll("/+$", "");
+        String rootServer = servers.isEmpty() ? (swagger2 ? root.path("basePath").asText("") : "")
+                : servers.get(0);
         Map<String, JsonNode> schemes = securitySchemes();
         List<ImportedRequest> requests = new ArrayList<>();
         Iterator<Map.Entry<String, JsonNode>> paths = root.path("paths").fields();
@@ -57,8 +57,17 @@ final class OpenApiParser {
                 if (!operation.isObject()) {
                     continue;
                 }
+                String server = rootServer;
+                for (JsonNode holder : List.of(operation, pathItem)) {
+                    List<String> own = swagger2 ? List.<String>of() : servers(holder);
+                    if (!own.isEmpty()) {
+                        server = own.get(0);
+                        break;
+                    }
+                }
+                URI base = uri(server);
                 requests.add(operation(requests.size() + 1, method.toUpperCase(Locale.ROOT), pathEntry.getKey(),
-                        pathItem, operation, base, basePath, schemes));
+                        pathItem, operation, base, basePath(base, server), schemes));
             }
         }
         List<String> auth = new ArrayList<>();
@@ -87,8 +96,8 @@ final class OpenApiParser {
         for (JsonNode parameter : parameters.values()) {
             String name = parameter.path("name").asText("");
             switch (parameter.path("in").asText("")) {
-                case "query" -> query.add(new Pair(name, text(parameterValue(parameter))));
-                case "header" -> headers.add(new Pair(name, text(parameterValue(parameter))));
+                case "query" -> addParameter(query, parameter, true);
+                case "header" -> addParameter(headers, parameter, false);
                 case "formData" -> form.add(new Pair(name, text(parameterValue(parameter))));
                 case "body" -> {
                     body = json(example(parameter.path("schema"), parameter, 0));
@@ -149,6 +158,45 @@ final class OpenApiParser {
                 body, note);
     }
 
+    /** Path prefix of a server URL; a relative server such as {@code /api/v3} is all prefix. */
+    private static String basePath(URI base, String server) {
+        String path = base != null ? base.getRawPath() : server.startsWith("/") ? server.split("[?#]")[0] : "";
+        return path == null ? "" : path.replaceAll("/+$", "");
+    }
+
+    /** Adds a query or header parameter; credentials become variables and arrays are serialized. */
+    private void addParameter(List<Pair> target, JsonNode parameter, boolean query) {
+        String name = parameter.path("name").asText("");
+        if (SensitiveHeaders.secret(name)) {
+            String variable = SensitiveHeaders.variableFor(name);
+            variables.add(variable);
+            target.add(new Pair(name, "${" + variable + "}"));
+            return;
+        }
+        JsonNode value = parameterValue(parameter);
+        if (!value.isArray()) {
+            target.add(new Pair(name, text(value)));
+            return;
+        }
+        List<String> items = new ArrayList<>();
+        value.forEach(item -> items.add(text(item)));
+        String style = swagger2 ? parameter.path("collectionFormat").asText("csv")
+                : parameter.path("style").asText(query ? "form" : "simple");
+        boolean repeat = query && (swagger2 ? "multi".equals(style)
+                : "form".equals(style) && parameter.path("explode").asBoolean(true));
+        if (repeat) {
+            items.forEach(item -> target.add(new Pair(name, item)));
+            return;
+        }
+        String separator = switch (style) {
+            case "ssv", "spaceDelimited" -> " ";
+            case "tsv" -> "\t";
+            case "pipes", "pipeDelimited" -> "|";
+            default -> ",";
+        };
+        target.add(new Pair(name, String.join(separator, items)));
+    }
+
     private void applySecurity(JsonNode operation, Map<String, JsonNode> schemes, List<Pair> headers,
                                List<Pair> query) {
         JsonNode security = operation.has("security") ? operation.path("security") : root.path("security");
@@ -195,7 +243,12 @@ final class OpenApiParser {
             }
             return servers;
         }
-        for (JsonNode server : root.path("servers")) {
+        return servers(root);
+    }
+
+    private static List<String> servers(JsonNode holder) {
+        List<String> servers = new ArrayList<>();
+        for (JsonNode server : holder.path("servers")) {
             String url = server.path("url").asText("");
             Iterator<Map.Entry<String, JsonNode>> vars = server.path("variables").fields();
             while (vars.hasNext()) {
