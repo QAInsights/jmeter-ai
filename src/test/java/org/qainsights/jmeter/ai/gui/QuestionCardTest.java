@@ -15,6 +15,7 @@ import org.qainsights.jmeter.ai.agent.tool.UserQuestionGate.Question;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -146,7 +147,12 @@ class QuestionCardTest {
         CompletableFuture<List<Answer>> result = CompletableFuture.supplyAsync(
                 () -> new TranscriptQuestionAsker(callback, () -> false).ask(List.of(SINGLE)));
 
-        SwingUtilities.invokeAndWait(() -> { });
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (shown.get() == null && System.nanoTime() < deadline) {
+            SwingUtilities.invokeAndWait(() -> { });
+            Thread.sleep(5);
+        }
+        assertNotNull(shown.get());
         assertFalse(result.isDone());
         SwingUtilities.invokeAndWait(() -> shown.get().optionButtons(0).get(0).doClick());
 
