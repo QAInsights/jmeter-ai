@@ -6,7 +6,7 @@
 
 **No API key needed to start: 10 free messages + offline Extract this, Parameterize this & Workload Designer**
 
-**AI-powered assistant for Apache JMeter**
+**Build, Debug, and Fix JMeter Tests with AI.**
 
 [![Release](https://img.shields.io/github/v/release/QAInsights/jmeter-ai?logo=github&style=flat-square)](https://github.com/QAInsights/jmeter-ai/releases)
 [![Downloads](https://img.shields.io/github/downloads/QAInsights/jmeter-ai/total?logo=github&style=flat-square&label=downloads)](https://github.com/QAInsights/jmeter-ai/releases)
