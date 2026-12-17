@@ -114,7 +114,12 @@ class ApiSourceParserTest {
         if (org.apache.jmeter.util.JMeterUtils.getJMeterProperties() == null) {
             org.apache.jmeter.util.JMeterUtils.loadJMeterProperties("nonexistent.properties");
         }
-        assertEquals(recorded, new org.apache.jmeter.engine.util.CompoundVariable(body).execute());
+        org.apache.jmeter.engine.util.CompoundVariable compiled =
+                new org.apache.jmeter.engine.util.CompoundVariable(body);
+        assertTrue(compiled.hasFunction(), "JMeter keeps the stored text unchanged when it holds no function");
+        // __char is not loaded in unit tests, where JMeter echoes the unknown reference back.
+        assertEquals(recorded, compiled.execute().replace("${__char(36)}", "$"));
+        assertFalse(body.contains("${__threadNum"));
         assertEquals("plain \\ text", HarParser.literal("plain \\ text"));
     }
 

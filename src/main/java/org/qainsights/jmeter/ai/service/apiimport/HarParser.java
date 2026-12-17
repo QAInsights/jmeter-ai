@@ -70,11 +70,12 @@ public final class HarParser {
     }
 
     /**
-     * Escapes recorded text so JMeter sends it as is instead of evaluating {@code ${...}}
-     * in it as a variable or function when the plan runs.
+     * Rewrites recorded text so JMeter sends it as is instead of evaluating {@code ${...}}
+     * in it when the plan runs. The dollar sign is written as {@code ${__char(36)}} because
+     * JMeter only honours backslash escapes in values that hold a real function.
      */
     static String literal(String recorded) {
-        return recorded.contains("${") ? recorded.replace("\\", "\\\\").replace("${", "\\${") : recorded;
+        return recorded.contains("${") ? recorded.replace("\\", "\\\\").replace("${", "${__char(36)}{") : recorded;
     }
 
     static boolean looksLikeHar(JsonNode root) {
