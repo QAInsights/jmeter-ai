@@ -78,7 +78,8 @@
 | 📈 **Workload Designer** | Describe sample or message rates, iterations, users and generator hosts. Preview the sampler mix and closed-model load shape, apply JMeter properties and copy a ready CLI command without an AI call. |
 | 🔔 **Audio Chime** | Optional sound notification when AI finishes responding. |
 | 🐾 **Companion Pet** | A draggable animated pet that reacts to your test runs: cheers on success, frowns on failures. Pick from quill, glim, peacock, or monkey. |
-| 🤖 **Agent Mode** | AI autonomously edits your test plan through 24 tools with API-backed Claude, OpenAI, Gemini, DeepSeek, Grok, OpenRouter, Meta Muse, or the ChatGPT/Codex, Claude Code, and OpenCode CLI providers. |
+| 🤖 **Agent Mode** | AI autonomously edits your test plan through 25 tools with API-backed Claude, OpenAI, Gemini, DeepSeek, Grok, OpenRouter, Meta Muse, or the ChatGPT/Codex, Claude Code, and OpenCode CLI providers. |
+| 💬 **Agent questions** | When the agent needs information it cannot read from the plan, it shows a question card with option buttons, checkboxes, and a text field, then continues the same run with your answer. |
 | 🛠️ **Make it pass** | Run a plan once with one user, let a restricted Agent repair failures, and verify each round with a real JMeter run. |
 | **Jev Smart Routing** | Optional TypeSafe Jev (or OpenAI Decisions, OpenRouter Decisions with Microsoft-Decision-1, or local EmbeddingGemma through Ollama) intent routing gives Agent Mode a focused tool pack, with a visible route/confidence card and automatic full-tool fallback. |
 | 🔧 **Searchable Model Picker** | Search by model or provider, inspect context/cost/capabilities, pin favorites, reuse recent models, and hide non-chat clutter. |
@@ -596,6 +597,19 @@ All supported providers share the same tool registry, system prompt, safety gate
 
 > 💡 **Thinking in Agent Mode (Claude & Gemini)**: when the Thinking checkbox is on, each agent turn's reasoning accumulates in a collapsed **Thoughts** card next to the tool-activity group. Agent loops pay the thinking budget on *every* iteration; keep the effort at `medium`, or pin an agent-only level with `jmeter.ai.agent.thinking.effort` (empty = follows the toolbar).
 
+### Questions from the agent
+
+When a request is missing something the agent cannot read from the test plan, such as a target URL, load numbers, or a choice between approaches, it pauses the run and shows a **Question** card in the transcript instead of ending with a plain-text question.
+
+- **Options**: a question with choices shows them as buttons. A card with one such question submits as soon as you click a choice.
+- **Multiple choice**: questions that allow several answers show checkboxes.
+- **Your own answer**: type in the card's text field and press Enter, or type in the message box and press Send. Text sent from the message box goes to the first unanswered free-form question and keeps its line breaks. In Wait delivery mode the message box is disabled during a run, so use the card's field.
+- **Several questions**: one card can hold up to four questions. Answer the ones you want and choose **Submit**; the rest are reported as skipped.
+- **Skip**: the agent continues with its best guess and states the assumption in its reply.
+- **Stop**: ends the run and marks the card **Stopped**.
+
+After you answer, the card collapses to a summary of each question and answer, and the same run continues. The activity log shows only "Answers received.", not what you typed. Question cards are available in Agent Mode in the chat panel only; Chat mode, Make it pass, the AI CLI terminal, and the MCP server do not use them.
+
 ### Java Request clients
 
 Agent Mode checks loadable Java Request clients before choosing a class. For a custom client, provide the full class name and a trusted JAR path. Add the JAR under **Test Plan → Add directory or jar to classpath** (saved as `TestPlan.user_define_classpath`), then retry. JMeter adds new Test Plan classpath entries at runtime, so a new class added this way does not need a restart. Restart if you install through `lib/ext` or `search_paths`, or replace an already-loaded class. For distributed tests, install the JAR and dependencies at the configured paths on each engine.
@@ -758,7 +772,7 @@ See [Agent settings](docs/configuration.md#agent-settings) for approval defaults
 
 ### Available Tools
 
-The agent has 24 tools at its disposal. Jev Smart Routing can advertise a focused subset for one request, but all tools remain available through the standard fallback:
+The agent has 25 tools at its disposal. Jev Smart Routing can advertise a focused subset for one request, but all tools remain available through the standard fallback:
 
 **Read**
 
@@ -810,6 +824,12 @@ Before a plugin-initiated run, `run_test`, `get_test_results`, Make it pass, and
 | `save_plan` | Saves the test plan to a `.jmx` file. |
 | `open_plan` | Opens a `.jmx` file, replacing the current plan. **Confirmation gated.** |
 | `import_plan_content` | Replaces the current plan with complete JMX text (max 1 MiB, no DOCTYPE); the result is unsaved until `save_plan`. **Confirmation gated.** |
+
+**Interaction**
+
+| Tool | What it does |
+|------|--------------|
+| `ask_user` | Shows up to four questions in a [question card](#questions-from-the-agent), each with up to six options, optional multiple choice, and a text field, then returns your answers. Chat panel only. |
 
 #### Parameterize values through Agent Mode or MCP
 
@@ -1228,6 +1248,7 @@ These counters are also sent, again as counts only:
 | Area | Counters |
 |---|---|
 | Plan review | `review_card_shown`; `review_accept_all`, `review_accept_partial`, `review_accept_rest_of_run`, `review_reject`, `review_stale`, `review_stopped`, `review_undo`, `review_run_undo`; card-size buckets `review_changes_1`, `review_changes_2_5`, `review_changes_6p` |
+| Agent questions | `ask_user_shown`, `ask_user_answered`, `ask_user_skipped`, `ask_user_stopped`. No question or answer text is collected. |
 | Agent approval modes | `agentrun_mode_*` per interactive Agent run; `review_mode_chip_*` and `review_mode_default_*` on changes. Each suffix is one of `review`, `auto_edits`, or `full_auto`. |
 | Side panel | `panel_close`, `panel_pop_out`, `panel_dock`, `panel_toggle_shortcut` (keyboard only), `sidebar_toggle`, `new_chat`, `session_reopen`, `mode_switch_chat`, `mode_switch_agent` |
 | Preferences and About | `pref_streaming_on/off`, `pref_session_restore_on/off`, `pref_response_chime_on/off`, `pref_reduce_motion_on/off` (each sends a fixed `_on` or `_off` counter); `about_open`, `about_site_click` (QAInsights.com), `about_project_site_click`, `about_github_click`, `about_donate_click`, `about_license_click` |
