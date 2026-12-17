@@ -39,6 +39,7 @@ final class AgentActivityFormatter {
             case "apply_correlation" -> "\u2192 Apply correlation extractors";
             case "parameterize_values" -> "\u2192 Parameterize " + shortString(args.get("element_id"));
             case "expand_tools" -> "\u2192 Load additional tools";
+            case "ask_user" -> "\u2192 Ask the user";
             default -> "\u2192 " + humanize(name) + targetSuffix(args);
         };
     }

@@ -14,6 +14,7 @@ public final class ToolParameter {
     private final String description;
     private final boolean required;
     private final List<String> enumValues;
+    private final java.util.Map<String, Object> itemSchema;
 
     private ToolParameter(Builder b) {
         this.name = b.name;
@@ -21,6 +22,7 @@ public final class ToolParameter {
         this.description = b.description;
         this.required = b.required;
         this.enumValues = b.enumValues;
+        this.itemSchema = b.itemSchema;
     }
 
     public static Builder builder(String name, ParamType type) {
@@ -48,6 +50,11 @@ public final class ToolParameter {
         return enumValues;
     }
 
+    /** JSON-Schema fragment describing each item of an array parameter, or {@code null} if unspecified. */
+    public java.util.Map<String, Object> getItemSchema() {
+        return itemSchema;
+    }
+
     /** Builder for {@link ToolParameter}. */
     public static final class Builder {
         private final String name;
@@ -55,6 +62,7 @@ public final class ToolParameter {
         private String description = "";
         private boolean required;
         private List<String> enumValues = Collections.emptyList();
+        private java.util.Map<String, Object> itemSchema;
 
         private Builder(String name, ParamType type) {
             if (name == null || name.trim().isEmpty()) {
@@ -81,6 +89,11 @@ public final class ToolParameter {
             this.enumValues = enumValues == null
                     ? Collections.emptyList()
                     : Collections.unmodifiableList(new java.util.ArrayList<>(enumValues));
+            return this;
+        }
+
+        public Builder itemSchema(java.util.Map<String, Object> itemSchema) {
+            this.itemSchema = itemSchema;
             return this;
         }
 

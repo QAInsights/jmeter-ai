@@ -36,7 +36,8 @@ public final class JsonSchemaMapper {
         if (param.getType() == ParamType.STRING_ARRAY) {
             schema.put("items", Collections.singletonMap("type", "string"));
         } else if (param.getType() == ParamType.OBJECT_ARRAY) {
-            schema.put("items", Collections.singletonMap("type", "object"));
+            schema.put("items", param.getItemSchema() != null
+                    ? param.getItemSchema() : Collections.singletonMap("type", "object"));
         }
         if (param.getDescription() != null && !param.getDescription().isEmpty()) {
             schema.put("description", param.getDescription());

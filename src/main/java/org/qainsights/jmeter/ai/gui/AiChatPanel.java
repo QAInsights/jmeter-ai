@@ -151,6 +151,7 @@ public class AiChatPanel
     private Submission stopAndSend;
     private boolean waitForTestRun;
     private PlanReviewCard activePlanReview;
+    private QuestionCard activeQuestion;
     private String queueNotice = "";
     private volatile Submission activeSubmission;
     private boolean modelSelectionDeferred;
@@ -2709,6 +2710,11 @@ public class AiChatPanel
         if (text.isEmpty() && !attachmentBar.hasAttachments()) {
             return;
         }
+        if (activeQuestion != null && activeQuestion.isPending() && !attachmentBar.hasAttachments()
+                && CommandDispatcher.getCommand(text).isEmpty() && activeQuestion.answerWithText(text)) {
+            clearMessageField();
+            return;
+        }
         List<Attachment> attachments = attachmentRegistry.detachPending();
         attachmentBar.clear();
         clearMessageField();
@@ -2792,6 +2798,8 @@ public class AiChatPanel
                                         activeSubmission.prompt()).isEmpty())) {
                     if (activePlanReview != null && activePlanReview.isPending()) {
                         queueNotice = "Waiting for the Plan Review decision.";
+                    } else if (activeQuestion != null && activeQuestion.isPending()) {
+                        queueNotice = "Waiting for your answer to the Agent's question.";
                     } else if (testRunActive()) {
                         waitForTestRun = true;
                         queueNotice = "Waiting for the active test run.";
@@ -3112,6 +3120,7 @@ public class AiChatPanel
             activeSubmission = null;
             streamingChat = false;
             activePlanReview = null;
+            activeQuestion = null;
             if (completed != null && stopAndSend == completed) {
                 stopAndSend = null;
                 if (testRunActive()) {
@@ -3559,6 +3568,12 @@ public class AiChatPanel
     public void appendPlanReview(PlanReviewCard card) {
         activePlanReview = card;
         transcript.addPlanReview(card);
+    }
+
+    @Override
+    public void appendQuestionCard(QuestionCard card) {
+        activeQuestion = card;
+        transcript.addQuestionCard(card);
     }
 
     private static boolean testRunActive() {

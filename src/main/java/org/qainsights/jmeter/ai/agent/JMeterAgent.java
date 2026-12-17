@@ -23,6 +23,8 @@ import org.qainsights.jmeter.ai.agent.openai.OpenAiResponsesModel;
 import org.qainsights.jmeter.ai.agent.openai.OpenAiToolAdapter;
 import org.qainsights.jmeter.ai.agent.schema.SchemaGrounding;
 import org.qainsights.jmeter.ai.agent.tool.AgentToolRegistry;
+import org.qainsights.jmeter.ai.agent.tool.Tool;
+import org.qainsights.jmeter.ai.agent.tool.handlers.AskUserHandler;
 import org.qainsights.jmeter.ai.agent.tool.ToolConfirmationGate;
 import org.qainsights.jmeter.ai.agent.jmeter.InteractivePlanReview;
 import org.qainsights.jmeter.ai.agent.jmeter.SwingToolConfirmationGate;
@@ -79,6 +81,13 @@ public final class JMeterAgent {
             Arrays.asList(DeleteElementHandler.DELETE_ELEMENT, MoveElementHandler.MOVE_ELEMENT,
                     OpenPlanHandler.OPEN_PLAN, ImportPlanContentHandler.IMPORT_PLAN_CONTENT,
                     ApplyCorrelationHandler.APPLY_CORRELATION, ParameterizeValuesHandler.PARAMETERIZE_VALUES)));
+
+    static final String ASK_USER_INSTRUCTIONS = "Asking the user: when required intent is missing and you cannot "
+            + "read it from the test plan, call ask_user instead of ending your reply with a question or guessing. "
+            + "Ask only what blocks the work, put all related questions in one call, and offer short concrete "
+            + "options when the likely answers are known. Do not ask for things you can inspect with the read "
+            + "tools, and do not ask for confirmation of edits (the user reviews those separately). If the user "
+            + "skips a question, continue with your best guess and state that assumption in your final reply.";
 
     /** Tool names gated behind the destructive-action confirmation dialog. */
     public static Set<String> destructiveTools() {
@@ -451,6 +460,13 @@ public final class JMeterAgent {
                 sinks.triageNotice(), sinks.testResults(), sinks.testRunController());
         AgentRequestRouter.Decision decision = route(routingMessage);
         ToolRegistry registry = AgentToolPacks.select(fullRegistry, decision);
+        if (sinks.userQuestions() != null) {
+            Tool askUser = new AskUserHandler(sinks.userQuestions()).tool();
+            fullRegistry.register(askUser);
+            if (registry != fullRegistry) {
+                registry.register(askUser);
+            }
+        }
         AgentToolExpander expander = AgentToolExpander.registerIfEnabled(requestRouter, routingMessage,
                 fullRegistry, registry, decision, sinks.routingNotice());
         List<ToolSpec> specs = registry.getSpecs();
@@ -501,6 +517,9 @@ public final class JMeterAgent {
                     + "so the user can review them together. Tools execute in order: when editing and renaming "
                     + "the same element, edit its properties before renaming it. Later reads in the same batch "
                     + "see the proposal, not the live plan. Do not reuse proposal IDs after partial approval.";
+        }
+        if (registry.isRegistered(AskUserHandler.ASK_USER)) {
+            systemPrompt += "\n\n" + ASK_USER_INSTRUCTIONS;
         }
         if (extraInstructions != null && !extraInstructions.isBlank()) {
             systemPrompt += "\n\n" + extraInstructions.trim();

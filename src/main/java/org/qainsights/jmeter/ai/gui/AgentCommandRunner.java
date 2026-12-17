@@ -288,7 +288,8 @@ final class AgentCommandRunner {
                                             if (changesPlan(call)) {
                                                 editedPlan.set(true);
                                             }
-                                        }, testRunController, review, cb::dialogParent),
+                                        }, testRunController, review, cb::dialogParent,
+                                        new TranscriptQuestionAsker(cb, cancelled::get)),
                                 cancelled::get);
                     } finally {
                         glowController.onRunFinished();

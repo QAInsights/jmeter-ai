@@ -535,6 +535,13 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         relayout(card);
     }
 
+    void addQuestionCard(QuestionCard card) {
+        dismissWelcome();
+        card.applyFont(baseFont);
+        insertBeforeGlue(card);
+        relayout(card);
+    }
+
     void addMakeItPassOffer(Runnable onClick) {
         dismissWelcome();
         JPanel offer = new MakeItPassOffer(onClick);
@@ -732,6 +739,9 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
             } else if (child instanceof PlanReviewCard card) {
                 card.applyFont(font);
                 relayout(card);
+            } else if (child instanceof QuestionCard card) {
+                card.applyFont(font);
+                relayout(card);
             } else if (child instanceof JevRouteCard card) {
                 card.applyFont(font);
                 relayout(card);
@@ -789,6 +799,8 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
             } else if (child instanceof SmokeRunCard card) {
                 card.applyTheme();
             } else if (child instanceof PlanReviewCard card) {
+                card.applyTheme();
+            } else if (child instanceof QuestionCard card) {
                 card.applyTheme();
             } else if (child instanceof MakeItPassOffer offer) {
                 offer.applyTheme();
