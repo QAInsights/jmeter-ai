@@ -195,7 +195,8 @@ public final class ImportRequestsHandler {
                 }
             }
             for (ImportedRequest request : requests) {
-                Map<String, Object> config = samplerConfig(request, origin, override, newGroup);
+                Map<String, Object> config = samplerConfig(request, origin, override, newGroup,
+                        source.kind() == ApiSource.Kind.HAR && request.note().matches("3\\d\\d\\b.*"));
                 String samplerId = add("HTTPSamplerProxy", parentId, safeName(request.name()), config);
                 List<Pair> headers = request.headers().stream().filter(header -> !shared.contains(header)).toList();
                 if (!headers.isEmpty()) {
@@ -225,7 +226,7 @@ public final class ImportRequestsHandler {
     }
 
     private Map<String, Object> samplerConfig(ImportedRequest request, Origin origin, boolean override,
-                                              boolean hasDefaults) {
+                                              boolean hasDefaults, boolean redirected) {
         Map<String, Object> config = new LinkedHashMap<>();
         Origin own = override || request.host().isBlank() ? origin
                 : new Origin(request.protocol(), request.host(), request.port());
@@ -234,19 +235,24 @@ public final class ImportRequestsHandler {
             config.put("HTTPSampler.domain", own.host());
             if (own.port() > 0) {
                 config.put("HTTPSampler.port", own.port());
+            } else if (hasDefaults && origin.port() > 0) {
+                config.put("HTTPSampler.port", "http".equals(own.protocol()) ? 80 : 443);
             }
+        }
+        if (redirected) {
+            config.put("HTTPSampler.follow_redirects", false);
         }
         config.put("HTTPSampler.method", request.method());
         String path = request.path();
         boolean hasBody = request.body() != null && !request.body().isEmpty();
-        if (hasBody || !request.form().isEmpty()) {
+        if (hasBody || !request.form().isEmpty() || !"GET".equals(request.method())) {
             if (!request.query().isEmpty()) {
                 path += (path.contains("?") ? "&" : "?") + queryString(request.query());
             }
             if (hasBody) {
                 config.put("HTTPSampler.postBodyRaw", true);
                 config.put("HTTPsampler.Arguments", List.of(entry("", request.body())));
-            } else {
+            } else if (!request.form().isEmpty()) {
                 config.put("HTTPsampler.Arguments", entries(request.form()));
             }
         } else if (!request.query().isEmpty()) {
