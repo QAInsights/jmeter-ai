@@ -105,6 +105,82 @@ class ApiSourceParserTest {
     }
 
     @Test
+    void recordedTextIsNotEvaluatedByJMeter() throws Exception {
+        String recorded = "{\"a\":\"${__threadNum}\",\"b\":\"c:\\\\d\\\\,e\"}";
+        String har = ApiFixtures.HAR.replace("{\\\"sku\\\":\\\"A1\\\"}",
+                recorded.replace("\\", "\\\\").replace("\"", "\\\""));
+        ApiSource source = ApiSourceParser.parse("shop.har", har).orElseThrow();
+        String body = source.requests().get(2).body();
+        if (org.apache.jmeter.util.JMeterUtils.getJMeterProperties() == null) {
+            org.apache.jmeter.util.JMeterUtils.loadJMeterProperties("nonexistent.properties");
+        }
+        assertEquals(recorded, new org.apache.jmeter.engine.util.CompoundVariable(body).execute());
+        assertEquals("plain \\ text", HarParser.literal("plain \\ text"));
+    }
+
+    @Test
+    void relativeAndOperationServersKeepTheirBasePath() {
+        String yaml = ApiFixtures.OPENAPI_YAML.replace("https://{env}.example.com/v1", "/api/v3")
+                .replace("  /pets/{petId}:\n", "  /pets/{petId}:\n    servers:\n"
+                        + "      - url: http://files.example.com:8080/files/\n");
+        ApiSource source = ApiSourceParser.parse("petstore.yaml", yaml).orElseThrow();
+        ImportedRequest list = source.requests().get(0);
+        assertEquals("", list.host());
+        assertEquals("/api/v3/pets", list.path());
+        ImportedRequest get = source.requests().get(2);
+        assertEquals("files.example.com", get.host());
+        assertEquals(8080, get.port());
+        assertEquals("/files/pets/${petId}", get.path());
+
+        ApiSource swagger = ApiSourceParser.parse("orders.json",
+                ApiFixtures.SWAGGER_JSON.replace("\"host\": \"orders.example.com:8443\",", "")).orElseThrow();
+        assertEquals("/api/orders", swagger.requests().get(0).path());
+    }
+
+    @Test
+    void arrayAndCredentialParametersAreSerialized() {
+        String yaml = ApiFixtures.OPENAPI_YAML.replace("""
+                        - name: limit
+                          in: query
+                          schema:
+                            type: integer
+                            example: 20
+                """, """
+                        - name: status
+                          in: query
+                          schema:
+                            type: array
+                            items:
+                              type: string
+                          example: [available, sold]
+                        - name: ids
+                          in: query
+                          explode: false
+                          example: [1, 2]
+                        - name: X-Session-Token
+                          in: header
+                          example: real-secret
+                """);
+        ApiSource source = ApiSourceParser.parse("petstore.yaml", yaml).orElseThrow();
+        ImportedRequest list = source.requests().get(0);
+        assertEquals(List.of(new Pair("status", "available"), new Pair("status", "sold"), new Pair("ids", "1,2")),
+                list.query());
+        assertTrue(list.headers().contains(new Pair("X-Session-Token", "${x_session_token}")));
+        assertFalse(source.toString().contains("real-secret"));
+    }
+
+    @Test
+    void nestedYamlAliasesAreRefused() {
+        StringBuilder bomb = new StringBuilder("openapi: 3.0.0\npaths: {}\na0: &a0 [x, x, x, x, x, x, x, x, x, x]\n");
+        for (int i = 1; i <= 9; i++) {
+            String ref = "*a" + (i - 1);
+            bomb.append("a").append(i).append(": &a").append(i).append(" [")
+                    .append(String.join(", ", java.util.Collections.nCopies(10, ref))).append("]\n");
+        }
+        assertTrue(ApiSourceParser.parse("bomb.yaml", bomb.toString()).isEmpty());
+    }
+
+    @Test
     void ignoresOtherFiles() {
         assertTrue(ApiSourceParser.parse("notes.txt", "openapi is a nice format\nreally").isEmpty());
         assertTrue(ApiSourceParser.parse("data.json", "{\"log\": 3}").isEmpty());

@@ -112,6 +112,24 @@ class ImportRequestsHandlerTest {
     }
 
     @Test
+    void harReplayKeepsQueriesPortsAndRedirectsAsRecorded() {
+        String har = ApiFixtures.HAR.replace("https://shop.example.com", "https://shop.example.com:8443")
+                .replace("\"postData\": {\"mimeType\": \"application/json\", \"text\": "
+                        + "\"{\\\"sku\\\":\\\"A1\\\"}\"}", "\"x\": 1");
+        ApiSource source = ApiSourceParser.parse("shop.har", har).orElseThrow();
+        assertTrue(tool(source).execute(Map.of("file", "petstore.yaml")).isSuccess());
+        List<Map<?, ?>> samplers = added.stream().filter(a -> "HTTPSamplerProxy".equals(a.get("element_type")))
+                .<Map<?, ?>>map(a -> (Map<?, ?>) a.get("config")).toList();
+        Map<?, ?> cart = samplers.get(2);
+        assertEquals("/api/cart?src=web", cart.get("HTTPSampler.path"), "bodyless POST keeps its query in the URL");
+        assertFalse(cart.containsKey("HTTPsampler.Arguments"));
+        Map<?, ?> login = samplers.get(3);
+        assertEquals(443, login.get("HTTPSampler.port"), "does not inherit 8443 from HTTP Request Defaults");
+        assertEquals(false, login.get("HTTPSampler.follow_redirects"), "302 target is its own sampler");
+        assertFalse(samplers.get(1).containsKey("HTTPSampler.follow_redirects"));
+    }
+
+    @Test
     void stagingArgumentsCarryTheParsedAttachment() {
         StagedArguments staged = (StagedArguments) tool(spec);
         Map<String, Object> args = new HashMap<>(Map.of("file", "petstore.yaml"));
