@@ -69,6 +69,14 @@ public final class HarParser {
         return out.toString();
     }
 
+    /**
+     * Escapes recorded text so JMeter sends it as is instead of evaluating {@code ${...}}
+     * in it as a variable or function when the plan runs.
+     */
+    static String literal(String recorded) {
+        return recorded.contains("${") ? recorded.replace("\\", "\\\\").replace("${", "\\${") : recorded;
+    }
+
     static boolean looksLikeHar(JsonNode root) {
         return root != null && root.path("log").path("entries").isArray();
     }
@@ -110,7 +118,7 @@ public final class HarParser {
                     variables.add(variable);
                     headers.add(new Pair(name, "${" + variable + "}"));
                 } else {
-                    headers.add(new Pair(name, header.path("value").asText("")));
+                    headers.add(new Pair(name, literal(header.path("value").asText(""))));
                 }
             }
             List<Pair> query = pairs(request.path("queryString"));
@@ -126,10 +134,10 @@ public final class HarParser {
                         && post.path("params").size() > 0) {
                     form = pairs(post.path("params"));
                 } else if (post.hasNonNull("text")) {
-                    body = post.path("text").asText();
+                    body = literal(post.path("text").asText());
                 }
             }
-            String path = uri.getRawPath() == null || uri.getRawPath().isEmpty() ? "/" : uri.getRawPath();
+            String path = literal(uri.getRawPath() == null || uri.getRawPath().isEmpty() ? "/" : uri.getRawPath());
             int status = entry.path("response").path("status").asInt(0);
             String note = (status > 0 ? String.valueOf(status) : "-")
                     + (mime.isBlank() ? "" : " " + mime.split(";")[0].trim());
@@ -167,7 +175,7 @@ public final class HarParser {
     private static List<Pair> pairs(JsonNode array) {
         List<Pair> pairs = new ArrayList<>();
         for (JsonNode item : array) {
-            pairs.add(new Pair(item.path("name").asText(""), item.path("value").asText("")));
+            pairs.add(new Pair(literal(item.path("name").asText("")), literal(item.path("value").asText(""))));
         }
         return pairs;
     }
