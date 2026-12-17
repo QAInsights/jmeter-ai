@@ -100,9 +100,10 @@ class QuestionCardTest {
             QuestionCard card = card(MULTI, FREE);
             assertFalse(card.answerWithText("  "));
 
-            assertTrue(card.answerWithText("50 users"));
+            assertTrue(card.answerWithText("50 users\nramp 5 min"));
 
-            assertEquals(List.of(Answer.skip(), new Answer(List.of(), "50 users", false)), answers.get(0));
+            assertEquals(List.of(Answer.skip(), new Answer(List.of(), "50 users\nramp 5 min", false)),
+                    answers.get(0));
             assertFalse(card.answerWithText("again"));
         });
     }
@@ -113,6 +114,17 @@ class QuestionCardTest {
             QuestionCard card = card(MULTI);
             assertFalse(card.answerWithText("anything"));
             assertTrue(card.isPending());
+        });
+    }
+
+    @Test
+    void optionLabelsNeverRenderAsHtml() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            String html = "<html><img src='http://example.invalid/x.png'>";
+            QuestionCard card = card(new Question("Pick", List.of(html), false, true),
+                    new Question("Pick many", List.of(html), true, true));
+            assertNull(card.optionButtons(0).get(0).getClientProperty(javax.swing.plaf.basic.BasicHTML.propertyKey));
+            assertNull(card.checkBoxes(1).get(0).getClientProperty(javax.swing.plaf.basic.BasicHTML.propertyKey));
         });
     }
 

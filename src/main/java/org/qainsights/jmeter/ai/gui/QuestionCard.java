@@ -98,7 +98,7 @@ final class QuestionCard extends DsCard {
         if (target == null) {
             return false;
         }
-        target.field.setText(text.trim());
+        target.composerText = text.trim();
         submit();
         return true;
     }
@@ -319,6 +319,8 @@ final class QuestionCard extends DsCard {
         private final List<JCheckBox> checks = new ArrayList<>();
         private final PlaceholderTextField field;
         private int picked = -1;
+        /** Answer sent from the chat composer; kept apart from the single-line field so line breaks survive. */
+        private String composerText;
 
         QuestionRow(Question question, boolean submitOnPick) {
             this.question = question;
@@ -330,8 +332,9 @@ final class QuestionCard extends DsCard {
             List<String> options = question.options();
             if (!options.isEmpty() && question.allowMultiple()) {
                 for (String option : options) {
-                    JCheckBox check = new DsCheckBox(option);
+                    JCheckBox check = new DsCheckBox();
                     check.putClientProperty("html.disable", Boolean.TRUE);
+                    check.setText(option);
                     check.setOpaque(false);
                     check.setAlignmentX(Component.LEFT_ALIGNMENT);
                     check.addActionListener(event -> updateSubmit());
@@ -355,8 +358,9 @@ final class QuestionCard extends DsCard {
                 choices.setAlignmentX(Component.LEFT_ALIGNMENT);
                 for (int i = 0; i < options.size(); i++) {
                     int index = i;
-                    DsButton button = new DsButton(options.get(i), DsButton.Kind.OUTLINED).compact();
+                    DsButton button = new DsButton("", DsButton.Kind.OUTLINED).compact();
                     button.putClientProperty("html.disable", Boolean.TRUE);
+                    button.setText(options.get(i));
                     button.addActionListener(event -> pick(index, submitOnPick));
                     buttons.add(button);
                     choices.add(button);
@@ -412,7 +416,7 @@ final class QuestionCard extends DsCard {
                     selected.add(question.options().get(i));
                 }
             }
-            return Answer.of(selected, field == null ? "" : field.getText());
+            return Answer.of(selected, composerText != null ? composerText : field == null ? "" : field.getText());
         }
 
         void applyFont(Font base) {
