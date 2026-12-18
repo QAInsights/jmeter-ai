@@ -72,6 +72,28 @@ class BrandLogoTest {
     }
 
     @Test
+    void connectorLogosKeepTheirBrandColorsInBothThemes() {
+        for (String name : List.of("grafana", "slack", "jira")) {
+            for (Color foreground : List.of(Color.BLACK, Color.WHITE)) {
+                BufferedImage image = new BufferedImage(48, 48, BufferedImage.TYPE_INT_ARGB);
+                Graphics2D graphics = image.createGraphics();
+                BrandLogo.icon(name, 48, foreground).paintIcon(null, graphics, 0, 0);
+                graphics.dispose();
+                boolean colored = false;
+                for (int y = 0; y < 48 && !colored; y++) {
+                    for (int x = 0; x < 48 && !colored; x++) {
+                        Color pixel = new Color(image.getRGB(x, y), true);
+                        int spread = Math.max(pixel.getRed(), Math.max(pixel.getGreen(), pixel.getBlue()))
+                                - Math.min(pixel.getRed(), Math.min(pixel.getGreen(), pixel.getBlue()));
+                        colored = pixel.getAlpha() == 255 && spread > 80;
+                    }
+                }
+                assertTrue(colored, name);
+            }
+        }
+    }
+
+    @Test
     void unknownLogoReturnsNull() {
         assertNull(BrandLogo.icon("missing", 24));
     }
