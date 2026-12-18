@@ -235,6 +235,23 @@ class ApiSourceParserTest {
     }
 
     @Test
+    void harBodyKeepsItsMediaTypeWhenNoHeaderWasRecorded() {
+        String har = """
+                {"log":{"version":"1.2","entries":[
+                 {"request":{"method":"POST","url":"https://a.example.com/x","headers":[],
+                   "postData":{"mimeType":"application/json","text":"{}"}},"response":{"status":200}},
+                 {"request":{"method":"POST","url":"https://a.example.com/y",
+                   "headers":[{"name":"content-type","value":"application/json; charset=utf-8"}],
+                   "postData":{"mimeType":"application/json","text":"{}"}},"response":{"status":200}}]}}
+                """;
+        ApiSource source = ApiSourceParser.parse("a.har", har).orElseThrow();
+        assertEquals(List.of(new ImportedRequest.Pair("Content-Type", "application/json")),
+                source.requests().get(0).headers());
+        assertEquals(List.of(new ImportedRequest.Pair("content-type", "application/json; charset=utf-8")),
+                source.requests().get(1).headers());
+    }
+
+    @Test
     void ignoresOtherFiles() {
         assertTrue(ApiSourceParser.parse("notes.txt", "openapi is a nice format\nreally").isEmpty());
         assertTrue(ApiSourceParser.parse("data.json", "{\"log\": 3}").isEmpty());
