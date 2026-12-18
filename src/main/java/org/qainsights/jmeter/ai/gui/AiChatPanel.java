@@ -1913,6 +1913,7 @@ public class AiChatPanel
         if (displayMessage == null) {
             releaseAgentUndo(false);
         }
+        shownSentMessage = null;
         if (displayMessage == null) {
             sentMessages.clear();
         } else {
