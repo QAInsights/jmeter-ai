@@ -183,6 +183,18 @@ class ConnectorsDialogTest {
     }
 
     @Test
+    void aUrlServerAcceptsHyphenatedHeaderNamesButACommandDoesNot() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            ConnectorPane pane = new ConnectorPane(null, ConnectorPreset.CUSTOM, List.of(), connector -> List.of());
+            pane.setCommand("https://example.com/mcp");
+            pane.setExtraEnvironment("X-API-Key=abc");
+            assertEquals(Map.of("X-API-Key", "abc"), pane.build().environment());
+            pane.setCommand("npx some-server");
+            assertNull(pane.build());
+        });
+    }
+
+    @Test
     void aCustomServerCannotTakeANamedConnectorsPlace() {
         assertEquals("github2", ConnectorPane.newId("GitHub", List.of("grafana", "github", "slack", "jira")));
     }

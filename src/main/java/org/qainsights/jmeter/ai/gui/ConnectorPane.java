@@ -338,6 +338,10 @@ final class ConnectorPane extends JPanel {
         enabled.setSelected(value);
     }
 
+    void setCommand(String value) {
+        command.setText(value);
+    }
+
     void setExtraEnvironment(String lines) {
         extra.setText(lines);
     }
@@ -352,6 +356,8 @@ final class ConnectorPane extends JPanel {
             setStatus("Enter the command that starts the server, or its URL.", true);
             return null;
         }
+        boolean remoteServer = commandLine.regionMatches(true, 0, "https://", 0, 8)
+                || commandLine.regionMatches(true, 0, "http://", 0, 7);
         Map<String, String> environment = new LinkedHashMap<>();
         variables.forEach((key, input) -> {
             String value = input instanceof JPasswordField secret
@@ -368,7 +374,8 @@ final class ConnectorPane extends JPanel {
             }
             int equals = line.indexOf('=');
             String key = equals < 0 ? "" : line.substring(0, equals).strip();
-            if (!key.matches("[A-Za-z_][A-Za-z0-9_]*")) {
+            // A URL server takes these as request headers, whose names may contain hyphens.
+            if (!key.matches(remoteServer ? "[A-Za-z0-9_][A-Za-z0-9_-]*" : "[A-Za-z_][A-Za-z0-9_]*")) {
                 setStatus("Environment variables and headers must be NAME=value, one per line.", true);
                 return null;
             }
