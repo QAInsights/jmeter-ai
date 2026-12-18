@@ -156,13 +156,6 @@ final class SettingsDialog extends DsDialog {
                 group.closedInSearch = !open;
                 applyFilter();
                 if (open) {
-                    Rectangle usable = usableBounds(this);
-                    // Window managers keep the shown size of a fixed-size window, so allow resizing while growing.
-                    boolean resizable = isResizable();
-                    setResizable(true);
-                    growToFit((JScrollPane) SwingUtilities.getAncestorOfClass(JScrollPane.class, group.body), usable);
-                    setResizable(resizable);
-                    setLocation(locationWithin(getBounds(), usable));
                     SwingUtilities.invokeLater(() -> group.body.scrollRectToVisible(
                             new Rectangle(0, 0, group.body.getWidth(), group.body.getHeight())));
                 }
