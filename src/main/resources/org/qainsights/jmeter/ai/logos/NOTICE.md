@@ -28,7 +28,7 @@ SOFTWARE.
 
 ## Simple Icons
 
-The GitHub and GitLab SVGs are derived from Simple Icons and recolored with `currentColor` for theme-aware rendering. Simple Icons are licensed under CC0 1.0 Universal: https://github.com/simple-icons/simple-icons/blob/develop/LICENSE.md
+The GitHub and GitLab SVGs are derived from Simple Icons and recolored with `currentColor` for theme-aware rendering. The Grafana, Slack, and Jira SVGs are derived from Simple Icons and filled with each brand's own colors. Simple Icons are licensed under CC0 1.0 Universal: https://github.com/simple-icons/simple-icons/blob/develop/LICENSE.md
 
 
 ## Lucide Icons
