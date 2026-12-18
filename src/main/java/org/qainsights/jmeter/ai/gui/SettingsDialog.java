@@ -212,7 +212,9 @@ final class SettingsDialog extends DsDialog {
         if (!isDisplayable()) {
             addNotify();
         }
+        validate();
         for (int pass = 0; pass < 2; pass++) {
+            scroll.getViewport().getView().invalidate();
             validate();
             int missing = scroll.getViewport().getView().getPreferredSize().height
                     - scroll.getViewport().getExtentSize().height;
