@@ -52,8 +52,15 @@ import org.qainsights.jmeter.ai.gui.theme.UiTokens;
  */
 final class SettingsDialog extends DsDialog {
 
-    /** One preference row. {@code keywords} adds searchable text that is not shown, such as choice labels. */
-    record Setting(String title, String description, String keywords, JComponent control) {
+    /**
+     * One preference row. {@code keywords} adds searchable text that is not shown, such as choice labels.
+     * Rows with a {@code group} sit under a collapsed heading at the end of the list.
+     */
+    record Setting(String title, String description, String keywords, JComponent control, String group) {
+        Setting(String title, String description, String keywords, JComponent control) {
+            this(title, description, keywords, control, null);
+        }
+
         boolean matches(String query) {
             String haystack = (title + ' ' + description + ' ' + keywords).toLowerCase(Locale.ROOT);
             for (String word : query.toLowerCase(Locale.ROOT).strip().split("\\s+")) {
@@ -65,11 +72,30 @@ final class SettingsDialog extends DsDialog {
         }
     }
 
+    static final String PRIVACY_GROUP = "Privacy";
+
     private static final int WIDTH = 520;
     private static final int HEIGHT = 620;
 
+    /** A collapsed heading and the rows under it. */
+    private static final class Group {
+        final QuietButton header;
+        final JPanel body = new JPanel();
+        final List<Integer> rowIndexes = new ArrayList<>();
+        boolean expanded;
+
+        Group(String name) {
+            header = new QuietButton(name, QuietButton.Kind.GHOST);
+            body.setLayout(new BoxLayout(body, BoxLayout.Y_AXIS));
+            body.setOpaque(false);
+            body.setAlignmentX(Component.LEFT_ALIGNMENT);
+            body.setVisible(false);
+        }
+    }
+
     private final List<Setting> settings;
     private final List<JComponent> rows = new ArrayList<>();
+    private final java.util.Map<String, Group> groups = new java.util.LinkedHashMap<>();
     private final PlaceholderTextField search = new PlaceholderTextField();
     private final JLabel empty = new JLabel("No matching setting");
 
@@ -108,8 +134,31 @@ final class SettingsDialog extends DsDialog {
         for (Setting setting : this.settings) {
             JComponent row = row(setting);
             rows.add(row);
-            list.add(row);
+            if (setting.group() == null) {
+                list.add(row);
+            } else {
+                groups.computeIfAbsent(setting.group(), Group::new).rowIndexes.add(rows.size() - 1);
+            }
         }
+        groups.forEach((name, group) -> {
+            group.rowIndexes.forEach(index -> group.body.add(rows.get(index)));
+            group.header.setText(groupLabel(name, false));
+            group.header.setForeground(ThemeColors.foreground());
+            group.header.setAlignmentX(Component.LEFT_ALIGNMENT);
+            group.header.getAccessibleContext().setAccessibleName(name);
+            group.header.addActionListener(e -> {
+                group.expanded = !group.expanded;
+                group.header.setText(groupLabel(name, group.expanded));
+                applyFilter();
+            });
+            JPanel heading = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+            heading.setOpaque(false);
+            heading.setAlignmentX(Component.LEFT_ALIGNMENT);
+            heading.setBorder(BorderFactory.createEmptyBorder(UiTokens.SPACE_2, 0, 0, 0));
+            heading.add(group.header);
+            list.add(heading);
+            list.add(group.body);
+        });
         empty.setFont(UiTokens.body(empty.getFont()));
         empty.setForeground(ThemeColors.secondaryText(ThemeColors.surface()));
         empty.setBorder(BorderFactory.createEmptyBorder(UiTokens.SPACE_3, 0, 0, 0));
@@ -150,9 +199,34 @@ final class SettingsDialog extends DsDialog {
         setMinimumSize(new Dimension(380, 320));
         Rectangle usable = usableBounds(owner);
         setSize(sizeFor(JMeterUIDefaults.INSTANCE.getScale(), usable));
+        growToFit(scroll, usable);
         setLocationRelativeTo(owner);
         setLocation(locationWithin(getBounds(), usable));
         SwingUtilities.invokeLater(search::requestFocusInWindow);
+    }
+
+    /** Grows the dialog so the list needs no scroll bar, as far as the screen allows. */
+    private void growToFit(JScrollPane scroll, Rectangle usable) {
+        // Lay out for real, as pack() would; two passes because wrapped descriptions only know their
+        // height once they know their width.
+        if (!isDisplayable()) {
+            addNotify();
+        }
+        for (int pass = 0; pass < 2; pass++) {
+            validate();
+            int missing = scroll.getViewport().getView().getPreferredSize().height
+                    - scroll.getViewport().getExtentSize().height;
+            if (missing <= 0) {
+                return;
+            }
+            int height = getHeight() + missing;
+            setSize(getWidth(), usable == null ? height : Math.min(height, usable.height));
+        }
+        validate();
+    }
+
+    private static String groupLabel(String name, boolean expanded) {
+        return (expanded ? "\u25BE " : "\u25B8 ") + name;
     }
 
     static Dimension sizeFor(float scale, Rectangle usable) {
@@ -233,7 +307,8 @@ final class SettingsDialog extends DsDialog {
             }
         }
         if (telemetry != null) {
-            out.add(toggle(telemetry));
+            Setting row = toggle(telemetry);
+            out.add(new Setting(row.title(), row.description(), row.keywords(), row.control(), PRIVACY_GROUP));
         }
         return out;
     }
@@ -334,11 +409,19 @@ final class SettingsDialog extends DsDialog {
 
     private void applyFilter() {
         String query = search.getText();
+        boolean searching = !query.isBlank();
         boolean any = false;
         for (int i = 0; i < rows.size(); i++) {
             boolean visible = settings.get(i).matches(query);
             rows.get(i).setVisible(visible);
-            any |= visible;
+            any |= visible && settings.get(i).group() == null;
+        }
+        for (Group group : groups.values()) {
+            boolean match = group.rowIndexes.stream().anyMatch(index -> rows.get(index).isVisible());
+            group.header.getParent().setVisible(!searching || match);
+            // A search opens the group so its matches show; clearing the search restores the user's choice.
+            group.body.setVisible(searching ? match : group.expanded);
+            any |= searching && match;
         }
         empty.setVisible(!any);
         bodyPanel().revalidate();
@@ -352,11 +435,21 @@ final class SettingsDialog extends DsDialog {
     List<String> visibleTitles() {
         List<String> out = new ArrayList<>();
         for (int i = 0; i < rows.size(); i++) {
-            if (rows.get(i).isVisible()) {
+            String group = settings.get(i).group();
+            if (rows.get(i).isVisible() && (group == null || groups.get(group).body.isVisible())) {
                 out.add(settings.get(i).title());
             }
         }
         return out;
+    }
+
+    DsButton groupHeader(String name) {
+        return groups.get(name).header;
+    }
+
+    boolean needsScrolling() {
+        JScrollPane scroll = (JScrollPane) SwingUtilities.getAncestorOfClass(JScrollPane.class, rows.get(0));
+        return scroll.getViewport().getView().getPreferredSize().height > scroll.getViewport().getExtentSize().height;
     }
 
     boolean isEmptyStateVisible() {
