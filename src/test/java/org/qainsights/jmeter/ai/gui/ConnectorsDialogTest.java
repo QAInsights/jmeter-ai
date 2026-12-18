@@ -50,6 +50,10 @@ class ConnectorsDialogTest {
 
                 dialog.toolBox("update_dashboard").setSelected(true);
                 assertEquals(Set.of("query_prometheus", "update_dashboard"), dialog.build().allowedTools());
+                assertTrue(dialog.isDirty());
+                dialog.showTools(List.of(tool("query_prometheus"), tool("update_dashboard")), dialog.build());
+                assertTrue(dialog.toolBox("update_dashboard").isSelected());
+                assertTrue(dialog.isDirty());
             }
         });
     }

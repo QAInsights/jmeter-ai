@@ -63,6 +63,7 @@ final class ConnectorPane extends JPanel {
     private final DsCheckBox enabled = new DsCheckBox("Use in Agent mode", true);
     private List<String> openedFields = List.of();
     private List<String> openedTicks = List.of();
+    private boolean ticksEdited;
 
     ConnectorPane(ConnectorConfig existing, ConnectorPreset preset, Collection<String> takenIds) {
         this(existing, preset, takenIds, ConnectorPane::discover);
@@ -218,7 +219,7 @@ final class ConnectorPane extends JPanel {
 
     /** True when a field or a tool tick differs from what the pane opened with. */
     boolean isDirty() {
-        return !fields().equals(openedFields) || !ticked().equals(openedTicks);
+        return ticksEdited || !fields().equals(openedFields) || !ticked().equals(openedTicks);
     }
 
     private List<String> fields() {
@@ -268,6 +269,8 @@ final class ConnectorPane extends JPanel {
     }
 
     void showTools(List<McpTool> tools, ConnectorConfig connector) {
+        // Ticks changed before a retest stay unsaved changes after it.
+        ticksEdited |= !ticked().equals(openedTicks);
         toolBoxes.clear();
         toolList.removeAll();
         int writes = 0;
