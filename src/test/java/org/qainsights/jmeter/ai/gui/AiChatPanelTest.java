@@ -1009,6 +1009,31 @@ class AiChatPanelTest {
     }
 
     @Test
+    void switchingSuggestionsOffRemovesTheOneOnOffer() throws Exception {
+        java.nio.file.Path props = java.nio.file.Files.createTempFile("next-step", ".properties");
+        try {
+            onEdtWithPanelConfig(() -> {
+                AiChatPanel panel = queueTestPanel();
+                var composer = findComponent(panel,
+                        org.qainsights.jmeter.ai.gui.composer.RichComposerPane.class);
+                composer.setSuggestion("Run it with 5 users");
+                javax.swing.JMenu menu = PreferencesMenuBuilder.build(panel, null, props);
+                for (int index = 0; index < menu.getItemCount(); index++) {
+                    if ("Suggest next message".equals(menu.getItem(index).getText())) {
+                        menu.getItem(index).setSelected(true);
+                        menu.getItem(index).doClick(0);
+                    }
+                }
+                assertEquals("", composer.getSuggestion());
+            });
+        } finally {
+            org.apache.jmeter.util.JMeterUtils.getJMeterProperties().remove(
+                    org.qainsights.jmeter.ai.service.prompts.NextStep.ENABLED_KEY);
+            java.nio.file.Files.deleteIfExists(props);
+        }
+    }
+
+    @Test
     void composerHintTracksDeliveryModeAndRequestCompletion() throws Exception {
         onEdtWithPanelConfig(() -> {
             AiChatPanel panel = queueTestPanel();
