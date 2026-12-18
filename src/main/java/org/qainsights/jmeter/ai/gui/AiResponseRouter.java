@@ -1,5 +1,6 @@
 package org.qainsights.jmeter.ai.gui;
 
+import org.qainsights.jmeter.ai.service.usage.SpendGuard;
 import org.qainsights.jmeter.ai.claudecode.ClaudeCodeCliProvider;
 import org.qainsights.jmeter.ai.cli.CliProviderException;
 import org.qainsights.jmeter.ai.codex.CodexCliProvider;
@@ -119,6 +120,9 @@ public class AiResponseRouter {
     }
 
     public String getAiResponse(String selectedModel, List<String> conversationHistory) {
+        if (!SpendGuard.getInstance().permit()) {
+            return "Not sent: " + org.qainsights.jmeter.ai.agent.loop.AgentLoop.SPEND_LIMIT_NOTICE;
+        }
         conversationHistory = resolveAttachments(conversationHistory, selectedModel);
         if (selectedModel != null && selectedModel.startsWith(StarterAiService.MODEL_PREFIX)) {
             return starterService == null ? "Free messages are unavailable right now. Connect a provider."
@@ -233,6 +237,11 @@ public class AiResponseRouter {
      * @return a cancel handle as a Runnable
      */
     public Runnable generateStreamResponse(String selectedModel, List<String> conversationHistory, Consumer<String> tokenConsumer, Consumer<String> reasoningConsumer, Runnable onComplete, Consumer<Exception> onError) {
+        if (!SpendGuard.getInstance().permit()) {
+            onError.accept(new IllegalStateException(
+                    "Not sent: " + org.qainsights.jmeter.ai.agent.loop.AgentLoop.SPEND_LIMIT_NOTICE));
+            return () -> { };
+        }
         conversationHistory = resolveAttachments(conversationHistory, selectedModel);
         if (selectedModel != null && selectedModel.startsWith(StarterAiService.MODEL_PREFIX)) {
             if (starterService != null) {

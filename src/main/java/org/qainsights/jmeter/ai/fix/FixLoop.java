@@ -237,8 +237,13 @@ public final class FixLoop {
         int used = 0;
         int bestFailures = current.getFailureCount();
         int stagnantRounds = 0;
+        boolean spendLimited = false;
         for (int round = 1; round <= request.maxRounds(); round++) {
             if (isCancelled()) {
+                break;
+            }
+            if (spendLimited || !org.qainsights.jmeter.ai.service.usage.SpendGuard.getInstance().permit()) {
+                sink.accept("Stopped: " + AgentLoop.SPEND_LIMIT_NOTICE);
                 break;
             }
             int targetFailures = current.getFailureCount();
@@ -272,6 +277,7 @@ public final class FixLoop {
                     return planChanged(before, current, used, guardRollbacks, overall, summaries);
                 }
                 if (agentResult != null) {
+                    spendLimited = agentResult.isSpendLimited();
                     summaries.add(agentResult.getFinalText());
                     if (!agentResult.getUsageSummary().isEmpty()) {
                         agentUsage.add("Round " + round + "\n" + agentResult.getUsageSummary());

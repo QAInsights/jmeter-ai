@@ -90,6 +90,8 @@ import org.qainsights.jmeter.ai.service.session.ConversationStore;
 import org.qainsights.jmeter.ai.service.session.ConversationTracker;
 import org.qainsights.jmeter.ai.service.session.TestPlanContext;
 import org.qainsights.jmeter.ai.service.usage.ContextEstimator;
+import org.qainsights.jmeter.ai.service.usage.SpendGuard;
+import org.qainsights.jmeter.ai.service.usage.SpendLedger;
 import org.qainsights.jmeter.ai.service.usage.UsageStats;
 import org.qainsights.jmeter.ai.service.reasoning.ModelCapabilityCatalog;
 import org.qainsights.jmeter.ai.service.reasoning.ReasoningSettings;
@@ -283,7 +285,7 @@ public class AiChatPanel
 
     // Context stats (F9): session token/cost accumulator injected into every
     // service; the label renders in the input options row.
-    private final UsageStats usageStats = new UsageStats();
+    private final UsageStats usageStats = new UsageStats(SpendLedger.getInstance());
     private final ContextStatsLabel contextStatsLabel = new ContextStatsLabel();
 
     // Store the base font sizes for scaling
@@ -472,6 +474,7 @@ public class AiChatPanel
 
         injectReasoningSettings();
         injectUsageStats();
+        SpendGuard.getInstance().setPrompter(this::confirmContinuePastSpendLimit);
 
         aiResponseRouter = new AiResponseRouter(getServiceHolder());
         aiResponseRouter.setAttachmentRegistry(attachmentRegistry);
@@ -929,6 +932,32 @@ public class AiChatPanel
      * server-reported prompt size when available, else an estimate over the
      * (attachment-resolved) history marked with {@code ~}. Runs on the EDT.
      */
+    /**
+     * Asks whether to continue past a reached spend limit. Safe from any thread;
+     * an agent run calls it between turns from its worker.
+     */
+    private boolean confirmContinuePastSpendLimit(SpendGuard.Verdict verdict) {
+        boolean[] answer = {false};
+        Runnable ask = () -> answer[0] = DsConfirm.ask(this, "Spend limit reached",
+                "Estimated spend is " + verdict.describe() + ".\n\n"
+                        + "Continue past the limit for the rest of this conversation? "
+                        + "Choose Stop to switch to a cheaper model or raise the limit in Settings.",
+                "Continue past limit", "Stop", false);
+        if (SwingUtilities.isEventDispatchThread()) {
+            ask.run();
+        } else {
+            try {
+                SwingUtilities.invokeAndWait(ask);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } catch (java.lang.reflect.InvocationTargetException e) {
+                log.warn("Could not show the spend limit prompt", e);
+            }
+        }
+        refreshContextStats();
+        return answer[0];
+    }
+
     private void refreshContextStats() {
         runOnEdt(() -> {
             UsageStats.Snapshot snapshot = usageStats.snapshot();
@@ -947,7 +976,13 @@ public class AiChatPanel
                     .capabilities(model)
                     .map(ModelCapabilityCatalog.CapabilityInfo::getContextWindow)
                     .orElse(0L);
-            contextStatsLabel.showStats(contextTokens, estimated, contextWindow, snapshot);
+            SpendGuard guard = SpendGuard.getInstance();
+            contextStatsLabel.showStats(contextTokens, estimated, contextWindow, snapshot, guard.evaluate());
+            SpendGuard.Verdict warning = guard.takeWarning();
+            if (warning != null) {
+                transcript.addSystemMessage("Estimated spend is " + warning.describe()
+                        + ". Requests stop at the limit unless you choose to continue.", ThemeColors.warning());
+            }
             if (inputOptionsRow != null) {
                 inputOptionsRow.refreshHintVisibility();
             }
@@ -2740,6 +2775,10 @@ public class AiChatPanel
             return;
         }
         if (text.isEmpty() && !attachmentBar.hasAttachments()) {
+            return;
+        }
+        if (!"@usage".equals(CommandDispatcher.getCommand(text)) && !SpendGuard.getInstance().permit()) {
+            refreshContextStats();
             return;
         }
         if (activeQuestion != null && activeQuestion.isPending() && !attachmentBar.hasAttachments()

@@ -1125,6 +1125,33 @@ The input options row (the row with the paperclip) carries a live readout: `ctx 
 
 The one-shot CLI providers do not feed token usage into the chat's session-cost total, so their context remains locally estimated.
 
+### Spend guard
+
+Set a limit on estimated spend so a long Agent Mode run or a busy day cannot run up an unexpected bill. Open **Settings** and expand **Spend limits**, or set the properties directly:
+
+| Property | Limit |
+|---|---|
+| `jmeter.ai.spend.limit.conversation` | USD per conversation |
+| `jmeter.ai.spend.limit.day` | USD per day, across conversations and JMeter restarts |
+| `jmeter.ai.spend.limit.month` | USD per calendar month |
+
+All three are off by default. With a limit set:
+
+- The readout shows spend against the limit closest to being reached, for example `3% · $0.42 / $5.00 today`.
+- At 80% the readout turns amber and one notice appears in the chat.
+- At 100% the next request is not sent. A prompt asks whether to **Continue past limit** or **Stop**. Continuing lifts the block for the rest of that conversation, and the readout keeps showing the overage (`$5.40 / $5.00 today`). A new conversation asks again.
+- Agent Mode and Make it pass are checked before every model call, so a run stops between turns after the current tool batch finishes, never in the middle of a plan edit. If you choose to continue, the run carries on from where it paused.
+- `@usage` lists spend for the conversation, day and month, and this month's spend per model.
+
+Chat, Agent Mode, Make it pass, AI sample rows and Ask AI in Workload Designer all count towards the limits. Daily totals per model are stored in `~/.jmeter-ai/spend.json` (override with the `jmeter.ai.spend.file` JVM system property).
+
+What the guard cannot do:
+
+- Spend is an estimate at [models.dev](https://models.dev) list prices. Cached-token discounts and gateway pricing are not modelled, so your provider's bill can differ.
+- One request can overshoot a limit, because its cost is known only after the reply.
+- Models with no catalog price, local Ollama and Apple on-device models, and CLI providers that report no token counts add nothing to the total.
+- It is a local guard: deleting the file resets it. Set hard caps in your provider's console as well.
+
 Hover the label for the exact breakdown: precise context count and percentage, session input/output tokens over N responses, and the exact estimated cost. The denominator hides for models with unknown context windows (e.g. local Ollama models), and the label resets when you start a new conversation.
 
 At the end of an Agent Mode run, the per-turn usage table appears in `jmeter.log`. It is also included for completed repair rounds in the Make it pass reports in `~/.jmeter-ai/fix-reports/`. `turn` is the model call number, starting at 1. `fresh` counts uncached input tokens; `cache read` and `cache write` count input tokens read from and written to the provider's cache. `output` counts generated tokens, including `reasoning` tokens when reported. `tools` is the number of tool definitions sent, `schema chars` is their approximate character count, and `request chars` is the approximate character count of the whole request. `status` distinguishes successful calls (`ok`) from failed calls (`failed`). A `-` in a count column means the count is unavailable. The Codex and Claude Code CLI adapters report no token counts.

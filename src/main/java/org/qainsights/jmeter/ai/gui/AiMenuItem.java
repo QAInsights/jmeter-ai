@@ -257,7 +257,13 @@ public class AiMenuItem extends JMenuItem implements ActionListener {
             }
         }
         AiService service = configuredSampleService(AiConfig.getProperty("jmeter.ai.service.type", "openai"));
-        return service == null ? null : prompt -> service.generateResponse(java.util.List.of(prompt));
+        return service == null ? null : prompt -> {
+            if (!org.qainsights.jmeter.ai.service.usage.SpendGuard.getInstance().permit()) {
+                throw new IllegalStateException(
+                        "Not sent: " + org.qainsights.jmeter.ai.agent.loop.AgentLoop.SPEND_LIMIT_NOTICE);
+            }
+            return service.generateResponse(java.util.List.of(prompt));
+        };
     }
 
     static AiService configuredSampleService(String type) {

@@ -12,6 +12,8 @@ import java.util.function.Function;
 
 import javax.swing.SwingWorker;
 
+import org.qainsights.jmeter.ai.service.usage.SpendLedger;
+
 import org.apache.jmeter.gui.GuiPackage;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.qainsights.jmeter.ai.agent.AgentReviewMode;
@@ -53,6 +55,16 @@ final class AgentCommandRunner {
     private final TreeActivityGlowController glowController;
     private final Function<AiService, JMeterAgent> agentFactory;
     private final TestRunController testRunController;
+
+    static void closePricing(AutoCloseable pricing) {
+        if (pricing != null) {
+            try {
+                pricing.close();
+            } catch (Exception e) {
+                // the handle only clears a thread-local
+            }
+        }
+    }
 
     private static boolean isOpenRouterModel(String selectedModel) {
         return selectedModel != null && selectedModel.startsWith("openrouter:");
@@ -239,6 +251,7 @@ final class AgentCommandRunner {
                         return "";
                     }
                     AgentLoop.AgentResult result;
+                    AutoCloseable pricing = null;
                     try {
                         String resolvedMessage = cb.resolveAttachmentMarkers(List.of(message)).get(0);
                         if (undoReminder != null && !undoReminder.isBlank()) {
@@ -249,6 +262,7 @@ final class AgentCommandRunner {
                             case AUTO_EDITS -> TelemetryFeature.AGENTRUN_MODE_AUTO_EDITS;
                             case FULL_AUTO -> TelemetryFeature.AGENTRUN_MODE_FULL_AUTO;
                         });
+                        pricing = SpendLedger.pricingRunAs(selectedModel);
                         result = agent.run(resolvedMessage, message, priorTurns,
                                 new AgentRunListeners(
                                         line -> publish(AgentChunk.progress(line)),
@@ -293,6 +307,7 @@ final class AgentCommandRunner {
                                         cb::findAttachedApiSource),
                                 cancelled::get);
                     } finally {
+                        closePricing(pricing);
                         glowController.onRunFinished();
                     }
                     outcome = result.isCompleted()
@@ -302,7 +317,9 @@ final class AgentCommandRunner {
                     if (!result.isCompleted()) {
                         failed.set(true);
                         summary = (summary.isEmpty() ? "" : summary + "\n\n")
-                                + "[Agent stopped after reaching the step limit.]";
+                                + (result.isSpendLimited()
+                                        ? "[Agent stopped: " + AgentLoop.SPEND_LIMIT_NOTICE + "]"
+                                        : "[Agent stopped after reaching the step limit.]");
                     }
                     return finish(summary.isEmpty() ? "Done." : summary);
                 } catch (RuntimeException agentError) {

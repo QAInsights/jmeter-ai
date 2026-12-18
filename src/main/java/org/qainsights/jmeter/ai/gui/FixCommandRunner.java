@@ -94,7 +94,8 @@ final class FixCommandRunner {
             finishWithMessage("Make it pass requires Agent Mode. Enable it in JMeter settings, then retry.");
             return;
         }
-        AiService service = cb.resolveAiService(cb.getSelectedModel());
+        String pricedModel = cb.getSelectedModel();
+        AiService service = cb.resolveAiService(pricedModel);
         JMeterAgent agent = agentFactory.apply(service);
         if (agent == null) {
             finishWithMessage("Make it pass requires an Agent Mode provider. Select a supported provider such as Claude, "
@@ -151,9 +152,11 @@ final class FixCommandRunner {
                                         null, null, null),
                                 cancelled::get),
                         cancelled::get, planMatches, afterRestore);
+                AutoCloseable pricing = org.qainsights.jmeter.ai.service.usage.SpendLedger.pricingRunAs(pricedModel);
                 try {
                     return loop.run(request, this::publish);
                 } finally {
+                    AgentCommandRunner.closePricing(pricing);
                     workerThread.set(null);
                     if (glowController != null) {
                         glowController.onRunFinished();
