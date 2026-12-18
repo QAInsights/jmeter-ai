@@ -8,6 +8,7 @@ See [Installation](../README.md#-installation) to get started without an API key
 |----------|-------------|---------|
 | `jmeter.ai.streaming.enabled` | Stream AI responses token-by-token | `true` |
 | `jmeter.ai.response.chime` | Play a chime when AI finishes | `false` |
+| `jmeter.ai.next.step.suggestions` | Show the [suggested next message](../README.md#-suggested-next-message) in the chat input after a reply | `true` |
 | `jmeter.ai.refactoring.enabled` | Enable JSR223 editor AI refactoring | `true` |
 | `jmeter.ai.extract.enabled` | Add **Extract this** to the right-click menu of View Results Tree responses | `true` |
 | `jmeter.ai.param.enabled` | Enable the tree **Parameterize this** menu and `@param` command | `true` |
@@ -361,6 +362,20 @@ The terminal uses the font family you configure. If `jmeter.ai.terminal.font.cjk
 |----------|-------------|---------|
 | `jmeter.ai.mcp.server.enabled` | Start the MCP server when JMeter starts | `false` |
 | `jmeter.ai.mcp.server.port` | Loopback port the server listens on | `7397` |
+
+## Connector settings
+
+The [Connectors](../README.md#-connectors) window writes these; `<id>` is the connector's id, for example `grafana`.
+
+| Property | Description | Default |
+|----------|-------------|---------|
+| `jmeter.ai.connectors` | Comma-separated ids of the saved connectors | empty |
+| `jmeter.ai.connector.<id>.name` | Name shown in the list | |
+| `jmeter.ai.connector.<id>.command` | Command that starts the server, or its `https` URL | |
+| `jmeter.ai.connector.<id>.enabled` | Offer this connector's tools in Agent mode | `true` |
+| `jmeter.ai.connector.<id>.tools` | Comma-separated tools the agent may use; empty means the read-only ones | empty |
+| `jmeter.ai.connector.<id>.always` | Tools that change data and no longer ask before each call | empty |
+| `jmeter.ai.connector.<id>.env.<NAME>` | An environment variable of a local server, or a request header of a server reached by URL. Tokens are stored here in plain text | |
 
 ## Pet settings
 

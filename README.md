@@ -82,6 +82,9 @@
 | 🐾 **Companion Pet** | A draggable animated pet that reacts to your test runs: cheers on success, frowns on failures. Pick from quill, glim, peacock, or monkey. |
 | 🤖 **Agent Mode** | AI autonomously edits your test plan through 26 tools with API-backed Claude, OpenAI, Gemini, DeepSeek, Grok, OpenRouter, Meta Muse, or the ChatGPT/Codex, Claude Code, and OpenCode CLI providers. |
 | 💬 **Agent questions** | When the agent needs information it cannot read from the plan, it shows a question card with option buttons, checkboxes, and a text field, then continues the same run with your answer. |
+| 📥 **API spec and HAR import** | Attach an OpenAPI 3 or Swagger 2 description or a browser `.har` recording in Agent Mode, and the agent adds its requests as HTTP Request samplers through Plan review. See [Import an API spec or HAR](#import-an-api-spec-or-har). |
+| 🔗 **Connectors** | Let the agent read Grafana metrics for the exact time a load test ran, and work with GitHub, Slack, Jira or any MCP server, with a confirmation before anything is changed. See [Connectors](#-connectors). |
+| ⌨️ **Suggested next message** | After a reply, the chat input shows the message you are most likely to send next in grey. Press **Tab** to use it. See [Suggested Next Message](#-suggested-next-message). |
 | 🛠️ **Make it pass** | Run a plan once with one user, let a restricted Agent repair failures, and verify each round with a real JMeter run. |
 | **Jev Smart Routing** | Optional TypeSafe Jev (or OpenAI Decisions, OpenRouter Decisions with Microsoft-Decision-1, or local EmbeddingGemma through Ollama) intent routing gives Agent Mode a focused tool pack, with a visible route/confidence card and automatic full-tool fallback. |
 | 🔧 **Searchable Model Picker** | Search by model or provider, inspect context/cost/capabilities, pin favorites, reuse recent models, and hide non-chat clutter. |
@@ -911,14 +914,14 @@ For isolated manual testing, Feather Wand adds dev menu items under **Run → AI
 
 Connectors let the agent use other systems while it works on your test: for example, read server metrics from Grafana for the time a load test ran and relate a latency rise to what the servers were doing. A connector is an [MCP](https://modelcontextprotocol.io) server that Feather Wand starts on your machine or reaches by URL. This is the opposite direction to [Feather Wand as an MCP Server](#-feather-wand-as-an-mcp-server), where an outside client drives JMeter.
 
-Open **More actions > Connectors…**. One window lists every connector on the left and shows the selected one's settings on the right: fill them in, tick **Use in Agent mode** and choose **Save**.
+Open **More actions > Connectors…**. One window lists every connector on the left and shows the selected one's settings on the right: fill them in, tick **Use in Agent mode** and choose **Save**. Each connector's page explains where its values come from and links to the vendor's setup guide.
 
 | Connector | What you need |
 |---|---|
-| **Grafana** | [`uv`](https://docs.astral.sh/uv/) on the PATH (the default command is `uvx mcp-grafana`), your Grafana URL, and a service account token with Viewer access |
+| **Grafana** | [`uv`](https://docs.astral.sh/uv/) on the PATH (the default command is `uvx mcp-grafana`), your Grafana URL, and a [service account token](https://grafana.com/docs/grafana/latest/administration/service-accounts/) with Viewer access. The URL can be a local, internal or Grafana Cloud address |
 | **GitHub** | A [personal access token](https://github.com/settings/personal-access-tokens/new). Uses GitHub's hosted MCP server at `https://api.githubcopilot.com/mcp/`; a fine-grained, read-only token is enough to read issues, pull requests and code |
-| **Slack** | A user token (`xoxp-...`) from your own internal Slack app, with the scopes for what the agent should do. Uses Slack's hosted MCP server at `https://mcp.slack.com/mcp`, which only accepts internal or Marketplace apps |
-| **Jira** | Your Atlassian email and an [API token](https://id.atlassian.com/manage-profile/security/api-tokens). Uses Atlassian's hosted MCP server at `https://mcp.atlassian.com/v2/mcp` for Jira Cloud; an org admin must allow API token sign-in for the MCP server. For a service account key, leave the email empty |
+| **Slack** | A user token (`xoxp-...`) from your own internal Slack app, with the scopes for what the agent should do. Uses Slack's hosted MCP server at `https://mcp.slack.com/mcp`, which only accepts internal or Marketplace apps ([Slack's guide](https://docs.slack.dev/ai/slack-mcp-server/)) |
+| **Jira** | Your Atlassian email and an [API token](https://id.atlassian.com/manage-profile/security/api-tokens). Uses Atlassian's hosted MCP server at `https://mcp.atlassian.com/v2/mcp` for Jira Cloud; an org admin must allow API token sign-in for the MCP server ([Atlassian's guide](https://support.atlassian.com/atlassian-ai-gateway/docs/configure-authentication-via-api-token/)). For a service account key, leave the email empty |
 | **Add custom server** | Any MCP server that runs as a local command over stdio (with its environment variables), or one reached by an `https` URL (the same box then holds its request headers, for example `Authorization=Bearer <token>`) |
 
 How it works:
@@ -1158,7 +1161,7 @@ After a reply, the empty chat input shows the message you are most likely to sen
 - When the model offers alternatives, they appear as follow-up chips above the input.
 - No suggestion is shown when the reply asks you a question.
 
-It works in Chat and Agent modes and is on by default. Turn it off under **Settings > Suggest next message**, or with:
+It works in Chat and Agent modes and is on by default. Turn it off under **Settings > Suggest next message** (this also removes a suggestion already in the input), or with:
 
 ```properties
 jmeter.ai.next.step.suggestions=false
