@@ -219,7 +219,7 @@ public final class AgentLoop {
                 if (!nudged && !planChanged && !userDeclinedTool
                         && turn.getText().contains("<jmeterTestPlan")
                         && turn.getText().contains("</jmeterTestPlan>")
-                        && !stopped() && iterations < maxIterations) {
+                        && !stopped() && iterations < maxIterations && spendPermit.getAsBoolean()) {
                     AssistantTurn followUp = model.followUp(RAW_JMX_NUDGE);
                     if (followUp != null) {
                         nudged = true;

@@ -136,6 +136,20 @@ class AgentLoopTest {
     }
 
     @Test
+    void run_spendLimitSkipsTheRawJmxFollowUp() {
+        ScriptedModel model = new ScriptedModel();
+        model.turns.add(new AssistantTurn(RAW_JMX, Collections.emptyList()));
+        AtomicInteger checks = new AtomicInteger();
+        AgentLoop loop = new AgentLoop(model, executorWithEcho(), 5);
+        loop.setSpendPermit(() -> checks.incrementAndGet() == 1);
+
+        AgentLoop.AgentResult result = loop.run("hi", null);
+
+        assertTrue(model.followUps.isEmpty());
+        assertEquals(RAW_JMX, result.getFinalText());
+    }
+
+    @Test
     void run_noToolCalls_completesImmediately() {
         ScriptedModel model = new ScriptedModel();
         model.turns.add(new AssistantTurn("Hello, nothing to do.", Collections.emptyList()));
