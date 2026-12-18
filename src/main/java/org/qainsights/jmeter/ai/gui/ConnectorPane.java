@@ -3,8 +3,6 @@ package org.qainsights.jmeter.ai.gui;
 import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Dimension;
-import java.awt.FlowLayout;
-import java.awt.Window;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
@@ -27,14 +25,12 @@ import javax.swing.JTextField;
 import javax.swing.ScrollPaneConstants;
 import javax.swing.SwingWorker;
 import javax.swing.UIManager;
-import org.apache.jorphan.gui.JMeterUIDefaults;
 import org.qainsights.jmeter.ai.connect.ConnectorConfig;
 import org.qainsights.jmeter.ai.connect.ConnectorPreset;
 import org.qainsights.jmeter.ai.connect.ConnectorSession;
 import org.qainsights.jmeter.ai.connect.ConnectorTools;
 import org.qainsights.jmeter.ai.gui.ds.DsButton;
 import org.qainsights.jmeter.ai.gui.ds.DsCheckBox;
-import org.qainsights.jmeter.ai.gui.ds.DsDialog;
 import org.qainsights.jmeter.ai.gui.ds.DsField;
 import org.qainsights.jmeter.ai.gui.ds.DsPill;
 import org.qainsights.jmeter.ai.gui.ds.DsScrollPane;
@@ -43,13 +39,11 @@ import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 import org.qainsights.jmeter.ai.mcp.McpTool;
 
 /**
- * Adds or edits one connector: its command and tokens, a connection test, and which of the server's tools
- * the Agent may use. Read-only tools start ticked; tools that change data start unticked.
+ * The settings of one connector, shown on the right of the Connectors window: its command and tokens, a
+ * connection test, and which of the server's tools the Agent may use. Read-only tools start ticked; tools
+ * that change data start unticked.
  */
-final class ConnectorEditDialog extends DsDialog {
-
-    private static final int WIDTH = 560;
-    private static final int HEIGHT = 620;
+final class ConnectorPane extends JPanel {
 
     private final ConnectorConfig existing;
     private final ConnectorPreset preset;
@@ -64,18 +58,16 @@ final class ConnectorEditDialog extends DsDialog {
     private final JPanel toolList = new JPanel();
     private final Map<String, DsCheckBox> toolBoxes = new LinkedHashMap<>();
     private final DsButton test = new DsButton("Test connection", DsButton.Kind.TONAL).compact();
-    private final DsButton save = new DsButton("Save", DsButton.Kind.PRIMARY).compact();
-    private ConnectorConfig result;
+    private final DsCheckBox enabled = new DsCheckBox("Use in Agent mode", true);
 
-    ConnectorEditDialog(Window owner, ConnectorConfig existing, ConnectorPreset preset,
-                        Collection<String> takenIds) {
-        this(owner, existing, preset, takenIds, ConnectorEditDialog::discover);
+    ConnectorPane(ConnectorConfig existing, ConnectorPreset preset, Collection<String> takenIds) {
+        this(existing, preset, takenIds, ConnectorPane::discover);
     }
 
-    ConnectorEditDialog(Window owner, ConnectorConfig existing, ConnectorPreset preset,
-                        Collection<String> takenIds, Function<ConnectorConfig, List<McpTool>> tester) {
-        super(owner, existing == null ? "Add " + article(preset) : "Edit " + existing.name(), preset.hint(),
-                null, true, true);
+    ConnectorPane(ConnectorConfig existing, ConnectorPreset preset, Collection<String> takenIds,
+                  Function<ConnectorConfig, List<McpTool>> tester) {
+        super(new BorderLayout(0, UiTokens.SPACE_2));
+        setOpaque(false);
         this.existing = existing;
         this.preset = preset;
         this.takenIds = takenIds;
@@ -84,6 +76,7 @@ final class ConnectorEditDialog extends DsDialog {
         JPanel form = new JPanel();
         form.setLayout(new BoxLayout(form, BoxLayout.Y_AXIS));
         form.setOpaque(false);
+        form.add(heading(existing == null ? preset.name() : existing.name(), preset));
 
         name.setText(existing == null ? (preset == ConnectorPreset.CUSTOM ? "" : preset.name()) : existing.name());
         name.setPlaceholder("Name, for example Datadog");
@@ -117,12 +110,25 @@ final class ConnectorEditDialog extends DsDialog {
         form.add(labelled(preset.environment().isEmpty() ? "Environment variables (tokens go here)"
                 : "Other environment variables", extraScroll));
 
+        enabled.setSelected(existing == null || existing.enabled());
+        enabled.setAlignmentX(Component.LEFT_ALIGNMENT);
+        form.add(enabled);
+
+        // A fixed two-line status: a long server error scrolls here instead of pushing the tool list away.
+        status.setRows(2);
+        JScrollPane statusScroll = DsScrollPane.style(new JScrollPane(status), false);
+        statusScroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+        statusScroll.setOpaque(false);
+        statusScroll.getViewport().setOpaque(false);
         JPanel testRow = new JPanel(new BorderLayout(UiTokens.SPACE_2, 0));
         testRow.setOpaque(false);
         testRow.setAlignmentX(Component.LEFT_ALIGNMENT);
         testRow.setBorder(BorderFactory.createEmptyBorder(UiTokens.SPACE_2, 0, UiTokens.SPACE_2, 0));
-        testRow.add(test, BorderLayout.WEST);
-        testRow.add(status, BorderLayout.CENTER);
+        JPanel testSlot = new JPanel(new BorderLayout());
+        testSlot.setOpaque(false);
+        testSlot.add(test, BorderLayout.NORTH);
+        testRow.add(testSlot, BorderLayout.WEST);
+        testRow.add(statusScroll, BorderLayout.CENTER);
         form.add(testRow);
         test.addActionListener(e -> runTest());
 
@@ -137,38 +143,39 @@ final class ConnectorEditDialog extends DsDialog {
         toolScroll.setOpaque(false);
         showToolHint();
 
-        DsButton cancel = new DsButton("Cancel", DsButton.Kind.OUTLINED).compact();
-        cancel.addActionListener(e -> dispose());
-        save.addActionListener(e -> {
-            ConnectorConfig built = build();
-            if (built != null) {
-                result = built;
-                dispose();
-            }
-        });
-        JPanel footer = new JPanel(new FlowLayout(FlowLayout.RIGHT, UiTokens.SPACE_2, 0));
-        footer.setOpaque(false);
-        footer.add(cancel);
-        footer.add(save);
-
-        JPanel content = new JPanel(new BorderLayout(0, UiTokens.SPACE_2));
-        content.setOpaque(false);
-        content.setBorder(BorderFactory.createEmptyBorder(
-                UiTokens.SPACE_4, UiTokens.SPACE_4, UiTokens.SPACE_3, UiTokens.SPACE_4));
-        content.add(form, BorderLayout.NORTH);
-        content.add(labelled("Tools the agent may use", toolScroll), BorderLayout.CENTER);
-        content.add(footer, BorderLayout.SOUTH);
-        bodyPanel().add(content, BorderLayout.CENTER);
-
-        float scale = JMeterUIDefaults.INSTANCE.getScale();
-        setMinimumSize(new Dimension(420, 420));
-        setSize(Math.round(WIDTH * scale), Math.round(HEIGHT * scale));
-        setLocationRelativeTo(owner);
+        add(form, BorderLayout.NORTH);
+        add(labelled("Tools the agent may use", toolScroll), BorderLayout.CENTER);
     }
 
-    /** The connector to save, or null when the dialog was cancelled. */
-    ConnectorConfig result() {
-        return result;
+    /** The heading of a connector's pane: its logo, name and a line on what it needs. */
+    static JComponent heading(String title, ConnectorPreset preset) {
+        JLabel logo = new JLabel(ConnectorRow.icon(preset, 36, 24));
+        JLabel name = LabelUtils.plain(title);
+        name.setFont(UiTokens.heading(UIManager.getFont("Label.font")));
+        name.setForeground(ThemeColors.foreground());
+        JTextArea hint = ConnectorsDialog.wrappingText(preset.hint());
+        JPanel copy = new JPanel(new BorderLayout(0, UiTokens.SPACE_1));
+        copy.setOpaque(false);
+        copy.add(name, BorderLayout.NORTH);
+        copy.add(hint, BorderLayout.CENTER);
+        JPanel logoSlot = new JPanel(new BorderLayout());
+        logoSlot.setOpaque(false);
+        logoSlot.add(logo, BorderLayout.NORTH);
+        JPanel heading = new JPanel(new BorderLayout(UiTokens.SPACE_3, 0));
+        heading.setOpaque(false);
+        heading.setAlignmentX(Component.LEFT_ALIGNMENT);
+        heading.setBorder(BorderFactory.createEmptyBorder(0, 0, UiTokens.SPACE_3, 0));
+        heading.add(logoSlot, BorderLayout.WEST);
+        heading.add(copy, BorderLayout.CENTER);
+        return heading;
+    }
+
+    ConnectorConfig existing() {
+        return existing;
+    }
+
+    void showStatus(String text, boolean error) {
+        setStatus(text, error);
     }
 
     void runTest() {
@@ -244,6 +251,10 @@ final class ConnectorEditDialog extends DsDialog {
         return toolBoxes.get(tool);
     }
 
+    void setUsed(boolean value) {
+        enabled.setSelected(value);
+    }
+
     void setExtraEnvironment(String lines) {
         extra.setText(lines);
     }
@@ -294,8 +305,7 @@ final class ConnectorEditDialog extends DsDialog {
         if (tools != null) {
             always.retainAll(tools);
         }
-        return new ConnectorConfig(id, label, commandLine, environment, existing == null || existing.enabled(),
-                tools, always);
+        return new ConnectorConfig(id, label, commandLine, environment, enabled.isSelected(), tools, always);
     }
 
     static String newId(String label, Collection<String> taken) {
@@ -348,9 +358,5 @@ final class ConnectorEditDialog extends DsDialog {
         panel.add(caption, BorderLayout.NORTH);
         panel.add(control, BorderLayout.CENTER);
         return panel;
-    }
-
-    private static String article(ConnectorPreset preset) {
-        return preset == ConnectorPreset.CUSTOM ? "a connector" : preset.name();
     }
 }
