@@ -149,6 +149,22 @@ class HttpMcpClientTest {
     }
 
     @Test
+    void aServerThatStallsMidAnswerIsCutOffAtTheTimeout() {
+        server.createContext("/stall", exchange -> {
+            exchange.getResponseHeaders().add("Content-Type", "text/event-stream");
+            exchange.sendResponseHeaders(200, 0);
+            exchange.getResponseBody().write("event: message\n".getBytes(StandardCharsets.UTF_8));
+            exchange.getResponseBody().flush();
+        });
+        HttpMcpClient client = new HttpMcpClient(URI.create(endpoint.toString().replace("/mcp", "/stall")),
+                Map.of(), 500);
+        long started = System.currentTimeMillis();
+        McpException error = assertThrows(McpException.class, client::initialize);
+        assertTrue(error.getMessage().contains("within 500ms"), error.getMessage());
+        assertTrue(System.currentTimeMillis() - started < 4_000);
+    }
+
+    @Test
     void aDroppedSessionIsNoticed() {
         HttpMcpClient client = client("good");
         client.initialize();

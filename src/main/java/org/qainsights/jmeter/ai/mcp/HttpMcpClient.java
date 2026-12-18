@@ -15,7 +15,12 @@ import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * MCP client for a server reached by URL over the Streamable HTTP transport: every message is a POST, and
@@ -97,8 +102,54 @@ public final class HttpMcpClient extends JsonRpcMcpClient {
         post(message, -1, method);
     }
 
-    /** Posts one message and returns the response with this id, or null when the server sends none. */
+    /**
+     * Posts one message and returns the response with this id, or null when the server sends none. The
+     * whole exchange, body included, is held to the timeout: a server that stalls mid-answer is cut off.
+     */
     private JsonNode post(ObjectNode message, long id, String method) {
+        AtomicReference<InputStream> open = new AtomicReference<>();
+        CompletableFuture<JsonNode> answer = new CompletableFuture<>();
+        Thread worker = new Thread(() -> {
+            try {
+                answer.complete(exchange(message, id, method, open));
+            } catch (RuntimeException e) {
+                answer.completeExceptionally(e);
+            }
+        }, "mcp-http-" + method);
+        worker.setDaemon(true);
+        worker.start();
+        try {
+            return answer.get(timeoutMillis, TimeUnit.MILLISECONDS);
+        } catch (TimeoutException e) {
+            abandon(worker, open);
+            throw new McpException(endpoint.getHost() + " did not answer '" + method + "' within "
+                    + timeoutMillis + "ms", e);
+        } catch (InterruptedException e) {
+            abandon(worker, open);
+            Thread.currentThread().interrupt();
+            throw new McpException("Interrupted while waiting for '" + method + "'", e);
+        } catch (ExecutionException e) {
+            if (e.getCause() instanceof McpException known) {
+                throw known;
+            }
+            throw new McpException("MCP request '" + method + "' failed: " + e.getCause().getMessage(),
+                    e.getCause());
+        }
+    }
+
+    private static void abandon(Thread worker, AtomicReference<InputStream> open) {
+        worker.interrupt();
+        InputStream body = open.get();
+        if (body != null) {
+            try {
+                body.close();
+            } catch (IOException ignored) {
+                // The read is being given up anyway.
+            }
+        }
+    }
+
+    private JsonNode exchange(ObjectNode message, long id, String method, AtomicReference<InputStream> open) {
         HttpRequest.Builder request = HttpRequest.newBuilder(endpoint)
                 .timeout(Duration.ofMillis(timeoutMillis))
                 .header("Content-Type", "application/json")
@@ -120,6 +171,7 @@ public final class HttpMcpClient extends JsonRpcMcpClient {
             request.POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(message)));
             HttpResponse<InputStream> response = http.send(request.build(), HttpResponse.BodyHandlers.ofInputStream());
             try (InputStream body = response.body()) {
+                open.set(body);
                 int status = response.statusCode();
                 if (status < 200 || status >= 300) {
                     throw new McpException(failure(status, read(body, MAX_ERROR_BODY)));
@@ -145,7 +197,6 @@ public final class HttpMcpClient extends JsonRpcMcpClient {
     private JsonNode fromEvents(InputStream body, long id) throws IOException {
         BufferedReader reader = new BufferedReader(new InputStreamReader(body, StandardCharsets.UTF_8));
         StringBuilder data = new StringBuilder();
-        long deadline = System.currentTimeMillis() + timeoutMillis;
         String line;
         while ((line = reader.readLine()) != null) {
             if (line.startsWith("data:")) {
@@ -163,9 +214,6 @@ public final class HttpMcpClient extends JsonRpcMcpClient {
                         && (message.has("result") || message.has("error"))) {
                     return message;
                 }
-            }
-            if (System.currentTimeMillis() > deadline) {
-                throw new McpException("The server did not finish its answer within " + timeoutMillis + "ms");
             }
         }
         JsonNode last = data.length() == 0 ? null : parse(data.toString());
