@@ -199,6 +199,8 @@ class ConnectorsDialogTest {
             assertFalse(pane.isDirty());
             pane.setUser("Authorization", " me@example.com ");
             assertTrue(pane.isDirty());
+            assertNull(pane.build(), "an email without a token must not be saved as nothing");
+            assertEquals("Enter the token that goes with me@example.com.", pane.statusText());
             pane.setVariable("Authorization", "tok:en");
             ConnectorConfig built = pane.build();
             assertEquals("jira", built.id());

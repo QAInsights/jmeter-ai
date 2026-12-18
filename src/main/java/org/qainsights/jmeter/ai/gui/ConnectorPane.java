@@ -396,6 +396,12 @@ final class ConnectorPane extends JPanel {
         }
         boolean remoteServer = commandLine.regionMatches(true, 0, "https://", 0, 8)
                 || commandLine.regionMatches(true, 0, "http://", 0, 7);
+        for (Map.Entry<String, JTextField> user : users.entrySet()) {
+            if (!user.getValue().getText().isBlank() && variable(user.getKey()).isBlank()) {
+                setStatus("Enter the token that goes with " + user.getValue().getText().strip() + ".", true);
+                return null;
+            }
+        }
         Map<String, String> environment = new LinkedHashMap<>();
         variables.forEach((key, input) -> {
             String value = input instanceof JPasswordField secret
