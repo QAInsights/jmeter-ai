@@ -404,6 +404,7 @@ final class ConnectorPane extends JPanel {
 
     private void setStatus(String text, boolean error) {
         status.setText(text == null || text.isBlank() ? " " : text);
+        status.setCaretPosition(0);
         status.setForeground(error ? ThemeColors.error() : ThemeColors.secondaryText(ThemeColors.surface()));
         status.getAccessibleContext().setAccessibleName(status.getText());
     }
