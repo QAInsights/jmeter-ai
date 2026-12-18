@@ -22,12 +22,19 @@ public record ConnectorPreset(String id, String name, String summary, String log
      * One value a preset asks for: an environment variable of a local server, or a request header of a
      * remote one.
      *
-     * @param label  what the field is called; the variable or header name when there is no better word
-     * @param prefix text put in front of what the user types, such as {@code "Bearer "} for a token header
+     * @param label     what the field is called; the variable or header name when there is no better word
+     * @param prefix    text put in front of what the user types, such as {@code "Bearer "} for a token header
+     * @param userLabel when set, a second field with this label is shown first and the two are sent together
+     *                  as HTTP Basic credentials; leaving it empty falls back to {@code prefix}
      */
-    public record Variable(String name, String placeholder, boolean secret, String label, String prefix) {
+    public record Variable(String name, String placeholder, boolean secret, String label, String prefix,
+                           String userLabel) {
         public Variable(String name, String placeholder, boolean secret) {
-            this(name, placeholder, secret, name, "");
+            this(name, placeholder, secret, name, "", null);
+        }
+
+        public Variable(String name, String placeholder, boolean secret, String label, String prefix) {
+            this(name, placeholder, secret, label, prefix, null);
         }
     }
 
@@ -43,9 +50,18 @@ public record ConnectorPreset(String id, String name, String summary, String log
             "Uses GitHub's hosted MCP server. Needs a personal access token; a fine-grained, read-only one "
                     + "is enough to read issues, pull requests and code.", true);
 
-    public static final ConnectorPreset SLACK = planned("slack", "Slack", "Run summaries to a channel");
+    public static final ConnectorPreset SLACK = new ConnectorPreset("slack", "Slack",
+            "Messages and channels", "slack", "https://mcp.slack.com/mcp",
+            List.of(new Variable("Authorization", "", true, "User token", "Bearer ")),
+            "Uses Slack's hosted MCP server. Needs a user token (xoxp-...) from your own internal Slack app, "
+                    + "with the scopes for what the agent should do.", true);
 
-    public static final ConnectorPreset JIRA = planned("jira", "Jira", "Load-test defects");
+    public static final ConnectorPreset JIRA = new ConnectorPreset("jira", "Jira",
+            "Issues and load-test defects", "jira", "https://mcp.atlassian.com/v2/mcp",
+            List.of(new Variable("Authorization", "", true, "API token", "Bearer ", "Atlassian email")),
+            "Uses Atlassian's hosted MCP server for Jira Cloud. Needs your Atlassian email and an API token, "
+                    + "and an org admin must allow API token sign-in for the MCP server. For a service "
+                    + "account key, leave the email empty.", true);
 
     public static final ConnectorPreset CUSTOM = new ConnectorPreset("", "Custom MCP server",
             "A command or a URL", null, "", List.of(),
@@ -54,10 +70,5 @@ public record ConnectorPreset(String id, String name, String summary, String log
     /** The named connectors, in the order they are listed. Custom servers follow them. */
     public static List<ConnectorPreset> named() {
         return List.of(GRAFANA, GITHUB, SLACK, JIRA);
-    }
-
-    private static ConnectorPreset planned(String id, String name, String summary) {
-        return new ConnectorPreset(id, name, summary, id, "", List.of(), "Not available in this version yet.",
-                false);
     }
 }
