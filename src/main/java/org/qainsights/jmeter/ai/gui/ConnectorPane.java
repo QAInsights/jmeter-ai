@@ -55,6 +55,7 @@ final class ConnectorPane extends JPanel {
     private final PlaceholderTextField name = new PlaceholderTextField();
     private final PlaceholderTextField command = new PlaceholderTextField();
     private final Map<String, JTextField> variables = new LinkedHashMap<>();
+    private final Map<String, String> prefixes = new LinkedHashMap<>();
     private final PlaceholderTextArea extra = new PlaceholderTextArea(3, 20);
     private final JTextArea status = ConnectorsDialog.wrappingText(" ");
     private final JPanel toolList = new JPanel();
@@ -87,8 +88,8 @@ final class ConnectorPane extends JPanel {
         name.setPlaceholder("Name, for example Datadog");
         form.add(field("Name", name));
         command.setText(existing == null ? preset.command() : existing.command());
-        command.setPlaceholder("Command that starts the MCP server, for example npx -y some-mcp-server");
-        form.add(field("Command", command));
+        command.setPlaceholder("npx -y some-mcp-server, or https://example.com/mcp");
+        form.add(field("Command or URL", command));
 
         Map<String, String> remaining = new LinkedHashMap<>(existing == null ? Map.of() : existing.environment());
         for (ConnectorPreset.Variable variable : preset.environment()) {
@@ -97,14 +98,18 @@ final class ConnectorPane extends JPanel {
                 plain.setPlaceholder(variable.placeholder());
             }
             String value = remaining.remove(variable.name());
+            if (value != null && !variable.prefix().isEmpty() && value.startsWith(variable.prefix())) {
+                value = value.substring(variable.prefix().length());
+            }
+            prefixes.put(variable.name(), variable.prefix());
             input.setText(value == null ? "" : value);
             variables.put(variable.name(), input);
-            form.add(field(variable.name(), input));
+            form.add(field(variable.label(), input));
         }
         StringBuilder lines = new StringBuilder();
         remaining.forEach((key, value) -> lines.append(key).append('=').append(value).append('\n'));
         extra.setText(lines.toString());
-        extra.setPlaceholder("NAME=value, one per line");
+        extra.setPlaceholder("NAME=value, one per line. Sent as request headers when the server is a URL.");
         extra.setLineWrap(false);
         extra.setFont(UiTokens.mono(UIManager.getFont("Label.font")));
         extra.setForeground(ThemeColors.foreground());
@@ -112,8 +117,8 @@ final class ConnectorPane extends JPanel {
         extra.getAccessibleContext().setAccessibleName("Environment variables");
         JScrollPane extraScroll = DsScrollPane.style(new JScrollPane(extra), true);
         extraScroll.setPreferredSize(new Dimension(10, UiTokens.CONTROL_HEIGHT * 2));
-        form.add(labelled(preset.environment().isEmpty() ? "Environment variables (tokens go here)"
-                : "Other environment variables", extraScroll));
+        form.add(labelled(preset.environment().isEmpty() ? "Environment variables or headers (tokens go here)"
+                : "Other environment variables or headers", extraScroll));
 
         enabled.setSelected(existing == null || existing.enabled());
         enabled.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -248,7 +253,7 @@ final class ConnectorPane extends JPanel {
             return;
         }
         test.setEnabled(false);
-        setStatus("Starting " + candidate.name() + "...", false);
+        setStatus((candidate.remote() ? "Connecting to " : "Starting ") + candidate.name() + "...", false);
         new SwingWorker<List<McpTool>, Void>() {
             @Override
             protected List<McpTool> doInBackground() {
@@ -296,8 +301,10 @@ final class ConnectorPane extends JPanel {
         toolList.add(Box.createVerticalStrut(UiTokens.SPACE_2));
         toolList.revalidate();
         toolList.repaint();
-        setStatus("Server started. " + tools.size() + " tools, " + writes + " can change data and ask before "
-                + "they run. The URL and token are checked when the agent first uses a tool.", false);
+        setStatus(connector.remote()
+                ? "Connected. " + tools.size() + " tools, " + writes + " can change data and ask before they run."
+                : "Server started. " + tools.size() + " tools, " + writes + " can change data and ask before "
+                        + "they run. The URL and token are checked when the agent first uses a tool.", false);
     }
 
     /** Names of the ticked tools, or null when the tool list has not been loaded. */
@@ -318,6 +325,15 @@ final class ConnectorPane extends JPanel {
         return toolBoxes.get(tool);
     }
 
+    void setVariable(String name, String value) {
+        variables.get(name).setText(value);
+    }
+
+    String variable(String name) {
+        JTextField input = variables.get(name);
+        return input instanceof JPasswordField secret ? new String(secret.getPassword()) : input.getText();
+    }
+
     void setUsed(boolean value) {
         enabled.setSelected(value);
     }
@@ -333,7 +349,7 @@ final class ConnectorPane extends JPanel {
     ConnectorConfig build() {
         String commandLine = command.getText().strip();
         if (commandLine.isEmpty()) {
-            setStatus("Enter the command that starts the server.", true);
+            setStatus("Enter the command that starts the server, or its URL.", true);
             return null;
         }
         Map<String, String> environment = new LinkedHashMap<>();
@@ -341,7 +357,9 @@ final class ConnectorPane extends JPanel {
             String value = input instanceof JPasswordField secret
                     ? new String(secret.getPassword()) : input.getText();
             if (!value.isBlank()) {
-                environment.put(key, value.strip());
+                String prefix = prefixes.getOrDefault(key, "");
+                String typed = value.strip();
+                environment.put(key, typed.startsWith(prefix) ? typed : prefix + typed);
             }
         });
         for (String line : extra.getText().split("\\R")) {
@@ -351,7 +369,7 @@ final class ConnectorPane extends JPanel {
             int equals = line.indexOf('=');
             String key = equals < 0 ? "" : line.substring(0, equals).strip();
             if (!key.matches("[A-Za-z_][A-Za-z0-9_]*")) {
-                setStatus("Environment variables must be NAME=value, one per line.", true);
+                setStatus("Environment variables and headers must be NAME=value, one per line.", true);
                 return null;
             }
             String value = line.substring(equals + 1).strip();

@@ -138,11 +138,14 @@ class ConnectorsDialogTest {
                         dialog.row("Slack").getAccessibleContext().getAccessibleAction();
                 assertEquals(1, press.getAccessibleActionCount());
 
-                dialog.select("GitHub");
+                dialog.select("Slack");
                 assertNull(dialog.pane());
                 assertFalse(dialog.canSave());
                 assertFalse(dialog.canRemove());
-                assertEquals("", dialog.row("GitHub").stateText());
+                assertEquals("", dialog.row("Slack").stateText());
+
+                dialog.select("GitHub");
+                assertTrue(dialog.canSave());
 
                 dialog.select("Datadog");
                 assertEquals("run-dd", dialog.pane().build().command());
@@ -154,6 +157,28 @@ class ConnectorsDialogTest {
             } finally {
                 dialog.dispose();
             }
+        });
+    }
+
+    @Test
+    void gitHubPresetSendsTheTokenAsABearerHeaderToTheHostedServer() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            ConnectorPane pane = new ConnectorPane(null, ConnectorPreset.GITHUB, List.of(), connector -> List.of());
+            pane.setVariable("Authorization", "ghp_abc");
+            ConnectorConfig built = pane.build();
+            assertEquals("github", built.id());
+            assertEquals("https://api.githubcopilot.com/mcp/", built.command());
+            assertTrue(built.remote());
+            assertEquals(Map.of("Authorization", "Bearer ghp_abc"), built.environment());
+
+            ConnectorPane reopened = new ConnectorPane(built, ConnectorPreset.GITHUB, List.of("github"),
+                    connector -> List.of());
+            assertEquals("ghp_abc", reopened.variable("Authorization"));
+            assertEquals(built, reopened.build());
+            reopened.setVariable("Authorization", "Bearer ghp_abc");
+            assertEquals(built, reopened.build());
+            reopened.showTools(List.of(tool("list_issues")), built);
+            assertTrue(reopened.statusText().startsWith("Connected. 1 tools"));
         });
     }
 

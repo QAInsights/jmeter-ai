@@ -11,8 +11,9 @@ import java.util.Set;
  *
  * @param id             stable key used in property names and as the tool-name prefix
  * @param name           label shown to the user
- * @param command        command line that starts the server over stdio
- * @param environment    extra environment variables for the server process, including its tokens
+ * @param command        command line that starts the server over stdio, or the URL of a remote server
+ * @param environment    environment variables for the server process, or request headers for a remote
+ *                       server; either way this is where its tokens are
  * @param enabled        whether the Agent gets this connector's tools
  * @param allowedTools   server tool names the Agent may call; null means the read-only tools
  * @param alwaysAllowed  write tools the user chose to run without asking again
@@ -49,6 +50,12 @@ public record ConnectorConfig(String id, String name, String command, Map<String
 
     public ConnectorConfig withAlwaysAllowed(Set<String> tools) {
         return new ConnectorConfig(id, name, command, environment, enabled, allowedTools, tools);
+    }
+
+    /** True when the server is reached by URL instead of being started as a command. */
+    public boolean remote() {
+        String lower = command.toLowerCase(java.util.Locale.ROOT);
+        return lower.startsWith("https://") || lower.startsWith("http://");
     }
 
     /** What decides whether a running server process can be reused. */

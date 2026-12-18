@@ -9,16 +9,26 @@ import java.util.List;
  * @param name        label
  * @param summary     a few words on what the Agent gets from it
  * @param logo        name of the logo resource, or null
- * @param command     default stdio launch command
- * @param environment names of the environment variables the server reads; secret ones are masked
+ * @param command     default stdio launch command, or the URL of a remote server
+ * @param environment the environment variables (or, for a URL, request headers) the server needs; secret
+ *                    ones are masked
  * @param hint        one line on what to install or create first
  * @param available   false for a connector that is listed but cannot be set up yet
  */
 public record ConnectorPreset(String id, String name, String summary, String logo, String command,
                               List<Variable> environment, String hint, boolean available) {
 
-    /** One environment variable a preset asks for. */
-    public record Variable(String name, String placeholder, boolean secret) {
+    /**
+     * One value a preset asks for: an environment variable of a local server, or a request header of a
+     * remote one.
+     *
+     * @param label  what the field is called; the variable or header name when there is no better word
+     * @param prefix text put in front of what the user types, such as {@code "Bearer "} for a token header
+     */
+    public record Variable(String name, String placeholder, boolean secret, String label, String prefix) {
+        public Variable(String name, String placeholder, boolean secret) {
+            this(name, placeholder, secret, name, "");
+        }
     }
 
     public static final ConnectorPreset GRAFANA = new ConnectorPreset("grafana", "Grafana",
@@ -27,15 +37,19 @@ public record ConnectorPreset(String id, String name, String summary, String log
                     new Variable("GRAFANA_SERVICE_ACCOUNT_TOKEN", "Service account token", true)),
             "Needs uv on the PATH and a Grafana service account token with Viewer access.", true);
 
-    public static final ConnectorPreset GITHUB = planned("github", "GitHub", "Issues and pull requests");
+    public static final ConnectorPreset GITHUB = new ConnectorPreset("github", "GitHub",
+            "Issues, pull requests and code", "github", "https://api.githubcopilot.com/mcp/",
+            List.of(new Variable("Authorization", "", true, "Personal access token", "Bearer ")),
+            "Uses GitHub's hosted MCP server. Needs a personal access token; a fine-grained, read-only one "
+                    + "is enough to read issues, pull requests and code.", true);
 
     public static final ConnectorPreset SLACK = planned("slack", "Slack", "Run summaries to a channel");
 
     public static final ConnectorPreset JIRA = planned("jira", "Jira", "Load-test defects");
 
     public static final ConnectorPreset CUSTOM = new ConnectorPreset("", "Custom MCP server",
-            "Any server run as a command", null, "", List.of(),
-            "Any MCP server that runs as a local command over stdio.", true);
+            "A command or a URL", null, "", List.of(),
+            "Any MCP server that runs as a local command over stdio or is reached by an https URL.", true);
 
     /** The named connectors, in the order they are listed. Custom servers follow them. */
     public static List<ConnectorPreset> named() {
