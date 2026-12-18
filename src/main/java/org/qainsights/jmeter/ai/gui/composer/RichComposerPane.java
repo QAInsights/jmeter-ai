@@ -114,6 +114,9 @@ public class RichComposerPane extends JTextPane {
     }
 
     private void contentChanged() {
+        if (getDocument().getLength() > 0) {
+            setSuggestion(null);
+        }
         revalidate();
         repaint();
         contentResizeListener.run();

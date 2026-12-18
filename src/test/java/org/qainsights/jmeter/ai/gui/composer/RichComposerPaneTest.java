@@ -319,9 +319,11 @@ class RichComposerPaneTest {
         pane.setCaretPosition(0);
         press(pane, java.awt.event.KeyEvent.VK_RIGHT);
         assertEquals("my own", pane.getText());
-        assertEquals("Run it", pane.getSuggestion(), "comes back if the text is deleted");
-
+        assertEquals("", pane.getSuggestion(), "typing or loading other text drops the suggestion for good");
         pane.setText("");
+        assertEquals("", pane.getSuggestion());
+
+        pane.setSuggestion("Run it");
         press(pane, java.awt.event.KeyEvent.VK_ESCAPE);
         assertEquals("", pane.getSuggestion());
         assertEquals("", pane.getText());
