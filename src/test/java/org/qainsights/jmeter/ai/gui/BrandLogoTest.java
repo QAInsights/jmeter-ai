@@ -22,6 +22,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class BrandLogoTest {
 
+    private static final List<String> LOGOS = List.of(
+            "anthropic", "openai", "gemini", "deepseek", "grok", "meta",
+            "ollama", "openrouter", "opencode", "apple", "gemma", "typesafe", "github", "gitlab", "featherwand");
+
     @Test
     void everyLogoRendersAtCommonSizesWithLightAndDarkForegrounds() {
         Object originalForeground = UIManager.get("Label.foreground");
