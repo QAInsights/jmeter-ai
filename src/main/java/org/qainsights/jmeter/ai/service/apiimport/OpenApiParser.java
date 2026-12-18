@@ -26,11 +26,14 @@ final class OpenApiParser {
 
     private final JsonNode root;
     private final boolean swagger2;
+    /** OpenAPI 3.1 and later read keywords beside a {@code $ref}; 3.0 and Swagger 2 ignore them. */
+    private final boolean refSiblings;
     private final Set<String> variables = new LinkedHashSet<>();
 
     private OpenApiParser(JsonNode root) {
         this.root = root;
         this.swagger2 = root.hasNonNull("swagger");
+        this.refSiblings = !swagger2 && !root.path("openapi").asText("").startsWith("3.0");
     }
 
     static boolean looksLikeSpec(JsonNode root) {
@@ -305,8 +308,8 @@ final class OpenApiParser {
                 }
             }
         }
-        // OpenAPI 3.1 lets a $ref carry sibling keywords, which take precedence over the target's.
-        JsonNode declared = rawSchema != null && rawSchema.has("$ref") ? declaredValue(rawSchema) : null;
+        JsonNode declared = refSiblings && rawSchema != null && rawSchema.has("$ref")
+                ? declaredValue(rawSchema) : null;
         JsonNode schema = resolve(rawSchema);
         if (declared == null) {
             declared = declaredValue(schema);

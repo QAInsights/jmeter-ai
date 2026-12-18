@@ -244,6 +244,10 @@ class ApiSourceParserTest {
         assertTrue(body.contains("\"priority\" : 2"), body);
         assertTrue(body.contains("\"channel\" : \"email\""), body);
         assertTrue(body.contains("\"fallback\" : \"sms\""), body);
+
+        String older = ApiSourceParser.parse("tickets.yaml", yaml.replace("openapi: 3.1.0", "openapi: 3.0.3"))
+                .orElseThrow().requests().get(0).body();
+        assertTrue(older.contains("\"channel\" : \"sms\""), older);
     }
 
     @Test
