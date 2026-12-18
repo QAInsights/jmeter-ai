@@ -3061,7 +3061,7 @@ public class AiChatPanel
         if (next.chat() == null ? !immediateChats.isEmpty() : !canStartImmediateChat()) {
             return false;
         }
-        if (!SpendGuard.getInstance().permit()) {
+        if (!"@usage".equals(CommandDispatcher.getCommand(next.prompt())) && !SpendGuard.getInstance().permit()) {
             submissions.pause();
             queueNotice = "The spend limit was reached. Resume to continue past it.";
             return false;
