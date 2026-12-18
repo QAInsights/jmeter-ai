@@ -4,7 +4,9 @@ import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.Rectangle;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -56,6 +58,8 @@ final class ConnectorPane extends JPanel {
     private final PlaceholderTextField command = new PlaceholderTextField();
     private final Map<String, JTextField> variables = new LinkedHashMap<>();
     private final Map<String, String> prefixes = new LinkedHashMap<>();
+    /** The user-name field of a value sent as HTTP Basic credentials, by variable name. */
+    private final Map<String, JTextField> users = new LinkedHashMap<>();
     private final PlaceholderTextArea extra = new PlaceholderTextArea(3, 20);
     private final JTextArea status = ConnectorsDialog.wrappingText(" ");
     private final JPanel toolList = new JPanel();
@@ -98,6 +102,16 @@ final class ConnectorPane extends JPanel {
                 plain.setPlaceholder(variable.placeholder());
             }
             String value = remaining.remove(variable.name());
+            if (variable.userLabel() != null) {
+                PlaceholderTextField user = new PlaceholderTextField();
+                String[] credentials = basicCredentials(value);
+                if (credentials != null) {
+                    user.setText(credentials[0]);
+                    value = credentials[1];
+                }
+                users.put(variable.name(), user);
+                form.add(field(variable.userLabel(), user));
+            }
             if (value != null && !variable.prefix().isEmpty() && value.startsWith(variable.prefix())) {
                 value = value.substring(variable.prefix().length());
             }
@@ -231,6 +245,7 @@ final class ConnectorPane extends JPanel {
         List<String> values = new ArrayList<>(List.of(name.getText(), command.getText(), extra.getText(),
                 String.valueOf(enabled.isSelected())));
         variables.values().forEach(input -> values.add(input.getText()));
+        users.values().forEach(input -> values.add(input.getText()));
         return values;
     }
 
@@ -325,6 +340,29 @@ final class ConnectorPane extends JPanel {
         return toolBoxes.get(tool);
     }
 
+    /** The user name and secret of a stored {@code Basic} header value, or null when it is not one. */
+    private static String[] basicCredentials(String value) {
+        if (value == null || !value.startsWith("Basic ")) {
+            return null;
+        }
+        try {
+            String decoded = new String(Base64.getDecoder().decode(value.substring(6).strip()),
+                    StandardCharsets.UTF_8);
+            int colon = decoded.indexOf(':');
+            return colon < 0 ? null : new String[] {decoded.substring(0, colon), decoded.substring(colon + 1)};
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    void setUser(String name, String value) {
+        users.get(name).setText(value);
+    }
+
+    String user(String name) {
+        return users.get(name).getText();
+    }
+
     void setVariable(String name, String value) {
         variables.get(name).setText(value);
     }
@@ -358,11 +396,21 @@ final class ConnectorPane extends JPanel {
         }
         boolean remoteServer = commandLine.regionMatches(true, 0, "https://", 0, 8)
                 || commandLine.regionMatches(true, 0, "http://", 0, 7);
+        for (Map.Entry<String, JTextField> user : users.entrySet()) {
+            if (!user.getValue().getText().isBlank() && variable(user.getKey()).isBlank()) {
+                setStatus("Enter the token that goes with " + user.getValue().getText().strip() + ".", true);
+                return null;
+            }
+        }
         Map<String, String> environment = new LinkedHashMap<>();
         variables.forEach((key, input) -> {
             String value = input instanceof JPasswordField secret
                     ? new String(secret.getPassword()) : input.getText();
-            if (!value.isBlank()) {
+            JTextField user = users.get(key);
+            if (!value.isBlank() && user != null && !user.getText().isBlank()) {
+                environment.put(key, "Basic " + Base64.getEncoder().encodeToString(
+                        (user.getText().strip() + ":" + value.strip()).getBytes(StandardCharsets.UTF_8)));
+            } else if (!value.isBlank()) {
                 String prefix = prefixes.getOrDefault(key, "");
                 String typed = value.strip();
                 environment.put(key, typed.startsWith(prefix) ? typed : prefix + typed);

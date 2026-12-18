@@ -916,7 +916,8 @@ Open **More actions > Connectors…**. One window lists every connector on the l
 |---|---|
 | **Grafana** | [`uv`](https://docs.astral.sh/uv/) on the PATH (the default command is `uvx mcp-grafana`), your Grafana URL, and a service account token with Viewer access |
 | **GitHub** | A [personal access token](https://github.com/settings/personal-access-tokens/new). Uses GitHub's hosted MCP server at `https://api.githubcopilot.com/mcp/`; a fine-grained, read-only token is enough to read issues, pull requests and code |
-| **Slack, Jira** | Listed, not available yet |
+| **Slack** | A user token (`xoxp-...`) from your own internal Slack app, with the scopes for what the agent should do. Uses Slack's hosted MCP server at `https://mcp.slack.com/mcp`, which only accepts internal or Marketplace apps |
+| **Jira** | Your Atlassian email and an [API token](https://id.atlassian.com/manage-profile/security/api-tokens). Uses Atlassian's hosted MCP server at `https://mcp.atlassian.com/v2/mcp` for Jira Cloud; an org admin must allow API token sign-in for the MCP server. For a service account key, leave the email empty |
 | **Add custom server** | Any MCP server that runs as a local command over stdio (with its environment variables), or one reached by an `https` URL (the same box then holds its request headers, for example `Authorization=Bearer <token>`) |
 
 How it works:

@@ -138,14 +138,12 @@ class ConnectorsDialogTest {
                         dialog.row("Slack").getAccessibleContext().getAccessibleAction();
                 assertEquals(1, press.getAccessibleActionCount());
 
-                dialog.select("Slack");
-                assertNull(dialog.pane());
-                assertFalse(dialog.canSave());
-                assertFalse(dialog.canRemove());
-                assertEquals("", dialog.row("Slack").stateText());
-
-                dialog.select("GitHub");
-                assertTrue(dialog.canSave());
+                for (String named : List.of("GitHub", "Slack", "Jira")) {
+                    dialog.select(named);
+                    assertTrue(dialog.canSave(), named);
+                    assertFalse(dialog.canRemove(), named);
+                    assertEquals("", dialog.row(named).stateText());
+                }
 
                 dialog.select("Datadog");
                 assertEquals("run-dd", dialog.pane().build().command());
@@ -179,6 +177,52 @@ class ConnectorsDialogTest {
             assertEquals(built, reopened.build());
             reopened.showTools(List.of(tool("list_issues")), built);
             assertTrue(reopened.statusText().startsWith("Connected. 1 tools"));
+        });
+    }
+
+    @Test
+    void slackPresetSendsTheUserTokenAsABearerHeaderToTheHostedServer() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            ConnectorPane pane = new ConnectorPane(null, ConnectorPreset.SLACK, List.of(), connector -> List.of());
+            pane.setVariable("Authorization", "xoxp-1");
+            ConnectorConfig built = pane.build();
+            assertEquals("slack", built.id());
+            assertEquals("https://mcp.slack.com/mcp", built.command());
+            assertEquals(Map.of("Authorization", "Bearer xoxp-1"), built.environment());
+        });
+    }
+
+    @Test
+    void jiraPresetSendsEmailAndTokenAsBasicCredentialsOrAKeyAlone() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            ConnectorPane pane = new ConnectorPane(null, ConnectorPreset.JIRA, List.of(), connector -> List.of());
+            assertFalse(pane.isDirty());
+            pane.setUser("Authorization", " me@example.com ");
+            assertTrue(pane.isDirty());
+            assertNull(pane.build(), "an email without a token must not be saved as nothing");
+            assertEquals("Enter the token that goes with me@example.com.", pane.statusText());
+            pane.setVariable("Authorization", "tok:en");
+            ConnectorConfig built = pane.build();
+            assertEquals("jira", built.id());
+            assertEquals("https://mcp.atlassian.com/v2/mcp", built.command());
+            assertEquals(Map.of("Authorization", "Basic " + java.util.Base64.getEncoder().encodeToString(
+                    "me@example.com:tok:en".getBytes(java.nio.charset.StandardCharsets.UTF_8))),
+                    built.environment());
+
+            ConnectorPane reopened = new ConnectorPane(built, ConnectorPreset.JIRA, List.of("jira"),
+                    connector -> List.of());
+            assertEquals("me@example.com", reopened.user("Authorization"));
+            assertEquals("tok:en", reopened.variable("Authorization"));
+            assertEquals(built, reopened.build());
+
+            reopened.setUser("Authorization", "");
+            reopened.setVariable("Authorization", "service-key");
+            ConnectorConfig key = reopened.build();
+            assertEquals(Map.of("Authorization", "Bearer service-key"), key.environment());
+            ConnectorPane keyed = new ConnectorPane(key, ConnectorPreset.JIRA, List.of("jira"),
+                    connector -> List.of());
+            assertEquals("", keyed.user("Authorization"));
+            assertEquals("service-key", keyed.variable("Authorization"));
         });
     }
 
