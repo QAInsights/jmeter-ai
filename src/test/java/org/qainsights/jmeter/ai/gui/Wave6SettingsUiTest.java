@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.qainsights.jmeter.ai.claudecode.ClaudeCodeCliProvider;
 import org.qainsights.jmeter.ai.codex.CodexCliProvider;
+import org.qainsights.jmeter.ai.gui.ds.DsButton;
 import org.qainsights.jmeter.ai.service.ProviderSetupOption;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -203,6 +204,54 @@ class Wave6SettingsUiTest {
             removeJMeterProp(PreferencesMenuBuilder.RESPONSE_CHIME_KEY);
             removeJMeterProp(MessageDelivery.KEY);
         }
+    }
+
+    @Test
+    void telemetrySitsUnderACollapsedPrivacyHeadingThatSearchOpens() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeFalse(java.awt.GraphicsEnvironment.isHeadless());
+        Path props = tempDir.resolve("user.properties");
+        Files.writeString(props, "");
+        if (JMeterUtils.getJMeterProperties() == null) {
+            JMeterUtils.loadJMeterProperties(props.toString());
+        }
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            JCheckBoxMenuItem telemetry = new JCheckBoxMenuItem("Send anonymous usage telemetry", true);
+            telemetry.setToolTipText("Anonymous daily usage counts only.");
+            java.util.List<SettingsDialog.Setting> settings =
+                    SettingsDialog.fromMenu(PreferencesMenuBuilder.build(null, props), telemetry);
+            assertEquals(SettingsDialog.PRIVACY_GROUP, settings.get(settings.size() - 1).group());
+
+            SettingsDialog dialog = new SettingsDialog(null, settings);
+            try {
+                assertEquals(7, dialog.visibleTitles().size());
+                assertFalse(dialog.visibleTitles().contains("Send anonymous usage telemetry"));
+                assertFalse(dialog.needsScrolling(), "the collapsed list fits without a scroll bar");
+
+                dialog.searchField().setText("telemetry");
+                assertEquals(java.util.List.of("Send anonymous usage telemetry"), dialog.visibleTitles());
+                assertFalse(dialog.isEmptyStateVisible());
+                DsButton privacy = dialog.groupHeader(SettingsDialog.PRIVACY_GROUP);
+                assertEquals("\u25BE Privacy", privacy.getText(), "the heading shows the group is open");
+                privacy.doClick(0);
+                assertEquals(java.util.List.of(), dialog.visibleTitles(), "clicking closes it during a search");
+                assertEquals("\u25B8 Privacy", privacy.getText());
+                privacy.doClick(0);
+                assertEquals(java.util.List.of("Send anonymous usage telemetry"), dialog.visibleTitles());
+                privacy.doClick(0);
+                dialog.searchField().setText("chime");
+                assertEquals(java.util.List.of("Response chime"), dialog.visibleTitles());
+                assertFalse(dialog.groupHeader(SettingsDialog.PRIVACY_GROUP).getParent().isVisible());
+                dialog.searchField().setText("");
+                assertEquals(7, dialog.visibleTitles().size());
+
+                dialog.groupHeader(SettingsDialog.PRIVACY_GROUP).doClick(0);
+                assertEquals(8, dialog.visibleTitles().size());
+                dialog.groupHeader(SettingsDialog.PRIVACY_GROUP).doClick(0);
+                assertEquals(7, dialog.visibleTitles().size());
+            } finally {
+                dialog.dispose();
+            }
+        });
     }
 
     @Test
