@@ -325,6 +325,69 @@ final class SettingsDialog extends DsDialog {
         return out;
     }
 
+    static final String SPEND_GROUP = "Spend limits";
+
+    /** Rows for the estimated-spend limits in USD; an empty field turns that limit off. */
+    static List<Setting> spendLimits(Component dialogParent, java.nio.file.Path propertiesPath) {
+        return List.of(
+                spendLimit(dialogParent, propertiesPath, "Limit per conversation (USD)",
+                        org.qainsights.jmeter.ai.service.usage.SpendGuard.CONVERSATION_LIMIT_KEY,
+                        "Estimated spend allowed in one conversation. Leave empty for no limit."),
+                spendLimit(dialogParent, propertiesPath, "Limit per day (USD)",
+                        org.qainsights.jmeter.ai.service.usage.SpendGuard.DAY_LIMIT_KEY,
+                        "Estimated spend allowed per day across all conversations. At the limit, requests "
+                                + "stop until you choose to continue."),
+                spendLimit(dialogParent, propertiesPath, "Limit per month (USD)",
+                        org.qainsights.jmeter.ai.service.usage.SpendGuard.MONTH_LIMIT_KEY,
+                        "Estimated spend allowed per calendar month. Spend is priced at list prices and "
+                                + "can differ from your provider's bill."));
+    }
+
+    private static Setting spendLimit(Component dialogParent, java.nio.file.Path propertiesPath,
+                                      String title, String key, String description) {
+        javax.swing.JTextField field = new javax.swing.JTextField(6);
+        field.setText(org.qainsights.jmeter.ai.utils.AiConfig.getProperty(key, "").trim());
+        field.getAccessibleContext().setAccessibleName(title);
+        Runnable save = () -> {
+            String previous = org.qainsights.jmeter.ai.utils.AiConfig.getProperty(key, "").trim();
+            String value = field.getText().trim();
+            if (value.equals(previous)) {
+                return;
+            }
+            if (!value.isEmpty()) {
+                try {
+                    double amount = Double.parseDouble(value);
+                    if (!(amount > 0) || Double.isInfinite(amount)) {
+                        throw new NumberFormatException(value);
+                    }
+                } catch (NumberFormatException e) {
+                    field.setText(previous);
+                    org.qainsights.jmeter.ai.gui.ds.DsToast.error(dialogParent, "Enter an amount in USD greater than 0, or leave it empty.");
+                    return;
+                }
+            }
+            java.util.LinkedHashMap<String, String> settings = new java.util.LinkedHashMap<>();
+            settings.put(key, value);
+            try {
+                org.qainsights.jmeter.ai.utils.UserPropertiesWriter.apply(propertiesPath, settings);
+            } catch (java.io.IOException e) {
+                org.apache.jmeter.util.JMeterUtils.setProperty(key, previous);
+                field.setText(previous);
+                org.qainsights.jmeter.ai.gui.ds.DsToast.error(dialogParent,
+                        "Could not save preference to user.properties:\n" + e.getMessage());
+            }
+        };
+        field.addActionListener(e -> save.run());
+        field.addFocusListener(new java.awt.event.FocusAdapter() {
+            @Override
+            public void focusLost(java.awt.event.FocusEvent e) {
+                save.run();
+            }
+        });
+        return new Setting(title, description, "spend budget cost limit cap dollars", new DsField(field),
+                SPEND_GROUP);
+    }
+
     private static Setting toggle(JCheckBoxMenuItem item) {
         JCheckBox box = new DsCheckBox();
         box.setSelected(item.isSelected());

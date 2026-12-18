@@ -332,6 +332,9 @@ The terminal uses the font family you configure. If `jmeter.ai.terminal.font.cjk
 | `jmeter.ai.agent.enabled` | Enable the agent tool-calling loop (set `false` to keep the Agent option off) | `true` |
 | `jmeter.ai.agent.max.tokens` | Max tokens per agent response | `4096` |
 | `jmeter.ai.agent.max.iterations` | Max reason-act iterations per request | `500` |
+| `jmeter.ai.spend.limit.conversation` | Estimated spend limit per conversation in USD; empty or `0` turns it off | (off) |
+| `jmeter.ai.spend.limit.day` | Estimated spend limit per day in USD, across conversations and restarts | (off) |
+| `jmeter.ai.spend.limit.month` | Estimated spend limit per calendar month in USD | (off) |
 | `jmeter.ai.agent.review.mode` | Default approval mode: `review`, `auto-edits`, or `full-auto` | `review` |
 | `jmeter.ai.typesafe.enabled` | Master switch for TypeSafe/Jev integrations | `false` |
 | `jmeter.ai.typesafe.agent.routing.enabled` | Use Jev to select a focused Agent Mode tool pack | `false` |

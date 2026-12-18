@@ -588,6 +588,9 @@
                         --add-opens=java.desktop/sun.awt.shell=ALL-UNNAMED
                         -Xmx256m -XX:+UseSerialGC -XX:+EnableDynamicAgentLoading
                     </argLine>
+                    <systemPropertyVariables>
+                        <jmeter.ai.spend.file>${project.build.directory}/spend-test.json</jmeter.ai.spend.file>
+                    </systemPropertyVariables>
                     <environmentVariables>
                         <DO_NOT_TRACK>1</DO_NOT_TRACK>
                     </environmentVariables>

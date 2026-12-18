@@ -1,6 +1,5 @@
 package org.qainsights.jmeter.ai.service.usage;
 
-import org.qainsights.jmeter.ai.service.reasoning.ModelCapabilityCatalog;
 import org.qainsights.jmeter.ai.telemetry.Telemetry;
 
 /**
@@ -35,6 +34,16 @@ public final class UsageStats {
     private boolean costKnown;
     private long lastInputTokens;
     private int calls;
+    private final SpendLedger ledger;
+
+    public UsageStats() {
+        this(null);
+    }
+
+    /** @param ledger also receives every priced call and is reset with the conversation; may be null */
+    public UsageStats(SpendLedger ledger) {
+        this.ledger = ledger;
+    }
 
     /**
      * Records one completed response. Negative counts are rejected, and a
@@ -65,9 +74,10 @@ public final class UsageStats {
         calls++;
         Telemetry.recordTokenUsage(inputTokens, outputTokens);
 
-        var caps = ModelCapabilityCatalog.getInstance().capabilities(model);
-        if (caps.isPresent() && caps.get().hasCost()) {
-            costUsd += (inputTokens * caps.get().getCostIn() + outputTokens * caps.get().getCostOut()) / 1_000_000.0;
+        var cost = ledger == null ? SpendLedger.price(model, inputTokens, outputTokens)
+                : ledger.record(model, inputTokens, outputTokens);
+        if (cost.isPresent()) {
+            costUsd += cost.getAsDouble();
             costKnown = true;
         }
     }
@@ -90,5 +100,9 @@ public final class UsageStats {
         costKnown = false;
         lastInputTokens = 0;
         calls = 0;
+        if (ledger != null) {
+            ledger.resetConversation();
+            SpendGuard.getInstance().reset();
+        }
     }
 }

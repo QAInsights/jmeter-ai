@@ -547,7 +547,13 @@ public class CommandDispatcher {
             return null;
         }
         AiService service = serviceResolver.apply(selectedModel);
-        return service == null ? null : prompt -> service.generateResponse(List.of(prompt));
+        return service == null ? null : prompt -> {
+            if (!org.qainsights.jmeter.ai.service.usage.SpendGuard.getInstance().permit()) {
+                throw new IllegalStateException(
+                        "Not sent: " + org.qainsights.jmeter.ai.agent.loop.AgentLoop.SPEND_LIMIT_NOTICE);
+            }
+            return service.generateResponse(List.of(prompt));
+        };
     }
 
     static String loadReply(WorkloadPlan plan, WorkloadApplier.ApplyResult result, CommandShell shell) {
@@ -577,7 +583,11 @@ public class CommandDispatcher {
             protected String doInBackground() throws Exception {
                 String selectedModel = cb.getSelectedModel();
                 AiService serviceToUse = selectedModel != null ? cb.resolveAiService(selectedModel) : null;
-                return new UsageCommandHandler().processUsageCommand(serviceToUse);
+                String spend = org.qainsights.jmeter.ai.service.usage.SpendGuard.getInstance().report();
+                if (serviceToUse == null) {
+                    return spend;
+                }
+                return new UsageCommandHandler().processUsageCommand(serviceToUse) + "\n\n" + spend;
             }
 
             @Override

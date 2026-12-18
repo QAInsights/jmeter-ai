@@ -225,9 +225,13 @@ class SessionMenuButton extends QuietButton {
     }
 
     private void showSettingsDialog() {
-        new SettingsDialog(resolveOwnerWindow(), dialog -> SettingsDialog.fromMenu(
-                PreferencesMenuBuilder.build(dialogParent, dialog, UserPropertiesWriter.resolve()),
-                telemetryToggleItem(dialog))).setVisible(true);
+        new SettingsDialog(resolveOwnerWindow(), dialog -> {
+            java.util.List<SettingsDialog.Setting> rows = new java.util.ArrayList<>(SettingsDialog.fromMenu(
+                    PreferencesMenuBuilder.build(dialogParent, dialog, UserPropertiesWriter.resolve()),
+                    telemetryToggleItem(dialog)));
+            rows.addAll(SettingsDialog.spendLimits(dialog, UserPropertiesWriter.resolve()));
+            return rows;
+        }).setVisible(true);
     }
 
     private void addExtraActions(ExtraActions actions) {

@@ -76,15 +76,27 @@ public class OpenAiUsage {
             return;
         }
 
-        try {
-            // Get the CompletionUsage from the Optional
-            Optional<CompletionUsage> usageOptional = completion.usage();
-            if (!usageOptional.isPresent()) {
-                log.warn("CompletionUsage is not present in the response");
-                return;
-            }
+        Optional<CompletionUsage> usageOptional = completion.usage();
+        if (!usageOptional.isPresent()) {
+            log.warn("CompletionUsage is not present in the response");
+            return;
+        }
+        recordUsage(usageOptional.get(), model);
+    }
 
-            CompletionUsage usage = usageOptional.get();
+    /**
+     * Record usage from a streaming completion's final usage chunk.
+     *
+     * @param usage The token usage reported by OpenAI
+     * @param model The model used for the completion
+     */
+    public void recordUsage(CompletionUsage usage, String model) {
+        if (usage == null) {
+            log.warn("Unable to record usage - usage data is null");
+            return;
+        }
+
+        try {
             long promptTokens = usage.promptTokens();
             long completionTokens = usage.completionTokens();
             long totalTokens = usage.totalTokens();
@@ -92,7 +104,6 @@ public class OpenAiUsage {
             // Clean up model name (remove potential "openai:" prefix)
             String cleanModelName = model.startsWith("openai:") ? model.substring(7) : model;
 
-            // Record usage without cost calculation
             UsageRecord record = new UsageRecord(
                     new Date(),
                     cleanModelName,

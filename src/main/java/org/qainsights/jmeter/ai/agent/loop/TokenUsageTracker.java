@@ -7,6 +7,7 @@ import java.util.function.Supplier;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.qainsights.jmeter.ai.service.usage.SpendLedger;
 import org.qainsights.jmeter.ai.telemetry.Telemetry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -100,6 +101,7 @@ public final class TokenUsageTracker {
         long output = counts.output() == null ? 0 : counts.output();
         if (input > 0 || output > 0) {
             Telemetry.recordTokenUsage(input, output);
+            SpendLedger.recordRunTurn(input, output);
         }
         if (failure != null) {
             log.info("Agent token usage [{}] turn {}: call failed: {} | run total: prompt={} completion={} total={}",

@@ -6,6 +6,7 @@ import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
+import org.qainsights.jmeter.ai.service.usage.SpendGuard;
 import org.qainsights.jmeter.ai.agent.tool.ToolExecutor;
 import org.qainsights.jmeter.ai.agent.tool.ToolResult;
 import org.qainsights.jmeter.ai.agent.tool.handlers.AddElementHandler;
@@ -59,6 +60,8 @@ public final class AgentLoop {
             SetStructuredPropertyListHandler.SET_STRUCTURED_PROPERTY_LIST,
             ToggleElementHandler.TOGGLE_ELEMENT,
             UpdateElementPropertyHandler.UPDATE_ELEMENT_PROPERTY);
+    public static final String SPEND_LIMIT_NOTICE = "the spend limit was reached. Raise it in Settings, "
+            + "or send a message and choose to continue past the limit.";
     static final String RAW_JMX_NUDGE = "Your reply contains a raw JMX test plan, but nothing in the live JMeter test "
             + "plan was changed. If the user asked you to build or change the plan, apply it now with tools: use the "
             + "element tools to change the current plan, or, to create a whole new plan, pass the complete JMX document "
@@ -71,6 +74,7 @@ public final class AgentLoop {
         private final String finalText;
         private final int iterations;
         private String usageSummary = "";
+        private boolean spendLimited;
 
         private AgentResult(boolean completed, String finalText, int iterations) {
             this.completed = completed;
@@ -84,6 +88,17 @@ public final class AgentLoop {
 
         static AgentResult exhausted(String text, int iterations) {
             return new AgentResult(false, text, iterations);
+        }
+
+        static AgentResult spendLimited(String text, int iterations) {
+            AgentResult result = new AgentResult(false, text, iterations);
+            result.spendLimited = true;
+            return result;
+        }
+
+        /** True if the run stopped because the spend limit was reached and the user did not continue. */
+        public boolean isSpendLimited() {
+            return spendLimited;
         }
 
         /** True if the model produced a final answer; false if the iteration cap was hit. */
@@ -105,6 +120,7 @@ public final class AgentLoop {
     }
 
     private final ChatModel model;
+    private BooleanSupplier spendPermit = () -> SpendGuard.getInstance().permit();
     private final ToolExecutor executor;
     private final int maxIterations;
     private final BooleanSupplier stopRequested;
@@ -191,6 +207,9 @@ public final class AgentLoop {
         boolean nudged = false;
         boolean userDeclinedTool = false;
 
+        if (!spendPermit.getAsBoolean()) {
+            return AgentResult.spendLimited("", 0);
+        }
         AssistantTurn turn = model.start(userMessage);
         forwardReasoning(reasoningSink);
         int iterations = 1;
@@ -200,7 +219,7 @@ public final class AgentLoop {
                 if (!nudged && !planChanged && !userDeclinedTool
                         && turn.getText().contains("<jmeterTestPlan")
                         && turn.getText().contains("</jmeterTestPlan>")
-                        && !stopped() && iterations < maxIterations) {
+                        && !stopped() && iterations < maxIterations && spendPermit.getAsBoolean()) {
                     AssistantTurn followUp = model.followUp(RAW_JMX_NUDGE);
                     if (followUp != null) {
                         nudged = true;
@@ -286,10 +305,20 @@ public final class AgentLoop {
             if (stopped()) {
                 return AgentResult.exhausted(turn.getText(), iterations);
             }
+            if (!spendPermit.getAsBoolean()) {
+                log.info("Agent loop stopped at the spend limit after {} turn(s)", iterations);
+                sink.accept("Stopped: " + SPEND_LIMIT_NOTICE);
+                return AgentResult.spendLimited(turn.getText(), iterations);
+            }
             turn = model.next(outcomes);
             forwardReasoning(reasoningSink);
             iterations++;
         }
+    }
+
+    /** Replaces the spend-limit check made before each model call. */
+    void setSpendPermit(BooleanSupplier permit) {
+        this.spendPermit = permit;
     }
 
     public static boolean isPlanEditingTool(String name) {

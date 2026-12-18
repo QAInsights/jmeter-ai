@@ -12,6 +12,7 @@ import javax.swing.JLabel;
 
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
+import org.qainsights.jmeter.ai.service.usage.SpendGuard;
 import org.qainsights.jmeter.ai.service.usage.UsageStats;
 
 /**
@@ -43,6 +44,24 @@ class ContextStatsLabel extends JLabel {
      * @param stats         session totals from {@link UsageStats}
      */
     void showStats(long contextTokens, boolean estimated, long contextWindow, UsageStats.Snapshot stats) {
+        showStats(contextTokens, estimated, contextWindow, stats, null);
+    }
+
+    /** @param spend the spend limit closest to being reached; null or scope-less when no limit is set */
+    void showStats(long contextTokens, boolean estimated, long contextWindow, UsageStats.Snapshot stats,
+                   SpendGuard.Verdict spend) {
+        boolean limited = spend != null && spend.scope() != null;
+        if (limited && spend.spentUsd() > 0 && contextTokens <= 0 && stats.calls() == 0) {
+            hasStats = true;
+            contextWindowKnown = false;
+            usageRatio = 0.0;
+            setIcon(null);
+            setText(spendText(spend));
+            setForeground(spendColor(spend));
+            getAccessibleContext().setAccessibleName("Estimated spend " + spend.describe());
+            setToolTipText("<html>Estimated spend: " + spend.describe() + "</html>");
+            return;
+        }
         if (contextTokens <= 0 && stats.calls() == 0) {
             hasStats = false;
             usageRatio = 0.0;
@@ -59,14 +78,36 @@ class ContextStatsLabel extends JLabel {
                 ? Math.min(1.0, Math.max(0.0, (double) contextTokens / contextWindow))
                 : 0.0;
         // A bare ring reads as a stalled spinner; the figure beside it says what it measures.
-        setText(contextWindow > 0 ? formatPercent(usageRatio) : formatTokens(contextTokens));
+        String context = contextWindow > 0 ? formatPercent(usageRatio) : formatTokens(contextTokens);
+        setText(limited ? context + " \u00b7 " + spendText(spend) : context);
+        setForeground(limited ? spendColor(spend) : ThemeColors.secondaryText());
         setIconTextGap(UiTokens.SPACE_1);
         setIcon(new ContextRingIcon());
 
         String summary = formatHeadline(contextTokens, estimated, contextWindow);
-        getAccessibleContext().setAccessibleName(summary);
-        setToolTipText(buildTooltip(summary, contextTokens, estimated, contextWindow, stats));
+        getAccessibleContext().setAccessibleName(limited ? summary + ", estimated spend " + spend.describe() : summary);
+        String tip = buildTooltip(summary, contextTokens, estimated, contextWindow, stats);
+        setToolTipText(limited
+                ? tip.replace("</html>", "<br>Estimated spend: " + spend.describe() + "</html>") : tip);
         repaint();
+    }
+
+    /** "$0.42 / $5.00 today". */
+    static String spendText(SpendGuard.Verdict spend) {
+        String scope = switch (spend.scope()) {
+            case CONVERSATION -> "chat";
+            case DAY -> "today";
+            case MONTH -> "month";
+        };
+        return "$" + formatUsd(spend.spentUsd()) + " / $" + formatUsd(spend.limitUsd()) + " " + scope;
+    }
+
+    private static java.awt.Color spendColor(SpendGuard.Verdict spend) {
+        return switch (spend.level()) {
+            case BLOCK -> ThemeColors.error();
+            case WARN -> ThemeColors.warning();
+            case OK -> ThemeColors.secondaryText();
+        };
     }
 
     boolean hasStats() {

@@ -89,6 +89,67 @@ class AgentLoopTest {
     }
 
     @Test
+    void run_spendLimitStopsBetweenTurnsAfterTheToolBatch() {
+        ScriptedModel model = new ScriptedModel();
+        model.turns.add(toolTurn("c1"));
+        model.turns.add(new AssistantTurn("never sent", Collections.emptyList()));
+        AtomicInteger checks = new AtomicInteger();
+        List<String> progress = new ArrayList<>();
+        AgentLoop loop = new AgentLoop(model, executorWithEcho(), 5);
+        loop.setSpendPermit(() -> checks.incrementAndGet() == 1);
+
+        AgentLoop.AgentResult result = loop.run("hi", progress::add);
+
+        assertFalse(result.isCompleted());
+        assertTrue(result.isSpendLimited());
+        assertEquals(1, echoCalls.size(), "the tool batch finishes before the run stops");
+        assertTrue(model.received.isEmpty(), "no further model call is made");
+        assertTrue(progress.get(progress.size() - 1).startsWith("Stopped: the spend limit"));
+    }
+
+    @Test
+    void run_spendLimitBlocksTheFirstModelCall() {
+        ScriptedModel model = new ScriptedModel();
+        model.turns.add(new AssistantTurn("never sent", Collections.emptyList()));
+        AgentLoop loop = new AgentLoop(model, executorWithEcho(), 5);
+        loop.setSpendPermit(() -> false);
+
+        AgentLoop.AgentResult result = loop.run("hi", null);
+
+        assertTrue(result.isSpendLimited());
+        assertEquals(0, result.getIterations());
+        assertEquals(1, model.turns.size());
+    }
+
+    @Test
+    void run_continuingPastTheSpendLimitResumesTheRun() {
+        ScriptedModel model = new ScriptedModel();
+        model.turns.add(toolTurn("c1"));
+        model.turns.add(new AssistantTurn("done", Collections.emptyList()));
+        AgentLoop loop = new AgentLoop(model, executorWithEcho(), 5);
+        loop.setSpendPermit(() -> true);
+
+        AgentLoop.AgentResult result = loop.run("hi", null);
+
+        assertTrue(result.isCompleted());
+        assertFalse(result.isSpendLimited());
+    }
+
+    @Test
+    void run_spendLimitSkipsTheRawJmxFollowUp() {
+        ScriptedModel model = new ScriptedModel();
+        model.turns.add(new AssistantTurn(RAW_JMX, Collections.emptyList()));
+        AtomicInteger checks = new AtomicInteger();
+        AgentLoop loop = new AgentLoop(model, executorWithEcho(), 5);
+        loop.setSpendPermit(() -> checks.incrementAndGet() == 1);
+
+        AgentLoop.AgentResult result = loop.run("hi", null);
+
+        assertTrue(model.followUps.isEmpty());
+        assertEquals(RAW_JMX, result.getFinalText());
+    }
+
+    @Test
     void run_noToolCalls_completesImmediately() {
         ScriptedModel model = new ScriptedModel();
         model.turns.add(new AssistantTurn("Hello, nothing to do.", Collections.emptyList()));

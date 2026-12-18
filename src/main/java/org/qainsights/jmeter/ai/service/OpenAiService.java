@@ -443,12 +443,10 @@ public class OpenAiService implements AiService {
                             streamUsage.get().promptTokens(), streamUsage.get().completionTokens());
                 }
 
-                // For OpenAI java SDK 0.31.0, we just assume the response is complete
-                // We'll estimate usage since we aren't accumulating
                 try {
-                    // OpenAiUsage might need a ChatCompletion object, we'll pass null or we can remove the recordUsage
-                    // Let's pass null for now
-                    OpenAiUsage.getInstance().recordUsage(null, finalModel);
+                    if (streamUsage.get() != null) {
+                        OpenAiUsage.getInstance().recordUsage(streamUsage.get(), finalModel);
+                    }
                 } catch (Exception ex) {
                     log.error("Failed to record token usage", ex);
                 }
