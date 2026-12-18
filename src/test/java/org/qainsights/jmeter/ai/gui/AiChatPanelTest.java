@@ -925,6 +925,37 @@ class AiChatPanelTest {
         });
     }
 
+    @Test
+    void immediateChatOffersTheNextStepOfTheLastReplyAndHidesTheTag() throws Exception {
+        delivery = MessageDelivery.IMMEDIATE;
+        streamingEnabled = true;
+        nextSteps = true;
+        onEdtWithPanelConfig(() -> {
+            var requests = new java.util.ArrayList<ImmediateRequest>();
+            AiChatPanel chat = immediateTestPanel(requests);
+            var composer = findComponent(chat, RichComposerPane.class);
+            send(chat, "first question");
+            send(chat, "second question");
+            assertEquals(2, requests.size());
+            assertTrue(requests.get(1).history().get(requests.get(1).history().size() - 1)
+                    .startsWith("second question\n\n[Reply format:"));
+
+            requests.get(0).token().accept("First answer.\n<ne");
+            requests.get(0).token().accept("xt>Not offered while another reply runs</next>");
+            requests.get(0).done().run();
+            flushImmediateCallbacks();
+            assertEquals("", composer.getSuggestion());
+
+            requests.get(1).token().accept("Second answer.\n<next>Run it with 5 users</next>");
+            requests.get(1).done().run();
+            flushImmediateCallbacks();
+            assertEquals("Run it with 5 users", composer.getSuggestion());
+            assertFalse(transcriptText(chat).contains("<ne"));
+            assertFalse(String.join("\n", chat.getConversationHistory()).contains("next>"));
+            assertFalse(String.join("\n", chat.getConversationHistory()).contains("Reply format"));
+        });
+    }
+
     private AiChatPanel immediateTestPanel(List<ImmediateRequest> requests) throws Exception {
         AiChatPanel chat = queueTestPanel();
         var models = findComponent(chat, ModelSelectorPanel.class);

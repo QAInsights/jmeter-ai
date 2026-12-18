@@ -170,6 +170,7 @@ public class AiChatPanel
         final Submission submission;
         final MessageCard card;
         final StringBuilder answer = new StringBuilder();
+        final NextStep.StreamFilter shown = new NextStep.StreamFilter();
         int historyIndex;
         Runnable cancel;
         boolean stopped;
@@ -2855,8 +2856,8 @@ public class AiChatPanel
         history.add(item.prompt() + markers);
         boolean includeImages = org.qainsights.jmeter.ai.service.attach.ImageAttachmentCodec
                 .supportsImageInput(item.model());
-        List<String> request = history.stream()
-                .map(turn -> attachmentRegistry.resolveInlineMarkers(turn, includeImages)).toList();
+        List<String> request = NextStep.withInstruction(history.stream()
+                .map(turn -> attachmentRegistry.resolveInlineMarkers(turn, includeImages)).toList());
         try {
             run.cancel = item.chat().stream().start(request,
                     token -> SwingUtilities.invokeLater(() -> appendImmediateToken(id, token)),
@@ -2875,7 +2876,10 @@ public class AiChatPanel
                 run.card.setPlainContent("");
             }
             run.answer.append(token);
-            transcript.updateImmediateReply(run.card, token, false);
+            String visible = run.shown.accept(token);
+            if (!visible.isEmpty()) {
+                transcript.updateImmediateReply(run.card, visible, false);
+            }
         }
     }
 
@@ -2898,8 +2902,9 @@ public class AiChatPanel
     }
 
     private static String immediateAnswer(RunningChat run) {
-        if (run.answer.length() > 0) {
-            return run.answer.toString();
+        String answer = NextStep.parse(run.answer.toString()).text();
+        if (!answer.isEmpty()) {
+            return answer;
         }
         return run.stopped ? STOPPED_REPLY : org.qainsights.jmeter.ai.service.HistoryWindow.FAILED_REPLY;
     }
@@ -2918,6 +2923,10 @@ public class AiChatPanel
                 submissions.pause();
             } else {
                 playResponseChime();
+                List<String> next = NextStep.parse(run.answer.toString()).suggestions();
+                if (!next.isEmpty() && immediateChats.isEmpty()) {
+                    transcript.offerNextStep(next.get(0));
+                }
             }
         }
         Object planRoot = run.submission.planRoot();

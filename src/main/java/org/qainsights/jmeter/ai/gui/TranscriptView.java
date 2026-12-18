@@ -124,6 +124,13 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         this.nextSteps = suggestions == null ? List.of() : List.copyOf(suggestions);
     }
 
+    /** Offers one next message directly, for replies that show no follow-up chips. */
+    void offerNextStep(String suggestion) {
+        if (nextStepSink != null) {
+            nextStepSink.accept(suggestion);
+        }
+    }
+
     void setFollowUpHandler(Consumer<FollowUpChipsPanel.Suggestion> handler) {
         this.followUpHandler = handler;
     }
