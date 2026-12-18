@@ -1953,8 +1953,10 @@ public class AiChatPanel
         if (message == null) {
             return false;
         }
-        messageField.setText(message);
-        messageField.setCaretPosition(messageField.getDocument().getLength());
+        intellisense.withoutSuggestions(() -> {
+            messageField.setText(message);
+            messageField.setCaretPosition(messageField.getDocument().getLength());
+        });
         // links become tokens, so the input can hold different text than the message
         shownSentMessage = messageField.getText();
         return true;

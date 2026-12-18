@@ -1046,7 +1046,15 @@ class AiChatPanelTest {
             pressComposerKey(composer, KeyEvent.VK_UP, 0);
             assertEquals("second", composer.getText());
 
+            panel.onUserSubmission("@fix");
+            pressComposerKey(composer, KeyEvent.VK_UP, 0);
+            assertEquals("@fix", composer.getText());
+            flushImmediateCallbacks();
+            pressComposerKey(composer, KeyEvent.VK_UP, 0);
+            assertNotEquals("@fix", composer.getText());
+
             panel.startNewConversation();
+            composer.setText("");
             pressComposerKey(composer, KeyEvent.VK_UP, 0);
             assertEquals("", composer.getText());
         });
