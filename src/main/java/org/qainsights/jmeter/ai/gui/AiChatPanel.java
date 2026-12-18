@@ -156,7 +156,7 @@ public class AiChatPanel
     private String queueNotice = "";
     private volatile Submission activeSubmission;
     private boolean modelSelectionDeferred;
-    private String lastSubmittedPrompt;
+    private final SentMessages sentMessages = new SentMessages();
     private RetryPrompt retryPrompt;
 
     private record RetryPrompt(String display, String model) {
@@ -531,7 +531,7 @@ public class AiChatPanel
         for (ConversationSession.Turn turn : session.displayTurns()) {
             if ("user".equals(turn.role())) {
                 transcript.addUserMessage(turn.text());
-                lastSubmittedPrompt = turn.text();
+                sentMessages.add(turn.text());
             } else {
                 transcript.addAssistantMessage(turn.text());
             }
@@ -1324,15 +1324,16 @@ public class AiChatPanel
                         e.consume();
                         sendMessage();
                     } else if (
-                        e.getKeyCode() == KeyEvent.VK_UP &&
+                        (e.getKeyCode() == KeyEvent.VK_UP || e.getKeyCode() == KeyEvent.VK_DOWN) &&
                         e.getModifiersEx() == 0 &&
-                        messageField.getText().isEmpty()
+                        sentMessages.showing(messageField.getText())
                     ) {
-                        if (submissions.hasPending()) {
+                        boolean up = e.getKeyCode() == KeyEvent.VK_UP;
+                        if (up && messageField.getText().isEmpty() && submissions.hasPending()) {
                             e.consume();
                             editLastQueued();
-                        } else {
-                            recallLastUserPrompt();
+                        } else if (showSentMessage(up ? sentMessages.older() : sentMessages.newer())) {
+                            e.consume();
                         }
                     }
                 }
@@ -1911,7 +1912,11 @@ public class AiChatPanel
         if (displayMessage == null) {
             releaseAgentUndo(false);
         }
-        lastSubmittedPrompt = displayMessage;
+        if (displayMessage == null) {
+            sentMessages.clear();
+        } else {
+            sentMessages.add(displayMessage);
+        }
         retryPrompt = null;
         transcript.setRetryHandler(null);
     }
@@ -1933,15 +1938,13 @@ public class AiChatPanel
         return displayModel + " \u00B7 " + mode;
     }
 
-    private void recallLastUserPrompt() {
-        if (lastSubmittedPrompt != null) {
-            String clean = org.qainsights.jmeter.ai.service.attach.AttachmentMarkerParser
-                    .stripMarkers(lastSubmittedPrompt).trim();
-            if (!clean.isEmpty()) {
-                messageField.setText(clean);
-                messageField.setCaretPosition(messageField.getDocument().getLength());
-            }
+    private boolean showSentMessage(String message) {
+        if (message == null) {
+            return false;
         }
+        messageField.setText(message);
+        messageField.setCaretPosition(messageField.getDocument().getLength());
+        return true;
     }
 
     private boolean requestNewConversation() {

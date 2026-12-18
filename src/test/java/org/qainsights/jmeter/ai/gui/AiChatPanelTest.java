@@ -1009,6 +1009,42 @@ class AiChatPanelTest {
     }
 
     @Test
+    void upAndDownStepThroughTheMessagesSentInThisConversation() throws Exception {
+        onEdtWithPanelConfig(() -> {
+            AiChatPanel panel = queueTestPanel();
+            var composer = findComponent(panel, RichComposerPane.class);
+            pressComposerKey(composer, KeyEvent.VK_UP, 0);
+            assertEquals("", composer.getText());
+
+            panel.onUserSubmission("first");
+            panel.onUserSubmission("second");
+            pressComposerKey(composer, KeyEvent.VK_DOWN, 0);
+            assertEquals("", composer.getText());
+            pressComposerKey(composer, KeyEvent.VK_UP, 0);
+            assertEquals("second", composer.getText());
+            pressComposerKey(composer, KeyEvent.VK_UP, 0);
+            assertEquals("first", composer.getText());
+            pressComposerKey(composer, KeyEvent.VK_UP, 0);
+            assertEquals("first", composer.getText());
+            pressComposerKey(composer, KeyEvent.VK_DOWN, 0);
+            assertEquals("second", composer.getText());
+
+            composer.setText("second, edited");
+            pressComposerKey(composer, KeyEvent.VK_UP, 0);
+            pressComposerKey(composer, KeyEvent.VK_DOWN, 0);
+            assertEquals("second, edited", composer.getText());
+
+            composer.setText("second");
+            pressComposerKey(composer, KeyEvent.VK_DOWN, 0);
+            assertEquals("", composer.getText());
+
+            panel.startNewConversation();
+            pressComposerKey(composer, KeyEvent.VK_UP, 0);
+            assertEquals("", composer.getText());
+        });
+    }
+
+    @Test
     void switchingSuggestionsOffRemovesTheOneOnOffer() throws Exception {
         java.nio.file.Path props = java.nio.file.Files.createTempFile("next-step", ".properties");
         try {
