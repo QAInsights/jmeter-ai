@@ -129,8 +129,24 @@ class SessionMenuButton extends QuietButton {
         addExtraActions(extraActions == null ? ExtraActions.NONE : extraActions);
         addActionListener(e -> {
             org.qainsights.jmeter.ai.gui.ds.DsPopup.styleMenu(menu);
-            menu.show(this, 0, getHeight());
+            menu.show(this, menuX(getWidth(), menu.getPreferredSize().width, leftRoom()), getHeight());
         });
+    }
+
+    /** How far the menu may reach to the left of this button and still be inside the JMeter window. */
+    private int leftRoom() {
+        java.awt.Window window = javax.swing.SwingUtilities.getWindowAncestor(this);
+        return window == null ? Integer.MAX_VALUE
+                : javax.swing.SwingUtilities.convertPoint(this, 0, 0, window).x - window.getInsets().left;
+    }
+
+    /**
+     * Where the menu opens, relative to the button: its right edge under the button's right edge, so a
+     * button at the right of the window keeps the menu inside it, moved right only when the window has
+     * less room than that on the left.
+     */
+    static int menuX(int buttonWidth, int menuWidth, int leftRoom) {
+        return Math.min(0, Math.max(buttonWidth - menuWidth, -leftRoom));
     }
 
     void setAvailableUpdate(String version, Runnable action) {
