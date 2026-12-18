@@ -3,11 +3,14 @@ package org.qainsights.jmeter.ai.connect;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
+import org.qainsights.jmeter.ai.mcp.HttpMcpClient;
 import org.qainsights.jmeter.ai.mcp.McpClient;
 import org.qainsights.jmeter.ai.mcp.McpException;
 import org.qainsights.jmeter.ai.mcp.McpTool;
@@ -38,6 +41,9 @@ public final class ConnectorSession implements AutoCloseable {
      * @throws McpException with the server's last error output when it cannot be started or does not answer
      */
     public static ConnectorSession start(ConnectorConfig connector) {
+        if (connector.remote()) {
+            return connect(connector);
+        }
         List<String> command = commandLine(connector.command(), isWindows());
         if (command.isEmpty()) {
             throw new McpException("No command is set for " + connector.name() + ".");
@@ -71,6 +77,44 @@ public final class ConnectorSession implements AutoCloseable {
         }
     }
 
+    /** Connects to a server reached by URL; the connector's variables are sent as request headers. */
+    private static ConnectorSession connect(ConnectorConfig connector) {
+        URI endpoint = endpoint(connector.command());
+        McpClient client = new HttpMcpClient(endpoint, connector.environment(), TIMEOUT_MILLIS);
+        try {
+            client.initialize();
+            ConnectorSession session = new ConnectorSession(client, null, client.listTools());
+            log.info("Connector {} connected to {} with {} tools", connector.id(), endpoint.getHost(),
+                    session.tools.size());
+            return session;
+        } catch (RuntimeException e) {
+            client.close();
+            throw new McpException(connector.name() + " did not connect: " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * The address of a remote server. Tokens travel in its headers, so it must be https; plain http is
+     * accepted only for this machine.
+     */
+    static URI endpoint(String url) {
+        URI endpoint;
+        try {
+            endpoint = new URI(url.strip());
+        } catch (URISyntaxException | RuntimeException e) {
+            throw new McpException("'" + url + "' is not a valid address.");
+        }
+        String host = endpoint.getHost() == null ? "" : endpoint.getHost().toLowerCase(Locale.ROOT);
+        if (host.isEmpty() || endpoint.getUserInfo() != null) {
+            throw new McpException("'" + url + "' is not a valid address.");
+        }
+        boolean local = host.equals("localhost") || host.equals("127.0.0.1") || host.equals("[::1]");
+        if (!"https".equalsIgnoreCase(endpoint.getScheme()) && !local) {
+            throw new McpException("Use an https address. Plain http is only accepted for localhost.");
+        }
+        return endpoint;
+    }
+
     public McpClient client() {
         return client;
     }
@@ -80,7 +124,8 @@ public final class ConnectorSession implements AutoCloseable {
     }
 
     public boolean alive() {
-        return process == null || process.isAlive();
+        return process != null ? process.isAlive()
+                : !(client instanceof HttpMcpClient remote && remote.sessionEnded());
     }
 
     @Override

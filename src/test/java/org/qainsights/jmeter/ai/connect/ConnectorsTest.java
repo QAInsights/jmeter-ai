@@ -341,4 +341,16 @@ class ConnectorsTest {
         return "\"" + System.getProperty("java.home") + "/bin/java\" -cp \""
                 + System.getProperty("java.class.path") + "\" " + TinyMcpServer.class.getName() + argument;
     }
+
+    @Test
+    void remoteServersMustBeHttpsUnlessLocal() {
+        assertEquals("api.githubcopilot.com",
+                ConnectorSession.endpoint("https://api.githubcopilot.com/mcp/").getHost());
+        assertEquals("localhost", ConnectorSession.endpoint("http://localhost:8080/mcp").getHost());
+        assertThrows(McpException.class, () -> ConnectorSession.endpoint("http://example.com/mcp"));
+        assertThrows(McpException.class, () -> ConnectorSession.endpoint("https://user:pw@example.com/mcp"));
+        assertThrows(McpException.class, () -> ConnectorSession.endpoint("https://"));
+        assertTrue(new ConnectorConfig("x", "X", "HTTPS://example.com/mcp", Map.of(), true, null, null).remote());
+        assertFalse(new ConnectorConfig("x", "X", "uvx mcp-grafana", Map.of(), true, null, null).remote());
+    }
 }
