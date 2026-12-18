@@ -171,6 +171,7 @@ public class AiChatPanel
         final MessageCard card;
         final StringBuilder answer = new StringBuilder();
         final NextStep.StreamFilter shown = new NextStep.StreamFilter();
+        final StringBuilder visible = new StringBuilder();
         int historyIndex;
         Runnable cancel;
         boolean stopped;
@@ -2878,6 +2879,7 @@ public class AiChatPanel
             run.answer.append(token);
             String visible = run.shown.accept(token);
             if (!visible.isEmpty()) {
+                run.visible.append(visible);
                 transcript.updateImmediateReply(run.card, visible, false);
             }
         }
@@ -2890,7 +2892,7 @@ public class AiChatPanel
         }
         run.stopped = true;
         Telemetry.record(TelemetryFeature.OUTCOME_CANCELLED);
-        transcript.updateImmediateReply(run.card, immediateAnswer(run), true);
+        transcript.updateImmediateReply(run.card, immediateAnswer(run, false), true);
         if (run.cancel != null) {
             try {
                 run.cancel.run();
@@ -2901,8 +2903,9 @@ public class AiChatPanel
         refreshQueueControls();
     }
 
-    private static String immediateAnswer(RunningChat run) {
-        String answer = NextStep.parse(run.answer.toString()).text();
+    /** An unfinished reply keeps only what was shown, so a half-written tag stays hidden. */
+    private static String immediateAnswer(RunningChat run, boolean complete) {
+        String answer = complete ? NextStep.parse(run.answer.toString()).text() : run.visible.toString();
         if (!answer.isEmpty()) {
             return answer;
         }
@@ -2914,7 +2917,7 @@ public class AiChatPanel
         if (run == null) {
             return;
         }
-        String answer = immediateAnswer(run);
+        String answer = immediateAnswer(run, error == null && !run.stopped);
         if (!run.stopped) {
             String rendered = error == null ? answer : answer + "\n\n"
                     + org.qainsights.jmeter.ai.utils.ProviderErrors.describe(error);

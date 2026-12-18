@@ -956,6 +956,27 @@ class AiChatPanelTest {
         });
     }
 
+    @Test
+    void stoppingAnImmediateReplyMidTagKeepsTheTagOutOfTheTranscriptAndHistory() throws Exception {
+        delivery = MessageDelivery.IMMEDIATE;
+        streamingEnabled = true;
+        nextSteps = true;
+        onEdtWithPanelConfig(() -> {
+            var requests = new java.util.ArrayList<ImmediateRequest>();
+            AiChatPanel chat = immediateTestPanel(requests);
+            send(chat, "first question");
+            requests.get(0).token().accept("Partial answer.\n<next>Run it wi");
+            flushImmediateCallbacks();
+            chat.stopCurrentResponse();
+            requests.get(0).done().run();
+            flushImmediateCallbacks();
+            assertTrue(requests.get(0).stopped().get());
+            assertFalse(transcriptText(chat).contains("Run it wi"));
+            assertEquals(List.of("first question", "Partial answer.\n"), chat.getConversationHistory());
+            assertEquals("", findComponent(chat, RichComposerPane.class).getSuggestion());
+        });
+    }
+
     private AiChatPanel immediateTestPanel(List<ImmediateRequest> requests) throws Exception {
         AiChatPanel chat = queueTestPanel();
         var models = findComponent(chat, ModelSelectorPanel.class);
