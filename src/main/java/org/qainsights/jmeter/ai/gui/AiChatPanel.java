@@ -1946,7 +1946,7 @@ public class AiChatPanel
             sentMessages.rewind();
             return true;
         }
-        return text.equals(shownSentMessage);
+        return composerText().equals(shownSentMessage);
     }
 
     private boolean showSentMessage(String message) {
@@ -1963,8 +1963,7 @@ public class AiChatPanel
             // stepping back down to the empty input shows the suggested next message again
             composer.setSuggestion(suggestion);
         }
-        // links become tokens, so the input can hold different text than the message
-        shownSentMessage = messageField.getText();
+        shownSentMessage = composerText();
         return true;
     }
 
