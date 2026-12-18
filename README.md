@@ -210,7 +210,8 @@ messages keep the model, mode, and attachments selected when you submitted them.
 The queue above the composer shows what's next. Use **×** to remove a message,
 **Resume** after a stop or error, or **Clear** to discard waiting messages after
 confirmation. With an empty composer, press **↑** to edit the last queued
-message. Press **Ctrl+Shift+Enter** to resume or **Ctrl+Shift+Backspace** to clear
+message. With nothing queued, **↑** and **↓** step through the messages you
+sent in the current conversation, so you can send one again or edit it first. Press **Ctrl+Shift+Enter** to resume or **Ctrl+Shift+Backspace** to clear
 while focused in Feather Wand (use **Cmd** instead of **Ctrl** on macOS).
 **Send immediately** keeps earlier Chat replies running on supported streaming
 providers (OpenAI and OpenRouter). Each reply has its own **Stop**; **Esc** stops

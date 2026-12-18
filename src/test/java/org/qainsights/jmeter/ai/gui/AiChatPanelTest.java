@@ -1009,6 +1009,75 @@ class AiChatPanelTest {
     }
 
     @Test
+    void upAndDownStepThroughTheMessagesSentInThisConversation() throws Exception {
+        onEdtWithPanelConfig(() -> {
+            AiChatPanel panel = queueTestPanel();
+            var composer = findComponent(panel, RichComposerPane.class);
+            pressComposerKey(composer, KeyEvent.VK_UP, 0);
+            assertEquals("", composer.getText());
+
+            panel.onUserSubmission("first");
+            panel.onUserSubmission("second");
+            pressComposerKey(composer, KeyEvent.VK_DOWN, 0);
+            assertEquals("", composer.getText());
+            pressComposerKey(composer, KeyEvent.VK_UP, 0);
+            assertEquals("second", composer.getText());
+            pressComposerKey(composer, KeyEvent.VK_UP, 0);
+            assertEquals("first", composer.getText());
+            pressComposerKey(composer, KeyEvent.VK_UP, 0);
+            assertEquals("first", composer.getText());
+            pressComposerKey(composer, KeyEvent.VK_DOWN, 0);
+            assertEquals("second", composer.getText());
+
+            composer.setText("second, edited");
+            pressComposerKey(composer, KeyEvent.VK_UP, 0);
+            pressComposerKey(composer, KeyEvent.VK_DOWN, 0);
+            assertEquals("second, edited", composer.getText());
+
+            composer.setText("");
+            pressComposerKey(composer, KeyEvent.VK_UP, 0);
+            assertEquals("second", composer.getText());
+            pressComposerKey(composer, KeyEvent.VK_DOWN, 0);
+            assertEquals("", composer.getText());
+
+            panel.onUserSubmission("see https://github.com/QAInsights/jmeter-ai/issues/1");
+            pressComposerKey(composer, KeyEvent.VK_UP, 0);
+            assertFalse(composer.getText().isEmpty());
+            pressComposerKey(composer, KeyEvent.VK_UP, 0);
+            assertEquals("second", composer.getText());
+
+            composer.setText("");
+            pressComposerKey(composer, KeyEvent.VK_UP, 0);
+            String recalled = composer.getText();
+            panel.onUserSubmission("a revision");
+            composer.setText(recalled);
+            pressComposerKey(composer, KeyEvent.VK_UP, 0);
+            assertEquals(recalled, composer.getText());
+            composer.setText("");
+            composer.setSuggestion("Run it with 5 users");
+            pressComposerKey(composer, KeyEvent.VK_UP, 0);
+            pressComposerKey(composer, KeyEvent.VK_DOWN, 0);
+            assertEquals("", composer.getText());
+            assertEquals("Run it with 5 users", composer.getSuggestion());
+            composer.setText("typed");
+            assertEquals("", composer.getSuggestion());
+            composer.setText("");
+
+            panel.onUserSubmission("@fix");
+            pressComposerKey(composer, KeyEvent.VK_UP, 0);
+            assertEquals("@fix", composer.getText());
+            flushImmediateCallbacks();
+            pressComposerKey(composer, KeyEvent.VK_UP, 0);
+            assertNotEquals("@fix", composer.getText());
+
+            panel.startNewConversation();
+            composer.setText("");
+            pressComposerKey(composer, KeyEvent.VK_UP, 0);
+            assertEquals("", composer.getText());
+        });
+    }
+
+    @Test
     void switchingSuggestionsOffRemovesTheOneOnOffer() throws Exception {
         java.nio.file.Path props = java.nio.file.Files.createTempFile("next-step", ".properties");
         try {

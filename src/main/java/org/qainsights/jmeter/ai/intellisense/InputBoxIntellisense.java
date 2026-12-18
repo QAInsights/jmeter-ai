@@ -71,6 +71,7 @@ public class InputBoxIntellisense {
      */
     private volatile boolean imeComposing = false;
     private boolean updateScheduled;
+    private boolean quiet;
     private Runnable submitAction;
 
     /**
@@ -143,8 +144,19 @@ public class InputBoxIntellisense {
     }
 
 
+    /** Runs an edit of the text, such as recalling a sent message, without opening the picker for it. */
+    public void withoutSuggestions(Runnable edit) {
+        quiet = true;
+        try {
+            edit.run();
+        } finally {
+            quiet = false;
+        }
+        intellisensePopup.hide();
+    }
+
     private void scheduleIntellisenseUpdate() {
-        if (imeComposing || updateScheduled) {
+        if (quiet || imeComposing || updateScheduled) {
             return;
         }
         updateScheduled = true;
