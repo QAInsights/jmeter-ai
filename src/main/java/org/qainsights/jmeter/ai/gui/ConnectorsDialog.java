@@ -253,7 +253,8 @@ final class ConnectorsDialog extends DsDialog {
         panel.setOpaque(false);
         panel.add(ConnectorPane.heading(preset.name(), preset), BorderLayout.NORTH);
         JTextArea note = wrappingText(preset.summary() + ". This connector is planned. Until it is here, a "
-                + "server for it that runs as a local command can be added under Add custom server.");
+                + "server for it that runs as a local command or is reached by URL can be added under Add custom "
+                + "server.");
         note.setFont(UiTokens.body(UIManager.getFont("Label.font")));
         panel.add(note, BorderLayout.CENTER);
         return panel;
