@@ -3401,6 +3401,13 @@ public class AiChatPanel
     private int nextStepFilterGeneration = -1;
 
     /** Hands the reply's suggested next messages to the transcript and returns the reply without them. */
+    /** Removes a suggestion already on offer, for when suggestions are switched off. */
+    void clearNextStepSuggestion() {
+        if (messageField instanceof RichComposerPane composer) {
+            composer.setSuggestion(null);
+        }
+    }
+
     private String takeNextSteps(String response) {
         NextStep.Reply reply = NextStep.parse(response);
         transcript.setNextSteps(reply.suggestions());
