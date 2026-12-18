@@ -81,8 +81,10 @@ public final class HttpMcpClient extends JsonRpcMcpClient {
         message.put("method", method);
         message.set("params", params);
         JsonNode response = post(message, id, method);
-        if (response == null) {
-            throw new McpException("The server at " + endpoint.getHost() + " sent no answer to '" + method + "'");
+        if (response == null || response.path("id").asLong(-1) != id
+                || !(response.has("result") || response.has("error"))) {
+            throw new McpException(endpoint.getHost() + " did not answer '" + method
+                    + "' as an MCP server. Check the address.");
         }
         if (response.has("error")) {
             JsonNode error = response.get("error");
@@ -181,7 +183,7 @@ public final class HttpMcpClient extends JsonRpcMcpClient {
                 }
                 String type = response.headers().firstValue("Content-Type").orElse("").toLowerCase(Locale.ROOT);
                 return type.startsWith("text/event-stream") ? fromEvents(body, id)
-                        : mapper.readTree(read(body, MAX_BODY_CHARS));
+                        : parse(read(body, MAX_BODY_CHARS));
             }
         } catch (IOException e) {
             throw new McpException("Could not reach " + endpoint.getHost() + " for '" + method + "': "

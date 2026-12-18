@@ -165,6 +165,23 @@ class HttpMcpClientTest {
     }
 
     @Test
+    void anAddressThatIsNotAnMcpServerIsRejected() {
+        for (String body : List.of("{\"status\":\"ok\"}", "<html>hello</html>")) {
+            String path = "/plain" + body.length();
+            server.createContext(path, exchange -> {
+                byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(200, bytes.length);
+                exchange.getResponseBody().write(bytes);
+                exchange.close();
+            });
+            HttpMcpClient client = new HttpMcpClient(URI.create(endpoint.toString().replace("/mcp", path)),
+                    Map.of(), 5_000);
+            McpException error = assertThrows(McpException.class, client::initialize);
+            assertTrue(error.getMessage().contains("as an MCP server"), error.getMessage());
+        }
+    }
+
+    @Test
     void aDroppedSessionIsNoticed() {
         HttpMcpClient client = client("good");
         client.initialize();
