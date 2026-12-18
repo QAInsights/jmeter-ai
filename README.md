@@ -910,12 +910,13 @@ For isolated manual testing, Feather Wand adds dev menu items under **Run → AI
 
 Connectors let the agent use other systems while it works on your test: for example, read server metrics from Grafana for the time a load test ran and relate a latency rise to what the servers were doing. A connector is an [MCP](https://modelcontextprotocol.io) server that Feather Wand starts on your machine. This is the opposite direction to [Feather Wand as an MCP Server](#-feather-wand-as-an-mcp-server), where an outside client drives JMeter.
 
-Open **More actions > Connectors…** to add one.
+Open **More actions > Connectors…**. One window lists every connector on the left and shows the selected one's settings on the right: fill them in, tick **Use in Agent mode** and choose **Save**.
 
 | Connector | What you need |
 |---|---|
 | **Grafana** | [`uv`](https://docs.astral.sh/uv/) on the PATH (the default command is `uvx mcp-grafana`), your Grafana URL, and a service account token with Viewer access |
-| **Custom** | Any MCP server that runs as a local command over stdio, plus its environment variables |
+| **GitHub, Slack, Jira** | Listed, not available yet |
+| **Add custom server** | Any MCP server that runs as a local command over stdio, plus its environment variables |
 
 How it works:
 
