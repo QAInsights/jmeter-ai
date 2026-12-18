@@ -257,6 +257,10 @@ public class AiMenuItem extends JMenuItem implements ActionListener {
             }
         }
         AiService service = configuredSampleService(AiConfig.getProperty("jmeter.ai.service.type", "openai"));
+        if (service != null) {
+            service.setUsageStats(new org.qainsights.jmeter.ai.service.usage.UsageStats(
+                    org.qainsights.jmeter.ai.service.usage.SpendLedger.getInstance()));
+        }
         return service == null ? null : prompt -> {
             if (!org.qainsights.jmeter.ai.service.usage.SpendGuard.getInstance().permit()) {
                 throw new IllegalStateException(
