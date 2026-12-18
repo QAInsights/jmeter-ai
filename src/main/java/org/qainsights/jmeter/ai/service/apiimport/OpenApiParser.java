@@ -26,11 +26,14 @@ final class OpenApiParser {
 
     private final JsonNode root;
     private final boolean swagger2;
+    /** OpenAPI 3.1 and later read keywords beside a {@code $ref}; 3.0 and Swagger 2 ignore them. */
+    private final boolean refSiblings;
     private final Set<String> variables = new LinkedHashSet<>();
 
     private OpenApiParser(JsonNode root) {
         this.root = root;
         this.swagger2 = root.hasNonNull("swagger");
+        this.refSiblings = !swagger2 && !root.path("openapi").asText("").startsWith("3.0");
     }
 
     static boolean looksLikeSpec(JsonNode root) {
@@ -305,15 +308,14 @@ final class OpenApiParser {
                 }
             }
         }
+        JsonNode declared = refSiblings && rawSchema != null && rawSchema.has("$ref")
+                ? declaredValue(rawSchema) : null;
         JsonNode schema = resolve(rawSchema);
-        if (schema.has("example")) {
-            return schema.get("example");
+        if (declared == null) {
+            declared = declaredValue(schema);
         }
-        if (schema.has("default")) {
-            return schema.get("default");
-        }
-        if (schema.path("enum").isArray() && schema.path("enum").size() > 0) {
-            return schema.path("enum").get(0);
+        if (declared != null) {
+            return declared;
         }
         JsonNodeFactory nodes = JsonNodeFactory.instance;
         if (depth >= MAX_SCHEMA_DEPTH) {
@@ -393,6 +395,26 @@ final class OpenApiParser {
         }
         String type = type(schema);
         return type.isEmpty() ? "object" : type;
+    }
+
+    /** The value a schema states for itself (example, examples, const, default, first enum), or null. */
+    private static JsonNode declaredValue(JsonNode schema) {
+        if (schema.has("example")) {
+            return schema.get("example");
+        }
+        if (schema.path("examples").isArray() && schema.path("examples").size() > 0) {
+            return schema.path("examples").get(0);
+        }
+        if (schema.has("const")) {
+            return schema.get("const");
+        }
+        if (schema.has("default")) {
+            return schema.get("default");
+        }
+        if (schema.path("enum").isArray() && schema.path("enum").size() > 0) {
+            return schema.path("enum").get(0);
+        }
+        return null;
     }
 
     /** Follows local {@code $ref} pointers; unknown or remote references resolve to an empty node. */

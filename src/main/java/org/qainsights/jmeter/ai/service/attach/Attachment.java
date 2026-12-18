@@ -120,7 +120,9 @@ public final class Attachment {
 
     /** Human-readable chip label: name + size + mode. */
     public String chipLabel() {
-        return fileName + " · " + formatSize(sizeBytes) + " · " + modeLabel()
+        boolean har = apiSource != null
+                && apiSource.kind() == org.qainsights.jmeter.ai.service.apiimport.ApiSource.Kind.HAR;
+        return fileName + " · " + formatSize(sizeBytes) + (har ? " without responses" : "") + " · " + modeLabel()
                 + (apiSource == null ? "" : " · " + apiSource.chipLabel());
     }
 

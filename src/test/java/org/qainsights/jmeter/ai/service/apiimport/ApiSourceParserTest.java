@@ -186,6 +186,88 @@ class ApiSourceParserTest {
     }
 
     @Test
+    void readsOpenApi31SchemaKeywords() {
+        String yaml = """
+                openapi: 3.1.0
+                info:
+                  title: Tickets
+                  version: "1"
+                servers:
+                  - url: https://tickets.example.com
+                paths:
+                  /tickets:
+                    post:
+                      operationId: openTicket
+                      requestBody:
+                        content:
+                          application/json:
+                            schema:
+                              type: object
+                              properties:
+                                kind:
+                                  const: incident
+                                title:
+                                  type: [string, "null"]
+                                  examples: [Checkout is slow, Other]
+                                assignee:
+                                  type: ["null", string]
+                                priority:
+                                  type: integer
+                                  examples: [2]
+                                channel:
+                                  $ref: '#/components/schemas/Channel'
+                                  const: email
+                                fallback:
+                                  $ref: '#/components/schemas/Channel'
+                      responses:
+                        "201":
+                          description: created
+                components:
+                  schemas:
+                    Channel:
+                      type: string
+                      enum: [sms, email]
+                webhooks:
+                  ticketClosed:
+                    post:
+                      responses:
+                        "200":
+                          description: ok
+                """;
+        ApiSource source = ApiSourceParser.parse("tickets.yaml", yaml).orElseThrow();
+        assertEquals("3.1.0", source.version());
+        assertEquals(1, source.requests().size());
+        String body = source.requests().get(0).body();
+        assertTrue(body.contains("\"kind\" : \"incident\""), body);
+        assertTrue(body.contains("\"title\" : \"Checkout is slow\""), body);
+        assertTrue(body.contains("\"assignee\" : \"string\""), body);
+        assertTrue(body.contains("\"priority\" : 2"), body);
+        assertTrue(body.contains("\"channel\" : \"email\""), body);
+        assertTrue(body.contains("\"fallback\" : \"sms\""), body);
+
+        String older = ApiSourceParser.parse("tickets.yaml", yaml.replace("openapi: 3.1.0", "openapi: 3.0.3"))
+                .orElseThrow().requests().get(0).body();
+        assertTrue(older.contains("\"channel\" : \"sms\""), older);
+    }
+
+    @Test
+    void harBodyKeepsItsMediaTypeWhenNoHeaderWasRecorded() {
+        String har = """
+                {"log":{"version":"1.2","entries":[
+                 {"request":{"method":"POST","url":"https://a.example.com/x","headers":[],
+                   "postData":{"mimeType":"application/json","text":"{}"}},"response":{"status":200}},
+                 {"request":{"method":"POST","url":"https://a.example.com/y",
+                   "headers":[{"name":"content-type","value":"application/json; charset=utf-8"}],
+                   "postData":{"mimeType":"application/json","text":"{}"}},"response":{"status":200}}]}}
+                """;
+        ApiSource source = ApiSourceParser.parse("a.har", har).orElseThrow();
+        assertEquals(List.of(new ImportedRequest.Pair("Content-Type", "application/json")),
+                source.requests().get(0).headers());
+        assertEquals(List.of(new ImportedRequest.Pair("content-type", "application/json; charset=utf-8")),
+                source.requests().get(1).headers());
+    }
+
+    @Test
     void ignoresOtherFiles() {
         assertTrue(ApiSourceParser.parse("notes.txt", "openapi is a nice format\nreally").isEmpty());
         assertTrue(ApiSourceParser.parse("data.json", "{\"log\": 3}").isEmpty());

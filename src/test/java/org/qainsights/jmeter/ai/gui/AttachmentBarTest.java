@@ -176,6 +176,7 @@ class AttachmentBarTest {
         assertNotNull(attachment);
         assertTrue(attachment.getRawContent().length() < 1024, "response body is stripped on attach");
         assertTrue(attachment.chipLabel().endsWith("HAR, 1 requests"), attachment.chipLabel());
+        assertTrue(attachment.chipLabel().contains(" without responses · smart"), attachment.chipLabel());
         assertTrue(attachment.getPreparedContent().contains("import_requests with file=\"big.har\""));
         assertSame(attachment.getApiSource(), registry.findApiSource("big.har"));
     }

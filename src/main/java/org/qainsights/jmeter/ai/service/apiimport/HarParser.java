@@ -136,6 +136,10 @@ public final class HarParser {
                     form = pairs(post.path("params"));
                 } else if (post.hasNonNull("text")) {
                     body = literal(post.path("text").asText());
+                    if (!postMime.isBlank()
+                            && headers.stream().noneMatch(h -> "content-type".equalsIgnoreCase(h.name()))) {
+                        headers.add(new Pair("Content-Type", literal(postMime)));
+                    }
                 }
             }
             String path = literal(uri.getRawPath() == null || uri.getRawPath().isEmpty() ? "/" : uri.getRawPath());
