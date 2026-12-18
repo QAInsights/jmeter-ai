@@ -155,6 +155,11 @@ final class SettingsDialog extends DsDialog {
                 group.expanded = open;
                 group.closedInSearch = !open;
                 applyFilter();
+                if (open) {
+                    Rectangle usable = usableBounds(getOwner());
+                    growToFit((JScrollPane) SwingUtilities.getAncestorOfClass(JScrollPane.class, group.body), usable);
+                    setLocation(locationWithin(getBounds(), usable));
+                }
             });
             JPanel heading = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
             heading.setOpaque(false);

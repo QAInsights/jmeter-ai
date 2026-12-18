@@ -245,6 +245,7 @@ class Wave6SettingsUiTest {
 
                 dialog.groupHeader(SettingsDialog.PRIVACY_GROUP).doClick(0);
                 assertEquals(8, dialog.visibleTitles().size());
+                assertFalse(dialog.needsScrolling(), "opening the group grows the dialog instead of scrolling");
                 dialog.groupHeader(SettingsDialog.PRIVACY_GROUP).doClick(0);
                 assertEquals(7, dialog.visibleTitles().size());
             } finally {
