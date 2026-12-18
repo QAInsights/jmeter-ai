@@ -1953,10 +1953,16 @@ public class AiChatPanel
         if (message == null) {
             return false;
         }
+        RichComposerPane composer = messageField instanceof RichComposerPane pane ? pane : null;
+        String suggestion = composer == null ? null : composer.getSuggestion();
         intellisense.withoutSuggestions(() -> {
             messageField.setText(message);
             messageField.setCaretPosition(messageField.getDocument().getLength());
         });
+        if (composer != null) {
+            // stepping back down to the empty input shows the suggested next message again
+            composer.setSuggestion(suggestion);
+        }
         // links become tokens, so the input can hold different text than the message
         shownSentMessage = messageField.getText();
         return true;

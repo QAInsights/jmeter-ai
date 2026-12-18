@@ -1046,6 +1046,16 @@ class AiChatPanelTest {
             pressComposerKey(composer, KeyEvent.VK_UP, 0);
             assertEquals("second", composer.getText());
 
+            composer.setText("");
+            composer.setSuggestion("Run it with 5 users");
+            pressComposerKey(composer, KeyEvent.VK_UP, 0);
+            pressComposerKey(composer, KeyEvent.VK_DOWN, 0);
+            assertEquals("", composer.getText());
+            assertEquals("Run it with 5 users", composer.getSuggestion());
+            composer.setText("typed");
+            assertEquals("", composer.getSuggestion());
+            composer.setText("");
+
             panel.onUserSubmission("@fix");
             pressComposerKey(composer, KeyEvent.VK_UP, 0);
             assertEquals("@fix", composer.getText());
