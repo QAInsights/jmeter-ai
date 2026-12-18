@@ -3061,6 +3061,11 @@ public class AiChatPanel
         if (next.chat() == null ? !immediateChats.isEmpty() : !canStartImmediateChat()) {
             return false;
         }
+        if (!SpendGuard.getInstance().permit()) {
+            submissions.pause();
+            queueNotice = "The spend limit was reached. Resume to continue past it.";
+            return false;
+        }
         String error = null;
         if (!next.session().equals(conversationTracker.sessionId())
                 || next.planRoot() != currentPlanRoot()) {
