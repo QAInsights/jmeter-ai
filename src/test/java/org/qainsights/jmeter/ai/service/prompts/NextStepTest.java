@@ -62,6 +62,16 @@ class NextStepTest {
     }
 
     @Test
+    void streamShowsATagThatTurnsOutToBePartOfTheAnswer() {
+        NextStep.StreamFilter filter = new NextStep.StreamFilter();
+        StringBuilder shown = new StringBuilder();
+        for (String token : List.of("Use <ne", "xt>x</ne", "xt>", " in XML.\n<next>Run", " it</next>\n")) {
+            shown.append(filter.accept(token));
+        }
+        assertEquals("Use <next>x</next> in XML.\n", shown.toString());
+    }
+
+    @Test
     void dropsSuggestionsThatStartWithMarkup() {
         NextStep.Reply reply = NextStep.parse("Done.\n<next><html><img src=x>\nRun it</next>");
         assertEquals(List.of("Run it"), reply.suggestions());

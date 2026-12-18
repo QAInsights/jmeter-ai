@@ -91,37 +91,48 @@ public final class NextStep {
     /** Removes the tag from a reply that arrives in pieces, so it never shows while streaming. */
     public static final class StreamFilter {
         private final StringBuilder held = new StringBuilder();
-        private boolean inTag;
 
         /** The part of the stream so far that can be shown now that {@code token} has arrived. */
         public String accept(String token) {
-            if (token == null || inTag) {
+            if (token == null) {
                 return "";
             }
             held.append(token);
-            String lower = held.toString();
-            int open = -1;
-            for (int index = 0; index <= lower.length() - OPEN.length() && open < 0; index++) {
-                if (lower.regionMatches(true, index, OPEN, 0, OPEN.length())) {
-                    open = index;
-                }
-            }
-            int keep = 0;
-            if (open >= 0) {
-                inTag = true;
-            } else {
-                open = held.length();
-                for (int length = Math.min(OPEN.length() - 1, lower.length()); length > 0; length--) {
-                    if (OPEN.regionMatches(true, 0, lower, lower.length() - length, length)) {
-                        keep = length;
-                        break;
+            StringBuilder shown = new StringBuilder();
+            while (true) {
+                String text = held.toString();
+                int open = indexOf(text, OPEN, 0);
+                if (open < 0) {
+                    int keep = 0;
+                    for (int length = Math.min(OPEN.length() - 1, text.length()); length > 0 && keep == 0; length--) {
+                        if (OPEN.regionMatches(true, 0, text, text.length() - length, length)) {
+                            keep = length;
+                        }
                     }
+                    shown.append(text, 0, text.length() - keep);
+                    held.delete(0, text.length() - keep);
+                    return shown.toString();
                 }
-                open -= keep;
+                int close = indexOf(text, CLOSE, open);
+                int end = close < 0 ? -1 : close + CLOSE.length();
+                if (end < 0 || text.substring(end).isBlank()) {
+                    shown.append(text, 0, open);
+                    held.delete(0, open);
+                    return shown.toString();
+                }
+                // Text follows the closed tag, so it was part of the answer and not the hidden last line.
+                shown.append(text, 0, end);
+                held.delete(0, end);
             }
-            String shown = held.substring(0, open);
-            held.delete(0, open);
-            return shown;
+        }
+
+        private static int indexOf(String text, String tag, int from) {
+            for (int index = from; index <= text.length() - tag.length(); index++) {
+                if (text.regionMatches(true, index, tag, 0, tag.length())) {
+                    return index;
+                }
+            }
+            return -1;
         }
     }
 }
