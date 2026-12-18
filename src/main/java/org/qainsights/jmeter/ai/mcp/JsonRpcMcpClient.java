@@ -28,6 +28,10 @@ abstract class JsonRpcMcpClient implements McpClient {
      */
     protected abstract JsonNode request(String method, JsonNode params);
 
+    /** Called with the agreed protocol revision before any further message is sent. */
+    protected void negotiated(String protocolVersion) {
+    }
+
     /** Sends a notification, which carries no id and expects no response. */
     protected abstract void notifyServer(String method, JsonNode params);
 
@@ -42,10 +46,12 @@ abstract class JsonRpcMcpClient implements McpClient {
 
         JsonNode result = request("initialize", params);
 
+        String negotiated = result.path("protocolVersion").asText(PROTOCOL_VERSION);
+        negotiated(negotiated);
+
         // Per spec the server is not ready for requests until it receives this notification.
         notifyServer("notifications/initialized", mapper.createObjectNode());
 
-        String negotiated = result.path("protocolVersion").asText(PROTOCOL_VERSION);
         LoggerFactory.getLogger(getClass()).info("MCP session initialised with {} (protocol {})",
                 result.path("serverInfo").path("name").asText("unknown server"), negotiated);
         return negotiated;

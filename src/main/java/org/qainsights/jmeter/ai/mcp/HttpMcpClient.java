@@ -65,9 +65,8 @@ public final class HttpMcpClient extends JsonRpcMcpClient {
     }
 
     @Override
-    public String initialize() {
-        protocolVersion = super.initialize();
-        return protocolVersion;
+    protected void negotiated(String version) {
+        protocolVersion = version;
     }
 
     @Override
@@ -276,6 +275,9 @@ public final class HttpMcpClient extends JsonRpcMcpClient {
         try {
             HttpRequest.Builder request = HttpRequest.newBuilder(endpoint).timeout(Duration.ofSeconds(5))
                     .header(SESSION_HEADER, session).DELETE();
+            if (protocolVersion != null) {
+                request.header("MCP-Protocol-Version", protocolVersion);
+            }
             headers.forEach(request::header);
             http.send(request.build(), HttpResponse.BodyHandlers.discarding());
         } catch (IOException | RuntimeException e) {

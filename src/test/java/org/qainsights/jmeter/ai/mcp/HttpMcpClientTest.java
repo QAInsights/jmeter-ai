@@ -52,7 +52,7 @@ class HttpMcpClientTest {
         String method = exchange.getRequestMethod();
         String session = exchange.getRequestHeaders().getFirst("Mcp-Session-Id");
         if ("DELETE".equals(method)) {
-            seen.add("DELETE " + session);
+            seen.add("DELETE " + session + " " + exchange.getRequestHeaders().getFirst("MCP-Protocol-Version"));
             exchange.sendResponseHeaders(204, -1);
             exchange.close();
             return;
@@ -118,9 +118,9 @@ class HttpMcpClientTest {
         client.close();
 
         assertEquals("initialize session=null version=null", seen.get(0));
-        assertEquals("notifications/initialized session=s1 version=null", seen.get(1));
+        assertEquals("notifications/initialized session=s1 version=2025-03-26", seen.get(1));
         assertEquals("tools/list session=s1 version=2025-03-26", seen.get(2));
-        assertEquals("DELETE s1", seen.get(seen.size() - 1));
+        assertEquals("DELETE s1 2025-03-26", seen.get(seen.size() - 1));
     }
 
     @Test
