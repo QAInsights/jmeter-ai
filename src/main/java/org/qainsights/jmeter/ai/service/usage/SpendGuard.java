@@ -36,8 +36,7 @@ public class SpendGuard {
     /** The limit closest to being reached; {@code scope} is null when no limit is set. */
     public record Verdict(Level level, Scope scope, double spentUsd, double limitUsd) {
         public String describe() {
-            return scope == null ? "" : String.format(Locale.ROOT, "$%.2f of the $%.2f limit for %s",
-                    spentUsd, limitUsd, scope.label());
+            return scope == null ? "" : usd(spentUsd) + " of the " + usd(limitUsd) + " limit for " + scope.label();
         }
     }
 

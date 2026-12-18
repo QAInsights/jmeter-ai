@@ -130,4 +130,10 @@ class SpendGuardTest {
         assertEquals("$1.50", SpendGuard.usd(1.5));
         assertEquals("$0.00", SpendGuard.usd(0));
     }
+
+    @Test
+    void descriptionShowsSubCentAmounts() {
+        SpendGuard.Verdict verdict = new SpendGuard.Verdict(Level.WARN, Scope.DAY, 0.0035, 0.0038);
+        assertEquals("$0.0035 of the $0.0038 limit for today", verdict.describe());
+    }
 }
