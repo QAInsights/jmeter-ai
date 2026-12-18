@@ -156,7 +156,7 @@ final class SettingsDialog extends DsDialog {
                 group.closedInSearch = !open;
                 applyFilter();
                 if (open) {
-                    Rectangle usable = usableBounds(getOwner());
+                    Rectangle usable = usableBounds(this);
                     growToFit((JScrollPane) SwingUtilities.getAncestorOfClass(JScrollPane.class, group.body), usable);
                     setLocation(locationWithin(getBounds(), usable));
                 }
@@ -259,11 +259,12 @@ final class SettingsDialog extends DsDialog {
         return new Point(x, y);
     }
 
-    private static Rectangle usableBounds(Window owner) {
-        if (owner == null || GraphicsEnvironment.isHeadless()) {
+    /** The usable area of the screen {@code window} is on. */
+    private static Rectangle usableBounds(Window window) {
+        if (window == null || GraphicsEnvironment.isHeadless()) {
             return null;
         }
-        GraphicsConfiguration configuration = owner.getGraphicsConfiguration();
+        GraphicsConfiguration configuration = window.getGraphicsConfiguration();
         if (configuration == null) {
             return null;
         }
