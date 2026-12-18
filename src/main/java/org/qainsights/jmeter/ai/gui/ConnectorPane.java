@@ -3,6 +3,7 @@ package org.qainsights.jmeter.ai.gui;
 import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Dimension;
+import java.awt.Rectangle;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
@@ -23,6 +24,7 @@ import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.ScrollPaneConstants;
+import javax.swing.Scrollable;
 import javax.swing.SwingWorker;
 import javax.swing.UIManager;
 import org.qainsights.jmeter.ai.connect.ConnectorConfig;
@@ -143,8 +145,49 @@ final class ConnectorPane extends JPanel {
         toolScroll.setOpaque(false);
         showToolHint();
 
-        add(form, BorderLayout.NORTH);
-        add(labelled("Tools the agent may use", toolScroll), BorderLayout.CENTER);
+        // The tool list keeps a usable height; in a short window the whole pane scrolls instead.
+        toolScroll.setPreferredSize(new Dimension(10, UiTokens.CONTROL_HEIGHT * 5));
+        JPanel content = new FillingPanel();
+        content.add(form, BorderLayout.NORTH);
+        content.add(labelled("Tools the agent may use", toolScroll), BorderLayout.CENTER);
+        JScrollPane scroll = DsScrollPane.style(new JScrollPane(content), false);
+        scroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+        scroll.setOpaque(false);
+        scroll.getViewport().setOpaque(false);
+        add(scroll, BorderLayout.CENTER);
+    }
+
+    /** Fills the viewport when there is room and scrolls vertically when there is not. */
+    private static final class FillingPanel extends JPanel implements Scrollable {
+        FillingPanel() {
+            super(new BorderLayout(0, UiTokens.SPACE_2));
+            setOpaque(false);
+        }
+
+        @Override
+        public Dimension getPreferredScrollableViewportSize() {
+            return getPreferredSize();
+        }
+
+        @Override
+        public int getScrollableUnitIncrement(Rectangle visible, int orientation, int direction) {
+            return UiTokens.CONTROL_HEIGHT;
+        }
+
+        @Override
+        public int getScrollableBlockIncrement(Rectangle visible, int orientation, int direction) {
+            return Math.max(UiTokens.CONTROL_HEIGHT, visible.height - UiTokens.CONTROL_HEIGHT);
+        }
+
+        @Override
+        public boolean getScrollableTracksViewportWidth() {
+            return true;
+        }
+
+        @Override
+        public boolean getScrollableTracksViewportHeight() {
+            return getParent() != null && getParent().getHeight() > getPreferredSize().height;
+        }
     }
 
     /** The heading of a connector's pane: its logo, name and a line on what it needs. */
