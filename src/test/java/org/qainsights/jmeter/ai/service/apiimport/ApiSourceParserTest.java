@@ -214,9 +214,19 @@ class ApiSourceParserTest {
                                 priority:
                                   type: integer
                                   examples: [2]
+                                channel:
+                                  $ref: '#/components/schemas/Channel'
+                                  const: email
+                                fallback:
+                                  $ref: '#/components/schemas/Channel'
                       responses:
                         "201":
                           description: created
+                components:
+                  schemas:
+                    Channel:
+                      type: string
+                      enum: [sms, email]
                 webhooks:
                   ticketClosed:
                     post:
@@ -232,6 +242,8 @@ class ApiSourceParserTest {
         assertTrue(body.contains("\"title\" : \"Checkout is slow\""), body);
         assertTrue(body.contains("\"assignee\" : \"string\""), body);
         assertTrue(body.contains("\"priority\" : 2"), body);
+        assertTrue(body.contains("\"channel\" : \"email\""), body);
+        assertTrue(body.contains("\"fallback\" : \"sms\""), body);
     }
 
     @Test
