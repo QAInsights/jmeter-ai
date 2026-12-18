@@ -124,6 +124,16 @@ class ConnectorsDialogTest {
                 assertFalse(store.find("grafana").enabled());
                 assertEquals("Off", dialog.row("Grafana").stateText());
 
+                assertFalse(dialog.pane().isDirty());
+                dialog.pane().setUsed(true);
+                assertTrue(dialog.pane().isDirty());
+                assertEquals(dialog.row("Grafana").getPreferredSize().width,
+                        new ConnectorRow("A very long connector name ".repeat(8), "Custom MCP server",
+                                ConnectorPreset.CUSTOM).getPreferredSize().width);
+                javax.accessibility.AccessibleAction press =
+                        dialog.row("Slack").getAccessibleContext().getAccessibleAction();
+                assertEquals(1, press.getAccessibleActionCount());
+
                 dialog.select("GitHub");
                 assertNull(dialog.pane());
                 assertFalse(dialog.canSave());

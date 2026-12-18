@@ -14,6 +14,7 @@ import java.awt.event.FocusEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import javax.accessibility.AccessibleAction;
 import javax.accessibility.AccessibleContext;
 import javax.accessibility.AccessibleRole;
 import javax.swing.AbstractAction;
@@ -217,13 +218,40 @@ final class ConnectorRow extends JPanel {
     @Override
     public AccessibleContext getAccessibleContext() {
         if (accessibleContext == null) {
-            accessibleContext = new AccessibleJPanel() {
-                @Override
-                public AccessibleRole getAccessibleRole() {
-                    return AccessibleRole.PUSH_BUTTON;
-                }
-            };
+            accessibleContext = new AccessibleRow();
         }
         return accessibleContext;
+    }
+
+    /** Announced as a button that assistive technology can press. */
+    private final class AccessibleRow extends AccessibleJPanel implements AccessibleAction {
+        @Override
+        public AccessibleRole getAccessibleRole() {
+            return AccessibleRole.PUSH_BUTTON;
+        }
+
+        @Override
+        public AccessibleAction getAccessibleAction() {
+            return this;
+        }
+
+        @Override
+        public int getAccessibleActionCount() {
+            return 1;
+        }
+
+        @Override
+        public String getAccessibleActionDescription(int index) {
+            return index == 0 ? "click" : null;
+        }
+
+        @Override
+        public boolean doAccessibleAction(int index) {
+            if (index != 0) {
+                return false;
+            }
+            activation.run();
+            return true;
+        }
     }
 }
