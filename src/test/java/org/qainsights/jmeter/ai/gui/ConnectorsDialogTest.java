@@ -32,6 +32,34 @@ class ConnectorsDialogTest {
     }
 
     @Test
+    void everyConnectorHasSetupTextAndAnHttpsGuideLink() throws Exception {
+        List<ConnectorPreset> presets = new java.util.ArrayList<>(ConnectorPreset.named());
+        presets.add(ConnectorPreset.CUSTOM);
+        for (ConnectorPreset preset : presets) {
+            assertTrue(preset.hint().lines().count() >= 2, preset.name());
+            assertTrue(preset.helpUrl().startsWith("https://"), preset.name());
+            assertTrue(!(preset.hint() + preset.helpLabel()).contains("\u2014"), preset.name());
+            SwingUtilities.invokeAndWait(() -> {
+                javax.swing.JComponent heading = ConnectorPane.heading(preset.name(), preset);
+                assertEquals(preset.helpUrl(), link(heading).getToolTipText());
+                assertEquals(preset.helpLabel(), link(heading).getText());
+            });
+        }
+    }
+
+    private static javax.swing.JButton link(java.awt.Container parent) {
+        for (java.awt.Component child : parent.getComponents()) {
+            if (child instanceof javax.swing.JButton button) {
+                return button;
+            }
+            if (child instanceof java.awt.Container container && link(container) != null) {
+                return link(container);
+            }
+        }
+        return null;
+    }
+
+    @Test
     void grafanaPresetBuildsAConnectorWithReadOnlyDefaults() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             ConnectorPane dialog = new ConnectorPane(null, ConnectorPreset.GRAFANA, List.of(),
@@ -100,6 +128,20 @@ class ConnectorsDialogTest {
         assertEquals("datadog2", ConnectorPane.newId("Datadog", List.of("datadog")));
         assertEquals("mygrafanaprod", ConnectorPane.newId("My Grafana (prod)", List.of()));
         assertEquals("connector", ConnectorPane.newId("???", List.of()));
+    }
+
+    @Test
+    void windowOpensInsideTheScreen() throws Exception {
+        Properties properties = new Properties();
+        ConnectorStore store = new ConnectorStore(properties, values -> values.forEach(properties::setProperty));
+        SwingUtilities.invokeAndWait(() -> {
+            ConnectorsDialog dialog = new ConnectorsDialog(null, store, connector -> List.of());
+            java.awt.Rectangle screen =
+                    java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+            assertTrue(dialog.getWidth() <= screen.width);
+            assertTrue(dialog.getHeight() <= screen.height);
+            dialog.dispose();
+        });
     }
 
     @Test

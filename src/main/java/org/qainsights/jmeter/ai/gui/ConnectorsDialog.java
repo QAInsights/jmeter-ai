@@ -35,8 +35,8 @@ import org.qainsights.jmeter.ai.mcp.McpTool;
  */
 final class ConnectorsDialog extends DsDialog {
 
-    private static final int WIDTH = 860;
-    private static final int HEIGHT = 760;
+    private static final int WIDTH = 850;
+    private static final int HEIGHT = 580;
 
     /** One list entry: a named connector, a saved custom server, or the entry that adds a custom server. */
     private record Entry(ConnectorPreset preset, String connectorId) {
@@ -114,8 +114,11 @@ final class ConnectorsDialog extends DsDialog {
 
         reload(new Entry(ConnectorPreset.GRAFANA, ConnectorPreset.GRAFANA.id()));
         float scale = JMeterUIDefaults.INSTANCE.getScale();
-        setMinimumSize(new Dimension(640, 480));
-        setSize(Math.round(WIDTH * scale), Math.round(HEIGHT * scale));
+        java.awt.Rectangle screen =
+                java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+        setMinimumSize(new Dimension(Math.min(640, screen.width), Math.min(480, screen.height)));
+        setSize(Math.min(Math.round(WIDTH * scale), screen.width),
+                Math.min(Math.round(HEIGHT * scale), screen.height));
         setLocationRelativeTo(owner);
     }
 

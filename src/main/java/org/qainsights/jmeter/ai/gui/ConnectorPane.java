@@ -224,6 +224,9 @@ final class ConnectorPane extends JPanel {
         copy.setOpaque(false);
         copy.add(name, BorderLayout.NORTH);
         copy.add(hint, BorderLayout.CENTER);
+        if (preset.helpUrl() != null) {
+            copy.add(helpLink(preset), BorderLayout.SOUTH);
+        }
         JPanel logoSlot = new JPanel(new BorderLayout());
         logoSlot.setOpaque(false);
         logoSlot.add(logo, BorderLayout.NORTH);
@@ -234,6 +237,29 @@ final class ConnectorPane extends JPanel {
         heading.add(logoSlot, BorderLayout.WEST);
         heading.add(copy, BorderLayout.CENTER);
         return heading;
+    }
+
+    private static JComponent helpLink(ConnectorPreset preset) {
+        javax.swing.JButton link = new javax.swing.JButton(preset.helpLabel());
+        link.setBorderPainted(false);
+        link.setContentAreaFilled(false);
+        link.setFocusPainted(false);
+        link.setMargin(new java.awt.Insets(0, 0, 0, 0));
+        link.setFont(UiTokens.caption(UIManager.getFont("Label.font")));
+        link.setForeground(ThemeColors.accent());
+        link.setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
+        link.setToolTipText(preset.helpUrl());
+        link.addActionListener(event -> {
+            try {
+                java.awt.Desktop.getDesktop().browse(java.net.URI.create(preset.helpUrl()));
+            } catch (Exception error) {
+                org.qainsights.jmeter.ai.gui.ds.DsToast.error(link, "Could not open a browser. The guide is at " + preset.helpUrl());
+            }
+        });
+        JPanel row = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 0, 0));
+        row.setOpaque(false);
+        row.add(link);
+        return row;
     }
 
     /** True when a field or a tool tick differs from what the pane opened with. */
