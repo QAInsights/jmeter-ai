@@ -46,7 +46,7 @@ class ConnectorsDialogTest {
                 dialog.showTools(List.of(tool("query_prometheus"), tool("update_dashboard")), built);
                 assertTrue(dialog.toolBox("query_prometheus").isSelected());
                 assertFalse(dialog.toolBox("update_dashboard").isSelected());
-                assertTrue(dialog.statusText().startsWith("Connected. 2 tools, 1 can change data"));
+                assertTrue(dialog.statusText().startsWith("Server started. 2 tools, 1 can change data"));
 
                 dialog.toolBox("update_dashboard").setSelected(true);
                 assertEquals(Set.of("query_prometheus", "update_dashboard"), dialog.build().allowedTools());
@@ -78,6 +78,26 @@ class ConnectorsDialogTest {
     }
 
     @Test
+    void pointingAConnectorAtAnotherServerForgetsAlwaysAllow() throws Exception {
+        ConnectorConfig existing = new ConnectorConfig("x", "X", "run-a", Map.of("URL", "http://a"), true,
+                Set.of("update"), Set.of("update"));
+        SwingUtilities.invokeAndWait(() -> {
+            ConnectorEditDialog dialog = new ConnectorEditDialog(null, existing, ConnectorPreset.CUSTOM,
+                    List.of("x"), connector -> List.of());
+            try {
+                assertEquals(Set.of("update"), dialog.build().alwaysAllowed());
+                dialog.setExtraEnvironment("URL=http://b\nEMPTY=");
+                ConnectorConfig moved = dialog.build();
+                assertEquals(Map.of("URL", "http://b"), moved.environment());
+                assertEquals(Set.of("update"), moved.allowedTools());
+                assertTrue(moved.alwaysAllowed().isEmpty());
+            } finally {
+                dialog.dispose();
+            }
+        });
+    }
+
+    @Test
     void customConnectorIdsAreUniqueAndSafe() {
         assertEquals("datadog2", ConnectorEditDialog.newId("Datadog", List.of("datadog")));
         assertEquals("mygrafanaprod", ConnectorEditDialog.newId("My Grafana (prod)", List.of()));
@@ -102,10 +122,9 @@ class ConnectorsDialogTest {
     }
 
     @Test
-    void approvalShowsArgumentsAndCapsThem() {
+    void approvalShowsEveryArgumentInFull() {
         assertTrue(ConnectorApprovalDialog.argumentText(Map.of("title", "p95")).contains("\"title\" : \"p95\""));
-        String longText = ConnectorApprovalDialog.argumentText(Map.of("body", "x".repeat(9000)));
-        assertTrue(longText.length() < ConnectorApprovalDialog.MAX_ARGUMENT_CHARS + 60);
-        assertTrue(longText.contains("more characters"));
+        String longText = ConnectorApprovalDialog.argumentText(Map.of("body", "x".repeat(9000) + "END"));
+        assertTrue(longText.contains("x".repeat(9000) + "END"));
     }
 }

@@ -134,6 +134,16 @@ class StdioMcpClientTest {
     }
 
     @Test
+    void should_returnStructuredContent_when_noTextContentIsSent() throws Exception {
+        try (FakeMcpServer server = new FakeMcpServer(request -> FakeMcpServer.resultFor(request,
+                "{\"content\":[],\"structuredContent\":{\"value\":42}}"));
+             StdioMcpClient client = new StdioMcpClient(server.clientInput(), server.clientOutput())) {
+
+            assertEquals("{\"value\":42}", client.callTool("query", null).text());
+        }
+    }
+
+    @Test
     void should_reportToolReportedFailure_when_isErrorSet() throws Exception {
         try (FakeMcpServer server = new FakeMcpServer(request -> FakeMcpServer.resultFor(request,
                 "{\"isError\":true,\"content\":[{\"type\":\"text\",\"text\":\"no such element\"}]}"));

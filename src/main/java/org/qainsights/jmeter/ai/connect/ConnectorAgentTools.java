@@ -42,9 +42,6 @@ public final class ConnectorAgentTools {
 
     private static List<Tool> fromSettings(Supplier<Component> dialogParent, Consumer<String> notice) {
         ConnectorStore store = ConnectorStore.user();
-        if (store.load().stream().noneMatch(ConnectorConfig::enabled)) {
-            return List.of();
-        }
         List<Tool> tools = new ArrayList<>(ConnectorManager.get().agentTools(store,
                 new ConnectorApprovalDialog(dialogParent), notice));
         if (!tools.isEmpty()) {

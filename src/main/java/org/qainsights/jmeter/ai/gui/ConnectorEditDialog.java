@@ -22,6 +22,7 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JPasswordField;
 import javax.swing.JScrollPane;
+import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.ScrollPaneConstants;
 import javax.swing.SwingWorker;
@@ -59,7 +60,7 @@ final class ConnectorEditDialog extends DsDialog {
     private final PlaceholderTextField command = new PlaceholderTextField();
     private final Map<String, JTextField> variables = new LinkedHashMap<>();
     private final PlaceholderTextArea extra = new PlaceholderTextArea(3, 20);
-    private final JLabel status = LabelUtils.plain(" ");
+    private final JTextArea status = ConnectorsDialog.wrappingText(" ");
     private final JPanel toolList = new JPanel();
     private final Map<String, DsCheckBox> toolBoxes = new LinkedHashMap<>();
     private final DsButton test = new DsButton("Test connection", DsButton.Kind.TONAL).compact();
@@ -116,8 +117,6 @@ final class ConnectorEditDialog extends DsDialog {
         form.add(labelled(preset.environment().isEmpty() ? "Environment variables (tokens go here)"
                 : "Other environment variables", extraScroll));
 
-        status.setFont(UiTokens.caption(UIManager.getFont("Label.font")));
-        status.setForeground(ThemeColors.secondaryText(ThemeColors.surface()));
         JPanel testRow = new JPanel(new BorderLayout(UiTokens.SPACE_2, 0));
         testRow.setOpaque(false);
         testRow.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -223,8 +222,8 @@ final class ConnectorEditDialog extends DsDialog {
         toolList.add(Box.createVerticalStrut(UiTokens.SPACE_2));
         toolList.revalidate();
         toolList.repaint();
-        setStatus("Connected. " + tools.size() + " tools, " + writes + " can change data and ask before "
-                + "they run.", false);
+        setStatus("Server started. " + tools.size() + " tools, " + writes + " can change data and ask before "
+                + "they run. The URL and token are checked when the agent first uses a tool.", false);
     }
 
     /** Names of the ticked tools, or null when the tool list has not been loaded. */
@@ -243,6 +242,10 @@ final class ConnectorEditDialog extends DsDialog {
 
     DsCheckBox toolBox(String tool) {
         return toolBoxes.get(tool);
+    }
+
+    void setExtraEnvironment(String lines) {
+        extra.setText(lines);
     }
 
     String statusText() {
@@ -273,7 +276,10 @@ final class ConnectorEditDialog extends DsDialog {
                 setStatus("Environment variables must be NAME=value, one per line.", true);
                 return null;
             }
-            environment.put(key, line.substring(equals + 1).strip());
+            String value = line.substring(equals + 1).strip();
+            if (!value.isEmpty()) {
+                environment.put(key, value);
+            }
         }
         String label = name.getText().isBlank() ? preset.name() : name.getText().strip();
         String id = existing != null ? existing.id() : newId(preset.id().isEmpty() ? label : preset.id(), takenIds);
@@ -281,7 +287,10 @@ final class ConnectorEditDialog extends DsDialog {
         if (tools == null && existing != null) {
             tools = existing.allowedTools();
         }
-        Set<String> always = new LinkedHashSet<>(existing == null ? Set.of() : existing.alwaysAllowed());
+        // An always-allow choice was made for one server; it does not carry over to a different one.
+        boolean sameServer = existing != null && existing.command().equals(commandLine)
+                && existing.environment().equals(environment);
+        Set<String> always = new LinkedHashSet<>(sameServer ? existing.alwaysAllowed() : Set.of());
         if (tools != null) {
             always.retainAll(tools);
         }
@@ -318,7 +327,6 @@ final class ConnectorEditDialog extends DsDialog {
 
     private void setStatus(String text, boolean error) {
         status.setText(text == null || text.isBlank() ? " " : text);
-        status.setToolTipText(null);
         status.setForeground(error ? ThemeColors.error() : ThemeColors.secondaryText(ThemeColors.surface()));
         status.getAccessibleContext().setAccessibleName(status.getText());
     }

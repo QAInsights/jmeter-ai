@@ -107,9 +107,13 @@ public final class ConnectorManager {
         }
     }
 
-    /** Forgets a failed start so the next Agent run tries again at once. */
-    public synchronized void retry(String connectorId) {
+    /** Stops the connector's server and forgets a failed start, so the next Agent run starts it afresh. */
+    public synchronized void restart(String connectorId) {
         failures.remove(connectorId);
+        Live running = live.remove(connectorId);
+        if (running != null) {
+            running.session().close();
+        }
     }
 
     public synchronized void shutdown() {

@@ -27,7 +27,6 @@ import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 /** Asks the user before a connector tool that changes data runs: allow once, always allow, or refuse. */
 public final class ConnectorApprovalDialog implements ConnectorApproval {
 
-    static final int MAX_ARGUMENT_CHARS = 4000;
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     private final Supplier<Component> parent;
@@ -78,6 +77,7 @@ public final class ConnectorApprovalDialog implements ConnectorApproval {
         values.setBackground(ThemeColors.codeBackground());
         values.setBorder(BorderFactory.createEmptyBorder(
                 UiTokens.SPACE_2, UiTokens.SPACE_2, UiTokens.SPACE_2, UiTokens.SPACE_2));
+        values.setCaretPosition(0);
         values.getAccessibleContext().setAccessibleName("Values sent to " + connector.name());
         JScrollPane scroll = DsScrollPane.style(new JScrollPane(values), true);
         scroll.setPreferredSize(new Dimension(UiTokens.CONFIRMATION_MESSAGE_MAX_WIDTH,
@@ -119,15 +119,11 @@ public final class ConnectorApprovalDialog implements ConnectorApproval {
     }
 
     static String argumentText(Map<String, Object> arguments) {
-        String text;
         try {
-            text = MAPPER.writerWithDefaultPrettyPrinter()
+            return MAPPER.writerWithDefaultPrettyPrinter()
                     .writeValueAsString(arguments == null ? Map.of() : arguments);
         } catch (Exception e) {
-            text = String.valueOf(arguments);
+            return String.valueOf(arguments);
         }
-        return text.length() <= MAX_ARGUMENT_CHARS ? text
-                : text.substring(0, MAX_ARGUMENT_CHARS) + "\n... " + (text.length() - MAX_ARGUMENT_CHARS)
-                        + " more characters";
     }
 }

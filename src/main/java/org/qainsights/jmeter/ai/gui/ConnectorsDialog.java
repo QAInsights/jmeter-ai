@@ -10,9 +10,9 @@ import java.util.List;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
-import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
+import javax.swing.JTextArea;
 import javax.swing.ScrollPaneConstants;
 import javax.swing.UIManager;
 import org.apache.jorphan.gui.JMeterUIDefaults;
@@ -93,10 +93,9 @@ final class ConnectorsDialog extends DsDialog {
         list.removeAll();
         List<ConnectorConfig> connectors = store.load();
         if (connectors.isEmpty()) {
-            JLabel empty = LabelUtils.plain("No connectors yet. Add Grafana to let the agent read server "
+            JTextArea empty = wrappingText("No connectors yet. Add Grafana to let the agent read server "
                     + "metrics for a test run.");
             empty.setFont(UiTokens.body(UIManager.getFont("Label.font")));
-            empty.setForeground(ThemeColors.secondaryText(ThemeColors.surface()));
             empty.setAlignmentX(Component.LEFT_ALIGNMENT);
             list.add(empty);
         }
@@ -146,6 +145,20 @@ final class ConnectorsDialog extends DsDialog {
         return card;
     }
 
+    /** Read-only caption text that wraps instead of being cut off. */
+    static JTextArea wrappingText(String text) {
+        JTextArea area = new JTextArea(text);
+        area.setEditable(false);
+        area.setFocusable(false);
+        area.setLineWrap(true);
+        area.setWrapStyleWord(true);
+        area.setOpaque(false);
+        area.setBorder(BorderFactory.createEmptyBorder());
+        area.setFont(UiTokens.caption(UIManager.getFont("Label.font")));
+        area.setForeground(ThemeColors.secondaryText(ThemeColors.surface()));
+        return area;
+    }
+
     static String summary(ConnectorConfig connector) {
         String tools = connector.allowedTools() == null ? "read-only tools"
                 : connector.allowedTools().size() + (connector.allowedTools().size() == 1 ? " tool" : " tools");
@@ -169,7 +182,7 @@ final class ConnectorsDialog extends DsDialog {
         dialog.setVisible(true);
         ConnectorConfig result = dialog.result();
         if (result != null && save(result)) {
-            ConnectorManager.get().retry(result.id());
+            ConnectorManager.get().restart(result.id());
             refresh();
         }
     }

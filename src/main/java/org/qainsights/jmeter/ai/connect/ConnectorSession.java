@@ -63,8 +63,8 @@ public final class ConnectorSession implements AutoCloseable {
             log.info("Connector {} started with {} tools", connector.id(), session.tools.size());
             return session;
         } catch (RuntimeException e) {
-            client.close();
             process.destroyForcibly();
+            client.close();
             String detail = stderr.toString().strip();
             throw new McpException(connector.name() + " did not start: " + e.getMessage()
                     + (detail.isEmpty() ? "" : " Server output: " + detail), e);
@@ -85,7 +85,7 @@ public final class ConnectorSession implements AutoCloseable {
 
     @Override
     public void close() {
-        client.close();
+        // The process goes first: closing the client waits on its reader, which a live server can block.
         if (process != null) {
             process.destroy();
             try {
@@ -97,6 +97,7 @@ public final class ConnectorSession implements AutoCloseable {
                 Thread.currentThread().interrupt();
             }
         }
+        client.close();
     }
 
     /** Splits a command line on spaces, keeping single- or double-quoted parts together. */

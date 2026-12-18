@@ -248,7 +248,7 @@ class ConnectorsTest {
         assertEquals(1, starts.get());
         assertEquals(2, notices.size());
 
-        manager.retry("grafana");
+        manager.restart("grafana");
         manager.agentTools(store, null, notices::add);
         assertEquals(2, starts.get());
     }
@@ -272,6 +272,16 @@ class ConnectorsTest {
                 Map.of("GRAFANA_URL", "http://other"), true, null, null));
         manager.agentTools(store, null, null);
         assertEquals(2, starts.get());
+
+        manager.restart("grafana");
+        manager.agentTools(store, null, null);
+        assertEquals(3, starts.get());
+
+        store.save(store.find("grafana").withEnabled(false));
+        assertTrue(manager.agentTools(store, null, null).isEmpty());
+        store.save(store.find("grafana").withEnabled(true));
+        manager.agentTools(store, null, null);
+        assertEquals(4, starts.get());
     }
 
     @Test

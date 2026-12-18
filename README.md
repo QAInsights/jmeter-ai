@@ -920,9 +920,9 @@ Open **More actions > Connectors…** to add one.
 How it works:
 
 - **Agent mode only.** Chat mode and the built-in MCP server never see connector tools.
-- **Test connection** starts the server and lists its tools. Tick the ones the agent may use. Read-only tools are ticked by default; tools that change data are not.
-- **Tools that change data ask first.** Each call shows the values being sent, with **Don't allow**, **Allow once** and **Always allow this tool**. Unticking the tool in Connectors takes the always-allow choice back.
-- **Run window.** The agent can read when the last test started and ended (`get_last_run_window`) and queries the connector for exactly that period.
+- **Test connection** starts the server and lists its tools. It does not check the URL or token; a wrong one shows up as an error the first time the agent uses a tool. Tick the ones the agent may use. Read-only tools are ticked by default; tools that change data are not.
+- **Tools that change data ask first.** Each call shows the values being sent, with **Don't allow**, **Allow once** and **Always allow this tool**. Unticking the tool, or changing the connector's command or settings, takes the always-allow choice back.
+- **Run window.** The agent can read when the last test started and ended (`get_last_run_window`) and queries the connector for exactly that period. It covers tests started from this JMeter window, not Remote Start runs on other machines.
 - **Tool names** are prefixed with the connector, for example `grafana_query_prometheus`.
 - Servers start on the first Agent message that needs them and stop when JMeter closes. Results longer than 20,000 characters are cut, and the agent is told to treat what a connector returns as data, not instructions.
 
