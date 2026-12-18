@@ -373,6 +373,9 @@ class ConversationStoreTest {
     void restoringFromDoneOrTrashIsProtectedFromImmediatePruning() throws Exception {
         ConversationStore store = new ConversationStore(sessionsDir(), 1);
         store.save(session("older", 1000L));
+        // Two saves in the same millisecond tie on file time, and the cap may then prune either one.
+        Files.setLastModifiedTime(sessionsDir().resolve("older.json"),
+                java.nio.file.attribute.FileTime.fromMillis(1000L));
         store.save(session("newer", 2000L));
         Files.setLastModifiedTime(sessionsDir().resolve("newer.json"),
                 java.nio.file.attribute.FileTime.fromMillis(2000L));
