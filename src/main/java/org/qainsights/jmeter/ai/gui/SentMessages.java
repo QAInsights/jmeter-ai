@@ -28,9 +28,9 @@ final class SentMessages {
         position = 0;
     }
 
-    /** Whether {@code text} is what the input holds while the user is stepping through the messages. */
-    boolean showing(String text) {
-        return position < messages.size() ? messages.get(position).equals(text) : text.isEmpty();
+    /** Goes back to having no message on show, for when the user empties the input. */
+    void rewind() {
+        position = messages.size();
     }
 
     /** The message before the one on show, or null at the oldest. */

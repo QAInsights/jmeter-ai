@@ -157,6 +157,7 @@ public class AiChatPanel
     private volatile Submission activeSubmission;
     private boolean modelSelectionDeferred;
     private final SentMessages sentMessages = new SentMessages();
+    private String shownSentMessage;
     private RetryPrompt retryPrompt;
 
     private record RetryPrompt(String display, String model) {
@@ -1326,7 +1327,7 @@ public class AiChatPanel
                     } else if (
                         (e.getKeyCode() == KeyEvent.VK_UP || e.getKeyCode() == KeyEvent.VK_DOWN) &&
                         e.getModifiersEx() == 0 &&
-                        sentMessages.showing(messageField.getText())
+                        steppingThroughSentMessages()
                     ) {
                         boolean up = e.getKeyCode() == KeyEvent.VK_UP;
                         if (up && messageField.getText().isEmpty() && submissions.hasPending()) {
@@ -1938,12 +1939,24 @@ public class AiChatPanel
         return displayModel + " \u00B7 " + mode;
     }
 
+    /** True when the input is empty or still holds, unedited, the sent message last put there. */
+    private boolean steppingThroughSentMessages() {
+        String text = messageField.getText();
+        if (text.isEmpty()) {
+            sentMessages.rewind();
+            return true;
+        }
+        return text.equals(shownSentMessage);
+    }
+
     private boolean showSentMessage(String message) {
         if (message == null) {
             return false;
         }
         messageField.setText(message);
         messageField.setCaretPosition(messageField.getDocument().getLength());
+        // links become tokens, so the input can hold different text than the message
+        shownSentMessage = messageField.getText();
         return true;
     }
 

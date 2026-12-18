@@ -1034,9 +1034,17 @@ class AiChatPanelTest {
             pressComposerKey(composer, KeyEvent.VK_DOWN, 0);
             assertEquals("second, edited", composer.getText());
 
-            composer.setText("second");
+            composer.setText("");
+            pressComposerKey(composer, KeyEvent.VK_UP, 0);
+            assertEquals("second", composer.getText());
             pressComposerKey(composer, KeyEvent.VK_DOWN, 0);
             assertEquals("", composer.getText());
+
+            panel.onUserSubmission("see https://github.com/QAInsights/jmeter-ai/issues/1");
+            pressComposerKey(composer, KeyEvent.VK_UP, 0);
+            assertFalse(composer.getText().isEmpty());
+            pressComposerKey(composer, KeyEvent.VK_UP, 0);
+            assertEquals("second", composer.getText());
 
             panel.startNewConversation();
             pressComposerKey(composer, KeyEvent.VK_UP, 0);
