@@ -32,7 +32,7 @@ import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 /** One entry in the Connectors list: logo, name, a short hint and, once set up, whether it is on. */
 final class ConnectorRow extends JPanel {
 
-    private static final int MIN_WIDTH = 210;
+    private static final int WIDTH = 226;
 
     private final String title;
     private final JLabel hint;
@@ -182,8 +182,8 @@ final class ConnectorRow extends JPanel {
 
     @Override
     public Dimension getPreferredSize() {
-        Dimension preferred = super.getPreferredSize();
-        return new Dimension(Math.max(MIN_WIDTH, preferred.width), preferred.height);
+        // A fixed width: a long connector name is cut with an ellipsis instead of widening the list.
+        return new Dimension(WIDTH, super.getPreferredSize().height);
     }
 
     @Override
