@@ -120,6 +120,9 @@ class SessionMenuButton extends QuietButton {
         menu.add(exportItem("Export chat as Markdown…", ConversationExporter.Format.MARKDOWN));
         menu.add(exportItem("Export chat as HTML…", ConversationExporter.Format.HTML));
         menu.addSeparator();
+        JMenuItem connectors = new JMenuItem("Connectors…");
+        connectors.addActionListener(e -> new ConnectorsDialog(resolveOwnerWindow()).setVisible(true));
+        menu.add(connectors);
         JMenuItem settings = new JMenuItem("Settings…");
         settings.addActionListener(e -> showSettingsDialog());
         menu.add(settings);

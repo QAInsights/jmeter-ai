@@ -35,6 +35,7 @@ public class AiMenuCreator implements MenuCreator {
         }
         try {
             PetBootstrap.initialize();
+            org.qainsights.jmeter.ai.connect.RunWindow.install();
         } catch (Throwable e) {
             log.warn("Failed to initialize the JMeter pet", e);
         }

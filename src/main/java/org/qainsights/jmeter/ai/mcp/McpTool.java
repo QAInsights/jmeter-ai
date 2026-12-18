@@ -10,8 +10,14 @@ import com.fasterxml.jackson.databind.node.JsonNodeFactory;
  * @param description human-readable description shown to the model
  * @param inputSchema the raw JSON Schema for the tool's arguments; never null, but may be
  *                    an empty object for a tool that takes none
+ * @param readOnlyHint the server's {@code annotations.readOnlyHint}, or null when it gave none
  */
-public record McpTool(String name, String description, JsonNode inputSchema) {
+public record McpTool(String name, String description, JsonNode inputSchema, Boolean readOnlyHint) {
+
+    /** A tool whose server gave no {@code annotations.readOnlyHint}. */
+    public McpTool(String name, String description, JsonNode inputSchema) {
+        this(name, description, inputSchema, null);
+    }
 
     public McpTool {
         if (name == null || name.trim().isEmpty()) {
