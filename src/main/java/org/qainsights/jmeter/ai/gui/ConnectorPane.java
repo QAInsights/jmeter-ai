@@ -61,6 +61,8 @@ final class ConnectorPane extends JPanel {
     private final Map<String, DsCheckBox> toolBoxes = new LinkedHashMap<>();
     private final DsButton test = new DsButton("Test connection", DsButton.Kind.TONAL).compact();
     private final DsCheckBox enabled = new DsCheckBox("Use in Agent mode", true);
+    private List<String> openedFields = List.of();
+    private List<String> openedTicks = List.of();
 
     ConnectorPane(ConnectorConfig existing, ConnectorPreset preset, Collection<String> takenIds) {
         this(existing, preset, takenIds, ConnectorPane::discover);
@@ -155,6 +157,7 @@ final class ConnectorPane extends JPanel {
         scroll.setOpaque(false);
         scroll.getViewport().setOpaque(false);
         add(scroll, BorderLayout.CENTER);
+        openedFields = fields();
     }
 
     /** Fills the viewport when there is room and scrolls vertically when there is not. */
@@ -213,6 +216,23 @@ final class ConnectorPane extends JPanel {
         return heading;
     }
 
+    /** True when a field or a tool tick differs from what the pane opened with. */
+    boolean isDirty() {
+        return !fields().equals(openedFields) || !ticked().equals(openedTicks);
+    }
+
+    private List<String> fields() {
+        List<String> values = new ArrayList<>(List.of(name.getText(), command.getText(), extra.getText(),
+                String.valueOf(enabled.isSelected())));
+        variables.values().forEach(input -> values.add(input.getText()));
+        return values;
+    }
+
+    private List<String> ticked() {
+        return toolBoxes.entrySet().stream().filter(entry -> entry.getValue().isSelected())
+                .map(Map.Entry::getKey).toList();
+    }
+
     ConnectorConfig existing() {
         return existing;
     }
@@ -269,6 +289,7 @@ final class ConnectorPane extends JPanel {
             }
             toolList.add(row);
         }
+        openedTicks = ticked();
         toolList.add(Box.createVerticalStrut(UiTokens.SPACE_2));
         toolList.revalidate();
         toolList.repaint();

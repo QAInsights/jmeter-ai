@@ -205,10 +205,20 @@ final class ConnectorsDialog extends DsDialog {
     private void add(Entry entry, String title, String hint, Boolean on) {
         ConnectorRow row = new ConnectorRow(title, hint, entry.preset());
         row.setState(on);
-        row.onActivate(() -> show(entry));
+        row.onActivate(() -> open(entry));
         entries.add(entry);
         rowViews.add(row);
         rows.add(row);
+    }
+
+    /** Opens another connector; unsaved changes to the current one are only dropped after asking. */
+    private void open(Entry entry) {
+        if (entry.equals(selected) || (pane != null && pane.isDirty() && !DsConfirm.ask(this,
+                "Discard changes", "Changes to this connector are not saved. Discard them?", "Discard",
+                "Keep editing", true))) {
+            return;
+        }
+        show(entry);
     }
 
     private void show(Entry entry) {
