@@ -11,6 +11,8 @@ import org.qainsights.jmeter.ai.agent.jmeter.TestRunController;
 import org.qainsights.jmeter.ai.agent.loop.AssistantTurn;
 import org.qainsights.jmeter.ai.agent.loop.ToolOutcome;
 import org.qainsights.jmeter.ai.agent.tool.UserQuestionGate;
+import org.qainsights.jmeter.ai.service.apiimport.ApiSource;
+import java.util.function.Function;
 
 /**
  * The optional per-run callbacks {@link JMeterAgent} reports to: tool-activity
@@ -29,7 +31,23 @@ public record AgentRunListeners(Consumer<String> progress,
                                 TestRunController testRunController,
                                 InteractivePlanReview planReview,
                                 Supplier<Component> dialogParent,
-                                UserQuestionGate userQuestions) {
+                                UserQuestionGate userQuestions,
+                                Function<String, ApiSource> apiSources) {
+
+    public AgentRunListeners(Consumer<String> progress,
+                             Consumer<AssistantTurn.ToolCall> toolCallStarted,
+                             Consumer<String> reasoning,
+                             Consumer<AgentRequestRouter.Notice> routingNotice,
+                             Consumer<TriageNotice> triageNotice,
+                             Consumer<TestRunSummary> testResults,
+                             BiConsumer<AssistantTurn.ToolCall, ToolOutcome> toolCompleted,
+                             TestRunController testRunController,
+                             InteractivePlanReview planReview,
+                             Supplier<Component> dialogParent,
+                             UserQuestionGate userQuestions) {
+        this(progress, toolCallStarted, reasoning, routingNotice, triageNotice, testResults, toolCompleted,
+                testRunController, planReview, dialogParent, userQuestions, null);
+    }
 
     public AgentRunListeners(Consumer<String> progress,
                              Consumer<AssistantTurn.ToolCall> toolCallStarted,
@@ -42,7 +60,7 @@ public record AgentRunListeners(Consumer<String> progress,
                              InteractivePlanReview planReview,
                              Supplier<Component> dialogParent) {
         this(progress, toolCallStarted, reasoning, routingNotice, triageNotice, testResults, toolCompleted,
-                testRunController, planReview, dialogParent, null);
+                testRunController, planReview, dialogParent, (UserQuestionGate) null);
     }
 
     public AgentRunListeners(Consumer<String> progress,

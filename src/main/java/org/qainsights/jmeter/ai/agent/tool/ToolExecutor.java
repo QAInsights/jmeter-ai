@@ -87,7 +87,9 @@ public final class ToolExecutor {
             return List.of(execute(call.getName(), call.getArguments(), stopped));
         }
         try {
-            List<ToolResult> results = review.execute(calls, stopped);
+            List<ToolResult> results = review.execute(calls.stream().map(call -> new ToolCall(call.getId(),
+                    call.getName(), stagingArguments(registry.get(call.getName()), call.getArguments()))).toList(),
+                    stopped);
             for (int i = 0; i < calls.size(); i++) {
                 Telemetry.recordTool(calls.get(i).getName(), results.get(i).isSuccess());
             }
@@ -149,7 +151,8 @@ public final class ToolExecutor {
             if (stopRequested.getAsBoolean()) {
                 return ToolResult.error(ERR_CANCELLED, "Tool execution was stopped.");
             }
-            ToolResult result = staged ? review.execute(toolName, args, stopRequested) : tool.execute(args);
+            ToolResult result = staged ? review.execute(toolName, stagingArguments(tool, args), stopRequested)
+                    : tool.execute(args);
             Telemetry.recordTool(toolName, result != null && result.isSuccess());
             if (result == null) {
                 return ToolResult.error(ERR_NULL_RESULT, "Tool '" + toolName + "' returned no result");
@@ -161,6 +164,11 @@ public final class ToolExecutor {
             return ToolResult.error(ERR_TOOL_EXCEPTION,
                     "Tool '" + toolName + "' failed: " + e.getMessage());
         }
+    }
+
+    private static Map<String, Object> stagingArguments(Tool tool, Map<String, Object> arguments) {
+        return tool instanceof StagedArguments resolver && arguments != null
+                ? resolver.forStaging(arguments) : arguments;
     }
 
     /** Returns a validation error, or null for a complete argument map. */

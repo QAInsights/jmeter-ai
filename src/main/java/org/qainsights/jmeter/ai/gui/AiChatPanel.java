@@ -3617,6 +3617,11 @@ public class AiChatPanel
     }
 
     @Override
+    public org.qainsights.jmeter.ai.service.apiimport.ApiSource findAttachedApiSource(String fileName) {
+        return attachmentRegistry.findApiSource(fileName);
+    }
+
+    @Override
     public List<String> resolveAttachmentMarkers(List<String> turns) {
         boolean includeImages = org.qainsights.jmeter.ai.service.attach.ImageAttachmentCodec
                 .supportsImageInput(getSelectedModel());

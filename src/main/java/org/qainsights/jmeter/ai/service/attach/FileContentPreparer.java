@@ -1,5 +1,9 @@
 package org.qainsights.jmeter.ai.service.attach;
 
+import org.qainsights.jmeter.ai.service.apiimport.ApiDigest;
+import org.qainsights.jmeter.ai.service.apiimport.ApiSource;
+import org.qainsights.jmeter.ai.service.apiimport.ApiSourceParser;
+
 import org.qainsights.jmeter.ai.utils.AiConfig;
 
 /**
@@ -67,6 +71,16 @@ public final class FileContentPreparer {
      * @return the wrapped, prepared text
      */
     public static String prepare(String fileName, String content, Mode mode) {
+        return prepare(fileName, content, mode,
+                mode == Mode.RAW ? null : ApiSourceParser.parse(fileName, content).orElse(null));
+    }
+
+    /**
+     * As {@link #prepare(String, String, Mode)}, with the already-parsed API description or HAR
+     * recording for {@code content} (null when the file is neither), so callers that keep the
+     * parse result do not pay for it twice.
+     */
+    public static String prepare(String fileName, String content, Mode mode, ApiSource apiSource) {
         if (content == null) {
             content = "";
         }
@@ -75,6 +89,8 @@ public final class FileContentPreparer {
         String body;
         if (effectiveMode == Mode.RAW) {
             body = headTail(content, budget);
+        } else if (apiSource != null) {
+            body = ApiDigest.digest(apiSource, sanitizeName(fileName), budget);
         } else if (JtlSummarizer.looksLikeJtl(fileName, content)) {
             body = JtlSummarizer.summarize(bounded(content, budget)) + truncationNote(content, budget);
         } else if (LogDigester.looksLikeLog(fileName, content)) {

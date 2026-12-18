@@ -165,6 +165,32 @@ class AttachmentBarTest {
     }
 
     @Test
+    void harFilesGetTheLargerLimitAndLoseTheirResponseBodies() throws Exception {
+        String filler = "x".repeat((int) AttachmentBar.MAX_FILE_BYTES + 1024);
+        File har = writeFile("big.har", "{\"log\":{\"version\":\"1.2\",\"entries\":[{\"request\":{"
+                + "\"method\":\"GET\",\"url\":\"https://shop.example.com/api\",\"headers\":[]},"
+                + "\"response\":{\"status\":200,\"content\":{\"mimeType\":\"application/json\","
+                + "\"text\":\"" + filler + "\"}}}]}}");
+        assertTrue(har.length() > AttachmentBar.MAX_FILE_BYTES);
+        org.qainsights.jmeter.ai.service.attach.Attachment attachment = bar.addFile(har);
+        assertNotNull(attachment);
+        assertTrue(attachment.getRawContent().length() < 1024, "response body is stripped on attach");
+        assertTrue(attachment.chipLabel().endsWith("HAR, 1 requests"), attachment.chipLabel());
+        assertTrue(attachment.getPreparedContent().contains("import_requests with file=\"big.har\""));
+        assertSame(attachment.getApiSource(), registry.findApiSource("big.har"));
+    }
+
+    @Test
+    void harFilesAreStillCappedAndMustBeJson() throws Exception {
+        assertThrows(java.io.IOException.class, () -> AttachmentBar.readCapped(writeFile("bad.har", "not json")));
+        File huge = tempDir.resolve("huge.har").toFile();
+        try (java.io.RandomAccessFile file = new java.io.RandomAccessFile(huge, "rw")) {
+            file.setLength(AttachmentBar.MAX_HAR_BYTES + 1);
+        }
+        assertNull(bar.addFile(huge));
+    }
+
+    @Test
     void readCappedRejectsBinaryAsNotUtf8() throws Exception {
         File binary = tempDir.resolve("img.png").toFile();
         Files.write(binary.toPath(), new byte[]{(byte) 0x89, 0x50, 0x4E, 0x47, (byte) 0xFF, (byte) 0xFE});

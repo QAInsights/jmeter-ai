@@ -14,6 +14,7 @@ import org.qainsights.jmeter.ai.agent.tool.Tool;
 import org.qainsights.jmeter.ai.agent.tool.ToolExecutor;
 import org.qainsights.jmeter.ai.agent.tool.ToolResult;
 import org.qainsights.jmeter.ai.agent.tool.handlers.AddElementHandler;
+import org.qainsights.jmeter.ai.agent.tool.handlers.ImportRequestsHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.DeleteElementHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.DuplicateElementHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.MoveElementHandler;
@@ -42,7 +43,7 @@ final class StagedPlanTools {
             case AddElementHandler.ADD_ELEMENT, DuplicateElementHandler.DUPLICATE_ELEMENT,
                     UpdateElementPropertyHandler.UPDATE_ELEMENT_PROPERTY, SetPropertyListHandler.SET_PROPERTY_LIST,
                     SetStructuredPropertyListHandler.SET_STRUCTURED_PROPERTY_LIST, RenameElementHandler.RENAME_ELEMENT,
-                    ToggleElementHandler.TOGGLE_ELEMENT -> Support.ROUTINE;
+                    ToggleElementHandler.TOGGLE_ELEMENT, ImportRequestsHandler.IMPORT_REQUESTS -> Support.ROUTINE;
             case DeleteElementHandler.DELETE_ELEMENT, MoveElementHandler.MOVE_ELEMENT,
                     ReorderElementHandler.REORDER_ELEMENT -> Support.STRUCTURAL;
             default -> Support.NONE;
@@ -66,6 +67,10 @@ final class StagedPlanTools {
             case AddElementHandler.ADD_ELEMENT -> new AddElementHandler(root, ids, new SchemaGrounding(),
                     JMeterElementManager::createDetachedElement, this::insert, this::stageJava,
                     EdtExecutor.direct()).tool();
+            case ImportRequestsHandler.IMPORT_REQUESTS -> new ImportRequestsHandler(null,
+                    new AddElementHandler(root, ids, new SchemaGrounding(),
+                            JMeterElementManager::createDetachedElement, this::insert, this::stageJava,
+                            EdtExecutor.direct()).tool()::execute, root, ids).tool();
             case UpdateElementPropertyHandler.UPDATE_ELEMENT_PROPERTY -> new UpdateElementPropertyHandler(root, ids,
                     (node, property, value) -> mutator.updatePropertyOrThrow(model, node, property, value)).tool();
             case SetPropertyListHandler.SET_PROPERTY_LIST -> new SetPropertyListHandler(root, ids,

@@ -706,6 +706,85 @@ class PlanEditProposalTest {
         assertFalse(request.isEnabled());
     }
 
+    @Test
+    void importRequestsStagesAThreadGroupWithDefaultsAndSamplers() {
+        var source = org.qainsights.jmeter.ai.service.apiimport.ApiSourceParser.parse("shop.har",
+                org.qainsights.jmeter.ai.service.apiimport.ApiFixtures.HAR).orElseThrow();
+        ToolRegistry registry = new ToolRegistry();
+        registry.register(new org.qainsights.jmeter.ai.agent.tool.handlers.ImportRequestsHandler(
+                name -> "shop.har".equals(name) ? source : null,
+                args -> fail("Staged import must not touch the live plan"),
+                () -> (JMeterTreeNode) model.getRoot(), ids).tool());
+        var review = new InteractivePlanReview(AgentReviewMode.FULL_AUTO, null, this::capture);
+        ToolResult result = new ToolExecutor(registry, Set.of(), null, review)
+                .execute("import_requests", Map.of("file", "shop.har"));
+        assertTrue(result.isSuccess(), result::toString);
+        assertTrue(result.getData().contains("Imported 4 of 4 requests"), result::getData);
+        assertTrue(result.getData().contains("${authorization}, ${x_csrf_token}"), result::getData);
+
+        JMeterTreeNode group = (JMeterTreeNode) plan.getChildAt(1);
+        assertEquals("Shop", group.getName());
+        assertInstanceOf(ThreadGroup.class, group.getTestElement());
+        TestElement defaults = ((JMeterTreeNode) group.getChildAt(0)).getTestElement();
+        assertEquals("shop.example.com", defaults.getPropertyAsString(HTTPSamplerBase.DOMAIN));
+        assertEquals("https", defaults.getPropertyAsString(HTTPSamplerBase.PROTOCOL));
+        assertInstanceOf(org.apache.jmeter.protocol.http.control.CookieManager.class,
+                ((JMeterTreeNode) group.getChildAt(1)).getTestElement());
+        HeaderManager shared = assertInstanceOf(HeaderManager.class,
+                ((JMeterTreeNode) group.getChildAt(2)).getTestElement());
+        assertEquals("User-Agent", shared.get(0).getName());
+        assertEquals(7, group.getChildCount());
+
+        JMeterTreeNode itemsNode = (JMeterTreeNode) group.getChildAt(4);
+        HTTPSamplerBase items = (HTTPSamplerBase) itemsNode.getTestElement();
+        assertEquals("GET /api/items", itemsNode.getName());
+        assertEquals("", items.getDomain());
+        assertEquals("/api/items", items.getPath());
+        assertEquals("red shoe", items.getArguments().getArgument(0).getValue());
+        HeaderManager own = (HeaderManager) ((JMeterTreeNode) itemsNode.getChildAt(0)).getTestElement();
+        assertEquals(2, own.size());
+        assertEquals("${authorization}", own.get(0).getValue());
+
+        HTTPSamplerBase cart = (HTTPSamplerBase) ((JMeterTreeNode) group.getChildAt(5)).getTestElement();
+        assertEquals("POST", cart.getMethod());
+        assertEquals("/api/cart?src=web", cart.getPath());
+        assertTrue(cart.getPostBodyRaw());
+        assertEquals("{\"sku\":\"A1\"}", cart.getArguments().getArgument(0).getValue());
+
+        HTTPSamplerBase login = (HTTPSamplerBase) ((JMeterTreeNode) group.getChildAt(6)).getTestElement();
+        assertEquals("auth.example.org", login.getDomain());
+        assertFalse(login.getPostBodyRaw());
+        assertEquals("pass", login.getArguments().getArgument(1).getName());
+    }
+
+    @Test
+    void importRequestsIntoAnExistingParentSetsTheHostOnEachSampler() {
+        var source = org.qainsights.jmeter.ai.service.apiimport.ApiSourceParser.parse("petstore.yaml",
+                org.qainsights.jmeter.ai.service.apiimport.ApiFixtures.OPENAPI_YAML).orElseThrow();
+        PlanEditProposal proposal = capture();
+        Map<String, Object> args = new HashMap<>();
+        args.put("file", "petstore.yaml");
+        args.put("_source", source);
+        args.put("selection", List.of("2", "getPet"));
+        args.put("host", "http://localhost:8080");
+        args.put("parent_id", id(users));
+        ToolResult result = proposal.stage("import_requests", args);
+        assertTrue(result.isSuccess(), result::toString);
+        assertTrue(result.getData().contains("Imported 2 of 4 operations"), result::getData);
+        assertTrue(result.getData().contains("${petId}"), result::getData);
+        assertFalse(result.getData().contains("${api_key}"), result::getData);
+        commitAll(proposal);
+        assertEquals(3, users.getChildCount());
+        HTTPSamplerBase create = (HTTPSamplerBase) ((JMeterTreeNode) users.getChildAt(1)).getTestElement();
+        assertEquals("Create a pet", create.getName());
+        assertEquals("localhost", create.getDomain());
+        assertEquals(8080, create.getPort());
+        assertEquals("http", create.getProtocol());
+        assertTrue(create.getArguments().getArgument(0).getValue().contains("Rex"));
+        HTTPSamplerBase get = (HTTPSamplerBase) ((JMeterTreeNode) users.getChildAt(2)).getTestElement();
+        assertEquals("/v1/pets/${petId}", get.getPath());
+    }
+
     private PlanEditProposal capture() {
         return PlanEditProposal.capture(EdtExecutor.direct(),
                 () -> new LivePlan(model, this, "plan.jmx", () -> { }, commits::incrementAndGet));

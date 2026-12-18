@@ -15,6 +15,7 @@ import org.qainsights.jmeter.ai.agent.tool.handlers.DuplicateElementHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.FindCorrelationCandidatesHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.GetTestResultsHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.ImportPlanContentHandler;
+import org.qainsights.jmeter.ai.agent.tool.handlers.ImportRequestsHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.MoveElementHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.OpenPlanHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.ReadToolHandlers;
@@ -49,6 +50,7 @@ public final class AgentLoop {
             DeleteElementHandler.DELETE_ELEMENT,
             DuplicateElementHandler.DUPLICATE_ELEMENT,
             ImportPlanContentHandler.IMPORT_PLAN_CONTENT,
+            ImportRequestsHandler.IMPORT_REQUESTS,
             MoveElementHandler.MOVE_ELEMENT,
             OpenPlanHandler.OPEN_PLAN,
             RenameElementHandler.RENAME_ELEMENT,
