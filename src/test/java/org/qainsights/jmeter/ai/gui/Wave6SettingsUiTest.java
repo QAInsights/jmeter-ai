@@ -229,6 +229,14 @@ class Wave6SettingsUiTest {
                 dialog.searchField().setText("telemetry");
                 assertEquals(java.util.List.of("Send anonymous usage telemetry"), dialog.visibleTitles());
                 assertFalse(dialog.isEmptyStateVisible());
+                DsButton privacy = dialog.groupHeader(SettingsDialog.PRIVACY_GROUP);
+                assertEquals("\u25BE Privacy", privacy.getText(), "the heading shows the group is open");
+                privacy.doClick(0);
+                assertEquals(java.util.List.of(), dialog.visibleTitles(), "clicking closes it during a search");
+                assertEquals("\u25B8 Privacy", privacy.getText());
+                privacy.doClick(0);
+                assertEquals(java.util.List.of("Send anonymous usage telemetry"), dialog.visibleTitles());
+                privacy.doClick(0);
                 dialog.searchField().setText("chime");
                 assertEquals(java.util.List.of("Response chime"), dialog.visibleTitles());
                 assertFalse(dialog.groupHeader(SettingsDialog.PRIVACY_GROUP).getParent().isVisible());

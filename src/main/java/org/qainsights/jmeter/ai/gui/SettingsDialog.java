@@ -82,9 +82,13 @@ final class SettingsDialog extends DsDialog {
         final QuietButton header;
         final JPanel body = new JPanel();
         final List<Integer> rowIndexes = new ArrayList<>();
+        final String name;
         boolean expanded;
+        /** Closed by the user while a search had opened it; reset when the search is cleared. */
+        boolean closedInSearch;
 
         Group(String name) {
+            this.name = name;
             header = new QuietButton(name, QuietButton.Kind.GHOST);
             body.setLayout(new BoxLayout(body, BoxLayout.Y_AXIS));
             body.setOpaque(false);
@@ -147,8 +151,9 @@ final class SettingsDialog extends DsDialog {
             group.header.setAlignmentX(Component.LEFT_ALIGNMENT);
             group.header.getAccessibleContext().setAccessibleName(name);
             group.header.addActionListener(e -> {
-                group.expanded = !group.expanded;
-                group.header.setText(groupLabel(name, group.expanded));
+                boolean open = !group.body.isVisible();
+                group.expanded = open;
+                group.closedInSearch = !open;
                 applyFilter();
             });
             JPanel heading = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
@@ -421,8 +426,13 @@ final class SettingsDialog extends DsDialog {
         for (Group group : groups.values()) {
             boolean match = group.rowIndexes.stream().anyMatch(index -> rows.get(index).isVisible());
             group.header.getParent().setVisible(!searching || match);
+            if (!searching) {
+                group.closedInSearch = false;
+            }
             // A search opens the group so its matches show; clearing the search restores the user's choice.
-            group.body.setVisible(searching ? match : group.expanded);
+            boolean open = searching ? match && !group.closedInSearch : group.expanded;
+            group.body.setVisible(open);
+            group.header.setText(groupLabel(group.name, open));
             any |= searching && match;
         }
         empty.setVisible(!any);
