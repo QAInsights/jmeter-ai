@@ -19,7 +19,7 @@ describe("GET /v1/welcome", () => {
 			version: number; latestVersion?: string; releaseUrl?: string; cards: WelcomeCard[];
 		}>();
 		expect(oldBody.version).toBe(1);
-		expect(oldBody.latestVersion).toBe("4.0.6");
+		expect(oldBody.latestVersion).toBe("4.0.8");
 		expect(oldBody.releaseUrl).toBe("https://jmeter.ai/products/feather-wand/changelog/");
 		expect(oldBody.cards.map(c => c.id)).toEqual(["upgrade_4_0_6", "p95_bench", "feedback"]);
 		expect(oldBody.cards[0].url).toBe("https://jmeter.ai/products/feather-wand/changelog/");
@@ -36,7 +36,7 @@ describe("GET /v1/welcome", () => {
 			const body = await res.json<{
 				version: number; latestVersion?: string; releaseUrl?: string; cards: WelcomeCard[];
 			}>();
-			expect(body.latestVersion).toBe("4.0.6");
+			expect(body.latestVersion).toBe("4.0.8");
 			expect(body.cards.map(c => c.id)).toEqual(["p95_bench", "feedback"]);
 		}
 	});

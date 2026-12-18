@@ -18,7 +18,7 @@ export interface WelcomePayload {
 	cards: WelcomeCard[];
 }
 
-export const LATEST_PLUGIN_VERSION = "4.0.6";
+export const LATEST_PLUGIN_VERSION = "4.0.8";
 export const LATEST_RELEASE_URL = "https://jmeter.ai/products/feather-wand/changelog/";
 
 export const WELCOME_CARDS: readonly WelcomeCard[] = [
