@@ -309,6 +309,12 @@ final class OpenApiParser {
         if (schema.has("example")) {
             return schema.get("example");
         }
+        if (schema.path("examples").isArray() && schema.path("examples").size() > 0) {
+            return schema.path("examples").get(0);
+        }
+        if (schema.has("const")) {
+            return schema.get("const");
+        }
         if (schema.has("default")) {
             return schema.get("default");
         }

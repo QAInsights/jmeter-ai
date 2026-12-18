@@ -186,6 +186,55 @@ class ApiSourceParserTest {
     }
 
     @Test
+    void readsOpenApi31SchemaKeywords() {
+        String yaml = """
+                openapi: 3.1.0
+                info:
+                  title: Tickets
+                  version: "1"
+                servers:
+                  - url: https://tickets.example.com
+                paths:
+                  /tickets:
+                    post:
+                      operationId: openTicket
+                      requestBody:
+                        content:
+                          application/json:
+                            schema:
+                              type: object
+                              properties:
+                                kind:
+                                  const: incident
+                                title:
+                                  type: [string, "null"]
+                                  examples: [Checkout is slow, Other]
+                                assignee:
+                                  type: ["null", string]
+                                priority:
+                                  type: integer
+                                  examples: [2]
+                      responses:
+                        "201":
+                          description: created
+                webhooks:
+                  ticketClosed:
+                    post:
+                      responses:
+                        "200":
+                          description: ok
+                """;
+        ApiSource source = ApiSourceParser.parse("tickets.yaml", yaml).orElseThrow();
+        assertEquals("3.1.0", source.version());
+        assertEquals(1, source.requests().size());
+        String body = source.requests().get(0).body();
+        assertTrue(body.contains("\"kind\" : \"incident\""), body);
+        assertTrue(body.contains("\"title\" : \"Checkout is slow\""), body);
+        assertTrue(body.contains("\"assignee\" : \"string\""), body);
+        assertTrue(body.contains("\"priority\" : 2"), body);
+    }
+
+    @Test
     void ignoresOtherFiles() {
         assertTrue(ApiSourceParser.parse("notes.txt", "openapi is a nice format\nreally").isEmpty());
         assertTrue(ApiSourceParser.parse("data.json", "{\"log\": 3}").isEmpty());
