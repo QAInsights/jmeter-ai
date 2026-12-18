@@ -41,6 +41,7 @@ final class FollowUpChipsPanel extends JPanel {
             if (font != null) {
                 chip.setFont(UiTokens.caption(font));
             }
+            chip.putClientProperty("html.disable", Boolean.TRUE);
             chip.setToolTipText(suggestion.prompt());
             chip.getAccessibleContext().setAccessibleName("Follow-up: " + suggestion.label());
             chip.addActionListener(event -> {

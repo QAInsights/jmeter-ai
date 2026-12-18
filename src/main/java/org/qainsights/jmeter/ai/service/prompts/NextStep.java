@@ -2,7 +2,6 @@ package org.qainsights.jmeter.ai.service.prompts;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import org.qainsights.jmeter.ai.utils.AiConfig;
 
 /**
@@ -41,7 +40,12 @@ public final class NextStep {
 
     /** Adds the instructions to the last turn of a provider history that ends with the user's message. */
     public static List<String> withInstructions(List<String> history) {
-        if (!enabled() || history.isEmpty() || history.size() % 2 == 0) {
+        return history.size() % 2 == 0 ? history : withInstruction(history);
+    }
+
+    /** Adds the instructions to the last turn, which must be the user's message being sent. */
+    public static List<String> withInstruction(List<String> history) {
+        if (!enabled() || history.isEmpty()) {
             return history;
         }
         List<String> turns = new ArrayList<>(history);
@@ -54,28 +58,34 @@ public final class NextStep {
         if (reply == null) {
             return new Reply(null, List.of());
         }
-        String lower = reply.toLowerCase(Locale.ROOT);
-        int open = lower.lastIndexOf(OPEN);
-        if (open < 0) {
+        String trimmed = reply.stripTrailing();
+        int close = trimmed.length() - CLOSE.length();
+        int open = close < 0 ? -1 : lastIndexOf(trimmed, OPEN, close - OPEN.length());
+        if (open < 0 || !trimmed.regionMatches(true, close, CLOSE, 0, CLOSE.length())) {
             return new Reply(reply, List.of());
         }
-        int close = lower.indexOf(CLOSE, open);
-        if (close >= 0 && !reply.substring(close + CLOSE.length()).isBlank()) {
-            return new Reply(reply, List.of());
-        }
-        String content = reply.substring(open + OPEN.length(), close < 0 ? reply.length() : close);
+        String content = trimmed.substring(open + OPEN.length(), close);
         List<String> suggestions = new ArrayList<>();
         if (enabled()) {
             for (String line : content.split("\\R")) {
                 String suggestion = line.replaceFirst("^\\s*(?:[-*\u2022]|\\d+[.)])\\s+", "")
                         .replaceAll("\\s+", " ").strip();
-                if (!suggestion.isEmpty() && suggestion.length() <= MAX_LENGTH
+                if (!suggestion.isEmpty() && suggestion.charAt(0) != '<' && suggestion.length() <= MAX_LENGTH
                         && !suggestions.contains(suggestion) && suggestions.size() < MAX_SUGGESTIONS) {
                     suggestions.add(suggestion);
                 }
             }
         }
         return new Reply(reply.substring(0, open).stripTrailing(), List.copyOf(suggestions));
+    }
+
+    private static int lastIndexOf(String text, String tag, int from) {
+        for (int index = from; index >= 0; index--) {
+            if (text.regionMatches(true, index, tag, 0, tag.length())) {
+                return index;
+            }
+        }
+        return -1;
     }
 
     /** Removes the tag from a reply that arrives in pieces, so it never shows while streaming. */
@@ -89,15 +99,20 @@ public final class NextStep {
                 return "";
             }
             held.append(token);
-            String lower = held.toString().toLowerCase(Locale.ROOT);
-            int open = lower.indexOf(OPEN);
+            String lower = held.toString();
+            int open = -1;
+            for (int index = 0; index <= lower.length() - OPEN.length() && open < 0; index++) {
+                if (lower.regionMatches(true, index, OPEN, 0, OPEN.length())) {
+                    open = index;
+                }
+            }
             int keep = 0;
             if (open >= 0) {
                 inTag = true;
             } else {
                 open = held.length();
                 for (int length = Math.min(OPEN.length() - 1, lower.length()); length > 0; length--) {
-                    if (OPEN.startsWith(lower.substring(lower.length() - length))) {
+                    if (OPEN.regionMatches(true, 0, lower, lower.length() - length, length)) {
                         keep = length;
                         break;
                     }

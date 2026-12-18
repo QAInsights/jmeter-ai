@@ -46,9 +46,24 @@ class NextStepTest {
     }
 
     @Test
-    void removesATagTheModelDidNotClose() {
-        NextStep.Reply reply = NextStep.parse("Done.\n<next>Run it");
-        assertEquals("Done.", reply.text());
+    void leavesAnUnclosedTagAloneSoAnAnswerAboutXmlIsNotCutOff() {
+        String text = "Wrap it in <next> and then close the element.";
+        assertEquals(text, NextStep.parse(text).text());
+        assertTrue(NextStep.parse(text).suggestions().isEmpty());
+    }
+
+    @Test
+    void handlesCharactersWhoseLowerCaseIsLonger() {
+        NextStep.Reply reply = NextStep.parse("\u0130stanbul \u0130\u0130\u0130 done.\n<NEXT>Run it</Next>\n");
+        assertEquals("\u0130stanbul \u0130\u0130\u0130 done.", reply.text());
+        assertEquals(List.of("Run it"), reply.suggestions());
+        NextStep.StreamFilter filter = new NextStep.StreamFilter();
+        assertEquals("\u0130\u0130 ok", filter.accept("\u0130\u0130 ok<NE") + filter.accept("XT>Run"));
+    }
+
+    @Test
+    void dropsSuggestionsThatStartWithMarkup() {
+        NextStep.Reply reply = NextStep.parse("Done.\n<next><html><img src=x>\nRun it</next>");
         assertEquals(List.of("Run it"), reply.suggestions());
     }
 
