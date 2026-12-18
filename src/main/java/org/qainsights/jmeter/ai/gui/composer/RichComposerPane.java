@@ -8,6 +8,8 @@ import java.awt.Graphics2D;
 import java.awt.Insets;
 import java.awt.RenderingHints;
 import java.awt.event.ActionEvent;
+import java.awt.event.KeyEvent;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
@@ -46,6 +48,8 @@ public class RichComposerPane extends JTextPane {
     private final int maximumRows;
     private final int columns;
     private String placeholder = "";
+    private String suggestion = "";
+    private boolean swallowTypedTab;
     private boolean transforming;
     private boolean tokenizeScheduled;
     private int lastInsertEnd = -1;
@@ -111,6 +115,7 @@ public class RichComposerPane extends JTextPane {
 
     private void contentChanged() {
         revalidate();
+        repaint();
         contentResizeListener.run();
         scheduleTokenize();
     }
@@ -190,6 +195,59 @@ public class RichComposerPane extends JTextPane {
     public void setPlaceholder(String placeholder) {
         this.placeholder = placeholder == null ? "" : placeholder;
         repaint();
+    }
+
+    /** The message offered in the empty composer, accepted with Tab or Right arrow; blank for none. */
+    public void setSuggestion(String suggestion) {
+        String offered = suggestion == null ? "" : suggestion.strip();
+        if (offered.equals(this.suggestion)) {
+            return;
+        }
+        this.suggestion = offered;
+        if (!isShowing()) {
+            repaint();
+            return;
+        }
+        getAccessibleContext().setAccessibleDescription(this.suggestion.isEmpty() ? null
+                : "Suggested message: " + this.suggestion + ". Press Tab to use it.");
+        repaint();
+    }
+
+    public String getSuggestion() {
+        return suggestion;
+    }
+
+    private boolean suggestionShown() {
+        return !suggestion.isEmpty() && isEnabled() && isEditable() && getDocument().getLength() == 0;
+    }
+
+    @Override
+    protected void processKeyEvent(KeyEvent event) {
+        if (event.getID() == KeyEvent.KEY_PRESSED && event.getModifiersEx() == 0 && suggestionShown()) {
+            int key = event.getKeyCode();
+            if (key == KeyEvent.VK_TAB || key == KeyEvent.VK_RIGHT) {
+                swallowTypedTab = key == KeyEvent.VK_TAB;
+                String accepted = suggestion;
+                setSuggestion(null);
+                setText(accepted);
+                setCaretPosition(getDocument().getLength());
+                event.consume();
+                return;
+            }
+            if (key == KeyEvent.VK_ESCAPE) {
+                setSuggestion(null);
+                event.consume();
+                return;
+            }
+        }
+        if (swallowTypedTab && event.getID() != KeyEvent.KEY_PRESSED) {
+            swallowTypedTab = false;
+            if (event.getID() == KeyEvent.KEY_TYPED && event.getKeyChar() == '\t') {
+                event.consume();
+                return;
+            }
+        }
+        super.processKeyEvent(event);
     }
 
     public void setExactMentionResolver(Function<String, Optional<ElementMention>> resolver) {
@@ -281,29 +339,80 @@ public class RichComposerPane extends JTextPane {
     @Override
     protected void paintComponent(Graphics graphics) {
         super.paintComponent(graphics);
-        if (!getText().isEmpty() || placeholder.isEmpty()) {
+        boolean suggesting = suggestionShown();
+        if (!getText().isEmpty() || (placeholder.isEmpty() && !suggesting)) {
             return;
         }
         Graphics2D g2 = (Graphics2D) graphics.create();
         try {
             g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,
                     RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             g2.setColor(ThemeColors.secondaryText(ThemeColors.elevatedSurface()));
             g2.setFont(getFont().deriveFont(Font.PLAIN));
             Insets insets = getInsets();
             FontMetrics metrics = g2.getFontMetrics();
-            String shown = placeholder;
             int available = getWidth() - insets.left - insets.right;
-            if (available > 0 && metrics.stringWidth(shown) > available) {
-                while (shown.length() > 1 && metrics.stringWidth(shown + "\u2026") > available) {
-                    shown = shown.substring(0, shown.length() - 1);
-                }
-                shown = shown.stripTrailing() + "\u2026";
+            int baseline = insets.top + metrics.getAscent();
+            if (!suggesting) {
+                g2.drawString(fit(placeholder, metrics, available), insets.left, baseline);
+                return;
             }
-            g2.drawString(shown, insets.left, insets.top + metrics.getAscent());
+            Font keyFont = getFont().deriveFont(Font.PLAIN, getFont().getSize2D() * 0.85f);
+            FontMetrics keyMetrics = g2.getFontMetrics(keyFont);
+            int keyWidth = keyMetrics.stringWidth(ACCEPT_KEY) + 10;
+            List<String> lines = wrap(suggestion, metrics, available, available - keyWidth - 8, minimumRows);
+            for (String line : lines) {
+                g2.drawString(line, insets.left, baseline);
+                baseline += metrics.getHeight();
+            }
+            baseline -= metrics.getHeight();
+            int keyX = insets.left + metrics.stringWidth(lines.get(lines.size() - 1)) + 8;
+            int keyHeight = keyMetrics.getHeight() + 2;
+            int keyY = baseline - metrics.getAscent() + (metrics.getHeight() - keyHeight) / 2;
+            g2.drawRoundRect(keyX, keyY, keyWidth, keyHeight, 6, 6);
+            g2.setFont(keyFont);
+            g2.drawString(ACCEPT_KEY, keyX + 5, keyY + 1 + keyMetrics.getAscent());
         } finally {
             g2.dispose();
         }
+    }
+
+    private static final String ACCEPT_KEY = "Tab";
+
+    private static String fit(String text, FontMetrics metrics, int available) {
+        String shown = text;
+        if (available > 0 && metrics.stringWidth(shown) > available) {
+            while (shown.length() > 1 && metrics.stringWidth(shown + "\u2026") > available) {
+                shown = shown.substring(0, shown.length() - 1);
+            }
+            shown = shown.stripTrailing() + "\u2026";
+        }
+        return shown;
+    }
+
+    /** Word-wraps {@code text} to at most {@code maxLines}; the last line is narrower and ends with an ellipsis if cut. */
+    static List<String> wrap(String text, FontMetrics metrics, int width, int lastLineWidth, int maxLines) {
+        List<String> lines = new ArrayList<>();
+        String rest = text;
+        while (lines.size() < maxLines - 1 && metrics.stringWidth(rest) > lastLineWidth) {
+            int cut = 0;
+            for (int i = 1; i <= rest.length(); i++) {
+                if (metrics.stringWidth(rest.substring(0, i)) > width) {
+                    break;
+                }
+                if (i == rest.length() || rest.charAt(i) == ' ') {
+                    cut = i;
+                }
+            }
+            if (cut == 0 || cut == rest.length()) {
+                break;
+            }
+            lines.add(rest.substring(0, cut));
+            rest = rest.substring(cut).stripLeading();
+        }
+        lines.add(fit(rest, metrics, lastLineWidth));
+        return lines;
     }
 
     /**

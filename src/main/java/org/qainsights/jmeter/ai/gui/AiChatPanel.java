@@ -54,6 +54,7 @@ import org.qainsights.jmeter.ai.intellisense.CommandIntellisenseProvider;
 import org.qainsights.jmeter.ai.intellisense.InputBoxIntellisense;
 import org.qainsights.jmeter.ai.intellisense.JMeterElementIntellisenseProvider;
 import org.qainsights.jmeter.ai.intellisense.JMeterElementNavigator;
+import org.qainsights.jmeter.ai.service.prompts.NextStep;
 import org.qainsights.jmeter.ai.service.AiService;
 import org.qainsights.jmeter.ai.service.ProviderSetupOption;
 import org.qainsights.jmeter.ai.service.ProviderStatus;
@@ -1023,6 +1024,11 @@ public class AiChatPanel
         transcript = new TranscriptView(font);
         transcript.setWelcomeUseCaseHandler(this::onWelcomeUseCaseSelected);
         transcript.setFollowUpHandler(suggestion -> loadPromptIntoComposer(suggestion.prompt()));
+        transcript.setNextStepSink(suggestion -> {
+            if (messageField instanceof RichComposerPane composer) {
+                composer.setSuggestion(suggestion);
+            }
+        });
         transcript.setEditPromptHandler(this::loadPromptIntoComposer);
         transcript.setAssistantMetadataSupplier(this::currentAssistantMetadata);
         baseChatFontSize = font.getSize2D();
@@ -3223,7 +3229,7 @@ public class AiChatPanel
 
             // Add the AI response to the chat
             log.info("Appending AI response to chat");
-            transcript.addAssistantMessage(response);
+            transcript.addAssistantMessage(takeNextSteps(response));
 
             // Create element buttons for context-aware suggestions after the AI response
             log.info("Creating element buttons for context-aware suggestions");
@@ -3379,6 +3385,15 @@ public class AiChatPanel
     }
 
     private boolean firstTokenReceived = false;
+    private NextStep.StreamFilter nextStepFilter = new NextStep.StreamFilter();
+    private int nextStepFilterGeneration = -1;
+
+    /** Hands the reply's suggested next messages to the transcript and returns the reply without them. */
+    private String takeNextSteps(String response) {
+        NextStep.Reply reply = NextStep.parse(response);
+        transcript.setNextSteps(reply.suggestions());
+        return reply.text();
+    }
 
     @Override
     public void appendStreamToken(String token) {
@@ -3391,7 +3406,14 @@ public class AiChatPanel
                 removeLoadingIndicator();
                 firstTokenReceived = true;
             }
-            transcript.appendStreamToken(token);
+            if (nextStepFilterGeneration != generation) {
+                nextStepFilterGeneration = generation;
+                nextStepFilter = new NextStep.StreamFilter();
+            }
+            String shown = nextStepFilter.accept(token);
+            if (!shown.isEmpty()) {
+                transcript.appendStreamToken(shown);
+            }
         });
     }
 
@@ -3405,7 +3427,8 @@ public class AiChatPanel
             playResponseChime();
             // Re-render the streamed card with full markdown so code blocks
             // get their styled panel with the Copy button.
-            transcript.completeStream(fullResponse);
+            nextStepFilter = new NextStep.StreamFilter();
+            transcript.completeStream(takeNextSteps(fullResponse));
             firstTokenReceived = false;
             hideStopButton();
             setInputEnabled(true, !hasFocusedTranscriptSelection());
@@ -3436,6 +3459,7 @@ public class AiChatPanel
                 return;
             }
             firstTokenReceived = false;
+            nextStepFilter = new NextStep.StreamFilter();
             hideStopButton();
             String partial = transcript.abandonStream(false);
             if (!partial.isBlank() && conversationTracker.lastTurnIsUser()) {
@@ -3461,7 +3485,7 @@ public class AiChatPanel
         java.util.function.Consumer<String> reasoning = this::appendReasoningToken;
         Runnable cancelHandle = router.generateStreamResponse(
             selectedModel,
-            conversationTracker.providerHistory(false),
+            NextStep.withInstructions(conversationTracker.providerHistory(false)),
             ifStreamCurrent(generation, tokenConsumer),
             ifStreamCurrent(generation, reasoning),
             () -> SwingUtilities.invokeLater(runIfStreamCurrent(generation, () -> {
@@ -3608,7 +3632,7 @@ public class AiChatPanel
 
     @Override
     public void addToConversationHistory(String entry) {
-        addConversationTurn("assistant", entry);
+        addConversationTurn("assistant", NextStep.parse(entry).text());
     }
 
     private void addConversationTurn(String role, String entry) {
@@ -3670,7 +3694,7 @@ public class AiChatPanel
         log.info("Getting AI response for message: {}", message);
         String response = router.getAiResponse(
             model,
-            conversationTracker.providerHistory(false)
+            NextStep.withInstructions(conversationTracker.providerHistory(false))
         );
         nonStreamFreeResponse.set(freeService);
         return response;

@@ -490,6 +490,9 @@ class AiChatPanelTest {
             if (key.equals(ConversationStore.RESTORE_PROPERTY)) return String.valueOf(restoreSessions);
             if (key.equals("jmeter.ai.record.enabled")) return String.valueOf(recordingEnabled);
             if (key.equals(MessageDelivery.KEY)) return delivery.value;
+            if (key.equals(org.qainsights.jmeter.ai.service.prompts.NextStep.ENABLED_KEY)) {
+                return String.valueOf(nextSteps);
+            }
             return defaultValue;
         });
         return config;
@@ -608,6 +611,7 @@ class AiChatPanelTest {
     private boolean starterEnabled = true;
     private boolean recordingEnabled;
     private boolean streamingEnabled;
+    private boolean nextSteps;
     private MessageDelivery delivery = MessageDelivery.QUEUE;
 
     @Test
@@ -1039,6 +1043,71 @@ class AiChatPanelTest {
             assertEquals(1, panel.buildSession().attachments().size());
             assertFalse(findComponent(panel, QueueStrip.class).isVisible());
         });
+    }
+
+    @Test
+    void streamedReplyOffersItsNextStepInTheComposerAndHidesTheTagEverywhere() throws Exception {
+        streamingEnabled = true;
+        nextSteps = true;
+        record Request(List<String> history, Consumer<String> token, Runnable done) {}
+        var requests = new java.util.ArrayList<Request>();
+        var router = mock(AiResponseRouter.class);
+        var service = mock(org.qainsights.jmeter.ai.service.AiService.class);
+        when(router.resolveAiService(anyString())).thenReturn(service);
+        when(router.generateStreamResponse(anyString(), any(), any(), any(), any(), any()))
+                .thenAnswer(call -> {
+                    requests.add(new Request(call.getArgument(1), call.getArgument(2), call.getArgument(4)));
+                    return (Runnable) () -> { };
+                });
+        onEdtWithPanelConfig(() -> {
+            AiChatPanel chat = new AiChatPanel();
+            ((java.util.concurrent.atomic.AtomicInteger) panelField(chat, "modelLoadGeneration"))
+                    .incrementAndGet();
+            var field = AiChatPanel.class.getDeclaredField("aiResponseRouter");
+            field.setAccessible(true);
+            field.set(chat, router);
+            findComponent(chat, ModelSelectorPanel.class).setModels(List.of("openai:gpt-4o"), "openai:gpt-4o");
+            findComponent(chat, InteractionModeSelector.class).chatButton().doClick(0);
+            var composer = findComponent(chat, RichComposerPane.class);
+            composer.setText("first question");
+            findComponent(chat, InputOptionsRow.class).sendButton().doClick(0);
+            assertTrue(requests.get(0).history().get(0).startsWith("first question\n\n[Reply format:"));
+            assertEquals(List.of("first question"), chat.getConversationHistory());
+
+            for (String token : List.of("Added the sampler.\n\n<ne", "xt>Run it with ", "5 users</next>")) {
+                requests.get(0).token().accept(token);
+            }
+            drainQueueEvents();
+            assertFalse(transcriptText(chat).contains("<ne"), "the tag never shows while streaming");
+            requests.get(0).done().run();
+            drainQueueEvents();
+
+            assertEquals("Run it with 5 users", composer.getSuggestion());
+            assertEquals("", composer.getText());
+            assertEquals(List.of("first question", "Added the sampler."), chat.getConversationHistory());
+            assertTrue(transcriptText(chat).contains("Added the sampler."));
+            assertFalse(transcriptText(chat).contains("Run it with 5 users"));
+
+            composer.setText("something else");
+            findComponent(chat, InputOptionsRow.class).sendButton().doClick(0);
+            assertEquals("", composer.getSuggestion(), "a suggestion does not outlive the next message");
+        });
+    }
+
+    private static String transcriptText(java.awt.Container root) {
+        StringBuilder text = new StringBuilder();
+        for (java.awt.Component child : root.getComponents()) {
+            if (child instanceof RichComposerPane) {
+                continue;
+            }
+            if (child instanceof javax.swing.text.JTextComponent area) {
+                text.append(area.getText()).append('\n');
+            }
+            if (child instanceof java.awt.Container container) {
+                text.append(transcriptText(container));
+            }
+        }
+        return text.toString();
     }
 
     @Test

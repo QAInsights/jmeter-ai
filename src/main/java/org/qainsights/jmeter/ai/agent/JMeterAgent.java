@@ -563,6 +563,10 @@ public final class JMeterAgent {
         if (registry.isRegistered(AskUserHandler.ASK_USER)) {
             systemPrompt += "\n\n" + ASK_USER_INSTRUCTIONS;
         }
+        if (registry.isRegistered(AskUserHandler.ASK_USER)
+                && org.qainsights.jmeter.ai.service.prompts.NextStep.enabled()) {
+            systemPrompt += "\n\n" + org.qainsights.jmeter.ai.service.prompts.NextStep.INSTRUCTIONS;
+        }
         if (registry.isRegistered(ImportRequestsHandler.IMPORT_REQUESTS)) {
             systemPrompt += "\n\n" + IMPORT_REQUESTS_INSTRUCTIONS;
         }

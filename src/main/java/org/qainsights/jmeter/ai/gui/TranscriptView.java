@@ -53,6 +53,8 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
     private Consumer<WelcomeUseCaseGrid.UseCase> welcomeUseCaseHandler;
     private Consumer<FollowUpChipsPanel.Suggestion> followUpHandler;
     private FollowUpChipsPanel followUpChipsPanel;
+    private Consumer<String> nextStepSink;
+    private List<String> nextSteps = List.of();
     private javax.swing.JLabel inlineNotice;
     private final javax.swing.Timer timestampTimer;
 
@@ -110,6 +112,16 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
 
     void setWelcomeUseCaseHandler(Consumer<WelcomeUseCaseGrid.UseCase> handler) {
         this.welcomeUseCaseHandler = handler;
+    }
+
+    /** Receives the message to offer in the chat input after a reply, or null to withdraw it. */
+    void setNextStepSink(Consumer<String> sink) {
+        this.nextStepSink = sink;
+    }
+
+    /** The next messages the model suggested for the reply about to be shown, most likely first. */
+    void setNextSteps(List<String> suggestions) {
+        this.nextSteps = suggestions == null ? List.of() : List.copyOf(suggestions);
     }
 
     void setFollowUpHandler(Consumer<FollowUpChipsPanel.Suggestion> handler) {
@@ -432,10 +444,16 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
 
     private void showFollowUpChips(String replyMarkdown) {
         dismissFollowUpChips();
+        List<String> modelSuggestions = nextSteps;
+        nextSteps = List.of();
         if (followUpHandler == null || replyMarkdown == null || replyMarkdown.isBlank()) {
             return;
         }
-        List<FollowUpChipsPanel.Suggestion> suggestions = FollowUpChipsPanel.suggestFor(replyMarkdown);
+        if (nextStepSink != null && !modelSuggestions.isEmpty()) {
+            nextStepSink.accept(modelSuggestions.get(0));
+        }
+        List<FollowUpChipsPanel.Suggestion> suggestions = FollowUpChipsPanel.suggestFor(replyMarkdown,
+                modelSuggestions.subList(Math.min(1, modelSuggestions.size()), modelSuggestions.size()));
         if (suggestions.isEmpty()) {
             return;
         }
@@ -445,6 +463,9 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
     }
 
     private void dismissFollowUpChips() {
+        if (nextStepSink != null) {
+            nextStepSink.accept(null);
+        }
         if (followUpChipsPanel != null) {
             remove(followUpChipsPanel);
             followUpChipsPanel = null;
