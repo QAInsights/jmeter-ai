@@ -1,0 +1,171 @@
+package org.qainsights.jmeter.ai.gui;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.awt.GraphicsEnvironment;
+import java.util.List;
+import java.util.Map;
+import java.util.Properties;
+import java.util.Set;
+import javax.swing.SwingUtilities;
+import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.qainsights.jmeter.ai.connect.ConnectorConfig;
+import org.qainsights.jmeter.ai.connect.ConnectorPreset;
+import org.qainsights.jmeter.ai.connect.ConnectorStore;
+import org.qainsights.jmeter.ai.mcp.McpTool;
+
+class ConnectorsDialogTest {
+
+    @BeforeEach
+    void requireDisplay() {
+        Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+    }
+
+    private static McpTool tool(String name) {
+        return new McpTool(name, name, new ObjectMapper().createObjectNode());
+    }
+
+    @Test
+    void grafanaPresetBuildsAConnectorWithReadOnlyDefaults() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            ConnectorPane dialog = new ConnectorPane(null, ConnectorPreset.GRAFANA, List.of(),
+                    connector -> List.of());
+            {
+                ConnectorConfig built = dialog.build();
+                assertEquals("grafana", built.id());
+                assertEquals("uvx mcp-grafana", built.command());
+                assertNull(built.allowedTools());
+                assertTrue(built.enabled());
+
+                dialog.showTools(List.of(tool("query_prometheus"), tool("update_dashboard")), built);
+                assertTrue(dialog.toolBox("query_prometheus").isSelected());
+                assertFalse(dialog.toolBox("update_dashboard").isSelected());
+                assertTrue(dialog.statusText().startsWith("Server started. 2 tools, 1 can change data"));
+
+                dialog.toolBox("update_dashboard").setSelected(true);
+                assertEquals(Set.of("query_prometheus", "update_dashboard"), dialog.build().allowedTools());
+                assertTrue(dialog.isDirty());
+                dialog.showTools(List.of(tool("query_prometheus"), tool("update_dashboard")), dialog.build());
+                assertTrue(dialog.toolBox("update_dashboard").isSelected());
+                assertTrue(dialog.isDirty());
+            }
+        });
+    }
+
+    @Test
+    void editingKeepsTokensAndDropsAlwaysAllowForUntickedTools() throws Exception {
+        ConnectorConfig existing = new ConnectorConfig("grafana", "Grafana", "uvx mcp-grafana",
+                Map.of("GRAFANA_URL", "http://g", "GRAFANA_SERVICE_ACCOUNT_TOKEN", "glsa", "EXTRA", "1"), true,
+                Set.of("query_prometheus", "update_dashboard"), Set.of("update_dashboard"));
+        SwingUtilities.invokeAndWait(() -> {
+            ConnectorPane dialog = new ConnectorPane(existing, ConnectorPreset.GRAFANA,
+                    List.of("grafana"), connector -> List.of());
+            {
+                assertEquals(existing, dialog.build());
+                dialog.showTools(List.of(tool("query_prometheus"), tool("update_dashboard")), existing);
+                dialog.toolBox("update_dashboard").setSelected(false);
+                ConnectorConfig built = dialog.build();
+                assertEquals(Set.of("query_prometheus"), built.allowedTools());
+                assertTrue(built.alwaysAllowed().isEmpty());
+            }
+        });
+    }
+
+    @Test
+    void pointingAConnectorAtAnotherServerForgetsAlwaysAllow() throws Exception {
+        ConnectorConfig existing = new ConnectorConfig("x", "X", "run-a", Map.of("URL", "http://a"), true,
+                Set.of("update"), Set.of("update"));
+        SwingUtilities.invokeAndWait(() -> {
+            ConnectorPane dialog = new ConnectorPane(existing, ConnectorPreset.CUSTOM,
+                    List.of("x"), connector -> List.of());
+            {
+                assertEquals(Set.of("update"), dialog.build().alwaysAllowed());
+                dialog.setExtraEnvironment("URL=http://b\nEMPTY=");
+                ConnectorConfig moved = dialog.build();
+                assertEquals(Map.of("URL", "http://b"), moved.environment());
+                assertEquals(Set.of("update"), moved.allowedTools());
+                assertTrue(moved.alwaysAllowed().isEmpty());
+            }
+        });
+    }
+
+    @Test
+    void customConnectorIdsAreUniqueAndSafe() {
+        assertEquals("datadog2", ConnectorPane.newId("Datadog", List.of("datadog")));
+        assertEquals("mygrafanaprod", ConnectorPane.newId("My Grafana (prod)", List.of()));
+        assertEquals("connector", ConnectorPane.newId("???", List.of()));
+    }
+
+    @Test
+    void oneWindowListsEveryConnectorAndEditsTheSelectedOne() throws Exception {
+        Properties properties = new Properties();
+        ConnectorStore store = new ConnectorStore(properties, values -> values.forEach(properties::setProperty));
+        store.save(new ConnectorConfig("datadog", "Datadog", "run-dd", Map.of(), false, null, Set.of()));
+        SwingUtilities.invokeAndWait(() -> {
+            ConnectorsDialog dialog = new ConnectorsDialog(null, store, connector -> List.of());
+            try {
+                assertEquals(List.of("Grafana", "GitHub", "Slack", "Jira", "Datadog", "Add custom server"),
+                        dialog.rowTitles());
+                assertTrue(dialog.row("Grafana").isSelected());
+                assertEquals("", dialog.row("Grafana").stateText());
+                assertEquals("Off", dialog.row("Datadog").stateText());
+                assertFalse(dialog.canRemove());
+
+                dialog.save();
+                assertEquals("uvx mcp-grafana", store.find("grafana").command());
+                assertEquals("On", dialog.row("Grafana").stateText());
+                assertTrue(dialog.canRemove());
+                assertEquals("Saved.", dialog.pane().statusText());
+
+                dialog.pane().setUsed(false);
+                dialog.save();
+                assertFalse(store.find("grafana").enabled());
+                assertEquals("Off", dialog.row("Grafana").stateText());
+
+                assertFalse(dialog.pane().isDirty());
+                dialog.pane().setUsed(true);
+                assertTrue(dialog.pane().isDirty());
+                assertEquals(dialog.row("Grafana").getPreferredSize().width,
+                        new ConnectorRow("A very long connector name ".repeat(8), "Custom MCP server",
+                                ConnectorPreset.CUSTOM).getPreferredSize().width);
+                javax.accessibility.AccessibleAction press =
+                        dialog.row("Slack").getAccessibleContext().getAccessibleAction();
+                assertEquals(1, press.getAccessibleActionCount());
+
+                dialog.select("GitHub");
+                assertNull(dialog.pane());
+                assertFalse(dialog.canSave());
+                assertFalse(dialog.canRemove());
+                assertEquals("", dialog.row("GitHub").stateText());
+
+                dialog.select("Datadog");
+                assertEquals("run-dd", dialog.pane().build().command());
+                dialog.remove();
+                assertNull(store.find("datadog"));
+                assertEquals(List.of("Grafana", "GitHub", "Slack", "Jira", "Add custom server"),
+                        dialog.rowTitles());
+                assertTrue(dialog.row("Add custom server").isSelected());
+            } finally {
+                dialog.dispose();
+            }
+        });
+    }
+
+    @Test
+    void aCustomServerCannotTakeANamedConnectorsPlace() {
+        assertEquals("github2", ConnectorPane.newId("GitHub", List.of("grafana", "github", "slack", "jira")));
+    }
+
+    @Test
+    void approvalShowsEveryArgumentInFull() {
+        assertTrue(ConnectorApprovalDialog.argumentText(Map.of("title", "p95")).contains("\"title\" : \"p95\""));
+        String longText = ConnectorApprovalDialog.argumentText(Map.of("body", "x".repeat(9000) + "END"));
+        assertTrue(longText.contains("x".repeat(9000) + "END"));
+    }
+}

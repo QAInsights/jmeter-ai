@@ -49,6 +49,7 @@
 - [Modern Chat UI & Model Picker](#-modern-chat-ui--model-picker)
 - [Special Commands](#-special-commands)
 - [Agent Mode](#-agent-mode)
+- [Connectors](#-connectors)
 - [MCP Server](#-feather-wand-as-an-mcp-server)
 - [Streaming](#-streaming-ai-responses)
 - [File Attachments](#-file-attachments)
@@ -904,6 +905,29 @@ For isolated manual testing, Feather Wand adds dev menu items under **Run → AI
 - **AI Dev: Test delete_element**: confirm, delete selected node
 - **AI Dev: Test toggle_element**: prompt for true/false, toggle selected node
 - **AI Dev: Test move_element**: prompt for destination parent id, move selected node
+
+## 🔗 Connectors
+
+Connectors let the agent use other systems while it works on your test: for example, read server metrics from Grafana for the time a load test ran and relate a latency rise to what the servers were doing. A connector is an [MCP](https://modelcontextprotocol.io) server that Feather Wand starts on your machine. This is the opposite direction to [Feather Wand as an MCP Server](#-feather-wand-as-an-mcp-server), where an outside client drives JMeter.
+
+Open **More actions > Connectors…**. One window lists every connector on the left and shows the selected one's settings on the right: fill them in, tick **Use in Agent mode** and choose **Save**.
+
+| Connector | What you need |
+|---|---|
+| **Grafana** | [`uv`](https://docs.astral.sh/uv/) on the PATH (the default command is `uvx mcp-grafana`), your Grafana URL, and a service account token with Viewer access |
+| **GitHub, Slack, Jira** | Listed, not available yet |
+| **Add custom server** | Any MCP server that runs as a local command over stdio, plus its environment variables |
+
+How it works:
+
+- **Agent mode only.** Chat mode and the built-in MCP server never see connector tools.
+- **Test connection** starts the server and lists its tools. It does not check the URL or token; a wrong one shows up as an error the first time the agent uses a tool. Tick the ones the agent may use. Read-only tools are ticked by default; tools that change data are not.
+- **Tools that change data ask first.** Each call shows the values being sent, with **Don't allow**, **Allow once** and **Always allow this tool**. Unticking the tool, or changing the connector's command or settings, takes the always-allow choice back.
+- **Run window.** The agent can read when the last test started and ended (`get_last_run_window`) and queries the connector for exactly that period. It covers tests started from this JMeter window, not Remote Start runs on other machines.
+- **Tool names** are prefixed with the connector, for example `grafana_query_prometheus`.
+- Servers start on the first Agent message that needs them and stop when JMeter closes. Results longer than 20,000 characters are cut, and the agent is told to treat what a connector returns as data, not instructions.
+
+Tokens are saved the same way as provider API keys: in plain text in JMeter's `user.properties`, as `jmeter.ai.connector.<id>.env.<NAME>`. Use a read-only token where the system offers one. Servers reached by URL (remote HTTP) are not supported yet.
 
 ## 🔌 Feather Wand as an MCP Server
 

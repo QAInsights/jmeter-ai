@@ -2,6 +2,7 @@ package org.qainsights.jmeter.ai.agent;
 
 import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
 import org.qainsights.jmeter.ai.telemetry.Telemetry;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
@@ -27,6 +28,8 @@ import org.qainsights.jmeter.ai.agent.tool.Tool;
 import org.qainsights.jmeter.ai.agent.tool.handlers.AskUserHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.ImportRequestsHandler;
 import org.qainsights.jmeter.ai.agent.tool.ToolConfirmationGate;
+import org.qainsights.jmeter.ai.connect.ConnectorAgentTools;
+import org.qainsights.jmeter.ai.connect.RunWindowTool;
 import org.qainsights.jmeter.ai.agent.jmeter.InteractivePlanReview;
 import org.qainsights.jmeter.ai.agent.jmeter.SwingToolConfirmationGate;
 import org.qainsights.jmeter.ai.agent.tool.ToolExecutor;
@@ -484,6 +487,28 @@ public final class JMeterAgent {
                 registry.register(importRequests);
             }
         }
+        List<String> connectorNotices = new ArrayList<>();
+        if (sinks.userQuestions() != null) {
+            for (Tool tool : ConnectorAgentTools.forRun(sinks.dialogParent(), connectorNotices::add)) {
+                String name = tool.getSpec().getName();
+                if (fullRegistry.isRegistered(name)) {
+                    continue;
+                }
+                fullRegistry.register(tool);
+                if (registry != fullRegistry) {
+                    registry.register(tool);
+                }
+            }
+        }
+        String connectorInstructions = "";
+        if (registry.isRegistered(RunWindowTool.NAME)) {
+            connectorInstructions = ConnectorAgentTools.INSTRUCTIONS;
+        }
+        if (!connectorNotices.isEmpty()) {
+            connectorInstructions += (connectorInstructions.isEmpty() ? "" : "\n\n")
+                    + "Connectors that could not be started for this run (tell the user if they ask for "
+                    + "something that needs one): " + String.join(" | ", connectorNotices);
+        }
         AgentToolExpander expander = AgentToolExpander.registerIfEnabled(requestRouter, routingMessage,
                 fullRegistry, registry, decision, sinks.routingNotice());
         List<ToolSpec> specs = registry.getSpecs();
@@ -492,8 +517,8 @@ public final class JMeterAgent {
                     .filter(name -> !ExpandToolsTool.EXPAND_TOOLS.equals(name)).toList();
             sinks.routingNotice().accept(new AgentRequestRouter.Notice(decision, toolNames, fullRegistry.size()));
         }
-        return runShared(userMessage, priorConversationTurns, sinks, registry, expander, "", stopRequested,
-                sinks.planReview());
+        return runShared(userMessage, priorConversationTurns, sinks, registry, expander, connectorInstructions,
+                stopRequested, sinks.planReview());
     }
 
     /** Runs one agent loop using only the supplied tools and no Jev routing. */

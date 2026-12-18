@@ -118,7 +118,9 @@ public final class StdioMcpClient implements McpClient {
                 tools.add(new McpTool(
                         tool.path("name").asText(),
                         tool.path("description").asText(""),
-                        tool.get("inputSchema")));
+                        tool.get("inputSchema"),
+                        tool.path("annotations").path("readOnlyHint").isBoolean()
+                                ? tool.path("annotations").path("readOnlyHint").asBoolean() : null));
             }
             JsonNode next = result.get("nextCursor");
             cursor = next == null || next.isNull() ? null : next.asText();
@@ -148,8 +150,9 @@ public final class StdioMcpClient implements McpClient {
      */
     private static String flattenContent(JsonNode result) {
         JsonNode content = result.path("content");
-        if (!content.isArray()) {
-            return "";
+        if (!content.isArray() || content.isEmpty()) {
+            JsonNode structured = result.path("structuredContent");
+            return structured.isMissingNode() || structured.isNull() ? "" : structured.toString();
         }
         StringBuilder text = new StringBuilder();
         for (JsonNode part : content) {
