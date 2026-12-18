@@ -1,0 +1,110 @@
+package org.qainsights.jmeter.ai.service.prompts;
+
+import java.util.List;
+import org.apache.jmeter.util.JMeterUtils;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class NextStepTest {
+
+    @BeforeEach
+    @AfterEach
+    void reset() throws java.io.IOException {
+        if (JMeterUtils.getJMeterProperties() == null) {
+            java.nio.file.Path props = java.nio.file.Files.createTempFile("jmeter", ".properties");
+            JMeterUtils.loadJMeterProperties(props.toString());
+            java.nio.file.Files.delete(props);
+        }
+        JMeterUtils.getJMeterProperties().remove(NextStep.ENABLED_KEY);
+    }
+
+    @Test
+    void takesTheTagOffTheEndOfTheReply() {
+        NextStep.Reply reply = NextStep.parse("Added the sampler.\n\n<next>Run it with 5 users</next>\n");
+        assertEquals("Added the sampler.", reply.text());
+        assertEquals(List.of("Run it with 5 users"), reply.suggestions());
+    }
+
+    @Test
+    void readsUpToThreeAlternativesAndDropsListMarkersAndDuplicates() {
+        NextStep.Reply reply = NextStep.parse("Done.\n<NEXT>\n- Run it\n2. Add  an assertion\nRun it\n* Save\nFourth\n</NEXT>");
+        assertEquals(List.of("Run it", "Add an assertion", "Save"), reply.suggestions());
+        assertEquals("Done.", reply.text());
+    }
+
+    @Test
+    void leavesAReplyAloneWhenTheTagIsNotAtTheEnd() {
+        String text = "Use <next>x</next> in XML like this.";
+        assertEquals(text, NextStep.parse(text).text());
+        assertTrue(NextStep.parse(text).suggestions().isEmpty());
+        assertEquals("No tag", NextStep.parse("No tag").text());
+    }
+
+    @Test
+    void leavesAnUnclosedTagAloneSoAnAnswerAboutXmlIsNotCutOff() {
+        String text = "Wrap it in <next> and then close the element.";
+        assertEquals(text, NextStep.parse(text).text());
+        assertTrue(NextStep.parse(text).suggestions().isEmpty());
+    }
+
+    @Test
+    void handlesCharactersWhoseLowerCaseIsLonger() {
+        NextStep.Reply reply = NextStep.parse("\u0130stanbul \u0130\u0130\u0130 done.\n<NEXT>Run it</Next>\n");
+        assertEquals("\u0130stanbul \u0130\u0130\u0130 done.", reply.text());
+        assertEquals(List.of("Run it"), reply.suggestions());
+        NextStep.StreamFilter filter = new NextStep.StreamFilter();
+        assertEquals("\u0130\u0130 ok", filter.accept("\u0130\u0130 ok<NE") + filter.accept("XT>Run"));
+    }
+
+    @Test
+    void streamShowsATagThatTurnsOutToBePartOfTheAnswer() {
+        NextStep.StreamFilter filter = new NextStep.StreamFilter();
+        StringBuilder shown = new StringBuilder();
+        for (String token : List.of("Use <ne", "xt>x</ne", "xt>", " in XML.\n<next>Run", " it</next>\n")) {
+            shown.append(filter.accept(token));
+        }
+        assertEquals("Use <next>x</next> in XML.\n", shown.toString());
+    }
+
+    @Test
+    void dropsSuggestionsThatStartWithMarkup() {
+        NextStep.Reply reply = NextStep.parse("Done.\n<next><html><img src=x>\nRun it</next>");
+        assertEquals(List.of("Run it"), reply.suggestions());
+    }
+
+    @Test
+    void stillHidesTheTagWhenSwitchedOffButOffersNothing() {
+        JMeterUtils.setProperty(NextStep.ENABLED_KEY, "false");
+        NextStep.Reply reply = NextStep.parse("Done.\n<next>Run it</next>");
+        assertEquals("Done.", reply.text());
+        assertTrue(reply.suggestions().isEmpty());
+        List<String> history = List.of("hello");
+        assertSame(history, NextStep.withInstructions(history));
+    }
+
+    @Test
+    void addsTheInstructionsOnlyToAHistoryEndingWithTheUser() {
+        assertTrue(NextStep.withInstructions(List.of("a", "b", "question")).get(2)
+                .startsWith("question\n\n[Reply format:"));
+        List<String> answered = List.of("a", "b");
+        assertSame(answered, NextStep.withInstructions(answered));
+    }
+
+    @Test
+    void streamNeverShowsTheTagHoweverItIsSplit() {
+        String reply = "Use a < b and <b>bold</b>.\n\n<next>Run it with 5 users</next>";
+        for (int size = 1; size <= reply.length(); size++) {
+            NextStep.StreamFilter filter = new NextStep.StreamFilter();
+            StringBuilder shown = new StringBuilder();
+            for (int i = 0; i < reply.length(); i += size) {
+                shown.append(filter.accept(reply.substring(i, Math.min(reply.length(), i + size))));
+            }
+            assertEquals("Use a < b and <b>bold</b>.\n\n", shown.toString(), "chunk size " + size);
+        }
+    }
+}

@@ -66,6 +66,11 @@ final class PreferencesMenuBuilder {
                 TelemetryFeature.PREF_RESPONSE_CHIME_ON, TelemetryFeature.PREF_RESPONSE_CHIME_OFF,
                 "Play a subtle chime when a response finishes"));
         menu.add(toggle(dialogParent, propertiesPath,
+                "Suggest next message",
+                org.qainsights.jmeter.ai.service.prompts.NextStep.ENABLED_KEY, true,
+                TelemetryFeature.PREF_NEXT_STEP_ON, TelemetryFeature.PREF_NEXT_STEP_OFF,
+                "After a reply, offer a likely next message in the chat input (press Tab to use it)"));
+        menu.add(toggle(dialogParent, propertiesPath,
                 "Reduce motion",
                 MotionPreference.REDUCE_MOTION_KEY, false,
                 TelemetryFeature.PREF_REDUCE_MOTION_ON, TelemetryFeature.PREF_REDUCE_MOTION_OFF,

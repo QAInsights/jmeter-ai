@@ -55,6 +55,7 @@
 - [File Attachments](#-file-attachments)
 - [Conversation Persistence & Export](#-conversation-persistence--export)
 - [Context & Cost Stats](#-context--cost-stats)
+- [Suggested Next Message](#-suggested-next-message)
 - [Response Chime](#-response-chime)
 - [Pets](#-pets)
 - [AI CLI Terminal](#-multi-ai-cli-terminal)
@@ -1148,6 +1149,21 @@ jmeter.ai.record.enabled=true
 
 The recording agent defaults to 500 iterations and can be adjusted with `jmeter.ai.record.max.iterations`.
 
+## 💡 Suggested Next Message
+
+After a reply, the empty chat input shows the message you are most likely to send next in grey, for example "Run it with 5 users and show me the failed samples". The model writes it as part of the same reply, from what was just said and done, so it costs no extra request.
+
+- **Tab** or **Right arrow** turns the suggestion into normal text you can edit, and **Enter** sends it.
+- Typing anything else replaces it, and **Esc** dismisses it. A suggestion is never sent unless you accept it first.
+- When the model offers alternatives, they appear as follow-up chips above the input.
+- No suggestion is shown when the reply asks you a question.
+
+It works in Chat and Agent modes and is on by default. Turn it off under **Settings > Suggest next message**, or with:
+
+```properties
+jmeter.ai.next.step.suggestions=false
+```
+
 ## 🔔 Response Chime
 
 Get an audible cue when the AI finishes responding so you can multitask across windows.
@@ -1292,7 +1308,7 @@ These counters are also sent, again as counts only:
 | Agent questions | `ask_user_shown`, `ask_user_answered`, `ask_user_skipped`, `ask_user_stopped`. No question or answer text is collected. |
 | Agent approval modes | `agentrun_mode_*` per interactive Agent run; `review_mode_chip_*` and `review_mode_default_*` on changes. Each suffix is one of `review`, `auto_edits`, or `full_auto`. |
 | Side panel | `panel_close`, `panel_pop_out`, `panel_dock`, `panel_toggle_shortcut` (keyboard only), `sidebar_toggle`, `new_chat`, `session_reopen`, `mode_switch_chat`, `mode_switch_agent` |
-| Preferences and About | `pref_streaming_on/off`, `pref_session_restore_on/off`, `pref_response_chime_on/off`, `pref_reduce_motion_on/off` (each sends a fixed `_on` or `_off` counter); `about_open`, `about_site_click` (QAInsights.com), `about_project_site_click`, `about_github_click`, `about_donate_click`, `about_license_click` |
+| Preferences and About | `pref_streaming_on/off`, `pref_session_restore_on/off`, `pref_response_chime_on/off`, `pref_next_step_on/off`, `pref_reduce_motion_on/off` (each sends a fixed `_on` or `_off` counter); `about_open`, `about_site_click` (QAInsights.com), `about_project_site_click`, `about_github_click`, `about_donate_click`, `about_license_click` |
 
 | Counter | Meaning |
 | --- | --- |

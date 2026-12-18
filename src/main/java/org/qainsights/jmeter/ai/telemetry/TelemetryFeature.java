@@ -49,6 +49,8 @@ public enum TelemetryFeature {
     PREF_SESSION_RESTORE_OFF("pref_session_restore_off"),
     PREF_RESPONSE_CHIME_ON("pref_response_chime_on"),
     PREF_RESPONSE_CHIME_OFF("pref_response_chime_off"),
+    PREF_NEXT_STEP_ON("pref_next_step_on"),
+    PREF_NEXT_STEP_OFF("pref_next_step_off"),
     PREF_REDUCE_MOTION_ON("pref_reduce_motion_on"),
     PREF_REDUCE_MOTION_OFF("pref_reduce_motion_off"),
     CHAT_MESSAGE("chat_message"),

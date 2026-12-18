@@ -296,4 +296,60 @@ class RichComposerPaneTest {
     private interface ThrowingRunnable {
         void run() throws Exception;
     }
+
+    @Test
+    void tabOrRightArrowTurnsTheSuggestionIntoEditableTextWithoutInsertingATab() {
+        for (int key : new int[] {java.awt.event.KeyEvent.VK_TAB, java.awt.event.KeyEvent.VK_RIGHT}) {
+            RichComposerPane pane = new RichComposerPane(3, 6, 20);
+            pane.setSuggestion(" Run it with 5 users ");
+            press(pane, key);
+            pane.processKeyEvent(new java.awt.event.KeyEvent(pane, java.awt.event.KeyEvent.KEY_TYPED, 0, 0,
+                    java.awt.event.KeyEvent.VK_UNDEFINED, '\t'));
+            assertEquals("Run it with 5 users", pane.getText());
+            assertEquals(pane.getDocument().getLength(), pane.getCaretPosition());
+            assertEquals("", pane.getSuggestion());
+        }
+    }
+
+    @Test
+    void suggestionIsIgnoredOnceTextIsTypedAndEscapeDismissesIt() {
+        RichComposerPane pane = new RichComposerPane(3, 6, 20);
+        pane.setSuggestion("Run it");
+        pane.setText("my own");
+        pane.setCaretPosition(0);
+        press(pane, java.awt.event.KeyEvent.VK_RIGHT);
+        assertEquals("my own", pane.getText());
+        assertEquals("", pane.getSuggestion(), "typing or loading other text drops the suggestion for good");
+        pane.setText("");
+        assertEquals("", pane.getSuggestion());
+
+        pane.setSuggestion("Run it");
+        press(pane, java.awt.event.KeyEvent.VK_ESCAPE);
+        assertEquals("", pane.getSuggestion());
+        assertEquals("", pane.getText());
+
+        pane.setSuggestion("Run it");
+        pane.setEnabled(false);
+        press(pane, java.awt.event.KeyEvent.VK_TAB);
+        assertEquals("", pane.getText());
+    }
+
+    @Test
+    void longSuggestionWrapsToTheRowsAvailableAndEndsWithAnEllipsis() {
+        RichComposerPane pane = new RichComposerPane(3, 6, 20);
+        java.awt.FontMetrics metrics = pane.getFontMetrics(pane.getFont());
+        int width = metrics.stringWidth("Run the plan with five");
+        java.util.List<String> lines = RichComposerPane.wrap(
+                "Run the plan with five users and then show me every failed sample with its response body",
+                metrics, width, width - 40, 3);
+        assertEquals(3, lines.size());
+        assertTrue(lines.get(2).endsWith("\u2026"));
+        lines.forEach(line -> assertTrue(metrics.stringWidth(line) <= width, line));
+        assertEquals(java.util.List.of("Run it"), RichComposerPane.wrap("Run it", metrics, width, width - 40, 3));
+    }
+
+    private static void press(RichComposerPane pane, int key) {
+        pane.processKeyEvent(new java.awt.event.KeyEvent(pane, java.awt.event.KeyEvent.KEY_PRESSED, 0, 0, key,
+                java.awt.event.KeyEvent.CHAR_UNDEFINED));
+    }
 }

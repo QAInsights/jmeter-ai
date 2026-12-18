@@ -25,6 +25,7 @@ final class FollowUpChipsPanel extends JPanel {
     }
 
     private static final int MAX_CHIPS = 3;
+    private static final int MAX_LABEL = 40;
     private static final Pattern HTTP_ERROR_CODE = Pattern.compile("(?<!\\d)(?:401|403|404|500)(?!\\d)");
 
     private final List<QuietButton> buttons = new ArrayList<>();
@@ -40,6 +41,7 @@ final class FollowUpChipsPanel extends JPanel {
             if (font != null) {
                 chip.setFont(UiTokens.caption(font));
             }
+            chip.putClientProperty("html.disable", Boolean.TRUE);
             chip.setToolTipText(suggestion.prompt());
             chip.getAccessibleContext().setAccessibleName("Follow-up: " + suggestion.label());
             chip.addActionListener(event -> {
@@ -53,8 +55,17 @@ final class FollowUpChipsPanel extends JPanel {
     }
 
     static List<Suggestion> suggestFor(String replyMarkdown) {
+        return suggestFor(replyMarkdown, List.of());
+    }
+
+    /** {@code modelSuggestions} are messages the model proposed for this reply; they come before the built-in ones. */
+    static List<Suggestion> suggestFor(String replyMarkdown, List<String> modelSuggestions) {
         String text = replyMarkdown == null ? "" : replyMarkdown.toLowerCase(Locale.ROOT);
         Map<String, Suggestion> picked = new LinkedHashMap<>();
+        for (String prompt : modelSuggestions) {
+            add(picked, prompt.length() <= MAX_LABEL ? prompt
+                    : prompt.substring(0, MAX_LABEL - 1).stripTrailing() + "\u2026", prompt);
+        }
 
         if (containsAny(text, "login", "auth", "token", "session", "cookie", "csrf", "correlat")) {
             add(picked, "Parameterize login",

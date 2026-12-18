@@ -68,4 +68,31 @@ class FollowUpChipsPanelTest {
         int narrowHeight = chips.getMaximumSize().height;
         assertTrue(narrowHeight > wideHeight, "narrow container should wrap chips into taller height");
     }
+
+    @Test
+    void modelSuggestionsComeFirstAndTheMostLikelyOneGoesToTheChatInput() {
+        List<FollowUpChipsPanel.Suggestion> chips = FollowUpChipsPanel.suggestFor("Added a sampler.",
+                List.of("Add a response assertion for status 200 on the login request"));
+        assertEquals(3, chips.size());
+        assertEquals("Add a response assertion for status 200\u2026", chips.get(0).label());
+        assertEquals("Add a response assertion for status 200 on the login request", chips.get(0).prompt());
+
+        TranscriptView view = new TranscriptView(new Font(Font.DIALOG, Font.PLAIN, 13));
+        view.setFollowUpHandler(suggestion -> { });
+        AtomicReference<String> offered = new AtomicReference<>("unset");
+        view.setNextStepSink(offered::set);
+
+        view.setNextSteps(List.of("Run it with 5 users", "Save the plan"));
+        view.addAssistantMessage("Added a sampler.");
+        assertEquals("Run it with 5 users", offered.get());
+        assertEquals("Save the plan", view.followUpChipsPanel().chipButtons().get(0).getText());
+
+        view.addAssistantMessage("A reply with no suggestion.");
+        assertNull(offered.get(), "an earlier suggestion does not outlive its reply");
+
+        view.setNextSteps(List.of("Run it"));
+        view.addAssistantMessage("Done.");
+        view.addUserMessage("something else");
+        assertNull(offered.get());
+    }
 }
