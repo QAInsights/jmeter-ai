@@ -36,6 +36,14 @@ import static org.mockito.Mockito.mockStatic;
 class SessionMenuButtonTest {
 
     @Test
+    void menuOpensRightAlignedUnderTheButtonAndStaysInsideTheWindow() {
+        assertEquals(-172, SessionMenuButton.menuX(28, 200, 500), "right edges line up");
+        assertEquals(-90, SessionMenuButton.menuX(28, 200, 90), "never past the window's left edge");
+        assertEquals(0, SessionMenuButton.menuX(28, 200, 0));
+        assertEquals(0, SessionMenuButton.menuX(300, 200, 500), "a menu narrower than the button opens at its left");
+    }
+
+    @Test
     void popupOffersBothExportFormats() {
         ConversationSession session = ConversationSession.fromHistory(
                 "s1", 0L, "", List.of("hello"), List.of(1L), List.of());
