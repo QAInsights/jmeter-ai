@@ -44,7 +44,7 @@ public final class SpendLedger {
     private final Path file;
     private final Supplier<LocalDate> clock;
     private final TreeMap<LocalDate, Map<String, Double>> days = new TreeMap<>();
-    private boolean loaded;
+    private long loadedStamp = Long.MIN_VALUE;
     private double conversationUsd;
     private int unpricedCalls;
 
@@ -162,11 +162,14 @@ public final class SpendLedger {
         return models.values().stream().mapToDouble(Double::doubleValue).sum();
     }
 
+    /** Re-reads the file when another JMeter instance has written it since the last read. */
     private void load() {
-        if (loaded) {
+        long stamp = stamp();
+        if (stamp == loadedStamp) {
             return;
         }
-        loaded = true;
+        loadedStamp = stamp;
+        days.clear();
         if (!Files.isRegularFile(file)) {
             return;
         }
@@ -193,6 +196,15 @@ public final class SpendLedger {
         }
     }
 
+    private long stamp() {
+        try {
+            return Files.isRegularFile(file)
+                    ? Files.getLastModifiedTime(file).toMillis() * 31 + Files.size(file) : -1;
+        } catch (IOException e) {
+            return -1;
+        }
+    }
+
     private void save() {
         LocalDate oldest = clock.get().minusDays(KEEP_DAYS);
         days.headMap(oldest).clear();
@@ -210,6 +222,7 @@ public final class SpendLedger {
             Files.writeString(temp, MAPPER.writerWithDefaultPrettyPrinter().writeValueAsString(root),
                     StandardCharsets.UTF_8);
             Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING);
+            loadedStamp = stamp();
         } catch (IOException | RuntimeException e) {
             log.warn("Could not save the spend ledger {}: {}", file, e.getMessage());
         }

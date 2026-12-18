@@ -88,6 +88,18 @@ class SpendLedgerTest {
     }
 
     @Test
+    void twoInstancesSharingTheFileKeepEachOthersSpend() {
+        SpendLedger first = ledger();
+        SpendLedger second = ledger();
+        first.record(PRICED, 1_000_000, 0);
+        second.record(PRICED, 1_000_000, 0);
+        first.record(PRICED, 1_000_000, 0);
+        assertEquals(3.75, first.todayUsd(), 0.0001);
+        assertEquals(3.75, second.todayUsd(), 0.0001);
+        assertEquals(2.50, first.conversationUsd(), 0.0001);
+    }
+
+    @Test
     void corruptFileIsTreatedAsEmpty() throws Exception {
         Files.writeString(dir.resolve("spend.json"), "{not json");
         SpendLedger ledger = ledger();
