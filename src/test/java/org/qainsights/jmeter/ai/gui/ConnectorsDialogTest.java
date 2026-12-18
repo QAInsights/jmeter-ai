@@ -131,6 +131,20 @@ class ConnectorsDialogTest {
     }
 
     @Test
+    void windowOpensInsideTheScreen() throws Exception {
+        Properties properties = new Properties();
+        ConnectorStore store = new ConnectorStore(properties, values -> values.forEach(properties::setProperty));
+        SwingUtilities.invokeAndWait(() -> {
+            ConnectorsDialog dialog = new ConnectorsDialog(null, store, connector -> List.of());
+            java.awt.Rectangle screen =
+                    java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+            assertTrue(dialog.getWidth() <= screen.width);
+            assertTrue(dialog.getHeight() <= screen.height);
+            dialog.dispose();
+        });
+    }
+
+    @Test
     void oneWindowListsEveryConnectorAndEditsTheSelectedOne() throws Exception {
         Properties properties = new Properties();
         ConnectorStore store = new ConnectorStore(properties, values -> values.forEach(properties::setProperty));
