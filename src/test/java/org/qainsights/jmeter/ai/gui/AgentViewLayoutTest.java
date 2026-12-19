@@ -75,7 +75,12 @@ class AgentViewLayoutTest {
                 JPanel workspace = new JPanel();
                 JPanel cli = new JPanel();
                 JPanel panel = new JPanel();
+                workspace.setMinimumSize(new Dimension(400, 300));
+                workspace.setPreferredSize(new Dimension(600, 400));
+                cli.setMinimumSize(new Dimension(300, 120));
+                cli.setPreferredSize(new Dimension(360, 240));
                 panel.setMinimumSize(new Dimension(260, 120));
+                panel.setPreferredSize(new Dimension(320, 240));
                 frame.getContentPane().add(workspace, BorderLayout.CENTER);
                 JSplitPane cliSplit = SidePanelDock.dock(frame.getContentPane(), cli, 0.5, 800);
                 frame.setSize(800, 500);
@@ -83,11 +88,73 @@ class AgentViewLayoutTest {
                 frame.validate();
                 cliSplit.setDividerLocation(100);
                 frame.validate();
+                int originalCliWidth = cli.getWidth();
                 AgentViewLayout layout = new AgentViewLayout(frame.getContentPane(), () -> workspace);
 
                 assertTrue(cliSplit.getWidth() > 0);
+                assertTrue(cliSplit.getDividerLocation() < panel.getMinimumSize().width);
                 assertTrue(layout.enter(panel));
                 assertTrue(cliSplit.getDividerLocation() >= panel.getMinimumSize().width);
+                assertTrue(layout.exit());
+                frame.validate();
+                assertTrue(Math.abs(cli.getWidth() - originalCliWidth) <= cliSplit.getDividerSize());
+            } finally {
+                frame.dispose();
+            }
+        });
+    }
+
+    @Test
+    void redockingAgentPanelPreservesCliWidthWhenWorkspaceIsInLeftSplit() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            JFrame frame = new JFrame();
+            try {
+                JPanel workspace = new JPanel();
+                JPanel featherWand = new JPanel();
+                JPanel cli = new JPanel();
+                workspace.setMinimumSize(new Dimension(400, 300));
+                workspace.setPreferredSize(new Dimension(800, 600));
+                featherWand.setMinimumSize(new Dimension(560, 400));
+                featherWand.setPreferredSize(new Dimension(560, 400));
+                cli.setMinimumSize(new Dimension(300, 120));
+                cli.setPreferredSize(new Dimension(500, 400));
+                Container contentPane = frame.getContentPane();
+                contentPane.add(workspace, BorderLayout.CENTER);
+                frame.setSize(1600, 900);
+                frame.setVisible(true);
+
+                JSplitPane featherWandSplit = SidePanelDock.dock(contentPane, featherWand, 0.7,
+                        frame.getWidth(), true);
+                frame.validate();
+                JSplitPane cliSplit = SidePanelDock.dock(contentPane, cli, 0.65, frame.getWidth());
+                frame.validate();
+                int originalCliWidth = cli.getWidth();
+                assertTrue(originalCliWidth > 0);
+
+                SidePanelDock.undock(featherWandSplit);
+                featherWandSplit.setRightComponent(null);
+                frame.validate();
+                AgentViewLayout layout = new AgentViewLayout(contentPane, () -> workspace);
+                assertTrue(layout.enter(featherWand));
+                frame.validate();
+                assertSame(featherWand, cliSplit.getLeftComponent());
+                assertTrue(layout.exit());
+                frame.validate();
+
+                JSplitPane redockedSplit = SidePanelDock.dock(contentPane, featherWand, 0.7,
+                        frame.getWidth(), true);
+                frame.validate();
+                layout.settleSplit();
+                frame.validate();
+
+                assertSame(workspace, cliSplit.getLeftComponent());
+                assertSame(cliSplit, redockedSplit.getLeftComponent());
+                assertTrue(Math.abs(cli.getWidth() - originalCliWidth) <= cliSplit.getDividerSize());
+                assertTrue(workspace.getWidth() > 0);
+                int settledCliWidth = cli.getWidth();
+                layout.settleSplit();
+                frame.validate();
+                assertEquals(settledCliWidth, cli.getWidth());
             } finally {
                 frame.dispose();
             }

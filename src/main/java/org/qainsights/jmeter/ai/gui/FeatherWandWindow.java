@@ -392,6 +392,8 @@ final class FeatherWandWindow {
         panel.setAgentView(false, null);
         main.setMinimumSize(originalMainMinimum);
         restorePlacement();
+        main.validate();
+        agentViewLayout.settleSplit();
         main.revalidate();
         main.repaint();
         panel.focusComposer();

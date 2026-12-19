@@ -12,6 +12,9 @@ final class AgentViewLayout {
     private final Supplier<Component> workspaceLocator;
     private Component workspace;
     private Component panel;
+    private Component restoredWorkspace;
+    private JSplitPane restoreSplit;
+    private int restoreRightWidth;
 
     AgentViewLayout(Container contentPane, Supplier<Component> workspaceLocator) {
         this.contentPane = contentPane;
@@ -32,7 +35,20 @@ final class AgentViewLayout {
             return false;
         }
         Component locatedWorkspace = workspaceLocator.get();
+        restoreSplit = null;
+        restoreRightWidth = 0;
+        restoredWorkspace = null;
+        Container workspaceParent = locatedWorkspace.getParent();
+        if (workspaceParent instanceof JSplitPane split && split.getLeftComponent() == locatedWorkspace) {
+            Component right = split.getRightComponent();
+            if (right != null && right.getWidth() > 0) {
+                restoreSplit = split;
+                restoreRightWidth = right.getWidth();
+            }
+        }
         if (!SidePanelDock.replace(locatedWorkspace, panel)) {
+            restoreSplit = null;
+            restoreRightWidth = 0;
             return false;
         }
         workspace = locatedWorkspace;
@@ -51,16 +67,27 @@ final class AgentViewLayout {
         if (!isActive()) {
             return false;
         }
+        Component restored = workspace;
         if (panel.getParent() == null) {
-            contentPane.add(workspace, BorderLayout.CENTER);
+            contentPane.add(restored, BorderLayout.CENTER);
             contentPane.revalidate();
             contentPane.repaint();
-        } else if (!SidePanelDock.replace(panel, workspace)) {
+        } else if (!SidePanelDock.replace(panel, restored)) {
             return false;
         }
+        restoredWorkspace = restored;
         workspace = null;
         panel = null;
+        settleSplit();
         return true;
+    }
+
+    void settleSplit() {
+        if (restoreSplit != null && restoredWorkspace != null
+                && restoreSplit.getLeftComponent() == restoredWorkspace && restoreSplit.getWidth() > 0) {
+            restoreSplit.setDividerLocation(Math.max(0,
+                    restoreSplit.getWidth() - restoreSplit.getDividerSize() - restoreRightWidth));
+        }
     }
 
     boolean isActive() {
