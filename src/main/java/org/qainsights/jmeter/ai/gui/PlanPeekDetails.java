@@ -53,15 +53,14 @@ final class PlanPeekDetails {
             if (!(samplerController instanceof LoopController loop)) {
                 return "";
             }
-            int rampUp = element instanceof ThreadGroup threadGroup
-                    ? threadGroup.getRampUp() : element.getPropertyAsInt(ThreadGroup.RAMP_TIME);
-            String loops = loop.getLoops() == LoopController.INFINITE_LOOP_COUNT
-                    ? "∞ loops" : loop.getLoops() + " loops";
-            return group.getNumThreads() + " users · ramp-up " + rampUp + "s · " + loops;
+            String loops = loopValue(loop);
+            String loopSummary = "-1".equals(loops) ? "∞ loops" : loops + " loops";
+            return propertyValue(group, AbstractThreadGroup.NUM_THREADS) + " users · ramp-up "
+                    + propertyValue(element, ThreadGroup.RAMP_TIME) + "s · " + loopSummary;
         }
         if (element instanceof LoopController loop) {
-            return loop.getLoops() == LoopController.INFINITE_LOOP_COUNT
-                    ? "infinite" : loop.getLoops() + " loops";
+            String loops = loopValue(loop);
+            return "-1".equals(loops) ? "infinite" : loops + " loops";
         }
         if (element instanceof IfController conditional) {
             String condition = conditional.getCondition();
@@ -86,6 +85,18 @@ final class PlanPeekDetails {
             return (method == null ? "" : method) + " " + path;
         }
         return "";
+    }
+
+    private static String loopValue(LoopController loop) {
+        return propertyValue(loop, LoopController.LOOPS);
+    }
+
+    private static String propertyValue(TestElement element, String property) {
+        String value = element.getPropertyAsString(property);
+        if (value == null || value.isBlank()) {
+            return "?";
+        }
+        return value.trim();
     }
 
     static Details of(JMeterTreeNode node, JMeterTreeNode root) {

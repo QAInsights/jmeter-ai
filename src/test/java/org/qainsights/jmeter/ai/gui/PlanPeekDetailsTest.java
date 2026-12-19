@@ -15,6 +15,7 @@ import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.apache.jmeter.protocol.http.sampler.HTTPSamplerProxy;
 import org.apache.jmeter.testelement.TestElement;
 import org.apache.jmeter.testelement.TestPlan;
+import org.apache.jmeter.threads.AbstractThreadGroup;
 import org.apache.jmeter.threads.PostThreadGroup;
 import org.apache.jmeter.threads.SetupThreadGroup;
 import org.apache.jmeter.threads.ThreadGroup;
@@ -56,13 +57,37 @@ class PlanPeekDetailsTest {
         teardown.setRampUp(0);
         teardown.setSamplerController(loop(LoopController.INFINITE_LOOP_COUNT));
         assertEquals("1 users · ramp-up 0s · ∞ loops", PlanPeekDetails.summary(teardown));
+
+        ThreadGroup expressionGroup = new ThreadGroup();
+        expressionGroup.setProperty(AbstractThreadGroup.NUM_THREADS, " ${__P(users,50)} ");
+        expressionGroup.setProperty(ThreadGroup.RAMP_TIME, " ${RAMP} ");
+        LoopController expressionLoop = loop(10);
+        expressionGroup.setSamplerController(expressionLoop);
+        assertEquals("${__P(users,50)} users · ramp-up ${RAMP}s · 10 loops",
+                PlanPeekDetails.summary(expressionGroup));
     }
 
     @Test
     void summarizesFiniteAndInfiniteLoopControllers() {
         assertEquals("4 loops", PlanPeekDetails.summary(loop(4)));
         assertEquals("infinite", PlanPeekDetails.summary(loop(LoopController.INFINITE_LOOP_COUNT)));
+        LoopController expressionLoop = loop(1);
+        expressionLoop.setProperty(LoopController.LOOPS, " ${__P(loops,10)} ");
+        assertEquals("${__P(loops,10)} loops", PlanPeekDetails.summary(expressionLoop));
         assertEquals("", PlanPeekDetails.summary(new TestPlan()));
+    }
+
+    @Test
+    void usesQuestionMarksForBlankThreadGroupAndLoopValues() {
+        ThreadGroup group = new ThreadGroup();
+        group.setProperty(AbstractThreadGroup.NUM_THREADS, " ");
+        group.setProperty(ThreadGroup.RAMP_TIME, "");
+        LoopController loop = loop(1);
+        loop.setProperty(LoopController.LOOPS, "");
+        group.setSamplerController(loop);
+        assertEquals("? users · ramp-up ?s · ? loops", PlanPeekDetails.summary(group));
+
+        assertEquals("? loops", PlanPeekDetails.summary(loop));
     }
 
     @Test
