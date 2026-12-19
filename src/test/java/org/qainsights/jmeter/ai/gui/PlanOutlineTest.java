@@ -165,7 +165,6 @@ class PlanOutlineTest {
 
                 InOrder calls = inOrder(guiPackage);
                 calls.verify(guiPackage).updateCurrentNode();
-                calls.verify(guiPackage).refreshCurrentGui();
             });
         } finally {
             if (previous == null) {

@@ -67,11 +67,6 @@ final class PlanOutline {
         } catch (RuntimeException exception) {
             log.warn("Could not update the current JMeter node before building the plan outline", exception);
         }
-        try {
-            guiPackage.refreshCurrentGui();
-        } catch (RuntimeException exception) {
-            log.warn("Could not refresh the current JMeter editor before building the plan outline", exception);
-        }
         JMeterTreeModel model = guiPackage.getTreeModel();
         if (model == null || !(model.getRoot() instanceof JMeterTreeNode root) || countElements(root) == 0) {
             return "";
