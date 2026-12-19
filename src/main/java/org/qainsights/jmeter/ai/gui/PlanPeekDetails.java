@@ -9,7 +9,6 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.apache.jmeter.assertions.Assertion;
-import org.apache.jmeter.config.Argument;
 import org.apache.jmeter.config.Arguments;
 import org.apache.jmeter.config.ConfigTestElement;
 import org.apache.jmeter.config.CSVDataSet;
@@ -141,7 +140,9 @@ final class PlanPeekDetails {
         }
         path = path == null ? "" : path.trim();
         if (path != null && ABSOLUTE_HTTP_URL.matcher(path).find()) {
-            return path;
+            StringBuilder absoluteUrl = new StringBuilder(path);
+            appendGetArguments(absoluteUrl, sampler, path);
+            return absoluteUrl.toString();
         }
         if (path.isBlank()) {
             path = "/";
@@ -211,18 +212,15 @@ final class PlanPeekDetails {
         if (!"GET".equalsIgnoreCase(sampler.getMethod()) || path.contains("?")) {
             return;
         }
-        Arguments arguments = sampler.getArguments();
-        if (arguments == null || arguments.getArgumentCount() == 0) {
+        String contentEncoding = sampler.getPropertyAsString(HTTPSamplerBase.CONTENT_ENCODING);
+        if (contentEncoding == null || contentEncoding.isBlank()) {
+            contentEncoding = "UTF-8";
+        }
+        String query = sampler.getQueryString(contentEncoding);
+        if (query.isEmpty()) {
             return;
         }
-        url.append('?');
-        for (int i = 0; i < arguments.getArgumentCount(); i++) {
-            if (i > 0) {
-                url.append('&');
-            }
-            Argument argument = arguments.getArgument(i);
-            url.append(argument.getName()).append('=').append(argument.getValue());
-        }
+        url.append('?').append(query);
     }
 
     private static List<String> assertions(JMeterTreeNode node) {

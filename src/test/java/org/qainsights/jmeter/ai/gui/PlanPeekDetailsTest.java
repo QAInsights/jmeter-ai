@@ -19,6 +19,7 @@ import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.apache.jmeter.protocol.http.config.gui.HttpDefaultsGui;
 import org.apache.jmeter.protocol.http.sampler.HTTPSamplerBase;
 import org.apache.jmeter.protocol.http.sampler.HTTPSamplerProxy;
+import org.apache.jmeter.protocol.http.util.HTTPArgument;
 import org.apache.jmeter.testelement.TestElement;
 import org.apache.jmeter.testelement.TestPlan;
 import org.apache.jmeter.testelement.property.CollectionProperty;
@@ -264,7 +265,7 @@ class PlanPeekDetailsTest {
     }
 
     @Test
-    void appendsRawGetArgumentsWhenPathHasNoQuery() {
+    void encodesGetArgumentsUsingJMeterQueryString() {
         HTTPSamplerProxy sampler = new HTTPSamplerProxy();
         sampler.setProtocol("http");
         sampler.setDomain("example.test");
@@ -277,8 +278,50 @@ class PlanPeekDetailsTest {
         sampler.setArguments(arguments);
         JMeterTreeNode request = node(sampler);
 
-        assertEquals("http://example.test/search?q=hello world&sort=last name",
+        assertEquals("http://example.test/search?q=hello+world&sort=last+name",
                 PlanPeekDetails.of(request, request).url());
+    }
+
+    @Test
+    void alwaysEncodedGetValuesKeepReservedCharactersInOneField() {
+        HTTPSamplerProxy sampler = new HTTPSamplerProxy();
+        sampler.setMethod("GET");
+        sampler.setPath("/search");
+        Arguments arguments = new Arguments();
+        arguments.addArgument(new HTTPArgument("value", "a&b"));
+        sampler.setArguments(arguments);
+        JMeterTreeNode request = node(sampler);
+
+        assertEquals("/search?value=a%26b", PlanPeekDetails.of(request, request).url());
+    }
+
+    @Test
+    void nonEncodedGetValuesKeepLiteralPercentSequences() {
+        HTTPSamplerProxy sampler = new HTTPSamplerProxy();
+        sampler.setMethod("GET");
+        sampler.setPath("/search");
+        HTTPArgument argument = new HTTPArgument("value", "a%26b");
+        argument.setAlwaysEncoded(false);
+        Arguments arguments = new Arguments();
+        arguments.addArgument(argument);
+        sampler.setArguments(arguments);
+        JMeterTreeNode request = node(sampler);
+
+        assertEquals("/search?value=a%26b", PlanPeekDetails.of(request, request).url());
+    }
+
+    @Test
+    void getQueryStringKeepsArgumentsAsSeparateFields() {
+        HTTPSamplerProxy sampler = new HTTPSamplerProxy();
+        sampler.setMethod("GET");
+        sampler.setPath("/search");
+        Arguments arguments = new Arguments();
+        arguments.addArgument(new Argument("first", "one"));
+        arguments.addArgument(new Argument("second", "two"));
+        sampler.setArguments(arguments);
+        JMeterTreeNode request = node(sampler);
+
+        assertEquals("/search?first=one&second=two", PlanPeekDetails.of(request, request).url());
     }
 
     @Test
