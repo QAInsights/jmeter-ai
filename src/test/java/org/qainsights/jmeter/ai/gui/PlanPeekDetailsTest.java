@@ -797,6 +797,84 @@ class PlanPeekDetailsTest {
     }
 
     @Test
+    void resolvesNestedFragmentCallersTransitively() {
+        JMeterTreeNode root = node(new TestPlan("Test Plan"));
+        JMeterTreeNode groupA = node(new ThreadGroup());
+        root.add(groupA);
+        CSVDataSet csv = new CSVDataSet();
+        csv.setName("Group A CSV");
+        csv.setProperty("variableNames", "callerCode");
+        groupA.add(node(csv));
+
+        TestFragmentController firstFragmentElement = new TestFragmentController();
+        firstFragmentElement.setName("First fragment");
+        JMeterTreeNode firstFragment = node(firstFragmentElement);
+        root.add(firstFragment);
+        TestFragmentController secondFragmentElement = new TestFragmentController();
+        secondFragmentElement.setName("Second fragment");
+        JMeterTreeNode secondFragment = node(secondFragmentElement);
+        firstFragment.add(secondFragment);
+
+        ModuleController firstCaller = new ModuleController();
+        firstCaller.setName("Group A caller");
+        firstCaller.setProperty(new CollectionProperty(
+                "ModuleController.node_path", List.of("Root", "Test Plan", "First fragment")));
+        groupA.add(node(firstCaller));
+        ModuleController nestedCaller = new ModuleController();
+        nestedCaller.setName("Nested caller");
+        nestedCaller.setProperty(new CollectionProperty(
+                "ModuleController.node_path", List.of("Root", "Test Plan", "First fragment", "Second fragment")));
+        firstFragment.add(node(nestedCaller));
+
+        HTTPSamplerProxy sampler = new HTTPSamplerProxy();
+        sampler.setPath("/${callerCode}");
+        JMeterTreeNode request = node(sampler);
+        secondFragment.add(request);
+
+        assertEquals("Group A CSV", PlanPeekDetails.of(request, root).variables().get(0).source());
+    }
+
+    @Test
+    void nestedFragmentCallerCyclesTerminateWithoutSelectingUnrelatedGroupVariables() {
+        JMeterTreeNode root = node(new TestPlan("Test Plan"));
+        JMeterTreeNode unrelatedGroup = node(new ThreadGroup());
+        root.add(unrelatedGroup);
+        CSVDataSet csv = new CSVDataSet();
+        csv.setName("Unrelated CSV");
+        csv.setProperty("variableNames", "token");
+        unrelatedGroup.add(node(csv));
+
+        TestFragmentController firstFragmentElement = new TestFragmentController();
+        firstFragmentElement.setName("First fragment");
+        JMeterTreeNode firstFragment = node(firstFragmentElement);
+        root.add(firstFragment);
+        TestFragmentController secondFragmentElement = new TestFragmentController();
+        secondFragmentElement.setName("Second fragment");
+        JMeterTreeNode secondFragment = node(secondFragmentElement);
+        root.add(secondFragment);
+
+        ModuleController firstCaller = new ModuleController();
+        firstCaller.setName("Calls second fragment");
+        firstCaller.setProperty(new CollectionProperty(
+                "ModuleController.node_path", List.of("Root", "Test Plan", "Second fragment")));
+        firstFragment.add(node(firstCaller));
+        ModuleController secondCaller = new ModuleController();
+        secondCaller.setName("Calls first fragment");
+        secondCaller.setProperty(new CollectionProperty(
+                "ModuleController.node_path", List.of("Root", "Test Plan", "First fragment")));
+        secondFragment.add(node(secondCaller));
+
+        HTTPSamplerProxy sampler = new HTTPSamplerProxy();
+        sampler.setPath("/${token}");
+        JMeterTreeNode request = node(sampler);
+        secondFragment.add(request);
+
+        PlanPeekDetails.VariableUse variable = PlanPeekDetails.of(request, root).variables().get(0);
+        assertEquals(PlanPeekDetails.Confidence.UNDEFINED, variable.confidence());
+        assertNull(variable.source());
+    }
+
+    @Test
     void readingEveryPlanNodeDoesNotMutateElementPropertiesOrModuleControllerFields() {
         JMeterTreeNode root = node(new TestPlan("Test Plan"));
         ThreadGroup groupElement = new ThreadGroup();

@@ -1,7 +1,9 @@
 package org.qainsights.jmeter.ai.gui;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Enumeration;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -407,6 +409,20 @@ final class PlanPeekDetails {
         if (root == null) {
             return callerGroups;
         }
+        Set<JMeterTreeNode> visitedFragments = Collections.newSetFromMap(new IdentityHashMap<>());
+        collectCallerThreadGroups(node, root, callerGroups, visitedFragments);
+        return callerGroups;
+    }
+
+    private static void collectCallerThreadGroups(
+            JMeterTreeNode node,
+            JMeterTreeNode root,
+            List<JMeterTreeNode> callerGroups,
+            Set<JMeterTreeNode> visitedFragments) {
+        JMeterTreeNode fragment = nearestTestFragment(node);
+        if (fragment != null && !visitedFragments.add(fragment)) {
+            return;
+        }
         Enumeration<?> nodes = root.preorderEnumeration();
         while (nodes.hasMoreElements()) {
             JMeterTreeNode candidate = (JMeterTreeNode) nodes.nextElement();
@@ -416,11 +432,27 @@ final class PlanPeekDetails {
                 continue;
             }
             JMeterTreeNode threadGroup = ParameterPlacement.threadGroupOf(candidate);
-            if (threadGroup != null && !containsIdentity(callerGroups, threadGroup)) {
-                callerGroups.add(threadGroup);
+            if (threadGroup != null) {
+                if (!containsIdentity(callerGroups, threadGroup)) {
+                    callerGroups.add(threadGroup);
+                }
+            } else {
+                JMeterTreeNode callerFragment = nearestTestFragment(candidate);
+                if (callerFragment != null) {
+                    collectCallerThreadGroups(callerFragment, root, callerGroups, visitedFragments);
+                }
             }
         }
-        return callerGroups;
+    }
+
+    private static JMeterTreeNode nearestTestFragment(JMeterTreeNode node) {
+        for (JMeterTreeNode current = node; current != null;
+                current = current.getParent() instanceof JMeterTreeNode parent ? parent : null) {
+            if (current.getTestElement() instanceof TestFragmentController) {
+                return current;
+            }
+        }
+        return null;
     }
 
     private static boolean targetsNodeOrAncestor(ModuleController module, JMeterTreeNode node) {
