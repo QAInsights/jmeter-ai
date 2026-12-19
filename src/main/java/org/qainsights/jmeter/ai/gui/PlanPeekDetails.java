@@ -16,6 +16,7 @@ import org.apache.jmeter.config.CSVDataSet;
 import org.apache.jmeter.control.Controller;
 import org.apache.jmeter.control.IfController;
 import org.apache.jmeter.control.LoopController;
+import org.apache.jmeter.control.ModuleController;
 import org.apache.jmeter.control.WhileController;
 import org.apache.jmeter.extractor.BoundaryExtractor;
 import org.apache.jmeter.extractor.RegexExtractor;
@@ -275,6 +276,8 @@ final class PlanPeekDetails {
         }
         int nodeIndex = identityIndexOf(preorder, node);
         JMeterTreeNode selectedThreadGroup = ParameterPlacement.threadGroupOf(node);
+        List<JMeterTreeNode> callerThreadGroups = selectedThreadGroup == null
+                ? callerThreadGroups(node, root) : List.of();
         JMeterTreeNode headerFallback = null;
         int headerFallbackIndex = -1;
         JMeterTreeNode precedingRuntime = null;
@@ -290,7 +293,7 @@ final class PlanPeekDetails {
             JMeterTreeNode candidate = preorder.get(i);
             TestElement element = candidate.getTestElement();
             if (!isEnabledInTree(candidate)
-                    || !isInThreadGroupScope(candidate, selectedThreadGroup)) {
+                    || !isInThreadGroupScope(candidate, selectedThreadGroup, callerThreadGroups)) {
                 continue;
             }
             if (isPossibleCsvHeaderDefiner(element)) {
@@ -370,12 +373,95 @@ final class PlanPeekDetails {
         return true;
     }
 
-    private static boolean isInThreadGroupScope(JMeterTreeNode candidate, JMeterTreeNode selectedThreadGroup) {
-        if (selectedThreadGroup == null || candidate.getTestElement() instanceof Arguments) {
+    private static boolean isInThreadGroupScope(
+            JMeterTreeNode candidate,
+            JMeterTreeNode selectedThreadGroup,
+            List<JMeterTreeNode> callerThreadGroups) {
+        if (candidate.getTestElement() instanceof Arguments) {
             return true;
         }
         JMeterTreeNode candidateThreadGroup = ParameterPlacement.threadGroupOf(candidate);
+        if (selectedThreadGroup == null) {
+            return callerThreadGroups.isEmpty()
+                    || candidateThreadGroup == null
+                    || containsIdentity(callerThreadGroups, candidateThreadGroup);
+        }
         return candidateThreadGroup == null || candidateThreadGroup == selectedThreadGroup;
+    }
+
+    private static List<JMeterTreeNode> callerThreadGroups(JMeterTreeNode node, JMeterTreeNode root) {
+        List<JMeterTreeNode> callerGroups = new ArrayList<>();
+        if (root == null) {
+            return callerGroups;
+        }
+        Enumeration<?> nodes = root.preorderEnumeration();
+        while (nodes.hasMoreElements()) {
+            JMeterTreeNode candidate = (JMeterTreeNode) nodes.nextElement();
+            if (!isEnabledInTree(candidate)
+                    || !(candidate.getTestElement() instanceof ModuleController module)
+                    || !targetsNodeOrAncestor(module, node)) {
+                continue;
+            }
+            JMeterTreeNode threadGroup = ParameterPlacement.threadGroupOf(candidate);
+            if (threadGroup != null && !containsIdentity(callerGroups, threadGroup)) {
+                callerGroups.add(threadGroup);
+            }
+        }
+        return callerGroups;
+    }
+
+    private static boolean targetsNodeOrAncestor(ModuleController module, JMeterTreeNode node) {
+        JMeterTreeNode selectedNode = module.getSelectedNode();
+        if (selectedNode != null) {
+            return isAncestorOrSelf(selectedNode, node);
+        }
+        List<?> nodePath = module.getNodePath();
+        if (nodePath == null || nodePath.isEmpty()) {
+            return false;
+        }
+        for (JMeterTreeNode target = node; target != null;
+                target = target.getParent() instanceof JMeterTreeNode parent ? parent : null) {
+            if (nodePathMatches(nodePath, target)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isAncestorOrSelf(JMeterTreeNode ancestor, JMeterTreeNode node) {
+        for (JMeterTreeNode current = node; current != null;
+                current = current.getParent() instanceof JMeterTreeNode parent ? parent : null) {
+            if (current == ancestor) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean nodePathMatches(List<?> nodePath, JMeterTreeNode target) {
+        Object[] targetPath = target.getPath();
+        int offset = nodePath.size() - targetPath.length;
+        if (offset < 0) {
+            return false;
+        }
+        for (int i = 0; i < targetPath.length; i++) {
+            Object pathNode = targetPath[i];
+            String targetName = pathNode instanceof JMeterTreeNode treeNode
+                    ? treeNode.getName() : String.valueOf(pathNode);
+            if (!targetName.equals(String.valueOf(nodePath.get(offset + i)))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean containsIdentity(List<JMeterTreeNode> nodes, JMeterTreeNode target) {
+        for (JMeterTreeNode node : nodes) {
+            if (node == target) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean isConfigDefiner(TestElement element) {

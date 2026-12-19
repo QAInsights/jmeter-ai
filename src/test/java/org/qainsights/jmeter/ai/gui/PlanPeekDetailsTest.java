@@ -7,6 +7,7 @@ import org.apache.jmeter.config.CSVDataSet;
 import org.apache.jmeter.config.ConfigTestElement;
 import org.apache.jmeter.control.IfController;
 import org.apache.jmeter.control.LoopController;
+import org.apache.jmeter.control.ModuleController;
 import org.apache.jmeter.control.TestFragmentController;
 import org.apache.jmeter.control.WhileController;
 import org.apache.jmeter.extractor.BoundaryExtractor;
@@ -20,6 +21,7 @@ import org.apache.jmeter.protocol.http.sampler.HTTPSamplerBase;
 import org.apache.jmeter.protocol.http.sampler.HTTPSamplerProxy;
 import org.apache.jmeter.testelement.TestElement;
 import org.apache.jmeter.testelement.TestPlan;
+import org.apache.jmeter.testelement.property.CollectionProperty;
 import org.apache.jmeter.testelement.property.JMeterProperty;
 import org.apache.jmeter.testelement.property.MultiProperty;
 import org.apache.jmeter.testelement.property.PropertyIterator;
@@ -574,6 +576,80 @@ class PlanPeekDetailsTest {
         fragment.add(request);
 
         assertEquals("CSV users", PlanPeekDetails.of(request, root).variables().get(0).source());
+    }
+
+    @Test
+    void scopesTestFragmentVariablesToCallingThreadGroups() {
+        JMeterTreeNode root = node(new TestPlan("Test Plan"));
+        JMeterTreeNode groupA = node(new ThreadGroup());
+        JMeterTreeNode groupB = node(new ThreadGroup());
+        root.add(groupA);
+        root.add(groupB);
+
+        CSVDataSet csvA = new CSVDataSet();
+        csvA.setName("Group A CSV");
+        csvA.setVariableNames("callerCode");
+        groupA.add(node(csvA));
+        CSVDataSet csvB = new CSVDataSet();
+        csvB.setName("Group B CSV");
+        csvB.setVariableNames("callerCode");
+        groupB.add(node(csvB));
+
+        TestFragmentController fragmentElement = new TestFragmentController();
+        fragmentElement.setName("Shared fragment");
+        JMeterTreeNode fragment = node(fragmentElement);
+        root.add(fragment);
+        HTTPSamplerProxy sampler = new HTTPSamplerProxy();
+        sampler.setPath("/${callerCode}");
+        JMeterTreeNode request = node(sampler);
+        fragment.add(request);
+
+        ModuleController caller = new ModuleController();
+        caller.setName("Group A module");
+        caller.setSelectedNode(fragment);
+        groupA.add(node(caller));
+
+        assertEquals("Group A CSV", PlanPeekDetails.of(request, root).variables().get(0).source());
+    }
+
+    @Test
+    void scopesTestFragmentVariablesUsingModuleControllerSavedPath() {
+        JMeterTreeNode root = node(new TestPlan("Test Plan"));
+        JMeterTreeNode groupA = node(new ThreadGroup());
+        JMeterTreeNode groupB = node(new ThreadGroup());
+        root.add(groupA);
+        root.add(groupB);
+
+        CSVDataSet csvA = new CSVDataSet();
+        csvA.setName("Group A CSV");
+        csvA.setVariableNames("callerCode");
+        groupA.add(node(csvA));
+        CSVDataSet csvB = new CSVDataSet();
+        csvB.setName("Group B CSV");
+        csvB.setVariableNames("callerCode");
+        groupB.add(node(csvB));
+
+        TestFragmentController fragmentElement = new TestFragmentController();
+        fragmentElement.setName("Shared fragment");
+        JMeterTreeNode fragment = node(fragmentElement);
+        root.add(fragment);
+        HTTPSamplerProxy sampler = new HTTPSamplerProxy();
+        sampler.setPath("/${callerCode}");
+        JMeterTreeNode request = node(sampler);
+        fragment.add(request);
+
+        ModuleController caller = new ModuleController() {
+            @Override
+            public JMeterTreeNode getSelectedNode() {
+                return null;
+            }
+        };
+        caller.setName("Group A module");
+        caller.setProperty(new CollectionProperty(
+                "ModuleController.node_path", List.of("Root", "Test Plan", "Shared fragment")));
+        groupA.add(node(caller));
+
+        assertEquals("Group A CSV", PlanPeekDetails.of(request, root).variables().get(0).source());
     }
 
     @Test
