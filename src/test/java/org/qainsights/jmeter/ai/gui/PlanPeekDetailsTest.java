@@ -283,6 +283,33 @@ class PlanPeekDetailsTest {
     }
 
     @Test
+    void unresolvedOrUnsupportedDefaultContentEncodingFallsBackToUtf8() {
+        for (String encoding : new String[] {"${enc}", "not a valid charset name"}) {
+            JMeterTreeNode root = node(new TestPlan("Test Plan"));
+            JMeterTreeNode group = node(new ThreadGroup());
+            root.add(group);
+            ConfigTestElement defaults = new ConfigTestElement();
+            defaults.setProperty(TestElement.GUI_CLASS, HttpDefaultsGui.class.getName());
+            defaults.setProperty(HTTPSamplerBase.PATH, "/search");
+            defaults.setProperty(HTTPSamplerBase.CONTENT_ENCODING, encoding);
+            group.add(node(defaults));
+
+            HTTPSamplerProxy sampler = new HTTPSamplerProxy();
+            sampler.setMethod("GET");
+            sampler.setPath("");
+            HTTPArgument argument = new HTTPArgument("q", "a b");
+            argument.setMetaData("=");
+            Arguments arguments = new Arguments();
+            arguments.addArgument(argument);
+            sampler.setArguments(arguments);
+            JMeterTreeNode request = node(sampler);
+            group.add(request);
+
+            assertEquals("/search?q=a+b", PlanPeekDetails.of(request, root).url());
+        }
+    }
+
+    @Test
     void ignoresDisabledHttpDefaultsAndFallsBackToEnabledOuterDefaults() {
         JMeterTreeNode root = node(new TestPlan("Test Plan"));
         ConfigTestElement rootDefaults = new ConfigTestElement();

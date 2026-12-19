@@ -1,5 +1,7 @@
 package org.qainsights.jmeter.ai.gui;
 
+import java.nio.charset.Charset;
+import java.nio.charset.IllegalCharsetNameException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Enumeration;
@@ -180,11 +182,20 @@ final class PlanPeekDetails {
         if (contentEncoding.isBlank() && defaults != null) {
             contentEncoding = defaults.getPropertyAsString(HTTPSamplerBase.CONTENT_ENCODING).trim();
         }
-        if (contentEncoding.isBlank()) {
-            contentEncoding = "UTF-8";
-        }
+        contentEncoding = queryEncoding(contentEncoding);
         appendGetArguments(url, sampler, path, contentEncoding);
         return url.toString();
+    }
+
+    private static String queryEncoding(String contentEncoding) {
+        if (contentEncoding == null || contentEncoding.isBlank() || contentEncoding.contains("${")) {
+            return "UTF-8";
+        }
+        try {
+            return Charset.isSupported(contentEncoding) ? contentEncoding : "UTF-8";
+        } catch (IllegalCharsetNameException exception) {
+            return "UTF-8";
+        }
     }
 
     private static ConfigTestElement nearestHttpDefaults(JMeterTreeNode samplerNode) {
