@@ -4,6 +4,7 @@ import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.regex.Pattern;
 
 import javax.swing.SwingUtilities;
 
@@ -23,6 +24,8 @@ final class PlanOutline {
     private static final String TEST_PLAN_CONTEXT = "Here is the context of the current JMeter test plan";
     private static final int MAX_ELEMENTS = 200;
     private static final int MAX_CHARACTERS = 6000;
+    private static final Pattern URL_USERINFO =
+            Pattern.compile("(?i)\\b([a-z][a-z0-9+.-]*://)[^/\\s@]+@");
 
     private PlanOutline() {
     }
@@ -148,6 +151,9 @@ final class PlanOutline {
         }
         String name = element.getName();
         String summary = PlanPeekDetails.summary(element);
+        if (summary != null) {
+            summary = URL_USERINFO.matcher(summary).replaceAll("$1***@");
+        }
         StringBuilder line = new StringBuilder("  ".repeat(depth))
                 .append("- ").append(type).append(" \"").append(name == null ? "" : name).append('"');
         if (summary != null && !summary.isBlank()) {

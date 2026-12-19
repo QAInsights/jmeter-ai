@@ -175,6 +175,24 @@ class PlanOutlineTest {
             }
         }
     }
+
+    @Test
+    void redactsUrlUserinfoFromElementSummaries() {
+        TestPlanTree tree = planTree("Credentials");
+        HTTPSamplerProxy sampler = new HTTPSamplerProxy();
+        sampler.setName("Authenticated request");
+        sampler.setPath("https://user:pass@example.test/x");
+        tree.plan().add(node(sampler));
+
+        try (MockedStatic<GuiPackage> gui = mockStatic(GuiPackage.class)) {
+            gui.when(GuiPackage::getInstance).thenReturn(null);
+            String outline = PlanOutline.format(tree.root());
+            assertTrue(outline.contains(
+                    "- HTTPSamplerProxy \"Authenticated request\": GET https://***@example.test/x"));
+            assertFalse(outline.contains("user:pass"));
+        }
+    }
+
     @Test
     void attachChangesOnlyTheFinalUserTurnAndLeavesTheSourceHistoryUntouched() {
         List<String> history = List.of("first question", "first answer", "last question");
