@@ -341,6 +341,7 @@ public class AiChatPanel
     private SegmentedControl<WorkspaceView> workspaceViewSelector;
     private QuietButton peekPlanButton;
     private PlanPeekPanel planPeekPanel;
+    private JPanel mainContentPanel;
     private boolean agentView;
     private boolean workspaceViewSwitchPending;
     private boolean sidebarVisibleBeforeAgentView;
@@ -409,7 +410,7 @@ public class AiChatPanel
         modelSelectorPanel.setCliProviders(enabledCliProviders());
         loadModelsInBackground();
         sessionSidebar = createSessionSidebar();
-        JPanel mainContentPanel = new JPanel(new BorderLayout());
+        mainContentPanel = new JPanel(new BorderLayout());
         mainContentPanel.setOpaque(false);
         mainContentPanel.add(createChatPanel(largerFont), BorderLayout.CENTER);
         mainContentPanel.add(createBottomPanel(largerFont), BorderLayout.SOUTH);
@@ -1965,7 +1966,8 @@ public class AiChatPanel
                         if (switchWorkspaceView != null) {
                             switchWorkspaceView.run();
                         }
-                    });
+                    },
+                    this::planPeekReservedWidth);
         }
         planPeekPanel.setVisible(true);
         if (planPeekPanel.getParent() != this) {
@@ -1980,6 +1982,17 @@ public class AiChatPanel
 
     private boolean isPlanPeekOpen() {
         return planPeekPanel != null && planPeekPanel.getParent() == this;
+    }
+
+    private int planPeekReservedWidth() {
+        int sidebarWidth = 0;
+        if (sessionSidebar != null && sessionSidebar.isVisible()) {
+            sidebarWidth = sessionSidebar.getWidth();
+            if (sidebarWidth <= 0) {
+                sidebarWidth = sessionSidebar.getPreferredSize().width;
+            }
+        }
+        return sidebarWidth + (mainContentPanel == null ? 0 : mainContentPanel.getMinimumSize().width);
     }
 
     private void closePlanPeek(boolean returnFocus) {

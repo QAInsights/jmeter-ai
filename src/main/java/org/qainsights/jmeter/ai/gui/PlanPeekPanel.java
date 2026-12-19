@@ -19,6 +19,7 @@ import java.util.Arrays;
 import java.util.Enumeration;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.IntSupplier;
 
 import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
@@ -56,11 +57,13 @@ import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 
 final class PlanPeekPanel extends JPanel {
-    private static final int MIN_WIDTH = 340;
+    private static final int MIN_WIDTH = 200;
+    private static final int PREFERRED_MIN_WIDTH = 240;
     private static final int MAX_WIDTH = 380;
 
     private final Runnable closeAction;
     private final Runnable switchWorkspaceView;
+    private final IntSupplier reservedWidth;
     private final JTree tree = new JTree(emptyTreeModel());
     private final JLabel title = new JLabel("Test plan");
     private final JLabel livePlan = new JLabel("Live plan · includes unsaved edits");
@@ -106,10 +109,11 @@ final class PlanPeekPanel extends JPanel {
         return value != null && BasicHTML.isHTMLString(value) ? "\u200B" + value : value;
     }
 
-    PlanPeekPanel(Runnable closeAction, Runnable switchWorkspaceView) {
+    PlanPeekPanel(Runnable closeAction, Runnable switchWorkspaceView, IntSupplier reservedWidth) {
         super(new BorderLayout());
         this.closeAction = Objects.requireNonNull(closeAction);
         this.switchWorkspaceView = switchWorkspaceView;
+        this.reservedWidth = Objects.requireNonNull(reservedWidth);
         setOpaque(true);
 
         add(createHeader(), BorderLayout.NORTH);
@@ -208,7 +212,9 @@ final class PlanPeekPanel extends JPanel {
     public Dimension getPreferredSize() {
         Dimension preferred = super.getPreferredSize();
         int parentWidth = getParent() == null ? 0 : getParent().getWidth();
-        int width = Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, parentWidth / 3));
+        int width = Math.max(MIN_WIDTH, Math.min(
+                Math.min(MAX_WIDTH, Math.max(PREFERRED_MIN_WIDTH, parentWidth / 3)),
+                parentWidth - reservedWidth.getAsInt()));
         return new Dimension(width, preferred.height);
     }
 

@@ -66,7 +66,7 @@ class PlanPeekPanelTest {
                 singleton.when(GuiPackage::getInstance).thenReturn(gui);
                 JFrame frame = new JFrame();
                 frame.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
-                PlanPeekPanel panel = new PlanPeekPanel(() -> { }, null);
+                PlanPeekPanel panel = new PlanPeekPanel(() -> { }, null, () -> 440);
                 frame.add(panel);
                 try {
                     frame.setSize(600, 700);
@@ -123,7 +123,7 @@ class PlanPeekPanelTest {
                 singleton.when(GuiPackage::getInstance).thenReturn(gui);
                 JFrame frame = new JFrame();
                 frame.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
-                PlanPeekPanel panel = new PlanPeekPanel(() -> { }, null);
+                PlanPeekPanel panel = new PlanPeekPanel(() -> { }, null, () -> 440);
                 frame.add(panel);
                 try {
                     frame.setSize(800, 700);
@@ -177,7 +177,7 @@ class PlanPeekPanelTest {
                 singleton.when(GuiPackage::getInstance).thenReturn(gui);
                 JFrame frame = new JFrame();
                 frame.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
-                PlanPeekPanel panel = new PlanPeekPanel(() -> { }, null);
+                PlanPeekPanel panel = new PlanPeekPanel(() -> { }, null, () -> 440);
                 frame.add(panel);
                 try {
                     frame.setSize(800, 700);
@@ -199,6 +199,20 @@ class PlanPeekPanelTest {
                     frame.dispose();
                 }
             }
+        });
+    }
+
+    @Test
+    void preferredWidthReservesSidebarAndChatMinimum() throws Exception {
+        onEdt(() -> {
+            JPanel parent = new JPanel();
+            parent.setSize(600, 700);
+            PlanPeekPanel panel = new PlanPeekPanel(() -> { }, null, () -> 190 + 250);
+            parent.add(panel);
+            assertEquals(200, panel.getPreferredSize().width);
+
+            parent.setSize(1400, 700);
+            assertEquals(380, panel.getPreferredSize().width);
         });
     }
 
