@@ -43,6 +43,16 @@ public final class FeatherWandToolbar {
         return KeyStroke.getKeyStroke(KeyEvent.VK_A, modifiers);
     }
 
+    public static String viewShortcutHint() {
+        return isMac() ? "\u2318\u21E7J" : "Ctrl+Shift+J";
+    }
+
+    public static KeyStroke viewKeyStroke() {
+        int modifiers = Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx()
+                | InputEvent.SHIFT_DOWN_MASK;
+        return KeyStroke.getKeyStroke(KeyEvent.VK_J, modifiers);
+    }
+
     /**
      * Binds {@link #toggleKeyStroke()} on the given root pane so the panel can
      * be toggled from anywhere in the window. This is the single binding
@@ -60,6 +70,20 @@ public final class FeatherWandToolbar {
             @Override
             public void actionPerformed(ActionEvent e) {
                 toggle.run();
+            }
+        });
+    }
+
+    static void installViewBinding(JRootPane root, Runnable toggleView) {
+        if (root == null || toggleView == null) {
+            return;
+        }
+        String key = "feather-wand-toggle-view";
+        root.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(viewKeyStroke(), key);
+        root.getActionMap().put(key, new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                toggleView.run();
             }
         });
     }

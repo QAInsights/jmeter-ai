@@ -1998,6 +1998,7 @@ class AiChatPanelTest {
                 var transcriptFont = transcript.getFont();
                 int preferredFloatingWidth = panel.preferredFloatingWidth();
                 assertTrue(preferredFloatingWidth >= panel.getPreferredSize().width);
+                composer.setText("draft stays here");
                 panel.addUserToConversationHistory("Rename Group C");
                 var current = panel.beginAgentUndoScope();
                 var releases = new java.util.concurrent.atomic.AtomicInteger();
@@ -2019,6 +2020,7 @@ class AiChatPanelTest {
                     assertEquals(titleFont, title.getFont());
                     assertEquals(transcriptFont, transcript.getFont());
                     assertEquals(preferredFloatingWidth, panel.preferredFloatingWidth());
+                    assertEquals("draft stays here", composer.getText());
                     assertEquals(floating, SwingUtilities.getWindowAncestor(panel.dialogParent()));
                     panel.preserveUndoOnRemoval(() -> floating.setContentPane(new javax.swing.JPanel()));
                     assertTrue(current.getAsBoolean());
@@ -2030,12 +2032,49 @@ class AiChatPanelTest {
                 SidePanelDock.dock(content, panel, 0.7, 800);
                 frame.pack();
                 assertTrue(undo.isEnabled());
+                assertEquals("draft stays here", composer.getText());
                 frame.dispose();
                 assertFalse(undo.isEnabled());
                 assertFalse(current.getAsBoolean());
                 assertEquals(1, releases.get());
             } finally {
                 frame.dispose();
+            }
+            return null;
+        });
+    }
+
+    @Test
+    void agentViewShowsSidebarAndViewSelectorWithoutPersistingSidebarPreference() throws Exception {
+        callOnEdtWithPanelConfig(() -> {
+            try (var properties = mockStatic(org.qainsights.jmeter.ai.utils.UserPropertiesWriter.class)) {
+                AiChatPanel panel = new AiChatPanel();
+                panel.configurePanelPlacement(() -> { }, () -> { }, false);
+                boolean sidebarWasVisible = panel.isSessionsSidebarVisible();
+                var switches = new java.util.concurrent.atomic.AtomicInteger();
+
+                panel.setAgentView(true, switches::incrementAndGet);
+
+                assertTrue(panel.isSessionsSidebarVisible());
+                assertFalse((boolean) panelField(panel, "sidebarUserToggled"));
+                assertFalse(findButton(panel, "Pop out (" + AiChatPanel.shortcutHint("D") + ")").isVisible());
+                assertFalse(findButton(panel, "Agent view (" + FeatherWandToolbar.viewShortcutHint() + ")").isVisible());
+                java.awt.Component selector = (java.awt.Component) panelField(panel, "workspaceViewSelector");
+                assertNotNull(selector);
+                assertTrue(selector.isVisible());
+                assertTrue(((javax.swing.AbstractButton) ((java.awt.Container) selector).getComponent(0))
+                        .isSelected());
+                ((javax.swing.AbstractButton) ((java.awt.Container) selector).getComponent(1)).doClick(0);
+                assertEquals(1, switches.get());
+
+                panel.setAgentView(false, null);
+
+                assertEquals(sidebarWasVisible, panel.isSessionsSidebarVisible());
+                assertTrue(findButton(panel, "Pop out (" + AiChatPanel.shortcutHint("D") + ")").isVisible());
+                assertTrue(findButton(panel,
+                        "Agent view (" + FeatherWandToolbar.viewShortcutHint() + ")").isVisible());
+                assertFalse(selector.isVisible());
+                properties.verifyNoInteractions();
             }
             return null;
         });
@@ -2243,11 +2282,14 @@ class AiChatPanelTest {
                             panelField(panel, "sidebarToggleButton");
                     javax.swing.AbstractButton placement = (javax.swing.AbstractButton)
                             panelField(panel, "panelPlacementButton");
+                    javax.swing.AbstractButton agentView = (javax.swing.AbstractButton)
+                            panelField(panel, "agentViewButton");
                     int previousRight = 0;
                     for (javax.swing.AbstractButton control : java.util.List.of(toggle,
                             findButtonByText(panel, "Record"),
                             findButton(panel, "More actions"),
                             findButton(panel, "Start a new conversation (" + AiChatPanel.shortcutHint("N") + ")"),
+                            agentView,
                             placement)) {
                         assertTrue(control.isVisible());
                         int x = SwingUtilities.convertPoint(control, 0, 0, header).x;
@@ -2281,12 +2323,15 @@ class AiChatPanelTest {
         javax.swing.JButton overflow = findButton(panel, "More actions");
         javax.swing.JButton newConversation = findButton(
                 panel, "Start a new conversation (" + AiChatPanel.shortcutHint("N") + ")");
+        javax.swing.JButton agentView = findButton(
+                panel, "Agent view (" + FeatherWandToolbar.viewShortcutHint() + ")");
         javax.swing.JButton popOut = findButton(panel, "Pop out (" + AiChatPanel.shortcutHint("D") + ")");
         javax.swing.AbstractButton record = findButtonByText(panel, "Record");
         RecordingControlPanel recordingControls = findComponent(panel, RecordingControlPanel.class);
 
         assertNotNull(overflow);
         assertNotNull(newConversation);
+        assertNotNull(agentView);
         assertNotNull(popOut);
         assertNotNull(record);
         assertNotNull(recordingControls);
@@ -2296,7 +2341,7 @@ class AiChatPanelTest {
         assertNull(recordingStatus.getToolTipText());
         int actionCenter = -1;
         for (javax.swing.AbstractButton button : java.util.List.of(
-                record, overflow, newConversation, popOut)) {
+                record, overflow, newConversation, agentView, popOut)) {
             java.awt.Point location = javax.swing.SwingUtilities.convertPoint(
                     button, 0, 0, panel);
             assertTrue(location.x >= 0);

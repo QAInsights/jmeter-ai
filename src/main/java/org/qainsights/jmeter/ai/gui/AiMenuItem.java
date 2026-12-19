@@ -190,11 +190,19 @@ public class AiMenuItem extends JMenuItem implements ActionListener {
             return;
         }
         FeatherWandToolbar.installToggleBinding(mainFrame.getRootPane(), this::toggleFromShortcut);
+        FeatherWandToolbar.installViewBinding(mainFrame.getRootPane(), this::toggleViewFromShortcut);
     }
 
     private void toggleFromShortcut() {
         Telemetry.record(TelemetryFeature.PANEL_TOGGLE_SHORTCUT);
         openAiChatPanel();
+    }
+
+    private void toggleViewFromShortcut() {
+        FeatherWandWindow window = chatWindow();
+        if (window != null) {
+            window.toggleView();
+        }
     }
 
     private int getPositionForIcon(Component[] toolbarComponents) {
