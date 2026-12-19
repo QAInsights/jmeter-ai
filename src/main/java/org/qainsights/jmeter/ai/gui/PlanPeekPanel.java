@@ -3,6 +3,7 @@ package org.qainsights.jmeter.ai.gui;
 import java.awt.AlphaComposite;
 import java.awt.BorderLayout;
 import java.awt.Color;
+import java.awt.Container;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
@@ -12,6 +13,7 @@ import java.awt.Graphics2D;
 import java.awt.Insets;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
+import java.awt.event.HierarchyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.beans.PropertyChangeListener;
@@ -103,7 +105,15 @@ final class PlanPeekPanel extends JPanel {
     private JMeterTreeModel boundModel;
     private JMeterTreeNode rootNode;
     private JMeterTreeNode selectedNode;
+    private Container widthParent;
     private boolean pinned;
+    private final ComponentAdapter parentResizeListener = new ComponentAdapter() {
+        @Override
+        public void componentResized(ComponentEvent event) {
+            revalidate();
+            repaint();
+        }
+    };
 
     static String plainText(String value) {
         return value != null && BasicHTML.isHTMLString(value) ? "\u200B" + value : value;
@@ -115,6 +125,11 @@ final class PlanPeekPanel extends JPanel {
         this.switchWorkspaceView = switchWorkspaceView;
         this.reservedWidth = Objects.requireNonNull(reservedWidth);
         setOpaque(true);
+        addHierarchyListener(event -> {
+            if ((event.getChangeFlags() & HierarchyEvent.PARENT_CHANGED) != 0) {
+                observeParentWidth();
+            }
+        });
 
         add(createHeader(), BorderLayout.NORTH);
 
@@ -212,10 +227,28 @@ final class PlanPeekPanel extends JPanel {
     public Dimension getPreferredSize() {
         Dimension preferred = super.getPreferredSize();
         int parentWidth = getParent() == null ? 0 : getParent().getWidth();
-        int width = Math.max(MIN_WIDTH, Math.min(
+        int availableWidth = Math.max(0, parentWidth - reservedWidth.getAsInt());
+        int width = Math.min(
                 Math.min(MAX_WIDTH, Math.max(PREFERRED_MIN_WIDTH, parentWidth / 3)),
-                parentWidth - reservedWidth.getAsInt()));
+                availableWidth);
+        if (width < MIN_WIDTH) {
+            width = 0;
+        }
         return new Dimension(width, preferred.height);
+    }
+
+    private void observeParentWidth() {
+        Container parent = getParent();
+        if (widthParent == parent) {
+            return;
+        }
+        if (widthParent != null) {
+            widthParent.removeComponentListener(parentResizeListener);
+        }
+        widthParent = parent;
+        if (widthParent != null) {
+            widthParent.addComponentListener(parentResizeListener);
+        }
     }
 
     @Override

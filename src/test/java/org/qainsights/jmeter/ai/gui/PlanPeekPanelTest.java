@@ -211,7 +211,10 @@ class PlanPeekPanelTest {
             parent.setSize(600, 700);
             PlanPeekPanel panel = new PlanPeekPanel(() -> { }, null, () -> 190 + 250);
             parent.add(panel);
-            assertEquals(200, panel.getPreferredSize().width);
+            int availableWidth = parent.getWidth() - 190 - 250;
+            int preferredWidth = panel.getPreferredSize().width;
+            assertEquals(0, preferredWidth);
+            assertTrue(preferredWidth <= availableWidth);
 
             parent.setSize(1400, 700);
             assertEquals(380, panel.getPreferredSize().width);
