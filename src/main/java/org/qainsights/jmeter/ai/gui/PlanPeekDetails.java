@@ -31,6 +31,7 @@ import org.apache.jmeter.testelement.property.MultiProperty;
 import org.apache.jmeter.testelement.property.PropertyIterator;
 import org.apache.jmeter.threads.AbstractThreadGroup;
 import org.apache.jmeter.threads.ThreadGroup;
+import org.qainsights.jmeter.ai.param.ParameterPlacement;
 
 final class PlanPeekDetails {
     private static final Pattern VARIABLE = Pattern.compile("\\$\\{([^{}]+)}");
@@ -194,12 +195,19 @@ final class PlanPeekDetails {
         if (root == null) {
             return null;
         }
+        JMeterTreeNode selectedGroup = ParameterPlacement.threadGroupOf(node);
         JMeterTreeNode best = null;
         int bestScopeDepth = -1;
         Enumeration<?> nodes = root.preorderEnumeration();
         while (nodes.hasMoreElements()) {
             JMeterTreeNode candidate = (JMeterTreeNode) nodes.nextElement();
-            if (!defines(candidate.getTestElement(), name)) {
+            TestElement element = candidate.getTestElement();
+            if (!defines(element, name)) {
+                continue;
+            }
+            // JMeter processes User Defined Variables across all groups before starting threads.
+            JMeterTreeNode sourceGroup = ParameterPlacement.threadGroupOf(candidate);
+            if (sourceGroup != null && sourceGroup != selectedGroup && !(element instanceof Arguments)) {
                 continue;
             }
             int scopeDepth = commonAncestorDepth(node, candidate);

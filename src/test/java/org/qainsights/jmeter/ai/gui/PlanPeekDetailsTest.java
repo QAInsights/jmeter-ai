@@ -214,6 +214,37 @@ class PlanPeekDetailsTest {
     }
 
     @Test
+    void ignoresOtherGroupsRuntimeVariablesButKeepsSharedUserDefinedVariables() {
+        JMeterTreeNode root = node(new TestPlan("Test Plan"));
+        JMeterTreeNode other = node(new SetupThreadGroup());
+        root.add(other);
+        RegexExtractor extractor = new RegexExtractor();
+        extractor.setName("Setup token");
+        extractor.setRefName("token");
+        other.add(node(extractor));
+        CSVDataSet csv = new CSVDataSet();
+        csv.setName("Setup data");
+        csv.setVariableNames("user");
+        other.add(node(csv));
+        Arguments shared = new Arguments();
+        shared.setName("Shared variables");
+        shared.addArgument("host", "example.test");
+        other.add(node(shared));
+
+        JMeterTreeNode group = node(new ThreadGroup());
+        root.add(group);
+        HTTPSamplerProxy sampler = new HTTPSamplerProxy();
+        sampler.setPath("/${token}/${user}/${host}");
+        JMeterTreeNode request = node(sampler);
+        group.add(request);
+
+        assertEquals(List.of(new PlanPeekDetails.VariableUse("token", null),
+                        new PlanPeekDetails.VariableUse("user", null),
+                        new PlanPeekDetails.VariableUse("host", "Shared variables")),
+                PlanPeekDetails.of(request, root).variables());
+    }
+
+    @Test
     void prefersAnAncestorScopedSiblingDefiner() {
         TestPlan plan = new TestPlan("Test Plan");
         Arguments globalVariables = new Arguments();
