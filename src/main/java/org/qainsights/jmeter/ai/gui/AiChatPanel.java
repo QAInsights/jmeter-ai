@@ -26,9 +26,12 @@ import java.util.function.BooleanSupplier;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicBoolean;
 import javax.swing.*;
+import javax.swing.event.TreeModelEvent;
+import javax.swing.event.TreeModelListener;
 import javax.swing.text.JTextComponent;
 import org.apache.jmeter.control.TransactionController;
 import org.apache.jmeter.gui.GuiPackage;
+import org.apache.jmeter.gui.tree.JMeterTreeModel;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.apache.jorphan.gui.JMeterUIDefaults;
 import org.apache.jmeter.testelement.TestPlan;
@@ -156,7 +159,32 @@ public class AiChatPanel
     private JTextComponent messageField;
     private InputBoxIntellisense intellisense;
     private JTree planTree;
-    private final PropertyChangeListener planTreeModelListener = event -> refreshSidebarPlan();
+    private final PropertyChangeListener planTreeModelListener = event -> {
+        refreshSidebarPlan();
+        refreshPeekPlanAvailability();
+    };
+    private JMeterTreeModel peekAvailabilityModel;
+    private final TreeModelListener peekAvailabilityListener = new TreeModelListener() {
+        @Override
+        public void treeNodesChanged(TreeModelEvent event) {
+            refreshPeekPlanAvailability();
+        }
+
+        @Override
+        public void treeNodesInserted(TreeModelEvent event) {
+            refreshPeekPlanAvailability();
+        }
+
+        @Override
+        public void treeNodesRemoved(TreeModelEvent event) {
+            refreshPeekPlanAvailability();
+        }
+
+        @Override
+        public void treeStructureChanged(TreeModelEvent event) {
+            refreshPeekPlanAvailability();
+        }
+    };
     private InputOptionsRow inputOptionsRow;
     private QueueStrip queueStrip;
     private InteractionModeSelector interactionModeSelector;
@@ -1912,6 +1940,7 @@ public class AiChatPanel
         } else {
             closePlanPeek(false);
             agentView = false;
+            observePeekModel(null);
             workspaceViewSwitchPending = false;
             switchWorkspaceView = null;
             workspaceViewSelector.setVisible(false);
@@ -1924,10 +1953,8 @@ public class AiChatPanel
         updateHeaderDensity(headerPanel.getWidth());
     }
 
-    private boolean hasOpenTestPlan() {
-        GuiPackage guiPackage = GuiPackage.getInstance();
-        if (guiPackage == null || guiPackage.getTreeModel() == null
-                || !(guiPackage.getTreeModel().getRoot() instanceof JMeterTreeNode root)) {
+    private boolean hasOpenTestPlan(JMeterTreeModel model) {
+        if (model == null || !(model.getRoot() instanceof JMeterTreeNode root)) {
             return false;
         }
         if (root.getTestElement() instanceof TestPlan) {
@@ -1941,13 +1968,36 @@ public class AiChatPanel
         return false;
     }
 
-    private void refreshPeekPlanAvailability() {
-        if (peekPlanButton == null) {
+    private void observePeekModel(JMeterTreeModel model) {
+        if (peekAvailabilityModel == model) {
             return;
         }
-        boolean available = hasOpenTestPlan();
+        if (peekAvailabilityModel != null) {
+            peekAvailabilityModel.removeTreeModelListener(peekAvailabilityListener);
+        }
+        peekAvailabilityModel = model;
+        if (model != null) {
+            model.addTreeModelListener(peekAvailabilityListener);
+        }
+    }
+
+    private void refreshPeekPlanAvailability() {
+        if (!agentView || peekPlanButton == null) {
+            return;
+        }
+        GuiPackage gui = GuiPackage.getInstance();
+        JMeterTreeModel model = gui == null ? null : gui.getTreeModel();
+        observePeekModel(model);
+        boolean available = hasOpenTestPlan(model);
         peekPlanButton.setEnabled(available);
         peekPlanButton.setToolTipText(available ? "Peek plan" : "Open a test plan to peek");
+        if (isPlanPeekOpen()) {
+            if (available) {
+                planPeekPanel.bindModel();
+            } else {
+                closePlanPeek(false);
+            }
+        }
     }
 
     private void togglePlanPeek() {
@@ -2872,10 +2922,12 @@ public class AiChatPanel
                 refreshSidebarPlan();
             }
         }
+        refreshPeekPlanAvailability();
     }
 
     @Override
     public void removeNotify() {
+        observePeekModel(null);
         if (smokeRuns != null) {
             smokeRuns.close();
             smokeRuns = null;

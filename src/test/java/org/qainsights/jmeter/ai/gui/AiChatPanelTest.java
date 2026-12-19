@@ -4,6 +4,7 @@ import com.github.weisj.darklaf.DarkLaf;
 import com.github.weisj.darklaf.LafManager;
 import com.github.weisj.darklaf.theme.DarculaTheme;
 import com.github.weisj.darklaf.theme.IntelliJTheme;
+import java.awt.BorderLayout;
 import java.awt.Dimension;
 import java.awt.GraphicsEnvironment;
 import java.awt.Insets;
@@ -32,8 +33,11 @@ import javax.swing.JComponent;
 import javax.swing.JFrame;
 import javax.swing.KeyStroke;
 import javax.swing.JPanel;
+import javax.swing.JSplitPane;
 import javax.swing.JTextArea;
 import javax.swing.JTextPane;
+import javax.swing.JToolBar;
+import javax.swing.JTree;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 
@@ -45,7 +49,11 @@ import com.openai.models.ErrorObject;
 import com.openai.models.chat.completions.ChatCompletion;
 import com.openai.models.chat.completions.ChatCompletionCreateParams;
 import org.apache.jmeter.gui.GuiPackage;
+import org.apache.jmeter.gui.JMeterGUIComponent;
+import org.apache.jmeter.gui.MainFrame;
+import org.apache.jmeter.gui.tree.JMeterTreeListener;
 import org.apache.jmeter.gui.tree.JMeterTreeModel;
+import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.apache.jorphan.gui.JFactory;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -2052,6 +2060,40 @@ class AiChatPanelTest {
     }
 
     @Test
+    void leavingAgentViewRestoresPanelVisibilityOnEachVisit() throws Exception {
+        onEdtWithPanelConfig(() -> {
+            AiChatPanel panel = new AiChatPanel();
+            JPanel content = new JPanel(new BorderLayout());
+            JPanel workspace = new JPanel();
+            JToolBar toolbar = new JToolBar();
+            workspace.add(toolbar);
+            content.add(workspace, BorderLayout.CENTER);
+            MainFrame main = mock(MainFrame.class);
+            when(main.getContentPane()).thenReturn(content);
+            when(main.getInsets()).thenReturn(new Insets(0, 0, 0, 0));
+            GuiPackage gui = mock(GuiPackage.class);
+            when(gui.getMainToolbar()).thenReturn(toolbar);
+            try (var singleton = mockStatic(GuiPackage.class)) {
+                singleton.when(GuiPackage::getInstance).thenReturn(gui);
+                FeatherWandWindow window = new FeatherWandWindow(main, panel, () -> { });
+
+                assertTrue(window.enterAgentView());
+                assertSame(content, panel.getParent());
+                window.exitAgentView();
+                assertSame(content, workspace.getParent());
+                assertNull(panel.getParent());
+
+                assertTrue(window.open());
+                assertTrue(window.enterAgentView());
+                window.exitAgentView();
+                JSplitPane dock = assertInstanceOf(JSplitPane.class, panel.getParent());
+                assertSame(workspace, dock.getLeftComponent());
+                assertSame(panel, dock.getRightComponent());
+            }
+        });
+    }
+
+    @Test
     void agentViewShowsSidebarAndViewSelectorWithoutPersistingSidebarPreference() throws Exception {
         callOnEdtWithPanelConfig(() -> {
             try (var properties = mockStatic(org.qainsights.jmeter.ai.utils.UserPropertiesWriter.class)) {
@@ -2142,6 +2184,56 @@ class AiChatPanelTest {
                 assertFalse(peek.isEnabled());
             }
             return null;
+        });
+    }
+
+    @Test
+    void peekTracksPlanChangesAndModelReplacementWhileInAgentView() throws Exception {
+        onEdtWithPanelConfig(() -> {
+            JMeterTreeModel model = new JMeterTreeModel();
+            JMeterTreeNode root = new JMeterTreeNode(new org.apache.jmeter.config.Arguments(), model);
+            model.setRoot(root);
+            JTree tree = new JTree(model);
+            JMeterTreeListener listener = mock(JMeterTreeListener.class);
+            when(listener.getJTree()).thenReturn(tree);
+            GuiPackage gui = mock(GuiPackage.class);
+            when(gui.getTreeListener()).thenReturn(listener);
+            when(gui.getTreeModel()).thenAnswer(invocation -> tree.getModel());
+            when(gui.getGui(any(org.apache.jmeter.testelement.TestElement.class)))
+                    .thenReturn(mock(JMeterGUIComponent.class));
+            try (var singleton = mockStatic(GuiPackage.class)) {
+                singleton.when(GuiPackage::getInstance).thenReturn(gui);
+                AiChatPanel panel = new AiChatPanel();
+                panel.addNotify();
+                try {
+                    panel.setAgentView(true, () -> { });
+                    var peek = findButton(panel, "Open a test plan to peek");
+                    assertFalse(peek.isEnabled());
+
+                    JMeterTreeNode plan = new JMeterTreeNode(new org.apache.jmeter.testelement.TestPlan(), model);
+                    model.insertNodeInto(plan, root, 0);
+                    assertTrue(peek.isEnabled());
+                    assertEquals("Peek plan", peek.getToolTipText());
+                    peek.doClick(0);
+                    assertTrue(peek.isSelected());
+
+                    root.removeAllChildren();
+                    model.reload();
+                    assertFalse(peek.isEnabled());
+                    assertFalse(peek.isSelected());
+                    assertEquals("Open a test plan to peek", peek.getToolTipText());
+
+                    JMeterTreeModel replacement = new JMeterTreeModel();
+                    int initialListeners = replacement.getTreeModelListeners().length;
+                    tree.setModel(replacement);
+                    assertTrue(peek.isEnabled());
+                    panel.setAgentView(false, null);
+                    tree.setModel(model);
+                    assertEquals(initialListeners, replacement.getTreeModelListeners().length);
+                } finally {
+                    panel.removeNotify();
+                }
+            }
         });
     }
 

@@ -44,6 +44,7 @@ import org.apache.jmeter.testelement.property.PropertyIterator;
 import org.apache.jmeter.testelement.property.TestElementProperty;
 import org.apache.jmeter.threads.AbstractThreadGroup;
 import org.apache.jmeter.threads.ThreadGroup;
+import org.qainsights.jmeter.ai.param.ParameterPlacement;
 
 final class PlanPeekDetails {
     private static final int MAX_CSV_HEADER_BYTES = 8 * 1024;
@@ -284,7 +285,7 @@ final class PlanPeekDetails {
             preorder.add((JMeterTreeNode) nodes.nextElement());
         }
         int nodeIndex = identityIndexOf(preorder, node);
-        JMeterTreeNode selectedThreadGroup = nearestThreadGroup(node);
+        JMeterTreeNode selectedThreadGroup = ParameterPlacement.threadGroupOf(node);
         JMeterTreeNode preceding = null;
         int precedingIndex = -1;
         JMeterTreeNode directChild = null;
@@ -359,21 +360,11 @@ final class PlanPeekDetails {
     }
 
     private static boolean isInThreadGroupScope(JMeterTreeNode candidate, JMeterTreeNode selectedThreadGroup) {
-        if (selectedThreadGroup == null) {
+        if (selectedThreadGroup == null || candidate.getTestElement() instanceof Arguments) {
             return true;
         }
-        JMeterTreeNode candidateThreadGroup = nearestThreadGroup(candidate);
+        JMeterTreeNode candidateThreadGroup = ParameterPlacement.threadGroupOf(candidate);
         return candidateThreadGroup == null || candidateThreadGroup == selectedThreadGroup;
-    }
-
-    private static JMeterTreeNode nearestThreadGroup(JMeterTreeNode node) {
-        for (JMeterTreeNode current = node; current != null;
-                current = current.getParent() instanceof JMeterTreeNode parent ? parent : null) {
-            if (current.getTestElement() instanceof AbstractThreadGroup) {
-                return current;
-            }
-        }
-        return null;
     }
 
     private static boolean isConfigDefiner(TestElement element) {

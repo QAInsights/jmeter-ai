@@ -49,7 +49,7 @@ class BrandLogoTest {
 
     @Test
     void actionIconsRenderAtHeaderSize() {
-        for (String name : List.of("coffee", "feedback", "changelog")) {
+        for (String name : List.of("coffee", "feedback", "changelog", "tandem")) {
             Icon icon = BrandLogo.actionIcon(name, 16);
             assertNotNull(icon, name);
             assertEquals(16, icon.getIconWidth());

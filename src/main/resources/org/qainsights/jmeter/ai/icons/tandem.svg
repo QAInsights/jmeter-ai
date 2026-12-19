@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+  <title>Feather Wand Tandem</title>
+  <defs>
+    <linearGradient id="rim" x1="0" x2="1" y1="0.25" y2="0.75">
+      <stop stop-color="#00d9f0"/><stop offset=".3" stop-color="#1089ff"/>
+      <stop offset=".66" stop-color="#6635ff"/><stop offset="1" stop-color="#f230ed"/>
+    </linearGradient>
+    <linearGradient id="face" x2=".88" y2="1">
+      <stop stop-color="#0b256a"/><stop offset=".55" stop-color="#090d42"/><stop offset="1" stop-color="#281166"/>
+    </linearGradient>
+    <linearGradient id="plume" x1="0" x2=".95" y1="1" y2=".05">
+      <stop stop-color="#097cff"/><stop offset=".4" stop-color="#5240ff"/><stop offset="1" stop-color="#fa30e7"/>
+    </linearGradient>
+  </defs>
+  <g id="Tandem">
+    <path d="M10.4 9.4Q11.6 3 18.8 3H23Q31.5 3 31.5 11.5Q31.5 18.3 25.7 19.7Q25.6 9.4 15.4 9.4Z" fill="url(#plume)"/>
+    <rect x="17.6" y="5.45" width="2.9" height="3.35" rx="1.45" fill="#f3eaff"/>
+    <rect x="23" y="5.45" width="2.9" height="5.1" rx="1.45" fill="#f3eaff"/>
+    <path d="M.5 19.7Q.5 11.6 8.9 11.6H15Q23.5 11.6 23.5 19.7Q23.5 27.8 15 27.8H11L5.1 30.7Q3.9 31.25 3.9 30V26.4Q.5 24.6.5 19.7Z" fill="url(#rim)"/>
+    <rect x="3.2" y="14.25" width="17.6" height="10.9" rx="5.45" fill="url(#face)"/>
+    <rect x="7.45" y="17.15" width="3.1" height="5.1" rx="1.55" fill="#8affff"/>
+    <rect x="13.45" y="17.15" width="3.1" height="5.1" rx="1.55" fill="#ffd0fe"/>
+  </g>
+</svg>

@@ -280,7 +280,7 @@ final class PlanPeekPanel extends JPanel {
         return header;
     }
 
-    private void bindModel() {
+    void bindModel() {
         if (!isShowing()) {
             return;
         }

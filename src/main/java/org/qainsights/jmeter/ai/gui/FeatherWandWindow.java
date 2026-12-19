@@ -72,7 +72,7 @@ final class FeatherWandWindow {
     private JSplitPane split;
     private JDialog floating;
     private Dimension originalMainMinimum;
-    private boolean returnToFloating;
+    private boolean panelWasOpenBeforeAgentView;
 
     static void applyMinimum(Window window, Dimension minimum) {
         Dimension target = minimum == null ? new Dimension(0, 0) : minimum;
@@ -219,6 +219,8 @@ final class FeatherWandWindow {
         Dimension minimum = floating.getMinimumSize();
         floating.setMinimumSize(new Dimension(minimumWidth, Math.min(minimum.height, bounds.height)));
         floating.setBounds(bounds);
+        floating.setBackground(panel.getBackground());
+        floating.getRootPane().setBackground(panel.getBackground());
         floating.setVisible(true);
     }
 
@@ -317,6 +319,7 @@ final class FeatherWandWindow {
             return null;
         }
         Rectangle bounds = floatingBounds();
+        previous.setVisible(false);
         panel.preserveUndoOnRemoval(() -> previous.setContentPane(new JPanel()));
         saveTimer.stop();
         floating = null;
@@ -356,7 +359,7 @@ final class FeatherWandWindow {
         Dimension returnMinimum = split != null
                 ? originalMainMinimum == null ? null : new Dimension(originalMainMinimum)
                 : main.isMinimumSizeSet() ? main.getMinimumSize() : null;
-        returnToFloating = floating != null;
+        panelWasOpenBeforeAgentView = split != null || floating != null;
         if (split != null) {
             detachFromMain();
         }
@@ -407,17 +410,14 @@ final class FeatherWandWindow {
         agentViewLayout.settleSplit();
         main.revalidate();
         main.repaint();
-        panel.focusComposer();
         Telemetry.record(TelemetryFeature.IDE_VIEW_OPEN);
     }
 
     private void restorePlacement() {
-        if (returnToFloating) {
-            popOut();
-        } else {
-            attachToMain();
+        if (panelWasOpenBeforeAgentView) {
+            panelWasOpenBeforeAgentView = false;
+            open();
         }
-        returnToFloating = false;
     }
 
     void toggleView() {
