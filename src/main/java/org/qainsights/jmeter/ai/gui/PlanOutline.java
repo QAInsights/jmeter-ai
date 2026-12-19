@@ -65,7 +65,9 @@ final class PlanOutline {
 
     static String format(JMeterTreeNode root) {
         List<NodeAtDepth> elements = new ArrayList<>();
-        collect(root, 0, elements);
+        for (int i = 0; i < root.getChildCount(); i++) {
+            collect((JMeterTreeNode) root.getChildAt(i), 0, elements);
+        }
         List<String> lines = new ArrayList<>();
         int length = HEADER.length();
         boolean hasGuiPackage = GuiPackage.getInstance() != null;
@@ -152,9 +154,17 @@ final class PlanOutline {
         if (node == null) {
             return 0;
         }
+        int count = 0;
+        for (int i = 0; i < node.getChildCount(); i++) {
+            count += countSubtree((JMeterTreeNode) node.getChildAt(i));
+        }
+        return count;
+    }
+
+    private static int countSubtree(JMeterTreeNode node) {
         int count = node.getTestElement() == null ? 0 : 1;
         for (int i = 0; i < node.getChildCount(); i++) {
-            count += countElements((JMeterTreeNode) node.getChildAt(i));
+            count += countSubtree((JMeterTreeNode) node.getChildAt(i));
         }
         return count;
     }

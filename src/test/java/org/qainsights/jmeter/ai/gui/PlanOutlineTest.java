@@ -45,7 +45,9 @@ class PlanOutlineTest {
 
     @Test
     void formatsTheLivePlanWithNestedElementsSummariesAndDisabledState() {
-        JMeterTreeNode root = node(new TestPlan("Checkout load test"));
+        TestPlanTree tree = planTree("Checkout load test");
+        JMeterTreeNode root = tree.root();
+        JMeterTreeNode plan = tree.plan();
         ThreadGroup group = new ThreadGroup();
         group.setName("Checkout users");
         group.setProperty(AbstractThreadGroup.NUM_THREADS, "${__P(users,7)}");
@@ -54,7 +56,7 @@ class PlanOutlineTest {
         loop.setLoops(10);
         group.setSamplerController(loop);
         JMeterTreeNode groupNode = node(group);
-        root.add(groupNode);
+        plan.add(groupNode);
 
         HTTPSamplerProxy login = new HTTPSamplerProxy();
         login.setName("Login");
@@ -90,11 +92,13 @@ class PlanOutlineTest {
 
     @Test
     void capsTheOutlineAtTwoHundredElementsAndReportsTheRemainder() {
-        JMeterTreeNode root = node(new TestPlan("Test Plan"));
+        TestPlanTree tree = planTree("Test Plan");
+        JMeterTreeNode root = tree.root();
+        JMeterTreeNode plan = tree.plan();
         for (int i = 0; i < 200; i++) {
             Argument argument = new Argument();
             argument.setName("A" + i);
-            root.add(node(argument));
+            plan.add(node(argument));
         }
 
         try (MockedStatic<GuiPackage> gui = mockStatic(GuiPackage.class)) {
@@ -107,11 +111,13 @@ class PlanOutlineTest {
 
     @Test
     void capsTheOutlineAtSixThousandCharacters() {
-        JMeterTreeNode root = node(new TestPlan("Test Plan"));
+        TestPlanTree tree = planTree("Test Plan");
+        JMeterTreeNode root = tree.root();
+        JMeterTreeNode plan = tree.plan();
         for (int i = 0; i < 20; i++) {
             HTTPSamplerProxy sampler = new HTTPSamplerProxy();
             sampler.setName("x".repeat(500));
-            root.add(node(sampler));
+            plan.add(node(sampler));
         }
 
         try (MockedStatic<GuiPackage> gui = mockStatic(GuiPackage.class)) {
@@ -123,12 +129,14 @@ class PlanOutlineTest {
     }
 
     @Test
-    void skipsTheHiddenJMeterTreeRoot() {
-        JMeterTreeModel model = new JMeterTreeModel(new TestPlan("Test Plan"));
+    void omitsTheHiddenRootAndFormatsTheTestPlanOnlyOnce() {
+        TestPlanTree tree = planTree("Test Plan");
         try (MockedStatic<GuiPackage> gui = mockStatic(GuiPackage.class)) {
             gui.when(GuiPackage::getInstance).thenReturn(null);
-            String outline = PlanOutline.format((JMeterTreeNode) model.getRoot());
+            String outline = PlanOutline.format(tree.root());
             assertTrue(outline.startsWith(HEADER + "\n- TestPlan \"Test Plan\""));
+            assertEquals(1, outline.lines().filter(line -> line.equals("- TestPlan \"Test Plan\"")).count());
+            assertFalse(outline.contains("Hidden tree root"));
         }
     }
 
@@ -188,7 +196,9 @@ class PlanOutlineTest {
 
     @Test
     void formattingDoesNotChangeAnyElementProperties() {
-        JMeterTreeNode root = node(new TestPlan("Checkout load test"));
+        TestPlanTree tree = planTree("Checkout load test");
+        JMeterTreeNode root = tree.root();
+        JMeterTreeNode plan = tree.plan();
         ThreadGroup group = new ThreadGroup();
         group.setProperty(AbstractThreadGroup.NUM_THREADS, "${USERS}");
         group.setRampUp(60);
@@ -196,7 +206,7 @@ class PlanOutlineTest {
         loop.setLoops(10);
         group.setSamplerController(loop);
         JMeterTreeNode groupNode = node(group);
-        root.add(groupNode);
+        plan.add(groupNode);
 
         IfController conditional = new IfController();
         conditional.setCondition("${READY}");
@@ -252,6 +262,16 @@ class PlanOutlineTest {
 
     private static JMeterTreeNode node(TestElement element) {
         return new JMeterTreeNode(element, null);
+    }
+
+    private static TestPlanTree planTree(String name) {
+        JMeterTreeNode root = node(new TestPlan("Hidden tree root"));
+        JMeterTreeNode plan = node(new TestPlan(name));
+        root.add(plan);
+        return new TestPlanTree(root, plan);
+    }
+
+    private record TestPlanTree(JMeterTreeNode root, JMeterTreeNode plan) {
     }
 
     private record PropertySnapshot(List<String> values, int count) {
