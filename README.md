@@ -449,6 +449,7 @@ The redesigned chat panel and dialogs share a unified design system (`ThemeColor
 - `Enter` sends and `Shift+Enter` inserts a newline. IME composition is tracked so Enter can confirm Chinese, Japanese, or Korean input before sending.
 - The composer shows a theme-aware focus ring when active and a restrained animated gradient while the AI is processing.
 - The `@` suggestion popup scales with JMeter zoom and keeps its placement when the chat panel resizes.
+- Ask includes a short outline of the open test plan with each request; set `jmeter.ai.chat.plan_outline=false` in JMeter's `bin/user.properties` to disable it.
 
 ### Searchable model picker
 

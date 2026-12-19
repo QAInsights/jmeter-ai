@@ -681,6 +681,58 @@ class AiChatPanelTest {
     }
 
     @Test
+    void immediateChatAddsPlanOutlineToTheRequestWithoutSavingIt() throws Exception {
+        delivery = MessageDelivery.IMMEDIATE;
+        streamingEnabled = true;
+        onEdtWithPanelConfig(() -> {
+            try (var outline = mockStatic(PlanOutline.class, CALLS_REAL_METHODS)) {
+                outline.when(PlanOutline::current).thenReturn("plan outline");
+                var requests = new java.util.ArrayList<ImmediateRequest>();
+                AiChatPanel chat = immediateTestPanel(requests);
+
+                send(chat, "question");
+
+                assertEquals(List.of("plan outline\n\nQuestion: question"), requests.get(0).history());
+                assertEquals(List.of("question"), chat.getConversationHistory());
+                var saved = ConversationStore.open().load(chat.buildSession().id()).orElseThrow();
+                assertEquals(List.of("question"), saved.toHistory());
+            }
+        });
+    }
+
+    @Test
+    void serialChatAddsPlanOutlineToTheProviderRequestWithoutSavingIt() throws Exception {
+        streamingEnabled = true;
+        record Request(List<String> history) {}
+        var requests = new java.util.ArrayList<Request>();
+        var router = mock(AiResponseRouter.class);
+        when(router.resolveAiService(anyString())).thenReturn(mock(org.qainsights.jmeter.ai.service.AiService.class));
+        when(router.generateStreamResponse(anyString(), any(), any(), any(), any(), any())).thenAnswer(call -> {
+            requests.add(new Request(call.getArgument(1)));
+            return (Runnable) () -> { };
+        });
+        onEdtWithPanelConfig(() -> {
+            try (var outline = mockStatic(PlanOutline.class, CALLS_REAL_METHODS)) {
+                outline.when(PlanOutline::current).thenReturn("plan outline");
+                AiChatPanel chat = new AiChatPanel();
+                ((java.util.concurrent.atomic.AtomicInteger) panelField(chat, "modelLoadGeneration"))
+                        .incrementAndGet();
+                var routerField = AiChatPanel.class.getDeclaredField("aiResponseRouter");
+                routerField.setAccessible(true);
+                routerField.set(chat, router);
+                findComponent(chat, ModelSelectorPanel.class).setModels(List.of("openai:gpt-4o"), "openai:gpt-4o");
+                findComponent(chat, InteractionModeSelector.class).chatButton().doClick(0);
+                send(chat, "question");
+
+                assertEquals(List.of(new Request(List.of("plan outline\n\nQuestion: question"))), requests);
+                assertEquals(List.of("question"), chat.getConversationHistory());
+                var saved = ConversationStore.open().load(chat.buildSession().id()).orElseThrow();
+                assertEquals(List.of("question"), saved.toHistory());
+            }
+        });
+    }
+
+    @Test
     void immediateChatKeepsThePlanFromSendTimeWhenAnAnswerFinishesAfterAPlanSwitch() throws Exception {
         delivery = MessageDelivery.IMMEDIATE;
         streamingEnabled = true;
