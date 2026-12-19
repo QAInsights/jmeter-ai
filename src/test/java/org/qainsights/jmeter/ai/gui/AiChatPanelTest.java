@@ -2125,6 +2125,45 @@ class AiChatPanelTest {
     }
 
     @Test
+    void askReadOnlyNoticeDoesNotResendWhenTheOpenPlanChanges() throws Exception {
+        onEdtWithPanelConfig(() -> {
+            AiChatPanel panel = queueTestPanel();
+            InteractionModeSelector modes = findComponent(panel, InteractionModeSelector.class);
+            modes.chatButton().doClick(0);
+
+            CommandDispatcher dispatcher = mock(CommandDispatcher.class);
+            var dispatcherField = AiChatPanel.class.getDeclaredField("commandDispatcher");
+            dispatcherField.setAccessible(true);
+            dispatcherField.set(panel, dispatcher);
+
+            GuiPackage gui = mock(GuiPackage.class);
+            var currentModel = new java.util.concurrent.atomic.AtomicReference<>(
+                    new org.apache.jmeter.gui.tree.JMeterTreeModel(new TestPlan("Original")));
+            when(gui.getTreeModel()).thenAnswer(invocation -> currentModel.get());
+            String reply = "Ask can't change the test plan. Switch to Act to make this change.";
+            try (var singleton = mockStatic(GuiPackage.class)) {
+                singleton.when(GuiPackage::getInstance).thenReturn(gui);
+                panel.appendAskReadOnlyNotice(reply,
+                        () -> panel.switchToActAndResend("add a think time", "add a think time"));
+                javax.swing.AbstractButton button = findButtonByText(panel, "Switch to Act and send");
+                assertNotNull(button);
+
+                currentModel.set(new org.apache.jmeter.gui.tree.JMeterTreeModel(new TestPlan("Replacement")));
+                button.doClick(0);
+
+                verify(dispatcher, org.mockito.Mockito.never()).dispatch("add a think time", "add a think time", null);
+                TranscriptView transcript = findComponent(panel, TranscriptView.class);
+                assertTrue(java.util.Arrays.stream(transcript.getComponents())
+                        .filter(JTextArea.class::isInstance)
+                        .map(JTextArea.class::cast)
+                        .anyMatch(note -> note.getText().equals(
+                                "The open test plan changed, so this request wasn't sent. Send it again in Act.")
+                                && "warning".equals(note.getClientProperty("featherwand.systemNoteTone"))));
+            }
+        });
+    }
+
+    @Test
     void askReadOnlyNoticeHasNoActButtonWhenTheModelCannotSwitch() throws Exception {
         onEdtWithPanelConfig(() -> {
             AiChatPanel panel = queueTestPanel();

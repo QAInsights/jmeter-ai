@@ -4148,7 +4148,19 @@ public class AiChatPanel
 
     @Override
     public void appendAskReadOnlyNotice(String message, Runnable switchToAct) {
-        runOnEdt(() -> transcript.addAskReadOnlyNotice(message, switchToAct));
+        runOnEdt(() -> {
+            Object plan = currentPlanRoot();
+            Runnable guardedSwitchToAct = switchToAct == null ? null : () -> {
+                if (currentPlanRoot() != plan) {
+                    transcript.addSystemMessage(
+                            "The open test plan changed, so this request wasn't sent. Send it again in Act.",
+                            ThemeColors.warning());
+                    return;
+                }
+                switchToAct.run();
+            };
+            transcript.addAskReadOnlyNotice(message, guardedSwitchToAct);
+        });
     }
 
     @Override
