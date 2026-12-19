@@ -7,6 +7,7 @@ import org.apache.jmeter.config.CSVDataSet;
 import org.apache.jmeter.config.ConfigTestElement;
 import org.apache.jmeter.control.IfController;
 import org.apache.jmeter.control.LoopController;
+import org.apache.jmeter.control.TestFragmentController;
 import org.apache.jmeter.control.WhileController;
 import org.apache.jmeter.extractor.BoundaryExtractor;
 import org.apache.jmeter.extractor.RegexExtractor;
@@ -478,6 +479,26 @@ class PlanPeekDetailsTest {
         group.add(request);
 
         assertEquals("Dynamic CSV header", PlanPeekDetails.of(request, root).variables().get(0).source());
+    }
+
+    @Test
+    void resolvesCsvVariablesFromAnyThreadGroupForTestFragment() {
+        JMeterTreeNode root = node(new TestPlan("Test Plan"));
+        JMeterTreeNode group = node(new ThreadGroup());
+        root.add(group);
+        CSVDataSet csv = new CSVDataSet();
+        csv.setName("CSV users");
+        csv.setProperty("variableNames", "account");
+        group.add(node(csv));
+
+        JMeterTreeNode fragment = node(new TestFragmentController());
+        root.add(fragment);
+        HTTPSamplerProxy sampler = new HTTPSamplerProxy();
+        sampler.setPath("/${account}");
+        JMeterTreeNode request = node(sampler);
+        fragment.add(request);
+
+        assertEquals("CSV users", PlanPeekDetails.of(request, root).variables().get(0).source());
     }
 
     @Test

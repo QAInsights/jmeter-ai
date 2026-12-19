@@ -359,6 +359,9 @@ final class PlanPeekDetails {
     }
 
     private static boolean isInThreadGroupScope(JMeterTreeNode candidate, JMeterTreeNode selectedThreadGroup) {
+        if (selectedThreadGroup == null) {
+            return true;
+        }
         JMeterTreeNode candidateThreadGroup = nearestThreadGroup(candidate);
         return candidateThreadGroup == null || candidateThreadGroup == selectedThreadGroup;
     }
