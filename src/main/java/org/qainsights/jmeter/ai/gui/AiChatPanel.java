@@ -31,6 +31,7 @@ import org.apache.jmeter.control.TransactionController;
 import org.apache.jmeter.gui.GuiPackage;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.apache.jorphan.gui.JMeterUIDefaults;
+import org.apache.jmeter.testelement.TestPlan;
 import org.qainsights.jmeter.ai.agent.AgentRequestRouter;
 import org.qainsights.jmeter.ai.agent.AgentReviewMode;
 import org.qainsights.jmeter.ai.agent.JMeterAgent;
@@ -338,6 +339,8 @@ public class AiChatPanel
     private QuietButton agentViewButton;
     private JComboBox<WorkspaceView> workspaceViewModel;
     private SegmentedControl<WorkspaceView> workspaceViewSelector;
+    private QuietButton peekPlanButton;
+    private PlanPeekPanel planPeekPanel;
     private boolean agentView;
     private boolean workspaceViewSwitchPending;
     private boolean sidebarVisibleBeforeAgentView;
@@ -1847,6 +1850,14 @@ public class AiChatPanel
             }
         });
         panel.add(workspaceViewSelector);
+        peekPlanButton = createStyledButton("", 16);
+        peekPlanButton.iconOnly(UiTokens.HEADER_CONTROL_HEIGHT);
+        peekPlanButton.setIcon(ActionIcons.peekPlan(16));
+        peekPlanButton.setToolTipText("Peek plan");
+        peekPlanButton.getAccessibleContext().setAccessibleName("Peek plan");
+        peekPlanButton.setVisible(false);
+        peekPlanButton.addActionListener(event -> togglePlanPeek());
+        panel.add(peekPlanButton);
         panelPlacementButton = createStyledButton("", 16);
         panelPlacementButton.iconOnly(UiTokens.HEADER_CONTROL_HEIGHT);
         panelPlacementButton.addActionListener(e -> togglePanelPlacement.run());
@@ -1873,6 +1884,8 @@ public class AiChatPanel
         panelPlacementButton.getAccessibleContext().setAccessibleName(label);
         panelPlacementButton.setVisible(!agentView);
         agentViewButton.setVisible(!agentView);
+        peekPlanButton.setVisible(agentView);
+        refreshPeekPlanAvailability();
         refreshPanelMinimum();
     }
 
@@ -1880,6 +1893,7 @@ public class AiChatPanel
         if (on == agentView) {
             if (on) {
                 switchWorkspaceView = switchView;
+                refreshPeekPlanAvailability();
             }
             return;
         }
@@ -1892,17 +1906,104 @@ public class AiChatPanel
             agentViewButton.setVisible(false);
             workspaceViewModel.setSelectedItem(WorkspaceView.AGENT);
             workspaceViewSelector.setVisible(true);
+            peekPlanButton.setVisible(true);
+            refreshPeekPlanAvailability();
         } else {
+            closePlanPeek(false);
             agentView = false;
             workspaceViewSwitchPending = false;
             switchWorkspaceView = null;
             workspaceViewSelector.setVisible(false);
+            peekPlanButton.setVisible(false);
             panelPlacementButton.setVisible(togglePanelPlacement != null);
             agentViewButton.setVisible(togglePanelPlacement != null);
             setSessionsSidebarVisible(sidebarVisibleBeforeAgentView, false);
         }
         refreshPanelMinimum();
         updateHeaderDensity(headerPanel.getWidth());
+    }
+
+    private boolean hasOpenTestPlan() {
+        GuiPackage guiPackage = GuiPackage.getInstance();
+        if (guiPackage == null || guiPackage.getTreeModel() == null
+                || !(guiPackage.getTreeModel().getRoot() instanceof JMeterTreeNode root)) {
+            return false;
+        }
+        if (root.getTestElement() instanceof TestPlan) {
+            return true;
+        }
+        for (int index = 0; index < root.getChildCount(); index++) {
+            if (((JMeterTreeNode) root.getChildAt(index)).getTestElement() instanceof TestPlan) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void refreshPeekPlanAvailability() {
+        if (peekPlanButton == null) {
+            return;
+        }
+        boolean available = hasOpenTestPlan();
+        peekPlanButton.setEnabled(available);
+        peekPlanButton.setToolTipText(available ? "Peek plan" : "Open a test plan to peek");
+    }
+
+    private void togglePlanPeek() {
+        refreshPeekPlanAvailability();
+        if (!agentView || !peekPlanButton.isEnabled()) {
+            return;
+        }
+        if (isPlanPeekOpen()) {
+            closePlanPeek(true);
+            return;
+        }
+        if (planPeekPanel == null) {
+            planPeekPanel = new PlanPeekPanel(
+                    () -> closePlanPeek(true),
+                    () -> {
+                        if (switchWorkspaceView != null) {
+                            switchWorkspaceView.run();
+                        }
+                    });
+        }
+        planPeekPanel.setVisible(true);
+        if (planPeekPanel.getParent() != this) {
+            add(planPeekPanel, BorderLayout.EAST);
+        }
+        peekPlanButton.setSelected(true);
+        peekPlanButton.setIcon(ActionIcons.peekPlanSelected(16));
+        revalidate();
+        repaint();
+        planPeekPanel.open();
+    }
+
+    private boolean isPlanPeekOpen() {
+        return planPeekPanel != null && planPeekPanel.getParent() == this;
+    }
+
+    private void closePlanPeek(boolean returnFocus) {
+        if (planPeekPanel != null) {
+            planPeekPanel.unbindModel();
+            if (planPeekPanel.getParent() == this) {
+                remove(planPeekPanel);
+            }
+        }
+        if (peekPlanButton != null) {
+            peekPlanButton.setSelected(false);
+            peekPlanButton.setIcon(ActionIcons.peekPlan(16));
+        }
+        revalidate();
+        repaint();
+        if (returnFocus) {
+            focusComposer();
+        }
+    }
+
+    private void closePlanPeekIfUnpinned() {
+        if (isPlanPeekOpen() && !planPeekPanel.isPinned()) {
+            closePlanPeek(false);
+        }
     }
 
     private void registerPanelShortcuts() {
@@ -2052,6 +2153,9 @@ public class AiChatPanel
 
     @Override
     public void onUserSubmission(String displayMessage) {
+        if (displayMessage != null) {
+            closePlanPeekIfUnpinned();
+        }
         agentUndoScope++;
         if (displayMessage == null) {
             releaseAgentUndo(false);
@@ -2889,6 +2993,7 @@ public class AiChatPanel
             refreshContextStats();
             return;
         }
+        closePlanPeekIfUnpinned();
         if (activeQuestion != null && activeQuestion.isPending() && !attachmentBar.hasAttachments()
                 && CommandDispatcher.getCommand(text).isEmpty() && activeQuestion.answerWithText(text)) {
             clearMessageField();

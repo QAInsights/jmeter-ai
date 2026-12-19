@@ -4,6 +4,7 @@ import com.github.weisj.darklaf.DarkLaf;
 import com.github.weisj.darklaf.LafManager;
 import com.github.weisj.darklaf.theme.DarculaTheme;
 import com.github.weisj.darklaf.theme.IntelliJTheme;
+import java.awt.Dimension;
 import java.awt.GraphicsEnvironment;
 import java.awt.Insets;
 import java.awt.Robot;
@@ -44,6 +45,7 @@ import com.openai.models.ErrorObject;
 import com.openai.models.chat.completions.ChatCompletion;
 import com.openai.models.chat.completions.ChatCompletionCreateParams;
 import org.apache.jmeter.gui.GuiPackage;
+import org.apache.jmeter.gui.tree.JMeterTreeModel;
 import org.apache.jorphan.gui.JFactory;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -2080,6 +2082,92 @@ class AiChatPanelTest {
                         "Agent view (" + FeatherWandToolbar.viewShortcutHint() + ")").isVisible());
                 assertFalse(selector.isVisible());
                 properties.verifyNoInteractions();
+            }
+            return null;
+        });
+    }
+
+    @Test
+    void peekPlanToggleIsAgentOnlyPreservesDraftAndMinimumAndClosesOnExit() throws Exception {
+        callOnEdtWithPanelConfig(() -> {
+            GuiPackage gui = mock(GuiPackage.class);
+            when(gui.getTreeModel()).thenReturn(new JMeterTreeModel());
+            try (var singleton = mockStatic(GuiPackage.class)) {
+                singleton.when(GuiPackage::getInstance).thenReturn(gui);
+                AiChatPanel panel = new AiChatPanel();
+                javax.swing.JButton peek = findButton(panel, "Peek plan");
+                assertNotNull(peek);
+                assertFalse(peek.isVisible());
+
+                panel.setAgentView(true, () -> { });
+                assertTrue(peek.isVisible());
+                assertTrue(peek.isEnabled());
+                Dimension minimum = panel.getMinimumSize();
+                RichComposerPane composer = findComponent(panel, RichComposerPane.class);
+                composer.setText("keep this draft");
+
+                peek.doClick(0);
+                assertNotNull(findComponent(panel, PlanPeekPanel.class));
+                assertTrue(peek.isSelected());
+                assertEquals(minimum, panel.getMinimumSize());
+                assertEquals("keep this draft", composer.getText());
+
+                peek.doClick(0);
+                assertNull(findComponent(panel, PlanPeekPanel.class));
+                assertFalse(peek.isSelected());
+                assertEquals("keep this draft", composer.getText());
+
+                peek.doClick(0);
+                assertNotNull(findComponent(panel, PlanPeekPanel.class));
+                panel.setAgentView(false, null);
+                assertNull(findComponent(panel, PlanPeekPanel.class));
+                assertFalse(peek.isVisible());
+                assertFalse(peek.isSelected());
+            }
+            return null;
+        });
+    }
+
+    @Test
+    void peekPlanButtonIsDisabledWhenNoPlanIsOpen() throws Exception {
+        callOnEdtWithPanelConfig(() -> {
+            try (var singleton = mockStatic(GuiPackage.class)) {
+                singleton.when(GuiPackage::getInstance).thenReturn(null);
+                AiChatPanel panel = new AiChatPanel();
+                panel.setAgentView(true, () -> { });
+
+                javax.swing.JButton peek = findButton(panel, "Open a test plan to peek");
+                assertNotNull(peek);
+                assertTrue(peek.isVisible());
+                assertFalse(peek.isEnabled());
+            }
+            return null;
+        });
+    }
+
+    @Test
+    void sendingClosesUnpinnedPeekAndLeavesPinnedPeekOpen() throws Exception {
+        callOnEdtWithPanelConfig(() -> {
+            GuiPackage gui = mock(GuiPackage.class);
+            when(gui.getTreeModel()).thenReturn(new JMeterTreeModel());
+            try (var singleton = mockStatic(GuiPackage.class)) {
+                singleton.when(GuiPackage::getInstance).thenReturn(gui);
+
+                AiChatPanel unpinned = queueTestPanel();
+                unpinned.setAgentView(true, () -> { });
+                findButton(unpinned, "Peek plan").doClick(0);
+                send(unpinned, "@usage");
+                assertNull(findComponent(unpinned, PlanPeekPanel.class));
+
+                AiChatPanel pinned = queueTestPanel();
+                pinned.setAgentView(true, () -> { });
+                findButton(pinned, "Peek plan").doClick(0);
+                javax.swing.JButton pin = findButton(pinned, "Keep open after sending");
+                pin.doClick(0);
+                assertTrue(pin.isSelected());
+                send(pinned, "@usage");
+                assertNotNull(findComponent(pinned, PlanPeekPanel.class));
+                assertTrue(findButton(pinned, "Peek plan").isSelected());
             }
             return null;
         });
