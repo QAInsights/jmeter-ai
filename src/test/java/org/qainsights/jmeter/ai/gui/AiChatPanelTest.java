@@ -4,6 +4,7 @@ import com.github.weisj.darklaf.DarkLaf;
 import com.github.weisj.darklaf.LafManager;
 import com.github.weisj.darklaf.theme.DarculaTheme;
 import com.github.weisj.darklaf.theme.IntelliJTheme;
+import java.awt.BorderLayout;
 import java.awt.GraphicsEnvironment;
 import java.awt.Insets;
 import java.awt.Robot;
@@ -31,8 +32,10 @@ import javax.swing.JComponent;
 import javax.swing.JFrame;
 import javax.swing.KeyStroke;
 import javax.swing.JPanel;
+import javax.swing.JSplitPane;
 import javax.swing.JTextArea;
 import javax.swing.JTextPane;
+import javax.swing.JToolBar;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 
@@ -44,6 +47,7 @@ import com.openai.models.ErrorObject;
 import com.openai.models.chat.completions.ChatCompletion;
 import com.openai.models.chat.completions.ChatCompletionCreateParams;
 import org.apache.jmeter.gui.GuiPackage;
+import org.apache.jmeter.gui.MainFrame;
 import org.apache.jorphan.gui.JFactory;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -2046,6 +2050,40 @@ class AiChatPanelTest {
                 frame.dispose();
             }
             return null;
+        });
+    }
+
+    @Test
+    void leavingAgentViewRestoresPanelVisibilityOnEachVisit() throws Exception {
+        onEdtWithPanelConfig(() -> {
+            AiChatPanel panel = new AiChatPanel();
+            JPanel content = new JPanel(new BorderLayout());
+            JPanel workspace = new JPanel();
+            JToolBar toolbar = new JToolBar();
+            workspace.add(toolbar);
+            content.add(workspace, BorderLayout.CENTER);
+            MainFrame main = mock(MainFrame.class);
+            when(main.getContentPane()).thenReturn(content);
+            when(main.getInsets()).thenReturn(new Insets(0, 0, 0, 0));
+            GuiPackage gui = mock(GuiPackage.class);
+            when(gui.getMainToolbar()).thenReturn(toolbar);
+            try (var singleton = mockStatic(GuiPackage.class)) {
+                singleton.when(GuiPackage::getInstance).thenReturn(gui);
+                FeatherWandWindow window = new FeatherWandWindow(main, panel, () -> { });
+
+                assertTrue(window.enterAgentView());
+                assertSame(content, panel.getParent());
+                window.exitAgentView();
+                assertSame(content, workspace.getParent());
+                assertNull(panel.getParent());
+
+                assertTrue(window.open());
+                assertTrue(window.enterAgentView());
+                window.exitAgentView();
+                JSplitPane dock = assertInstanceOf(JSplitPane.class, panel.getParent());
+                assertSame(workspace, dock.getLeftComponent());
+                assertSame(panel, dock.getRightComponent());
+            }
         });
     }
 
