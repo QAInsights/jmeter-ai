@@ -238,6 +238,10 @@ public final class ActionIcons {
     }
 
     static Icon agentView(int size) {
+        Icon tandem = BrandLogo.actionIcon("tandem", size);
+        if (tandem != null) {
+            return tandem;
+        }
         return icon(size, (g2, x, y, s) -> {
             int inset = Math.max(2, Math.round(s * 0.14f));
             int width = s - inset * 2;
