@@ -15,6 +15,9 @@ import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.apache.jmeter.protocol.http.sampler.HTTPSamplerProxy;
 import org.apache.jmeter.testelement.TestElement;
 import org.apache.jmeter.testelement.TestPlan;
+import org.apache.jmeter.testelement.property.JMeterProperty;
+import org.apache.jmeter.testelement.property.MultiProperty;
+import org.apache.jmeter.testelement.property.PropertyIterator;
 import org.apache.jmeter.threads.AbstractThreadGroup;
 import org.apache.jmeter.threads.PostThreadGroup;
 import org.apache.jmeter.threads.SetupThreadGroup;
@@ -22,8 +25,16 @@ import org.apache.jmeter.threads.ThreadGroup;
 import org.apache.jmeter.util.JMeterUtils;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Enumeration;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -189,7 +200,7 @@ class PlanPeekDetailsTest {
 
         CSVDataSet csv = new CSVDataSet();
         csv.setName("CSV data set");
-        csv.setVariableNames("csvToken, csvOther");
+        csv.setProperty("variableNames", "csvToken, csvOther");
         group.add(node(csv));
 
         Arguments userVariables = new Arguments();
@@ -235,6 +246,82 @@ class PlanPeekDetailsTest {
 
         assertEquals("Local extractor",
                 PlanPeekDetails.of(request, root).variables().get(0).source());
+    }
+
+    @Test
+    void readingEveryPlanNodeDoesNotMutateElementProperties() {
+        JMeterTreeNode root = node(new TestPlan("Test Plan"));
+        ThreadGroup groupElement = new ThreadGroup();
+        groupElement.setNumThreads(4);
+        groupElement.setRampUp(8);
+        groupElement.setSamplerController(loop(2));
+        JMeterTreeNode group = node(groupElement);
+        root.add(group);
+
+        CSVDataSet csv = new CSVDataSet();
+        csv.setProperty("variableNames", "account,region");
+        group.add(node(csv));
+
+        RegexExtractor regex = new RegexExtractor();
+        regex.setRefName("captured");
+        group.add(node(regex));
+
+        Arguments arguments = new Arguments();
+        arguments.addArgument("local", "value");
+        group.add(node(arguments));
+
+        HTTPSamplerProxy sampler = new HTTPSamplerProxy();
+        sampler.setPath("/${account}/${captured}/${local}/${missing}");
+        JMeterTreeNode request = node(sampler);
+        ResponseAssertion assertion = new ResponseAssertion();
+        assertion.setName("Response assertion");
+        request.add(node(assertion));
+        group.add(request);
+
+        Map<TestElement, PropertySnapshot> before = new IdentityHashMap<>();
+        Enumeration<?> nodes = root.preorderEnumeration();
+        while (nodes.hasMoreElements()) {
+            JMeterTreeNode node = (JMeterTreeNode) nodes.nextElement();
+            before.put(node.getTestElement(), snapshotProperties(node.getTestElement()));
+        }
+
+        nodes = root.preorderEnumeration();
+        while (nodes.hasMoreElements()) {
+            JMeterTreeNode node = (JMeterTreeNode) nodes.nextElement();
+            PlanPeekDetails.summary(node.getTestElement());
+            PlanPeekDetails.of(node, root);
+        }
+
+        for (Map.Entry<TestElement, PropertySnapshot> entry : before.entrySet()) {
+            PropertySnapshot after = snapshotProperties(entry.getKey());
+            assertEquals(entry.getValue().count(), after.count());
+            assertEquals(entry.getValue().values(), after.values());
+        }
+    }
+
+    private static PropertySnapshot snapshotProperties(TestElement element) {
+        List<String> values = new ArrayList<>();
+        int count = 0;
+        PropertyIterator properties = element.propertyIterator();
+        while (properties.hasNext()) {
+            count += appendPropertySnapshot(properties.next(), values);
+        }
+        return new PropertySnapshot(List.copyOf(values), count);
+    }
+
+    private static int appendPropertySnapshot(JMeterProperty property, List<String> values) {
+        values.add(property.getName() + "=" + property.getStringValue());
+        int count = 1;
+        if (property instanceof MultiProperty multiProperty) {
+            PropertyIterator children = multiProperty.iterator();
+            while (children.hasNext()) {
+                count += appendPropertySnapshot(children.next(), values);
+            }
+        }
+        return count;
+    }
+
+    private record PropertySnapshot(List<String> values, int count) {
     }
 
     private static LoopController loop(int count) {

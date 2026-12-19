@@ -1,0 +1,196 @@
+package org.qainsights.jmeter.ai.gui;
+
+import java.awt.Component;
+import java.awt.Container;
+import java.awt.FontMetrics;
+import java.awt.Rectangle;
+import java.lang.reflect.InvocationTargetException;
+
+import javax.swing.JFrame;
+import javax.swing.JLabel;
+import javax.swing.JTree;
+import javax.swing.JViewport;
+import javax.swing.SwingUtilities;
+import javax.swing.tree.TreePath;
+
+import org.apache.jmeter.control.LoopController;
+import org.apache.jmeter.gui.GuiPackage;
+import org.apache.jmeter.gui.JMeterGUIComponent;
+import org.apache.jmeter.gui.tree.JMeterTreeModel;
+import org.apache.jmeter.gui.tree.JMeterTreeNode;
+import org.apache.jmeter.protocol.http.sampler.HTTPSamplerProxy;
+import org.apache.jmeter.testelement.TestElement;
+import org.apache.jmeter.testelement.TestPlan;
+import org.apache.jmeter.threads.ThreadGroup;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.when;
+
+class PlanPeekPanelTest {
+
+    @Test
+    void deepTreeRowsUseViewportWidthAndGrowWhenWidened() throws Exception {
+        onEdt(() -> {
+            JMeterTreeModel model = new JMeterTreeModel(new TestPlan("Test Plan"));
+            JMeterTreeNode root = (JMeterTreeNode) model.getRoot();
+            JMeterTreeNode plan = (JMeterTreeNode) root.getChildAt(0);
+            ThreadGroup groupElement = new ThreadGroup();
+            groupElement.setNumThreads(4);
+            groupElement.setRampUp(3);
+            LoopController loop = new LoopController();
+            loop.setLoops(2);
+            groupElement.setSamplerController(loop);
+            JMeterTreeNode group = new JMeterTreeNode(groupElement, model);
+            model.insertNodeInto(group, plan, plan.getChildCount());
+
+            HTTPSamplerProxy sampler = new HTTPSamplerProxy();
+            sampler.setName("Small request name");
+            sampler.setPath("/" + "segment/".repeat(90));
+            JMeterTreeNode request = new JMeterTreeNode(sampler, model);
+            model.insertNodeInto(request, group, group.getChildCount());
+
+            GuiPackage gui = mock(GuiPackage.class);
+            when(gui.getTreeModel()).thenReturn(model);
+            when(gui.getGui(any(TestElement.class))).thenReturn(mock(JMeterGUIComponent.class));
+            try (var singleton = mockStatic(GuiPackage.class)) {
+                singleton.when(GuiPackage::getInstance).thenReturn(gui);
+                JFrame frame = new JFrame();
+                frame.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
+                PlanPeekPanel panel = new PlanPeekPanel(() -> { }, null);
+                frame.add(panel);
+                try {
+                    frame.setSize(600, 700);
+                    frame.setVisible(true);
+                    panel.open();
+                    frame.validate();
+
+                    JTree tree = findComponent(panel, JTree.class);
+                    JViewport viewport = findComponent(panel, JViewport.class);
+                    assertNotNull(tree);
+                    assertNotNull(viewport);
+                    TreePath path = new TreePath(request.getPath());
+                    Rectangle narrow = tree.getPathBounds(path);
+                    assertNotNull(narrow);
+                    assertTrue(narrow.width <= viewport.getExtentSize().width - narrow.x,
+                            "deep row must fit the viewport after its tree indent");
+
+                    frame.setSize(1300, 700);
+                    frame.validate();
+                    tree.revalidate();
+                    tree.repaint();
+                    Rectangle wide = tree.getPathBounds(path);
+                    assertNotNull(wide);
+                    assertTrue(wide.width <= viewport.getExtentSize().width - wide.x,
+                            "deep row must still fit after widening");
+                    assertTrue(wide.width > narrow.width,
+                            "deep row should use the newly available viewport width");
+                } finally {
+                    frame.dispose();
+                }
+            }
+        });
+    }
+
+    @Test
+    void rowSummaryDisplaysFullyWhenItFits() throws Exception {
+        onEdt(() -> {
+            JMeterTreeModel model = new JMeterTreeModel(new TestPlan("Test Plan"));
+            JMeterTreeNode root = (JMeterTreeNode) model.getRoot();
+            JMeterTreeNode plan = (JMeterTreeNode) root.getChildAt(0);
+            ThreadGroup groupElement = new ThreadGroup();
+            groupElement.setNumThreads(4);
+            groupElement.setRampUp(3);
+            LoopController loop = new LoopController();
+            loop.setLoops(2);
+            groupElement.setSamplerController(loop);
+            JMeterTreeNode group = new JMeterTreeNode(groupElement, model);
+            model.insertNodeInto(group, plan, plan.getChildCount());
+
+            GuiPackage gui = mock(GuiPackage.class);
+            when(gui.getTreeModel()).thenReturn(model);
+            when(gui.getGui(any(TestElement.class))).thenReturn(mock(JMeterGUIComponent.class));
+            try (var singleton = mockStatic(GuiPackage.class)) {
+                singleton.when(GuiPackage::getInstance).thenReturn(gui);
+                JFrame frame = new JFrame();
+                frame.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
+                PlanPeekPanel panel = new PlanPeekPanel(() -> { }, null);
+                frame.add(panel);
+                try {
+                    frame.setSize(800, 700);
+                    frame.setVisible(true);
+                    panel.open();
+                    frame.validate();
+
+                    JTree tree = findComponent(panel, JTree.class);
+                    TreePath path = new TreePath(group.getPath());
+                    int row = tree.getRowForPath(path);
+                    Component renderer = tree.getCellRenderer().getTreeCellRendererComponent(
+                            tree, group, false, true, false, row, false);
+                    Rectangle bounds = tree.getPathBounds(path);
+                    renderer.setSize(bounds.width, bounds.height);
+                    layoutDeep(renderer);
+
+                    String expected = PlanPeekDetails.summary(groupElement);
+                    JLabel summary = findLabel(renderer, expected);
+                    assertNotNull(summary);
+                    FontMetrics metrics = summary.getFontMetrics(summary.getFont());
+                    assertTrue(metrics.stringWidth(expected) <= summary.getWidth(),
+                            "the summary must not be ellipsized while it fits");
+                } finally {
+                    frame.dispose();
+                }
+            }
+        });
+    }
+
+    private static void onEdt(Runnable action) throws InvocationTargetException, InterruptedException {
+        SwingUtilities.invokeAndWait(action);
+    }
+
+    private static void layoutDeep(Component component) {
+        if (component instanceof Container container) {
+            container.doLayout();
+            for (Component child : container.getComponents()) {
+                layoutDeep(child);
+            }
+        }
+    }
+
+    private static JLabel findLabel(Component component, String text) {
+        if (component instanceof JLabel label && text.equals(label.getText())) {
+            return label;
+        }
+        if (component instanceof Container container) {
+            for (Component child : container.getComponents()) {
+                JLabel found = findLabel(child, text);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static <T extends Component> T findComponent(Container parent, Class<T> type) {
+        if (type.isInstance(parent)) {
+            return type.cast(parent);
+        }
+        for (Component child : parent.getComponents()) {
+            if (type.isInstance(child)) {
+                return type.cast(child);
+            }
+            if (child instanceof Container container) {
+                T found = findComponent(container, type);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+}

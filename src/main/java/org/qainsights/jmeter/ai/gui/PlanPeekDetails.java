@@ -240,7 +240,7 @@ final class PlanPeekDetails {
         if (element instanceof XPath2Extractor extractor && name.equals(extractor.getRefName())) {
             return true;
         }
-        if (element instanceof CSVDataSet csv && containsDelimited(csv.getVariableNames(), ",", name)) {
+        if (element instanceof CSVDataSet csv && containsDelimited(csv.getPropertyAsString("variableNames"), ",", name)) {
             return true;
         }
         if (element instanceof Arguments arguments) {

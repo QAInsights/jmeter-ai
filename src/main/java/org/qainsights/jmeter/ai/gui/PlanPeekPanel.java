@@ -10,6 +10,8 @@ import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Insets;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.beans.PropertyChangeListener;
@@ -30,6 +32,7 @@ import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
 import javax.swing.JTree;
+import javax.swing.JViewport;
 import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
@@ -39,6 +42,7 @@ import javax.swing.tree.DefaultTreeModel;
 import javax.swing.tree.DefaultMutableTreeNode;
 import javax.swing.tree.TreeCellRenderer;
 import javax.swing.tree.TreePath;
+import javax.swing.plaf.basic.BasicTreeUI;
 
 import org.apache.jmeter.gui.GuiPackage;
 import org.apache.jmeter.gui.tree.JMeterTreeModel;
@@ -112,6 +116,7 @@ final class PlanPeekPanel extends JPanel {
         tree.setEditable(false);
         tree.setToggleClickCount(0);
         tree.setRowHeight(UiTokens.TABLE_ROW_HEIGHT);
+        tree.setLargeModel(true);
         tree.setCellRenderer(new PlanTreeRenderer());
         tree.setBorder(BorderFactory.createEmptyBorder());
         tree.getAccessibleContext().setAccessibleName("Test plan elements");
@@ -129,6 +134,12 @@ final class PlanPeekPanel extends JPanel {
         treeScroll.setBorder(BorderFactory.createEmptyBorder());
         treeScroll.setOpaque(false);
         treeScroll.getViewport().setOpaque(false);
+        treeScroll.getViewport().addComponentListener(new ComponentAdapter() {
+            @Override
+            public void componentResized(ComponentEvent event) {
+                tree.repaint();
+            }
+        });
         content.add(treeScroll, BorderLayout.CENTER);
 
         details.setLayout(new BoxLayout(details, BoxLayout.Y_AXIS));
@@ -403,6 +414,8 @@ final class PlanPeekPanel extends JPanel {
         private final EllipsizedLabel summary = new EllipsizedLabel();
         private JMeterTreeNode rowNode;
         private boolean rowSelected;
+        private JTree rowTree;
+        private TreePath rowPath;
 
         PlanTreeRenderer() {
             setLayout(new BorderLayout(UiTokens.SPACE_2, 0));
@@ -410,10 +423,9 @@ final class PlanPeekPanel extends JPanel {
                     UiTokens.SPACE_2, UiTokens.SPACE_1, UiTokens.SPACE_2));
             JPanel labels = new JPanel();
             labels.setOpaque(false);
-            labels.setLayout(new BoxLayout(labels, BoxLayout.X_AXIS));
-            labels.add(name);
-            labels.add(Box.createHorizontalStrut(UiTokens.SPACE_2));
-            labels.add(summary);
+            labels.setLayout(new BorderLayout(UiTokens.SPACE_2, 0));
+            labels.add(name, BorderLayout.WEST);
+            labels.add(summary, BorderLayout.CENTER);
             add(icon, BorderLayout.WEST);
             add(labels, BorderLayout.CENTER);
             name.setFont(UiTokens.body(name.getFont()));
@@ -424,6 +436,8 @@ final class PlanPeekPanel extends JPanel {
         public java.awt.Component getTreeCellRendererComponent(
                 JTree source, Object value, boolean selected, boolean expanded, boolean leaf, int row, boolean hasFocus) {
             if (value instanceof JMeterTreeNode node) {
+                rowTree = source;
+                rowPath = source.getPathForRow(row);
                 Icon nodeIcon = node.getIcon();
                 icon.setIcon(node.isEnabled() || nodeIcon == null ? nodeIcon : mutedIcon(nodeIcon));
                 String nodeName = node.getName();
@@ -439,6 +453,30 @@ final class PlanPeekPanel extends JPanel {
                 applyRowStyle(node, selected);
             }
             return this;
+        }
+
+        @Override
+        public Dimension getPreferredSize() {
+            Dimension natural = super.getPreferredSize();
+            if (rowTree == null || rowPath == null || !(rowTree.getUI() instanceof BasicTreeUI treeUI)) {
+                return natural;
+            }
+            JViewport viewport = (JViewport) SwingUtilities.getAncestorOfClass(JViewport.class, rowTree);
+            int extentWidth = viewport == null ? rowTree.getWidth() : viewport.getExtentSize().width;
+            if (extentWidth <= 0) {
+                return natural;
+            }
+            int depth = rowPath.getPathCount() - 1;
+            int depthOffset = (rowTree.isRootVisible() ? 0 : -1) + (rowTree.getShowsRootHandles() ? 1 : 0);
+            int rowX = rowTree.getInsets().left
+                    + (treeUI.getLeftChildIndent() + treeUI.getRightChildIndent()) * (depth + depthOffset);
+            Insets insets = getInsets();
+            int iconWidth = icon.getIcon() == null ? 0 : icon.getPreferredSize().width;
+            int labelGap = summary.isVisible() ? UiTokens.SPACE_2 : 0;
+            int minimumWidth = insets.left + insets.right + iconWidth + UiTokens.SPACE_2
+                    + labelGap + name.getPreferredSize().width;
+            int availableWidth = extentWidth - rowX - insets.right;
+            return new Dimension(Math.max(minimumWidth, Math.min(natural.width, availableWidth)), natural.height);
         }
 
         private void applyRowStyle(JMeterTreeNode node, boolean selected) {
@@ -493,7 +531,8 @@ final class PlanPeekPanel extends JPanel {
 
         @Override
         public Dimension getPreferredSize() {
-            return new Dimension(0, super.getPreferredSize().height);
+            Dimension preferred = super.getPreferredSize();
+            return new Dimension(preferred.width, preferred.height);
         }
 
         @Override
