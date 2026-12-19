@@ -41,6 +41,9 @@ public class JMeterElementRequestHandler {
     private static final Pattern NEGATION = Pattern.compile("(?i)\\b(?:not|never)\\b|n't\\b");
 
     private static final Pattern LEADING_ARTICLE = Pattern.compile("(?i)^(?:a|an|the)\\s+");
+    private static final Pattern TRAILING_REQUEST_PUNCTUATION = Pattern.compile("[?.!]+\\s*$");
+    private static final Pattern ELEMENT_REQUEST_QUALIFIER = Pattern.compile(
+            "(?i)\\s+(?:with|under|to|in|inside|after|before|named|called|for)\\b.*$");
 
     // Common synonyms and variations for element types
     private static final Map<String, List<String>> ELEMENT_SYNONYMS = new LinkedHashMap<>();
@@ -339,8 +342,12 @@ public class JMeterElementRequestHandler {
         if (elementType == null || !JMeterElementManager.isElementTypeSupported(elementType)) {
             return false;
         }
-        Matcher add = ADD_ELEMENT_PATTERN.matcher(instruction);
-        String requestedType = add.find() ? add.group(2).trim() : instruction;
+        String normalizedInstruction = TRAILING_REQUEST_PUNCTUATION.matcher(instruction.trim())
+                .replaceFirst("").trim();
+        Matcher add = ADD_ELEMENT_PATTERN.matcher(normalizedInstruction);
+        String requestedType = add.find() ? add.group(2).trim() : normalizedInstruction;
+        requestedType = TRAILING_REQUEST_PUNCTUATION.matcher(requestedType).replaceFirst("").trim();
+        requestedType = ELEMENT_REQUEST_QUALIFIER.matcher(requestedType).replaceFirst("").trim();
         return isBareElementName(requestedType);
     }
 

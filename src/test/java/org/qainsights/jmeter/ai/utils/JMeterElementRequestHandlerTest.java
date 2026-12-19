@@ -104,7 +104,11 @@ class JMeterElementRequestHandlerTest {
     @ValueSource(strings = {
             "add a think time",
             "add an HTTP request",
-            "thread group and http request"
+            "thread group and http request",
+            "Can you add a thread group?",
+            "Add a thread group with 10 users",
+            "add an HTTP request named Login",
+            "add a constant timer under the login request"
     })
     void mayEditPlanRecognizesSupportedElementRequests(String message) {
         assertTrue(JMeterElementRequestHandler.mayEditPlan(message));

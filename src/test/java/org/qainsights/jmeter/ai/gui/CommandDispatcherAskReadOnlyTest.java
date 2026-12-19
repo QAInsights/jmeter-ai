@@ -165,7 +165,11 @@ class CommandDispatcherAskReadOnlyTest {
     @ParameterizedTest
     @ValueSource(strings = {
             "add an HTTP request",
-            "thread group and http request"
+            "thread group and http request",
+            "Can you add a thread group?",
+            "Add a thread group with 10 users",
+            "add an HTTP request named Login",
+            "add a constant timer under the login request"
     })
     void supportedCreationRequestsShowTheReadOnlyNotice(String message) {
         try (MockedStatic<JMeterElementRequestHandler> handler =
