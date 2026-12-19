@@ -115,7 +115,7 @@ final class FeatherWandWindow {
 
     void toggle() {
         if (isAgentView()) {
-            exitAgentView();
+            toggleView();
         } else if (split == null) {
             open();
         } else if (panel.confirmQueueDiscard()) {
@@ -413,9 +413,12 @@ final class FeatherWandWindow {
 
     void toggleView() {
         if (isAgentView()) {
-            exitAgentView();
+            ViewCrossfade.run(main, () -> {
+                exitAgentView();
+                return true;
+            });
         } else {
-            enterAgentView();
+            ViewCrossfade.run(main, this::enterAgentView);
         }
     }
 

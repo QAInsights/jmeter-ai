@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -59,6 +60,7 @@ import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanEditProposal;
 import org.qainsights.jmeter.ai.gui.composer.RichComposerPane;
 import org.qainsights.jmeter.ai.gui.ds.DsDialog;
+import org.qainsights.jmeter.ai.gui.theme.MotionTokens;
 import org.qainsights.jmeter.ai.record.RecordingControlPanel;
 import org.qainsights.jmeter.ai.record.RecordingPromptRouter;
 import org.qainsights.jmeter.ai.record.RecordingSessionController;
@@ -454,6 +456,7 @@ class AiChatPanelTest {
     private String previousPreferencesPath;
     private String previousSessionsDir;
     private String previousFirstRunStatePath;
+    private boolean reduceMotionEnabled;
 
     @BeforeEach
     void setUp() {
@@ -474,6 +477,7 @@ class AiChatPanelTest {
         System.setProperty(org.qainsights.jmeter.ai.service.firstrun.FirstRunState.STATE_FILE_PROPERTY,
                 tempDir.resolve("first-run-state").toString());
         restoreSessions = false;
+        reduceMotionEnabled = false;
         aiConfigMockedStatic = mockPanelConfig();
     }
 
@@ -483,6 +487,7 @@ class AiChatPanelTest {
         config.when(() -> AiConfig.getProperty(anyString(), anyString())).thenAnswer(invocation -> {
             String key = invocation.getArgument(0);
             String defaultValue = invocation.getArgument(1);
+            if (key.equals(MotionTokens.REDUCE_MOTION_KEY)) return String.valueOf(reduceMotionEnabled);
             if (key.equals("jmeter.ai.service.type")) return freeOnly ? "" : "openai";
             if (key.equals("openai.api.key")) return freeOnly ? "" : "test-key";
             if (key.equals("openai.default.model")) return "gpt-4o";
@@ -2078,6 +2083,107 @@ class AiChatPanelTest {
             }
             return null;
         });
+    }
+
+    @Test
+    void agentViewSwitchWaitsForSelectorAnimationToSettle() throws Exception {
+        var switches = new java.util.concurrent.atomic.AtomicInteger();
+        CountDownLatch settled = new CountDownLatch(1);
+        AtomicReference<JFrame> frameRef = new AtomicReference<>();
+        try {
+            callOnEdtWithPanelConfig(() -> {
+                AiChatPanel panel = new AiChatPanel();
+                panel.configurePanelPlacement(() -> { }, switches::incrementAndGet, false);
+                panel.setAgentView(true, switches::incrementAndGet);
+                JFrame frame = new JFrame();
+                frame.setContentPane(panel);
+                frame.setSize(1000, 700);
+                frame.setVisible(true);
+                frame.validate();
+                frameRef.set(frame);
+                SegmentedControl<?> selector =
+                        (SegmentedControl<?>) panelField(panel, "workspaceViewSelector");
+                assertTrue(selector.isShowing());
+                ((javax.swing.AbstractButton) selector.getComponent(1)).doClick(0);
+
+                assertTrue(selector.isAnimatingSelection());
+                assertEquals(0, switches.get());
+                selector.whenSelectionSettled(settled::countDown);
+                return null;
+            });
+            assertTrue(settled.await(2, TimeUnit.SECONDS));
+            assertEquals(1, switches.get());
+        } finally {
+            if (frameRef.get() != null) {
+                SwingUtilities.invokeAndWait(() -> frameRef.get().dispose());
+            }
+        }
+    }
+
+    @Test
+    void selectingAgentAgainCancelsPendingIdeSwitch() throws Exception {
+        var switches = new java.util.concurrent.atomic.AtomicInteger();
+        CountDownLatch settled = new CountDownLatch(1);
+        AtomicReference<JFrame> frameRef = new AtomicReference<>();
+        try {
+            callOnEdtWithPanelConfig(() -> {
+                AiChatPanel panel = new AiChatPanel();
+                panel.configurePanelPlacement(() -> { }, switches::incrementAndGet, false);
+                panel.setAgentView(true, switches::incrementAndGet);
+                JFrame frame = new JFrame();
+                frame.setContentPane(panel);
+                frame.setSize(1000, 700);
+                frame.setVisible(true);
+                frame.validate();
+                frameRef.set(frame);
+                SegmentedControl<?> selector =
+                        (SegmentedControl<?>) panelField(panel, "workspaceViewSelector");
+                ((javax.swing.AbstractButton) selector.getComponent(1)).doClick(0);
+                assertTrue(selector.isAnimatingSelection());
+                ((javax.swing.AbstractButton) selector.getComponent(0)).doClick(0);
+                assertTrue(selector.isAnimatingSelection());
+                assertEquals(0, switches.get());
+                selector.whenSelectionSettled(settled::countDown);
+                return null;
+            });
+            assertTrue(settled.await(2, TimeUnit.SECONDS));
+            assertEquals(0, switches.get());
+        } finally {
+            if (frameRef.get() != null) {
+                SwingUtilities.invokeAndWait(() -> frameRef.get().dispose());
+            }
+        }
+    }
+
+    @Test
+    void agentViewSwitchesImmediatelyWithReducedMotion() throws Exception {
+        reduceMotionEnabled = true;
+        var switches = new java.util.concurrent.atomic.AtomicInteger();
+        try {
+            callOnEdtWithPanelConfig(() -> {
+                AiChatPanel panel = new AiChatPanel();
+                panel.configurePanelPlacement(() -> { }, switches::incrementAndGet, false);
+                panel.setAgentView(true, switches::incrementAndGet);
+                JFrame frame = new JFrame();
+                try {
+                    frame.setContentPane(panel);
+                    frame.setSize(1000, 700);
+                    frame.setVisible(true);
+                    frame.validate();
+                    SegmentedControl<?> selector =
+                            (SegmentedControl<?>) panelField(panel, "workspaceViewSelector");
+                    ((javax.swing.AbstractButton) selector.getComponent(1)).doClick(0);
+
+                    assertFalse(selector.isAnimatingSelection());
+                    assertEquals(1, switches.get());
+                } finally {
+                    frame.dispose();
+                }
+                return null;
+            });
+        } finally {
+            reduceMotionEnabled = false;
+        }
     }
 
     @Test

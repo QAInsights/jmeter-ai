@@ -46,6 +46,7 @@ import org.qainsights.jmeter.ai.gui.ds.DsConfirm;
 import org.qainsights.jmeter.ai.gui.ds.DsField;
 import org.qainsights.jmeter.ai.gui.ds.DsMessage;
 import org.qainsights.jmeter.ai.gui.ds.DsPill;
+import org.qainsights.jmeter.ai.gui.theme.MotionTokens;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 import org.qainsights.jmeter.ai.utils.AiConfig;
@@ -338,6 +339,7 @@ public class AiChatPanel
     private JComboBox<WorkspaceView> workspaceViewModel;
     private SegmentedControl<WorkspaceView> workspaceViewSelector;
     private boolean agentView;
+    private boolean workspaceViewSwitchPending;
     private boolean sidebarVisibleBeforeAgentView;
 
     private LastCommandType lastCommandType =
@@ -1813,13 +1815,35 @@ public class AiChatPanel
         workspaceViewSelector = new SegmentedControl<>(
                 workspaceViewModel, WorkspaceView::label, FlowLayout.RIGHT,
                 UiTokens.SPACE_2, 2, UiTokens.HEADER_CONTROL_HEIGHT - 4);
+        workspaceViewSelector.setAnimatedSelection(true);
         workspaceViewSelector.setItemToolTipText(WorkspaceView.AGENT, "Show Feather Wand Agent view");
         workspaceViewSelector.setItemToolTipText(WorkspaceView.IDE, "Return to the JMeter IDE");
         workspaceViewSelector.setVisible(false);
         workspaceViewModel.addActionListener(event -> {
             if (agentView && workspaceViewModel.getSelectedItem() == WorkspaceView.IDE
                     && switchWorkspaceView != null) {
-                switchWorkspaceView.run();
+                workspaceViewSwitchPending = true;
+                Runnable switchWhenSettled = () -> {
+                    boolean shouldSwitch = workspaceViewSwitchPending
+                            && agentView
+                            && switchWorkspaceView != null
+                            && workspaceViewModel.getSelectedItem() == WorkspaceView.IDE;
+                    workspaceViewSwitchPending = false;
+                    if (shouldSwitch) {
+                        switchWorkspaceView.run();
+                    }
+                };
+                if (workspaceViewSelector.isShowing() && !MotionTokens.isReduceMotionEnabled()) {
+                    SwingUtilities.invokeLater(() -> {
+                        if (workspaceViewSwitchPending) {
+                            workspaceViewSelector.whenSelectionSettled(switchWhenSettled);
+                        }
+                    });
+                } else {
+                    workspaceViewSelector.whenSelectionSettled(switchWhenSettled);
+                }
+            } else if (workspaceViewModel.getSelectedItem() == WorkspaceView.AGENT) {
+                workspaceViewSwitchPending = false;
             }
         });
         panel.add(workspaceViewSelector);
@@ -1870,6 +1894,7 @@ public class AiChatPanel
             workspaceViewSelector.setVisible(true);
         } else {
             agentView = false;
+            workspaceViewSwitchPending = false;
             switchWorkspaceView = null;
             workspaceViewSelector.setVisible(false);
             panelPlacementButton.setVisible(togglePanelPlacement != null);
