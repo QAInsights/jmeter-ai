@@ -85,8 +85,9 @@ final class AgentViewLayout {
     void settleSplit() {
         if (restoreSplit != null && restoredWorkspace != null
                 && restoreSplit.getLeftComponent() == restoredWorkspace && restoreSplit.getWidth() > 0) {
-            restoreSplit.setDividerLocation(Math.max(0,
-                    restoreSplit.getWidth() - restoreSplit.getDividerSize() - restoreRightWidth));
+            int available = restoreSplit.getWidth() - restoreSplit.getDividerSize();
+            int divider = Math.max(available - restoreRightWidth, available / 2);
+            restoreSplit.setDividerLocation(Math.max(0, divider));
         }
     }
 

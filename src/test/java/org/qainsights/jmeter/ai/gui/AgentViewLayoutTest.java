@@ -162,6 +162,57 @@ class AgentViewLayoutTest {
     }
 
     @Test
+    void redockingWithOversizedCliWidthKeepsWorkspaceAndTerminalVisible() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            JFrame frame = new JFrame();
+            try {
+                JPanel workspace = new JPanel();
+                JPanel featherWand = new JPanel();
+                JPanel cli = new JPanel();
+                workspace.setMinimumSize(new Dimension(300, 300));
+                workspace.setPreferredSize(new Dimension(800, 600));
+                featherWand.setMinimumSize(new Dimension(400, 400));
+                featherWand.setPreferredSize(new Dimension(900, 400));
+                cli.setMinimumSize(new Dimension(300, 120));
+                cli.setPreferredSize(new Dimension(750, 400));
+                Container contentPane = frame.getContentPane();
+                contentPane.add(workspace, BorderLayout.CENTER);
+                frame.setSize(1600, 900);
+                frame.setVisible(true);
+
+                JSplitPane featherWandSplit = SidePanelDock.dock(contentPane, featherWand, 0.7,
+                        frame.getWidth(), true);
+                frame.validate();
+                JSplitPane cliSplit = SidePanelDock.dock(contentPane, cli, 0.65, frame.getWidth());
+                frame.validate();
+                int originalCliWidth = cli.getWidth();
+                assertTrue(originalCliWidth > 0);
+
+                SidePanelDock.undock(featherWandSplit);
+                featherWandSplit.setRightComponent(null);
+                frame.validate();
+                AgentViewLayout layout = new AgentViewLayout(contentPane, () -> workspace);
+                assertTrue(layout.enter(featherWand));
+                frame.validate();
+                assertTrue(layout.exit());
+                frame.validate();
+
+                SidePanelDock.dock(contentPane, featherWand, 0.7, frame.getWidth(), true);
+                frame.validate();
+                int available = cliSplit.getWidth() - cliSplit.getDividerSize();
+                assertTrue(originalCliWidth > available);
+                layout.settleSplit();
+                frame.validate();
+
+                assertTrue(workspace.getWidth() >= available / 2 - 1);
+                assertTrue(cli.getWidth() > 0);
+            } finally {
+                frame.dispose();
+            }
+        });
+    }
+
+    @Test
     void cannotEnterWhenWorkspaceIsOutsideOrMissing() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             JFrame frame = new JFrame();
