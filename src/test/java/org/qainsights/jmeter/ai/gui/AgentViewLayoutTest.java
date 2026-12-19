@@ -9,6 +9,7 @@ import javax.swing.SwingUtilities;
 import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Container;
+import java.awt.Dimension;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -60,6 +61,33 @@ class AgentViewLayoutTest {
                 assertSame(panel, center(frame.getContentPane()));
                 assertTrue(layout.exit());
                 assertSame(workspace, center(frame.getContentPane()));
+            } finally {
+                frame.dispose();
+            }
+        });
+    }
+
+    @Test
+    void enteringBesideCliSplitKeepsAgentPaneAtMinimumWidth() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            JFrame frame = new JFrame();
+            try {
+                JPanel workspace = new JPanel();
+                JPanel cli = new JPanel();
+                JPanel panel = new JPanel();
+                panel.setMinimumSize(new Dimension(260, 120));
+                frame.getContentPane().add(workspace, BorderLayout.CENTER);
+                JSplitPane cliSplit = SidePanelDock.dock(frame.getContentPane(), cli, 0.5, 800);
+                frame.setSize(800, 500);
+                frame.setVisible(true);
+                frame.validate();
+                cliSplit.setDividerLocation(100);
+                frame.validate();
+                AgentViewLayout layout = new AgentViewLayout(frame.getContentPane(), () -> workspace);
+
+                assertTrue(cliSplit.getWidth() > 0);
+                assertTrue(layout.enter(panel));
+                assertTrue(cliSplit.getDividerLocation() >= panel.getMinimumSize().width);
             } finally {
                 frame.dispose();
             }
