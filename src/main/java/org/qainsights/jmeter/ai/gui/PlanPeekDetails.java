@@ -1,7 +1,16 @@
 package org.qainsights.jmeter.ai.gui;
 
+import java.io.BufferedInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Enumeration;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -10,7 +19,9 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.apache.jmeter.assertions.Assertion;
+import org.apache.jmeter.config.Argument;
 import org.apache.jmeter.config.Arguments;
+import org.apache.jmeter.config.ConfigTestElement;
 import org.apache.jmeter.config.CSVDataSet;
 import org.apache.jmeter.control.Controller;
 import org.apache.jmeter.control.IfController;
@@ -23,17 +34,21 @@ import org.apache.jmeter.extractor.XPathExtractor;
 import org.apache.jmeter.extractor.json.jsonpath.JSONPostProcessor;
 import org.apache.jmeter.gui.GuiPackage;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
+import org.apache.jmeter.protocol.http.config.gui.HttpDefaultsGui;
 import org.apache.jmeter.protocol.http.sampler.HTTPSamplerBase;
 import org.apache.jmeter.testelement.TestElement;
 import org.apache.jmeter.testelement.TestPlan;
 import org.apache.jmeter.testelement.property.JMeterProperty;
 import org.apache.jmeter.testelement.property.MultiProperty;
 import org.apache.jmeter.testelement.property.PropertyIterator;
+import org.apache.jmeter.testelement.property.TestElementProperty;
 import org.apache.jmeter.threads.AbstractThreadGroup;
 import org.apache.jmeter.threads.ThreadGroup;
 
 final class PlanPeekDetails {
+    private static final int MAX_CSV_HEADER_BYTES = 8 * 1024;
     private static final Pattern VARIABLE = Pattern.compile("\\$\\{([^{}]+)}");
+    private static final Pattern ABSOLUTE_HTTP_URL = Pattern.compile("(?i)^https?://");
 
     record VariableUse(String name, String source) {
     }
@@ -112,28 +127,95 @@ final class PlanPeekDetails {
         String url = "";
         if (element instanceof HTTPSamplerBase sampler) {
             method = sampler.getMethod() == null ? "" : sampler.getMethod();
-            url = requestUrl(sampler);
+            url = requestUrl(sampler, node);
         }
         return new Details(type, method, url, assertions(node), variables(node, root));
     }
 
-    private static String requestUrl(HTTPSamplerBase sampler) {
-        String protocol = sampler.getProtocol();
-        if (protocol == null || protocol.isBlank()) {
-            protocol = "http";
+    private static String requestUrl(HTTPSamplerBase sampler, JMeterTreeNode node) {
+        String path = sampler.getPropertyAsString(HTTPSamplerBase.PATH);
+        if (path != null && ABSOLUTE_HTTP_URL.matcher(path).find()) {
+            return path;
         }
-        String domain = sampler.getDomain() == null ? "" : sampler.getDomain();
-        String path = sampler.getPath();
         if (path == null || path.isBlank()) {
             path = "/";
         } else if (!path.startsWith("/")) {
             path = "/" + path;
         }
-        StringBuilder url = new StringBuilder(protocol).append("://").append(domain);
-        if (!sampler.isProtocolDefaultPort() && sampler.getPort() > 0) {
-            url.append(':').append(sampler.getPort());
+
+        ConfigTestElement defaults = nearestHttpDefaults(node);
+        String protocol = sampler.getPropertyAsString(HTTPSamplerBase.PROTOCOL).trim();
+        String domain = sampler.getPropertyAsString(HTTPSamplerBase.DOMAIN).trim();
+        String port = sampler.getPropertyAsString(HTTPSamplerBase.PORT).trim();
+        if (defaults != null) {
+            if (domain.isBlank()) {
+                domain = defaults.getPropertyAsString(HTTPSamplerBase.DOMAIN).trim();
+            }
+            if (protocol.isBlank()) {
+                protocol = defaults.getPropertyAsString(HTTPSamplerBase.PROTOCOL).trim();
+            }
+            if (portUnspecified(port)) {
+                port = defaults.getPropertyAsString(HTTPSamplerBase.PORT).trim();
+            }
         }
-        return url.append(path).toString();
+        if (protocol.isBlank()) {
+            protocol = "http";
+        }
+        StringBuilder url = new StringBuilder();
+        if (!domain.isBlank()) {
+            url.append(protocol).append("://").append(domain);
+            if (!portUnspecified(port) && !isDefaultPort(protocol, port)) {
+                url.append(':').append(port);
+            }
+        }
+        url.append(path);
+        appendGetArguments(url, sampler, path);
+        return url.toString();
+    }
+
+    private static ConfigTestElement nearestHttpDefaults(JMeterTreeNode samplerNode) {
+        for (JMeterTreeNode ancestor = samplerNode; ancestor != null;
+                ancestor = ancestor.getParent() instanceof JMeterTreeNode parent ? parent : null) {
+            for (int i = 0; i < ancestor.getChildCount(); i++) {
+                JMeterTreeNode child = (JMeterTreeNode) ancestor.getChildAt(i);
+                if (child.getTestElement() instanceof ConfigTestElement defaults && isHttpDefaults(defaults)) {
+                    return defaults;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static boolean isHttpDefaults(ConfigTestElement element) {
+        return !element.getPropertyAsString(HTTPSamplerBase.DOMAIN).isBlank()
+                || HttpDefaultsGui.class.getName().equals(element.getPropertyAsString(TestElement.GUI_CLASS));
+    }
+
+    private static boolean portUnspecified(String port) {
+        return port == null || port.isBlank() || HTTPSamplerBase.UNSPECIFIED_PORT_AS_STRING.equals(port);
+    }
+
+    private static boolean isDefaultPort(String protocol, String port) {
+        return ("http".equalsIgnoreCase(protocol) && "80".equals(port))
+                || ("https".equalsIgnoreCase(protocol) && "443".equals(port));
+    }
+
+    private static void appendGetArguments(StringBuilder url, HTTPSamplerBase sampler, String path) {
+        if (!"GET".equalsIgnoreCase(sampler.getMethod()) || path.contains("?")) {
+            return;
+        }
+        Arguments arguments = sampler.getArguments();
+        if (arguments == null || arguments.getArgumentCount() == 0) {
+            return;
+        }
+        url.append('?');
+        for (int i = 0; i < arguments.getArgumentCount(); i++) {
+            if (i > 0) {
+                url.append('&');
+            }
+            Argument argument = arguments.getArgument(i);
+            url.append(argument.getName()).append('=').append(argument.getValue());
+        }
     }
 
     private static List<String> assertions(JMeterTreeNode node) {

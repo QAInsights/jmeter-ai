@@ -1,8 +1,10 @@
 package org.qainsights.jmeter.ai.gui;
 
 import org.apache.jmeter.assertions.ResponseAssertion;
+import org.apache.jmeter.config.Argument;
 import org.apache.jmeter.config.Arguments;
 import org.apache.jmeter.config.CSVDataSet;
+import org.apache.jmeter.config.ConfigTestElement;
 import org.apache.jmeter.control.IfController;
 import org.apache.jmeter.control.LoopController;
 import org.apache.jmeter.control.WhileController;
@@ -11,7 +13,11 @@ import org.apache.jmeter.extractor.RegexExtractor;
 import org.apache.jmeter.extractor.XPath2Extractor;
 import org.apache.jmeter.extractor.XPathExtractor;
 import org.apache.jmeter.extractor.json.jsonpath.JSONPostProcessor;
+import org.apache.jmeter.gui.GuiPackage;
+import org.apache.jmeter.gui.JMeterGUIComponent;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
+import org.apache.jmeter.protocol.http.config.gui.HttpDefaultsGui;
+import org.apache.jmeter.protocol.http.sampler.HTTPSamplerBase;
 import org.apache.jmeter.protocol.http.sampler.HTTPSamplerProxy;
 import org.apache.jmeter.testelement.TestElement;
 import org.apache.jmeter.testelement.TestPlan;
@@ -38,7 +44,12 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.when;
 
 class PlanPeekDetailsTest {
 
@@ -149,6 +160,75 @@ class PlanPeekDetailsTest {
         sampler.setPort(8443);
         assertEquals("https://example.test:8443/users/${userId}",
                 PlanPeekDetails.of(request, root).url());
+    }
+
+    @Test
+    void inheritsBlankHttpFieldsFromNearestRequestDefaults() {
+        JMeterTreeNode root = node(new TestPlan("Test Plan"));
+        ConfigTestElement rootDefaults = new ConfigTestElement();
+        rootDefaults.setProperty(TestElement.GUI_CLASS, HttpDefaultsGui.class.getName());
+        rootDefaults.setProperty(HTTPSamplerBase.DOMAIN, "root.example");
+        rootDefaults.setProperty(HTTPSamplerBase.PROTOCOL, "http");
+        root.add(node(rootDefaults));
+
+        JMeterTreeNode group = node(new ThreadGroup());
+        root.add(group);
+        ConfigTestElement groupDefaults = new ConfigTestElement();
+        groupDefaults.setProperty(TestElement.GUI_CLASS, HttpDefaultsGui.class.getName());
+        groupDefaults.setProperty(HTTPSamplerBase.DOMAIN, "scope.example");
+        groupDefaults.setProperty(HTTPSamplerBase.PROTOCOL, "https");
+        groupDefaults.setProperty(HTTPSamplerBase.PORT, "443");
+        group.add(node(groupDefaults));
+
+        HTTPSamplerProxy sampler = new HTTPSamplerProxy();
+        sampler.setProperty(HTTPSamplerBase.DOMAIN, "");
+        sampler.setProperty(HTTPSamplerBase.PROTOCOL, "");
+        sampler.setProperty(HTTPSamplerBase.PORT, "");
+        sampler.setPath("/orders");
+        JMeterTreeNode request = node(sampler);
+        group.add(request);
+
+        assertEquals("https://scope.example/orders", PlanPeekDetails.of(request, root).url());
+    }
+
+    @Test
+    void preservesAbsoluteRequestUrls() {
+        HTTPSamplerProxy sampler = new HTTPSamplerProxy();
+        sampler.setPath("https://example.test:8443/api/items?active=true");
+        JMeterTreeNode request = node(sampler);
+
+        assertEquals("https://example.test:8443/api/items?active=true",
+                PlanPeekDetails.of(request, request).url());
+    }
+
+    @Test
+    void appendsRawGetArgumentsWhenPathHasNoQuery() {
+        HTTPSamplerProxy sampler = new HTTPSamplerProxy();
+        sampler.setProtocol("http");
+        sampler.setDomain("example.test");
+        sampler.setPort(80);
+        sampler.setMethod("GET");
+        sampler.setPath("/search");
+        Arguments arguments = new Arguments();
+        arguments.addArgument(new Argument("q", "hello world"));
+        arguments.addArgument(new Argument("sort", "last name"));
+        sampler.setArguments(arguments);
+        JMeterTreeNode request = node(sampler);
+
+        assertEquals("http://example.test/search?q=hello world&sort=last name",
+                PlanPeekDetails.of(request, request).url());
+    }
+
+    @Test
+    void omitsProtocolWhenRequestHasNoHost() {
+        HTTPSamplerProxy sampler = new HTTPSamplerProxy();
+        sampler.setProperty(HTTPSamplerBase.DOMAIN, "");
+        sampler.setProperty(HTTPSamplerBase.PROTOCOL, "");
+        sampler.setProperty(HTTPSamplerBase.PORT, "");
+        sampler.setPath("/relative/path");
+        JMeterTreeNode request = node(sampler);
+
+        assertEquals("/relative/path", PlanPeekDetails.of(request, request).url());
     }
 
     @Test
