@@ -273,8 +273,12 @@ class PlanPeekDetailsTest {
         sampler.setMethod("GET");
         sampler.setPath("/search");
         Arguments arguments = new Arguments();
-        arguments.addArgument(new Argument("q", "hello world"));
-        arguments.addArgument(new Argument("sort", "last name"));
+        Argument query = new Argument("q", "hello world");
+        query.setMetaData("=");
+        arguments.addArgument(query);
+        Argument sort = new Argument("sort", "last name");
+        sort.setMetaData("=");
+        arguments.addArgument(sort);
         sampler.setArguments(arguments);
         JMeterTreeNode request = node(sampler);
 
@@ -316,8 +320,12 @@ class PlanPeekDetailsTest {
         sampler.setMethod("GET");
         sampler.setPath("/search");
         Arguments arguments = new Arguments();
-        arguments.addArgument(new Argument("first", "one"));
-        arguments.addArgument(new Argument("second", "two"));
+        Argument first = new Argument("first", "one");
+        first.setMetaData("=");
+        arguments.addArgument(first);
+        Argument second = new Argument("second", "two");
+        second.setMetaData("=");
+        arguments.addArgument(second);
         sampler.setArguments(arguments);
         JMeterTreeNode request = node(sampler);
 
