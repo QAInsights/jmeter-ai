@@ -68,6 +68,7 @@ final class PlanPeekPanel extends JPanel {
 
     private final Runnable closeAction;
     private final Runnable switchWorkspaceView;
+    private final Runnable focusComposer;
     private final IntSupplier reservedWidth;
     private final JTree tree = new JTree(emptyTreeModel());
     private final JLabel title = new JLabel("Test plan");
@@ -115,6 +116,9 @@ final class PlanPeekPanel extends JPanel {
         public void componentResized(ComponentEvent event) {
             revalidate();
             repaint();
+            if (isCollapsed() && tree.isFocusOwner()) {
+                focusComposer.run();
+            }
         }
     };
 
@@ -123,10 +127,19 @@ final class PlanPeekPanel extends JPanel {
     }
 
     PlanPeekPanel(Runnable closeAction, Runnable switchWorkspaceView, IntSupplier reservedWidth) {
+        this(closeAction, switchWorkspaceView, reservedWidth, () -> { });
+    }
+
+    PlanPeekPanel(
+            Runnable closeAction,
+            Runnable switchWorkspaceView,
+            IntSupplier reservedWidth,
+            Runnable focusComposer) {
         super(new BorderLayout());
         this.closeAction = Objects.requireNonNull(closeAction);
         this.switchWorkspaceView = switchWorkspaceView;
         this.reservedWidth = Objects.requireNonNull(reservedWidth);
+        this.focusComposer = Objects.requireNonNull(focusComposer);
         setOpaque(true);
         addHierarchyListener(event -> {
             if ((event.getChangeFlags() & HierarchyEvent.PARENT_CHANGED) != 0) {
@@ -262,6 +275,10 @@ final class PlanPeekPanel extends JPanel {
         return new Dimension(width, preferred.height);
     }
 
+    private boolean isCollapsed() {
+        return getPreferredSize().width < MIN_WIDTH;
+    }
+
     private void observeParentWidth() {
         Container parent = getParent();
         if (widthParent == parent) {
@@ -308,7 +325,17 @@ final class PlanPeekPanel extends JPanel {
         if (isShowing()) {
             bindModel();
         }
-        SwingUtilities.invokeLater(tree::requestFocusInWindow);
+        if (isCollapsed()) {
+            focusComposer.run();
+        } else {
+            SwingUtilities.invokeLater(() -> {
+                if (isCollapsed()) {
+                    focusComposer.run();
+                } else {
+                    tree.requestFocusInWindow();
+                }
+            });
+        }
     }
 
     void unbindModel() {

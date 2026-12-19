@@ -2017,7 +2017,8 @@ public class AiChatPanel
                             switchWorkspaceView.run();
                         }
                     },
-                    this::planPeekReservedWidth);
+                    this::planPeekReservedWidth,
+                    this::focusComposer);
         }
         planPeekPanel.setVisible(true);
         if (planPeekPanel.getParent() != this) {

@@ -5,6 +5,7 @@ import java.awt.Container;
 import java.awt.FontMetrics;
 import java.awt.Rectangle;
 import java.lang.reflect.InvocationTargetException;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import javax.swing.JFrame;
 import javax.swing.JLabel;
@@ -220,6 +221,38 @@ class PlanPeekPanelTest {
 
             parent.setSize(1400, 700);
             assertEquals(380, panel.getPreferredSize().width);
+        });
+    }
+
+    @Test
+    void openingCollapsedPeekKeepsFocusOffTheTree() throws Exception {
+        onEdt(() -> {
+            JMeterTreeModel model = new JMeterTreeModel(new TestPlan("Test Plan"));
+            GuiPackage gui = mock(GuiPackage.class);
+            when(gui.getTreeModel()).thenReturn(model);
+            when(gui.getGui(any(TestElement.class))).thenReturn(mock(JMeterGUIComponent.class));
+            AtomicBoolean composerFocused = new AtomicBoolean();
+            try (var singleton = mockStatic(GuiPackage.class)) {
+                singleton.when(GuiPackage::getInstance).thenReturn(gui);
+                JFrame frame = new JFrame();
+                frame.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
+                PlanPeekPanel panel = new PlanPeekPanel(
+                        () -> { }, null, () -> 440, () -> composerFocused.set(true));
+                frame.add(panel);
+                try {
+                    frame.setSize(600, 700);
+                    frame.setVisible(true);
+                    panel.open();
+                    frame.validate();
+
+                    JTree tree = findComponent(panel, JTree.class);
+                    assertEquals(0, panel.getPreferredSize().width);
+                    assertTrue(composerFocused.get());
+                    assertFalse(tree.isFocusOwner());
+                } finally {
+                    frame.dispose();
+                }
+            }
         });
     }
 
