@@ -599,7 +599,7 @@ class PlanPeekDetailsTest {
     }
 
     @Test
-    void resolvesCsvVariablesFromAnyThreadGroupForTestFragment() {
+    void ignoresGroupScopedDefinersForUncalledTestFragment() {
         JMeterTreeNode root = node(new TestPlan("Test Plan"));
         JMeterTreeNode group = node(new ThreadGroup());
         root.add(group);
@@ -607,6 +607,10 @@ class PlanPeekDetailsTest {
         csv.setName("CSV users");
         csv.setProperty("variableNames", "account");
         group.add(node(csv));
+        RegexExtractor extractor = new RegexExtractor();
+        extractor.setName("Group extractor");
+        extractor.setRefName("account");
+        group.add(node(extractor));
 
         JMeterTreeNode fragment = node(new TestFragmentController());
         root.add(fragment);
@@ -615,7 +619,29 @@ class PlanPeekDetailsTest {
         JMeterTreeNode request = node(sampler);
         fragment.add(request);
 
-        assertEquals("CSV users", PlanPeekDetails.of(request, root).variables().get(0).source());
+        PlanPeekDetails.VariableUse variable = PlanPeekDetails.of(request, root).variables().get(0);
+        assertEquals(PlanPeekDetails.Confidence.UNDEFINED, variable.confidence());
+        assertNull(variable.source());
+    }
+
+    @Test
+    void usesPlanWideCsvForUncalledTestFragment() {
+        JMeterTreeNode root = node(new TestPlan("Test Plan"));
+        CSVDataSet csv = new CSVDataSet();
+        csv.setName("Plan-wide CSV");
+        csv.setProperty("variableNames", "account");
+        root.add(node(csv));
+
+        JMeterTreeNode fragment = node(new TestFragmentController());
+        root.add(fragment);
+        HTTPSamplerProxy sampler = new HTTPSamplerProxy();
+        sampler.setPath("/${account}");
+        JMeterTreeNode request = node(sampler);
+        fragment.add(request);
+
+        assertEquals(new PlanPeekDetails.VariableUse(
+                        "account", "Plan-wide CSV", PlanPeekDetails.Confidence.CONFIRMED),
+                PlanPeekDetails.of(request, root).variables().get(0));
     }
 
     @Test

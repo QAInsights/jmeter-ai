@@ -396,8 +396,7 @@ final class PlanPeekDetails {
         }
         JMeterTreeNode candidateThreadGroup = ParameterPlacement.threadGroupOf(candidate);
         if (selectedThreadGroup == null) {
-            return callerThreadGroups.isEmpty()
-                    || candidateThreadGroup == null
+            return candidateThreadGroup == null
                     || containsIdentity(callerThreadGroups, candidateThreadGroup);
         }
         return candidateThreadGroup == null || candidateThreadGroup == selectedThreadGroup;
