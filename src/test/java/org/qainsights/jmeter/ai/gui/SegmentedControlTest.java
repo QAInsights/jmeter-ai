@@ -5,6 +5,9 @@ import java.awt.FlowLayout;
 import java.awt.GraphicsEnvironment;
 import java.awt.Robot;
 import java.awt.event.KeyEvent;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.JComboBox;
 import javax.swing.JFrame;
@@ -16,11 +19,16 @@ import javax.swing.SwingUtilities;
 import javax.accessibility.AccessibleRole;
 import javax.accessibility.AccessibleState;
 import org.junit.jupiter.api.Test;
+import org.mockito.MockedStatic;
+import org.qainsights.jmeter.ai.gui.theme.MotionTokens;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
+import org.qainsights.jmeter.ai.utils.AiConfig;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
+import static org.mockito.Mockito.mockStatic;
 
 class SegmentedControlTest {
 
@@ -91,6 +99,100 @@ class SegmentedControlTest {
         ((JButton) control.getComponent(0)).doClick();
         assertEquals("one", combo.getSelectedItem());
         assertEquals(0, control.selectedIndex());
+    }
+
+    @Test
+    void animatedSelectionSettlesAndNotifiesOnce() throws Exception {
+        AtomicReference<JFrame> frameRef = new AtomicReference<>();
+        AtomicReference<SegmentedControl<String>> controlRef = new AtomicReference<>();
+        CountDownLatch settled = new CountDownLatch(1);
+        AtomicInteger callbackCount = new AtomicInteger();
+
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                JComboBox<String> combo = new JComboBox<>(new String[]{"Agent", "IDE"});
+                SegmentedControl<String> control = new SegmentedControl<>(combo, value -> value);
+                control.setAnimatedSelection(true);
+                JFrame frame = new JFrame();
+                frame.add(control);
+                frame.setSize(320, 100);
+                frame.setVisible(true);
+                frame.validate();
+                frameRef.set(frame);
+                controlRef.set(control);
+                try (MockedStatic<AiConfig> config = mockStatic(AiConfig.class)) {
+                    config.when(() -> AiConfig.getProperty(MotionTokens.REDUCE_MOTION_KEY, "false"))
+                            .thenReturn("false");
+                    combo.setSelectedItem("IDE");
+                }
+
+                assertTrue(control.isAnimatingSelection());
+                control.whenSelectionSettled(() -> {
+                    callbackCount.incrementAndGet();
+                    settled.countDown();
+                });
+            });
+            assertTrue(settled.await(2, TimeUnit.SECONDS));
+            SwingUtilities.invokeAndWait(() -> assertFalse(controlRef.get().isAnimatingSelection()));
+            assertEquals(1, callbackCount.get());
+        } finally {
+            if (frameRef.get() != null) {
+                SwingUtilities.invokeAndWait(() -> frameRef.get().dispose());
+            }
+        }
+    }
+
+    @Test
+    void nonAnimatedSelectionSettlesImmediately() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            JComboBox<String> combo = new JComboBox<>(new String[]{"Agent", "IDE"});
+            SegmentedControl<String> control = new SegmentedControl<>(combo, value -> value);
+            JFrame frame = new JFrame();
+            try {
+                frame.add(control);
+                frame.setSize(320, 100);
+                frame.setVisible(true);
+                frame.validate();
+                combo.setSelectedItem("IDE");
+
+                AtomicInteger callbackCount = new AtomicInteger();
+                control.whenSelectionSettled(callbackCount::incrementAndGet);
+
+                assertFalse(control.isAnimatingSelection());
+                assertEquals(1, callbackCount.get());
+            } finally {
+                frame.dispose();
+            }
+        });
+    }
+
+    @Test
+    void reduceMotionSettlesAnimatedSelectionImmediately() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            try (MockedStatic<AiConfig> config = mockStatic(AiConfig.class)) {
+                config.when(() -> AiConfig.getProperty(MotionTokens.REDUCE_MOTION_KEY, "false"))
+                        .thenReturn("true");
+                JComboBox<String> combo = new JComboBox<>(new String[]{"Agent", "IDE"});
+                SegmentedControl<String> control = new SegmentedControl<>(combo, value -> value);
+                control.setAnimatedSelection(true);
+                JFrame frame = new JFrame();
+                try {
+                    frame.add(control);
+                    frame.setSize(320, 100);
+                    frame.setVisible(true);
+                    frame.validate();
+                    combo.setSelectedItem("IDE");
+
+                    AtomicInteger callbackCount = new AtomicInteger();
+                    control.whenSelectionSettled(callbackCount::incrementAndGet);
+
+                    assertFalse(control.isAnimatingSelection());
+                    assertEquals(1, callbackCount.get());
+                } finally {
+                    frame.dispose();
+                }
+            }
+        });
     }
 
     @Test

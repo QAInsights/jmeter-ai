@@ -136,6 +136,46 @@ class SidePanelDockTest {
         assertEquals(before, chatSplit.getDividerLocation());
     }
 
+    @Test
+    void replacePreservesBorderLayoutConstraint() {
+        JPanel parent = new JPanel(new BorderLayout());
+        parent.add(main, BorderLayout.EAST);
+        JPanel replacement = new JPanel();
+
+        assertTrue(SidePanelDock.replace(main, replacement));
+        assertEquals(BorderLayout.EAST, ((BorderLayout) parent.getLayout()).getConstraints(replacement));
+        assertNull(main.getParent());
+    }
+
+    @Test
+    void replacePreservesLeftSplitDividerLocation() {
+        JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, main, cli);
+        split.setDividerLocation(240);
+        JPanel replacement = new JPanel();
+
+        assertTrue(SidePanelDock.replace(main, replacement));
+        assertSame(replacement, split.getLeftComponent());
+        assertEquals(240, split.getDividerLocation());
+    }
+
+    @Test
+    void replacePreservesRightSplitDividerLocation() {
+        JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, main, cli);
+        split.setDividerLocation(240);
+        JPanel replacement = new JPanel();
+
+        assertTrue(SidePanelDock.replace(cli, replacement));
+        assertSame(replacement, split.getRightComponent());
+        assertEquals(240, split.getDividerLocation());
+    }
+
+    @Test
+    void replaceReturnsFalseWithoutParent() {
+        JPanel detached = new JPanel();
+        assertFalse(SidePanelDock.replace(detached, chat));
+        assertNull(detached.getParent());
+    }
+
     private JSplitPane dock(Component panel, double resizeWeight) {
         return SidePanelDock.dock(contentPane, panel, resizeWeight, 1000);
     }

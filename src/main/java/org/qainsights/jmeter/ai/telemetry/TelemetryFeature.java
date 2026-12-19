@@ -7,6 +7,8 @@ public enum TelemetryFeature {
     PANEL_POP_OUT("panel_pop_out"),
     PANEL_DOCK("panel_dock"),
     PANEL_TOGGLE_SHORTCUT("panel_toggle_shortcut"),
+    AGENT_VIEW_OPEN("agent_view_open"),
+    IDE_VIEW_OPEN("ide_view_open"),
     SIDEBAR_TOGGLE("sidebar_toggle"),
     NEW_CHAT("new_chat"),
     SESSION_REOPEN("session_reopen"),

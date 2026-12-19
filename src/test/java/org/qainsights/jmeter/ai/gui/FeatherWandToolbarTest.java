@@ -65,6 +65,32 @@ class FeatherWandToolbarTest {
     }
 
     @Test
+    void viewKeyStrokeAndHintUseShiftJ() {
+        KeyStroke ks = FeatherWandToolbar.viewKeyStroke();
+        assertEquals(KeyEvent.VK_J, ks.getKeyCode());
+        assertTrue((ks.getModifiers() & InputEvent.SHIFT_DOWN_MASK) != 0
+                || (ks.getModifiers() & InputEvent.SHIFT_MASK) != 0);
+        assertEquals(FeatherWandToolbar.isMac() ? "\u2318\u21E7J" : "Ctrl+Shift+J",
+                FeatherWandToolbar.viewShortcutHint());
+    }
+
+    @Test
+    void installViewBinding_registersStrokeAndInvokesSwitch() throws Exception {
+        AtomicBoolean switched = new AtomicBoolean(false);
+        SwingUtilities.invokeAndWait(() -> {
+            JRootPane root = new JRootPane();
+            FeatherWandToolbar.installViewBinding(root, () -> switched.set(true));
+            Object key = root.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW)
+                    .get(FeatherWandToolbar.viewKeyStroke());
+            assertNotNull(key);
+            Action action = root.getActionMap().get(key);
+            assertNotNull(action);
+            action.actionPerformed(new ActionEvent(root, ActionEvent.ACTION_PERFORMED, "view"));
+        });
+        assertTrue(switched.get());
+    }
+
+    @Test
     void isFeatherWandButton_matchesActionCommand() {
         JButton button = new JButton();
         button.setActionCommand(FeatherWandToolbar.TOGGLE_ACTION);

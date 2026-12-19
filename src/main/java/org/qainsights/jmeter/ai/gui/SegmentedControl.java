@@ -8,6 +8,7 @@ import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.KeyboardFocusManager;
 import java.awt.Insets;
+import java.awt.Rectangle;
 import java.awt.RenderingHints;
 import java.awt.event.ActionEvent;
 import java.beans.PropertyChangeListener;
@@ -25,11 +26,13 @@ import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.KeyStroke;
 import javax.swing.SwingConstants;
+import javax.swing.Timer;
 import javax.swing.UIManager;
 import javax.accessibility.AccessibleContext;
 import javax.accessibility.AccessibleRole;
 import javax.accessibility.AccessibleState;
 
+import org.qainsights.jmeter.ai.gui.theme.MotionTokens;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 
@@ -44,6 +47,14 @@ final class SegmentedControl<T> extends JComponent {
     private final int horizontalPadding;
     private final int verticalPadding;
     private final int preferredTrackHeight;
+    private final List<Runnable> settledCallbacks = new ArrayList<>();
+    private boolean animatedSelection;
+    private boolean selectionInitialized;
+    private Rectangle thumbBounds;
+    private Rectangle animationStart;
+    private Rectangle animationTarget;
+    private long animationStartedAtNanos;
+    private Timer animationTimer;
 
     SegmentedControl(JComboBox<T> combo, Function<T, String> labeler) {
         this(combo, labeler, ignored -> null, FlowLayout.LEFT, UiTokens.SPACE_3, UiTokens.SPACE_1, 0);
@@ -102,6 +113,26 @@ final class SegmentedControl<T> extends JComponent {
 
     boolean isSelected(T item) {
         return Objects.equals(combo.getSelectedItem(), item);
+    }
+
+    void setAnimatedSelection(boolean animated) {
+        animatedSelection = animated;
+        if (!animated && isAnimatingSelection()) {
+            finishSelectionAnimation();
+        }
+    }
+
+    boolean isAnimatingSelection() {
+        return animationTimer != null && animationTimer.isRunning();
+    }
+
+    void whenSelectionSettled(Runnable callback) {
+        Objects.requireNonNull(callback);
+        if (isAnimatingSelection()) {
+            settledCallbacks.add(callback);
+        } else {
+            callback.run();
+        }
     }
 
     void setItemEnabled(T item, boolean enabled) {
@@ -188,6 +219,17 @@ final class SegmentedControl<T> extends JComponent {
             g.setStroke(new BasicStroke(1f));
             g.drawRoundRect(0, 0, width, height,
                     UiTokens.RADIUS_MEDIUM * 2, UiTokens.RADIUS_MEDIUM * 2);
+            if (isAnimatingSelection() && thumbBounds != null) {
+                int thumbWidth = thumbBounds.width - 1;
+                int thumbHeight = thumbBounds.height - 1;
+                g.setColor(ThemeColors.selectedBackground());
+                g.fillRoundRect(thumbBounds.x, thumbBounds.y, thumbWidth, thumbHeight,
+                        UiTokens.RADIUS_SMALL * 2, UiTokens.RADIUS_SMALL * 2);
+                g.setColor(ThemeColors.blend(ThemeColors.accent(), ThemeColors.separator(), 0.22f));
+                g.setStroke(new BasicStroke(1f));
+                g.drawRoundRect(thumbBounds.x, thumbBounds.y, thumbWidth, thumbHeight,
+                        UiTokens.RADIUS_SMALL * 2, UiTokens.RADIUS_SMALL * 2);
+            }
         } finally {
             g.dispose();
         }
@@ -195,11 +237,115 @@ final class SegmentedControl<T> extends JComponent {
 
     private void syncSelection() {
         Object selected = combo.getSelectedItem();
+        SegmentButton previous = selectedButton();
+        SegmentButton next = findButtonForValue(selected);
+        boolean selectionChanged = previous != next;
+        boolean wasAnimating = selectionChanged && isAnimatingSelection();
+        Rectangle animationOrigin = null;
+        if (wasAnimating) {
+            animationOrigin = currentAnimationBounds();
+            animationTimer.stop();
+            animationTimer = null;
+        }
+        boolean animate = selectionInitialized
+                && selectionChanged
+                && animatedSelection
+                && isShowing()
+                && !MotionTokens.isReduceMotionEnabled()
+                && previous != null
+                && next != null;
         for (SegmentButton button : buttons) {
             button.setSelectedValue(Objects.equals(button.item, selected));
         }
+        if (selectionChanged) {
+            Rectangle start = animationOrigin != null ? animationOrigin
+                    : previous == null ? null : previous.getBounds();
+            Rectangle target = next == null ? null : next.getBounds();
+            if (animate && !isEmpty(start) && !isEmpty(target)) {
+                startSelectionAnimation(start, target);
+            } else if (wasAnimating || thumbBounds != null) {
+                finishSelectionAnimation();
+            }
+        }
+        selectionInitialized = true;
         revalidate();
         repaint();
+    }
+
+    private SegmentButton selectedButton() {
+        for (SegmentButton button : buttons) {
+            if (button.selectedValue) {
+                return button;
+            }
+        }
+        return null;
+    }
+
+    private SegmentButton findButtonForValue(Object value) {
+        for (SegmentButton button : buttons) {
+            if (Objects.equals(button.item, value)) {
+                return button;
+            }
+        }
+        return null;
+    }
+
+    private static boolean isEmpty(Rectangle bounds) {
+        return bounds == null || bounds.width <= 0 || bounds.height <= 0;
+    }
+
+    private void startSelectionAnimation(Rectangle start, Rectangle target) {
+        animationStart = new Rectangle(start);
+        animationTarget = new Rectangle(target);
+        thumbBounds = new Rectangle(start);
+        animationStartedAtNanos = System.nanoTime();
+        animationTimer = new Timer(15, event -> tickSelectionAnimation());
+        animationTimer.start();
+    }
+
+    private Rectangle currentAnimationBounds() {
+        double progress = Math.min(1.0,
+                (System.nanoTime() - animationStartedAtNanos) / (MotionTokens.TRANSITION_MILLIS * 1_000_000.0));
+        return interpolate(animationStart, animationTarget, easeOut(progress));
+    }
+
+    private void tickSelectionAnimation() {
+        double progress = Math.min(1.0,
+                (System.nanoTime() - animationStartedAtNanos) / (MotionTokens.TRANSITION_MILLIS * 1_000_000.0));
+        if (progress >= 1.0) {
+            finishSelectionAnimation();
+            return;
+        }
+        thumbBounds = interpolate(animationStart, animationTarget, easeOut(progress));
+        repaint();
+    }
+
+    private static double easeOut(double progress) {
+        return 1.0 - Math.pow(1.0 - progress, 3.0);
+    }
+
+    private static Rectangle interpolate(Rectangle start, Rectangle target, double progress) {
+        return new Rectangle(
+                (int) Math.round(start.x + (target.x - start.x) * progress),
+                (int) Math.round(start.y + (target.y - start.y) * progress),
+                (int) Math.round(start.width + (target.width - start.width) * progress),
+                (int) Math.round(start.height + (target.height - start.height) * progress));
+    }
+
+    private void finishSelectionAnimation() {
+        if (animationTimer != null) {
+            animationTimer.stop();
+            animationTimer = null;
+        }
+        thumbBounds = null;
+        animationStart = null;
+        animationTarget = null;
+        repaint();
+        if (!settledCallbacks.isEmpty()) {
+            List<Runnable> callbacks = new ArrayList<>(settledCallbacks);
+            settledCallbacks.clear();
+            callbacks.forEach(Runnable::run);
+        }
     }
 
     private void installKeyboardActions() {
@@ -319,15 +465,16 @@ final class SegmentedControl<T> extends JComponent {
                 g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
                 int width = getWidth() - 1;
                 int height = getHeight() - 1;
-                if (selectedValue || getModel().isRollover() || getModel().isPressed()) {
-                    Color fill = selectedValue ? ThemeColors.selectedBackground() : ThemeColors.hoverBackground();
+                boolean drawSelection = selectedValue && !SegmentedControl.this.isAnimatingSelection();
+                if (drawSelection || getModel().isRollover() || getModel().isPressed()) {
+                    Color fill = drawSelection ? ThemeColors.selectedBackground() : ThemeColors.hoverBackground();
                     if (getModel().isPressed()) {
                         fill = ThemeColors.blend(ThemeColors.foreground(), fill, 0.10f);
                     }
                     g.setColor(isEnabled() ? fill : ThemeColors.blend(fill, ThemeColors.canvas(), 0.55f));
                     g.fillRoundRect(0, 0, width, height, UiTokens.RADIUS_SMALL * 2,
                             UiTokens.RADIUS_SMALL * 2);
-                    if (selectedValue) {
+                    if (drawSelection) {
                         g.setColor(ThemeColors.blend(ThemeColors.accent(), ThemeColors.separator(), 0.22f));
                         g.setStroke(new BasicStroke(1f));
                         g.drawRoundRect(0, 0, width, height, UiTokens.RADIUS_SMALL * 2,

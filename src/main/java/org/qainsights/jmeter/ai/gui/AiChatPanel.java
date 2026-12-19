@@ -46,6 +46,7 @@ import org.qainsights.jmeter.ai.gui.ds.DsConfirm;
 import org.qainsights.jmeter.ai.gui.ds.DsField;
 import org.qainsights.jmeter.ai.gui.ds.DsMessage;
 import org.qainsights.jmeter.ai.gui.ds.DsPill;
+import org.qainsights.jmeter.ai.gui.theme.MotionTokens;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 import org.qainsights.jmeter.ai.utils.AiConfig;
@@ -120,6 +121,21 @@ public class AiChatPanel
     extends JPanel
     implements PropertyChangeListener, CommandCallback
 {
+
+    enum WorkspaceView {
+        AGENT("Agent"),
+        IDE("IDE");
+
+        private final String label;
+
+        WorkspaceView(String label) {
+            this.label = label;
+        }
+
+        String label() {
+            return label;
+        }
+    }
 
     private static final Logger log = LoggerFactory.getLogger(
         AiChatPanel.class
@@ -316,8 +332,15 @@ public class AiChatPanel
     private int agentUndoRequestIndex = -1;
     private boolean preservingUndoOnRemoval;
     private Runnable togglePanelPlacement;
+    private Runnable switchWorkspaceView;
     private SessionMenuButton sessionMenu;
     private QuietButton panelPlacementButton;
+    private QuietButton agentViewButton;
+    private JComboBox<WorkspaceView> workspaceViewModel;
+    private SegmentedControl<WorkspaceView> workspaceViewSelector;
+    private boolean agentView;
+    private boolean workspaceViewSwitchPending;
+    private boolean sidebarVisibleBeforeAgentView;
 
     private LastCommandType lastCommandType =
             org.qainsights.jmeter.ai.param.ParameterPlacement.hasUndo()
@@ -1776,6 +1799,54 @@ public class AiChatPanel
         newChatButton.getAccessibleContext().setAccessibleName("Start a new conversation");
         newChatButton.addActionListener(e -> requestNewConversation());
         panel.add(newChatButton);
+        agentViewButton = createStyledButton("", 16);
+        agentViewButton.iconOnly(UiTokens.HEADER_CONTROL_HEIGHT);
+        agentViewButton.setIcon(ActionIcons.agentView(16));
+        agentViewButton.setToolTipText("Agent view (" + FeatherWandToolbar.viewShortcutHint() + ")");
+        agentViewButton.getAccessibleContext().setAccessibleName("Open Agent view");
+        agentViewButton.addActionListener(e -> {
+            if (switchWorkspaceView != null) {
+                switchWorkspaceView.run();
+            }
+        });
+        agentViewButton.setVisible(false);
+        panel.add(agentViewButton);
+        workspaceViewModel = new JComboBox<>(WorkspaceView.values());
+        workspaceViewSelector = new SegmentedControl<>(
+                workspaceViewModel, WorkspaceView::label, FlowLayout.RIGHT,
+                UiTokens.SPACE_2, 2, UiTokens.HEADER_CONTROL_HEIGHT - 4);
+        workspaceViewSelector.setAnimatedSelection(true);
+        workspaceViewSelector.setItemToolTipText(WorkspaceView.AGENT, "Show Feather Wand Agent view");
+        workspaceViewSelector.setItemToolTipText(WorkspaceView.IDE, "Return to the JMeter IDE");
+        workspaceViewSelector.setVisible(false);
+        workspaceViewModel.addActionListener(event -> {
+            if (agentView && workspaceViewModel.getSelectedItem() == WorkspaceView.IDE
+                    && switchWorkspaceView != null) {
+                workspaceViewSwitchPending = true;
+                Runnable switchWhenSettled = () -> {
+                    boolean shouldSwitch = workspaceViewSwitchPending
+                            && agentView
+                            && switchWorkspaceView != null
+                            && workspaceViewModel.getSelectedItem() == WorkspaceView.IDE;
+                    workspaceViewSwitchPending = false;
+                    if (shouldSwitch) {
+                        switchWorkspaceView.run();
+                    }
+                };
+                if (workspaceViewSelector.isShowing() && !MotionTokens.isReduceMotionEnabled()) {
+                    SwingUtilities.invokeLater(() -> {
+                        if (workspaceViewSwitchPending) {
+                            workspaceViewSelector.whenSelectionSettled(switchWhenSettled);
+                        }
+                    });
+                } else {
+                    workspaceViewSelector.whenSelectionSettled(switchWhenSettled);
+                }
+            } else if (workspaceViewModel.getSelectedItem() == WorkspaceView.AGENT) {
+                workspaceViewSwitchPending = false;
+            }
+        });
+        panel.add(workspaceViewSelector);
         panelPlacementButton = createStyledButton("", 16);
         panelPlacementButton.iconOnly(UiTokens.HEADER_CONTROL_HEIGHT);
         panelPlacementButton.addActionListener(e -> togglePanelPlacement.run());
@@ -1790,13 +1861,48 @@ public class AiChatPanel
     }
 
     void configurePanelPlacement(Runnable toggle, boolean floating) {
+        configurePanelPlacement(toggle, switchWorkspaceView, floating);
+    }
+
+    void configurePanelPlacement(Runnable toggle, Runnable switchView, boolean floating) {
         togglePanelPlacement = toggle;
+        switchWorkspaceView = switchView;
         String label = floating ? "Dock" : "Pop out";
         panelPlacementButton.setIcon(ActionIcons.panelPlacement(16, floating));
         panelPlacementButton.setToolTipText(label + " (" + shortcutHint("D") + ")");
         panelPlacementButton.getAccessibleContext().setAccessibleName(label);
-        panelPlacementButton.setVisible(true);
+        panelPlacementButton.setVisible(!agentView);
+        agentViewButton.setVisible(!agentView);
         refreshPanelMinimum();
+    }
+
+    void setAgentView(boolean on, Runnable switchView) {
+        if (on == agentView) {
+            if (on) {
+                switchWorkspaceView = switchView;
+            }
+            return;
+        }
+        if (on) {
+            sidebarVisibleBeforeAgentView = isSessionsSidebarVisible();
+            agentView = true;
+            switchWorkspaceView = switchView;
+            setSessionsSidebarVisible(true, false);
+            panelPlacementButton.setVisible(false);
+            agentViewButton.setVisible(false);
+            workspaceViewModel.setSelectedItem(WorkspaceView.AGENT);
+            workspaceViewSelector.setVisible(true);
+        } else {
+            agentView = false;
+            workspaceViewSwitchPending = false;
+            switchWorkspaceView = null;
+            workspaceViewSelector.setVisible(false);
+            panelPlacementButton.setVisible(togglePanelPlacement != null);
+            agentViewButton.setVisible(togglePanelPlacement != null);
+            setSessionsSidebarVisible(sidebarVisibleBeforeAgentView, false);
+        }
+        refreshPanelMinimum();
+        updateHeaderDensity(headerPanel.getWidth());
     }
 
     private void registerPanelShortcuts() {
@@ -1841,12 +1947,14 @@ public class AiChatPanel
         actions.put("togglePanelPlacement", new AbstractAction() {
             @Override
             public boolean isEnabled() {
-                return togglePanelPlacement != null;
+                return togglePanelPlacement != null && !agentView;
             }
 
             @Override
             public void actionPerformed(ActionEvent e) {
-                togglePanelPlacement.run();
+                if (togglePanelPlacement != null && !agentView) {
+                    togglePanelPlacement.run();
+                }
             }
         });
         panelInputs.put(KeyStroke.getKeyStroke(KeyEvent.VK_N, mask), "newChat");
@@ -1890,7 +1998,7 @@ public class AiChatPanel
         if (modelSelectorPanel != null) {
             commands.add(new CommandPalette.Command("Switch model", shortcutHint("M"), modelSelectorPanel::openPopup));
         }
-        if (togglePanelPlacement != null) {
+        if (togglePanelPlacement != null && !agentView) {
             commands.add(new CommandPalette.Command(
                     "Pop out / dock Feather Wand", shortcutHint("D"), togglePanelPlacement));
         }
