@@ -33,9 +33,12 @@ import org.apache.jmeter.util.JMeterUtils;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.Enumeration;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -120,8 +123,11 @@ class PlanPeekDetailsTest {
     @Test
     void summarizesWhileCondition() {
         WhileController conditional = new WhileController();
-        conditional.setCondition("${continue}");
+        conditional.setProperty("WhileController.condition", "saved condition");
+        conditional.setRunningVersion(true);
+        conditional.getProperty("WhileController.condition").setObjectValue("${continue}");
         assertEquals("${continue}", PlanPeekDetails.summary(conditional));
+        assertEquals("${continue}", conditional.getPropertyAsString("WhileController.condition"));
     }
 
     @Test
@@ -606,54 +612,17 @@ class PlanPeekDetailsTest {
 
         ModuleController caller = new ModuleController();
         caller.setName("Group A module");
-        caller.setSelectedNode(fragment);
-        groupA.add(node(caller));
-
-        assertEquals("Group A CSV", PlanPeekDetails.of(request, root).variables().get(0).source());
-    }
-
-    @Test
-    void scopesTestFragmentVariablesUsingModuleControllerSavedPath() {
-        JMeterTreeNode root = node(new TestPlan("Test Plan"));
-        JMeterTreeNode groupA = node(new ThreadGroup());
-        JMeterTreeNode groupB = node(new ThreadGroup());
-        root.add(groupA);
-        root.add(groupB);
-
-        CSVDataSet csvA = new CSVDataSet();
-        csvA.setName("Group A CSV");
-        csvA.setProperty("variableNames", "callerCode");
-        groupA.add(node(csvA));
-        CSVDataSet csvB = new CSVDataSet();
-        csvB.setName("Group B CSV");
-        csvB.setProperty("variableNames", "callerCode");
-        groupB.add(node(csvB));
-
-        TestFragmentController fragmentElement = new TestFragmentController();
-        fragmentElement.setName("Shared fragment");
-        JMeterTreeNode fragment = node(fragmentElement);
-        root.add(fragment);
-        HTTPSamplerProxy sampler = new HTTPSamplerProxy();
-        sampler.setPath("/${callerCode}");
-        JMeterTreeNode request = node(sampler);
-        fragment.add(request);
-
-        ModuleController caller = new ModuleController() {
-            @Override
-            public JMeterTreeNode getSelectedNode() {
-                return null;
-            }
-        };
-        caller.setName("Group A module");
         caller.setProperty(new CollectionProperty(
                 "ModuleController.node_path", List.of("Root", "Test Plan", "Shared fragment")));
+        assertNull(selectedNode(caller));
         groupA.add(node(caller));
 
         assertEquals("Group A CSV", PlanPeekDetails.of(request, root).variables().get(0).source());
+        assertNull(selectedNode(caller));
     }
 
     @Test
-    void readingEveryPlanNodeDoesNotMutateElementProperties() {
+    void readingEveryPlanNodeDoesNotMutateElementPropertiesOrModuleControllerFields() {
         JMeterTreeNode root = node(new TestPlan("Test Plan"));
         ThreadGroup groupElement = new ThreadGroup();
         groupElement.setNumThreads(4);
@@ -682,11 +651,30 @@ class PlanPeekDetailsTest {
         request.add(node(assertion));
         group.add(request);
 
+        TestFragmentController fragmentElement = new TestFragmentController();
+        fragmentElement.setName("Shared fragment");
+        JMeterTreeNode fragment = node(fragmentElement);
+        root.add(fragment);
+        HTTPSamplerProxy fragmentSampler = new HTTPSamplerProxy();
+        fragmentSampler.setPath("/${account}");
+        fragment.add(node(fragmentSampler));
+
+        ModuleController caller = new ModuleController();
+        caller.setName("Fragment caller");
+        caller.setProperty(new CollectionProperty(
+                "ModuleController.node_path", List.of("Root", "Test Plan", "Shared fragment")));
+        group.add(node(caller));
+
         Map<TestElement, PropertySnapshot> before = new IdentityHashMap<>();
+        Map<ModuleController, Map<String, Object>> moduleFieldsBefore = new IdentityHashMap<>();
         Enumeration<?> nodes = root.preorderEnumeration();
         while (nodes.hasMoreElements()) {
             JMeterTreeNode node = (JMeterTreeNode) nodes.nextElement();
-            before.put(node.getTestElement(), snapshotProperties(node.getTestElement()));
+            TestElement element = node.getTestElement();
+            before.put(element, snapshotProperties(element));
+            if (element instanceof ModuleController module) {
+                moduleFieldsBefore.put(module, snapshotModuleControllerFields(module));
+            }
         }
 
         nodes = root.preorderEnumeration();
@@ -701,6 +689,35 @@ class PlanPeekDetailsTest {
             assertEquals(entry.getValue().count(), after.count());
             assertEquals(entry.getValue().values(), after.values());
         }
+        for (Map.Entry<ModuleController, Map<String, Object>> entry : moduleFieldsBefore.entrySet()) {
+            assertEquals(entry.getValue(), snapshotModuleControllerFields(entry.getKey()));
+        }
+    }
+
+    private static Object selectedNode(ModuleController module) {
+        try {
+            Field field = ModuleController.class.getDeclaredField("selectedNode");
+            field.setAccessible(true);
+            return field.get(module);
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    private static Map<String, Object> snapshotModuleControllerFields(ModuleController module) {
+        Map<String, Object> fields = new LinkedHashMap<>();
+        for (Field field : ModuleController.class.getDeclaredFields()) {
+            if (Modifier.isStatic(field.getModifiers())) {
+                continue;
+            }
+            try {
+                field.setAccessible(true);
+                fields.put(field.getName(), field.get(module));
+            } catch (IllegalAccessException e) {
+                throw new AssertionError(e);
+            }
+        }
+        return fields;
     }
 
     private static PropertySnapshot snapshotProperties(TestElement element) {

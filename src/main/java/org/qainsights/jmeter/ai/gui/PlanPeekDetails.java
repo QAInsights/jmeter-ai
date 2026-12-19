@@ -77,7 +77,7 @@ final class PlanPeekDetails {
             return condition.length() > 60 ? condition.substring(0, 59) + "…" : condition;
         }
         if (element instanceof WhileController conditional) {
-            String condition = conditional.getCondition();
+            String condition = conditional.getPropertyAsString("WhileController.condition");
             return condition == null ? "" : condition;
         }
         if (element instanceof HTTPSamplerBase sampler) {
@@ -411,10 +411,6 @@ final class PlanPeekDetails {
     }
 
     private static boolean targetsNodeOrAncestor(ModuleController module, JMeterTreeNode node) {
-        JMeterTreeNode selectedNode = module.getSelectedNode();
-        if (selectedNode != null) {
-            return isAncestorOrSelf(selectedNode, node);
-        }
         List<?> nodePath = module.getNodePath();
         if (nodePath == null || nodePath.isEmpty()) {
             return false;
@@ -422,16 +418,6 @@ final class PlanPeekDetails {
         for (JMeterTreeNode target = node; target != null;
                 target = target.getParent() instanceof JMeterTreeNode parent ? parent : null) {
             if (nodePathMatches(nodePath, target)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static boolean isAncestorOrSelf(JMeterTreeNode ancestor, JMeterTreeNode node) {
-        for (JMeterTreeNode current = node; current != null;
-                current = current.getParent() instanceof JMeterTreeNode parent ? parent : null) {
-            if (current == ancestor) {
                 return true;
             }
         }
