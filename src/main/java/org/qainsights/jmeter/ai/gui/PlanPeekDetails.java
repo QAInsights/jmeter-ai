@@ -419,7 +419,7 @@ final class PlanPeekDetails {
     private static CsvHeader readCsvHeader(CSVDataSet csv) {
         String filename = csv.getPropertyAsString("filename");
         if (filename.contains("${")) {
-            return new CsvHeader(true, Set.of());
+            return new CsvHeader(false, Set.of());
         }
         if (filename.isBlank()) {
             return new CsvHeader(false, Set.of());

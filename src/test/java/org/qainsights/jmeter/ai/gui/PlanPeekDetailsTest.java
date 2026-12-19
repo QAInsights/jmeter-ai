@@ -462,6 +462,25 @@ class PlanPeekDetailsTest {
     }
 
     @Test
+    void reportsHeaderFallbackForVariableCsvFilename() {
+        JMeterTreeNode root = node(new TestPlan("Test Plan"));
+        JMeterTreeNode group = node(new ThreadGroup());
+        root.add(group);
+        CSVDataSet csv = new CSVDataSet();
+        csv.setName("Dynamic CSV");
+        csv.setProperty("filename", "${__P(csvfile)}");
+        csv.setProperty("variableNames", "");
+        group.add(node(csv));
+
+        HTTPSamplerProxy sampler = new HTTPSamplerProxy();
+        sampler.setPath("/${account}");
+        JMeterTreeNode request = node(sampler);
+        group.add(request);
+
+        assertEquals("Dynamic CSV header", PlanPeekDetails.of(request, root).variables().get(0).source());
+    }
+
+    @Test
     void readingEveryPlanNodeDoesNotMutateElementProperties() {
         JMeterTreeNode root = node(new TestPlan("Test Plan"));
         ThreadGroup groupElement = new ThreadGroup();
