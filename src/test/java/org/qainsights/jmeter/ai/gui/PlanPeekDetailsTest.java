@@ -183,6 +183,42 @@ class PlanPeekDetailsTest {
     }
 
     @Test
+    void ignoresDisabledHttpDefaultsAndFallsBackToEnabledOuterDefaults() {
+        JMeterTreeNode root = node(new TestPlan("Test Plan"));
+        ConfigTestElement rootDefaults = new ConfigTestElement();
+        rootDefaults.setProperty(TestElement.GUI_CLASS, HttpDefaultsGui.class.getName());
+        rootDefaults.setProperty(HTTPSamplerBase.DOMAIN, "outer.example");
+        rootDefaults.setProperty(HTTPSamplerBase.PROTOCOL, "https");
+        root.add(node(rootDefaults));
+
+        JMeterTreeNode disabledDefaultsGroup = node(new ThreadGroup());
+        root.add(disabledDefaultsGroup);
+        ConfigTestElement disabledDefaults = new ConfigTestElement();
+        disabledDefaults.setProperty(TestElement.GUI_CLASS, HttpDefaultsGui.class.getName());
+        disabledDefaults.setProperty(HTTPSamplerBase.DOMAIN, "disabled.example");
+        disabledDefaults.setEnabled(false);
+        disabledDefaultsGroup.add(node(disabledDefaults));
+        HTTPSamplerProxy firstSampler = new HTTPSamplerProxy();
+        firstSampler.setPath("/first");
+        JMeterTreeNode firstRequest = node(firstSampler);
+        disabledDefaultsGroup.add(firstRequest);
+        assertEquals("https://outer.example/first", PlanPeekDetails.of(firstRequest, root).url());
+
+        JMeterTreeNode disabledAncestor = node(new ThreadGroup());
+        disabledAncestor.setEnabled(false);
+        root.add(disabledAncestor);
+        ConfigTestElement nestedDefaults = new ConfigTestElement();
+        nestedDefaults.setProperty(TestElement.GUI_CLASS, HttpDefaultsGui.class.getName());
+        nestedDefaults.setProperty(HTTPSamplerBase.DOMAIN, "nested.example");
+        disabledAncestor.add(node(nestedDefaults));
+        HTTPSamplerProxy secondSampler = new HTTPSamplerProxy();
+        secondSampler.setPath("/second");
+        JMeterTreeNode secondRequest = node(secondSampler);
+        disabledAncestor.add(secondRequest);
+        assertEquals("https://outer.example/second", PlanPeekDetails.of(secondRequest, root).url());
+    }
+
+    @Test
     void preservesAbsoluteRequestUrls() {
         HTTPSamplerProxy sampler = new HTTPSamplerProxy();
         sampler.setPath("https://example.test:8443/api/items?active=true");

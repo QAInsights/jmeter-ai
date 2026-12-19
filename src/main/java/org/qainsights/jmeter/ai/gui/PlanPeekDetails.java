@@ -168,7 +168,9 @@ final class PlanPeekDetails {
                 ancestor = ancestor.getParent() instanceof JMeterTreeNode parent ? parent : null) {
             for (int i = 0; i < ancestor.getChildCount(); i++) {
                 JMeterTreeNode child = (JMeterTreeNode) ancestor.getChildAt(i);
-                if (child.getTestElement() instanceof ConfigTestElement defaults && isHttpDefaults(defaults)) {
+                if (isEnabledInTree(child)
+                        && child.getTestElement() instanceof ConfigTestElement defaults
+                        && isHttpDefaults(defaults)) {
                     return defaults;
                 }
             }
