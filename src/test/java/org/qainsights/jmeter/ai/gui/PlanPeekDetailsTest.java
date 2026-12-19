@@ -191,6 +191,27 @@ class PlanPeekDetailsTest {
     }
 
     @Test
+    void inheritsBlankRequestPathFromNearestDefaultsButKeepsExplicitPath() {
+        JMeterTreeNode root = node(new TestPlan("Test Plan"));
+        JMeterTreeNode group = node(new ThreadGroup());
+        root.add(group);
+        ConfigTestElement defaults = new ConfigTestElement();
+        defaults.setProperty(TestElement.GUI_CLASS, HttpDefaultsGui.class.getName());
+        defaults.setProperty(HTTPSamplerBase.DOMAIN, "example.test");
+        defaults.setProperty(HTTPSamplerBase.PATH, "/api/v1");
+        group.add(node(defaults));
+
+        HTTPSamplerProxy sampler = new HTTPSamplerProxy();
+        sampler.setProperty(HTTPSamplerBase.PATH, "");
+        JMeterTreeNode request = node(sampler);
+        group.add(request);
+        assertEquals("http://example.test/api/v1", PlanPeekDetails.of(request, root).url());
+
+        sampler.setPath("/explicit");
+        assertEquals("http://example.test/explicit", PlanPeekDetails.of(request, root).url());
+    }
+
+    @Test
     void ignoresDisabledHttpDefaultsAndFallsBackToEnabledOuterDefaults() {
         JMeterTreeNode root = node(new TestPlan("Test Plan"));
         ConfigTestElement rootDefaults = new ConfigTestElement();

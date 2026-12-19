@@ -124,17 +124,21 @@ final class PlanPeekDetails {
     }
 
     private static String requestUrl(HTTPSamplerBase sampler, JMeterTreeNode node) {
+        ConfigTestElement defaults = nearestHttpDefaults(node);
         String path = sampler.getPropertyAsString(HTTPSamplerBase.PATH);
+        if (path == null || path.isBlank()) {
+            path = defaults == null ? "" : defaults.getPropertyAsString(HTTPSamplerBase.PATH);
+        }
+        path = path == null ? "" : path.trim();
         if (path != null && ABSOLUTE_HTTP_URL.matcher(path).find()) {
             return path;
         }
-        if (path == null || path.isBlank()) {
+        if (path.isBlank()) {
             path = "/";
         } else if (!path.startsWith("/")) {
             path = "/" + path;
         }
 
-        ConfigTestElement defaults = nearestHttpDefaults(node);
         String protocol = sampler.getPropertyAsString(HTTPSamplerBase.PROTOCOL).trim();
         String domain = sampler.getPropertyAsString(HTTPSamplerBase.DOMAIN).trim();
         String port = sampler.getPropertyAsString(HTTPSamplerBase.PORT).trim();
