@@ -219,6 +219,70 @@ class PlanPeekDetailsTest {
     }
 
     @Test
+    void absoluteGetPathIsReturnedWithoutSamplerArguments() {
+        HTTPSamplerProxy sampler = new HTTPSamplerProxy();
+        sampler.setMethod("GET");
+        sampler.setPath("https://example.test/items");
+        HTTPArgument argument = new HTTPArgument("y", "2");
+        argument.setMetaData("=");
+        Arguments arguments = new Arguments();
+        arguments.addArgument(argument);
+        sampler.setArguments(arguments);
+        JMeterTreeNode request = node(sampler);
+
+        assertEquals("https://example.test/items", PlanPeekDetails.of(request, request).url());
+    }
+
+    @Test
+    void appendsSamplerArgumentsToInheritedPathQuery() {
+        JMeterTreeNode root = node(new TestPlan("Test Plan"));
+        JMeterTreeNode group = node(new ThreadGroup());
+        root.add(group);
+        ConfigTestElement defaults = new ConfigTestElement();
+        defaults.setProperty(TestElement.GUI_CLASS, HttpDefaultsGui.class.getName());
+        defaults.setProperty(HTTPSamplerBase.PATH, "/search?x=1");
+        group.add(node(defaults));
+
+        HTTPSamplerProxy sampler = new HTTPSamplerProxy();
+        sampler.setMethod("GET");
+        sampler.setPath("");
+        HTTPArgument argument = new HTTPArgument("y", "2");
+        argument.setMetaData("=");
+        Arguments arguments = new Arguments();
+        arguments.addArgument(argument);
+        sampler.setArguments(arguments);
+        JMeterTreeNode request = node(sampler);
+        group.add(request);
+
+        assertEquals("/search?x=1&y=2", PlanPeekDetails.of(request, root).url());
+    }
+
+    @Test
+    void inheritsContentEncodingFromHttpDefaultsForGetArguments() {
+        JMeterTreeNode root = node(new TestPlan("Test Plan"));
+        JMeterTreeNode group = node(new ThreadGroup());
+        root.add(group);
+        ConfigTestElement defaults = new ConfigTestElement();
+        defaults.setProperty(TestElement.GUI_CLASS, HttpDefaultsGui.class.getName());
+        defaults.setProperty(HTTPSamplerBase.PATH, "/search");
+        defaults.setProperty(HTTPSamplerBase.CONTENT_ENCODING, "ISO-8859-1");
+        group.add(node(defaults));
+
+        HTTPSamplerProxy sampler = new HTTPSamplerProxy();
+        sampler.setMethod("GET");
+        sampler.setPath("");
+        HTTPArgument argument = new HTTPArgument("q", "é");
+        argument.setMetaData("=");
+        Arguments arguments = new Arguments();
+        arguments.addArgument(argument);
+        sampler.setArguments(arguments);
+        JMeterTreeNode request = node(sampler);
+        group.add(request);
+
+        assertEquals("/search?q=%E9", PlanPeekDetails.of(request, root).url());
+    }
+
+    @Test
     void ignoresDisabledHttpDefaultsAndFallsBackToEnabledOuterDefaults() {
         JMeterTreeNode root = node(new TestPlan("Test Plan"));
         ConfigTestElement rootDefaults = new ConfigTestElement();

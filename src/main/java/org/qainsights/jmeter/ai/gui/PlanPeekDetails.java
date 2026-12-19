@@ -140,9 +140,7 @@ final class PlanPeekDetails {
         }
         path = path == null ? "" : path.trim();
         if (path != null && ABSOLUTE_HTTP_URL.matcher(path).find()) {
-            StringBuilder absoluteUrl = new StringBuilder(path);
-            appendGetArguments(absoluteUrl, sampler, path);
-            return absoluteUrl.toString();
+            return path;
         }
         if (path.isBlank()) {
             path = "/";
@@ -175,7 +173,14 @@ final class PlanPeekDetails {
             }
         }
         url.append(path);
-        appendGetArguments(url, sampler, path);
+        String contentEncoding = sampler.getPropertyAsString(HTTPSamplerBase.CONTENT_ENCODING).trim();
+        if (contentEncoding.isBlank() && defaults != null) {
+            contentEncoding = defaults.getPropertyAsString(HTTPSamplerBase.CONTENT_ENCODING).trim();
+        }
+        if (contentEncoding.isBlank()) {
+            contentEncoding = "UTF-8";
+        }
+        appendGetArguments(url, sampler, path, contentEncoding);
         return url.toString();
     }
 
@@ -208,19 +213,16 @@ final class PlanPeekDetails {
                 || ("https".equalsIgnoreCase(protocol) && "443".equals(port));
     }
 
-    private static void appendGetArguments(StringBuilder url, HTTPSamplerBase sampler, String path) {
-        if (!"GET".equalsIgnoreCase(sampler.getMethod()) || path.contains("?")) {
+    private static void appendGetArguments(
+            StringBuilder url, HTTPSamplerBase sampler, String path, String contentEncoding) {
+        if (!"GET".equalsIgnoreCase(sampler.getMethod())) {
             return;
-        }
-        String contentEncoding = sampler.getPropertyAsString(HTTPSamplerBase.CONTENT_ENCODING);
-        if (contentEncoding == null || contentEncoding.isBlank()) {
-            contentEncoding = "UTF-8";
         }
         String query = sampler.getQueryString(contentEncoding);
         if (query.isEmpty()) {
             return;
         }
-        url.append('?').append(query);
+        url.append(path.contains("?") ? '&' : '?').append(query);
     }
 
     private static List<String> assertions(JMeterTreeNode node) {
