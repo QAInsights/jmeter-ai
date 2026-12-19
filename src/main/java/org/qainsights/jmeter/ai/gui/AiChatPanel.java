@@ -1882,6 +1882,7 @@ public class AiChatPanel
         peekPlanButton = createStyledButton("", 16);
         peekPlanButton.iconOnly(UiTokens.HEADER_CONTROL_HEIGHT);
         peekPlanButton.setIcon(ActionIcons.peekPlan(16));
+        peekPlanButton.setDisabledIcon(ActionIcons.mutedIcon(peekPlanButton.getIcon()));
         peekPlanButton.setToolTipText("Peek plan");
         peekPlanButton.getAccessibleContext().setAccessibleName("Peek plan");
         peekPlanButton.setVisible(false);
