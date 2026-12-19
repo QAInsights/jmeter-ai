@@ -159,18 +159,22 @@ class MessageCard extends JPanel {
             add(new UserBubbleRow(bubblePanel, top, body), BorderLayout.CENTER);
         } else {
             add(top, BorderLayout.NORTH);
-            JPanel content = new JPanel(new BorderLayout());
-            content.setOpaque(false);
-            content.add(body, BorderLayout.CENTER);
-            content.add(assistantActions, BorderLayout.SOUTH);
-            add(content, BorderLayout.CENTER);
+            add(body, BorderLayout.CENTER);
         }
         actionsBar = new MessageActionsBar(
                 role,
                 () -> role == Role.USER ? textWithAttachmentNames() : getText(),
                 this::textWithAttachmentNames,
                 this::textForPrompt);
-        add(actionsBar, BorderLayout.SOUTH);
+        if (role == Role.ASSISTANT) {
+            JPanel south = new JPanel(new BorderLayout());
+            south.setOpaque(false);
+            south.add(assistantActions, BorderLayout.NORTH);
+            south.add(actionsBar, BorderLayout.SOUTH);
+            add(south, BorderLayout.SOUTH);
+        } else {
+            add(actionsBar, BorderLayout.SOUTH);
+        }
         installHoverTracking(this);
         applyFont(font);
         applyTheme();
