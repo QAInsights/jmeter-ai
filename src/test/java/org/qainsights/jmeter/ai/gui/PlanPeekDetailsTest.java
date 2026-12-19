@@ -329,6 +329,68 @@ class PlanPeekDetailsTest {
     }
 
     @Test
+    void earlierExtractorOutranksExtractorChildOfSampler() {
+        JMeterTreeNode root = node(new TestPlan("Test Plan"));
+        JMeterTreeNode group = node(new ThreadGroup());
+        root.add(group);
+
+        RegexExtractor login = new RegexExtractor();
+        login.setName("Login extractor");
+        login.setRefName("token");
+        group.add(node(login));
+
+        HTTPSamplerProxy sampler = new HTTPSamplerProxy();
+        sampler.setPath("/${token}");
+        JMeterTreeNode request = node(sampler);
+        RegexExtractor childExtractor = new RegexExtractor();
+        childExtractor.setName("Sampler child extractor");
+        childExtractor.setRefName("token");
+        request.add(node(childExtractor));
+        group.add(request);
+
+        assertEquals("Login extractor", PlanPeekDetails.of(request, root).variables().get(0).source());
+    }
+
+    @Test
+    void ignoresDisabledVariableDefiners() {
+        JMeterTreeNode root = node(new TestPlan("Test Plan"));
+        JMeterTreeNode group = node(new ThreadGroup());
+        root.add(group);
+        RegexExtractor disabled = new RegexExtractor();
+        disabled.setName("Disabled extractor");
+        disabled.setRefName("token");
+        disabled.setEnabled(false);
+        group.add(node(disabled));
+
+        HTTPSamplerProxy sampler = new HTTPSamplerProxy();
+        sampler.setPath("/${token}");
+        JMeterTreeNode request = node(sampler);
+        group.add(request);
+
+        assertNull(PlanPeekDetails.of(request, root).variables().get(0).source());
+    }
+
+    @Test
+    void ignoresVariableDefinersInAnotherThreadGroup() {
+        JMeterTreeNode root = node(new TestPlan("Test Plan"));
+        JMeterTreeNode firstGroup = node(new ThreadGroup());
+        JMeterTreeNode secondGroup = node(new ThreadGroup());
+        root.add(firstGroup);
+        root.add(secondGroup);
+        RegexExtractor extractor = new RegexExtractor();
+        extractor.setName("Other group extractor");
+        extractor.setRefName("token");
+        firstGroup.add(node(extractor));
+
+        HTTPSamplerProxy sampler = new HTTPSamplerProxy();
+        sampler.setPath("/${token}");
+        JMeterTreeNode request = node(sampler);
+        secondGroup.add(request);
+
+        assertNull(PlanPeekDetails.of(request, root).variables().get(0).source());
+    }
+
+    @Test
     void readingEveryPlanNodeDoesNotMutateElementProperties() {
         JMeterTreeNode root = node(new TestPlan("Test Plan"));
         ThreadGroup groupElement = new ThreadGroup();

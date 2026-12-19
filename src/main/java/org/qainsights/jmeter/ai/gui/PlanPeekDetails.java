@@ -276,31 +276,98 @@ final class PlanPeekDetails {
         if (root == null) {
             return null;
         }
-        JMeterTreeNode best = null;
-        int bestScopeDepth = -1;
+        List<JMeterTreeNode> preorder = new ArrayList<>();
         Enumeration<?> nodes = root.preorderEnumeration();
         while (nodes.hasMoreElements()) {
-            JMeterTreeNode candidate = (JMeterTreeNode) nodes.nextElement();
-            if (!defines(candidate.getTestElement(), name)) {
+            preorder.add((JMeterTreeNode) nodes.nextElement());
+        }
+        int nodeIndex = identityIndexOf(preorder, node);
+        JMeterTreeNode selectedThreadGroup = nearestThreadGroup(node);
+        JMeterTreeNode preceding = null;
+        int precedingIndex = -1;
+        JMeterTreeNode directChild = null;
+        int directChildIndex = -1;
+        JMeterTreeNode other = null;
+        int otherScopeDepth = -1;
+        int otherIndex = -1;
+        for (int i = 0; i < preorder.size(); i++) {
+            JMeterTreeNode candidate = preorder.get(i);
+            TestElement element = candidate.getTestElement();
+            if (!isEnabledInTree(candidate)
+                    || !isInThreadGroupScope(candidate, selectedThreadGroup)
+                    || !defines(element, name)) {
                 continue;
             }
-            int scopeDepth = commonAncestorDepth(node, candidate);
-            if (scopeDepth > bestScopeDepth) {
-                best = candidate;
-                bestScopeDepth = scopeDepth;
+            if (isConfigDefiner(element) || (nodeIndex >= 0 && i < nodeIndex)) {
+                if (i > precedingIndex) {
+                    preceding = candidate;
+                    precedingIndex = i;
+                }
+            } else if (candidate.getParent() == node) {
+                if (i > directChildIndex) {
+                    directChild = candidate;
+                    directChildIndex = i;
+                }
+            } else {
+                int scopeDepth = commonAncestorDepth(node, candidate);
+                if (scopeDepth > otherScopeDepth || (scopeDepth == otherScopeDepth && i > otherIndex)) {
+                    other = candidate;
+                    otherScopeDepth = scopeDepth;
+                    otherIndex = i;
+                }
             }
         }
+        JMeterTreeNode best = preceding != null ? preceding : directChild != null ? directChild : other;
         if (best == null) {
             return null;
         }
-        String source = best.getTestElement().getName();
+        TestElement element = best.getTestElement();
+        String source = element.getName();
         if (source == null || source.isBlank()) {
             source = best.getName();
         }
         if (source == null || source.isBlank()) {
-            source = best.getTestElement().getClass().getSimpleName();
+            source = element.getClass().getSimpleName();
         }
         return source == null || source.isBlank() ? null : source;
+    }
+
+    private static int identityIndexOf(List<JMeterTreeNode> nodes, JMeterTreeNode node) {
+        for (int i = 0; i < nodes.size(); i++) {
+            if (nodes.get(i) == node) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private static boolean isEnabledInTree(JMeterTreeNode node) {
+        for (JMeterTreeNode current = node; current != null;
+                current = current.getParent() instanceof JMeterTreeNode parent ? parent : null) {
+            if (!current.isEnabled()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean isInThreadGroupScope(JMeterTreeNode candidate, JMeterTreeNode selectedThreadGroup) {
+        JMeterTreeNode candidateThreadGroup = nearestThreadGroup(candidate);
+        return candidateThreadGroup == null || candidateThreadGroup == selectedThreadGroup;
+    }
+
+    private static JMeterTreeNode nearestThreadGroup(JMeterTreeNode node) {
+        for (JMeterTreeNode current = node; current != null;
+                current = current.getParent() instanceof JMeterTreeNode parent ? parent : null) {
+            if (current.getTestElement() instanceof AbstractThreadGroup) {
+                return current;
+            }
+        }
+        return null;
+    }
+
+    private static boolean isConfigDefiner(TestElement element) {
+        return element instanceof CSVDataSet || element instanceof Arguments || element instanceof TestPlan;
     }
 
     private static boolean defines(TestElement element, String name) {
