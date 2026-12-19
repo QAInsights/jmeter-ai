@@ -3,6 +3,7 @@ package org.qainsights.jmeter.ai.gui;
 import java.awt.AlphaComposite;
 import java.awt.BorderLayout;
 import java.awt.Color;
+import java.awt.Component;
 import java.awt.Container;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
@@ -18,6 +19,7 @@ import java.awt.event.HierarchyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.beans.PropertyChangeListener;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Enumeration;
 import java.util.List;
@@ -79,6 +81,7 @@ final class PlanPeekPanel extends JPanel {
     private final RequestDetailRow requestRow = new RequestDetailRow();
     private final DetailRow assertionsRow = new DetailRow("Assertions");
     private final VariablesDetailRow variablesRow = new VariablesDetailRow();
+    private JScrollPane detailsScroll;
     private final QuietButton pinButton = new QuietButton("").iconOnly(UiTokens.ICON_BUTTON_SIZE);
     private final QuietButton closeButton = new QuietButton("").iconOnly(UiTokens.ICON_BUTTON_SIZE);
     private final DsButton editButton = new DsButton("Edit in IDE", DsButton.Kind.OUTLINED);
@@ -193,10 +196,20 @@ final class PlanPeekPanel extends JPanel {
         details.add(assertionsRow);
         details.add(Box.createVerticalStrut(UiTokens.SPACE_2));
         details.add(variablesRow);
-        JScrollPane detailsScroll = new JScrollPane(
+        detailsScroll = new JScrollPane(
                 details, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED, JScrollPane.HORIZONTAL_SCROLLBAR_NEVER) {
             @Override
             public Dimension getPreferredSize() {
+                int viewportWidth = getViewport().getExtentSize().width;
+                if (viewportWidth <= 0) {
+                    viewportWidth = getWidth() - getInsets().left - getInsets().right;
+                }
+                if (viewportWidth <= 0) {
+                    viewportWidth = content.getWidth();
+                }
+                if (viewportWidth > 0) {
+                    details.preferredSizeAtWidth(viewportWidth);
+                }
                 Dimension preferred = super.getPreferredSize();
                 int contentHeight = content.getHeight();
                 if (contentHeight <= 0) {
@@ -213,7 +226,7 @@ final class PlanPeekPanel extends JPanel {
         content.addComponentListener(new ComponentAdapter() {
             @Override
             public void componentResized(ComponentEvent event) {
-                detailsScroll.revalidate();
+                revalidateDetailsAtCurrentWidth();
             }
         });
         add(content, BorderLayout.CENTER);
@@ -434,6 +447,22 @@ final class PlanPeekPanel extends JPanel {
         }
         details.revalidate();
         details.repaint();
+        revalidateDetailsAtCurrentWidth();
+    }
+
+    private void revalidateDetailsAtCurrentWidth() {
+        int width = detailsScroll.getViewport().getExtentSize().width;
+        if (width <= 0) {
+            width = detailsScroll.getWidth() - detailsScroll.getInsets().left - detailsScroll.getInsets().right;
+        }
+        if (width <= 0) {
+            width = details.getWidth();
+        }
+        if (width > 0) {
+            details.preferredSizeAtWidth(width);
+        }
+        details.revalidate();
+        detailsScroll.revalidate();
     }
 
     private void editSelectedNode() {
@@ -729,9 +758,62 @@ final class PlanPeekPanel extends JPanel {
     }
 
     private static final class DetailsContentPanel extends JPanel implements Scrollable {
+        private int preferredWidth;
+
         @Override
         public Dimension getPreferredScrollableViewportSize() {
-            return getPreferredSize();
+            int width = getParent() instanceof JViewport viewport
+                    ? viewport.getExtentSize().width : 0;
+            if (width <= 0) {
+                width = getWidth();
+            }
+            if (width <= 0) {
+                width = preferredWidth;
+            }
+            if (width <= 0) {
+                width = super.getPreferredSize().width;
+            }
+            return preferredSizeAtWidth(width);
+        }
+
+        Dimension preferredSizeAtWidth(int width) {
+            if (width <= 0) {
+                return super.getPreferredSize();
+            }
+            preferredWidth = width;
+            List<Component> components = new ArrayList<>();
+            List<Rectangle> bounds = new ArrayList<>();
+            rememberBounds(this, components, bounds);
+            Dimension natural = super.getPreferredSize();
+            setSize(width, Math.max(10_000, natural.height));
+            invalidate();
+            layoutChildren(this);
+            invalidate();
+            Dimension preferred = super.getPreferredSize();
+            for (int i = 0; i < components.size(); i++) {
+                components.get(i).setBounds(bounds.get(i));
+            }
+            return new Dimension(width, preferred.height);
+        }
+
+        private static void rememberBounds(
+                Component component, List<Component> components, List<Rectangle> bounds) {
+            components.add(component);
+            bounds.add(component.getBounds());
+            if (component instanceof Container container) {
+                for (Component child : container.getComponents()) {
+                    rememberBounds(child, components, bounds);
+                }
+            }
+        }
+
+        private static void layoutChildren(Container container) {
+            container.doLayout();
+            for (Component child : container.getComponents()) {
+                if (child instanceof Container nested) {
+                    layoutChildren(nested);
+                }
+            }
         }
 
         @Override

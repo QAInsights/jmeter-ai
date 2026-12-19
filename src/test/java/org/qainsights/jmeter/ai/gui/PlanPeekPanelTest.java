@@ -420,6 +420,67 @@ class PlanPeekPanelTest {
         });
     }
 
+    @Test
+    void shortDetailsRemainFullyVisibleAfterNarrowThenWideResize() throws Exception {
+        onEdt(() -> {
+            JMeterTreeModel model = new JMeterTreeModel(new TestPlan("Test Plan"));
+            JMeterTreeNode root = (JMeterTreeNode) model.getRoot();
+            JMeterTreeNode plan = (JMeterTreeNode) root.getChildAt(0);
+            ThreadGroup groupElement = new ThreadGroup();
+            groupElement.setSamplerController(new LoopController());
+            JMeterTreeNode group = new JMeterTreeNode(groupElement, model);
+            model.insertNodeInto(group, plan, plan.getChildCount());
+
+            HTTPSamplerProxy longSampler = new HTTPSamplerProxy();
+            longSampler.setPath("/" + "long-segment/".repeat(40));
+            JMeterTreeNode longRequest = new JMeterTreeNode(longSampler, model);
+            model.insertNodeInto(longRequest, group, group.getChildCount());
+            HTTPSamplerProxy shortSampler = new HTTPSamplerProxy();
+            shortSampler.setPath("/short");
+            JMeterTreeNode shortRequest = new JMeterTreeNode(shortSampler, model);
+            model.insertNodeInto(shortRequest, group, group.getChildCount());
+
+            GuiPackage gui = mock(GuiPackage.class);
+            when(gui.getTreeModel()).thenReturn(model);
+            when(gui.getGui(any(TestElement.class))).thenReturn(mock(JMeterGUIComponent.class));
+            try (var singleton = mockStatic(GuiPackage.class)) {
+                singleton.when(GuiPackage::getInstance).thenReturn(gui);
+                JFrame frame = new JFrame();
+                frame.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
+                PlanPeekPanel panel = new PlanPeekPanel(() -> { }, null, () -> 440);
+                frame.add(panel);
+                try {
+                    frame.setSize(600, 700);
+                    frame.setVisible(true);
+                    panel.open();
+                    frame.validate();
+                    layoutDeep(panel);
+
+                    frame.setSize(1400, 700);
+                    frame.validate();
+                    layoutDeep(panel);
+                    JTree tree = findComponent(panel, JTree.class);
+                    tree.setSelectionPath(new TreePath(longRequest.getPath()));
+                    frame.validate();
+                    layoutDeep(panel);
+                    tree.setSelectionPath(new TreePath(shortRequest.getPath()));
+                    frame.validate();
+                    layoutDeep(panel);
+
+                    JScrollPane detailsScroll = findDetailsScrollPane(panel);
+                    JViewport viewport = detailsScroll.getViewport();
+                    Component details = viewport.getView();
+                    assertFalse(detailsScroll.getVerticalScrollBar().isVisible(),
+                            "short details should not keep the long details scrollbar");
+                    assertTrue(viewport.getExtentSize().height >= details.getPreferredSize().height,
+                            "short details should fit in the viewport at the resized width");
+                } finally {
+                    frame.dispose();
+                }
+            }
+        });
+    }
+
     private static void onEdt(Runnable action) throws InvocationTargetException, InterruptedException {
         SwingUtilities.invokeAndWait(action);
     }
