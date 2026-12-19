@@ -53,6 +53,14 @@ final class AgentViewLayout {
         }
         workspace = locatedWorkspace;
         this.panel = panel;
+        fitPanel();
+        return true;
+    }
+
+    void fitPanel() {
+        if (!isActive()) {
+            return;
+        }
         Container parent = panel.getParent();
         if (parent instanceof JSplitPane split && split.getLeftComponent() == panel && split.getWidth() > 0) {
             int minimumWidth = panel.getMinimumSize().width;
@@ -60,7 +68,6 @@ final class AgentViewLayout {
                 split.setDividerLocation(Math.min(minimumWidth, split.getWidth() - split.getDividerSize()));
             }
         }
-        return true;
     }
 
     boolean exit() {

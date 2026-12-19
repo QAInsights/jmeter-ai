@@ -229,6 +229,7 @@ final class FeatherWandWindow {
             minimum.height = Math.max(minimum.height, panelMinimum.height
                     + frameInsets.top + frameInsets.bottom + contentInsets.top + contentInsets.bottom);
             main.setMinimumSize(minimum);
+            agentViewLayout.fitPanel();
         } else if (split != null) {
             Dimension minimum = originalMainMinimum == null ? new Dimension() : new Dimension(originalMainMinimum);
             Insets frameInsets = main.getInsets();
@@ -363,6 +364,7 @@ final class FeatherWandWindow {
             return false;
         }
         panel.setAgentView(true, this::toggleView);
+        main.validate();
         updatePlacementMinimum();
         main.revalidate();
         main.repaint();

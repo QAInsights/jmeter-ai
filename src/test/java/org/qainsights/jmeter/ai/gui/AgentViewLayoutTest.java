@@ -75,18 +75,18 @@ class AgentViewLayoutTest {
                 JPanel workspace = new JPanel();
                 JPanel cli = new JPanel();
                 JPanel panel = new JPanel();
-                workspace.setMinimumSize(new Dimension(400, 300));
-                workspace.setPreferredSize(new Dimension(600, 400));
-                cli.setMinimumSize(new Dimension(300, 120));
-                cli.setPreferredSize(new Dimension(360, 240));
+                workspace.setMinimumSize(new Dimension(150, 200));
+                workspace.setPreferredSize(new Dimension(300, 400));
+                cli.setMinimumSize(new Dimension(100, 100));
+                cli.setPreferredSize(new Dimension(180, 240));
                 panel.setMinimumSize(new Dimension(260, 120));
                 panel.setPreferredSize(new Dimension(320, 240));
                 frame.getContentPane().add(workspace, BorderLayout.CENTER);
-                JSplitPane cliSplit = SidePanelDock.dock(frame.getContentPane(), cli, 0.5, 800);
-                frame.setSize(800, 500);
+                JSplitPane cliSplit = SidePanelDock.dock(frame.getContentPane(), cli, 0.5, 520);
+                frame.setSize(520, 500);
                 frame.setVisible(true);
                 frame.validate();
-                cliSplit.setDividerLocation(100);
+                cliSplit.setDividerLocation(250);
                 frame.validate();
                 int originalCliWidth = cli.getWidth();
                 AgentViewLayout layout = new AgentViewLayout(frame.getContentPane(), () -> workspace);
@@ -98,6 +98,35 @@ class AgentViewLayoutTest {
                 assertTrue(layout.exit());
                 frame.validate();
                 assertTrue(Math.abs(cli.getWidth() - originalCliWidth) <= cliSplit.getDividerSize());
+            } finally {
+                frame.dispose();
+            }
+        });
+    }
+
+    @Test
+    void fitPanelUsesUpdatedMinimumWidth() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            JFrame frame = new JFrame();
+            try {
+                JPanel workspace = new JPanel();
+                JPanel cli = new JPanel();
+                JPanel panel = new JPanel();
+                panel.setMinimumSize(new Dimension(100, 120));
+                frame.getContentPane().add(workspace, BorderLayout.CENTER);
+                JSplitPane cliSplit = SidePanelDock.dock(frame.getContentPane(), cli, 0.5, 800);
+                frame.setSize(800, 500);
+                frame.setVisible(true);
+                frame.validate();
+                cliSplit.setDividerLocation(80);
+                frame.validate();
+                AgentViewLayout layout = new AgentViewLayout(frame.getContentPane(), () -> workspace);
+
+                assertTrue(layout.enter(panel));
+                assertTrue(cliSplit.getDividerLocation() >= panel.getMinimumSize().width);
+                panel.setMinimumSize(new Dimension(340, 120));
+                layout.fitPanel();
+                assertTrue(cliSplit.getDividerLocation() >= panel.getMinimumSize().width);
             } finally {
                 frame.dispose();
             }
