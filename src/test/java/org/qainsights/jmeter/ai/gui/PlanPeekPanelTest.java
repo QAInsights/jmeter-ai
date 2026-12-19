@@ -1,10 +1,13 @@
 package org.qainsights.jmeter.ai.gui;
 
+import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Container;
+import java.awt.Dimension;
 import java.awt.FontMetrics;
 import java.awt.Rectangle;
 import java.lang.reflect.InvocationTargetException;
+import java.util.ArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import javax.swing.JFrame;
@@ -20,11 +23,14 @@ import javax.swing.tree.TreePath;
 
 import org.apache.jmeter.control.LoopController;
 import org.apache.jmeter.control.WhileController;
+import org.apache.jmeter.config.ConfigTestElement;
 import org.apache.jmeter.config.CSVDataSet;
 import org.apache.jmeter.gui.GuiPackage;
 import org.apache.jmeter.gui.JMeterGUIComponent;
 import org.apache.jmeter.gui.tree.JMeterTreeModel;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
+import org.apache.jmeter.protocol.http.config.gui.HttpDefaultsGui;
+import org.apache.jmeter.protocol.http.sampler.HTTPSamplerBase;
 import org.apache.jmeter.protocol.http.sampler.HTTPSamplerProxy;
 import org.apache.jmeter.testelement.TestElement;
 import org.apache.jmeter.testelement.TestPlan;
@@ -481,6 +487,132 @@ class PlanPeekPanelTest {
         });
     }
 
+    @Test
+    void detailsRemainSizedAfterChatLayoutNarrowToWideResize() throws Exception {
+        onEdt(() -> {
+            JMeterTreeModel model = new JMeterTreeModel(new TestPlan("Test Plan"));
+            JMeterTreeNode root = (JMeterTreeNode) model.getRoot();
+            JMeterTreeNode plan = (JMeterTreeNode) root.getChildAt(0);
+            ThreadGroup groupElement = new ThreadGroup();
+            groupElement.setSamplerController(new LoopController());
+            JMeterTreeNode group = new JMeterTreeNode(groupElement, model);
+            model.insertNodeInto(group, plan, plan.getChildCount());
+
+            ConfigTestElement defaults = new ConfigTestElement();
+            defaults.setProperty(TestElement.GUI_CLASS, HttpDefaultsGui.class.getName());
+            defaults.setProperty(HTTPSamplerBase.PATH, "/api/v1");
+            model.insertNodeInto(new JMeterTreeNode(defaults, model), group, group.getChildCount());
+
+            StringBuilder variables = new StringBuilder();
+            StringBuilder path = new StringBuilder("/");
+            for (int i = 0; i < 30; i++) {
+                if (i > 0) {
+                    variables.append(',');
+                    path.append('/');
+                }
+                variables.append("variable").append(i);
+                path.append("${variable").append(i).append('}');
+            }
+            CSVDataSet csv = new CSVDataSet();
+            csv.setProperty("variableNames", variables.toString());
+            model.insertNodeInto(new JMeterTreeNode(csv, model), group, group.getChildCount());
+
+            HTTPSamplerProxy longSampler = new HTTPSamplerProxy();
+            longSampler.setName("Long - thirty variables");
+            longSampler.setPath(path.toString());
+            JMeterTreeNode longRequest = new JMeterTreeNode(longSampler, model);
+            model.insertNodeInto(longRequest, group, group.getChildCount());
+            HTTPSamplerProxy shortSampler = new HTTPSamplerProxy();
+            shortSampler.setName("Short - inherited defaults");
+            shortSampler.setProperty(HTTPSamplerBase.PATH, "");
+            JMeterTreeNode shortRequest = new JMeterTreeNode(shortSampler, model);
+            model.insertNodeInto(shortRequest, group, group.getChildCount());
+
+            GuiPackage gui = mock(GuiPackage.class);
+            when(gui.getTreeModel()).thenReturn(model);
+            when(gui.getGui(any(TestElement.class))).thenReturn(mock(JMeterGUIComponent.class));
+            try (var singleton = mockStatic(GuiPackage.class)) {
+                singleton.when(GuiPackage::getInstance).thenReturn(gui);
+                JFrame frame = new JFrame();
+                frame.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
+                JPanel layout = new JPanel(new BorderLayout());
+                JPanel sidebar = new JPanel();
+                sidebar.setPreferredSize(new Dimension(280, 100));
+                JPanel chat = new JPanel();
+                chat.setMinimumSize(new Dimension(728, 100));
+                PlanPeekPanel panel = new PlanPeekPanel(() -> { }, null, () -> 1008);
+                layout.add(sidebar, BorderLayout.WEST);
+                layout.add(chat, BorderLayout.CENTER);
+                layout.add(panel, BorderLayout.EAST);
+                frame.setContentPane(layout);
+                try {
+                    frame.setVisible(true);
+                    panel.open();
+                    resizeAndValidate(frame, 1204, 1600);
+                    resizeAndValidate(frame, 1600, 1600);
+                    resizeAndValidate(frame, 2400, 1600);
+
+                    JTree tree = findComponent(panel, JTree.class);
+                    JScrollPane detailsScroll = findDetailsScrollPane(panel);
+                    JScrollPane treeScroll = findTreeScrollPane(panel);
+                    JPanel content = (JPanel) detailsScroll.getParent();
+                    tree.setSelectionPath(new TreePath(longRequest.getPath()));
+                    frame.validate();
+                    int longDetailsPreferredHeight =
+                            detailsScroll.getViewport().getView().getPreferredSize().height;
+                    assertTrue(detailsScroll.getHeight() <= content.getHeight() * 0.45 + 1,
+                            "long details must stay within the 45% height cap");
+                    assertTrue(treeScroll.getHeight() >= content.getHeight() * 0.5,
+                            "the tree must retain at least half of the content height");
+
+                    tree.setSelectionPath(new TreePath(shortRequest.getPath()));
+                    frame.validate();
+                    assertFalse(detailsScroll.getVerticalScrollBar().isVisible(),
+                            "short details should not need a vertical scrollbar");
+                    assertTrue(detailsScroll.getViewport().getExtentSize().height
+                                    >= detailsScroll.getViewport().getView().getPreferredSize().height,
+                            "the viewport should fit the full short details");
+                    assertTrue(longDetailsPreferredHeight
+                                    > detailsScroll.getViewport().getView().getPreferredSize().height,
+                            "long sampler details should be taller than inherited-default details");
+                    assertPreferredSizeCallsDoNotChangeBounds(panel, detailsScroll);
+                } finally {
+                    frame.dispose();
+                }
+            }
+        });
+    }
+
+    private static void resizeAndValidate(JFrame frame, int width, int height) {
+        frame.setSize(width, height);
+        frame.validate();
+    }
+
+    private static void assertPreferredSizeCallsDoNotChangeBounds(
+            PlanPeekPanel panel, JScrollPane detailsScroll) {
+        ArrayList<Component> components = new ArrayList<>();
+        ArrayList<Rectangle> bounds = new ArrayList<>();
+        rememberBounds(panel, components, bounds);
+        panel.getPreferredSize();
+        detailsScroll.getPreferredSize();
+        detailsScroll.getViewport().getView().getPreferredSize();
+        for (int i = 0; i < components.size(); i++) {
+            assertEquals(bounds.get(i), components.get(i).getBounds(),
+                    "preferred-size queries must not mutate component bounds");
+        }
+    }
+
+    private static void rememberBounds(
+            Component component, ArrayList<Component> components, ArrayList<Rectangle> bounds) {
+        components.add(component);
+        bounds.add(component.getBounds());
+        if (component instanceof Container container) {
+            for (Component child : container.getComponents()) {
+                rememberBounds(child, components, bounds);
+            }
+        }
+    }
+
     private static void onEdt(Runnable action) throws InvocationTargetException, InterruptedException {
         SwingUtilities.invokeAndWait(action);
     }
@@ -550,6 +682,22 @@ class PlanPeekPanelTest {
         for (Component child : parent.getComponents()) {
             if (child instanceof Container container) {
                 JScrollPane found = findDetailsScrollPane(container);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static JScrollPane findTreeScrollPane(Container parent) {
+        if (parent instanceof JScrollPane scrollPane
+                && scrollPane.getViewport().getView() instanceof JTree) {
+            return scrollPane;
+        }
+        for (Component child : parent.getComponents()) {
+            if (child instanceof Container container) {
+                JScrollPane found = findTreeScrollPane(container);
                 if (found != null) {
                     return found;
                 }
