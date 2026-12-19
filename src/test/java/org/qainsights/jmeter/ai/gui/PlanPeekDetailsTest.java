@@ -588,11 +588,11 @@ class PlanPeekDetailsTest {
 
         CSVDataSet csvA = new CSVDataSet();
         csvA.setName("Group A CSV");
-        csvA.setVariableNames("callerCode");
+        csvA.setProperty("variableNames", "callerCode");
         groupA.add(node(csvA));
         CSVDataSet csvB = new CSVDataSet();
         csvB.setName("Group B CSV");
-        csvB.setVariableNames("callerCode");
+        csvB.setProperty("variableNames", "callerCode");
         groupB.add(node(csvB));
 
         TestFragmentController fragmentElement = new TestFragmentController();
@@ -622,11 +622,11 @@ class PlanPeekDetailsTest {
 
         CSVDataSet csvA = new CSVDataSet();
         csvA.setName("Group A CSV");
-        csvA.setVariableNames("callerCode");
+        csvA.setProperty("variableNames", "callerCode");
         groupA.add(node(csvA));
         CSVDataSet csvB = new CSVDataSet();
         csvB.setName("Group B CSV");
-        csvB.setVariableNames("callerCode");
+        csvB.setProperty("variableNames", "callerCode");
         groupB.add(node(csvB));
 
         TestFragmentController fragmentElement = new TestFragmentController();
