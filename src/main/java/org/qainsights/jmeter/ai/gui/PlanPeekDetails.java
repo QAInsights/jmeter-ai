@@ -277,8 +277,10 @@ final class PlanPeekDetails {
         JMeterTreeNode selectedThreadGroup = ParameterPlacement.threadGroupOf(node);
         JMeterTreeNode headerFallback = null;
         int headerFallbackIndex = -1;
-        JMeterTreeNode preceding = null;
-        int precedingIndex = -1;
+        JMeterTreeNode precedingRuntime = null;
+        int precedingRuntimeIndex = -1;
+        JMeterTreeNode precedingConfig = null;
+        int precedingConfigIndex = -1;
         JMeterTreeNode directChild = null;
         int directChildIndex = -1;
         JMeterTreeNode other = null;
@@ -301,10 +303,15 @@ final class PlanPeekDetails {
             if (!defines(element, name)) {
                 continue;
             }
-            if (isConfigDefiner(element) || (nodeIndex >= 0 && i < nodeIndex)) {
-                if (i > precedingIndex) {
-                    preceding = candidate;
-                    precedingIndex = i;
+            if (isConfigDefiner(element)) {
+                if (i > precedingConfigIndex) {
+                    precedingConfig = candidate;
+                    precedingConfigIndex = i;
+                }
+            } else if (nodeIndex >= 0 && i < nodeIndex) {
+                if (i > precedingRuntimeIndex) {
+                    precedingRuntime = candidate;
+                    precedingRuntimeIndex = i;
                 }
             } else if (candidate.getParent() == node) {
                 if (i > directChildIndex) {
@@ -320,7 +327,9 @@ final class PlanPeekDetails {
                 }
             }
         }
-        JMeterTreeNode best = preceding != null ? preceding : directChild != null ? directChild : other;
+        JMeterTreeNode best = precedingRuntime != null ? precedingRuntime
+                : precedingConfig != null ? precedingConfig
+                : directChild != null ? directChild : other;
         boolean usingHeaderFallback = best == null;
         if (usingHeaderFallback) {
             best = headerFallback;

@@ -410,6 +410,29 @@ class PlanPeekDetailsTest {
     }
 
     @Test
+    void precedingExtractorOutranksUserDefinedVariableAfterSampler() {
+        JMeterTreeNode root = node(new TestPlan("Test Plan"));
+        JMeterTreeNode group = node(new ThreadGroup());
+        root.add(group);
+        RegexExtractor extractor = new RegexExtractor();
+        extractor.setName("Login extractor");
+        extractor.setRefName("token");
+        group.add(node(extractor));
+
+        HTTPSamplerProxy sampler = new HTTPSamplerProxy();
+        sampler.setPath("/${token}");
+        JMeterTreeNode request = node(sampler);
+        group.add(request);
+
+        Arguments laterUserVariables = new Arguments();
+        laterUserVariables.setName("Later User Defined Variables");
+        laterUserVariables.addArgument("token", "static");
+        group.add(node(laterUserVariables));
+
+        assertEquals("Login extractor", PlanPeekDetails.of(request, root).variables().get(0).source());
+    }
+
+    @Test
     void ignoresDisabledVariableDefiners() {
         JMeterTreeNode root = node(new TestPlan("Test Plan"));
         JMeterTreeNode group = node(new ThreadGroup());
