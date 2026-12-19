@@ -219,6 +219,8 @@ final class FeatherWandWindow {
         Dimension minimum = floating.getMinimumSize();
         floating.setMinimumSize(new Dimension(minimumWidth, Math.min(minimum.height, bounds.height)));
         floating.setBounds(bounds);
+        floating.setBackground(panel.getBackground());
+        floating.getRootPane().setBackground(panel.getBackground());
         floating.setVisible(true);
     }
 
@@ -317,6 +319,7 @@ final class FeatherWandWindow {
             return null;
         }
         Rectangle bounds = floatingBounds();
+        previous.setVisible(false);
         panel.preserveUndoOnRemoval(() -> previous.setContentPane(new JPanel()));
         saveTimer.stop();
         floating = null;
