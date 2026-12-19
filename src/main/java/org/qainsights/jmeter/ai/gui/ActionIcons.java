@@ -312,6 +312,10 @@ public final class ActionIcons {
     }
 
     private static Icon peekPlanIcon(int size, boolean selected) {
+        Icon tree = BrandLogo.actionIcon(selected ? "peekplanopen" : "peekplan", size);
+        if (tree != null) {
+            return tree;
+        }
         return icon(size, (g2, x, y, s) -> {
             int left = x + Math.round(s * 0.24f);
             int branch = x + Math.round(s * 0.48f);
