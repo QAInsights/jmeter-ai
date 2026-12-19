@@ -381,6 +381,14 @@ final class FeatherWandWindow {
             log.warn("Could not restore the JMeter workspace after Agent view");
             return;
         }
+        GuiPackage gui = GuiPackage.getInstance();
+        if (gui != null) {
+            try {
+                gui.updateCurrentGui();
+            } catch (RuntimeException e) {
+                log.warn("Could not refresh the current JMeter editor after Agent view", e);
+            }
+        }
         panel.setAgentView(false, null);
         main.setMinimumSize(originalMainMinimum);
         restorePlacement();
