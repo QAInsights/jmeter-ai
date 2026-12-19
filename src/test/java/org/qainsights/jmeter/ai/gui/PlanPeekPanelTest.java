@@ -376,7 +376,7 @@ class PlanPeekPanelTest {
             String sourceName = "csv".repeat(67);
             CSVDataSet csv = new CSVDataSet();
             csv.setName(sourceName);
-            csv.setVariableNames("account");
+            csv.setProperty("variableNames", "account");
             model.insertNodeInto(new JMeterTreeNode(csv, model), group, group.getChildCount());
             HTTPSamplerProxy sampler = new HTTPSamplerProxy();
             sampler.setPath("/" + "segment".repeat(30) + "/${account}");
