@@ -6,6 +6,8 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
+import javax.swing.SwingUtilities;
+
 import org.apache.jmeter.config.Argument;
 import org.apache.jmeter.control.IfController;
 import org.apache.jmeter.control.LoopController;
@@ -23,13 +25,18 @@ import org.apache.jmeter.threads.ThreadGroup;
 import org.apache.jmeter.util.JMeterUtils;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
 import org.mockito.MockedStatic;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 class PlanOutlineTest {
     private static final String PROPERTY = "jmeter.ai.chat.plan_outline";
@@ -140,6 +147,34 @@ class PlanOutlineTest {
         }
     }
 
+    @Test
+    void currentFlushesEditorValuesBeforeReadingThePlan() throws Exception {
+        String previous = JMeterUtils.getProperty(PROPERTY);
+        JMeterUtils.setProperty(PROPERTY, "true");
+        GuiPackage guiPackage = mock(GuiPackage.class);
+        JMeterTreeModel model = mock(JMeterTreeModel.class);
+        TestPlanTree tree = planTree("Current plan");
+        when(guiPackage.getTreeModel()).thenReturn(model);
+        when(model.getRoot()).thenReturn(tree.root());
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                try (MockedStatic<GuiPackage> gui = mockStatic(GuiPackage.class)) {
+                    gui.when(GuiPackage::getInstance).thenReturn(guiPackage);
+                    assertTrue(PlanOutline.current().contains("- TestPlan \"Current plan\""));
+                }
+
+                InOrder calls = inOrder(guiPackage);
+                calls.verify(guiPackage).updateCurrentNode();
+                calls.verify(guiPackage).refreshCurrentGui();
+            });
+        } finally {
+            if (previous == null) {
+                JMeterUtils.getJMeterProperties().remove(PROPERTY);
+            } else {
+                JMeterUtils.setProperty(PROPERTY, previous);
+            }
+        }
+    }
     @Test
     void attachChangesOnlyTheFinalUserTurnAndLeavesTheSourceHistoryUntouched() {
         List<String> history = List.of("first question", "first answer", "last question");

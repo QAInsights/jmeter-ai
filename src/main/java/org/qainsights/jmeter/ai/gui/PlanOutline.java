@@ -12,8 +12,11 @@ import org.apache.jmeter.gui.tree.JMeterTreeModel;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.apache.jmeter.testelement.TestElement;
 import org.qainsights.jmeter.ai.utils.AiConfig;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 final class PlanOutline {
+    private static final Logger log = LoggerFactory.getLogger(PlanOutline.class);
     private static final String PROPERTY = "jmeter.ai.chat.plan_outline";
     private static final String HEADER =
             "Current JMeter test plan outline (live, read-only, may include unsaved edits):";
@@ -55,6 +58,16 @@ final class PlanOutline {
         GuiPackage guiPackage = GuiPackage.getInstance();
         if (guiPackage == null) {
             return "";
+        }
+        try {
+            guiPackage.updateCurrentNode();
+        } catch (RuntimeException exception) {
+            log.warn("Could not update the current JMeter node before building the plan outline", exception);
+        }
+        try {
+            guiPackage.refreshCurrentGui();
+        } catch (RuntimeException exception) {
+            log.warn("Could not refresh the current JMeter editor before building the plan outline", exception);
         }
         JMeterTreeModel model = guiPackage.getTreeModel();
         if (model == null || !(model.getRoot() instanceof JMeterTreeNode root) || countElements(root) == 0) {
