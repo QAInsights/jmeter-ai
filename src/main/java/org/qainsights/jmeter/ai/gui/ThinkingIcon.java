@@ -5,6 +5,9 @@ import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.net.URL;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
 import javax.swing.Icon;
 import javax.swing.ImageIcon;
@@ -27,10 +30,24 @@ final class ThinkingIcon implements Icon {
             frameCount = strip != null && strip.getIconHeight() > 0
                     ? strip.getIconWidth() / strip.getIconHeight() : 0;
         }
+    }
 
-        static Style random() {
-            Style[] styles = values();
-            return styles[ThreadLocalRandom.current().nextInt(styles.length)];
+    /** One shuffled cycle per transcript, avoiding repeats even across cycle boundaries. */
+    static final class Rotation {
+        private final List<Style> order = Arrays.asList(Style.values());
+        private int index;
+        private Style previous;
+
+        Style next() {
+            if (index == 0) {
+                Collections.shuffle(order);
+                if (order.size() > 1 && order.get(0) == previous) {
+                    Collections.swap(order, 0, ThreadLocalRandom.current().nextInt(1, order.size()));
+                }
+            }
+            previous = order.get(index);
+            index = (index + 1) % order.size();
+            return previous;
         }
     }
 

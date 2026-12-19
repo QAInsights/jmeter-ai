@@ -42,6 +42,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
     private Font baseFont;
     private MessageCard streamingCard;
     private ToolActivityGroup activityGroup;
+    private final ThinkingIcon.Rotation thinkingStyles = new ThinkingIcon.Rotation();
     private ThinkingRow thinkingRow;
     private ThinkingCard thinkingCard;
     private java.util.function.Function<String, org.qainsights.jmeter.ai.service.attach.Attachment> attachmentLookup;
@@ -700,7 +701,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
             return;
         }
         dismissWelcome();
-        thinkingRow = new ThinkingRow();
+        thinkingRow = new ThinkingRow(thinkingStyles.next());
         thinkingRow.applyFont(baseFont);
         insertBeforeGlue(thinkingRow);
         relayout(thinkingRow);

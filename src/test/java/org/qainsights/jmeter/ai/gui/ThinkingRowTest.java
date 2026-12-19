@@ -3,6 +3,7 @@ package org.qainsights.jmeter.ai.gui;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.util.Arrays;
+import java.util.EnumSet;
 import javax.swing.JLabel;
 
 import org.junit.jupiter.api.Test;
@@ -11,10 +12,28 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ThinkingRowTest {
+
+    @Test
+    void eachCycleShowsEveryLoaderOnceWithoutRepeatingAcrossCycles() {
+        var rotation = new ThinkingIcon.Rotation();
+        var styles = EnumSet.allOf(ThinkingIcon.Style.class);
+        ThinkingIcon.Style previous = null;
+        for (int cycle = 0; cycle < 20; cycle++) {
+            var seen = EnumSet.noneOf(ThinkingIcon.Style.class);
+            for (int i = 0; i < styles.size(); i++) {
+                var next = rotation.next();
+                assertNotEquals(previous, next);
+                seen.add(next);
+                previous = next;
+            }
+            assertEquals(styles, seen);
+        }
+    }
 
     @Test
     void everyBundledAnimationRendersAndLoopsAtTwoSeconds() {
@@ -43,7 +62,7 @@ class ThinkingRowTest {
 
     @Test
     void rowShowsThinkingLabelAndSupportsThemeAndDisposal() {
-        ThinkingRow row = new ThinkingRow();
+        ThinkingRow row = new ThinkingRow(ThinkingIcon.Style.LOAD_WAVE);
         try {
             assertEquals(1, row.getComponentCount());
             JLabel label = (JLabel) row.getComponent(0);

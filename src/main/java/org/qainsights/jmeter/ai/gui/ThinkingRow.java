@@ -17,13 +17,14 @@ import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 final class ThinkingRow extends JPanel {
     private static final String THINKING = "Feather Wand is thinking\u2026";
     private final JLabel label;
-    private final ThinkingIcon icon = new ThinkingIcon(ThinkingIcon.Style.random());
+    private final ThinkingIcon icon;
     private final Timer timer;
     private final long startedAtNanos = System.nanoTime();
     private long displayedSeconds;
 
-    ThinkingRow() {
+    ThinkingRow(ThinkingIcon.Style style) {
         super(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 0, 0));
+        icon = new ThinkingIcon(style);
         setOpaque(false);
         setAlignmentX(Component.LEFT_ALIGNMENT);
         label = new JLabel(THINKING, icon, JLabel.LEFT);
