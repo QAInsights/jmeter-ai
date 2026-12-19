@@ -36,6 +36,7 @@ import javax.swing.JViewport;
 import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
+import javax.swing.plaf.basic.BasicHTML;
 import javax.swing.event.TreeModelEvent;
 import javax.swing.event.TreeModelListener;
 import javax.swing.tree.DefaultTreeModel;
@@ -100,6 +101,10 @@ final class PlanPeekPanel extends JPanel {
     private JMeterTreeNode rootNode;
     private JMeterTreeNode selectedNode;
     private boolean pinned;
+
+    static String plainText(String value) {
+        return value != null && BasicHTML.isHTMLString(value) ? "\u200B" + value : value;
+    }
 
     PlanPeekPanel(Runnable closeAction, Runnable switchWorkspaceView) {
         super(new BorderLayout());
@@ -421,6 +426,8 @@ final class PlanPeekPanel extends JPanel {
             setLayout(new BorderLayout(UiTokens.SPACE_2, 0));
             setBorder(BorderFactory.createEmptyBorder(UiTokens.SPACE_1,
                     UiTokens.SPACE_2, UiTokens.SPACE_1, UiTokens.SPACE_2));
+            name.putClientProperty("html.disable", Boolean.TRUE);
+            summary.putClientProperty("html.disable", Boolean.TRUE);
             JPanel labels = new JPanel();
             labels.setOpaque(false);
             labels.setLayout(new BorderLayout(UiTokens.SPACE_2, 0));
@@ -441,7 +448,7 @@ final class PlanPeekPanel extends JPanel {
                 Icon nodeIcon = node.getIcon();
                 icon.setIcon(node.isEnabled() || nodeIcon == null ? nodeIcon : mutedIcon(nodeIcon));
                 String nodeName = node.getName();
-                name.setText(nodeName == null || nodeName.isBlank() ? node.getStaticLabel() : nodeName);
+                name.setText(plainText(nodeName == null || nodeName.isBlank() ? node.getStaticLabel() : nodeName));
                 String rowSummary = PlanPeekDetails.summary(node.getTestElement());
                 if (!node.isEnabled()) {
                     rowSummary = rowSummary.isBlank() ? "disabled" : rowSummary + " · disabled";
@@ -523,9 +530,9 @@ final class PlanPeekPanel extends JPanel {
         private String fullText = "";
 
         void setFullText(String text) {
-            fullText = text == null ? "" : text;
+            fullText = plainText(text == null ? "" : text);
             super.setText(fullText);
-            setToolTipText(fullText.isBlank() ? null : fullText);
+            setToolTipText(fullText.isBlank() ? null : plainText(fullText));
             repaint();
         }
 
@@ -595,6 +602,7 @@ final class PlanPeekPanel extends JPanel {
         RequestDetailRow() {
             super(new BorderLayout(0, UiTokens.SPACE_1));
             setOpaque(false);
+            method.putClientProperty("html.disable", Boolean.TRUE);
             label.setFont(UiTokens.caption(label.getFont()));
             method.setFont(UiTokens.body(method.getFont()).deriveFont(Font.BOLD));
             url.setEditable(false);
@@ -615,8 +623,8 @@ final class PlanPeekPanel extends JPanel {
         }
 
         void setRequest(String methodValue, String urlValue) {
-            method.setText(methodValue == null ? "" : methodValue);
-            url.setText(urlValue == null ? "" : urlValue);
+            method.setText(plainText(methodValue == null ? "" : methodValue));
+            url.setText(plainText(urlValue == null ? "" : urlValue));
             method.setVisible(methodValue != null && !methodValue.isBlank());
             setVisible((methodValue != null && !methodValue.isBlank())
                     || (urlValue != null && !urlValue.isBlank()));
@@ -674,8 +682,12 @@ final class PlanPeekPanel extends JPanel {
             super(new FlowLayout(FlowLayout.LEFT, 0, 0));
             setOpaque(false);
             undefined = variable.source() == null;
-            name = new JLabel(variable.name());
-            source = new JLabel(undefined ? "not defined in this plan" : variable.source());
+            name = new JLabel();
+            source = new JLabel();
+            name.putClientProperty("html.disable", Boolean.TRUE);
+            source.putClientProperty("html.disable", Boolean.TRUE);
+            name.setText(plainText(variable.name()));
+            source.setText(plainText(undefined ? "not defined in this plan" : variable.source()));
             name.setFont(UiTokens.body(name.getFont()));
             arrow.setFont(UiTokens.body(arrow.getFont()));
             source.setFont(UiTokens.body(source.getFont()));
@@ -715,7 +727,7 @@ final class PlanPeekPanel extends JPanel {
         }
 
         void setValue(String text) {
-            value.setText(text == null ? "" : text);
+            value.setText(plainText(text == null ? "" : text));
             setVisible(text != null && !text.isBlank());
         }
 

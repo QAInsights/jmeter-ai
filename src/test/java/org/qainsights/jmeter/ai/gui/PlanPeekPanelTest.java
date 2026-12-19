@@ -8,12 +8,15 @@ import java.lang.reflect.InvocationTargetException;
 
 import javax.swing.JFrame;
 import javax.swing.JLabel;
+import javax.swing.JPanel;
 import javax.swing.JTree;
 import javax.swing.JViewport;
 import javax.swing.SwingUtilities;
+import javax.swing.plaf.basic.BasicHTML;
 import javax.swing.tree.TreePath;
 
 import org.apache.jmeter.control.LoopController;
+import org.apache.jmeter.control.WhileController;
 import org.apache.jmeter.gui.GuiPackage;
 import org.apache.jmeter.gui.JMeterGUIComponent;
 import org.apache.jmeter.gui.tree.JMeterTreeModel;
@@ -24,6 +27,8 @@ import org.apache.jmeter.testelement.TestPlan;
 import org.apache.jmeter.threads.ThreadGroup;
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -141,6 +146,55 @@ class PlanPeekPanelTest {
                     FontMetrics metrics = summary.getFontMetrics(summary.getFont());
                     assertTrue(metrics.stringWidth(expected) <= summary.getWidth(),
                             "the summary must not be ellipsized while it fits");
+                } finally {
+                    frame.dispose();
+                }
+            }
+        });
+    }
+
+    @Test
+    void htmlWhileConditionIsDisplayedAndTippedAsPlainText() throws Exception {
+        onEdt(() -> {
+            JMeterTreeModel model = new JMeterTreeModel(new TestPlan("Test Plan"));
+            JMeterTreeNode root = (JMeterTreeNode) model.getRoot();
+            JMeterTreeNode plan = (JMeterTreeNode) root.getChildAt(0);
+            ThreadGroup groupElement = new ThreadGroup();
+            groupElement.setSamplerController(new LoopController());
+            JMeterTreeNode group = new JMeterTreeNode(groupElement, model);
+            model.insertNodeInto(group, plan, plan.getChildCount());
+
+            String condition = "<html><img src='http://example.invalid/x'>";
+            WhileController controller = new WhileController();
+            controller.setCondition(condition);
+            JMeterTreeNode whileNode = new JMeterTreeNode(controller, model);
+            model.insertNodeInto(whileNode, group, group.getChildCount());
+
+            GuiPackage gui = mock(GuiPackage.class);
+            when(gui.getTreeModel()).thenReturn(model);
+            when(gui.getGui(any(TestElement.class))).thenReturn(mock(JMeterGUIComponent.class));
+            try (var singleton = mockStatic(GuiPackage.class)) {
+                singleton.when(GuiPackage::getInstance).thenReturn(gui);
+                JFrame frame = new JFrame();
+                frame.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
+                PlanPeekPanel panel = new PlanPeekPanel(() -> { }, null);
+                frame.add(panel);
+                try {
+                    frame.setSize(800, 700);
+                    frame.setVisible(true);
+                    panel.open();
+                    frame.validate();
+
+                    JTree tree = findComponent(panel, JTree.class);
+                    assertFalse(tree.isEditable());
+                    TreePath path = new TreePath(whileNode.getPath());
+                    int row = tree.getRowForPath(path);
+                    Component renderer = tree.getCellRenderer().getTreeCellRendererComponent(
+                            tree, whileNode, false, true, true, row, false);
+                    JLabel summary = findLabel(renderer, PlanPeekPanel.plainText(condition));
+                    assertNotNull(summary);
+                    assertEquals(Boolean.TRUE, summary.getClientProperty("html.disable"));
+                    assertFalse(BasicHTML.isHTMLString(summary.getToolTipText()));
                 } finally {
                     frame.dispose();
                 }
