@@ -464,7 +464,7 @@ final class SegmentedControl<T> extends JComponent {
             try {
                 g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
                 int width = getWidth() - 1;
-            int height = getHeight() - 1;
+                int height = getHeight() - 1;
                 boolean drawSelection = selectedValue && !SegmentedControl.this.isAnimatingSelection();
                 if (drawSelection || getModel().isRollover() || getModel().isPressed()) {
                     Color fill = drawSelection ? ThemeColors.selectedBackground() : ThemeColors.hoverBackground();
