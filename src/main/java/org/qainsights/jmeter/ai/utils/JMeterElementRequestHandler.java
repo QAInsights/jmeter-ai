@@ -338,17 +338,15 @@ public class JMeterElementRequestHandler {
     }
 
     private static boolean hasSupportedElementType(String instruction) {
-        String elementType = elementTypeOf(instruction);
-        if (elementType == null || !JMeterElementManager.isElementTypeSupported(elementType)) {
-            return false;
-        }
         String normalizedInstruction = TRAILING_REQUEST_PUNCTUATION.matcher(instruction.trim())
                 .replaceFirst("").trim();
         Matcher add = ADD_ELEMENT_PATTERN.matcher(normalizedInstruction);
-        String requestedType = add.find() ? add.group(2).trim() : normalizedInstruction;
-        requestedType = TRAILING_REQUEST_PUNCTUATION.matcher(requestedType).replaceFirst("").trim();
-        requestedType = ELEMENT_REQUEST_QUALIFIER.matcher(requestedType).replaceFirst("").trim();
-        return isBareElementName(requestedType);
+        String phrase = add.find() ? add.group(2).trim() : normalizedInstruction;
+        phrase = TRAILING_REQUEST_PUNCTUATION.matcher(phrase).replaceFirst("").trim();
+        phrase = ELEMENT_REQUEST_QUALIFIER.matcher(phrase).replaceFirst("").trim();
+        phrase = LEADING_ARTICLE.matcher(phrase).replaceFirst("").trim();
+        String type = mapToSupportedElementType(phrase);
+        return type != null && JMeterElementManager.isElementTypeSupported(type) && isBareElementName(phrase);
     }
 
     /**

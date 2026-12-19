@@ -94,7 +94,8 @@ class JMeterElementRequestHandlerTest {
     @ParameterizedTest
     @ValueSource(strings = {
             "Can you create a Groovy snippet?",
-            "create a summary of this plan"
+            "create a summary of this plan",
+            "Add a latency graph under the Transaction Controller"
     })
     void mayEditPlanLeavesUnsupportedCreationRequestsForTheAi(String message) {
         assertFalse(JMeterElementRequestHandler.mayEditPlan(message));

@@ -146,7 +146,8 @@ class CommandDispatcherAskReadOnlyTest {
     @ParameterizedTest
     @ValueSource(strings = {
             "Can you create a Groovy snippet?",
-            "create a summary of this plan"
+            "create a summary of this plan",
+            "Add a latency graph under the Transaction Controller"
     })
     void unsupportedCreationRequestsStillReachTheSelectedProvider(String question) {
         when(callback.getAiResponse(question, "openai:gpt-4o")).thenReturn("Here is an explanation.");
