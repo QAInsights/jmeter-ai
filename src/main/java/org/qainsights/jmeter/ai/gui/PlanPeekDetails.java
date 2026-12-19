@@ -88,8 +88,12 @@ final class PlanPeekDetails {
         }
         if (element instanceof HTTPSamplerBase sampler) {
             String method = sampler.getMethod();
-            String path = sampler.getPath();
-            if (path == null || path.isBlank()) {
+            String path = sampler.getPropertyAsString(HTTPSamplerBase.PATH);
+            path = path == null ? "" : path.trim();
+            if (ABSOLUTE_HTTP_URL.matcher(path).find()) {
+                return (method == null ? "" : method) + " " + path;
+            }
+            if (path.isBlank()) {
                 path = "/";
             } else if (!path.startsWith("/")) {
                 path = "/" + path;

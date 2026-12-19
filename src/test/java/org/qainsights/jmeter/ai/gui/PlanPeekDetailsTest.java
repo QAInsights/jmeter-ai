@@ -136,6 +136,12 @@ class PlanPeekDetailsTest {
         sampler.setMethod("GET");
         sampler.setPath("/api/users");
         assertEquals("GET /api/users", PlanPeekDetails.summary(sampler));
+
+        sampler.setPath(" https://example.test/items ");
+        assertEquals("GET https://example.test/items", PlanPeekDetails.summary(sampler));
+
+        sampler.setPath("items");
+        assertEquals("GET /items", PlanPeekDetails.summary(sampler));
     }
 
     @Test
