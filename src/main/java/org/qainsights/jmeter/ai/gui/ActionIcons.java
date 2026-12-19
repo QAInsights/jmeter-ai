@@ -237,6 +237,21 @@ public final class ActionIcons {
         });
     }
 
+    static Icon agentView(int size) {
+        return icon(size, (g2, x, y, s) -> {
+            int inset = Math.max(2, Math.round(s * 0.14f));
+            int width = s - inset * 2;
+            int height = s - inset * 2;
+            int arc = Math.max(2, Math.round(s * 0.18f));
+            int dividerX = x + inset + Math.max(3, Math.round(width * 0.3f));
+            int lineY = y + inset + Math.round(height * 0.38f);
+            g2.drawRoundRect(x + inset, y + inset, width, height, arc, arc);
+            g2.drawLine(dividerX, y + inset, dividerX, y + inset + height);
+            g2.drawLine(dividerX + Math.max(2, Math.round(width * 0.16f)), lineY,
+                    x + s - inset - Math.max(2, Math.round(width * 0.16f)), lineY);
+        });
+    }
+
     static Icon sidebar(int size) {
         return icon(size, (g2, x, y, s) -> {
             int inset = Math.max(2, Math.round(s * 0.14f));

@@ -51,6 +51,31 @@ public final class SidePanelDock {
         }
     }
 
+    static boolean replace(Component current, Component replacement) {
+        Container parent = current == null ? null : current.getParent();
+        if (parent instanceof JSplitPane split) {
+            int dividerLocation = split.getDividerLocation();
+            if (split.getLeftComponent() == current) {
+                split.setLeftComponent(replacement);
+            } else if (split.getRightComponent() == current) {
+                split.setRightComponent(replacement);
+            } else {
+                return false;
+            }
+            split.setDividerLocation(dividerLocation);
+        } else if (parent != null && parent.getLayout() instanceof BorderLayout layout) {
+            Object constraint = layout.getConstraints(current);
+            parent.remove(current);
+            parent.add(replacement, constraint);
+        } else {
+            return false;
+        }
+
+        parent.revalidate();
+        parent.repaint();
+        return true;
+    }
+
     private static final class MinimumRightSplit extends JSplitPane {
         MinimumRightSplit(Component left, Component right) {
             super(HORIZONTAL_SPLIT, left, right);

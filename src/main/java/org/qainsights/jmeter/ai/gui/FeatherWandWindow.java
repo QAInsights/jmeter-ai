@@ -43,6 +43,7 @@ final class FeatherWandWindow {
     private final MainFrame main;
     private final AiChatPanel panel;
     private final Runnable toggleShortcut;
+    private final AgentViewLayout agentViewLayout;
     private final Timer saveTimer = new Timer(250, event -> saveFloatingBounds());
     private final PropertyChangeListener titleListener = event -> updateTitle();
     private final TreeModelListener planListener = new TreeModelListener() {
@@ -70,11 +71,19 @@ final class FeatherWandWindow {
     private JSplitPane split;
     private JDialog floating;
     private Dimension originalMainMinimum;
+    private boolean returnToFloating;
 
     FeatherWandWindow(MainFrame main, AiChatPanel panel, Runnable toggleShortcut) {
         this.main = main;
         this.panel = panel;
         this.toggleShortcut = toggleShortcut;
+        agentViewLayout = new AgentViewLayout(main.getContentPane(), () -> {
+            GuiPackage gui = GuiPackage.getInstance();
+            if (gui == null || gui.getMainToolbar() == null) {
+                return null;
+            }
+            return gui.getMainToolbar().getParent();
+        });
         saveTimer.setRepeats(false);
         panel.addPropertyChangeListener("minimumSize",
                 event -> SwingUtilities.invokeLater(this::updatePlacementMinimum));
@@ -87,6 +96,10 @@ final class FeatherWandWindow {
     }
 
     boolean open() {
+        if (isAgentView()) {
+            panel.focusComposer();
+            return true;
+        }
         if (floating != null) {
             floating.toFront();
         } else if (split == null) {
@@ -101,7 +114,9 @@ final class FeatherWandWindow {
     }
 
     void toggle() {
-        if (split == null) {
+        if (isAgentView()) {
+            exitAgentView();
+        } else if (split == null) {
             open();
         } else if (panel.confirmQueueDiscard()) {
             detachFromMain();
@@ -111,7 +126,7 @@ final class FeatherWandWindow {
 
     private boolean attachToMain() {
         originalMainMinimum = main.isMinimumSizeSet() ? main.getMinimumSize() : null;
-        panel.configurePanelPlacement(this::togglePlacement, false);
+        panel.configurePanelPlacement(this::togglePlacement, this::toggleView, false);
         split = SidePanelDock.dock(main.getContentPane(), panel, 0.7, main.getWidth(), true);
         if (split == null) {
             return false;
@@ -135,6 +150,9 @@ final class FeatherWandWindow {
     }
 
     private void togglePlacement() {
+        if (isAgentView()) {
+            return;
+        }
         if (floating != null) {
             dock();
         } else if (split != null) {
@@ -152,8 +170,9 @@ final class FeatherWandWindow {
         floating.getRootPane().setWindowDecorationStyle(JRootPane.NONE);
         floating.setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
         floating.setContentPane(panel);
-        panel.configurePanelPlacement(this::togglePlacement, true);
+        panel.configurePanelPlacement(this::togglePlacement, this::toggleView, true);
         FeatherWandToolbar.installToggleBinding(floating.getRootPane(), toggleShortcut);
+        FeatherWandToolbar.installViewBinding(floating.getRootPane(), this::toggleView);
         floating.addWindowListener(new WindowAdapter() {
             @Override
             public void windowClosing(WindowEvent event) {
@@ -171,8 +190,11 @@ final class FeatherWandWindow {
                 scheduleSave(event);
             }
         });
-        JMeterTreeModel model = GuiPackage.getInstance().getTreeModel();
-        model.addTreeModelListener(planListener);
+        GuiPackage gui = GuiPackage.getInstance();
+        JMeterTreeModel model = gui == null ? null : gui.getTreeModel();
+        if (model != null) {
+            model.addTreeModelListener(planListener);
+        }
         main.addPropertyChangeListener("title", titleListener);
         updateTitle();
 
@@ -197,7 +219,17 @@ final class FeatherWandWindow {
     }
 
     private void updatePlacementMinimum() {
-        if (split != null) {
+        if (isAgentView()) {
+            Dimension minimum = originalMainMinimum == null ? new Dimension() : new Dimension(originalMainMinimum);
+            Insets frameInsets = main.getInsets();
+            Insets contentInsets = main.getContentPane().getInsets();
+            Dimension panelMinimum = panel.getMinimumSize();
+            minimum.width = Math.max(minimum.width, panelMinimum.width
+                    + frameInsets.left + frameInsets.right + contentInsets.left + contentInsets.right);
+            minimum.height = Math.max(minimum.height, panelMinimum.height
+                    + frameInsets.top + frameInsets.bottom + contentInsets.top + contentInsets.bottom);
+            main.setMinimumSize(minimum);
+        } else if (split != null) {
             Dimension minimum = originalMainMinimum == null ? new Dimension() : new Dimension(originalMainMinimum);
             Insets frameInsets = main.getInsets();
             Insets contentInsets = main.getContentPane().getInsets();
@@ -243,7 +275,11 @@ final class FeatherWandWindow {
         if (floating == null) {
             return;
         }
-        JMeterTreeModel model = GuiPackage.getInstance().getTreeModel();
+        GuiPackage gui = GuiPackage.getInstance();
+        JMeterTreeModel model = gui == null ? null : gui.getTreeModel();
+        if (model == null) {
+            return;
+        }
         Object root = model.getRoot();
         Object plan = model.getChildCount(root) == 0 ? null : model.getChild(root, 0);
         String name = plan instanceof JMeterTreeNode ? ((JMeterTreeNode) plan).getName() : "";
@@ -251,23 +287,118 @@ final class FeatherWandWindow {
     }
 
     private void dock() {
-        JDialog previous = floating;
-        Rectangle bounds = floatingBounds();
-        panel.preserveUndoOnRemoval(() -> previous.setContentPane(new JPanel()));
-        if (!attachToMain()) {
-            previous.setContentPane(panel);
-            previous.validate();
+        Rectangle bounds = closeFloatingWindow();
+        if (bounds == null) {
             return;
         }
-        saveTimer.stop();
-        floating = null;
-        GuiPackage.getInstance().getTreeModel().removeTreeModelListener(planListener);
-        main.removePropertyChangeListener("title", titleListener);
-        previous.dispose();
+        if (!attachToMain()) {
+            popOut();
+            return;
+        }
         save(new PanelPlacement(false, bounds));
         Telemetry.record(TelemetryFeature.PANEL_DOCK);
         main.toFront();
         panel.focusComposer();
+    }
+
+    private Rectangle closeFloatingWindow() {
+        JDialog previous = floating;
+        if (previous == null) {
+            return null;
+        }
+        Rectangle bounds = floatingBounds();
+        panel.preserveUndoOnRemoval(() -> previous.setContentPane(new JPanel()));
+        saveTimer.stop();
+        floating = null;
+        GuiPackage gui = GuiPackage.getInstance();
+        JMeterTreeModel model = gui == null ? null : gui.getTreeModel();
+        if (model != null) {
+            model.removeTreeModelListener(planListener);
+        }
+        main.removePropertyChangeListener("title", titleListener);
+        previous.dispose();
+        return bounds;
+    }
+
+    boolean isAgentView() {
+        return agentViewLayout.isActive();
+    }
+
+    boolean enterAgentView() {
+        if (isAgentView()) {
+            panel.focusComposer();
+            return true;
+        }
+        if (!agentViewLayout.canEnter()) {
+            log.warn("Could not enter Feather Wand Agent view because the JMeter workspace is unavailable");
+            return false;
+        }
+
+        GuiPackage gui = GuiPackage.getInstance();
+        if (gui != null) {
+            try {
+                gui.updateCurrentNode();
+            } catch (RuntimeException e) {
+                log.warn("Could not flush the current JMeter editor before entering Agent view", e);
+            }
+        }
+
+        Dimension returnMinimum = split != null
+                ? originalMainMinimum == null ? null : new Dimension(originalMainMinimum)
+                : main.isMinimumSizeSet() ? main.getMinimumSize() : null;
+        returnToFloating = floating != null;
+        if (split != null) {
+            detachFromMain();
+        }
+        if (floating != null) {
+            saveFloatingBounds();
+            closeFloatingWindow();
+        }
+        originalMainMinimum = returnMinimum;
+
+        if (!agentViewLayout.enter(panel)) {
+            log.warn("Could not replace the JMeter workspace with Feather Wand Agent view");
+            return false;
+        }
+        panel.setAgentView(true, this::toggleView);
+        updatePlacementMinimum();
+        main.revalidate();
+        main.repaint();
+        panel.focusComposer();
+        Telemetry.record(TelemetryFeature.AGENT_VIEW_OPEN);
+        return true;
+    }
+
+    void exitAgentView() {
+        if (!isAgentView()) {
+            return;
+        }
+        boolean[] restored = {false};
+        panel.preserveUndoOnRemoval(() -> restored[0] = agentViewLayout.exit());
+        if (!restored[0]) {
+            log.warn("Could not restore the JMeter workspace after Agent view");
+            return;
+        }
+        panel.setAgentView(false, null);
+        main.setMinimumSize(originalMainMinimum);
+        if (returnToFloating) {
+            popOut();
+        } else {
+            attachToMain();
+        }
+        returnToFloating = false;
+        main.revalidate();
+        main.repaint();
+        panel.focusComposer();
+        Telemetry.record(TelemetryFeature.IDE_VIEW_OPEN);
+    }
+
+    void toggleView() {
+        if (isAgentView()) {
+            exitAgentView();
+        } else {
+            enterAgentView();
+        }
     }
 
     private void scheduleSave(ComponentEvent event) {
