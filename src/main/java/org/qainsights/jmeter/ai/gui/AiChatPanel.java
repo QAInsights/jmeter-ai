@@ -3165,7 +3165,7 @@ public class AiChatPanel
                         queueNotice = "Waiting for an available Chat slot.";
                     } else if (!item.agent() && !item.recording()
                             && JMeterElementRequestHandler.mayEditPlan(item.prompt())) {
-                        queueNotice = "Ask can't change the test plan; a read-only reply is queued.";
+                        queueNotice = "Chat mode can't change the test plan; a read-only reply is queued.";
                     } else if (item.agent() || item.recording() || item.dispatch() != null
                             || !CommandDispatcher.getCommand(item.prompt()).isEmpty()) {
                         queueNotice = "Plan actions run one at a time.";
@@ -4153,7 +4153,7 @@ public class AiChatPanel
             Runnable guardedSwitchToAct = switchToAct == null ? null : () -> {
                 if (currentPlanRoot() != plan) {
                     transcript.addSystemMessage(
-                            "The open test plan changed, so this request wasn't sent. Send it again in Act.",
+                            "The open test plan changed, so this request wasn't sent. Send it again in Agent mode.",
                             ThemeColors.warning());
                     return;
                 }

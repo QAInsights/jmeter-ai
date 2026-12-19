@@ -276,7 +276,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         card.setPlainContent(message);
         DsButton button = switchToAct == null
                 ? null
-                : card.addPrimaryAction("Switch to Act and send", switchToAct);
+                : card.addPrimaryAction("Switch to Agent mode and send", switchToAct);
         addCard(card);
         attachRetryToLatestAssistant(null);
         if (javax.swing.SwingUtilities.getAncestorOfClass(TranscriptScrollContainer.class, this)

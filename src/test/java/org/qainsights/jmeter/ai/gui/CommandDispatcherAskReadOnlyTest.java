@@ -40,7 +40,7 @@ class CommandDispatcherAskReadOnlyTest {
 
     private static final String MESSAGE = "add a think time";
     private static final String ACT_REPLY =
-            "Ask can't change the test plan. Switch to Act to make this change.";
+            "Chat mode can't change the test plan. Switch to Agent mode to make this change.";
 
     @Mock
     private CommandCallback callback;
@@ -93,9 +93,27 @@ class CommandDispatcherAskReadOnlyTest {
     @Test
     void unsupportedModelIsNamedAndDoesNotOfferAct() {
         when(callback.getSelectedModel()).thenReturn("ollama:llama3.1");
-        String reply = "Ask can't change the test plan, and "
+        String reply = "Chat mode can't change the test plan, and "
                 + ModelDisplay.friendlyName("ollama:llama3.1")
-                + " doesn't support Act. Choose a model that supports Act to make changes.";
+                + " doesn't support Agent mode. Choose a model that supports Agent mode to make changes.";
+
+        try (MockedStatic<JMeterElementRequestHandler> handler =
+                     mockStatic(JMeterElementRequestHandler.class, CALLS_REAL_METHODS)) {
+            dispatcher.dispatch(MESSAGE);
+            handler.verify(() -> JMeterElementRequestHandler.processElementRequest(MESSAGE), never());
+        }
+
+        verify(callback).appendAskReadOnlyNotice(reply, null);
+        verify(callback).addToConversationHistory(reply);
+        verify(callback, never()).getAiResponse(anyString(), anyString());
+        verify(callback, never()).getAiStreamResponse(anyString(), any(), any(), any());
+    }
+
+    @Test
+    void disabledAgentModeExplainsTheSettingAndDoesNotOfferAnAction() {
+        aiConfig.when(() -> AiConfig.getProperty(JMeterAgent.ENABLED_KEY, "true")).thenReturn("false");
+        String reply = "Chat mode can't change the test plan. Agent mode is turned off in settings, "
+                + "so it can't make this change.";
 
         try (MockedStatic<JMeterElementRequestHandler> handler =
                      mockStatic(JMeterElementRequestHandler.class, CALLS_REAL_METHODS)) {

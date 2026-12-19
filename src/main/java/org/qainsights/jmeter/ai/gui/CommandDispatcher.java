@@ -181,16 +181,18 @@ public class CommandDispatcher {
 
         if (JMeterElementRequestHandler.mayEditPlan(message)) {
             String selectedModel = cb.getSelectedModel();
-            boolean canSwitchToAct = shouldUseAgent(JMeterAgent.isEnabled(), true, selectedModel);
+            boolean agentEnabled = JMeterAgent.isEnabled();
+            boolean canSwitchToAct = shouldUseAgent(agentEnabled, true, selectedModel);
             String reply;
             if (canSwitchToAct) {
-                reply = "Ask can't change the test plan. Switch to Act to make this change.";
-            } else if (!isAgentCapableModel(selectedModel)) {
-                String modelName = ModelDisplay.friendlyName(selectedModel);
-                reply = "Ask can't change the test plan, and " + modelName
-                        + " doesn't support Act. Choose a model that supports Act to make changes.";
+                reply = "Chat mode can't change the test plan. Switch to Agent mode to make this change.";
+            } else if (!agentEnabled) {
+                reply = "Chat mode can't change the test plan. Agent mode is turned off in settings, "
+                        + "so it can't make this change.";
             } else {
-                reply = "Ask can't change the test plan. Act is disabled in settings, so it can't make this change.";
+                String modelName = ModelDisplay.friendlyName(selectedModel);
+                reply = "Chat mode can't change the test plan, and " + modelName
+                        + " doesn't support Agent mode. Choose a model that supports Agent mode to make changes.";
             }
             cb.removeLoadingIndicator();
             Runnable switchToAct = canSwitchToAct
