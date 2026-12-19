@@ -17,6 +17,7 @@ import javax.swing.tree.TreePath;
 
 import org.apache.jmeter.control.LoopController;
 import org.apache.jmeter.control.WhileController;
+import org.apache.jmeter.config.CSVDataSet;
 import org.apache.jmeter.gui.GuiPackage;
 import org.apache.jmeter.gui.JMeterGUIComponent;
 import org.apache.jmeter.gui.tree.JMeterTreeModel;
@@ -25,6 +26,7 @@ import org.apache.jmeter.protocol.http.sampler.HTTPSamplerProxy;
 import org.apache.jmeter.testelement.TestElement;
 import org.apache.jmeter.testelement.TestPlan;
 import org.apache.jmeter.threads.ThreadGroup;
+import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -213,6 +215,53 @@ class PlanPeekPanelTest {
 
             parent.setSize(1400, 700);
             assertEquals(380, panel.getPreferredSize().width);
+        });
+    }
+
+    @Test
+    void possibleCsvHeaderSourceIsShownInWarningColor() throws Exception {
+        onEdt(() -> {
+            JMeterTreeModel model = new JMeterTreeModel(new TestPlan("Test Plan"));
+            JMeterTreeNode root = (JMeterTreeNode) model.getRoot();
+            JMeterTreeNode plan = (JMeterTreeNode) root.getChildAt(0);
+            ThreadGroup groupElement = new ThreadGroup();
+            groupElement.setSamplerController(new LoopController());
+            JMeterTreeNode group = new JMeterTreeNode(groupElement, model);
+            model.insertNodeInto(group, plan, plan.getChildCount());
+
+            CSVDataSet csv = new CSVDataSet();
+            csv.setName("CSV users");
+            csv.setVariableNames("");
+            model.insertNodeInto(new JMeterTreeNode(csv, model), group, group.getChildCount());
+            HTTPSamplerProxy sampler = new HTTPSamplerProxy();
+            sampler.setPath("/${account}");
+            JMeterTreeNode request = new JMeterTreeNode(sampler, model);
+            model.insertNodeInto(request, group, group.getChildCount());
+
+            GuiPackage gui = mock(GuiPackage.class);
+            when(gui.getTreeModel()).thenReturn(model);
+            when(gui.getGui(any(TestElement.class))).thenReturn(mock(JMeterGUIComponent.class));
+            try (var singleton = mockStatic(GuiPackage.class)) {
+                singleton.when(GuiPackage::getInstance).thenReturn(gui);
+                JFrame frame = new JFrame();
+                frame.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
+                PlanPeekPanel panel = new PlanPeekPanel(() -> { }, null, () -> 440);
+                frame.add(panel);
+                try {
+                    frame.setSize(800, 700);
+                    frame.setVisible(true);
+                    panel.open();
+                    JTree tree = findComponent(panel, JTree.class);
+                    tree.setSelectionPath(new TreePath(request.getPath()));
+                    frame.validate();
+
+                    JLabel source = findLabel(panel, "possibly from CSV users header");
+                    assertNotNull(source);
+                    assertEquals(ThemeColors.warning(), source.getForeground());
+                } finally {
+                    frame.dispose();
+                }
+            }
         });
     }
 

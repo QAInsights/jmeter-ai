@@ -683,17 +683,21 @@ final class PlanPeekPanel extends JPanel {
         private final JLabel arrow = new JLabel(" ← ");
         private final JLabel source;
         private final boolean undefined;
+        private final boolean possible;
 
         VariableLine(PlanPeekDetails.VariableUse variable) {
             super(new FlowLayout(FlowLayout.LEFT, 0, 0));
             setOpaque(false);
-            undefined = variable.source() == null;
+            undefined = variable.confidence() == PlanPeekDetails.Confidence.UNDEFINED;
+            possible = variable.confidence() == PlanPeekDetails.Confidence.POSSIBLE;
             name = new JLabel();
             source = new JLabel();
             name.putClientProperty("html.disable", Boolean.TRUE);
             source.putClientProperty("html.disable", Boolean.TRUE);
             name.setText(plainText(variable.name()));
-            source.setText(plainText(undefined ? "not defined in this plan" : variable.source()));
+            String sourceText = undefined ? "not defined in this plan"
+                    : possible ? "possibly from " + variable.source() + " header" : variable.source();
+            source.setText(plainText(sourceText));
             name.setFont(UiTokens.body(name.getFont()));
             arrow.setFont(UiTokens.body(arrow.getFont()));
             source.setFont(UiTokens.body(source.getFont()));
@@ -706,7 +710,7 @@ final class PlanPeekPanel extends JPanel {
         void refreshTheme() {
             name.setForeground(ThemeColors.foreground());
             arrow.setForeground(ThemeColors.secondaryText());
-            source.setForeground(undefined ? ThemeColors.warning() : ThemeColors.secondaryText());
+            source.setForeground(undefined || possible ? ThemeColors.warning() : ThemeColors.secondaryText());
         }
     }
 

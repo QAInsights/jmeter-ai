@@ -385,9 +385,11 @@ class PlanPeekDetailsTest {
         JMeterTreeNode request = node(sampler);
         group.add(request);
 
-        assertEquals(List.of(new PlanPeekDetails.VariableUse("token", null),
-                        new PlanPeekDetails.VariableUse("user", null),
-                        new PlanPeekDetails.VariableUse("host", "Shared variables")),
+        assertEquals(List.of(
+                        new PlanPeekDetails.VariableUse("token", null, PlanPeekDetails.Confidence.UNDEFINED),
+                        new PlanPeekDetails.VariableUse("user", null, PlanPeekDetails.Confidence.UNDEFINED),
+                        new PlanPeekDetails.VariableUse(
+                                "host", "Shared variables", PlanPeekDetails.Confidence.CONFIRMED)),
                 PlanPeekDetails.of(request, root).variables());
     }
 
@@ -516,8 +518,11 @@ class PlanPeekDetailsTest {
         JMeterTreeNode request = node(sampler);
         group.add(request);
 
-        assertEquals(List.of(new PlanPeekDetails.VariableUse("account", "CSV users"),
-                        new PlanPeekDetails.VariableUse("region", "CSV users")),
+        assertEquals(List.of(
+                        new PlanPeekDetails.VariableUse(
+                                "account", "CSV users", PlanPeekDetails.Confidence.CONFIRMED),
+                        new PlanPeekDetails.VariableUse(
+                                "region", "CSV users", PlanPeekDetails.Confidence.CONFIRMED)),
                 PlanPeekDetails.of(request, root).variables());
     }
 
@@ -582,7 +587,9 @@ class PlanPeekDetailsTest {
         JMeterTreeNode request = node(sampler);
         group.add(request);
 
-        assertEquals("CSV users header", PlanPeekDetails.of(request, root).variables().get(0).source());
+        assertEquals(new PlanPeekDetails.VariableUse(
+                        "account", "CSV users", PlanPeekDetails.Confidence.POSSIBLE),
+                PlanPeekDetails.of(request, root).variables().get(0));
     }
 
     @Test

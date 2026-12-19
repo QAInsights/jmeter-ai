@@ -41,7 +41,13 @@ final class PlanPeekDetails {
     private static final Pattern VARIABLE = Pattern.compile("\\$\\{([^{}]+)}");
     private static final Pattern ABSOLUTE_HTTP_URL = Pattern.compile("(?i)^https?://");
 
-    record VariableUse(String name, String source) {
+    enum Confidence {
+        CONFIRMED,
+        POSSIBLE,
+        UNDEFINED
+    }
+
+    record VariableUse(String name, String source, Confidence confidence) {
     }
 
     record Details(String type, String method, String url, List<String> assertions, List<VariableUse> variables) {
@@ -243,7 +249,7 @@ final class PlanPeekDetails {
         }
         List<VariableUse> variables = new ArrayList<>(references.size());
         for (String name : references) {
-            variables.add(new VariableUse(name, findSource(name, node, root)));
+            variables.add(findSource(name, node, root));
         }
         return List.copyOf(variables);
     }
@@ -269,9 +275,9 @@ final class PlanPeekDetails {
         }
     }
 
-    private static String findSource(String name, JMeterTreeNode node, JMeterTreeNode root) {
+    private static VariableUse findSource(String name, JMeterTreeNode node, JMeterTreeNode root) {
         if (root == null) {
-            return null;
+            return new VariableUse(name, null, Confidence.UNDEFINED);
         }
         List<JMeterTreeNode> preorder = new ArrayList<>();
         Enumeration<?> nodes = root.preorderEnumeration();
@@ -342,7 +348,7 @@ final class PlanPeekDetails {
             best = headerFallback;
         }
         if (best == null) {
-            return null;
+            return new VariableUse(name, null, Confidence.UNDEFINED);
         }
         TestElement element = best.getTestElement();
         String source = element.getName();
@@ -352,10 +358,10 @@ final class PlanPeekDetails {
         if (source == null || source.isBlank()) {
             source = element.getClass().getSimpleName();
         }
-        if (usingHeaderFallback) {
-            source += " header";
+        if (source == null || source.isBlank()) {
+            return new VariableUse(name, null, Confidence.UNDEFINED);
         }
-        return source == null || source.isBlank() ? null : source;
+        return new VariableUse(name, source, usingHeaderFallback ? Confidence.POSSIBLE : Confidence.CONFIRMED);
     }
 
     private static int identityIndexOf(List<JMeterTreeNode> nodes, JMeterTreeNode node) {
