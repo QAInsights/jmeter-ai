@@ -3199,7 +3199,8 @@ public class AiChatPanel
         history.add(item.prompt() + markers);
         boolean includeImages = org.qainsights.jmeter.ai.service.attach.ImageAttachmentCodec
                 .supportsImageInput(item.model());
-        List<String> request = NextStep.withInstruction(history.stream()
+        List<String> requestHistory = item.agent() ? history : PlanOutline.attach(history, PlanOutline.current());
+        List<String> request = NextStep.withInstruction(requestHistory.stream()
                 .map(turn -> attachmentRegistry.resolveInlineMarkers(turn, includeImages)).toList());
         try {
             run.cancel = item.chat().stream().start(request,
@@ -3851,7 +3852,7 @@ public class AiChatPanel
         java.util.function.Consumer<String> reasoning = this::appendReasoningToken;
         Runnable cancelHandle = router.generateStreamResponse(
             selectedModel,
-            NextStep.withInstructions(conversationTracker.providerHistory(false)),
+            NextStep.withInstructions(providerHistoryForChatRequest(selectedModel)),
             ifStreamCurrent(generation, tokenConsumer),
             ifStreamCurrent(generation, reasoning),
             () -> SwingUtilities.invokeLater(runIfStreamCurrent(generation, () -> {
@@ -4060,10 +4061,18 @@ public class AiChatPanel
         log.info("Getting AI response for message: {}", message);
         String response = router.getAiResponse(
             model,
-            NextStep.withInstructions(conversationTracker.providerHistory(false))
+            NextStep.withInstructions(providerHistoryForChatRequest(model))
         );
         nonStreamFreeResponse.set(freeService);
         return response;
+    }
+
+    private List<String> providerHistoryForChatRequest(String model) {
+        List<String> history = conversationTracker.providerHistory(false);
+        if (CommandDispatcher.shouldUseAgent(JMeterAgent.isEnabled(), isAgentModeSelected(), model)) {
+            return history;
+        }
+        return PlanOutline.attach(history, PlanOutline.current());
     }
 
     private void undoLastRename() {
