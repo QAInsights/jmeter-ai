@@ -303,6 +303,36 @@ public final class ActionIcons {
         });
     }
 
+    static Icon peekPlan(int size) {
+        return peekPlanIcon(size, false);
+    }
+
+    static Icon peekPlanSelected(int size) {
+        return peekPlanIcon(size, true);
+    }
+
+    private static Icon peekPlanIcon(int size, boolean selected) {
+        return icon(size, (g2, x, y, s) -> {
+            int left = x + Math.round(s * 0.24f);
+            int branch = x + Math.round(s * 0.48f);
+            int right = x + Math.round(s * 0.76f);
+            int top = y + Math.round(s * 0.22f);
+            int middle = y + Math.round(s * 0.5f);
+            int bottom = y + Math.round(s * 0.78f);
+            g2.drawLine(left, top, branch, top);
+            g2.drawLine(branch, top, branch, bottom);
+            g2.drawLine(branch, middle, right, middle);
+            g2.drawLine(branch, bottom, right, bottom);
+            int node = Math.max(2, Math.round(s * 0.16f));
+            if (selected) {
+                g2.fillRoundRect(left - node / 2, top - node / 2, node, node, node, node);
+            }
+            g2.drawRoundRect(left - node / 2, top - node / 2, node, node, node, node);
+            g2.drawRoundRect(right - node / 2, middle - node / 2, node, node, node, node);
+            g2.drawRoundRect(right - node / 2, bottom - node / 2, node, node, node, node);
+        });
+    }
+
     static Icon close(int size) {
         return icon(size, (g2, x, y, s) -> {
             int inset = Math.max(2, Math.round(s * 0.24f));
