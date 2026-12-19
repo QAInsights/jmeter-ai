@@ -35,7 +35,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class PlanOutlineTest {
@@ -189,6 +188,21 @@ class PlanOutlineTest {
             assertTrue(outline.contains(
                     "- HTTPSamplerProxy \"Authenticated request\": GET https://***@example.test/x"));
             assertFalse(outline.contains("user:pass"));
+        }
+    }
+
+    @Test
+    void preservesAtSignsInUrlQueryValues() {
+        TestPlanTree tree = planTree("Query email");
+        HTTPSamplerProxy sampler = new HTTPSamplerProxy();
+        sampler.setName("Email query");
+        sampler.setPath("https://example.test?email=a@b.test");
+        tree.plan().add(node(sampler));
+
+        try (MockedStatic<GuiPackage> gui = mockStatic(GuiPackage.class)) {
+            gui.when(GuiPackage::getInstance).thenReturn(null);
+            String outline = PlanOutline.format(tree.root());
+            assertTrue(outline.contains("- HTTPSamplerProxy \"Email query\": GET https://example.test?email=a@b.test"));
         }
     }
 

@@ -25,7 +25,7 @@ final class PlanOutline {
     private static final int MAX_ELEMENTS = 200;
     private static final int MAX_CHARACTERS = 6000;
     private static final Pattern URL_USERINFO =
-            Pattern.compile("(?i)\\b([a-z][a-z0-9+.-]*://)[^/\\s@]+@");
+            Pattern.compile("(?i)\\b([a-z][a-z0-9+.-]*://)[^/?#\\s@]+@");
 
     private PlanOutline() {
     }
