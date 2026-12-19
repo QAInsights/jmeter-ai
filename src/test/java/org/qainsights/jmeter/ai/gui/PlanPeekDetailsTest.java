@@ -391,6 +391,77 @@ class PlanPeekDetailsTest {
     }
 
     @Test
+    void resolvesCsvVariablesFromPropertyBeforeTestRun() {
+        JMeterTreeNode root = node(new TestPlan("Test Plan"));
+        JMeterTreeNode group = node(new ThreadGroup());
+        root.add(group);
+
+        CSVDataSet csv = new CSVDataSet();
+        csv.setName("CSV users");
+        csv.setProperty("variableNames", "account,region");
+        group.add(node(csv));
+
+        HTTPSamplerProxy sampler = new HTTPSamplerProxy();
+        sampler.setPath("/${account}/${region}");
+        JMeterTreeNode request = node(sampler);
+        group.add(request);
+
+        assertEquals(List.of(new PlanPeekDetails.VariableUse("account", "CSV users"),
+                        new PlanPeekDetails.VariableUse("region", "CSV users")),
+                PlanPeekDetails.of(request, root).variables());
+    }
+
+    @Test
+    void readsCsvHeaderRelativeToCurrentTestPlan(@TempDir Path directory) throws Exception {
+        Files.writeString(directory.resolve("users.tsv"), "account\tregion\nalice\tnorth\n",
+                StandardCharsets.UTF_8);
+        JMeterTreeNode root = node(new TestPlan("Test Plan"));
+        JMeterTreeNode group = node(new ThreadGroup());
+        root.add(group);
+        CSVDataSet csv = new CSVDataSet();
+        csv.setName("CSV users");
+        csv.setProperty("filename", "users.tsv");
+        csv.setProperty("fileEncoding", "UTF-8");
+        csv.setProperty("delimiter", "\\t");
+        csv.setProperty("variableNames", "");
+        group.add(node(csv));
+
+        HTTPSamplerProxy sampler = new HTTPSamplerProxy();
+        sampler.setPath("/${account}/${region}");
+        JMeterTreeNode request = node(sampler);
+        group.add(request);
+
+        GuiPackage gui = mock(GuiPackage.class);
+        when(gui.getTestPlanFile()).thenReturn(directory.resolve("plan.jmx").toString());
+        when(gui.getGui(any(TestElement.class))).thenReturn(mock(JMeterGUIComponent.class));
+        try (var singleton = mockStatic(GuiPackage.class)) {
+            singleton.when(GuiPackage::getInstance).thenReturn(gui);
+            assertEquals(List.of(new PlanPeekDetails.VariableUse("account", "CSV users"),
+                            new PlanPeekDetails.VariableUse("region", "CSV users")),
+                    PlanPeekDetails.of(request, root).variables());
+        }
+    }
+
+    @Test
+    void reportsCsvHeaderAsSourceWhenCsvCannotBeRead(@TempDir Path directory) {
+        JMeterTreeNode root = node(new TestPlan("Test Plan"));
+        JMeterTreeNode group = node(new ThreadGroup());
+        root.add(group);
+        CSVDataSet csv = new CSVDataSet();
+        csv.setName("Missing CSV");
+        csv.setProperty("filename", directory.resolve("missing.csv").toString());
+        csv.setProperty("variableNames", "");
+        group.add(node(csv));
+
+        HTTPSamplerProxy sampler = new HTTPSamplerProxy();
+        sampler.setPath("/${unknown}");
+        JMeterTreeNode request = node(sampler);
+        group.add(request);
+
+        assertEquals("Missing CSV header", PlanPeekDetails.of(request, root).variables().get(0).source());
+    }
+
+    @Test
     void readingEveryPlanNodeDoesNotMutateElementProperties() {
         JMeterTreeNode root = node(new TestPlan("Test Plan"));
         ThreadGroup groupElement = new ThreadGroup();

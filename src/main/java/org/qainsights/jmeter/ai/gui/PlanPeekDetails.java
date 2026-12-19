@@ -245,8 +245,9 @@ final class PlanPeekDetails {
             }
         }
         List<VariableUse> variables = new ArrayList<>(references.size());
+        Map<CSVDataSet, CsvHeader> csvHeaders = new IdentityHashMap<>();
         for (String name : references) {
-            variables.add(new VariableUse(name, findSource(name, node, root)));
+            variables.add(new VariableUse(name, findSource(name, node, root, csvHeaders)));
         }
         return List.copyOf(variables);
     }
@@ -272,7 +273,8 @@ final class PlanPeekDetails {
         }
     }
 
-    private static String findSource(String name, JMeterTreeNode node, JMeterTreeNode root) {
+    private static String findSource(
+            String name, JMeterTreeNode node, JMeterTreeNode root, Map<CSVDataSet, CsvHeader> csvHeaders) {
         if (root == null) {
             return null;
         }
@@ -295,7 +297,7 @@ final class PlanPeekDetails {
             TestElement element = candidate.getTestElement();
             if (!isEnabledInTree(candidate)
                     || !isInThreadGroupScope(candidate, selectedThreadGroup)
-                    || !defines(element, name)) {
+                    || !defines(element, name, csvHeaders)) {
                 continue;
             }
             if (isConfigDefiner(element) || (nodeIndex >= 0 && i < nodeIndex)) {
@@ -328,6 +330,11 @@ final class PlanPeekDetails {
         }
         if (source == null || source.isBlank()) {
             source = element.getClass().getSimpleName();
+        }
+        if (element instanceof CSVDataSet csv
+                && csv.getPropertyAsString("variableNames").isBlank()
+                && !csvHeaders.get(csv).readable()) {
+            source += " header";
         }
         return source == null || source.isBlank() ? null : source;
     }
@@ -370,7 +377,7 @@ final class PlanPeekDetails {
         return element instanceof CSVDataSet || element instanceof Arguments || element instanceof TestPlan;
     }
 
-    private static boolean defines(TestElement element, String name) {
+    private static boolean defines(TestElement element, String name, Map<CSVDataSet, CsvHeader> csvHeaders) {
         if (element == null) {
             return false;
         }
@@ -389,19 +396,94 @@ final class PlanPeekDetails {
         if (element instanceof XPath2Extractor extractor && name.equals(extractor.getRefName())) {
             return true;
         }
-        if (element instanceof CSVDataSet csv && containsDelimited(csv.getPropertyAsString("variableNames"), ",", name)) {
-            return true;
+        if (element instanceof CSVDataSet csv) {
+            String variableNames = csv.getPropertyAsString("variableNames");
+            if (!variableNames.isBlank()) {
+                return containsDelimited(variableNames, ",", name);
+            }
+            CsvHeader header = csvHeaders.computeIfAbsent(csv, PlanPeekDetails::readCsvHeader);
+            return !header.readable() ? true : header.variables().contains(name);
         }
         if (element instanceof Arguments arguments) {
-            for (int i = 0; i < arguments.getArgumentCount(); i++) {
-                if (name.equals(arguments.getArgument(i).getName())) {
-                    return true;
-                }
-            }
+            return definesArgument(arguments, name);
         }
         if (element instanceof TestPlan plan) {
-            Map<String, String> variables = plan.getUserDefinedVariables();
-            return variables != null && variables.containsKey(name);
+            JMeterProperty variables = plan.getUserDefinedVariablesAsProperty();
+            return variables instanceof TestElementProperty testElementProperty
+                    && testElementProperty.getElement() instanceof Arguments arguments
+                    && definesArgument(arguments, name);
+        }
+        return false;
+    }
+
+    private static CsvHeader readCsvHeader(CSVDataSet csv) {
+        String filename = csv.getPropertyAsString("filename");
+        if (filename.contains("${")) {
+            return new CsvHeader(true, Set.of());
+        }
+        if (filename.isBlank()) {
+            return new CsvHeader(false, Set.of());
+        }
+        try {
+            Path path = Path.of(filename);
+            if (!path.isAbsolute()) {
+                GuiPackage gui = GuiPackage.getInstance();
+                String planFile = gui == null ? null : gui.getTestPlanFile();
+                if (planFile == null || planFile.isBlank()) {
+                    path = path.toAbsolutePath();
+                } else {
+                    Path planPath = Path.of(planFile).toAbsolutePath().getParent();
+                    path = planPath == null ? path.toAbsolutePath() : planPath.resolve(path).normalize();
+                }
+            }
+            String encoding = csv.getPropertyAsString("fileEncoding");
+            Charset charset = encoding.isBlank() ? StandardCharsets.UTF_8 : Charset.forName(encoding);
+            byte[] firstLine;
+            try (InputStream input = new BufferedInputStream(Files.newInputStream(path))) {
+                firstLine = readFirstLine(input);
+            }
+            String delimiter = csv.getPropertyAsString("delimiter");
+            if (delimiter.isBlank()) {
+                delimiter = ",";
+            } else if ("\\t".equals(delimiter)) {
+                delimiter = "\t";
+            }
+            String header = new String(firstLine, charset);
+            if (header.startsWith("\uFEFF")) {
+                header = header.substring(1);
+            }
+            LinkedHashSet<String> names = new LinkedHashSet<>();
+            for (String name : header.split(Pattern.quote(delimiter), -1)) {
+                if (!name.isBlank()) {
+                    names.add(name.trim());
+                }
+            }
+            return new CsvHeader(true, Set.copyOf(names));
+        } catch (IOException | RuntimeException exception) {
+            return new CsvHeader(false, Set.of());
+        }
+    }
+
+    private static byte[] readFirstLine(InputStream input) throws IOException {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        for (int count = 0; count < MAX_CSV_HEADER_BYTES; count++) {
+            int next = input.read();
+            if (next < 0 || next == '\n' || next == '\r') {
+                break;
+            }
+            bytes.write(next);
+        }
+        return bytes.toByteArray();
+    }
+
+    private record CsvHeader(boolean readable, Set<String> variables) {
+    }
+
+    private static boolean definesArgument(Arguments arguments, String name) {
+        for (int i = 0; i < arguments.getArgumentCount(); i++) {
+            if (name.equals(arguments.getArgument(i).getName())) {
+                return true;
+            }
         }
         return false;
     }
