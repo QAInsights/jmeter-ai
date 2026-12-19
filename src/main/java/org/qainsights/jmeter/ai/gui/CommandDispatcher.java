@@ -177,16 +177,27 @@ public class CommandDispatcher {
         }
 
         recordChatRequest();
-        log.info("Checking if message is an element request: '{}'", message);
         cb.setInputEnabled(false);
 
-        String elementResponse = JMeterElementRequestHandler.processElementRequest(message);
-        if (elementResponse != null && !elementResponse.contains("I couldn't understand what to do with")
-                && !elementResponse.startsWith("I couldn't find a JMeter element type")) {
-            log.info("Detected element request");
+        if (JMeterElementRequestHandler.mayEditPlan(message)) {
+            String selectedModel = cb.getSelectedModel();
+            boolean canSwitchToAct = shouldUseAgent(JMeterAgent.isEnabled(), true, selectedModel);
+            String reply;
+            if (canSwitchToAct) {
+                reply = "Ask can't change the test plan. Switch to Act to make this change.";
+            } else if (!isAgentCapableModel(selectedModel)) {
+                String modelName = ModelDisplay.friendlyName(selectedModel);
+                reply = "Ask can't change the test plan, and " + modelName
+                        + " doesn't support Act. Choose a model that supports Act to make changes.";
+            } else {
+                reply = "Ask can't change the test plan. Act is disabled in settings, so it can't make this change.";
+            }
             cb.removeLoadingIndicator();
-            cb.processAiResponse(elementResponse);
-            cb.addToConversationHistory(elementResponse);
+            Runnable switchToAct = canSwitchToAct
+                    ? () -> cb.switchToActAndResend(displayMessage, message)
+                    : null;
+            cb.appendAskReadOnlyNotice(reply, switchToAct);
+            cb.addToConversationHistory(reply);
             cb.setInputEnabled(true);
             cb.requestFinished(true);
             return;

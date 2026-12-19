@@ -15,6 +15,7 @@ import javax.swing.JPanel;
 import javax.swing.JTextArea;
 import org.qainsights.jmeter.ai.agent.AgentRequestRouter;
 import org.qainsights.jmeter.ai.agent.TriageNotice;
+import org.qainsights.jmeter.ai.gui.ds.DsButton;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 import org.qainsights.jmeter.ai.smoke.SmokeRunSnapshot;
@@ -265,6 +266,24 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         addCard(card);
         attachRetryToLatestAssistant(card);
         showFollowUpChips(markdown);
+    }
+
+    DsButton addAskReadOnlyNotice(String message, Runnable switchToAct) {
+        finishActivityIfRunning();
+        MessageCard card = new MessageCard(
+                MessageCard.Role.ASSISTANT, baseFont, messageProcessor);
+        card.setTimestamp(java.time.Instant.now(), assistantMetadataPrefix());
+        card.setPlainContent(message);
+        DsButton button = switchToAct == null
+                ? null
+                : card.addPrimaryAction("Switch to Act and send", switchToAct);
+        addCard(card);
+        attachRetryToLatestAssistant(null);
+        if (javax.swing.SwingUtilities.getAncestorOfClass(TranscriptScrollContainer.class, this)
+                instanceof TranscriptScrollContainer container) {
+            container.scrollToBottom();
+        }
+        return button;
     }
 
     private static final String SYSTEM_NOTE_TONE_KEY = "featherwand.systemNoteTone";

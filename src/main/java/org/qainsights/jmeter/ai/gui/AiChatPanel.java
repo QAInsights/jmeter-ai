@@ -3161,12 +3161,17 @@ public class AiChatPanel
                         queueNotice = "The current action cannot be stopped safely.";
                     }
                 } else if (stopAndSend == null && !waitForTestRun) {
-                    queueNotice = item.chat() != null ? "Waiting for an available Chat slot."
-                            : item.agent() || item.recording() || item.dispatch() != null
-                                    || !CommandDispatcher.getCommand(item.prompt()).isEmpty()
-                                    || JMeterElementRequestHandler.mayEditPlan(item.prompt())
-                                    ? "Plan actions run one at a time."
-                                    : "This provider or setting sends one reply at a time.";
+                    if (item.chat() != null) {
+                        queueNotice = "Waiting for an available Chat slot.";
+                    } else if (!item.agent() && !item.recording()
+                            && JMeterElementRequestHandler.mayEditPlan(item.prompt())) {
+                        queueNotice = "Ask can't change the test plan; a read-only reply is queued.";
+                    } else if (item.agent() || item.recording() || item.dispatch() != null
+                            || !CommandDispatcher.getCommand(item.prompt()).isEmpty()) {
+                        queueNotice = "Plan actions run one at a time.";
+                    } else {
+                        queueNotice = "This provider or setting sends one reply at a time.";
+                    }
                 }
             }
             refreshQueueControls();
@@ -4138,6 +4143,33 @@ public class AiChatPanel
     public void appendMessageToChat(String message) {
         runOnEdt(() -> {
             transcript.addSystemMessage(message, null);
+        });
+    }
+
+    @Override
+    public void appendAskReadOnlyNotice(String message, Runnable switchToAct) {
+        runOnEdt(() -> transcript.addAskReadOnlyNotice(message, switchToAct));
+    }
+
+    @Override
+    public void switchToActAndResend(String displayMessage, String modelMessage) {
+        runOnEdt(() -> {
+            if (interactionModeSelector == null) {
+                return;
+            }
+            interactionModeSelector.selectAgentIfSupported();
+            if (!CommandDispatcher.shouldUseAgent(
+                    JMeterAgent.isEnabled(), interactionModeSelector.isAgentSelected(), getSelectedModel())
+                    || !canSubmit()) {
+                return;
+            }
+            if (!"@usage".equals(CommandDispatcher.getCommand(modelMessage))
+                    && !SpendGuard.getInstance().permit()) {
+                refreshContextStats();
+                return;
+            }
+            closePlanPeekIfUnpinned();
+            submit(captureSubmission(displayMessage, modelMessage, List.of(), null));
         });
     }
 

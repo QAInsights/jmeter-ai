@@ -2094,6 +2094,64 @@ class AiChatPanelTest {
     }
 
     @Test
+    void askReadOnlyNoticeSwitchesToActAndResendsOnlyOnce() throws Exception {
+        onEdtWithPanelConfig(() -> {
+            AiChatPanel panel = queueTestPanel();
+            InteractionModeSelector modes = findComponent(panel, InteractionModeSelector.class);
+            modes.chatButton().doClick(0);
+
+            CommandDispatcher dispatcher = mock(CommandDispatcher.class);
+            var dispatcherField = AiChatPanel.class.getDeclaredField("commandDispatcher");
+            dispatcherField.setAccessible(true);
+            dispatcherField.set(panel, dispatcher);
+
+            String message = "add a think time";
+            String reply = "Ask can't change the test plan. Switch to Act to make this change.";
+            panel.appendAskReadOnlyNotice(
+                    reply,
+                    () -> panel.switchToActAndResend(message, message));
+            javax.swing.AbstractButton button = findButtonByText(panel, "Switch to Act and send");
+            assertNotNull(button);
+            assertEquals(reply, findComponent(panel, TranscriptView.class).getCard(0).getText());
+            assertFalse(modes.isAgentSelected());
+
+            button.doClick(0);
+            assertTrue(modes.isAgentSelected());
+            assertFalse(button.isEnabled());
+            button.doClick(0);
+
+            verify(dispatcher).dispatch(message, message, null);
+        });
+    }
+
+    @Test
+    void askReadOnlyNoticeHasNoActButtonWhenTheModelCannotSwitch() throws Exception {
+        onEdtWithPanelConfig(() -> {
+            AiChatPanel panel = queueTestPanel();
+            String reply = "Ask can't change the test plan, and Mistral doesn't support Act. "
+                    + "Choose a model that supports Act to make changes.";
+            panel.appendAskReadOnlyNotice(reply, null);
+
+            assertNull(findButtonByText(panel, "Switch to Act and send"));
+            assertEquals(reply, findComponent(panel, TranscriptView.class).getCard(0).getText());
+        });
+    }
+
+    @Test
+    void queuedAskPlanEditIsNotPresentedAsAPlanAction() throws Exception {
+        delivery = MessageDelivery.IMMEDIATE;
+        onEdtWithPanelConfig(() -> {
+            AiChatPanel panel = queueTestPanel();
+            findComponent(panel, InteractionModeSelector.class).chatButton().doClick(0);
+            panel.setInputEnabled(false);
+            send(panel, "add a think time");
+
+            assertTrue(hasLabel(findComponent(panel, QueueStrip.class),
+                    "Ask can't change the test plan; a read-only reply is queued."));
+        });
+    }
+
+    @Test
     void agentViewShowsSidebarAndViewSelectorWithoutPersistingSidebarPreference() throws Exception {
         callOnEdtWithPanelConfig(() -> {
             try (var properties = mockStatic(org.qainsights.jmeter.ai.utils.UserPropertiesWriter.class)) {
