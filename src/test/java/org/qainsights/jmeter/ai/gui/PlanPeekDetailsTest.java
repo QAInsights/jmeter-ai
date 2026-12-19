@@ -14,8 +14,6 @@ import org.apache.jmeter.extractor.RegexExtractor;
 import org.apache.jmeter.extractor.XPath2Extractor;
 import org.apache.jmeter.extractor.XPathExtractor;
 import org.apache.jmeter.extractor.json.jsonpath.JSONPostProcessor;
-import org.apache.jmeter.gui.GuiPackage;
-import org.apache.jmeter.gui.JMeterGUIComponent;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.apache.jmeter.protocol.http.config.gui.HttpDefaultsGui;
 import org.apache.jmeter.protocol.http.sampler.HTTPSamplerBase;
@@ -32,11 +30,7 @@ import org.apache.jmeter.threads.ThreadGroup;
 import org.apache.jmeter.util.JMeterUtils;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Enumeration;
 import java.util.IdentityHashMap;
@@ -47,10 +41,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.mockStatic;
-import static org.mockito.Mockito.when;
 
 class PlanPeekDetailsTest {
 
@@ -444,64 +434,59 @@ class PlanPeekDetailsTest {
     }
 
     @Test
-    void readsCsvHeaderRelativeToCurrentTestPlan(@TempDir Path directory) throws Exception {
-        Files.writeString(directory.resolve("users.tsv"), "account\tregion\nalice\tnorth\n",
-                StandardCharsets.UTF_8);
+    void definiteExtractorBeatsEarlierBlankNamesCsv() {
+        JMeterTreeNode root = node(new TestPlan("Test Plan"));
+        JMeterTreeNode group = node(new ThreadGroup());
+        root.add(group);
+        CSVDataSet csv = new CSVDataSet();
+        csv.setName("Earlier CSV");
+        csv.setVariableNames("");
+        group.add(node(csv));
+
+        RegexExtractor extractor = new RegexExtractor();
+        extractor.setName("Login extractor");
+        extractor.setRefName("token");
+        group.add(node(extractor));
+
+        HTTPSamplerProxy sampler = new HTTPSamplerProxy();
+        sampler.setPath("/${token}");
+        JMeterTreeNode request = node(sampler);
+        group.add(request);
+
+        assertEquals("Login extractor", PlanPeekDetails.of(request, root).variables().get(0).source());
+    }
+
+    @Test
+    void definiteExtractorBeatsLaterBlankNamesCsv() {
+        JMeterTreeNode root = node(new TestPlan("Test Plan"));
+        JMeterTreeNode group = node(new ThreadGroup());
+        root.add(group);
+        RegexExtractor extractor = new RegexExtractor();
+        extractor.setName("Login extractor");
+        extractor.setRefName("token");
+        group.add(node(extractor));
+
+        HTTPSamplerProxy sampler = new HTTPSamplerProxy();
+        sampler.setPath("/${token}");
+        JMeterTreeNode request = node(sampler);
+        group.add(request);
+
+        CSVDataSet csv = new CSVDataSet();
+        csv.setName("Later CSV");
+        csv.setVariableNames("");
+        group.add(node(csv));
+
+        assertEquals("Login extractor", PlanPeekDetails.of(request, root).variables().get(0).source());
+    }
+
+    @Test
+    void blankNamesCsvIsUsedAsPossibleHeaderSource() {
         JMeterTreeNode root = node(new TestPlan("Test Plan"));
         JMeterTreeNode group = node(new ThreadGroup());
         root.add(group);
         CSVDataSet csv = new CSVDataSet();
         csv.setName("CSV users");
-        csv.setProperty("filename", "users.tsv");
-        csv.setProperty("fileEncoding", "UTF-8");
-        csv.setProperty("delimiter", "\\t");
-        csv.setProperty("variableNames", "");
-        group.add(node(csv));
-
-        HTTPSamplerProxy sampler = new HTTPSamplerProxy();
-        sampler.setPath("/${account}/${region}");
-        JMeterTreeNode request = node(sampler);
-        group.add(request);
-
-        GuiPackage gui = mock(GuiPackage.class);
-        when(gui.getTestPlanFile()).thenReturn(directory.resolve("plan.jmx").toString());
-        when(gui.getGui(any(TestElement.class))).thenReturn(mock(JMeterGUIComponent.class));
-        try (var singleton = mockStatic(GuiPackage.class)) {
-            singleton.when(GuiPackage::getInstance).thenReturn(gui);
-            assertEquals(List.of(new PlanPeekDetails.VariableUse("account", "CSV users"),
-                            new PlanPeekDetails.VariableUse("region", "CSV users")),
-                    PlanPeekDetails.of(request, root).variables());
-        }
-    }
-
-    @Test
-    void reportsCsvHeaderAsSourceWhenCsvCannotBeRead(@TempDir Path directory) {
-        JMeterTreeNode root = node(new TestPlan("Test Plan"));
-        JMeterTreeNode group = node(new ThreadGroup());
-        root.add(group);
-        CSVDataSet csv = new CSVDataSet();
-        csv.setName("Missing CSV");
-        csv.setProperty("filename", directory.resolve("missing.csv").toString());
-        csv.setProperty("variableNames", "");
-        group.add(node(csv));
-
-        HTTPSamplerProxy sampler = new HTTPSamplerProxy();
-        sampler.setPath("/${unknown}");
-        JMeterTreeNode request = node(sampler);
-        group.add(request);
-
-        assertEquals("Missing CSV header", PlanPeekDetails.of(request, root).variables().get(0).source());
-    }
-
-    @Test
-    void reportsHeaderFallbackForVariableCsvFilename() {
-        JMeterTreeNode root = node(new TestPlan("Test Plan"));
-        JMeterTreeNode group = node(new ThreadGroup());
-        root.add(group);
-        CSVDataSet csv = new CSVDataSet();
-        csv.setName("Dynamic CSV");
-        csv.setProperty("filename", "${__P(csvfile)}");
-        csv.setProperty("variableNames", "");
+        csv.setVariableNames("");
         group.add(node(csv));
 
         HTTPSamplerProxy sampler = new HTTPSamplerProxy();
@@ -509,7 +494,7 @@ class PlanPeekDetailsTest {
         JMeterTreeNode request = node(sampler);
         group.add(request);
 
-        assertEquals("Dynamic CSV header", PlanPeekDetails.of(request, root).variables().get(0).source());
+        assertEquals("CSV users header", PlanPeekDetails.of(request, root).variables().get(0).source());
     }
 
     @Test
