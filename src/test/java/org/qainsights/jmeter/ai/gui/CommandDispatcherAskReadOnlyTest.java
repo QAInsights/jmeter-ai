@@ -14,6 +14,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
@@ -121,6 +123,43 @@ class CommandDispatcherAskReadOnlyTest {
 
         verify(callback, org.mockito.Mockito.timeout(5_000)).getAiResponse(question, "openai:gpt-4o");
         verify(callback, never()).appendAskReadOnlyNotice(anyString(), any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "Can you create a Groovy snippet?",
+            "create a summary of this plan"
+    })
+    void unsupportedCreationRequestsStillReachTheSelectedProvider(String question) {
+        when(callback.getAiResponse(question, "openai:gpt-4o")).thenReturn("Here is an explanation.");
+
+        try (MockedStatic<JMeterElementRequestHandler> handler =
+                     mockStatic(JMeterElementRequestHandler.class, CALLS_REAL_METHODS)) {
+            dispatcher.dispatch(question);
+            handler.verify(() -> JMeterElementRequestHandler.mayEditPlan(question));
+            handler.verify(() -> JMeterElementRequestHandler.processElementRequest(question), never());
+        }
+
+        verify(callback, org.mockito.Mockito.timeout(5_000)).getAiResponse(question, "openai:gpt-4o");
+        verify(callback, never()).appendAskReadOnlyNotice(anyString(), any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "add an HTTP request",
+            "thread group and http request"
+    })
+    void supportedCreationRequestsShowTheReadOnlyNotice(String message) {
+        try (MockedStatic<JMeterElementRequestHandler> handler =
+                     mockStatic(JMeterElementRequestHandler.class, CALLS_REAL_METHODS)) {
+            dispatcher.dispatch(message);
+            handler.verify(() -> JMeterElementRequestHandler.mayEditPlan(message));
+            handler.verify(() -> JMeterElementRequestHandler.processElementRequest(message), never());
+        }
+
+        verify(callback).appendAskReadOnlyNotice(eq(ACT_REPLY), any());
+        verify(callback, never()).getAiResponse(anyString(), anyString());
+        verify(callback, never()).getAiStreamResponse(anyString(), any(), any(), any());
     }
 
     private static JMeterTreeNode fixtureTree() {

@@ -323,7 +323,25 @@ public class JMeterElementRequestHandler {
 
     public static boolean mayEditPlan(String message) {
         List<String> instructions = splitIntoInstructions(message);
-        return !isQuestion(message, instructions) && isElementCommand(message, instructions);
+        if (isQuestion(message, instructions) || !isElementCommand(message, instructions)) {
+            return false;
+        }
+        for (String instruction : instructions) {
+            if (hasSupportedElementType(instruction)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasSupportedElementType(String instruction) {
+        String elementType = elementTypeOf(instruction);
+        if (elementType == null || !JMeterElementManager.isElementTypeSupported(elementType)) {
+            return false;
+        }
+        Matcher add = ADD_ELEMENT_PATTERN.matcher(instruction);
+        String requestedType = add.find() ? add.group(2).trim() : instruction;
+        return isBareElementName(requestedType);
     }
 
     /**
