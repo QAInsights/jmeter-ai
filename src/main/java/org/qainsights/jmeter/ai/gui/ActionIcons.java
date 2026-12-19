@@ -1,5 +1,6 @@
 package org.qainsights.jmeter.ai.gui;
 
+import java.awt.AlphaComposite;
 import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Component;
@@ -301,6 +302,31 @@ public final class ActionIcons {
                 g.dispose();
             }
         });
+    }
+
+    static Icon mutedIcon(Icon source) {
+        return new Icon() {
+            @Override
+            public void paintIcon(Component component, Graphics graphics, int x, int y) {
+                Graphics2D g2 = (Graphics2D) graphics.create();
+                try {
+                    g2.setComposite(AlphaComposite.SrcOver.derive(0.5f));
+                    source.paintIcon(component, g2, x, y);
+                } finally {
+                    g2.dispose();
+                }
+            }
+
+            @Override
+            public int getIconWidth() {
+                return source.getIconWidth();
+            }
+
+            @Override
+            public int getIconHeight() {
+                return source.getIconHeight();
+            }
+        };
     }
 
     static Icon peekPlan(int size) {

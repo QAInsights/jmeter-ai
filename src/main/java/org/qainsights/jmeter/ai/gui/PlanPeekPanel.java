@@ -1,6 +1,5 @@
 package org.qainsights.jmeter.ai.gui;
 
-import java.awt.AlphaComposite;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
@@ -629,7 +628,7 @@ final class PlanPeekPanel extends JPanel {
                 rowTree = source;
                 rowPath = source.getPathForRow(row);
                 Icon nodeIcon = node.getIcon();
-                icon.setIcon(node.isEnabled() || nodeIcon == null ? nodeIcon : mutedIcon(nodeIcon));
+                icon.setIcon(node.isEnabled() || nodeIcon == null ? nodeIcon : ActionIcons.mutedIcon(nodeIcon));
                 String nodeName = node.getName();
                 name.setText(plainText(nodeName == null || nodeName.isBlank() ? node.getStaticLabel() : nodeName));
                 String rowSummary = PlanPeekDetails.summary(node.getTestElement());
@@ -675,31 +674,6 @@ final class PlanPeekPanel extends JPanel {
             summary.setForeground(ThemeColors.secondaryText());
             setBackground(selected ? ThemeColors.selectedBackground() : ThemeColors.canvas());
             setOpaque(selected);
-        }
-
-        private Icon mutedIcon(Icon source) {
-            return new Icon() {
-                @Override
-                public void paintIcon(java.awt.Component component, Graphics graphics, int x, int y) {
-                    Graphics2D g2 = (Graphics2D) graphics.create();
-                    try {
-                        g2.setComposite(AlphaComposite.SrcOver.derive(0.5f));
-                        source.paintIcon(component, g2, x, y);
-                    } finally {
-                        g2.dispose();
-                    }
-                }
-
-                @Override
-                public int getIconWidth() {
-                    return source.getIconWidth();
-                }
-
-                @Override
-                public int getIconHeight() {
-                    return source.getIconHeight();
-                }
-            };
         }
 
         void refreshTheme() {
