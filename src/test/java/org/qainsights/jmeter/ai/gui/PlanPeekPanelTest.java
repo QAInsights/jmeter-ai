@@ -9,6 +9,7 @@ import java.lang.reflect.InvocationTargetException;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.JScrollPane;
 import javax.swing.JTree;
 import javax.swing.JViewport;
 import javax.swing.SwingUtilities;
@@ -268,6 +269,65 @@ class PlanPeekPanelTest {
         });
     }
 
+    @Test
+    void longDetailsScrollWithoutDisplacingTreeAndShortDetailsNeedNoScrollbar() throws Exception {
+        onEdt(() -> {
+            JMeterTreeModel model = new JMeterTreeModel(new TestPlan("Test Plan"));
+            JMeterTreeNode root = (JMeterTreeNode) model.getRoot();
+            JMeterTreeNode plan = (JMeterTreeNode) root.getChildAt(0);
+            ThreadGroup groupElement = new ThreadGroup();
+            groupElement.setSamplerController(new LoopController());
+            JMeterTreeNode group = new JMeterTreeNode(groupElement, model);
+            model.insertNodeInto(group, plan, plan.getChildCount());
+
+            StringBuilder pathValue = new StringBuilder("/");
+            for (int i = 0; i < 30; i++) {
+                if (i > 0) {
+                    pathValue.append('/');
+                }
+                pathValue.append("${variable").append(i).append('}');
+            }
+            HTTPSamplerProxy sampler = new HTTPSamplerProxy();
+            sampler.setPath(pathValue.toString());
+            JMeterTreeNode request = new JMeterTreeNode(sampler, model);
+            model.insertNodeInto(request, group, group.getChildCount());
+
+            GuiPackage gui = mock(GuiPackage.class);
+            when(gui.getTreeModel()).thenReturn(model);
+            when(gui.getGui(any(TestElement.class))).thenReturn(mock(JMeterGUIComponent.class));
+            try (var singleton = mockStatic(GuiPackage.class)) {
+                singleton.when(GuiPackage::getInstance).thenReturn(gui);
+                JFrame frame = new JFrame();
+                frame.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
+                PlanPeekPanel panel = new PlanPeekPanel(() -> { }, null, () -> 440);
+                frame.add(panel);
+                try {
+                    frame.setSize(800, 700);
+                    frame.setVisible(true);
+                    panel.open();
+                    JTree tree = findComponent(panel, JTree.class);
+                    JScrollPane detailsScroll = findDetailsScrollPane(panel);
+                    JViewport treeViewport = findComponent(panel, JViewport.class);
+                    tree.setSelectionPath(new TreePath(request.getPath()));
+                    frame.validate();
+
+                    assertNotNull(detailsScroll);
+                    assertTrue(treeViewport.getExtentSize().height >= 120,
+                            "long details must leave a reasonable tree viewport");
+                    assertTrue(detailsScroll.getVerticalScrollBar().isVisible(),
+                            "long details should be reachable in their own scroll pane");
+
+                    tree.setSelectionPath(new TreePath(group.getPath()));
+                    frame.validate();
+                    assertFalse(detailsScroll.getVerticalScrollBar().isVisible(),
+                            "short details should not show a vertical scrollbar");
+                } finally {
+                    frame.dispose();
+                }
+            }
+        });
+    }
+
     private static void onEdt(Runnable action) throws InvocationTargetException, InterruptedException {
         SwingUtilities.invokeAndWait(action);
     }
@@ -306,6 +366,22 @@ class PlanPeekPanelTest {
             }
             if (child instanceof Container container) {
                 T found = findComponent(container, type);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static JScrollPane findDetailsScrollPane(Container parent) {
+        if (parent instanceof JScrollPane scrollPane
+                && scrollPane.getViewport().getView() instanceof JPanel) {
+            return scrollPane;
+        }
+        for (Component child : parent.getComponents()) {
+            if (child instanceof Container container) {
+                JScrollPane found = findDetailsScrollPane(container);
                 if (found != null) {
                     return found;
                 }

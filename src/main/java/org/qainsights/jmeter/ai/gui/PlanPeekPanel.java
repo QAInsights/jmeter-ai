@@ -177,7 +177,29 @@ final class PlanPeekPanel extends JPanel {
         details.add(assertionsRow);
         details.add(Box.createVerticalStrut(UiTokens.SPACE_2));
         details.add(variablesRow);
-        content.add(details, BorderLayout.SOUTH);
+        JScrollPane detailsScroll = new JScrollPane(
+                details, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED, JScrollPane.HORIZONTAL_SCROLLBAR_NEVER) {
+            @Override
+            public Dimension getPreferredSize() {
+                Dimension preferred = super.getPreferredSize();
+                int contentHeight = content.getHeight();
+                if (contentHeight <= 0) {
+                    return preferred;
+                }
+                int maxHeight = (int) (contentHeight * 0.45);
+                return new Dimension(preferred.width, Math.min(preferred.height, maxHeight));
+            }
+        };
+        DsScrollPane.style(detailsScroll, false);
+        detailsScroll.setOpaque(false);
+        detailsScroll.getViewport().setOpaque(false);
+        content.add(detailsScroll, BorderLayout.SOUTH);
+        content.addComponentListener(new ComponentAdapter() {
+            @Override
+            public void componentResized(ComponentEvent event) {
+                detailsScroll.revalidate();
+            }
+        });
         add(content, BorderLayout.CENTER);
 
         JPanel footer = new JPanel(new BorderLayout(UiTokens.SPACE_2, 0));
