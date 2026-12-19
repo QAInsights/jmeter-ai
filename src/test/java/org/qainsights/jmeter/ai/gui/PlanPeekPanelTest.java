@@ -10,6 +10,7 @@ import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
+import javax.swing.JTextArea;
 import javax.swing.JTree;
 import javax.swing.JViewport;
 import javax.swing.SwingUtilities;
@@ -328,6 +329,64 @@ class PlanPeekPanelTest {
         });
     }
 
+    @Test
+    void longVariableSourceDoesNotWidenDetailsAndRequestTextWrapsToViewport() throws Exception {
+        onEdt(() -> {
+            JMeterTreeModel model = new JMeterTreeModel(new TestPlan("Test Plan"));
+            JMeterTreeNode root = (JMeterTreeNode) model.getRoot();
+            JMeterTreeNode plan = (JMeterTreeNode) root.getChildAt(0);
+            ThreadGroup groupElement = new ThreadGroup();
+            groupElement.setSamplerController(new LoopController());
+            JMeterTreeNode group = new JMeterTreeNode(groupElement, model);
+            model.insertNodeInto(group, plan, plan.getChildCount());
+
+            String sourceName = "csv".repeat(67);
+            CSVDataSet csv = new CSVDataSet();
+            csv.setName(sourceName);
+            csv.setVariableNames("account");
+            model.insertNodeInto(new JMeterTreeNode(csv, model), group, group.getChildCount());
+            HTTPSamplerProxy sampler = new HTTPSamplerProxy();
+            sampler.setPath("/" + "segment".repeat(30) + "/${account}");
+            JMeterTreeNode request = new JMeterTreeNode(sampler, model);
+            model.insertNodeInto(request, group, group.getChildCount());
+
+            GuiPackage gui = mock(GuiPackage.class);
+            when(gui.getTreeModel()).thenReturn(model);
+            when(gui.getGui(any(TestElement.class))).thenReturn(mock(JMeterGUIComponent.class));
+            try (var singleton = mockStatic(GuiPackage.class)) {
+                singleton.when(GuiPackage::getInstance).thenReturn(gui);
+                JFrame frame = new JFrame();
+                frame.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
+                PlanPeekPanel panel = new PlanPeekPanel(() -> { }, null, () -> 440);
+                frame.add(panel);
+                try {
+                    frame.setSize(800, 700);
+                    frame.setVisible(true);
+                    panel.open();
+                    JTree tree = findComponent(panel, JTree.class);
+                    tree.setSelectionPath(new TreePath(request.getPath()));
+                    frame.validate();
+
+                    JScrollPane detailsScroll = findDetailsScrollPane(panel);
+                    JViewport viewport = detailsScroll.getViewport();
+                    assertTrue(viewport.getView().getWidth() <= viewport.getExtentSize().width);
+                    JLabel source = findLabel(panel, sourceName);
+                    assertNotNull(source);
+                    assertEquals(PlanPeekPanel.plainText(sourceName), source.getToolTipText());
+                    assertTrue(source.getWidth() < source.getFontMetrics(source.getFont())
+                            .stringWidth(source.getText()));
+
+                    String requestUrl = PlanPeekDetails.of(request, root).url();
+                    JTextArea requestArea = findTextArea(panel, requestUrl);
+                    assertNotNull(requestArea);
+                    assertTrue(requestArea.getWidth() <= viewport.getExtentSize().width);
+                } finally {
+                    frame.dispose();
+                }
+            }
+        });
+    }
+
     private static void onEdt(Runnable action) throws InvocationTargetException, InterruptedException {
         SwingUtilities.invokeAndWait(action);
     }
@@ -348,6 +407,21 @@ class PlanPeekPanelTest {
         if (component instanceof Container container) {
             for (Component child : container.getComponents()) {
                 JLabel found = findLabel(child, text);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static JTextArea findTextArea(Component component, String text) {
+        if (component instanceof JTextArea textArea && text.equals(textArea.getText())) {
+            return textArea;
+        }
+        if (component instanceof Container container) {
+            for (Component child : container.getComponents()) {
+                JTextArea found = findTextArea(child, text);
                 if (found != null) {
                     return found;
                 }

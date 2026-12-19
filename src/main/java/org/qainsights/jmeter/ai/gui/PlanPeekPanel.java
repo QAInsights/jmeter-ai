@@ -11,6 +11,7 @@ import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Insets;
+import java.awt.Rectangle;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
 import java.awt.event.HierarchyEvent;
@@ -33,6 +34,8 @@ import javax.swing.InputMap;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
+import javax.swing.Scrollable;
+import javax.swing.SwingConstants;
 import javax.swing.JTextArea;
 import javax.swing.JTree;
 import javax.swing.JViewport;
@@ -70,7 +73,7 @@ final class PlanPeekPanel extends JPanel {
     private final JLabel title = new JLabel("Test plan");
     private final JLabel livePlan = new JLabel("Live plan · includes unsaved edits");
     private final JLabel placeholder = new JLabel("Select an element to view details.");
-    private final JPanel details = new JPanel();
+    private final DetailsContentPanel details = new DetailsContentPanel();
     private final DetailRow typeRow = new DetailRow("Type");
     private final RequestDetailRow requestRow = new RequestDetailRow();
     private final DetailRow assertionsRow = new DetailRow("Assertions");
@@ -698,6 +701,33 @@ final class PlanPeekPanel extends JPanel {
         }
     }
 
+    private static final class DetailsContentPanel extends JPanel implements Scrollable {
+        @Override
+        public Dimension getPreferredScrollableViewportSize() {
+            return getPreferredSize();
+        }
+
+        @Override
+        public int getScrollableUnitIncrement(Rectangle visibleRect, int orientation, int direction) {
+            return 16;
+        }
+
+        @Override
+        public int getScrollableBlockIncrement(Rectangle visibleRect, int orientation, int direction) {
+            return Math.max(1, orientation == SwingConstants.VERTICAL ? visibleRect.height : visibleRect.width);
+        }
+
+        @Override
+        public boolean getScrollableTracksViewportWidth() {
+            return true;
+        }
+
+        @Override
+        public boolean getScrollableTracksViewportHeight() {
+            return false;
+        }
+    }
+
     private static final class VariablesDetailRow extends JPanel {
         private final JLabel label = new JLabel("Variables");
         private final JPanel entries = new JPanel();
@@ -736,29 +766,31 @@ final class PlanPeekPanel extends JPanel {
     private static final class VariableLine extends JPanel {
         private final JLabel name;
         private final JLabel arrow = new JLabel(" ← ");
-        private final JLabel source;
+        private final EllipsizedLabel source = new EllipsizedLabel();
         private final boolean undefined;
         private final boolean possible;
 
         VariableLine(PlanPeekDetails.VariableUse variable) {
-            super(new FlowLayout(FlowLayout.LEFT, 0, 0));
+            super(new BorderLayout());
             setOpaque(false);
             undefined = variable.confidence() == PlanPeekDetails.Confidence.UNDEFINED;
             possible = variable.confidence() == PlanPeekDetails.Confidence.POSSIBLE;
             name = new JLabel();
-            source = new JLabel();
             name.putClientProperty("html.disable", Boolean.TRUE);
             source.putClientProperty("html.disable", Boolean.TRUE);
             name.setText(plainText(variable.name()));
             String sourceText = undefined ? "not defined in this plan"
                     : possible ? "possibly from " + variable.source() + " header" : variable.source();
-            source.setText(plainText(sourceText));
+            source.setFullText(sourceText);
             name.setFont(UiTokens.body(name.getFont()));
             arrow.setFont(UiTokens.body(arrow.getFont()));
             source.setFont(UiTokens.body(source.getFont()));
-            add(name);
-            add(arrow);
-            add(source);
+            JPanel prefix = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+            prefix.setOpaque(false);
+            prefix.add(name);
+            prefix.add(arrow);
+            add(prefix, BorderLayout.WEST);
+            add(source, BorderLayout.CENTER);
             refreshTheme();
         }
 
