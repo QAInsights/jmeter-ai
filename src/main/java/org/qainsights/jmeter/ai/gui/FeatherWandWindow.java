@@ -29,6 +29,7 @@ import java.awt.Insets;
 import java.awt.Point;
 import java.awt.Rectangle;
 import java.awt.Toolkit;
+import java.awt.Window;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
 import java.awt.event.WindowAdapter;
@@ -72,6 +73,14 @@ final class FeatherWandWindow {
     private JDialog floating;
     private Dimension originalMainMinimum;
     private boolean returnToFloating;
+
+    static void applyMinimum(Window window, Dimension minimum) {
+        Dimension target = minimum == null ? new Dimension(0, 0) : minimum;
+        if (window.isMinimumSizeSet() && target.equals(window.getMinimumSize())) {
+            return;
+        }
+        window.setMinimumSize(target);
+    }
 
     FeatherWandWindow(MainFrame main, AiChatPanel panel, Runnable toggleShortcut) {
         this.main = main;
@@ -146,7 +155,7 @@ final class FeatherWandWindow {
     private void detachFromMain() {
         panel.hideFromDock(split);
         split = null;
-        main.setMinimumSize(originalMainMinimum);
+        applyMinimum(main, originalMainMinimum);
     }
 
     private void togglePlacement() {
@@ -228,7 +237,7 @@ final class FeatherWandWindow {
                     + frameInsets.left + frameInsets.right + contentInsets.left + contentInsets.right);
             minimum.height = Math.max(minimum.height, panelMinimum.height
                     + frameInsets.top + frameInsets.bottom + contentInsets.top + contentInsets.bottom);
-            main.setMinimumSize(minimum);
+            applyMinimum(main, minimum);
             agentViewLayout.fitPanel();
         } else if (split != null) {
             Dimension minimum = originalMainMinimum == null ? new Dimension() : new Dimension(originalMainMinimum);
@@ -238,7 +247,7 @@ final class FeatherWandWindow {
             minimum.width = Math.max(minimum.width, panel.getMinimumSize().width + split.getDividerSize()
                     + splitInsets.left + splitInsets.right
                     + frameInsets.left + frameInsets.right + contentInsets.left + contentInsets.right);
-            main.setMinimumSize(minimum);
+            applyMinimum(main, minimum);
             SidePanelDock.keepRightMinimum(split);
         } else if (floating != null) {
             int minimumWidth = floatingMinimumWidth();
@@ -359,7 +368,7 @@ final class FeatherWandWindow {
 
         if (!agentViewLayout.enter(panel)) {
             log.warn("Could not replace the JMeter workspace with Feather Wand Agent view");
-            main.setMinimumSize(originalMainMinimum);
+            applyMinimum(main, originalMainMinimum);
             restorePlacement();
             return false;
         }
@@ -392,7 +401,7 @@ final class FeatherWandWindow {
             }
         }
         panel.setAgentView(false, null);
-        main.setMinimumSize(originalMainMinimum);
+        applyMinimum(main, originalMainMinimum);
         restorePlacement();
         main.validate();
         agentViewLayout.settleSplit();
