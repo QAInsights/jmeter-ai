@@ -358,6 +358,8 @@ final class FeatherWandWindow {
 
         if (!agentViewLayout.enter(panel)) {
             log.warn("Could not replace the JMeter workspace with Feather Wand Agent view");
+            main.setMinimumSize(originalMainMinimum);
+            restorePlacement();
             return false;
         }
         panel.setAgentView(true, this::toggleView);
@@ -381,16 +383,20 @@ final class FeatherWandWindow {
         }
         panel.setAgentView(false, null);
         main.setMinimumSize(originalMainMinimum);
+        restorePlacement();
+        main.revalidate();
+        main.repaint();
+        panel.focusComposer();
+        Telemetry.record(TelemetryFeature.IDE_VIEW_OPEN);
+    }
+
+    private void restorePlacement() {
         if (returnToFloating) {
             popOut();
         } else {
             attachToMain();
         }
         returnToFloating = false;
-        main.revalidate();
-        main.repaint();
-        panel.focusComposer();
-        Telemetry.record(TelemetryFeature.IDE_VIEW_OPEN);
     }
 
     void toggleView() {
