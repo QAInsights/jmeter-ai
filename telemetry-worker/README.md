@@ -157,7 +157,7 @@ npx wrangler deploy
 
 Older plugin versions keep working: new ping fields are optional and unknown fields are ignored.
 
-For a plugin release, match `LATEST_PLUGIN_VERSION` in `src/welcome.ts` to the Maven
+For a stable plugin release, match `LATEST_PLUGIN_VERSION` in `src/welcome.ts` to the Maven
 version and refresh the upgrade description. Deploy the Worker when the release is
 available. Run **Actions > Welcome feed > Run workflow** to verify the public
 version against the latest stable GitHub release. This check also runs on release

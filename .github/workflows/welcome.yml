@@ -27,11 +27,16 @@ jobs:
         run: |
           python3 - <<'PY'
           from pathlib import Path
+          import re
           import xml.etree.ElementTree as ET
 
           version = ET.parse("pom.xml").findtext("{*}version")
           source = Path("telemetry-worker/src/welcome.ts").read_text()
-          if f'export const LATEST_PLUGIN_VERSION = "{version}";' not in source.splitlines():
+          stable = r"\d+\.\d+\.\d+"
+          feed = re.search(rf'^export const LATEST_PLUGIN_VERSION = "({stable})";$', source, re.M)
+          if not feed:
+              raise SystemExit("The welcome feed must advertise a stable version")
+          if re.fullmatch(stable, version) and feed[1] != version:
               raise SystemExit(f"Update LATEST_PLUGIN_VERSION to match {version}")
           PY
       - name: Compare deployed welcome feed with the latest published release
