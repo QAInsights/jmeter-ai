@@ -560,7 +560,7 @@ final class PlanPeekPanel extends JPanel {
                 }
                 if (row.change.kinds().contains(Kind.MOVED)) {
                     movedToRow.setValue(PlanReviewCard.position(
-                            row.change.afterPath(), row.change.after().index()));
+                            displayPath(row.change.afterPath()), row.change.after().index()));
                 }
             }
             setDetailsOrder(row);
@@ -569,6 +569,14 @@ final class PlanPeekPanel extends JPanel {
         details.revalidate();
         details.repaint();
         revalidateDetailsAtCurrentWidth();
+    }
+
+    private List<PathEntry> displayPath(List<PathEntry> path) {
+        if (preview == null || rootNode == null || path.isEmpty()
+                || preview.liveNodes().get(path.get(0).id()) != rootNode) {
+            return path;
+        }
+        return path.subList(1, path.size());
     }
 
     private void refreshAddedDetails(PlanPeekChanges.PeekRow row) {
@@ -939,7 +947,7 @@ final class PlanPeekPanel extends JPanel {
             markerGlyph.setForeground(markerColor(marker));
             setBackground(selected ? ThemeColors.selectedBackground()
                     : marker == null ? ThemeColors.canvas()
-                    : ThemeColors.blend(markerColor(marker), ThemeColors.canvas(), 0.12f));
+                    : ThemeColors.blend(markerColor(marker), ThemeColors.canvas(), 0.16f));
             setOpaque(selected || marker != null);
         }
 
@@ -1204,6 +1212,7 @@ final class PlanPeekPanel extends JPanel {
         ChangesDetailRow() {
             super(new BorderLayout(0, UiTokens.SPACE_1));
             setOpaque(false);
+            setBorder(BorderFactory.createEmptyBorder(0, UiTokens.SPACE_1, 0, 0));
             label.setFont(UiTokens.caption(label.getFont()));
             entries.setLayout(new BoxLayout(entries, BoxLayout.Y_AXIS));
             entries.setOpaque(false);

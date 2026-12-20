@@ -56,6 +56,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -75,7 +76,9 @@ class PlanPeekPanelTest {
         var previousTheme = LafManager.getTheme();
         var previousLaf = UIManager.getLookAndFeel();
         try {
-            for (boolean dark : new boolean[]{true, false}) {
+            for (int screenshot = 0; screenshot < 3; screenshot++) {
+                boolean dark = screenshot != 1;
+                boolean moved = screenshot == 2;
                 SwingUtilities.invokeAndWait(() -> {
                     LafManager.install(dark ? new DarculaTheme() : new IntelliJTheme());
                     PlanPeekChangesTest.Fixture fixture = PlanPeekChangesTest.fixture();
@@ -94,8 +97,9 @@ class PlanPeekPanelTest {
                             panel.open();
                             panel.showChanges(fixture.preview());
                             JTree tree = findComponent(panel, JTree.class);
-                            PlanPeekChanges.PeekRow changed = rowNamed(tree.getModel().getRoot(), "A changed");
-                            tree.setSelectionPath(new TreePath(changed.getPath()));
+                            PlanPeekChanges.PeekRow selected = rowNamed(
+                                    tree.getModel().getRoot(), moved ? "Moved" : "A changed");
+                            tree.setSelectionPath(new TreePath(selected.getPath()));
                             frame.validate();
                             layoutDeep(panel);
                             BufferedImage image = new BufferedImage(
@@ -108,7 +112,9 @@ class PlanPeekPanelTest {
                             }
                             String theme = dark ? "darcula" : "light";
                             ImageIO.write(image, "png",
-                                    directory.resolve(theme + "-peek-change-markers.png").toFile());
+                                    directory.resolve(moved
+                                            ? "darcula-peek-change-markers-moved.png"
+                                            : theme + "-peek-change-markers.png").toFile());
                         } catch (IOException exception) {
                             throw new AssertionError(exception);
                         } finally {
@@ -159,7 +165,8 @@ class PlanPeekPanelTest {
                     assertTrue(hasText(panel, "/a"));
                     assertTrue(hasText(panel, "/changed"));
                     assertTrue(hasLabel(panel, "Moved to"));
-                    assertTrue(hasText(panel, "position 2"));
+                    assertTrue(hasText(panel, "Test Plan › Second Group, position 2"));
+                    assertFalse(hasText(panel, "Hidden root"));
                     JTextPane nameChange = findTextPaneContaining(panel, "A → A changed");
                     assertNotNull(nameChange);
                     StyledDocument nameValues = nameChange.getStyledDocument();
@@ -225,7 +232,16 @@ class PlanPeekPanelTest {
                     int addedIndex = tree.getRowForPath(new TreePath(added.getPath()));
                     Component addedRenderer = tree.getCellRenderer().getTreeCellRendererComponent(
                             tree, added, false, true, false, addedIndex, false);
+                    JPanel addedRow = (JPanel) addedRenderer;
+                    assertTrue(addedRow.isOpaque());
+                    assertNotEquals(ThemeColors.canvas(), addedRow.getBackground());
                     int markerWidth = findLabel(addedRenderer, "+").getPreferredSize().width;
+                    Component selectedAddedRenderer = tree.getCellRenderer()
+                            .getTreeCellRendererComponent(tree, added, true, true, false, addedIndex, false);
+                    assertEquals(ThemeColors.selectedBackground(), selectedAddedRenderer.getBackground());
+                    JPanel unchangedRenderer = (JPanel) renderer(
+                            tree, rowForLive(tree.getModel().getRoot(), fixture.plan()));
+                    assertFalse(unchangedRenderer.isOpaque());
 
                     PlanPeekChanges.PeekRow removed = rowNamed(tree.getModel().getRoot(), "B");
                     int removedIndex = tree.getRowForPath(new TreePath(removed.getPath()));
@@ -245,7 +261,7 @@ class PlanPeekPanelTest {
                     assertNotNull(findLabel(movedRenderer, "↕"));
                     tree.setSelectionPath(new TreePath(moved.getPath()));
                     assertTrue(hasLabel(panel, "Moved to"));
-                    assertTrue(hasText(panel, "position 3"));
+                    assertTrue(hasText(panel, "Test Plan › First Group, position 3"));
                 } finally {
                     frame.dispose();
                 }
@@ -871,6 +887,17 @@ class PlanPeekPanelTest {
             }
         }
         return false;
+    }
+
+    private static PlanPeekChanges.PeekRow rowForLive(Object root, JMeterTreeNode live) {
+        Enumeration<?> rows = ((DefaultMutableTreeNode) root).preorderEnumeration();
+        while (rows.hasMoreElements()) {
+            Object value = rows.nextElement();
+            if (value instanceof PlanPeekChanges.PeekRow row && row.live == live) {
+                return row;
+            }
+        }
+        throw new AssertionError("Live row not found: " + live);
     }
 
     private static Component renderer(JTree tree, PlanPeekChanges.PeekRow row) {
