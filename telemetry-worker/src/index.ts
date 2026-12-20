@@ -366,6 +366,7 @@ function engagedFeatureWhere(col = "feature"): string {
 			'mcp_setup_copy', 'mcp_tool_call', 'mcp_server_manual_start',
 			'share_team_click',
 			'load_toolbar_open', 'load_applied', 'load_open_model_applied',
+			'load_preflight_checked', 'load_preflight_selected', 'load_command_copied',
 			'correlation_studio_open', 'correlation_run',
 			'extract_opened', 'extract_added', 'param_opened', 'param_applied',
 			'jsr223_refactor', 'recording_run', 'picker_open', 'picker_select',

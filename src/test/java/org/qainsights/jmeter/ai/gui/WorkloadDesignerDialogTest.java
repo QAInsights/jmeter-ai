@@ -81,6 +81,14 @@ import static org.junit.jupiter.api.Assumptions.assumeFalse;
 class WorkloadDesignerDialogTest {
 
     @Test
+    void preflightSeparatesWarningsFromChecksThatCouldNotRun() {
+        assertEquals("1 warning", WorkloadPreflightPanel.summary(1, 0));
+        assertEquals("2 warnings, 1 not verified", WorkloadPreflightPanel.summary(2, 1));
+        assertEquals("1 not verified", WorkloadPreflightPanel.summary(0, 1));
+        assertTrue(WorkloadPreflightPanel.summary(0, 0).startsWith("No findings in local checks"));
+    }
+
+    @Test
     void starterProfileAppliesAfterRecoveringFromAnUnsupportedGroupAndAnApplyError() throws Exception {
         assumeFalse(GraphicsEnvironment.isHeadless());
         Preferences preferences = Preferences.userRoot()
@@ -105,6 +113,8 @@ class WorkloadDesignerDialogTest {
                         LoadCommandHandler.prepare("@load", group, model), completions::add, null, preferences);
                 try {
                     JButton apply = dialogField(dialog, "applyButton", JButton.class);
+                    JButton preflight = findButton(dialog, "Check plan");
+                    assertTrue(preflight.isEnabled());
                     JLabel status = dialogField(dialog, "errorLabel", JLabel.class);
                     JComboBox<?> groups = dialogField(dialog, "groupCombo", JComboBox.class);
                     assertEquals("1", dialogField(dialog, "target", JTextField.class).getText());
@@ -113,9 +123,11 @@ class WorkloadDesignerDialogTest {
 
                     groups.setSelectedItem(manualGroup);
                     assertFalse(apply.isEnabled());
+                    assertFalse(preflight.isEnabled());
                     assertTrue(status.getText().contains("was not created by Workload Designer"));
                     groups.setSelectedItem(group);
                     assertTrue(apply.isEnabled());
+                    assertTrue(preflight.isEnabled());
 
                     model.removeNodeFromParent(group);
                     apply.doClick(0);

@@ -21,7 +21,7 @@ import org.slf4j.LoggerFactory;
 
 public final class WorkloadDesignerMenuItem extends JMenuItem implements ActionListener {
     static final String TOOLBAR_ACTION_COMMAND = "open_workload_designer";
-    static final String TOOLTIP = "Workload Designer: threads, ramp-up and throughput from a target load";
+    static final String TOOLTIP = "Workload Designer: check your plan or size threads, ramp-up and throughput";
     private static final Logger log = LoggerFactory.getLogger(WorkloadDesignerMenuItem.class);
 
     public WorkloadDesignerMenuItem() {

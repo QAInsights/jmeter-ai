@@ -4,6 +4,8 @@ import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.util.List;
+import java.util.Map;
+import java.util.WeakHashMap;
 import java.util.concurrent.CancellationException;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -17,13 +19,29 @@ import javax.swing.JTextArea;
 import javax.swing.ListSelectionModel;
 import javax.swing.SwingWorker;
 
+import org.apache.jmeter.gui.tree.JMeterTreeNode;
+import org.qainsights.jmeter.ai.gui.ds.DsScrollPane;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
+import org.qainsights.jmeter.ai.load.WorkloadPlan;
 import org.qainsights.jmeter.ai.load.WorkloadPreflight;
+import org.qainsights.jmeter.ai.load.WorkloadShape;
 import org.qainsights.jmeter.ai.load.WorkloadPreflight.Finding;
+import org.qainsights.jmeter.ai.telemetry.Telemetry;
+import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
 
 final class WorkloadPreflightPanel extends JPanel {
-    private final QuietButton checkButton = new QuietButton("Check plan", QuietButton.Kind.OUTLINED).compact();
+    // EDT only. Remember checks across dialog openings without retaining closed plans.
+    private static final Map<JMeterTreeNode, CheckScope> lastChecks = new WeakHashMap<>();
+    private CheckScope scope;
+
+    record CheckScope(WorkloadShape shape, boolean distributed) {
+        String description() {
+            return shape + (distributed ? " with remote generators" : " with one local generator");
+        }
+    }
+
+    private final QuietButton checkButton = new QuietButton("Check plan", QuietButton.Kind.TONAL).compact();
     private final QuietButton selectButton = new QuietButton("Select in plan", QuietButton.Kind.OUTLINED).compact();
     private final JTextArea status = textArea(2);
     private final JTextArea detail = textArea(5);
@@ -35,6 +53,10 @@ final class WorkloadPreflightPanel extends JPanel {
     private long requestId;
     private boolean available;
     private boolean checked;
+    private boolean completedCheck;
+    private JMeterTreeNode group;
+    private final JScrollPane listScroll = new JScrollPane(findings);
+    private final JScrollPane detailScroll = new JScrollPane(detail);
 
     WorkloadPreflightPanel(Supplier<WorkloadPreflight.Inspection> prepare, Consumer<Finding> select) {
         super(new BorderLayout(0, UiTokens.SPACE_2));
@@ -42,7 +64,6 @@ final class WorkloadPreflightPanel extends JPanel {
         setOpaque(false);
         JPanel header = new JPanel(new BorderLayout(UiTokens.SPACE_2, 0));
         header.setOpaque(false);
-        status.setText("Check enabled elements and inherited settings. No test run or AI call.");
         header.add(status, BorderLayout.CENTER);
         header.add(checkButton, BorderLayout.EAST);
         add(header, BorderLayout.NORTH);
@@ -71,11 +92,9 @@ final class WorkloadPreflightPanel extends JPanel {
                 selectButton.setEnabled(finding != null && checked);
             }
         });
-        JScrollPane listScroll = new JScrollPane(findings);
         listScroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
         results.setOpaque(false);
         results.add(listScroll, BorderLayout.NORTH);
-        JScrollPane detailScroll = new JScrollPane(detail);
         detailScroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
         detailScroll.setBorder(null);
         detailScroll.setOpaque(false);
@@ -100,11 +119,27 @@ final class WorkloadPreflightPanel extends JPanel {
         refreshTheme();
     }
 
-    void setAvailable(boolean available) {
-        this.available = available;
+    void setTarget(JMeterTreeNode target, WorkloadPlan plan) {
+        group = target;
+        available = plan != null && group != null;
         checkButton.setEnabled(available && worker == null);
+        scope = available ? new CheckScope(plan.shapeConfig().shape(),
+                plan.agents() > 1 || !plan.generatorHosts().isEmpty()) : null;
+        CheckScope previous = lastChecks.get(group);
+        checkButton.setText(isRecheck() ? "Recheck" : "Check plan");
+        if (previous == null) {
+            status.setText("Check CSV files, listeners and timers locally before a run.");
+        } else if (isRecheck()) {
+            status.setText("Check this Thread Group again after edits.");
+        } else {
+            status.setText("To recheck, choose " + previous.description() + ".");
+        }
         checkButton.setToolTipText(available ? "Read-only checks for the selected Thread Group"
                 : "Enter a valid workload target first");
+    }
+
+    private boolean isRecheck() {
+        return scope != null && scope.equals(lastChecks.get(group));
     }
 
     void invalidateResults() {
@@ -113,20 +148,31 @@ final class WorkloadPreflightPanel extends JPanel {
             worker.cancel(true);
             worker = null;
         }
-        if (checked) {
-            status.setText("Workload changed. Check plan again to refresh the findings.");
-        }
+        status.setForeground(ThemeColors.secondaryText());
         checked = false;
         results.setVisible(false);
         selectButton.setEnabled(false);
-        checkButton.setText("Check plan");
-        checkButton.setEnabled(available);
         revalidate();
         repaint();
     }
 
+    boolean completedCheck() {
+        return completedCheck;
+    }
+
+    static String summary(long warnings, long unverified) {
+        if (warnings == 0 && unverified == 0) {
+            return "No findings in local checks. Actual load still needs a test run.";
+        }
+        String count = warnings + (warnings == 1 ? " warning" : " warnings");
+        if (unverified == 0) {
+            return count;
+        }
+        return (warnings == 0 ? "" : count + ", ") + unverified + " not verified";
+    }
+
     private void check() {
-        if (!available || worker != null) {
+        if (!available || group == null || worker != null) {
             return;
         }
         WorkloadPreflight.Inspection inspection;
@@ -137,6 +183,7 @@ final class WorkloadPreflightPanel extends JPanel {
             return;
         }
         long id = ++requestId;
+        status.setForeground(ThemeColors.secondaryText());
         checked = true;
         results.setVisible(false);
         selectButton.setEnabled(false);
@@ -155,20 +202,28 @@ final class WorkloadPreflightPanel extends JPanel {
                     return;
                 }
                 worker = null;
-                checkButton.setText("Check again");
+                checkButton.setText(isRecheck() ? "Recheck" : "Check plan");
                 checkButton.setEnabled(available);
                 try {
                     List<Finding> result = get();
                     findings.setListData(result.toArray(Finding[]::new));
                     long warnings = result.stream()
                             .filter(finding -> finding.severity() == WorkloadPreflight.Severity.WARNING).count();
-                    status.setText(result.isEmpty()
-                            ? "No findings in supported checks. Achieved load and generator health are not verified."
-                            : warnings + " warning(s), " + (result.size() - warnings)
-                                    + " not verified. Review before execution.");
+                    status.setText(summary(warnings, result.size() - warnings));
+                    status.setForeground(result.isEmpty() ? ThemeColors.success() : ThemeColors.foreground());
+                    findings.setVisibleRowCount(Math.min(4, result.size()));
                     results.setVisible(!result.isEmpty());
                     if (!result.isEmpty()) {
                         findings.setSelectedIndex(0);
+                    }
+                    completedCheck = true;
+                    checkButton.setText("Recheck");
+                    Telemetry.record(TelemetryFeature.LOAD_PREFLIGHT_CHECKED);
+                    if (scope.equals(lastChecks.put(group, scope))) {
+                        Telemetry.record(TelemetryFeature.LOAD_PREFLIGHT_RECHECKED);
+                    }
+                    if (result.isEmpty()) {
+                        Telemetry.record(TelemetryFeature.LOAD_PREFLIGHT_CLEAR);
                     }
                 } catch (CancellationException e) {
                     status.setText("Check cancelled. Check plan again.");
@@ -183,6 +238,8 @@ final class WorkloadPreflightPanel extends JPanel {
     }
 
     void refreshTheme() {
+        DsScrollPane.style(listScroll);
+        DsScrollPane.style(detailScroll, false);
         for (JTextArea area : List.of(status, detail, navigationNote)) {
             area.setFont(new javax.swing.JLabel().getFont());
             area.setForeground(ThemeColors.secondaryText());
