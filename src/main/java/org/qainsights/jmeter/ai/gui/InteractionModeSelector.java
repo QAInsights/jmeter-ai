@@ -1,18 +1,18 @@
 package org.qainsights.jmeter.ai.gui;
 
-import java.awt.Container;
-import java.awt.Dimension;
 import java.awt.FlowLayout;
 import javax.swing.AbstractButton;
 import javax.swing.JComboBox;
-import javax.swing.JPanel;
+import javax.swing.BorderFactory;
 import javax.swing.ButtonGroup;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
 import javax.swing.JRadioButtonMenuItem;
 import org.qainsights.jmeter.ai.agent.AgentReviewMode;
 import org.qainsights.jmeter.ai.telemetry.Telemetry;
 import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
-import org.qainsights.jmeter.ai.gui.ds.DsButton;
+import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 
 final class InteractionModeSelector extends JPanel {
@@ -35,7 +35,9 @@ final class InteractionModeSelector extends JPanel {
     private final JComboBox<Mode> model = new JComboBox<>(Mode.values());
     private final SegmentedControl<Mode> segmentedControl;
     private final boolean agentAvailable;
-    private final DsButton approval = new DsButton("", DsButton.Kind.TONAL).compact().bodyFont();
+    private final ComposerMenuButton approval = new ComposerMenuButton("");
+    private boolean compact;
+    private final JLabel readOnly = new JLabel("Read only");
     private AgentReviewMode override;
     private boolean busy;
     private boolean agentWasSelected;
@@ -47,7 +49,10 @@ final class InteractionModeSelector extends JPanel {
 
         model.setSelectedItem(agentAvailable ? Mode.AGENT : Mode.CHAT);
         segmentedControl = new SegmentedControl<>(
-                model, Mode::label, FlowLayout.LEFT, UiTokens.SPACE_2, 2, UiTokens.CONTROL_HEIGHT - 4);
+                model, Mode::label, FlowLayout.LEFT, UiTokens.SPACE_2, UiTokens.SPACE_1, UiTokens.COMPOSER_TOOL_WIDTH);
+        segmentedControl.useRaisedSelection();
+        int inset = UiTokens.SPACE_1 / 2;
+        segmentedControl.setBorder(BorderFactory.createEmptyBorder(0, inset, 0, inset));
         segmentedControl.setItemToolTipText(Mode.CHAT, "Use plain chat without JMeter tools");
         segmentedControl.setItemToolTipText(Mode.AGENT, agentAvailable
                 ? "Allow the AI to use JMeter tools"
@@ -59,17 +64,27 @@ final class InteractionModeSelector extends JPanel {
         agentButton().addActionListener(event -> recordModeSwitch(Mode.AGENT));
 
         add(segmentedControl);
-        approval.setIcon(ChevronIcons.down(10));
-        approval.setHorizontalTextPosition(javax.swing.SwingConstants.LEADING);
-        approval.setIconTextGap(UiTokens.SPACE_1);
         add(approval);
-        model.addActionListener(event -> refreshApproval());
+        add(readOnly);
+        model.addActionListener(event -> {
+            refreshModeIcons();
+            refreshApproval();
+        });
         approval.addActionListener(event -> showApprovalMenu());
         refreshApproval();
         getAccessibleContext().setAccessibleName("Interaction mode");
         getAccessibleContext().setAccessibleDescription(
                 "Choose Chat for conversation or Agent to allow JMeter tools");
         applyTheme();
+    }
+
+    int heightForWidth(int width) {
+        // FlowLayout wraps the approval or read-only label below the switch.
+        if (getPreferredSize().width <= width) {
+            return getPreferredSize().height;
+        }
+        var status = isAgentSelected() ? approval : readOnly;
+        return segmentedControl.getPreferredSize().height + status.getPreferredSize().height;
     }
 
     boolean isAgentSelected() {
@@ -103,7 +118,9 @@ final class InteractionModeSelector extends JPanel {
 
     private void refreshApproval() {
         AgentReviewMode mode = reviewMode();
-        approval.setText(mode.label());
+        readOnly.setVisible(!isAgentSelected());
+        approval.setVisible(isAgentSelected());
+        approval.setText(compact && mode == AgentReviewMode.AUTO_EDITS ? "Auto edits" : mode.label());
         approval.setEnabled(isAgentSelected() && !busy);
         approval.setToolTipText(isAgentSelected() ? mode.description() : "Approval modes apply to Agent mode");
         approval.getAccessibleContext().setAccessibleName("Agent approval mode: " + mode.label());
@@ -173,23 +190,35 @@ final class InteractionModeSelector extends JPanel {
         return segmentedControl.buttonFor(Mode.AGENT);
     }
 
-    void applyTheme() {
-        segmentedControl.refreshTheme();
-        refreshApproval();
-        repaint();
+    void setCompact(boolean compact) {
+        if (this.compact != compact) {
+            this.compact = compact;
+            applyTheme();
+        }
     }
 
-    @Override
-    public Dimension getPreferredSize() {
-        Dimension natural = super.getPreferredSize();
-        Container optionsStrip = getParent();
-        Container actionRow = optionsStrip == null ? null : optionsStrip.getParent();
-        if (actionRow != null && actionRow.getWidth() > 0) {
-            int maxWidth = Math.max(80, actionRow.getWidth() - 96);
-            if (natural.width > maxWidth) {
-                return new Dimension(maxWidth, natural.height);
-            }
+    private void refreshModeIcons() {
+        var selected = ThemeColors.info();
+        var quiet = ThemeColors.secondaryText();
+        chatButton().setIcon(compact ? null : BrandLogo.actionIcon("messagesquare",
+                UiTokens.MESSAGE_ACTION_ICON_SIZE, isAgentSelected() ? quiet : selected));
+        agentButton().setIcon(compact ? null : BrandLogo.actionIcon("bot",
+                UiTokens.MESSAGE_ACTION_ICON_SIZE, isAgentSelected() ? selected : quiet));
+    }
+
+    void applyTheme() {
+        refreshModeIcons();
+        approval.setIcon(compact ? null : BrandLogo.actionIcon("shieldcheck",
+                UiTokens.COMPOSER_MENU_ICON, ThemeColors.secondaryText()));
+        approval.setForeground(ThemeColors.secondaryText());
+        readOnly.setForeground(ThemeColors.secondaryText());
+        readOnly.setFont(UiTokens.compactButton(javax.swing.UIManager.getFont("Label.font")));
+        segmentedControl.refreshTheme();
+        int padding = compact ? UiTokens.BUTTON_COMPACT_HORIZONTAL_INSET : UiTokens.COMPOSER_INSET;
+        for (var button : java.util.List.of(chatButton(), agentButton())) {
+            button.setBorder(BorderFactory.createEmptyBorder(UiTokens.SPACE_1, padding, UiTokens.SPACE_1, padding));
         }
-        return natural;
+        refreshApproval();
+        repaint();
     }
 }

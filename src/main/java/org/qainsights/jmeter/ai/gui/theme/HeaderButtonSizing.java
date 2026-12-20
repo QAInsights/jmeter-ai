@@ -21,6 +21,9 @@ public final class HeaderButtonSizing {
             button.addPropertyChangeListener("UI", listener);
             button.addPropertyChangeListener("font", listener);
             button.addPropertyChangeListener("text", listener);
+            button.addPropertyChangeListener("icon", listener);
+            button.addPropertyChangeListener("iconTextGap", listener);
+            button.addPropertyChangeListener("border", listener);
         }
         listener.updateSize();
     }
@@ -36,6 +39,15 @@ public final class HeaderButtonSizing {
         }
         int width = Math.max(UiTokens.HEADER_TEXT_BUTTON_WIDTH,
                 natural == null ? UiTokens.HEADER_TEXT_BUTTON_WIDTH : natural.width);
+        // During a look-and-feel change the delegate can report its minimum
+        // before the new icon, border and scaled font have all been installed.
+        if (button.getIcon() != null && button.getText() != null && !button.getText().isEmpty()
+                && button.getFont() != null) {
+            var insets = button.getInsets();
+            int content = button.getFontMetrics(button.getFont()).stringWidth(button.getText())
+                    + button.getIcon().getIconWidth() + button.getIconTextGap();
+            width = Math.max(width, content + insets.left + insets.right + UiTokens.SPACE_1);
+        }
         Dimension size = new Dimension(width, UiTokens.HEADER_CONTROL_HEIGHT);
         button.setPreferredSize(new Dimension(size));
         button.setMinimumSize(new Dimension(size));

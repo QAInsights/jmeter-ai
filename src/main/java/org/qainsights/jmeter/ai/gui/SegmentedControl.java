@@ -48,6 +48,7 @@ final class SegmentedControl<T> extends JComponent {
     private final int verticalPadding;
     private final int preferredTrackHeight;
     private final List<Runnable> settledCallbacks = new ArrayList<>();
+    private boolean raisedSelection;
     private boolean animatedSelection;
     private boolean selectionInitialized;
     private Rectangle thumbBounds;
@@ -113,6 +114,13 @@ final class SegmentedControl<T> extends JComponent {
 
     boolean isSelected(T item) {
         return Objects.equals(combo.getSelectedItem(), item);
+    }
+
+    void useRaisedSelection() {
+        raisedSelection = true;
+        wrapLayout.setHgap(0);
+        revalidate();
+        repaint();
     }
 
     void setAnimatedSelection(boolean animated) {
@@ -212,10 +220,10 @@ final class SegmentedControl<T> extends JComponent {
             if (width <= 0 || height <= 0) {
                 return;
             }
-            g.setColor(ThemeColors.surface());
+            g.setColor(raisedSelection ? ThemeColors.hoverBackground() : ThemeColors.surface());
             g.fillRoundRect(0, 0, width, height, UiTokens.RADIUS_MEDIUM * 2,
                     UiTokens.RADIUS_MEDIUM * 2);
-            g.setColor(ThemeColors.separator());
+            g.setColor(raisedSelection ? ThemeColors.border() : ThemeColors.separator());
             g.setStroke(new BasicStroke(1f));
             g.drawRoundRect(0, 0, width, height,
                     UiTokens.RADIUS_MEDIUM * 2, UiTokens.RADIUS_MEDIUM * 2);
@@ -468,6 +476,9 @@ final class SegmentedControl<T> extends JComponent {
                 boolean drawSelection = selectedValue && !SegmentedControl.this.isAnimatingSelection();
                 if (drawSelection || getModel().isRollover() || getModel().isPressed()) {
                     Color fill = drawSelection ? ThemeColors.selectedBackground() : ThemeColors.hoverBackground();
+                    if (drawSelection && raisedSelection) {
+                        fill = ThemeColors.elevatedSurface();
+                    }
                     if (getModel().isPressed()) {
                         fill = ThemeColors.blend(ThemeColors.foreground(), fill, 0.10f);
                     }
@@ -487,7 +498,8 @@ final class SegmentedControl<T> extends JComponent {
                     g.drawRoundRect(1, 1, Math.max(0, width - 2), Math.max(0, height - 2),
                             UiTokens.RADIUS_SMALL * 2, UiTokens.RADIUS_SMALL * 2);
                 }
-                setForeground(selectedValue ? ThemeColors.foreground() : ThemeColors.secondaryText());
+                Color selectedText = raisedSelection ? ThemeColors.info() : ThemeColors.foreground();
+                setForeground(selectedValue ? selectedText : ThemeColors.secondaryText());
             } finally {
                 g.dispose();
             }

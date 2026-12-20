@@ -42,6 +42,7 @@ public class DsButton extends JButton {
     private boolean compact;
     private boolean bodyFont;
     private boolean iconOnly;
+    private boolean round;
     private int iconButtonSize = UiTokens.ICON_BUTTON_SIZE;
     private boolean keyboardFocus;
 
@@ -88,6 +89,12 @@ public class DsButton extends JButton {
         bodyFont = true;
         configure();
         return this;
+    }
+
+    /** Use a circular background and focus ring for a square icon button. */
+    public void round() {
+        round = true;
+        repaint();
     }
 
     public DsButton iconOnly() {
@@ -157,7 +164,7 @@ public class DsButton extends JButton {
             float inset = 0.5f;
             float width = Math.max(0f, getWidth() - 1f);
             float height = Math.max(0f, getHeight() - 1f);
-            float arc = UiTokens.RADIUS_SMALL;
+            float arc = round ? Math.min(width, height) : UiTokens.RADIUS_SMALL;
             if (fill != null && width > 0f && height > 0f) {
                 g2.setColor(fill);
                 g2.fill(new RoundRectangle2D.Float(inset, inset, width, height, arc, arc));
@@ -251,6 +258,9 @@ public class DsButton extends JButton {
             return null;
         }
         if (!isEnabled()) {
+            if (round) {
+                return ThemeColors.blend(ThemeColors.secondaryText(), ThemeColors.elevatedSurface(), 0.12f);
+            }
             return kind == Kind.PRIMARY ? ThemeColors.elevatedSurface() : disabledBackground(fill);
         }
         if (model.isPressed()) {

@@ -16,7 +16,7 @@ import org.qainsights.jmeter.ai.service.usage.SpendGuard;
 import org.qainsights.jmeter.ai.service.usage.UsageStats;
 
 /**
- * Compact context usage ring with its percentage, rendered right-aligned next to Send. Hovering
+ * Compact context usage ring with its percentage, right-aligned in the model footer. Hovering
  * reveals a human-readable summary ("2.9k of 1M tokens used") along with the
  * exact token counts, session totals, and estimated cost.
  */

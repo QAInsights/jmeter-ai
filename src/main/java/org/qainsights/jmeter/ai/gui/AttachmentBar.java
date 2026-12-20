@@ -3,7 +3,7 @@ package org.qainsights.jmeter.ai.gui;
 import org.qainsights.jmeter.ai.service.apiimport.ApiSourceParser;
 import org.qainsights.jmeter.ai.service.apiimport.HarParser;
 import java.awt.Cursor;
-import java.awt.FlowLayout;
+import java.awt.BorderLayout;
 import java.awt.Font;
 import java.awt.Image;
 import java.io.File;
@@ -49,10 +49,11 @@ class AttachmentBar extends JPanel {
     private final List<JPanel> chips = new ArrayList<>();
     private final JLabel inlineNotice = new JLabel();
     private final Timer noticeTimer;
+    private Runnable onAttachmentsChanged = () -> { };
     private Supplier<String> selectedModelSupplier = () -> null;
 
     AttachmentBar(AttachmentRegistry registry, Consumer<String> systemMessage) {
-        super(new FlowLayout(FlowLayout.LEFT, UiTokens.SPACE_1, UiTokens.SPACE_1));
+        super(new WrapLayout());
         this.registry = registry;
         this.systemMessage = systemMessage;
         setOpaque(false);
@@ -64,6 +65,10 @@ class AttachmentBar extends JPanel {
         noticeTimer.setRepeats(false);
         add(inlineNotice);
         setVisible(false);
+    }
+
+    void setChangeListener(Runnable listener) {
+        onAttachmentsChanged = listener;
     }
 
     void setSelectedModelSupplier(Supplier<String> supplier) {
@@ -338,6 +343,7 @@ class AttachmentBar extends JPanel {
     /** Removes all chips (attachments stay in the registry unless cleared there). */
     void clear() {
         chips.clear();
+        onAttachmentsChanged.run();
         removeAll();
         add(inlineNotice);
         clearInlineNotice();
@@ -364,7 +370,7 @@ class AttachmentBar extends JPanel {
     }
 
     void addChip(Attachment attachment) {
-        JPanel chip = new JPanel(new FlowLayout(FlowLayout.LEFT, UiTokens.SPACE_1, 2)) {
+        JPanel chip = new JPanel(new BorderLayout(UiTokens.SPACE_1, 0)) {
             @Override
             protected void paintComponent(java.awt.Graphics graphics) {
                 java.awt.Graphics2D g2 = (java.awt.Graphics2D) graphics.create();
@@ -385,7 +391,7 @@ class AttachmentBar extends JPanel {
         chip.setOpaque(false);
         chip.setBackground(ThemeColors.subtleSurface());
         chip.setBorder(BorderFactory.createEmptyBorder(
-                2, UiTokens.SPACE_2, 2, UiTokens.SPACE_1));
+                UiTokens.SPACE_1, UiTokens.SPACE_2, UiTokens.SPACE_1, UiTokens.SPACE_2));
 
         // File names come from disk - never render them as HTML.
         JLabel label = LabelUtils.plain(attachment.chipLabel(), AttachIcons.document(12), JLabel.LEFT);
@@ -404,7 +410,7 @@ class AttachmentBar extends JPanel {
                 }
             });
         }
-        chip.add(label);
+        chip.add(label, BorderLayout.CENTER);
 
         JLabel remove = new JLabel("×");
         remove.setFont(remove.getFont().deriveFont(Font.BOLD, 12f));
@@ -416,6 +422,7 @@ class AttachmentBar extends JPanel {
             public void mouseClicked(java.awt.event.MouseEvent e) {
                 registry.remove(attachment.getId());
                 chips.remove(chip);
+                onAttachmentsChanged.run();
                 remove(chip);
                 if (chips.isEmpty()) {
                     setVisible(false);
@@ -424,9 +431,10 @@ class AttachmentBar extends JPanel {
                 repaint();
             }
         });
-        chip.add(remove);
+        chip.add(remove, BorderLayout.EAST);
 
         chips.add(chip);
+        onAttachmentsChanged.run();
         add(chip);
         setVisible(true);
         revalidate();

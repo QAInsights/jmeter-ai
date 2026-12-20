@@ -33,7 +33,7 @@ The GitHub and GitLab SVGs are derived from Simple Icons and recolored with `cur
 
 ## Lucide Icons
 
-The element-type icons in `../icons` (`at-sign`, `chart-column`, `circle-check`, `clipboard-list`, `code`, `database`, `globe`, `sheet`, `timer`, `users`, and `workflow`, stored without hyphens) are derived from Lucide and retain their vector geometry with `currentColor` theming.
+The element and composer icons in `../icons` (`at-sign`, `bot`, `brain`, `message-square`, `paperclip`, `shield-check`, `chart-column`, `circle-check`, `clipboard-list`, `code`, `database`, `globe`, `sheet`, `timer`, `users`, and `workflow`, stored without hyphens) are derived from Lucide and retain their vector geometry with `currentColor` theming.
 
 ISC License
 
@@ -43,7 +43,7 @@ Permission to use, copy, modify, and/or distribute this software for any purpose
 
 THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
-The bundled `at-sign`, `code`, and `database` icons are derived from the Feather project as identified by the Lucide license.
+The bundled `at-sign`, `code`, `database`, `message-square`, and `paperclip` icons are derived from the Feather project as identified by the Lucide license.
 
 MIT License (for those icons)
 

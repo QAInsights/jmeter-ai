@@ -132,7 +132,17 @@ public class IntellisensePopup {
     Dimension sizePopup(int width) {
         popupMenu.setPreferredSize(null);
         Insets border = popupMenu.getInsets();
-        sizeScrollPane(width > 0 ? Math.max(1, width - border.left - border.right) : 0);
+        int contentWidth = width > 0 ? Math.max(1, width - border.left - border.right) : 0;
+        String hint = footerLabel.getToolTipText();
+        footerLabel.setText(hint);
+        if (contentWidth > 0 && footerLabel.getPreferredSize().width > contentWidth) {
+            int split = hint.indexOf(" · ", hint.length() / 3);
+            if (split > 0) {
+                footerLabel.setText("<html>" + SuggestionCellRenderer.escapeHtml(hint.substring(0, split))
+                        + "<br>" + SuggestionCellRenderer.escapeHtml(hint.substring(split + 3)) + "</html>");
+            }
+        }
+        sizeScrollPane(contentWidth);
         Dimension size = popupMenu.getPreferredSize();
         if (width > 0) {
             size.width = width;

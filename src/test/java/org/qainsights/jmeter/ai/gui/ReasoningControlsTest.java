@@ -60,43 +60,42 @@ class ReasoningControlsTest {
     }
 
     @Test
-    void thinkingAndEffortHaveDistinctSpacingAndReadableWidth() {
+    void oneMenuHoldsToggleAndEffortAndKeepsOffExplicit() {
         controls.updateForModel("claude-sonnet-4-6");
-        controls.setSize(controls.getPreferredSize());
-        controls.doLayout();
-
-        int gap = controls.getEffortButton().getX()
-                - controls.getThinkingToggle().getX()
-                - controls.getThinkingToggle().getWidth();
-        assertEquals("Thinking", controls.getThinkingToggle().getText());
-        assertEquals("Effort: medium", controls.getEffortButton().getText());
-        assertTrue(gap
-                >= org.qainsights.jmeter.ai.gui.theme.UiTokens.REASONING_CONTROL_GAP);
-        assertTrue(controls.getEffortButton().isVisible());
-        assertTrue(controls.getEffortButton().getPreferredSize().width
-                >= org.qainsights.jmeter.ai.gui.theme.UiTokens.EFFORT_MIN_WIDTH);
-        assertTrue(controls.getEffortButton().getMinimumSize().width
-                >= org.qainsights.jmeter.ai.gui.theme.UiTokens.EFFORT_MIN_WIDTH);
-        int preferredWidth = controls.getEffortButton().getPreferredSize().width;
-        controls.getEffortCombo().setSelectedIndex(0);
-        assertEquals(preferredWidth, controls.getEffortButton().getPreferredSize().width);
+        var button = controls.getEffortButton();
+        assertNotNull(button.getIcon());
+        assertEquals("Thinking Off", button.getText());
+        var menu = controls.effortMenu();
+        assertSame(controls.getThinkingToggle(), menu.getComponent(0));
+        for (var child : menu.getComponents()) {
+            if (child instanceof javax.swing.JRadioButtonMenuItem item && "high".equals(item.getText())) {
+                item.doClick(0);
+            }
+        }
+        assertTrue(settings.isThinkingEnabled());
+        assertEquals("high", settings.getEffort());
+        assertEquals("Thinking High", button.getText());
+        controls.setCompact(true);
+        assertEquals("High", button.getText());
+        assertEquals("Thinking High", button.getAccessibleContext().getAccessibleName());
     }
 
     @Test
     void effortWidthTracksZoomEvenWhenTheModelDoesNotChange() {
         controls.updateForModel("claude-sonnet-4-6");
         var button = controls.getEffortButton();
+        controls.getThinkingToggle().doClick(0);
         int originalWidth = button.getPreferredSize().width;
         controls.getEffortCombo().setSelectedItem("low");
         button.setFont(button.getFont().deriveFont(button.getFont().getSize2D() * 2));
         controls.setSize(controls.getPreferredSize());
         controls.doLayout();
         assertTrue(button.getWidth() > originalWidth);
-        int available = button.getWidth() - button.getInsets().left - button.getInsets().right
-                - button.getIcon().getIconWidth() - button.getIconTextGap();
         var metrics = button.getFontMetrics(button.getFont());
         for (int i = 0; i < controls.getEffortCombo().getItemCount(); i++) {
             controls.getEffortCombo().setSelectedIndex(i);
+            int available = button.getPreferredSize().width - button.getInsets().left - button.getInsets().right
+                    - button.getIcon().getIconWidth() - button.getIconTextGap();
             assertTrue(available >= metrics.stringWidth(button.getText()), button.getText());
         }
     }
@@ -107,7 +106,7 @@ class ReasoningControlsTest {
         assertTrue(controls.isVisible());
         assertFalse(controls.getThinkingToggle().isVisible());
         assertTrue(controls.getEffortButton().isVisible());
-        assertEquals("Thinking: medium", controls.getEffortButton().getText());
+        assertEquals("Thinking Medium", controls.getEffortButton().getText());
     }
 
     @Test
@@ -117,6 +116,24 @@ class ReasoningControlsTest {
         assertFalse(controls.getThinkingToggle().isVisible());
         assertTrue(controls.getEffortCombo().isVisible());
         assertEquals(3, controls.getEffortCombo().getItemCount());
+    }
+
+    @Test
+    void noneDisablesThinkingAcrossModelChangesAndPreservesTheLastEffort() {
+        controls.updateForModel("openai:gpt-5.1");
+        var menu = controls.effortMenu();
+        var none = (javax.swing.JRadioButtonMenuItem) menu.getComponent(2);
+        assertEquals("none", none.getText());
+        none.doClick(0);
+        assertFalse(settings.isThinkingEnabled());
+        controls.getThinkingToggle().doClick(0);
+        assertTrue(settings.isThinkingEnabled());
+        none.doClick(0);
+        assertFalse(settings.isThinkingEnabled());
+        controls.updateForModel("claude-sonnet-4-6");
+        assertEquals("Thinking Off", controls.getEffortButton().getText());
+        controls.getThinkingToggle().doClick(0);
+        assertEquals("Thinking Medium", controls.getEffortButton().getText());
     }
 
     @Test

@@ -27,7 +27,7 @@ public class GeminiBorderPanel extends JPanel {
         super(new BorderLayout());
 
         setBorder(BorderFactory.createEmptyBorder(
-                UiTokens.SPACE_2, UiTokens.SPACE_2, UiTokens.SPACE_1, UiTokens.SPACE_2));
+                UiTokens.SPACE_1, UiTokens.SPACE_2, UiTokens.SPACE_1, UiTokens.SPACE_2));
         setOpaque(false);
         applyThemeBackground();
 
@@ -129,7 +129,8 @@ public class GeminiBorderPanel extends JPanel {
             g2.setColor(getBackground());
             g2.fillRoundRect(inset, inset, paintedWidth, paintedHeight, arc, arc);
 
-            Color border = focused && !isThinking ? ThemeColors.focusRing() : ThemeColors.separator();
+            Color border = focused && !isThinking ? ThemeColors.focusRing()
+                    : ThemeColors.blend(ThemeColors.secondaryText(), ThemeColors.elevatedSurface(), 0.45f);
             g2.setColor(border);
             g2.setStroke(new BasicStroke(focused && !isThinking ? 1.6f : 1f));
             g2.drawRoundRect(inset, inset, paintedWidth, paintedHeight, arc, arc);

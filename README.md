@@ -89,7 +89,7 @@
 | **Jev Smart Routing** | Optional TypeSafe Jev (or OpenAI Decisions, OpenRouter Decisions with Microsoft-Decision-1, or local EmbeddingGemma through Ollama) intent routing gives Agent Mode a focused tool pack, with a visible route/confidence card and automatic full-tool fallback. |
 | 🔧 **Searchable Model Picker** | Search by model or provider, inspect context/cost/capabilities, pin favorites, reuse recent models, and hide non-chat clutter. |
 | ⚙️ **Fully Configurable** | Customize prompts, temperature, tokens, history, CLI timeouts/sandboxing, and more via JMeter properties. |
-| 🧠 **Thinking & Effort** | Per-model **Thinking** checkbox and effort dropdown in the toolbar; reasoning streams into a collapsible *Thoughts* card in the transcript. |
+| 🧠 **Thinking & Effort** | The **Thinking** menu beside the model controls reasoning effort. Reasoning streams into a collapsible *Thoughts* card in the transcript. |
 | 📎 **File & Image Attachments** | Attach `jmeter.log`, results (`.jtl`/`.csv`), text files, or paste screenshots/images (`Ctrl+V`/`Cmd+V`, drag-drop) on vision-capable models. Smart digests (percentiles, error breakdowns) for text files on every provider. |
 | 💾 **Conversation Persistence** | Chats autosave to `~/.jmeter-ai/sessions/` and can be restored after a JMeter restart. Export any conversation to Markdown or HTML for your test reports. |
 | 📊 **Context & Cost Stats** | A live readout shows context-window fill and estimated session cost, using server-reported usage when available and a marked local estimate otherwise. |
@@ -444,12 +444,14 @@ The redesigned chat panel and dialogs share a unified design system (`ThemeColor
 
 ### Composer
 
-- The model selector, per-model **Thinking/effort** controls, and favorite star live inside the rounded composer instead of a separate navigation block. The selected model uses normal body-sized text for readability.
-- The lower row keeps attachments, prompt-history navigation, context/cost status, a responsive keyboard hint, and the primary send action together. **Send** swaps to **Stop** while a request is running.
+- Use the paperclip to attach files or **@** to pick a command or test plan element. The editor grows from two to six lines as you type. Drag the grip to resize it.
+- Choose **Chat** for read-only questions or **Agent** to use JMeter tools. In Agent mode, the approval menu sits beside the mode switch.
+- The model, supported reasoning controls and context meter sit below the editor. Controls wrap when space is tight.
+- During a response, **Stop** stays available. With queueing enabled, start a follow-up to show **Queue** beside it.
 - `Enter` sends and `Shift+Enter` inserts a newline. IME composition is tracked so Enter can confirm Chinese, Japanese, or Korean input before sending.
 - The composer shows a theme-aware focus ring when active and a restrained animated gradient while the AI is processing.
 - The `@` suggestion popup scales with JMeter zoom and keeps its placement when the chat panel resizes.
-- Ask includes a short outline of the open test plan with each request; set `jmeter.ai.chat.plan_outline=false` in JMeter's `bin/user.properties` to disable it.
+- Chat includes a short outline of the open test plan with each request. Set `jmeter.ai.chat.plan_outline=false` in JMeter's `bin/user.properties` to disable it.
 
 ### Searchable model picker
 
@@ -1017,7 +1019,7 @@ jmeter.ai.streaming.enabled=false
 
 ## 🧠 Thinking & Effort
 
-Next to the model selector, a **Thinking** checkbox and an **effort** dropdown appear automatically when the selected model supports them - models with no reasoning support (e.g. `gpt-4o`) hide both. Reasoning streams into a collapsible **Thoughts** card above the answer, in both plain chat and Agent Mode.
+The **Thinking** menu appears beside the model when it supports reasoning. Use the checkbox in the menu to turn thinking on or off where supported. Choosing `none` turns thinking off. Other effort levels turn it on. In narrow panels, the menu shows just the brain icon and current setting. Reasoning streams into a collapsible **Thoughts** card above the answer, in both plain chat and Agent Mode.
 
 Effort levels shown in the dropdown come straight from the vendored per-model data (models.dev), so newer levels like `xhigh`/`max` appear automatically where supported.
 
@@ -1121,7 +1123,7 @@ Every conversation is **autosaved after each turn** to `~/.jmeter-ai/sessions/` 
 
 ## 📊 Context & Cost Stats
 
-The input options row (the row with the paperclip) carries a live readout: `ctx 12.3k/400k · $0.04`.
+The meter below the message box shows context usage. Hover over it for token counts and estimated session cost.
 
 - **Context fill** - how much of the selected model's context window your conversation uses. When an API provider reports usage, the latest server prompt size is used; until then it falls back to an estimate over the history with attachments inlined, marked with `~`. Attachments are the usual context hogs - watch this number when you attach big logs.
 - **Session cost** - cumulative cost of API calls, priced per call at [models.dev](https://models.dev) list prices from the vendored catalog (the same daily-refreshed file that powers the model picker's metadata). Hidden when the catalog has no pricing for the model (e.g. some Grok models); local Ollama models never show cost.

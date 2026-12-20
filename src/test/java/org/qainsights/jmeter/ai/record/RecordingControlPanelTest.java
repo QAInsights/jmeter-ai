@@ -123,6 +123,7 @@ class RecordingControlPanelTest {
 
         int textWidthWithInsets = recordButton.getFontMetrics(recordButton.getFont())
                 .stringWidth(recordButton.getText())
+                + recordButton.getIcon().getIconWidth() + recordButton.getIconTextGap()
                 + recordButton.getInsets().left + recordButton.getInsets().right;
         assertTrue(recordButton.getPreferredSize().width
                 > org.qainsights.jmeter.ai.gui.theme.UiTokens.HEADER_TEXT_BUTTON_WIDTH);

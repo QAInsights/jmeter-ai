@@ -246,16 +246,17 @@ class ModelSelectorPanelTest {
     }
 
     @Test
-    void selectorUsesAllAvailableWidth() {
+    void selectorIncludesProviderLogoInClickableArea() {
         ModelSelectorPanel panel = panel(prefs());
         panel.setModels(MODELS, "google:gemini-2.5-pro");
         panel.setSize(280, 32);
         panel.doLayout();
 
         QuietButton selector = selectorButtonOf(panel);
-        assertEquals(280, selector.getWidth());
+        assertNotNull(selector.getIcon());
+        assertEquals(280, selector.getX() + selector.getWidth());
         assertEquals("Gemini 2.5 Pro", selector.getText());
-        assertEquals(org.qainsights.jmeter.ai.gui.ds.DsButton.Kind.OUTLINED, selector.kind());
+        assertEquals(org.qainsights.jmeter.ai.gui.ds.DsButton.Kind.GHOST, selector.kind());
     }
 
     @Test

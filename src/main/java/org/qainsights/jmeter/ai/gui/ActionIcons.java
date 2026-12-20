@@ -57,6 +57,17 @@ public final class ActionIcons {
         });
     }
 
+    static Icon queue(int size) {
+        return icon(size, (g2, x, y, s) -> {
+            int unit = s / 4;
+            g2.drawLine(x, y + unit, x + s - 1, y + unit);
+            g2.drawLine(x, y + 2 * unit, x + unit, y + 2 * unit);
+            g2.drawLine(x, y + 3 * unit, x + unit, y + 3 * unit);
+            g2.drawLine(x + 2 * unit, y + 3 * unit, x + s - 1, y + 3 * unit);
+            g2.drawLine(x + 3 * unit, y + 2 * unit, x + 3 * unit, y + s - 1);
+        });
+    }
+
     static Icon send(int size) {
         return icon(size, (g2, x, y, s) -> {
             int center = s / 2;
