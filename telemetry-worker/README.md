@@ -157,6 +157,12 @@ npx wrangler deploy
 
 Older plugin versions keep working: new ping fields are optional and unknown fields are ignored.
 
+For a plugin release, match `LATEST_PLUGIN_VERSION` in `src/welcome.ts` to the Maven
+version and refresh the upgrade description. Deploy the Worker when the release is
+available. Run **Actions > Welcome feed > Run workflow** to verify the public
+version against the latest stable GitHub release. This check also runs on release
+publication and daily. Cached responses can persist for an hour.
+
 ## PostHog
 
 Each newly accepted daily ping is forwarded to PostHog US as a `daily_ping` event, with one
