@@ -30,6 +30,7 @@ import javax.swing.JViewport;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 import javax.swing.plaf.basic.BasicHTML;
+import javax.swing.plaf.basic.BasicTreeUI;
 import javax.swing.tree.DefaultMutableTreeNode;
 import javax.swing.tree.TreePath;
 import javax.swing.text.StyleConstants;
@@ -58,6 +59,7 @@ import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.Kind;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.NodeChange;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanPreview;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
+import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 import org.qainsights.jmeter.ai.gui.ds.DsButton;
 import org.junit.jupiter.api.Test;
 
@@ -75,8 +77,8 @@ import static org.mockito.Mockito.when;
 class PlanPeekPanelTest {
 
     @Test
-    void rendersMarkerScreenshotsWhenRequested() throws Exception {
-        String screenshots = System.getProperty("peek.markers.screenshots");
+    void rendersCompactScreenshotsWhenRequested() throws Exception {
+        String screenshots = System.getProperty("peek.compact.screenshots");
         if (screenshots == null) {
             return;
         }
@@ -85,8 +87,14 @@ class PlanPeekPanelTest {
         var previousLaf = UIManager.getLookAndFeel();
         try {
             for (int screenshot = 0; screenshot < 3; screenshot++) {
+                int scenario = screenshot;
                 boolean dark = screenshot != 1;
-                boolean moved = screenshot == 2;
+                boolean preview = screenshot == 2;
+                String filename = switch (screenshot) {
+                    case 0 -> "darcula-no-review.png";
+                    case 1 -> "light-no-review.png";
+                    default -> "darcula-pending-review.png";
+                };
                 SwingUtilities.invokeAndWait(() -> {
                     LafManager.install(dark ? new DarculaTheme() : new IntelliJTheme());
                     PlanPeekChangesTest.Fixture fixture = PlanPeekChangesTest.fixture();
@@ -97,19 +105,36 @@ class PlanPeekPanelTest {
                         singleton.when(GuiPackage::getInstance).thenReturn(gui);
                         JFrame frame = new JFrame();
                         frame.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
-                        PlanPeekPanel panel = new PlanPeekPanel(() -> { }, null, () -> 440);
+                        PlanPeekPanel panel = new PlanPeekPanel(() -> { }, () -> { }, () -> 440);
                         frame.add(panel, BorderLayout.CENTER);
                         try {
                             frame.setSize(430, 760);
                             frame.setVisible(true);
                             panel.open();
-                            panel.showChanges(fixture.preview());
+                            if (preview) {
+                                panel.showChanges(fixture.preview());
+                            }
                             JTree tree = findComponent(panel, JTree.class);
-                            PlanPeekChanges.PeekRow selected = rowNamed(
-                                    tree.getModel().getRoot(), moved ? "Moved" : "A changed");
-                            tree.setSelectionPath(new TreePath(selected.getPath()));
+                            if (preview) {
+                                PlanPeekChanges.PeekRow selected = rowNamed(tree.getModel().getRoot(), "Moved");
+                                tree.setSelectionPath(new TreePath(selected.getPath()));
+                            } else {
+                                tree.setSelectionPath(new TreePath(fixture.a().getPath()));
+                            }
                             frame.validate();
                             layoutDeep(panel);
+                            if (scenario == 0) {
+                                TreePath path = new TreePath(fixture.a().getPath());
+                                int row = tree.getRowForPath(path);
+                                Rectangle bounds = tree.getRowBounds(row);
+                                Component rowRenderer = tree.getCellRenderer().getTreeCellRendererComponent(
+                                        tree, fixture.a(), false, false, false, row, false);
+                                rowRenderer.setSize(bounds.width, bounds.height);
+                                layoutDeep(rowRenderer);
+                                Container prefix = (Container) ((Container) rowRenderer).getComponent(0);
+                                JLabel rowIcon = (JLabel) prefix.getComponent(2);
+                                System.out.println("PEEK_COMPACT_ICON_X=" + (bounds.x + rowIcon.getX()));
+                            }
                             BufferedImage image = new BufferedImage(
                                     panel.getWidth(), panel.getHeight(), BufferedImage.TYPE_INT_ARGB);
                             var graphics = image.createGraphics();
@@ -118,11 +143,8 @@ class PlanPeekPanelTest {
                             } finally {
                                 graphics.dispose();
                             }
-                            String theme = dark ? "darcula" : "light";
                             ImageIO.write(image, "png",
-                                    directory.resolve(moved
-                                            ? "darcula-peek-change-markers-moved.png"
-                                            : theme + "-peek-change-markers.png").toFile());
+                                    directory.resolve(filename).toFile());
                         } catch (IOException exception) {
                             throw new AssertionError(exception);
                         } finally {
@@ -141,6 +163,99 @@ class PlanPeekPanelTest {
                 }
             });
         }
+    }
+
+    @Test
+    void editButtonIsInHeaderAndActionsFitAtMinimumWidth() throws Exception {
+        onEdt(() -> {
+            PlanPeekChangesTest.Fixture fixture = PlanPeekChangesTest.fixture();
+            PlanPeekPanel panel = new PlanPeekPanel(() -> { }, () -> { }, () -> 440);
+            panel.setSize(200, 760);
+            panel.showChanges(fixture.preview());
+            layoutDeep(panel);
+
+            DsButton edit = findButtonByText(panel, "Edit in IDE");
+            Container actions = edit.getParent();
+            Container header = actions.getParent();
+            JLabel livePlan = findLabel(panel, "Live plan · includes unsaved edits");
+            assertNotNull(livePlan);
+            assertTrue(actions.getComponent(0).isVisible());
+            assertSame(edit, actions.getComponent(1));
+            assertTrue(actions.getComponent(0) instanceof JLabel);
+            DsButton pin = (DsButton) actions.getComponent(2);
+            DsButton close = (DsButton) actions.getComponent(3);
+            assertEquals("Keep open after sending", pin.getAccessibleContext().getAccessibleName());
+            assertEquals("Close plan peek", close.getAccessibleContext().getAccessibleName());
+            assertEquals(1, livePlan.getParent().getComponentCount());
+            assertSame(livePlan, livePlan.getParent().getComponent(0));
+
+            Rectangle headerBounds = new Rectangle(0, 0, header.getWidth(), header.getHeight());
+            for (DsButton button : List.of(edit, pin, close)) {
+                Rectangle buttonBounds = SwingUtilities.convertRectangle(
+                        button.getParent(), button.getBounds(), header);
+                assertTrue(headerBounds.contains(buttonBounds),
+                        button.getText() + " must stay inside the header");
+            }
+        });
+    }
+
+    @Test
+    void markerColumnIsReservedOnlyForPreviewAndTreeIndentsStayCompact() throws Exception {
+        onEdt(() -> {
+            PlanPeekChangesTest.Fixture fixture = PlanPeekChangesTest.fixture();
+            GuiPackage gui = mock(GuiPackage.class);
+            when(gui.getTreeModel()).thenReturn(fixture.model());
+            when(gui.getGui(any(TestElement.class))).thenReturn(mock(JMeterGUIComponent.class));
+            try (var singleton = mockStatic(GuiPackage.class)) {
+                singleton.when(GuiPackage::getInstance).thenReturn(gui);
+                JFrame frame = new JFrame();
+                PlanPeekPanel panel = new PlanPeekPanel(() -> { }, () -> { }, () -> 440);
+                frame.add(panel);
+                try {
+                    frame.setSize(800, 700);
+                    frame.setVisible(true);
+                    panel.open();
+                    frame.validate();
+                    JTree tree = findComponent(panel, JTree.class);
+
+                    SwingUtilities.updateComponentTreeUI(panel);
+                    frame.validate();
+                    layoutDeep(panel);
+                    assertTrue(tree.getUI() instanceof BasicTreeUI);
+                    BasicTreeUI treeUI = (BasicTreeUI) tree.getUI();
+                    assertEquals(UiTokens.SPACE_2, treeUI.getLeftChildIndent());
+                    assertEquals(UiTokens.SPACE_2, treeUI.getRightChildIndent());
+
+                    TreePath livePath = new TreePath(fixture.a().getPath());
+                    int liveRowIndex = tree.getRowForPath(livePath);
+                    Rectangle liveBounds = tree.getPathBounds(livePath);
+                    assertNotNull(liveBounds);
+                    Component liveRenderer = tree.getCellRenderer().getTreeCellRendererComponent(
+                            tree, fixture.a(), false, true, false, liveRowIndex, false);
+                    liveRenderer.setSize(liveBounds.width, liveBounds.height);
+                    layoutDeep(liveRenderer);
+                    Container livePrefix = (Container) ((Container) liveRenderer).getComponent(0);
+                    assertFalse(livePrefix.getComponent(0).isVisible());
+                    JLabel liveIcon = (JLabel) livePrefix.getComponent(2);
+                    assertTrue(liveIcon.getX()
+                                    <= UiTokens.SPACE_1 + ((JPanel) liveRenderer).getInsets().left,
+                            "an unreviewed row should not reserve marker width");
+
+                    panel.showChanges(fixture.preview());
+                    frame.validate();
+                    layoutDeep(panel);
+                    JTree previewTree = findComponent(panel, JTree.class);
+                    PlanPeekChanges.PeekRow added = rowNamed(previewTree.getModel().getRoot(), "C");
+                    int addedRowIndex = previewTree.getRowForPath(new TreePath(added.getPath()));
+                    Component addedRenderer = previewTree.getCellRenderer().getTreeCellRendererComponent(
+                            previewTree, added, false, true, false, addedRowIndex, false);
+                    Container previewPrefix = (Container) ((Container) addedRenderer).getComponent(0);
+                    assertTrue(previewPrefix.getComponent(0).isVisible());
+                } finally {
+                    frame.dispose();
+                }
+            }
+        });
     }
 
     @Test
