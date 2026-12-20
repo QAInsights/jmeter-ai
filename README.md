@@ -535,6 +535,8 @@ Open it from the toolbar button or Run > Workload Designer..., or type `@load` i
 
 <a id="workload-preflight"></a>
 
+[Try the one-minute Preflight walkthrough](examples/preflight/README.md) to find and fix a missing CSV before running a test.
+
 Use **Workload Preflight > Check plan** to review enabled heavy results listeners, CSV availability,
 endurance EOF settings, and existing or inherited timers in the selected Thread Group's scope.
 Findings explain the risk; **Select in plan** closes the designer without applying workload changes
