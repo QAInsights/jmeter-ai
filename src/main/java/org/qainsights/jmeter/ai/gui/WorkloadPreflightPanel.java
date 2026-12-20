@@ -3,9 +3,8 @@ package org.qainsights.jmeter.ai.gui;
 import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Dimension;
-import java.util.Collections;
 import java.util.List;
-import java.util.Set;
+import java.util.Map;
 import java.util.WeakHashMap;
 import java.util.concurrent.CancellationException;
 import java.util.function.Consumer;
@@ -24,14 +23,24 @@ import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.qainsights.jmeter.ai.gui.ds.DsScrollPane;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
+import org.qainsights.jmeter.ai.load.WorkloadPlan;
 import org.qainsights.jmeter.ai.load.WorkloadPreflight;
+import org.qainsights.jmeter.ai.load.WorkloadShape;
 import org.qainsights.jmeter.ai.load.WorkloadPreflight.Finding;
 import org.qainsights.jmeter.ai.telemetry.Telemetry;
 import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
 
 final class WorkloadPreflightPanel extends JPanel {
     // EDT only. Remember checks across dialog openings without retaining closed plans.
-    private static final Set<JMeterTreeNode> checkedGroups = Collections.newSetFromMap(new WeakHashMap<>());
+    private static final Map<JMeterTreeNode, CheckScope> lastChecks = new WeakHashMap<>();
+    private CheckScope scope;
+
+    record CheckScope(WorkloadShape shape, boolean distributed) {
+        String description() {
+            return shape + (distributed ? " with remote generators" : " with one local generator");
+        }
+    }
+
     private final QuietButton checkButton = new QuietButton("Check plan", QuietButton.Kind.TONAL).compact();
     private final QuietButton selectButton = new QuietButton("Select in plan", QuietButton.Kind.OUTLINED).compact();
     private final JTextArea status = textArea(2);
@@ -110,16 +119,26 @@ final class WorkloadPreflightPanel extends JPanel {
         refreshTheme();
     }
 
-    void setTarget(JMeterTreeNode target, boolean available) {
+    void setTarget(JMeterTreeNode target, WorkloadPlan plan) {
         group = target;
-        this.available = available;
-        boolean repeat = checkedGroups.contains(group);
-        checkButton.setText(repeat ? "Recheck" : "Check plan");
-        status.setText(repeat ? "Check this Thread Group again after edits."
-                : "Check CSV files, listeners and timers locally before a run.");
-        checkButton.setEnabled(available && worker == null);
+        available = plan != null && group != null;
+        scope = available ? new CheckScope(plan.shapeConfig().shape(),
+                plan.agents() > 1 || !plan.generatorHosts().isEmpty()) : null;
+        CheckScope previous = lastChecks.get(group);
+        checkButton.setText(isRecheck() ? "Recheck" : "Check plan");
+        if (previous == null) {
+            status.setText("Check CSV files, listeners and timers locally before a run.");
+        } else if (isRecheck()) {
+            status.setText("Check this Thread Group again after edits.");
+        } else {
+            status.setText("To recheck, choose " + previous.description() + ".");
+        }
         checkButton.setToolTipText(available ? "Read-only checks for the selected Thread Group"
                 : "Enter a valid workload target first");
+    }
+
+    private boolean isRecheck() {
+        return scope != null && scope.equals(lastChecks.get(group));
     }
 
     void invalidateResults() {
@@ -183,7 +202,7 @@ final class WorkloadPreflightPanel extends JPanel {
                     return;
                 }
                 worker = null;
-                checkButton.setText(checkedGroups.contains(group) ? "Recheck" : "Check plan");
+                checkButton.setText(isRecheck() ? "Recheck" : "Check plan");
                 checkButton.setEnabled(available);
                 try {
                     List<Finding> result = get();
@@ -200,7 +219,7 @@ final class WorkloadPreflightPanel extends JPanel {
                     completedCheck = true;
                     checkButton.setText("Recheck");
                     Telemetry.record(TelemetryFeature.LOAD_PREFLIGHT_CHECKED);
-                    if (!checkedGroups.add(group)) {
+                    if (scope.equals(lastChecks.put(group, scope))) {
                         Telemetry.record(TelemetryFeature.LOAD_PREFLIGHT_RECHECKED);
                     }
                     if (result.isEmpty()) {

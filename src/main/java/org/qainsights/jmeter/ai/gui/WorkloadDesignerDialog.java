@@ -2047,7 +2047,7 @@ public final class WorkloadDesignerDialog extends DsDialog {
             evaluation = new WorkloadFormState.Evaluation(null, groupError);
         }
         String error = evaluation.error();
-        preflightPanel.setTarget(node, evaluation.valid());
+        preflightPanel.setTarget(node, evaluation.valid() ? evaluation.plan() : null);
         boolean blankTargetError = evaluation.field() == WorkloadField.TARGET
                 && target.getText().isBlank()
                 && (selectedShape == null || !selectedShape.usesOpenModelThreadGroup());
@@ -2547,7 +2547,7 @@ public final class WorkloadDesignerDialog extends DsDialog {
         gui.getTreeListener().getJTree().setSelectionPath(path);
         gui.getTreeListener().getJTree().scrollPathToVisible(path);
         Telemetry.record(TelemetryFeature.LOAD_PREFLIGHT_SELECTED);
-        closeWithoutApplying("Selected the finding. After editing, reopen Workload Designer and click Recheck.");
+        closeWithoutApplying("Selected the finding. After editing, restore the same workload settings and click Recheck.");
     }
 
     private void apply() {
