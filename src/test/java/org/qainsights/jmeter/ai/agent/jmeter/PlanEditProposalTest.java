@@ -25,6 +25,7 @@ import org.apache.jmeter.testelement.TestElement;
 import org.apache.jmeter.testelement.property.BooleanProperty;
 import org.apache.jmeter.testelement.property.CollectionProperty;
 import org.apache.jmeter.testelement.property.IntegerProperty;
+import org.apache.jmeter.timers.gui.ConstantTimerGui;
 import org.apache.jmeter.threads.ThreadGroup;
 import org.apache.jmeter.util.JMeterUtils;
 import org.junit.jupiter.api.BeforeAll;
@@ -738,6 +739,42 @@ class PlanEditProposalTest {
     }
 
     @Test
+    void guiOpenLeaveNormalizationDoesNotStaleProposal() {
+        JMeterTreeNode timer = addEnabledConstantTimer("Existing timer");
+        PlanEditProposal proposal = stageConstantTimerAdd();
+
+        EdtExecutor.swing().run(() -> {
+            ConstantTimerGui gui = new ConstantTimerGui();
+            gui.configure(timer.getTestElement());
+            gui.modifyTestElement(timer.getTestElement());
+        });
+
+        assertFalse(PlanTreeSnapshot.properties(timer.getTestElement()).containsKey(TestElement.ENABLED));
+        assertTrue(proposal.isCurrent());
+        assertEquals(Status.APPLIED, commitAll(proposal).status());
+    }
+
+    @Test
+    void renamingBaselineNodeMakesProposalNotCurrent() {
+        JMeterTreeNode timer = addEnabledConstantTimer("Existing timer");
+        PlanEditProposal proposal = stageConstantTimerAdd();
+
+        timer.setName("Renamed timer");
+
+        assertFalse(proposal.isCurrent());
+    }
+
+    @Test
+    void disablingBaselineNodeMakesProposalNotCurrent() {
+        JMeterTreeNode timer = addEnabledConstantTimer("Existing timer");
+        PlanEditProposal proposal = stageConstantTimerAdd();
+
+        timer.getTestElement().setEnabled(false);
+
+        assertFalse(proposal.isCurrent());
+    }
+
+    @Test
     void importRequestsStagesAThreadGroupWithDefaultsAndSamplers() {
         var source = org.qainsights.jmeter.ai.service.apiimport.ApiSourceParser.parse("shop.har",
                 org.qainsights.jmeter.ai.service.apiimport.ApiFixtures.HAR).orElseThrow();
@@ -853,6 +890,19 @@ class PlanEditProposalTest {
         JMeterTreeNode node = new JMeterTreeNode(element, model);
         model.insertNodeInto(node, parent, parent.getChildCount());
         return node;
+    }
+
+    private JMeterTreeNode addEnabledConstantTimer(String name) {
+        TestElement element = new ConstantTimerGui().createTestElement();
+        element.setEnabled(true);
+        return add(users, element, name);
+    }
+
+    private PlanEditProposal stageConstantTimerAdd() {
+        PlanEditProposal proposal = capture();
+        stage(proposal, "add_element", Map.of("element_type", "ConstantTimer", "parent_id", id(users),
+                "name", "Agent timer"));
+        return proposal;
     }
 
     private JMeterTreeNode namedPlan() {

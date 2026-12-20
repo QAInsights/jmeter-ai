@@ -64,7 +64,7 @@ final class PlanTreeSnapshot {
         names.addAll(newProps.keySet());
         List<PropertyChange> result = new ArrayList<>();
         for (String name : names) {
-            if (!sameProperty(oldProps.get(name), newProps.get(name))) {
+            if (!equivalent(name, oldProps.get(name), newProps.get(name))) {
                 result.add(new PropertyChange(name, oldProps.get(name), newProps.get(name)));
             }
         }
@@ -78,8 +78,16 @@ final class PlanTreeSnapshot {
     }
 
     private static boolean sameProperties(Map<String, JMeterProperty> left, Map<String, JMeterProperty> right) {
-        return left.keySet().equals(right.keySet())
-                && left.entrySet().stream().allMatch(e -> sameProperty(e.getValue(), right.get(e.getKey())));
+        Set<String> names = new LinkedHashSet<>(left.keySet());
+        names.addAll(right.keySet());
+        return names.stream().allMatch(name -> equivalent(name, left.get(name), right.get(name)));
+    }
+
+    private static boolean equivalent(String name, JMeterProperty left, JMeterProperty right) {
+        if (TestElement.ENABLED.equals(name)) {
+            return (left == null || left.getBooleanValue()) == (right == null || right.getBooleanValue());
+        }
+        return sameProperty(left, right);
     }
 
     private static boolean sameProperty(JMeterProperty left, JMeterProperty right) {
