@@ -40,6 +40,7 @@ jobs:
               raise SystemExit(f"Update LATEST_PLUGIN_VERSION to match {version}")
           PY
       - name: Compare deployed welcome feed with the latest published release
+        shell: bash
         if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -51,3 +52,9 @@ jobs:
             echo "::error::Welcome feed reports $live, expected $tag. Check the telemetry Worker deployment."
             exit 1
           fi
+          # 4.0.7 got the new badge but no upgrade card on the previous Worker.
+          card="upgrade_${live//./_}"
+          jq -e 'all(.cards[]; .id | startswith("upgrade_") | not)' <<< "$feed"
+          curl -fsS --retry 3 --max-time 20 'https://telemetry.jmeter.ai/v1/welcome?version=4.0.7' |
+            jq -e --arg id "$card" --arg version "$live" \
+              '.latestVersion == $version and any(.cards[]; .id == $id and (.title | contains($version)))'
