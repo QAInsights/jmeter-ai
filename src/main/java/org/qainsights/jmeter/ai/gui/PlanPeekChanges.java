@@ -55,16 +55,19 @@ final class PlanPeekChanges {
         addLiveChildren(root, liveRoot, idsByLiveNode, changesById, rowsById);
 
         DefaultTreeModel model = new DefaultTreeModel(root);
-        added.sort(Comparator.comparingInt(change -> change.afterPath().size()));
+        added.sort(Comparator.comparingInt((NodeChange change) -> change.afterPath().size())
+                .thenComparingInt(change -> change.after().index()));
+        for (NodeChange change : added) {
+            rowsById.put(change.id(), new PeekRow(null, change, change.id(), Kind.ADDED));
+        }
         for (NodeChange change : added) {
             PeekRow parent = rowsById.get(change.after().parent());
             if (parent == null) {
                 parent = testPlanChildOrRoot(root);
                 log.debug("Could not find preview parent for {}; placing it under the Test Plan.", change.name());
             }
-            PeekRow row = new PeekRow(null, change, change.id(), Kind.ADDED);
-            rowsById.put(change.id(), row);
-            model.insertNodeInto(row, parent, insertionIndex(parent, change.after().index()));
+            PeekRow row = rowsById.get(change.id());
+            model.insertNodeInto(row, parent, insertionIndex(parent, row, changesById, rowsById));
         }
         return model;
     }
@@ -85,25 +88,85 @@ final class PlanPeekChanges {
         }
     }
 
-    private static int insertionIndex(PeekRow parent, int index) {
-        int visibleIndex = 0;
-        for (int i = 0; i < parent.getChildCount(); i++) {
-            PeekRow child = (PeekRow) parent.getChildAt(i);
-            if (child.marker == Kind.REMOVED || movedOutOfParent(child, parent)) {
-                continue;
+    private static int insertionIndex(PeekRow parent, PeekRow addition,
+            Map<NodeId, NodeChange> changesById, Map<NodeId, PeekRow> rowsById) {
+        NodeChange change = addition.change;
+        if (change.after() == null) {
+            return parent.getChildCount();
+        }
+        if (!Objects.equals(change.after().parent(), parent.id)) {
+            return Math.min(change.after().index(), parent.getChildCount());
+        }
+        List<PeekRow> finalOrder = proposedFinalOrder(parent, changesById, rowsById);
+        int additionPosition = finalOrder.indexOf(addition);
+        if (additionPosition < 0) {
+            return parent.getChildCount();
+        }
+        for (int i = additionPosition + 1; i < finalOrder.size(); i++) {
+            PeekRow candidate = finalOrder.get(i);
+            if (candidate != null && isInsertionAnchor(candidate, parent)) {
+                return parent.getIndex(candidate);
             }
-            if (visibleIndex == index) {
-                return i;
+        }
+        for (int i = additionPosition - 1; i >= 0; i--) {
+            PeekRow candidate = finalOrder.get(i);
+            if (candidate != null && isInsertionAnchor(candidate, parent)) {
+                return parent.getIndex(candidate) + 1;
             }
-            visibleIndex++;
         }
         return parent.getChildCount();
     }
 
-    private static boolean movedOutOfParent(PeekRow child, PeekRow parent) {
-        return child.change != null
-                && child.change.kinds().contains(Kind.MOVED)
-                && !Objects.equals(child.change.after().parent(), parent.id);
+    private static List<PeekRow> proposedFinalOrder(PeekRow parent,
+            Map<NodeId, NodeChange> changesById, Map<NodeId, PeekRow> rowsById) {
+        Map<Integer, PeekRow> positioned = new LinkedHashMap<>();
+        for (NodeChange change : changesById.values()) {
+            if (change.after() == null || !Objects.equals(change.after().parent(), parent.id)
+                    || (!change.kinds().contains(Kind.ADDED) && !change.kinds().contains(Kind.MOVED))) {
+                continue;
+            }
+            PeekRow row = rowsById.get(change.id());
+            if (row != null && change.after().index() >= 0) {
+                positioned.put(change.after().index(), row);
+            }
+        }
+
+        List<PeekRow> stable = new ArrayList<>();
+        for (int i = 0; i < parent.getChildCount(); i++) {
+            PeekRow child = (PeekRow) parent.getChildAt(i);
+            if (isStableLiveChild(child)) {
+                stable.add(child);
+            }
+        }
+        int size = stable.size() + positioned.size();
+        if (!positioned.isEmpty()) {
+            size = Math.max(size, positioned.keySet().stream().mapToInt(Integer::intValue).max().orElse(-1) + 1);
+        }
+        List<PeekRow> order = new ArrayList<>(java.util.Collections.nCopies(size, null));
+        positioned.forEach(order::set);
+        int stableIndex = 0;
+        for (int i = 0; i < order.size() && stableIndex < stable.size(); i++) {
+            if (order.get(i) == null) {
+                order.set(i, stable.get(stableIndex++));
+            }
+        }
+        return order;
+    }
+
+    private static boolean isInsertionAnchor(PeekRow row, PeekRow parent) {
+        if (row == null || row.getParent() != parent) {
+            return false;
+        }
+        if (isStableLiveChild(row)) {
+            return true;
+        }
+        return row.change != null && row.change.kinds().contains(Kind.ADDED)
+                && Objects.equals(row.change.after().parent(), parent.id);
+    }
+
+    private static boolean isStableLiveChild(PeekRow row) {
+        return row.live != null && (row.change == null
+                || (!row.change.kinds().contains(Kind.REMOVED) && !row.change.kinds().contains(Kind.MOVED)));
     }
 
     private static PeekRow testPlanChildOrRoot(PeekRow root) {

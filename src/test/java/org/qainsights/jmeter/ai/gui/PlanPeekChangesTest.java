@@ -95,6 +95,53 @@ class PlanPeekChangesTest {
     }
 
     @Test
+    void additionsFollowStagedOrderWhenSiblingMovesWithinTheSameParent() {
+        JMeterTreeModel model = new JMeterTreeModel(new TestPlan("Test Plan"));
+        JMeterTreeNode root = (JMeterTreeNode) model.getRoot();
+        JMeterTreeNode plan = (JMeterTreeNode) root.getChildAt(0);
+        ThreadGroup groupElement = new ThreadGroup();
+        groupElement.setName("TG");
+        JMeterTreeNode group = insert(model, plan, groupElement);
+        JMeterTreeNode x = insert(model, group, sampler("X", "/x"));
+        JMeterTreeNode y = insert(model, group, sampler("Y", "/y"));
+        JMeterTreeNode z = insert(model, group, sampler("Z", "/z"));
+
+        NodeId rootId = id();
+        NodeId planId = id();
+        NodeId groupId = id();
+        NodeId xId = id();
+        NodeId yId = id();
+        NodeId zId = id();
+        NodeId addedId = id();
+        Map<NodeId, JMeterTreeNode> liveNodes = new LinkedHashMap<>();
+        liveNodes.put(rootId, root);
+        liveNodes.put(planId, plan);
+        liveNodes.put(groupId, group);
+        liveNodes.put(xId, x);
+        liveNodes.put(yId, y);
+        liveNodes.put(zId, z);
+        NodeChange movedZ = new NodeChange(zId, Set.of(Kind.MOVED), "Z", "HTTPSamplerProxy",
+                new Position(groupId, 2), new Position(groupId, 0),
+                List.of(path(rootId, "Hidden root"), path(planId, "Test Plan"),
+                        path(groupId, "TG"), path(zId, "Z")),
+                List.of(path(rootId, "Hidden root"), path(planId, "Test Plan"),
+                        path(groupId, "TG"), path(zId, "Z")),
+                List.of());
+        NodeChange added = added(addedId, "NEW", groupId, 1,
+                List.of(path(rootId, "Hidden root"), path(planId, "Test Plan"),
+                        path(groupId, "TG"), path(addedId, "NEW")));
+        PlanPreview preview = new PlanPreview(new PlanChangeSet(List.of(
+                new Group(zId, List.of(movedZ), Set.of()),
+                new Group(addedId, List.of(added), Set.of()))), liveNodes);
+
+        DefaultTreeModel result = PlanPeekChanges.build(root, preview);
+
+        PeekRow resultGroup = rowFor(rowFor((PeekRow) result.getRoot(), plan), group);
+        assertEquals(List.of("NEW", "X", "Y", "Z"), childNames(resultGroup));
+        assertEquals(Kind.MOVED, rowNamed(resultGroup, "Z").marker);
+    }
+
+    @Test
     void missingParentFallsBackToTheTestPlanChild() {
         Fixture fixture = fixture();
         NodeId missing = id();

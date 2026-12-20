@@ -81,6 +81,11 @@ final class TranscriptPlanReviewer implements Reviewer {
                     @Override public void treeStructureChanged(TreeModelEvent e) { check(); }
                 };
                 model.addTreeModelListener(listener);
+                if (!answer.isDone() && !proposal.isCurrent()) {
+                    answer.complete(Decision.stalePlan());
+                    revisedNext = true;
+                    card.stale();
+                }
                 answer.whenComplete((decision, error) -> SwingUtilities.invokeLater(
                         () -> model.removeTreeModelListener(listener)));
             }
@@ -122,10 +127,11 @@ final class TranscriptPlanReviewer implements Reviewer {
                         applied.add(active);
                     }
                     case CANCELLED -> active.stopped();
-                    default -> {
+                    case STALE -> {
                         revisedNext = true;
                         active.stale();
                     }
+                    case REVIEW_CHANGED, CLOSED, INVALID_JAVA_CLIENT -> active.stale();
                 }
                 active = null;
             }
