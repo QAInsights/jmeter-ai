@@ -1,11 +1,24 @@
 package org.qainsights.jmeter.ai.record;
 
+import com.github.weisj.darklaf.LafManager;
+import com.github.weisj.darklaf.theme.DarculaTheme;
+import com.github.weisj.darklaf.theme.IntelliJTheme;
+import java.awt.Dimension;
+import java.awt.Graphics2D;
+import java.awt.image.BufferedImage;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import javax.imageio.ImageIO;
 import javax.swing.JLabel;
 import javax.swing.JToggleButton;
 import javax.swing.SwingUtilities;
+import javax.swing.UIManager;
 import org.junit.jupiter.api.Test;
+import org.qainsights.jmeter.ai.gui.ActionIcons;
+
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
@@ -31,6 +44,10 @@ class RecordingControlPanelTest {
         }
 
         assertNotNull(recordButton);
+        assertSame(ActionIcons.recordIcon(), recordButton.getIcon());
+        assertEquals(16, recordButton.getIcon().getIconWidth());
+        assertEquals(16, recordButton.getIcon().getIconHeight());
+        assertEquals("Record", recordButton.getAccessibleContext().getAccessibleName());
         assertTrue(recordButton.getPreferredSize().width
                 >= org.qainsights.jmeter.ai.gui.theme.UiTokens.HEADER_TEXT_BUTTON_WIDTH);
         assertEquals(org.qainsights.jmeter.ai.gui.theme.UiTokens.HEADER_CONTROL_HEIGHT,
@@ -112,6 +129,61 @@ class RecordingControlPanelTest {
         assertTrue(recordButton.getPreferredSize().width >= textWidthWithInsets);
         assertEquals(org.qainsights.jmeter.ai.gui.theme.UiTokens.HEADER_CONTROL_HEIGHT,
                 recordButton.getPreferredSize().height);
+    }
+
+    @Test
+    void rendersScreenshotsWhenRequested() throws Exception {
+        String screenshotDirectory = System.getProperty("record.icon.screenshots");
+        if (screenshotDirectory == null) {
+            return;
+        }
+        Path directory = Files.createDirectories(Path.of(screenshotDirectory));
+        var previousTheme = LafManager.getTheme();
+        var previousLaf = UIManager.getLookAndFeel();
+        try {
+            for (boolean dark : new boolean[]{true, false}) {
+                for (int scale : new int[]{1, 2}) {
+                    boolean useDark = dark;
+                    int deviceScale = scale;
+                    SwingUtilities.invokeAndWait(() -> {
+                        LafManager.install(useDark ? new DarculaTheme() : new IntelliJTheme());
+                        RecordingControlPanel panel = new RecordingControlPanel(
+                                new RecordingSessionController(), mock(RecordingArtifactStore.class));
+                        JToggleButton button = findRecordButton(panel);
+                        Dimension size = button.getPreferredSize();
+                        button.setSize(size);
+                        button.doLayout();
+                        BufferedImage image = new BufferedImage(
+                                size.width * deviceScale, size.height * deviceScale, BufferedImage.TYPE_INT_ARGB);
+                        Graphics2D graphics = image.createGraphics();
+                        try {
+                            graphics.scale(deviceScale, deviceScale);
+                            button.paint(graphics);
+                        } finally {
+                            graphics.dispose();
+                        }
+                        String theme = useDark ? "darcula" : "light";
+                        try {
+                            ImageIO.write(image, "png",
+                                    directory.resolve(theme + "-uiscale" + deviceScale + ".png").toFile());
+                        } catch (IOException exception) {
+                            throw new AssertionError(exception);
+                        }
+                    });
+                }
+            }
+        } finally {
+            SwingUtilities.invokeAndWait(() -> {
+                LafManager.setTheme(previousTheme);
+                if (!(previousLaf instanceof com.github.weisj.darklaf.DarkLaf)) {
+                    try {
+                        UIManager.setLookAndFeel(previousLaf);
+                    } catch (javax.swing.UnsupportedLookAndFeelException exception) {
+                        throw new AssertionError(exception);
+                    }
+                }
+            });
+        }
     }
 
     private static JToggleButton findRecordButton(RecordingControlPanel panel) {

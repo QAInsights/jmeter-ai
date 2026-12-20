@@ -11,7 +11,7 @@ import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 
 /**
  * Discovery Record control shown when {@code jmeter.ai.record.enabled} is false,
- * styled with normal contrast and a red dot icon so recording reads as a real
+ * styled with normal contrast and the Record icon so recording reads as a
  * feature rather than a broken button. Does not start sessions or touch
  * {@link RecordingSessionController}.
  */
@@ -23,9 +23,9 @@ public final class DisabledRecordChip {
     private DisabledRecordChip() {
     }
 
-    /** A discovery Record toggle styled with normal contrast and a red dot icon. */
+    /** A discovery Record toggle styled with normal contrast. */
     public static JComponent create() {
-        JToggleButton button = new JToggleButton("Record", ActionIcons.statusDot(8, ThemeColors::error));
+        JToggleButton button = new JToggleButton("Record", ActionIcons.recordIcon());
         button.setSelected(false);
         button.setIconTextGap(6);
         button.setForeground(ThemeColors.foreground());

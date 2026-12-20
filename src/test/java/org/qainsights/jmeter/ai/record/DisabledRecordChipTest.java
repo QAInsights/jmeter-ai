@@ -4,28 +4,30 @@ import org.junit.jupiter.api.Test;
 
 import javax.swing.JComponent;
 import javax.swing.JToggleButton;
+import org.qainsights.jmeter.ai.gui.ActionIcons;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class DisabledRecordChipTest {
 
     @Test
-    void create_isEnabledDiscoveryToggleWithRedDotIconAndTooltip() {
+    void create_isEnabledDiscoveryToggleWithRecordIconAndTooltip() {
         JComponent chip = DisabledRecordChip.create();
         assertInstanceOf(JToggleButton.class, chip);
         JToggleButton button = (JToggleButton) chip;
         assertEquals("Record", button.getText());
         assertTrue(button.isEnabled(), "Record discovery button should have normal contrast, not look disabled");
         assertFalse(button.isSelected());
-        assertNotNull(button.getIcon(), "Record button should show a red dot icon");
-        assertEquals(8, button.getIcon().getIconWidth());
-        assertEquals(8, button.getIcon().getIconHeight());
+        assertSame(ActionIcons.recordIcon(), button.getIcon());
+        assertEquals(16, button.getIcon().getIconWidth());
+        assertEquals(16, button.getIcon().getIconHeight());
         assertTrue(button.getPreferredSize().width
                 >= org.qainsights.jmeter.ai.gui.theme.UiTokens.HEADER_TEXT_BUTTON_WIDTH);
         assertEquals(org.qainsights.jmeter.ai.gui.theme.UiTokens.HEADER_CONTROL_HEIGHT,
                 button.getPreferredSize().height);
         assertEquals(DisabledRecordChip.TOOLTIP, button.getToolTipText());
         assertEquals("Open setup for recording browser flows into a JMeter test plan.", button.getToolTipText());
+        assertEquals("Record browser flow", button.getAccessibleContext().getAccessibleName());
     }
 
     @Test

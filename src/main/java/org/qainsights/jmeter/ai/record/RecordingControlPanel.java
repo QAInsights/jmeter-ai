@@ -20,7 +20,7 @@ public final class RecordingControlPanel extends JPanel {
     private final RecordingSessionController controller;
     private final RecordingArtifactStore artifactStore;
     private final JToggleButton toggleBtn =
-            new JToggleButton("Record", ActionIcons.statusDot(8, ThemeColors::error));
+            new JToggleButton("Record", ActionIcons.recordIcon());
     private final JLabel statusLabel = new JLabel();
     private boolean compact;
 
