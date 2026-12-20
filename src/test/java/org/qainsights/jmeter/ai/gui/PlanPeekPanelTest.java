@@ -2,6 +2,7 @@ package org.qainsights.jmeter.ai.gui;
 
 import java.awt.image.BufferedImage;
 import java.awt.BorderLayout;
+import java.awt.Color;
 import java.awt.Component;
 import java.awt.Container;
 import java.awt.Dimension;
@@ -11,6 +12,8 @@ import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
 import java.util.Enumeration;
+import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -49,6 +52,11 @@ import org.apache.jmeter.protocol.http.sampler.HTTPSamplerProxy;
 import org.apache.jmeter.testelement.TestElement;
 import org.apache.jmeter.testelement.TestPlan;
 import org.apache.jmeter.threads.ThreadGroup;
+import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet;
+import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.Group;
+import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.Kind;
+import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.NodeChange;
+import org.qainsights.jmeter.ai.agent.jmeter.PlanPreview;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.ds.DsButton;
 import org.junit.jupiter.api.Test;
@@ -160,6 +168,15 @@ class PlanPeekPanelTest {
                     PlanPeekChanges.PeekRow changed = rowNamed(
                             tree.getModel().getRoot(), "A changed");
                     tree.setSelectionPath(new TreePath(changed.getPath()));
+                    frame.validate();
+                    layoutDeep(panel);
+                    JLabel changesHeader = findLabel(panel, "Changes");
+                    JLabel typeHeader = findLabel(panel, "Type");
+                    assertNotNull(changesHeader);
+                    assertNotNull(typeHeader);
+                    assertEquals(
+                            SwingUtilities.convertPoint(typeHeader, 0, 0, panel).x,
+                            SwingUtilities.convertPoint(changesHeader, 0, 0, panel).x);
                     assertTrue(hasText(panel, "A"));
                     assertTrue(hasText(panel, "A changed"));
                     assertTrue(hasText(panel, "/a"));
@@ -236,6 +253,19 @@ class PlanPeekPanelTest {
                     assertTrue(addedRow.isOpaque());
                     assertNotEquals(ThemeColors.canvas(), addedRow.getBackground());
                     int markerWidth = findLabel(addedRenderer, "+").getPreferredSize().width;
+                    addedRow.setSize(500, 32);
+                    layoutDeep(addedRow);
+                    BufferedImage markerImage = new BufferedImage(500, 32, BufferedImage.TYPE_INT_ARGB);
+                    var markerGraphics = markerImage.createGraphics();
+                    try {
+                        addedRow.paint(markerGraphics);
+                    } finally {
+                        markerGraphics.dispose();
+                    }
+                    Color tint = ThemeColors.blend(ThemeColors.success(), ThemeColors.canvas(), 0.16f);
+                    int paintedBackground = markerImage.getRGB(450, 16);
+                    assertEquals(tint.getRGB(), paintedBackground);
+                    assertNotEquals(ThemeColors.canvas().getRGB(), paintedBackground);
                     Component selectedAddedRenderer = tree.getCellRenderer()
                             .getTreeCellRendererComponent(tree, added, true, true, false, addedIndex, false);
                     assertEquals(ThemeColors.selectedBackground(), selectedAddedRenderer.getBackground());
@@ -262,6 +292,148 @@ class PlanPeekPanelTest {
                     tree.setSelectionPath(new TreePath(moved.getPath()));
                     assertTrue(hasLabel(panel, "Moved to"));
                     assertTrue(hasText(panel, "Test Plan › First Group, position 3"));
+                } finally {
+                    frame.dispose();
+                }
+            }
+        });
+    }
+
+    @Test
+    void markedRowsPaintBlendedTintsInDarculaAndLight() throws Exception {
+        var previousTheme = LafManager.getTheme();
+        var previousLaf = UIManager.getLookAndFeel();
+        try {
+            for (boolean dark : List.of(true, false)) {
+                onEdt(() -> {
+                    LafManager.install(dark ? new DarculaTheme() : new IntelliJTheme());
+                    assertEquals(dark, ThemeColors.isDark());
+                    PlanPeekChangesTest.Fixture fixture = PlanPeekChangesTest.fixture();
+                    GuiPackage gui = mock(GuiPackage.class);
+                    when(gui.getTreeModel()).thenReturn(fixture.model());
+                    when(gui.getGui(any(TestElement.class))).thenReturn(mock(JMeterGUIComponent.class));
+                    try (var singleton = mockStatic(GuiPackage.class)) {
+                        singleton.when(GuiPackage::getInstance).thenReturn(gui);
+                        PlanPeekPanel panel = new PlanPeekPanel(() -> { }, () -> { }, () -> 440);
+                        JFrame frame = new JFrame();
+                        frame.add(panel);
+                        try {
+                            frame.setSize(800, 700);
+                            frame.setVisible(true);
+                            panel.open();
+                            panel.showChanges(fixture.preview());
+                            JTree tree = findComponent(panel, JTree.class);
+                            assertEquals(ThemeColors.canvas(), tree.getBackground());
+                            frame.validate();
+                            layoutDeep(panel);
+                            PlanPeekChanges.PeekRow added = rowNamed(tree.getModel().getRoot(), "C");
+                            int rowIndex = tree.getRowForPath(new TreePath(added.getPath()));
+                            assertTrue(rowIndex >= 0);
+                            tree.clearSelection();
+                            Component renderer = tree.getCellRenderer().getTreeCellRendererComponent(
+                                    tree, added, false, true, false, rowIndex, false);
+                            renderer.setSize(500, 32);
+                            layoutDeep(renderer);
+                            BufferedImage image = new BufferedImage(500, 32, BufferedImage.TYPE_INT_ARGB);
+                            var graphics = image.createGraphics();
+                            try {
+                                renderer.paint(graphics);
+                            } finally {
+                                graphics.dispose();
+                            }
+                            Color canvas = ThemeColors.canvas();
+                            int paintedBackground = image.getRGB(450, 16);
+                            assertNotEquals(canvas.getRGB(), paintedBackground);
+                            assertEquals(ThemeColors.blend(
+                                    ThemeColors.success(), canvas, dark ? 0.22f : 0.16f).getRGB(),
+                                    paintedBackground);
+                            Rectangle rowBounds = tree.getRowBounds(rowIndex);
+                            assertNotNull(rowBounds);
+                            BufferedImage treeImage = new BufferedImage(
+                                    tree.getWidth(), tree.getHeight(), BufferedImage.TYPE_INT_ARGB);
+                            var treeGraphics = treeImage.createGraphics();
+                            try {
+                                tree.paint(treeGraphics);
+                            } finally {
+                                treeGraphics.dispose();
+                            }
+                            int expectedTint = ThemeColors.blend(
+                                    ThemeColors.success(), canvas, dark ? 0.22f : 0.16f).getRGB();
+                            boolean foundTint = false;
+                            for (int y = rowBounds.y + 1;
+                                    y < rowBounds.y + rowBounds.height - 1 && !foundTint; y++) {
+                                for (int x = Math.max(0, rowBounds.x);
+                                        x < Math.min(treeImage.getWidth(), rowBounds.x + rowBounds.width); x++) {
+                                    if (treeImage.getRGB(x, y) == expectedTint) {
+                                        foundTint = true;
+                                        break;
+                                    }
+                                }
+                            }
+                            assertTrue(foundTint);
+                        } finally {
+                            frame.dispose();
+                        }
+                    }
+                });
+            }
+        } finally {
+            onEdt(() -> {
+                LafManager.setTheme(previousTheme);
+                try {
+                    UIManager.setLookAndFeel(previousLaf);
+                } catch (javax.swing.UnsupportedLookAndFeelException exception) {
+                    throw new AssertionError(exception);
+                }
+            });
+        }
+    }
+
+    @Test
+    void deferredJavaClientDefaultsAreShownWithoutPropertyChanges() throws Exception {
+        onEdt(() -> {
+            PlanPeekChangesTest.Fixture fixture = PlanPeekChangesTest.fixture();
+            NodeChange original = fixture.preview().changes().groups().stream()
+                    .flatMap(group -> group.nodes().stream())
+                    .filter(change -> "A changed".equals(change.name()))
+                    .findFirst()
+                    .orElseThrow();
+            NodeChange deferredJavaChange = new NodeChange(
+                    original.id(), Set.of(Kind.CHANGED), "Java Request", "JavaSampler",
+                    original.before(), original.before(), original.beforePath(), original.beforePath(),
+                    List.of(), List.of("Custom Java client"));
+            PlanPreview preview = new PlanPreview(
+                    new PlanChangeSet(List.of(new Group(
+                            deferredJavaChange.id(), List.of(deferredJavaChange), Set.of()))),
+                    fixture.liveNodes());
+            GuiPackage gui = mock(GuiPackage.class);
+            when(gui.getTreeModel()).thenReturn(fixture.model());
+            when(gui.getGui(any(TestElement.class))).thenReturn(mock(JMeterGUIComponent.class));
+            try (var singleton = mockStatic(GuiPackage.class)) {
+                singleton.when(GuiPackage::getInstance).thenReturn(gui);
+                JFrame frame = new JFrame();
+                PlanPeekPanel panel = new PlanPeekPanel(() -> { }, null, () -> 440);
+                frame.add(panel);
+                try {
+                    frame.setSize(800, 700);
+                    panel.showChanges(preview);
+                    frame.setVisible(true);
+                    panel.open();
+                    JTree tree = findComponent(panel, JTree.class);
+                    PlanPeekChanges.PeekRow javaRequest = rowNamed(
+                            tree.getModel().getRoot(), "Java Request");
+                    tree.setSelectionPath(new TreePath(javaRequest.getPath()));
+                    frame.validate();
+                    layoutDeep(panel);
+
+                    JLabel parametersLabel = findLabel(
+                            panel, PlanReviewCard.JAVA_REQUEST_PARAMETERS_LABEL);
+                    assertNotNull(parametersLabel);
+                    assertTrue(parametersLabel.isShowing());
+                    JTextPane notice = findTextPaneContaining(
+                            panel, PlanReviewCard.JAVA_REQUEST_PARAMETERS_NOTICE);
+                    assertNotNull(notice);
+                    assertEquals(ThemeColors.secondaryText(), notice.getForeground());
                 } finally {
                     frame.dispose();
                 }

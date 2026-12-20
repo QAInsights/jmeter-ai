@@ -51,8 +51,10 @@ class PlanReviewCardTest {
             var card = new PlanReviewCard(new PlanChangeSet(List.of(new Group(sampler.id(), List.of(change), Set.of()))),
                     ignored -> { }, () -> false);
             assertTrue(children(card).filter(JTextPane.class::isInstance).map(JTextPane.class::cast)
-                    .map(JTextPane::getText).anyMatch(text -> text.contains("Client defaults loaded on approval")
-                            && text.contains("parameters not supported by the selected client are removed")));
+                    .map(JTextPane::getText).anyMatch(PlanReviewCard.JAVA_REQUEST_PARAMETERS_LABEL::equals));
+            assertTrue(children(card).filter(JTextPane.class::isInstance).map(JTextPane.class::cast)
+                    .map(JTextPane::getText).anyMatch(text ->
+                            text.contains(PlanReviewCard.JAVA_REQUEST_PARAMETERS_NOTICE)));
         });
     }
 

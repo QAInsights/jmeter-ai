@@ -47,6 +47,11 @@ import org.qainsights.jmeter.ai.telemetry.Telemetry;
 import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
 
 final class PlanReviewCard extends DsCard {
+    static final String JAVA_REQUEST_PARAMETERS_LABEL = "Java Request parameters";
+    static final String JAVA_REQUEST_PARAMETERS_NOTICE =
+            "Client defaults loaded on approval. Values for matching parameters are kept; "
+                    + "parameters not supported by the selected client are removed.";
+
     private final PlanChangeSet changes;
     private final Consumer<Decision> decide;
     private final BooleanSupplier undo;
@@ -240,9 +245,8 @@ final class PlanReviewCard extends DsCard {
                     .forEach(property -> addValue(entry, indent(depth) + UiTokens.SPACE_4, propertyLabel(property.name()),
                             property.displayBefore(), property.displayAfter()));
             if (!node.deferredJavaClients().isEmpty()) {
-                addValue(entry, indent(depth) + UiTokens.SPACE_4, "Java Request parameters", null,
-                        "Client defaults loaded on approval. Values for matching parameters are kept; "
-                                + "parameters not supported by the selected client are removed.");
+                addValue(entry, indent(depth) + UiTokens.SPACE_4,
+                        JAVA_REQUEST_PARAMETERS_LABEL, null, JAVA_REQUEST_PARAMETERS_NOTICE);
                 if (node.deferredJavaClients().size() > 1) {
                     int last = node.deferredJavaClients().size() - 1;
                     for (int i = 0; i <= last; i++) {

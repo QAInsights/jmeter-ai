@@ -45,10 +45,10 @@ final class PlanPeekChanges {
         Map<JMeterTreeNode, NodeId> idsByLiveNode = new IdentityHashMap<>();
         preview.liveNodes().forEach((id, node) -> idsByLiveNode.put(node, id));
 
-        PeekRow root = new PeekRow(liveRoot, changesById.get(idsByLiveNode.get(liveRoot)),
-                marker(changesById.get(idsByLiveNode.get(liveRoot))));
-        Map<NodeId, PeekRow> rowsById = new LinkedHashMap<>();
         NodeId rootId = idsByLiveNode.get(liveRoot);
+        NodeChange rootChange = changesById.get(rootId);
+        PeekRow root = new PeekRow(liveRoot, rootChange, rootId, marker(rootChange));
+        Map<NodeId, PeekRow> rowsById = new LinkedHashMap<>();
         if (rootId != null) {
             rowsById.put(rootId, root);
         }
@@ -62,7 +62,7 @@ final class PlanPeekChanges {
                 parent = testPlanChildOrRoot(root);
                 log.debug("Could not find preview parent for {}; placing it under the Test Plan.", change.name());
             }
-            PeekRow row = new PeekRow(null, change, Kind.ADDED);
+            PeekRow row = new PeekRow(null, change, change.id(), Kind.ADDED);
             rowsById.put(change.id(), row);
             model.insertNodeInto(row, parent, insertionIndex(parent, change.after().index()));
         }
@@ -76,7 +76,7 @@ final class PlanPeekChanges {
             JMeterTreeNode live = (JMeterTreeNode) liveParent.getChildAt(i);
             NodeId id = idsByLiveNode.get(live);
             NodeChange change = changesById.get(id);
-            PeekRow row = new PeekRow(live, change, marker(change));
+            PeekRow row = new PeekRow(live, change, id, marker(change));
             parent.add(row);
             if (id != null) {
                 rowsById.put(id, row);
@@ -89,14 +89,21 @@ final class PlanPeekChanges {
         int visibleIndex = 0;
         for (int i = 0; i < parent.getChildCount(); i++) {
             PeekRow child = (PeekRow) parent.getChildAt(i);
+            if (child.marker == Kind.REMOVED || movedOutOfParent(child, parent)) {
+                continue;
+            }
             if (visibleIndex == index) {
                 return i;
             }
-            if (child.marker != Kind.REMOVED) {
-                visibleIndex++;
-            }
+            visibleIndex++;
         }
         return parent.getChildCount();
+    }
+
+    private static boolean movedOutOfParent(PeekRow child, PeekRow parent) {
+        return child.change != null
+                && child.change.kinds().contains(Kind.MOVED)
+                && !Objects.equals(child.change.after().parent(), parent.id);
     }
 
     private static PeekRow testPlanChildOrRoot(PeekRow root) {
@@ -128,12 +135,14 @@ final class PlanPeekChanges {
     static final class PeekRow extends DefaultMutableTreeNode {
         final JMeterTreeNode live;
         final NodeChange change;
+        final NodeId id;
         final Kind marker;
 
-        private PeekRow(JMeterTreeNode live, NodeChange change, Kind marker) {
+        private PeekRow(JMeterTreeNode live, NodeChange change, NodeId id, Kind marker) {
             super(live == null ? change : live);
             this.live = live;
             this.change = change;
+            this.id = id;
             this.marker = marker;
         }
     }

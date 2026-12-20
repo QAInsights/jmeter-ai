@@ -51,7 +51,7 @@ class PlanPeekChangesTest {
         assertEquals(fixture.root(), root.live);
         PeekRow plan = rowFor(root, fixture.plan());
         PeekRow group = rowFor(plan, fixture.firstGroup());
-        assertEquals(List.of("A", "C", "B"), childNames(group));
+        assertEquals(List.of("A", "B", "C"), childNames(group));
         assertEquals(Kind.CHANGED, rowNamed(group, "A changed").marker);
         assertEquals(Kind.ADDED, rowNamed(group, "C").marker);
         assertEquals(Kind.REMOVED, rowNamed(group, "B").marker);
@@ -59,6 +59,39 @@ class PlanPeekChangesTest {
         assertEquals(Kind.MOVED, rowFor(rowFor(plan, fixture.secondGroup()), fixture.moved()).marker);
         assertEquals(List.of("TestElement.name", "HTTPSampler.path"),
                 rowNamed(group, "A changed").change.properties().stream().map(PlanChangeSet.PropertyChange::name).toList());
+    }
+
+    @Test
+    void additionsFollowSurvivingSiblingsWhenEarlierSiblingMovesOut() {
+        Fixture fixture = fixture();
+        NodeId rootId = idFor(fixture, fixture.root());
+        NodeId firstGroupId = idFor(fixture, fixture.firstGroup());
+        NodeId secondGroupId = idFor(fixture, fixture.secondGroup());
+        NodeId movedId = idFor(fixture, fixture.a());
+        NodeId copyId = id();
+        NodeChange movedOut = new NodeChange(movedId, Set.of(Kind.MOVED), "A", "HTTPSamplerProxy",
+                new Position(firstGroupId, 0), new Position(secondGroupId, 1),
+                List.of(path(rootId, "Hidden root"), path(fixture.planId(), "Test Plan"),
+                        path(firstGroupId, "First Group"), path(movedId, "A")),
+                List.of(path(rootId, "Hidden root"), path(fixture.planId(), "Test Plan"),
+                        path(secondGroupId, "Second Group"), path(movedId, "A")),
+                List.of());
+        NodeChange copy = added(copyId, "B copy", firstGroupId, 1,
+                List.of(path(rootId, "Hidden root"), path(fixture.planId(), "Test Plan"),
+                        path(firstGroupId, "First Group"), path(copyId, "B copy")));
+        PlanPreview preview = new PlanPreview(
+                new PlanChangeSet(List.of(
+                        new Group(movedId, List.of(movedOut), Set.of()),
+                        new Group(copyId, List.of(copy), Set.of()))),
+                fixture.liveNodes());
+
+        DefaultTreeModel model = PlanPeekChanges.build(fixture.root(), preview);
+
+        PeekRow root = assertInstanceOf(PeekRow.class, model.getRoot());
+        PeekRow group = rowFor(rowFor(root, fixture.plan()), fixture.firstGroup());
+        assertEquals(List.of("A", "B", "B copy"), childNames(group));
+        assertEquals(movedId, rowFor(group, fixture.a()).id);
+        assertEquals(copyId, rowNamed(group, "B copy").id);
     }
 
     @Test
@@ -250,6 +283,14 @@ class PlanPeekChangesTest {
             }
         }
         throw new AssertionError("Row not found: " + name);
+    }
+
+    private static NodeId idFor(Fixture fixture, JMeterTreeNode live) {
+        return fixture.liveNodes().entrySet().stream()
+                .filter(entry -> entry.getValue() == live)
+                .map(Map.Entry::getKey)
+                .findFirst()
+                .orElseThrow();
     }
 
     private static List<String> childNames(PeekRow parent) {

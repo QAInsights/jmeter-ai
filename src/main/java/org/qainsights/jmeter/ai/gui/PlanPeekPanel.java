@@ -873,6 +873,25 @@ final class PlanPeekPanel extends JPanel {
         }
 
         @Override
+        public void setBackground(Color background) {
+            super.setBackground(rowMarker != null && !rowSelected ? markerTint(rowMarker) : background);
+        }
+
+        @Override
+        protected void paintComponent(Graphics graphics) {
+            if (rowMarker != null && !rowSelected) {
+                Graphics tintGraphics = graphics.create();
+                try {
+                    tintGraphics.setColor(getBackground());
+                    tintGraphics.fillRect(0, 0, getWidth(), getHeight());
+                } finally {
+                    tintGraphics.dispose();
+                }
+            }
+            super.paintComponent(graphics);
+        }
+
+        @Override
         public java.awt.Component getTreeCellRendererComponent(
                 JTree source, Object value, boolean selected, boolean expanded, boolean leaf, int row, boolean hasFocus) {
             if (value instanceof JMeterTreeNode || value instanceof PlanPeekChanges.PeekRow) {
@@ -936,7 +955,9 @@ final class PlanPeekPanel extends JPanel {
             int minimumWidth = insets.left + insets.right + MARKER_WIDTH + iconWidth + UiTokens.SPACE_2
                     + labelGap + name.getPreferredSize().width;
             int availableWidth = extentWidth - rowX - insets.right;
-            return new Dimension(Math.max(minimumWidth, Math.min(natural.width, availableWidth)), natural.height);
+            int rowWidth = rowMarker != null && !rowSelected
+                    ? availableWidth : Math.min(natural.width, availableWidth);
+            return new Dimension(Math.max(minimumWidth, rowWidth), natural.height);
         }
 
         private void applyRowStyle(JMeterTreeNode node, Kind marker, boolean selected) {
@@ -947,7 +968,7 @@ final class PlanPeekPanel extends JPanel {
             markerGlyph.setForeground(markerColor(marker));
             setBackground(selected ? ThemeColors.selectedBackground()
                     : marker == null ? ThemeColors.canvas()
-                    : ThemeColors.blend(markerColor(marker), ThemeColors.canvas(), 0.16f));
+                    : markerTint(marker));
             setOpaque(selected || marker != null);
         }
 
@@ -980,6 +1001,10 @@ final class PlanPeekPanel extends JPanel {
             case REMOVED -> ThemeColors.error();
             case MOVED -> ThemeColors.accent();
         };
+    }
+
+    private static Color markerTint(Kind marker) {
+        return ThemeColors.blend(markerColor(marker), ThemeColors.canvas(), ThemeColors.isDark() ? 0.22f : 0.16f);
     }
 
     static final class StrikeLabel extends JLabel {
@@ -1212,7 +1237,6 @@ final class PlanPeekPanel extends JPanel {
         ChangesDetailRow() {
             super(new BorderLayout(0, UiTokens.SPACE_1));
             setOpaque(false);
-            setBorder(BorderFactory.createEmptyBorder(0, UiTokens.SPACE_1, 0, 0));
             label.setFont(UiTokens.caption(label.getFont()));
             entries.setLayout(new BoxLayout(entries, BoxLayout.Y_AXIS));
             entries.setOpaque(false);
@@ -1228,8 +1252,15 @@ final class PlanPeekPanel extends JPanel {
                     entries.add(new ChangeDetailEntry(property, added));
                     entries.add(Box.createVerticalStrut(UiTokens.SPACE_1));
                 });
+                if (!change.deferredJavaClients().isEmpty()) {
+                    entries.add(new ChangeDetailEntry(
+                            PlanReviewCard.JAVA_REQUEST_PARAMETERS_LABEL,
+                            PlanReviewCard.JAVA_REQUEST_PARAMETERS_NOTICE));
+                    entries.add(Box.createVerticalStrut(UiTokens.SPACE_1));
+                }
             }
-            setVisible(change != null && !change.properties().isEmpty());
+            setVisible(change != null
+                    && (!change.properties().isEmpty() || !change.deferredJavaClients().isEmpty()));
             revalidate();
             repaint();
         }
@@ -1261,13 +1292,27 @@ final class PlanPeekPanel extends JPanel {
     private static final class ChangeDetailEntry extends JPanel {
         private final JLabel label = new JLabel();
         private final JTextPane value = new JTextPane();
+        private final boolean plainSecondary;
         private int separatorStart = -1;
         private int separatorEnd = -1;
 
         ChangeDetailEntry(PlanChangeSet.PropertyChange change, boolean added) {
+            this(PlanReviewCard.propertyLabel(change.name()), false);
+            renderValues(change, added);
+            refreshTheme();
+        }
+
+        ChangeDetailEntry(String labelText, String secondaryText) {
+            this(labelText, true);
+            value.setText(plainText(secondaryText));
+            refreshTheme();
+        }
+
+        private ChangeDetailEntry(String labelText, boolean plainSecondary) {
             super(new BorderLayout(0, UiTokens.SPACE_1));
             setOpaque(false);
-            label.setText(plainText(PlanReviewCard.propertyLabel(change.name())));
+            this.plainSecondary = plainSecondary;
+            label.setText(plainText(labelText));
             label.setFont(UiTokens.body(label.getFont()));
             value.putClientProperty("html.disable", Boolean.TRUE);
             value.setEditable(false);
@@ -1276,10 +1321,8 @@ final class PlanPeekPanel extends JPanel {
             value.setBorder(BorderFactory.createEmptyBorder());
             value.setFont(UiTokens.body(value.getFont()));
             value.setMinimumSize(new Dimension(0, 0));
-            renderValues(change, added);
             add(label, BorderLayout.NORTH);
             add(value, BorderLayout.CENTER);
-            refreshTheme();
         }
 
         private void renderValues(PlanChangeSet.PropertyChange change, boolean added) {
@@ -1307,7 +1350,11 @@ final class PlanPeekPanel extends JPanel {
 
         void refreshTheme() {
             label.setForeground(ThemeColors.secondaryText());
-            renderValuesForeground();
+            if (plainSecondary) {
+                value.setForeground(ThemeColors.secondaryText());
+            } else {
+                renderValuesForeground();
+            }
         }
 
         private void renderValuesForeground() {
