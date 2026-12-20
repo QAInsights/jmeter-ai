@@ -341,6 +341,171 @@ class AiChatPanelTest {
     }
 
     @Test
+    void planReviewPreviewIsShownAndClearedWhenTheCardSettles() throws Exception {
+        PlanPeekChangesTest.Fixture fixture = callOnEdtWithPanelConfig(PlanPeekChangesTest::fixture);
+        AiChatPanel panel = callOnEdtWithPanelConfig(AiChatPanel::new);
+        PlanReviewCard card = new PlanReviewCard(fixture.preview().changes(), ignored -> { }, () -> false);
+        card.setPreview(fixture.preview());
+
+        onEdtWithPanelConfig(() -> {
+            panel.appendPlanReview(card);
+            PlanPeekPanel peek = (PlanPeekPanel) panelField(panel, "planPeekPanel");
+            assertSame(fixture.preview(), peek.preview());
+            card.rejectUnavailable();
+            assertNull(peek.preview());
+        });
+    }
+
+    @Test
+    void onlyStaleCommitsMarkTheNextReviewCardRevised() throws Exception {
+        var id = new PlanChangeSet.NodeId(java.util.UUID.randomUUID());
+        var path = List.of(new PlanChangeSet.PathEntry(id, "Sampler", ""));
+        var node = new PlanChangeSet.NodeChange(id, java.util.Set.of(PlanChangeSet.Kind.CHANGED),
+                "Sampler", "TestElement", null, null, path, path, List.of());
+        var group = new PlanChangeSet.Group(id, List.of(node), java.util.Set.of());
+        var changes = new PlanChangeSet(List.of(group));
+        var cards = new java.util.concurrent.LinkedBlockingQueue<PlanReviewCard>();
+        AiChatPanel panel = callOnEdtWithPanelConfig(() -> new AiChatPanel() {
+            @Override
+            public void appendPlanReview(PlanReviewCard review) {
+                super.appendPlanReview(review);
+                cards.add(review);
+            }
+        });
+        var reviewer = new TranscriptPlanReviewer(panel, () -> { });
+        var proposal = mock(PlanEditProposal.class);
+
+        var firstDecision = CompletableFuture.supplyAsync(() -> reviewer.decide(proposal, changes, () -> false));
+        var first = cards.poll(5, TimeUnit.SECONDS);
+        assertNotNull(first);
+        SwingUtilities.invokeAndWait(() -> findButtonByText(first, "Accept").doClick(0));
+        assertNotNull(firstDecision.get(5, TimeUnit.SECONDS));
+        reviewer.completed(new PlanEditProposal.CommitResult(
+                PlanEditProposal.Status.INVALID_JAVA_CLIENT, List.of(), Map.of()));
+        SwingUtilities.invokeAndWait(() -> { });
+
+        var secondDecision = CompletableFuture.supplyAsync(() -> reviewer.decide(proposal, changes, () -> false));
+        var second = cards.poll(5, TimeUnit.SECONDS);
+        assertNotNull(second);
+        assertFalse(hasLabel(second, "Updated after your edit. Review it again before accepting."));
+        SwingUtilities.invokeAndWait(() -> findButtonByText(second, "Accept").doClick(0));
+        assertNotNull(secondDecision.get(5, TimeUnit.SECONDS));
+        reviewer.completed(new PlanEditProposal.CommitResult(PlanEditProposal.Status.STALE, List.of(), Map.of()));
+        SwingUtilities.invokeAndWait(() -> { });
+
+        var thirdDecision = CompletableFuture.supplyAsync(() -> reviewer.decide(proposal, changes, () -> false));
+        var third = cards.poll(5, TimeUnit.SECONDS);
+        assertNotNull(third);
+        assertTrue(hasLabel(third, "Updated after your edit. Review it again before accepting."));
+        SwingUtilities.invokeAndWait(() -> findButtonByText(third, "Reject").doClick(0));
+        assertNull(thirdDecision.get(5, TimeUnit.SECONDS));
+        SwingUtilities.invokeAndWait(() -> { });
+
+        var fourthDecision = CompletableFuture.supplyAsync(() -> reviewer.decide(proposal, changes, () -> false));
+        var fourth = cards.poll(5, TimeUnit.SECONDS);
+        assertNotNull(fourth);
+        assertFalse(hasLabel(fourth, "Updated after your edit. Review it again before accepting."));
+        SwingUtilities.invokeAndWait(() -> findButtonByText(fourth, "Reject").doClick(0));
+        assertNull(fourthDecision.get(5, TimeUnit.SECONDS));
+    }
+
+    @Test
+    void alreadyStaleProposalIsAppendedWithoutShowingPeekOverlay() throws Exception {
+        PlanPeekChangesTest.Fixture fixture = callOnEdtWithPanelConfig(PlanPeekChangesTest::fixture);
+        GuiPackage gui = mock(GuiPackage.class);
+        when(gui.getTreeModel()).thenReturn(fixture.model());
+        AtomicReference<MockedStatic<GuiPackage>> guiPackageStatic = new AtomicReference<>();
+        var cards = new java.util.concurrent.LinkedBlockingQueue<PlanReviewCard>();
+        AiChatPanel panel = callOnEdtWithPanelConfig(() -> {
+            MockedStatic<GuiPackage> singleton = mockStatic(GuiPackage.class);
+            singleton.when(GuiPackage::getInstance).thenReturn(gui);
+            guiPackageStatic.set(singleton);
+            return new AiChatPanel() {
+                @Override
+                public void appendPlanReview(PlanReviewCard review) {
+                    super.appendPlanReview(review);
+                    cards.add(review);
+                }
+            };
+        });
+        var reviewer = new TranscriptPlanReviewer(panel, () -> { });
+        var proposal = mock(PlanEditProposal.class);
+        when(proposal.isCurrent()).thenReturn(false);
+        when(proposal.preview()).thenReturn(fixture.preview());
+        var decision = CompletableFuture.supplyAsync(
+                () -> reviewer.decide(proposal, fixture.preview().changes(), () -> false));
+        try {
+            PlanReviewCard card = cards.poll(5, TimeUnit.SECONDS);
+            assertNotNull(card);
+            assertFalse(card.isPending());
+            assertTrue(decision.get(5, TimeUnit.SECONDS).stale());
+            assertNull(callOnEdtWithPanelConfig(() -> panelField(panel, "planPeekPanel")));
+        } finally {
+            SwingUtilities.invokeAndWait(() -> {
+                if (guiPackageStatic.get() != null) {
+                    guiPackageStatic.get().close();
+                }
+            });
+        }
+    }
+
+    @Test
+    void nextReviewCardIsRevisedWhenTheLiveTreeStalesTheReview() throws Exception {
+        JMeterTreeModel model = callOnEdtWithPanelConfig(
+                () -> new JMeterTreeModel(new org.apache.jmeter.testelement.TestPlan()));
+        GuiPackage gui = mock(GuiPackage.class);
+        when(gui.getTreeModel()).thenReturn(model);
+        AtomicReference<MockedStatic<GuiPackage>> guiPackageStatic = new AtomicReference<>();
+        try {
+            var id = new PlanChangeSet.NodeId(java.util.UUID.randomUUID());
+            var path = List.of(new PlanChangeSet.PathEntry(id, "Sampler", ""));
+            var node = new PlanChangeSet.NodeChange(id, java.util.Set.of(PlanChangeSet.Kind.CHANGED),
+                    "Sampler", "TestElement", null, null, path, path, List.of());
+            var group = new PlanChangeSet.Group(id, List.of(node), java.util.Set.of());
+            var changes = new PlanChangeSet(List.of(group));
+            var cards = new java.util.concurrent.LinkedBlockingQueue<PlanReviewCard>();
+            AiChatPanel reviewPanel = callOnEdtWithPanelConfig(() -> {
+                MockedStatic<GuiPackage> singleton = mockStatic(GuiPackage.class);
+                singleton.when(GuiPackage::getInstance).thenReturn(gui);
+                guiPackageStatic.set(singleton);
+                return new AiChatPanel() {
+                    @Override
+                    public void appendPlanReview(PlanReviewCard review) {
+                        super.appendPlanReview(review);
+                        cards.add(review);
+                    }
+                };
+            });
+            var reviewer = new TranscriptPlanReviewer(reviewPanel, () -> { });
+            var proposal = mock(PlanEditProposal.class);
+            when(proposal.isCurrent()).thenReturn(true, false, true);
+
+            var firstDecision = CompletableFuture.supplyAsync(() -> reviewer.decide(proposal, changes, () -> false));
+            var first = cards.poll(5, TimeUnit.SECONDS);
+            assertNotNull(first);
+            SwingUtilities.invokeAndWait(
+                    () -> model.nodeChanged((JMeterTreeNode) model.getRoot()));
+            SwingUtilities.invokeAndWait(() -> { });
+            assertTrue(firstDecision.get(5, TimeUnit.SECONDS).stale());
+            reviewer.completed(new PlanEditProposal.CommitResult(PlanEditProposal.Status.STALE, List.of(), Map.of()));
+            SwingUtilities.invokeAndWait(() -> { });
+
+            var secondDecision = CompletableFuture.supplyAsync(() -> reviewer.decide(proposal, changes, () -> false));
+            var second = cards.poll(5, TimeUnit.SECONDS);
+            assertNotNull(second);
+            assertTrue(hasLabel(second, "Updated after your edit. Review it again before accepting."));
+            SwingUtilities.invokeAndWait(() -> findButtonByText(second, "Reject").doClick(0));
+            assertNull(secondDecision.get(5, TimeUnit.SECONDS));
+        } finally {
+            SwingUtilities.invokeAndWait(() -> {
+                if (guiPackageStatic.get() != null) {
+                    guiPackageStatic.get().close();
+                }
+            });
+        }
+    }
+
+    @Test
     void nextAgentRequestReceivesRewrittenHistoryAndAnUndoReminderAfterSuccessfulRestore() throws Exception {
         String question = "What is the thread count of Group A?";
         String answer = "Group A has 3 threads.";

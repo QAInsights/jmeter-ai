@@ -509,6 +509,37 @@ class PlanEditProposalTest {
     }
 
     @Test
+    void previewMapsEveryLiveNodeAndAddedChangesToTheirLiveParent() {
+        PlanEditProposal proposal = capture();
+        stage(proposal, "add_element", Map.of("element_type", "GenericController", "parent_id", id(users),
+                "name", "Container"));
+
+        PlanPreview preview = proposal.preview();
+        assertNotNull(preview);
+        assertEquals(countNodes((JMeterTreeNode) model.getRoot()), preview.liveNodes().size());
+        assertTrue(preview.liveNodes().containsValue(plan));
+        assertTrue(preview.liveNodes().containsValue(users));
+        assertTrue(preview.liveNodes().containsValue(request));
+
+        var added = preview.changes().groups().stream()
+                .flatMap(group -> group.nodes().stream())
+                .filter(change -> change.kinds().contains(Kind.ADDED))
+                .findFirst().orElseThrow();
+        assertTrue(preview.liveNodes().containsKey(added.after().parent()));
+
+        proposal.commit(proposal.review(), Set.of());
+        assertNull(proposal.preview());
+    }
+
+    private static int countNodes(JMeterTreeNode node) {
+        int count = 1;
+        for (int i = 0; i < node.getChildCount(); i++) {
+            count += countNodes((JMeterTreeNode) node.getChildAt(i));
+        }
+        return count;
+    }
+
+    @Test
     void addingGroupingAndDependentMoveDoNotTouchGuiPackage() {
         try (var gui = mockStatic(GuiPackage.class)) {
             PlanEditProposal proposal = capture();

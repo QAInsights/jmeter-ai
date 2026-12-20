@@ -145,6 +145,19 @@ public final class PlanEditProposal {
         return result[0];
     }
 
+    public PlanPreview preview() {
+        PlanPreview[] result = new PlanPreview[1];
+        edt.run(() -> {
+            if (closed || review == null || review.groups().isEmpty()) {
+                return;
+            }
+            Map<NodeId, JMeterTreeNode> nodes = new LinkedHashMap<>();
+            liveIds.forEach((node, id) -> nodes.put(id, node));
+            result[0] = new PlanPreview(review, nodes);
+        });
+        return result[0];
+    }
+
     public CommitResult commit(PlanChangeSet reviewed, Set<NodeId> requested) {
         return commit(reviewed, requested, () -> false);
     }
