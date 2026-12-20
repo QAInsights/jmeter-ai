@@ -12,6 +12,7 @@ import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.apache.jmeter.testelement.TestElement;
 import org.apache.jmeter.testelement.property.BooleanProperty;
 import org.apache.jmeter.testelement.property.JMeterProperty;
+import org.apache.jmeter.testelement.property.StringProperty;
 import org.apache.jmeter.testelement.property.TestElementProperty;
 import org.apache.jmeter.timers.ConstantTimer;
 import org.junit.jupiter.api.Test;
@@ -48,16 +49,40 @@ class PlanTreeSnapshotTest {
     }
 
     @Test
-    void diffPropertiesOmitsEquivalentEnabledValuesAndReportsDisabledValue() {
+    void enabledExpressionsNormalizeOnlyWhenBothValuesAreLiteral() {
+        ConstantTimer disabled = new ConstantTimer();
+        disabled.setEnabled(false);
+        ConstantTimer propertyExpression = new ConstantTimer();
+        propertyExpression.setProperty(TestElement.ENABLED, "${__P(enabled)}");
+        ConstantTimer firstExpression = new ConstantTimer();
+        firstExpression.setProperty(TestElement.ENABLED, "${x}");
+        ConstantTimer secondExpression = new ConstantTimer();
+        secondExpression.setProperty(TestElement.ENABLED, "${x}");
+        ConstantTimer paddedTrue = new ConstantTimer();
+        paddedTrue.setProperty(TestElement.ENABLED, " TRUE ");
+
+        assertFalse(snapshot(disabled).matches(snapshot(propertyExpression)));
+        assertFalse(snapshot(new ConstantTimer()).matches(snapshot(propertyExpression)));
+        assertTrue(snapshot(firstExpression).matches(snapshot(secondExpression)));
+        assertTrue(snapshot(paddedTrue).matches(snapshot(new ConstantTimer())));
+    }
+
+    @Test
+    void diffPropertiesReportsExactEnabledPropertyChanges() {
         JMeterProperty enabled = new BooleanProperty(TestElement.ENABLED, true);
         JMeterProperty disabled = new BooleanProperty(TestElement.ENABLED, false);
 
-        assertTrue(PlanTreeSnapshot.diffProperties(Map.of(TestElement.ENABLED, enabled), Map.of()).isEmpty());
-        var changes = PlanTreeSnapshot.diffProperties(Map.of(TestElement.ENABLED, disabled), Map.of());
-        assertEquals(1, changes.size());
-        assertEquals(TestElement.ENABLED, changes.get(0).name());
-        assertEquals(disabled, changes.get(0).before());
-        assertNull(changes.get(0).after());
+        var enabledChanges = PlanTreeSnapshot.diffProperties(Map.of(TestElement.ENABLED, enabled), Map.of());
+        assertEquals(1, enabledChanges.size());
+        assertEquals(TestElement.ENABLED, enabledChanges.get(0).name());
+        assertEquals(enabled, enabledChanges.get(0).before());
+        assertNull(enabledChanges.get(0).after());
+
+        var disabledChanges = PlanTreeSnapshot.diffProperties(Map.of(TestElement.ENABLED, disabled), Map.of());
+        assertEquals(1, disabledChanges.size());
+        assertEquals(TestElement.ENABLED, disabledChanges.get(0).name());
+        assertEquals(disabled, disabledChanges.get(0).before());
+        assertNull(disabledChanges.get(0).after());
     }
 
     @Test
