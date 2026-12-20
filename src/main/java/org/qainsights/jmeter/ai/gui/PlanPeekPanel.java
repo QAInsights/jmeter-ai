@@ -86,8 +86,17 @@ final class PlanPeekPanel extends JPanel {
     private final Runnable switchWorkspaceView;
     private final Runnable focusComposer;
     private final IntSupplier reservedWidth;
-    private final JTree tree = new JTree(emptyTreeModel());
-    private final JLabel title = new JLabel("Test plan");
+    private final JTree tree = new JTree(emptyTreeModel()) {
+        @Override
+        public void updateUI() {
+            super.updateUI();
+            if (getUI() instanceof BasicTreeUI treeUI) {
+                treeUI.setLeftChildIndent(UiTokens.SPACE_2);
+                treeUI.setRightChildIndent(UiTokens.SPACE_2);
+            }
+        }
+    };
+    private final EllipsizedLabel title = new EllipsizedLabel();
     private final JLabel livePlan = new JLabel("Live plan · includes unsaved edits");
     private final JLabel placeholder = new JLabel("Select an element to view details.");
     private final DetailsContentPanel details = new DetailsContentPanel();
@@ -103,7 +112,7 @@ final class PlanPeekPanel extends JPanel {
     private JScrollPane detailsScroll;
     private final QuietButton pinButton = new QuietButton("").iconOnly(UiTokens.ICON_BUTTON_SIZE);
     private final QuietButton closeButton = new QuietButton("").iconOnly(UiTokens.ICON_BUTTON_SIZE);
-    private final DsButton editButton = new DsButton("Edit in IDE", DsButton.Kind.OUTLINED);
+    private final DsButton editButton = new DsButton("Edit in IDE", DsButton.Kind.OUTLINED).compact();
     private final TreeModelListener modelListener = new TreeModelListener() {
         @Override
         public void treeNodesChanged(TreeModelEvent event) {
@@ -225,7 +234,7 @@ final class PlanPeekPanel extends JPanel {
         });
         add(content, BorderLayout.CENTER);
 
-        JPanel footer = new JPanel(new BorderLayout(UiTokens.SPACE_2, 0));
+        JPanel footer = new JPanel(new BorderLayout());
         footer.setBorder(BorderFactory.createEmptyBorder(
                 UiTokens.SPACE_2, UiTokens.SPACE_2, UiTokens.SPACE_2, UiTokens.SPACE_2));
         footer.setOpaque(false);
@@ -234,8 +243,7 @@ final class PlanPeekPanel extends JPanel {
         editButton.addActionListener(event -> editSelectedNode());
         livePlan.setFont(UiTokens.caption(livePlan.getFont()));
         livePlan.setForeground(ThemeColors.secondaryText());
-        footer.add(editButton, BorderLayout.WEST);
-        footer.add(livePlan, BorderLayout.EAST);
+        footer.add(livePlan, BorderLayout.WEST);
         add(footer, BorderLayout.SOUTH);
 
         pinButton.setToolTipText("Keep open after sending");
@@ -364,7 +372,8 @@ final class PlanPeekPanel extends JPanel {
     }
 
     private JPanel createHeader() {
-        JPanel header = new JPanel(new BorderLayout(UiTokens.SPACE_2, 0));
+        title.setFullText("Test plan");
+        JPanel header = new JPanel();
         header.setBorder(BorderFactory.createEmptyBorder(
                 UiTokens.SPACE_2, UiTokens.SPACE_2, UiTokens.SPACE_2, UiTokens.SPACE_2));
         header.setOpaque(false);
@@ -373,11 +382,124 @@ final class PlanPeekPanel extends JPanel {
         actions.setOpaque(false);
         changesPill.setVisible(false);
         actions.add(changesPill);
+        actions.add(editButton);
         actions.add(pinButton);
         actions.add(closeButton);
-        header.add(title, BorderLayout.CENTER);
-        header.add(actions, BorderLayout.EAST);
+        header.setLayout(new HeaderLayout(title, actions));
+        header.add(title);
+        header.add(actions);
         return header;
+    }
+
+    private static final class HeaderLayout implements LayoutManager {
+        private final JComponent title;
+        private final Container actions;
+
+        HeaderLayout(JComponent title, Container actions) {
+            this.title = title;
+            this.actions = actions;
+        }
+
+        @Override
+        public void addLayoutComponent(String name, Component component) {
+        }
+
+        @Override
+        public void removeLayoutComponent(Component component) {
+        }
+
+        @Override
+        public Dimension preferredLayoutSize(Container parent) {
+            synchronized (parent.getTreeLock()) {
+                Insets insets = parent.getInsets();
+                Dimension titleSize = title.getPreferredSize();
+                Dimension actionsSize = actions.getPreferredSize();
+                int availableWidth = availableWidth(parent);
+                int actionsWidth = availableWidth < 0
+                        ? actionsSize.width : Math.min(availableWidth, actionsSize.width);
+                int height = Math.max(titleSize.height, wrappedHeight(actions, actionsWidth));
+                int width = insets.left + insets.right + titleSize.width
+                        + UiTokens.SPACE_2 + actionsSize.width;
+                return new Dimension(width, height + insets.top + insets.bottom);
+            }
+        }
+
+        @Override
+        public Dimension minimumLayoutSize(Container parent) {
+            Dimension preferred = preferredLayoutSize(parent);
+            return new Dimension(0, preferred.height);
+        }
+
+        @Override
+        public void layoutContainer(Container parent) {
+            synchronized (parent.getTreeLock()) {
+                Insets insets = parent.getInsets();
+                int availableWidth = Math.max(0, parent.getWidth() - insets.left - insets.right);
+                int availableHeight = Math.max(0, parent.getHeight() - insets.top - insets.bottom);
+                Dimension titleSize = title.getPreferredSize();
+                Dimension actionsSize = actions.getPreferredSize();
+                int actionsWidth = Math.min(availableWidth, actionsSize.width);
+                int titleWidth = actionsSize.width > availableWidth
+                        ? 0
+                        : Math.max(0, availableWidth - actionsWidth - UiTokens.SPACE_2);
+                int actionsHeight = Math.min(availableHeight, wrappedHeight(actions, actionsWidth));
+                int titleHeight = Math.min(availableHeight, titleSize.height);
+                int titleY = insets.top + Math.max(0, (availableHeight - titleHeight) / 2);
+                int actionsY = insets.top + Math.max(0, (availableHeight - actionsHeight) / 2);
+                title.setBounds(insets.left, titleY, titleWidth, titleHeight);
+                actions.setBounds(
+                        insets.left + titleWidth + (titleWidth == 0 ? 0 : UiTokens.SPACE_2),
+                        actionsY,
+                        actionsWidth,
+                        actionsHeight);
+            }
+        }
+
+        private static int availableWidth(Container parent) {
+            int width = parent.getWidth();
+            if (width <= 0 && parent.getParent() != null) {
+                width = parent.getParent().getWidth();
+            }
+            if (width <= 0) {
+                return -1;
+            }
+            Insets insets = parent.getInsets();
+            return Math.max(0, width - insets.left - insets.right);
+        }
+
+        private static int wrappedHeight(Container container, int width) {
+            if (!(container.getLayout() instanceof FlowLayout flow)) {
+                return container.getPreferredSize().height;
+            }
+            Insets insets = container.getInsets();
+            int rowWidth = 0;
+            int rowHeight = 0;
+            int totalHeight = 0;
+            int rows = 0;
+            int availableWidth = Math.max(
+                    0, width - insets.left - insets.right - 2 * flow.getHgap());
+            for (Component component : container.getComponents()) {
+                if (!component.isVisible()) {
+                    continue;
+                }
+                Dimension size = component.getPreferredSize();
+                int gap = rowWidth == 0 ? 0 : flow.getHgap();
+                if (rowWidth > 0 && rowWidth + gap + size.width > availableWidth) {
+                    totalHeight += rowHeight;
+                    rows++;
+                    rowWidth = 0;
+                    rowHeight = 0;
+                    gap = 0;
+                }
+                rowWidth += gap + size.width;
+                rowHeight = Math.max(rowHeight, size.height);
+            }
+            if (rowHeight > 0) {
+                totalHeight += rowHeight;
+                rows++;
+            }
+            return insets.top + insets.bottom + totalHeight + Math.max(0, rows - 1) * flow.getVgap();
+        }
     }
 
     void bindModel() {
@@ -840,6 +962,8 @@ final class PlanPeekPanel extends JPanel {
         private final StrikeLabel name = new StrikeLabel();
         private final EllipsizedLabel summary = new EllipsizedLabel();
         private final JLabel markerGlyph = new JLabel("", SwingConstants.CENTER);
+        private final Component markerGap = Box.createHorizontalStrut(UiTokens.SPACE_1);
+        private final JPanel prefix = new JPanel();
         private JMeterTreeNode rowNode;
         private Kind rowMarker;
         private boolean rowSelected;
@@ -847,9 +971,9 @@ final class PlanPeekPanel extends JPanel {
         private TreePath rowPath;
 
         PlanTreeRenderer() {
-            setLayout(new BorderLayout(UiTokens.SPACE_2, 0));
+            setLayout(new BorderLayout(UiTokens.SPACE_1, 0));
             setBorder(BorderFactory.createEmptyBorder(UiTokens.SPACE_1,
-                    UiTokens.SPACE_2, UiTokens.SPACE_1, UiTokens.SPACE_2));
+                    UiTokens.SPACE_1, UiTokens.SPACE_1, UiTokens.SPACE_2));
             name.putClientProperty("html.disable", Boolean.TRUE);
             summary.putClientProperty("html.disable", Boolean.TRUE);
             JPanel labels = new JPanel();
@@ -857,14 +981,17 @@ final class PlanPeekPanel extends JPanel {
             labels.setLayout(new BorderLayout(UiTokens.SPACE_2, 0));
             labels.add(name, BorderLayout.WEST);
             labels.add(summary, BorderLayout.CENTER);
-            JPanel prefix = new JPanel(new FlowLayout(FlowLayout.LEFT, UiTokens.SPACE_2, 0));
+            prefix.setLayout(new BoxLayout(prefix, BoxLayout.X_AXIS));
             prefix.setOpaque(false);
             markerGlyph.setPreferredSize(new Dimension(MARKER_WIDTH, UiTokens.TABLE_ROW_HEIGHT));
             markerGlyph.setMinimumSize(new Dimension(MARKER_WIDTH, 0));
             markerGlyph.setMaximumSize(new Dimension(MARKER_WIDTH, Integer.MAX_VALUE));
             markerGlyph.setFont(UiTokens.body(markerGlyph.getFont()).deriveFont(Font.BOLD));
             markerGlyph.putClientProperty("html.disable", Boolean.TRUE);
+            markerGlyph.setVisible(false);
+            markerGap.setVisible(false);
             prefix.add(markerGlyph);
+            prefix.add(markerGap);
             prefix.add(icon);
             add(prefix, BorderLayout.WEST);
             add(labels, BorderLayout.CENTER);
@@ -923,6 +1050,9 @@ final class PlanPeekPanel extends JPanel {
                     }
                 }
                 markerGlyph.setText(markerGlyphText(rowMarker));
+                boolean showMarkers = preview != null;
+                markerGlyph.setVisible(showMarkers);
+                markerGap.setVisible(showMarkers);
                 summary.setFullText(rowSummary);
                 summary.setVisible(!rowSummary.isBlank());
                 name.setText(nodeName);
@@ -952,7 +1082,8 @@ final class PlanPeekPanel extends JPanel {
             Insets insets = getInsets();
             int iconWidth = icon.getIcon() == null ? 0 : icon.getPreferredSize().width;
             int labelGap = summary.isVisible() ? UiTokens.SPACE_2 : 0;
-            int minimumWidth = insets.left + insets.right + MARKER_WIDTH + iconWidth + UiTokens.SPACE_2
+            int markerSpacing = markerGlyph.isVisible() ? MARKER_WIDTH + UiTokens.SPACE_1 : 0;
+            int minimumWidth = insets.left + insets.right + markerSpacing + iconWidth + UiTokens.SPACE_1
                     + labelGap + name.getPreferredSize().width;
             int availableWidth = extentWidth - rowX - insets.right;
             int rowWidth = rowMarker != null && !rowSelected
