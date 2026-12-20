@@ -6,15 +6,39 @@ import java.awt.Color;
 import java.awt.Component;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.awt.Image;
 import java.awt.RenderingHints;
 import java.awt.geom.Path2D;
+import java.awt.image.BaseMultiResolutionImage;
+import java.net.URL;
 import java.util.function.Supplier;
 import javax.swing.Icon;
+import javax.swing.ImageIcon;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 
 public final class ActionIcons {
 
+    private static final Icon RECORD_ICON = loadRecordIcon();
+
     private ActionIcons() {
+    }
+
+    public static Icon recordIcon() {
+        return RECORD_ICON;
+    }
+
+    private static Icon loadRecordIcon() {
+        int[] sizes = {16, 32, 48};
+        Image[] variants = new Image[sizes.length];
+        for (int i = 0; i < sizes.length; i++) {
+            String path = "/org/qainsights/jmeter/ai/featherwand-record-" + sizes[i] + "x" + sizes[i] + ".png";
+            URL resource = ActionIcons.class.getResource(path);
+            if (resource == null) {
+                return null;
+            }
+            variants[i] = new ImageIcon(resource).getImage();
+        }
+        return new ImageIcon(new BaseMultiResolutionImage(variants));
     }
 
     public static Icon statusDot(int size, Supplier<Color> color) {
