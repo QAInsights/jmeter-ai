@@ -5,6 +5,7 @@ import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.RenderingHints;
 import java.awt.event.ActionEvent;
@@ -35,6 +36,10 @@ final class ComposerViewport extends JPanel {
     private int manualHeight;
 
     ComposerViewport(RichComposerPane input, IntSupplier availableHeight) {
+        this(input, availableHeight, null);
+    }
+
+    ComposerViewport(RichComposerPane input, IntSupplier availableHeight, AttachmentBar attachments) {
         super(new BorderLayout());
         this.input = input;
         this.availableHeight = availableHeight;
@@ -65,6 +70,13 @@ final class ComposerViewport extends JPanel {
         JPanel gripRow = new JPanel(new GridBagLayout());
         gripRow.setOpaque(false);
         gripRow.add(new ResizeGrip());
+        if (attachments != null) {
+            GridBagConstraints belowGrip = new GridBagConstraints();
+            belowGrip.gridy = 1;
+            belowGrip.weightx = 1;
+            belowGrip.fill = GridBagConstraints.HORIZONTAL;
+            gripRow.add(attachments, belowGrip);
+        }
         add(gripRow, BorderLayout.NORTH);
     }
 
@@ -189,12 +201,12 @@ final class ComposerViewport extends JPanel {
             try {
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
                 boolean focused = isFocusOwner();
-                g2.setColor(hovered || dragging || focused ? ThemeColors.accent() : ThemeColors.secondaryText());
-                int width = UiTokens.SPACE_6;
+                g2.setColor(hovered || dragging || focused ? ThemeColors.accent()
+                        : ThemeColors.blend(ThemeColors.secondaryText(), ThemeColors.elevatedSurface(), 0.55f));
+                int width = UiTokens.SPACE_8;
                 int x = (getWidth() - width) / 2;
                 int y = getHeight() / 2;
-                g2.fillRoundRect(x, y - 3, width, 2, 2, 2);
-                g2.fillRoundRect(x, y + 1, width, 2, 2, 2);
+                g2.fillRoundRect(x, y - 1, width, 3, 3, 3);
                 if (focused) {
                     g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1,
                             UiTokens.RADIUS_SMALL, UiTokens.RADIUS_SMALL);

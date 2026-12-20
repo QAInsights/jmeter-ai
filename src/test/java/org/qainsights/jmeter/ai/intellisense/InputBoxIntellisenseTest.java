@@ -87,6 +87,24 @@ public class InputBoxIntellisenseTest {
     }
 
     @Test
+    void mentionButtonSeparatesTheTriggerAndPreservesSurroundingText() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            JTextArea input = new JTextArea("CheckLogin");
+            InputBoxIntellisense picker = new InputBoxIntellisense(input);
+            input.setCaretPosition(5);
+            picker.insertMention();
+            assertEquals("Check @ Login", input.getText());
+            assertEquals(7, input.getCaretPosition());
+            picker.insertMention();
+            assertEquals("Check @ Login", input.getText());
+            input.select(6, 7);
+            picker.insertMention();
+            assertEquals("Check @ Login", input.getText());
+            picker.withoutSuggestions(() -> input.setText(""));
+        });
+    }
+
+    @Test
     void commandInsertionAddsOneTrailingSpaceAndPlacesTheCaret() {
         assertEquals(new InputBoxIntellisense.Insertion("@load ", 6),
                 InputBoxIntellisense.insert("@lo", 3, "@load"));

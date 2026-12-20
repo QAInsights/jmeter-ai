@@ -1,12 +1,12 @@
 package org.qainsights.jmeter.ai.gui;
 
 import java.awt.BorderLayout;
+import java.awt.Dimension;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 import javax.swing.JButton;
 import javax.swing.JPanel;
-import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 
 import org.qainsights.jmeter.ai.cli.SubscriptionCliProvider;
@@ -44,17 +44,12 @@ class ModelSelectorPanel extends JPanel {
     private String currentModel;
 
     ModelSelectorPanel(ModelSelectorPreferences prefs, ModelCapabilityCatalog catalog) {
-        super(new BorderLayout(UiTokens.SPACE_1, 0));
+        super(new BorderLayout());
         this.prefs = prefs;
         this.catalog = catalog;
         setOpaque(false);
 
-        selectorButton = new QuietButton(
-                "Loading available models\u2026", QuietButton.Kind.OUTLINED).compact().bodyFont();
-        selectorButton.setIcon(ChevronIcons.down(10));
-        selectorButton.setHorizontalTextPosition(SwingConstants.LEFT);
-        selectorButton.setHorizontalAlignment(SwingConstants.LEFT);
-        selectorButton.setIconTextGap(UiTokens.MODEL_SELECTOR_ICON_GAP);
+        selectorButton = new ComposerMenuButton("Loading available models…").bodyFont();
         selectorButton.setToolTipText("Change model - type to search");
         selectorButton.getAccessibleContext().setAccessibleName("Selected AI model");
         selectorButton.setEnabled(false); // until the model list arrives
@@ -122,6 +117,7 @@ class ModelSelectorPanel extends JPanel {
         } else {
             boolean selectionCleared = currentModel != null;
             currentModel = null;
+            refreshLogo();
             if (connectProviderAction != null && cliProviders.isEmpty()) {
                 selectorButton.setText("Connect a provider\u2026");
                 selectorButton.setToolTipText("No models loaded. Click to connect a provider.");
@@ -137,6 +133,32 @@ class ModelSelectorPanel extends JPanel {
         }
     }
 
+    @Override
+    public Dimension getPreferredSize() {
+        // Darklaf reserves extra space around the trailing chevron when painting.
+        Dimension size = super.getPreferredSize();
+        size.width += UiTokens.SPACE_2;
+        return size;
+    }
+
+    void refreshLogo() {
+        String logo = switch (ModelDisplay.parse(currentModel)[1]) {
+            case "Feather Wand" -> "featherwand";
+            case "ChatGPT / Codex", "OpenAI" -> "openai";
+            case "Anthropic", "Claude Code" -> "anthropic";
+            case "Google" -> "gemini";
+            case "Meta" -> "meta";
+            case "Grok" -> "grok";
+            case "DeepSeek" -> "deepseek";
+            case "OpenRouter" -> "openrouter";
+            case "OpenCode" -> "opencode";
+            case "Apple" -> "apple";
+            case "Ollama" -> "ollama";
+            default -> null;
+        };
+        selectorButton.setIcon(BrandLogo.icon(logo, UiTokens.COMPOSER_MENU_ICON));
+    }
+
     void setFeaturedModels(List<String> featured) {
         featuredModels = featured == null ? List.of() : List.copyOf(featured);
     }
@@ -147,6 +169,7 @@ class ModelSelectorPanel extends JPanel {
      */
     private void applyModel(String model) {
         currentModel = model;
+        refreshLogo();
         Telemetry.noteModel(model);
         String friendlyName = ModelDisplay.friendlyName(model);
         String formatLabel = ModelDisplay.formatLabel(model);

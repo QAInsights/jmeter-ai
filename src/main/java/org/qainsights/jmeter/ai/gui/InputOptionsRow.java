@@ -1,228 +1,142 @@
 package org.qainsights.jmeter.ai.gui;
 
-import java.awt.BorderLayout;
 import java.awt.Component;
-import java.awt.Dimension;
 import java.awt.FlowLayout;
-import java.awt.event.ComponentAdapter;
-import java.awt.event.ComponentEvent;
+import javax.swing.Box;
 import javax.swing.BorderFactory;
-import javax.swing.BoxLayout;
 import javax.swing.JButton;
-import javax.swing.JComponent;
-import javax.swing.JLabel;
+import javax.swing.JSeparator;
 import javax.swing.JPanel;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 
-/**
- * The options area below the message input: model and reasoning controls stay
- * next to the composer, while input actions and status occupy a compact row.
- */
-class InputOptionsRow extends JPanel {
+/** Draft tools, interaction mode and delivery actions inside the composer. */
+final class InputOptionsRow extends ComposerRow {
+    private final JPanel tools;
+    private final JPanel actions;
+    private final InteractionModeSelector mode;
+    private final QuietButton attach = new QuietButton("");
+    private final QuietButton mention = new QuietButton("");
+    private final Component dividerGap = Box.createHorizontalStrut(UiTokens.SPACE_2);
+    private final JSeparator divider = divider(UiTokens.SPACE_4);
+    private boolean compact;
+    private final QuietButton send = new QuietButton("", QuietButton.Kind.PRIMARY).iconOnly();
+    private final Component actionGap = Box.createHorizontalStrut(UiTokens.SPACE_1);
+    private StopButton stop;
+    private boolean keepSend;
+    private boolean hasDraft;
 
-    private final JPanel modelSlot;
-    private final JPanel optionsStrip;
-    private final JPanel hintPanel;
-    private final JPanel statsPanel;
-    private final JPanel actionPanel;
-    private final JLabel hintLabel;
-    private final QuietButton sendButton;
-    private StopButton stopButton;
+    InputOptionsRow(Component popupParent, AttachmentBar attachments, InteractionModeSelector mode,
+                    Runnable onMention, Runnable onSend) {
+        this(new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0)), mode,
+                new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0)));
+        attach.setToolTipText("Attach a file (jmeter.log, results, or any text file)");
+        attach.getAccessibleContext().setAccessibleName("Attach file");
+        attach.addActionListener(event -> new AttachMenu(popupParent, attachments)
+                .show(attach, 0, attach.getHeight()));
 
-    InputOptionsRow(Component popupParent, AttachmentBar attachmentBar, JButton attachButton) {
-        this(popupParent, attachmentBar, attachButton, () -> { });
+        mention.setToolTipText("Insert a command or test plan element (@)");
+        mention.getAccessibleContext().setAccessibleName(mention.getToolTipText());
+        mention.addActionListener(event -> onMention.run());
+        tools.add(attach);
+        tools.add(mention);
+        tools.add(dividerGap);
+        tools.add(divider);
+        send.addActionListener(event -> onSend.run());
     }
 
-    InputOptionsRow(Component popupParent, AttachmentBar attachmentBar,
-                    JButton attachButton, Runnable onSend) {
-        this(popupParent, attachmentBar, attachButton, null, onSend);
-    }
-
-    InputOptionsRow(Component popupParent, AttachmentBar attachmentBar,
-                    JButton attachButton, JComponent leadingOption, Runnable onSend) {
-        setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
-        setOpaque(false);
-        setBorder(BorderFactory.createEmptyBorder(
-                UiTokens.SPACE_1, UiTokens.SPACE_2, UiTokens.SPACE_2, UiTokens.SPACE_2));
-
-        modelSlot = new JPanel(new BorderLayout());
-        modelSlot.setOpaque(false);
-        modelSlot.setAlignmentX(Component.LEFT_ALIGNMENT);
-        modelSlot.setMaximumSize(new Dimension(Integer.MAX_VALUE, UiTokens.CONTROL_HEIGHT + UiTokens.SPACE_1));
-        modelSlot.setVisible(false);
-        add(modelSlot);
-
-        attachButton.setIcon(AttachIcons.paperclip(15));
-        attachButton.setToolTipText("Attach a file (jmeter.log, results, or any text file)");
-        attachButton.getAccessibleContext().setAccessibleName("Attach file");
-        attachButton.addActionListener(e -> {
-            AttachMenu menu = new AttachMenu(popupParent, attachmentBar);
-            menu.show(attachButton, 0, attachButton.getHeight());
-        });
-
-        optionsStrip = new JPanel(new FlowLayout(FlowLayout.LEFT, UiTokens.SPACE_1, 0));
-        optionsStrip.setOpaque(false);
-        if (leadingOption != null) {
-            optionsStrip.add(leadingOption);
-        }
-        optionsStrip.add(attachButton);
-
-        statsPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, UiTokens.SPACE_2, 0));
-        statsPanel.setOpaque(false);
-
-        hintLabel = new JLabel();
-        hintLabel.setForeground(ThemeColors.secondaryText());
-        hintLabel.setFont(UiTokens.caption(hintLabel.getFont()));
-        hintPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, UiTokens.SPACE_2, 0));
-        hintPanel.setOpaque(false);
-        hintPanel.add(hintLabel);
-
-        JPanel statusStrip = new JPanel(new BorderLayout(UiTokens.SPACE_2, 0));
-        statusStrip.setOpaque(false);
-        statusStrip.add(hintPanel, BorderLayout.CENTER);
-        statusStrip.add(statsPanel, BorderLayout.EAST);
-
-        sendButton = new QuietButton("", QuietButton.Kind.PRIMARY).iconOnly();
-        sendButton.setIcon(ActionIcons.send(16));
-        sendButton.addActionListener(e -> onSend.run());
-
-        actionPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
-        actionPanel.setOpaque(false);
-        actionPanel.add(sendButton);
+    private InputOptionsRow(JPanel tools, InteractionModeSelector mode, JPanel actions) {
+        super(tools, mode, actions);
+        this.tools = tools;
+        this.mode = mode;
+        this.actions = actions;
+        int inset = UiTokens.COMPOSER_INSET - UiTokens.SPACE_2 + 1;
+        setBorder(BorderFactory.createEmptyBorder(UiTokens.SPACE_3, inset,
+                UiTokens.SPACE_2, inset));
+        tools.setOpaque(false);
+        actions.setOpaque(false);
+        actions.add(send);
+        send.round();
         setQueueHint(false);
-
-        JPanel actionRow = new JPanel(new BorderLayout(UiTokens.SPACE_2, 0));
-        actionRow.setOpaque(false);
-        actionRow.setAlignmentX(Component.LEFT_ALIGNMENT);
-        actionRow.add(optionsStrip, BorderLayout.WEST);
-        actionRow.add(statusStrip, BorderLayout.CENTER);
-        actionRow.add(actionPanel, BorderLayout.EAST);
-        add(actionRow);
-
-        addComponentListener(new ComponentAdapter() {
-            @Override
-            public void componentResized(ComponentEvent event) {
-                updateHintVisibility(getWidth());
-            }
-        });
+        applyTheme();
     }
 
-    void updateHintVisibility(int width) {
-        int requiredWidth = getInsets().left + getInsets().right
-                + optionsStrip.getPreferredSize().width
-                + statsPanel.getPreferredSize().width
-                + hintPanel.getPreferredSize().width
-                + actionPanel.getPreferredSize().width
-                + UiTokens.SPACE_6;
-        hintPanel.setVisible(width >= Math.max(UiTokens.HINT_VISIBILITY_WIDTH, requiredWidth));
-    }
-
-    boolean isHintVisible() {
-        return hintPanel.isVisible();
-    }
-
-    void setModelRow(JPanel row) {
-        modelSlot.removeAll();
-        if (row != null) {
-            modelSlot.add(row, BorderLayout.CENTER);
+    void setCompact(boolean compact) {
+        if (this.compact != compact) {
+            this.compact = compact;
+            mode.setCompact(compact);
+            applyTheme();
         }
-        modelSlot.setVisible(row != null);
-        revalidate();
-        repaint();
-    }
-
-    /**
-     * Swaps the send action for the circular stop button while the AI is
-     * processing. The send action returns on {@link #hideStop()}.
-     */
-    void showStop(Runnable onStop) {
-        showStop(onStop, false);
     }
 
     void showStop(Runnable onStop, boolean keepSend) {
-        if (stopButton == null) {
-            stopButton = new StopButton(onStop);
+        if (stop == null) {
+            stop = new StopButton(onStop);
+            actions.add(stop, 0);
+            actions.add(actionGap, 1);
         }
-        actionPanel.removeAll();
-        actionPanel.add(stopButton);
-        if (keepSend) {
-            actionPanel.add(sendButton);
-        }
-        refreshHintVisibility();
+        this.keepSend = keepSend;
+        stop.setVisible(true);
+        updateTools();
+        updateDeliveryActions();
         revalidate();
         repaint();
     }
 
-    /** Hides the stop button and restores the send action. */
     void hideStop() {
-        actionPanel.removeAll();
-        actionPanel.add(sendButton);
-        refreshHintVisibility();
+        if (stop != null) {
+            stop.setVisible(false);
+            updateTools();
+        }
+        updateDeliveryActions();
         revalidate();
         repaint();
     }
 
-    /** True while the stop button is showing (for tests). */
     boolean isStopShowing() {
-        return actionPanel.getComponentCount() > 0
-                && actionPanel.getComponent(0) instanceof StopButton;
-    }
-
-    /** Adds another input-adjacent option button next to the paperclip. */
-    void addOption(JComponent component) {
-        optionsStrip.add(component);
-        updateHintVisibility(getWidth());
-        revalidate();
-    }
-
-    /** Context stats sit after the hint at the right edge of the status strip. */
-    void setStatsComponent(JComponent component) {
-        statsPanel.removeAll();
-        statsPanel.add(component);
-        updateHintVisibility(getWidth());
-        revalidate();
+        return stop != null && stop.isVisible();
     }
 
     void applyTheme() {
-        hintLabel.setForeground(ThemeColors.secondaryText());
-        for (Component component : statsPanel.getComponents()) {
-            component.setForeground(ThemeColors.secondaryText());
-        }
+        updateTools();
         repaint();
     }
 
-    void setSendEnabled(boolean enabled) {
-        sendButton.setEnabled(enabled);
+    private void updateTools() {
+        boolean tight = compact && isStopShowing();
+        int size = compact ? UiTokens.SPACE_4 : UiTokens.COMPOSER_TOOL_ICON;
+        int width = compact ? UiTokens.COMPOSER_COMPACT_TOOL_WIDTH : UiTokens.COMPOSER_TOOL_WIDTH;
+        if (tight) {
+            width = UiTokens.MESSAGE_ACTION_SIZE;
+        }
+        attach.iconOnly(width).setIcon(BrandLogo.actionIcon("paperclip", size, ThemeColors.secondaryText()));
+        mention.iconOnly(width).setIcon(BrandLogo.actionIcon("atsign", size, ThemeColors.secondaryText()));
+        divider.setVisible(!tight);
+        dividerGap.setVisible(!compact);
+    }
+
+    void setDraftState(boolean editable, boolean hasDraft) {
+        this.hasDraft = hasDraft;
+        mention.setEnabled(editable);
+        send.setEnabled(editable && hasDraft);
+        updateDeliveryActions();
+    }
+
+    private void updateDeliveryActions() {
+        boolean queueVisible = isStopShowing() && keepSend && hasDraft;
+        send.setVisible(!isStopShowing() || queueVisible);
+        actionGap.setVisible(queueVisible);
     }
 
     void setQueueHint(boolean queue) {
         String action = queue ? "Queue message" : "Send message";
-        hintLabel.setText(queue ? "Enter to queue · Shift+Enter for newline"
-                : "Enter to send · Shift+Enter for newline");
-        sendButton.setToolTipText(action);
-        sendButton.getAccessibleContext().setAccessibleName(action);
-        refreshHintVisibility();
+        send.setIcon(queue ? ActionIcons.queue(UiTokens.SPACE_4) : ActionIcons.send(UiTokens.SPACE_5));
+        send.setToolTipText(action);
+        send.getAccessibleContext().setAccessibleName(action);
+        send.getAccessibleContext().setAccessibleDescription(action + " with Enter. Shift+Enter for newline.");
     }
 
     JButton sendButton() {
-        return sendButton;
-    }
-
-    /** Recomputes hint visibility after dynamic stats text changes. */
-    void refreshHintVisibility() {
-        updateHintVisibility(getWidth());
-    }
-
-    /** The stats component, or null when none was installed (for tests). */
-    JComponent statsComponent() {
-        return statsPanel.getComponentCount() == 0
-                ? null
-                : (JComponent) statsPanel.getComponent(0);
-    }
-
-    /** Number of option buttons currently in the strip (for tests). */
-    int getOptionCount() {
-        return optionsStrip.getComponentCount();
+        return send;
     }
 }

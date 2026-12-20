@@ -66,6 +66,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.qainsights.jmeter.ai.agent.JMeterAgent;
+import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 import org.qainsights.jmeter.ai.agent.jmeter.InteractivePlanReview.Decision;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanEditProposal;
@@ -1342,19 +1343,20 @@ class AiChatPanelTest {
             var row = findComponent(panel, InputOptionsRow.class);
             assertEquals("Send message", row.sendButton().getToolTipText());
             panel.setInputEnabled(false);
-            assertTrue(hasLabel(row, "Enter to queue · Shift+Enter for newline"));
+            assertTrue(row.sendButton().getAccessibleContext().getAccessibleDescription().contains("Enter"));
+            assertEquals("Queue a follow-up…", findComponent(panel, RichComposerPane.class).getPlaceholder());
             assertEquals("Queue message", row.sendButton().getToolTipText());
             assertEquals("Queue message", row.sendButton().getAccessibleContext().getAccessibleName());
 
             delivery = MessageDelivery.IMMEDIATE;
             panel.refreshDeliveryPreference();
-            assertTrue(hasLabel(row, "Enter to send · Shift+Enter for newline"));
+            assertTrue(row.sendButton().getAccessibleContext().getAccessibleDescription().contains("Shift+Enter"));
             delivery = MessageDelivery.QUEUE;
             panel.refreshDeliveryPreference();
             assertEquals("Queue message", row.sendButton().getToolTipText());
             panel.setInputEnabled(true);
             assertEquals("Send message", row.sendButton().getToolTipText());
-            assertTrue(hasLabel(row, "Enter to send · Shift+Enter for newline"));
+            assertTrue(row.sendButton().getAccessibleContext().getAccessibleDescription().contains("Shift+Enter"));
         });
     }
 
@@ -1387,13 +1389,15 @@ class AiChatPanelTest {
             composer.setText("first question");
             row.sendButton().doClick(0);
             assertTrue(row.isStopShowing());
-            assertTrue(row.sendButton().isEnabled());
+            assertFalse(row.sendButton().isVisible(), "Only Stop should show until there is a draft");
             models.applyIfAvailable("openai:gpt-4o-mini");
             assertEquals("openai:gpt-4o-mini", chat.getPickerModel());
             assertEquals("openai:gpt-4o", chat.getSelectedModel());
             var file = chat.attachmentRegistry().register("fixture.txt", "fixture contents",
                     org.qainsights.jmeter.ai.service.attach.FileContentPreparer.Mode.RAW);
             findComponent(chat, AttachmentBar.class).addChip(file);
+            assertTrue(row.sendButton().isVisible(), "An attachment alone is a sendable draft");
+            assertTrue(row.sendButton().isEnabled());
             composer.setText("follow-up question");
             row.sendButton().doClick(0);
             models.applyIfAvailable("openai:gpt-4o");
@@ -2607,7 +2611,8 @@ class AiChatPanelTest {
                 return null;
             });
             assertTrue(settled.await(2, TimeUnit.SECONDS));
-            assertEquals(1, switches.get());
+            // The workspace switch runs in the same EDT callback batch as the latch.
+            SwingUtilities.invokeAndWait(() -> assertEquals(1, switches.get()));
         } finally {
             if (frameRef.get() != null) {
                 SwingUtilities.invokeAndWait(() -> frameRef.get().dispose());
@@ -2744,7 +2749,7 @@ class AiChatPanelTest {
     // --- F9: context stats ---------------------------------------------------
 
     @Test
-    void modelSelectorAndSendActionStayInsideComposer() throws Exception {
+    void modelSelectorMovesToFooterAndSendStaysInsideComposer() throws Exception {
         onEdtWithPanelConfig(this::verifyComposerControls);
     }
 
@@ -2757,12 +2762,14 @@ class AiChatPanelTest {
         assertNotNull(composer);
         assertNotNull(selector);
         assertNotNull(options);
-        assertTrue(javax.swing.SwingUtilities.isDescendingFrom(selector, composer));
+        assertFalse(javax.swing.SwingUtilities.isDescendingFrom(selector, composer));
+        assertSame(selector.getParent(), findContextStatsLabel(panel).getParent());
+        assertTrue(javax.swing.SwingUtilities.isDescendingFrom(findComponent(panel, AttachmentBar.class), composer));
         assertTrue(javax.swing.SwingUtilities.isDescendingFrom(options.sendButton(), composer));
     }
 
     @Test
-    void agentModeIsPreselectedAndAppearsBeforeAttachmentAction() throws Exception {
+    void agentModeIsPreselectedAfterAttachmentAndMentionActions() throws Exception {
         onEdtWithPanelConfig(this::verifyInitialAgentModeAndLayout);
     }
 
@@ -2775,9 +2782,65 @@ class AiChatPanelTest {
         assertNotNull(selector);
         assertNotNull(attach);
         assertTrue(panel.isAgentModeSelected());
-        assertSame(selector.getParent(), attach.getParent());
-        assertTrue(selector.getParent().getComponentZOrder(selector)
-                < attach.getParent().getComponentZOrder(attach));
+        var mention = findButton(panel, "Insert a command or test plan element (@)");
+        assertNotNull(mention);
+        assertSame(attach.getParent(), mention.getParent());
+        assertSame(selector.getParent(), attach.getParent().getParent());
+        var editor = findComponent(panel, RichComposerPane.class);
+        assertEquals("Describe a change to your test plan…", editor.getPlaceholder());
+        selector.chatButton().doClick(0);
+        assertEquals("Ask about your test plan…", editor.getPlaceholder());
+    }
+
+    @Test
+    void composerKeepsControlsReadableWhenNarrowAndZoomed() throws Exception {
+        onEdtWithPanelConfig(() -> {
+            AiChatPanel panel = new AiChatPanel();
+            try {
+                var model = findComponent(panel, ModelSelectorPanel.class);
+                model.setModels(List.of("openai:gpt-5.2"), "openai:gpt-5.2");
+                var row = findComponent(panel, InputOptionsRow.class);
+                var editor = findComponent(panel, RichComposerPane.class);
+                var modes = findComponent(panel, InteractionModeSelector.class);
+                var stats = findContextStatsLabel(panel);
+                editor.setFont(editor.getFont().deriveFont(18f));
+                assertEquals("Message Feather Wand", editor.getAccessibleContext().getAccessibleName());
+                editor.setText("Extract the token from Login and use it in Checkout.");
+                panel.addUserToConversationHistory("Check the token");
+                for (int width : new int[]{500, 360, 350, 720}) {
+                    panel.setSize(width, 680);
+                    for (int pass = 0; pass < 3; pass++) {
+                        layoutRecursively(panel);
+                    }
+                    assertRowFits(row);
+                    assertRowFits(modes);
+                    assertEquals(width > UiTokens.COMPOSER_COMPACT_WIDTH, modes.chatButton().getIcon() != null);
+                    assertEquals(width > UiTokens.COMPOSER_COMPACT_WIDTH, modes.agentButton().getIcon() != null);
+                    assertRowFits(model.getParent());
+                    assertTrue(stats.getWidth() >= stats.getPreferredSize().width);
+                    assertTrue(editor.getWidth() > width / 2);
+                    assertTrue(row.sendButton().getWidth() >= UiTokens.ICON_BUTTON_SIZE);
+                }
+            } finally {
+                panel.cleanup();
+            }
+        });
+    }
+
+    private static void assertRowFits(java.awt.Container row) {
+        for (var child : row.getComponents()) {
+            if (!child.isVisible()) {
+                continue;
+            }
+            assertTrue(row.getWidth() >= child.getX() + child.getWidth()
+                            && row.getHeight() >= child.getY() + child.getHeight(),
+                    () -> child.getClass().getSimpleName() + " " + child.getBounds() + " in " + row.getSize());
+            for (var other : row.getComponents()) {
+                if (child != other && other.isVisible()) {
+                    assertFalse(child.getBounds().intersects(other.getBounds()));
+                }
+            }
+        }
     }
 
     @Test
@@ -3028,11 +3091,11 @@ class AiChatPanelTest {
     }
 
     @Test
-    void contextStatsLabelIsInstalledInOptionsRow() throws Exception {
+    void contextStatsLabelIsInstalledInModelFooter() throws Exception {
         onEdtWithPanelConfig(() -> {
             AiChatPanel panel = new AiChatPanel();
             ContextStatsLabel found = findContextStatsLabel(panel);
-            assertNotNull(found, "the input options row should carry the context-stats label");
+            assertNotNull(found, "the model footer should carry the context-stats label");
         });
     }
 

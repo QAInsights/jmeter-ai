@@ -1,23 +1,16 @@
 package org.qainsights.jmeter.ai.gui;
 
-import java.awt.Component;
-import java.awt.Dimension;
-import java.awt.FontMetrics;
-import java.awt.Insets;
+import java.awt.FlowLayout;
 import java.util.List;
 import java.util.Locale;
-import javax.swing.Box;
-import javax.swing.BoxLayout;
 import javax.swing.ButtonGroup;
-import javax.swing.JCheckBox;
+import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JComboBox;
-import javax.swing.Icon;
 import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
 import javax.swing.JRadioButtonMenuItem;
-import javax.swing.SwingConstants;
+import javax.swing.JSeparator;
 
-import org.qainsights.jmeter.ai.gui.ds.DsCheckBox;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 import org.qainsights.jmeter.ai.service.reasoning.ReasoningCapabilities;
@@ -26,45 +19,34 @@ import org.qainsights.jmeter.ai.telemetry.Telemetry;
 import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
 import org.qainsights.jmeter.ai.utils.AiConfig;
 
-/**
- * Thinking/effort controls next to the model selector: a "Thinking" toggle
- * (for toggleable models) plus a quiet pill button ("Thinking: max" or
- * "Effort: medium") backed by a hidden {@link JComboBox} model.
- */
+/** One thinking menu for the current model's optional toggle and effort choices. */
 class ReasoningControls extends JPanel {
 
     private final ReasoningSettings settings;
-    private final JCheckBox thinkingToggle;
+    private final JCheckBoxMenuItem thinkingToggle;
     private final JComboBox<String> effortCombo;
     private final QuietButton effortButton;
-    private final Component toggleGap;
+    private final JSeparator divider = ComposerRow.divider(UiTokens.SPACE_3);
+    private boolean compact;
 
     /** Guards against listener feedback while repopulating the combo. */
     private boolean updating;
 
     ReasoningControls(ReasoningSettings settings) {
-        setLayout(new BoxLayout(this, BoxLayout.X_AXIS));
+        super(new FlowLayout(FlowLayout.LEFT, UiTokens.SPACE_1, 0));
         setOpaque(false);
         this.settings = settings;
 
-        thinkingToggle = new DsCheckBox("Thinking");
-        thinkingToggle.setMargin(new Insets(0, 1, 0, 1));
-        thinkingToggle.setAlignmentY(Component.CENTER_ALIGNMENT);
-        thinkingToggle.setFont(UiTokens.caption(thinkingToggle.getFont()));
-        thinkingToggle.setForeground(ThemeColors.foreground());
+        thinkingToggle = new JCheckBoxMenuItem("Thinking");
         thinkingToggle.setToolTipText("Let the model think step by step before answering");
         thinkingToggle.setSelected(settings.isThinkingEnabled());
         thinkingToggle.addActionListener(e -> {
             if (!updating) {
                 Telemetry.record(TelemetryFeature.REASONING_SET);
                 settings.userSetThinkingEnabled(thinkingToggle.isSelected());
-                syncEffortEnabled();
+                syncEffortButtonLabel();
             }
         });
-        add(thinkingToggle);
-        toggleGap = Box.createHorizontalStrut(UiTokens.REASONING_CONTROL_GAP);
-        add(toggleGap);
-
         effortCombo = new JComboBox<>();
         effortCombo.setVisible(false);
         effortCombo.addActionListener(e -> {
@@ -78,30 +60,14 @@ class ReasoningControls extends JPanel {
             }
         });
 
-        effortButton = new QuietButton("Thinking: medium", QuietButton.Kind.OUTLINED) {
-            @Override
-            public Dimension getPreferredSize() {
-                Dimension size = super.getPreferredSize();
-                // JMeter can change the button font while the same model stays selected.
-                size.width = Math.max(size.width, widestEffortWidth(this));
-                return size;
-            }
-
-            @Override
-            public Dimension getMaximumSize() {
-                // BoxLayout otherwise caps the button at the current label's natural width.
-                return getPreferredSize();
-            }
-        }.compact();
-        effortButton.setIcon(ChevronIcons.down(9));
-        effortButton.setHorizontalTextPosition(SwingConstants.LEFT);
-        effortButton.setIconTextGap(UiTokens.SPACE_1);
-        effortButton.setAlignmentY(Component.CENTER_ALIGNMENT);
+        add(divider);
+        effortButton = new ComposerMenuButton("");
         effortButton.setToolTipText("Reasoning effort: controls how deeply the model thinks");
         effortButton.getAccessibleContext().setAccessibleName("Reasoning effort");
         effortButton.addActionListener(e -> showEffortMenu());
         effortButton.setVisible(false);
         add(effortButton);
+        applyTheme();
 
         setVisible(false);
     }
@@ -114,7 +80,6 @@ class ReasoningControls extends JPanel {
         try {
             thinkingToggle.setVisible(canToggle);
             thinkingToggle.setSelected(effectiveToggleState(prefixedModel));
-            toggleGap.setVisible(canToggle && !levels.isEmpty());
 
             effortCombo.removeAllItems();
             for (String level : levels) {
@@ -122,7 +87,7 @@ class ReasoningControls extends JPanel {
             }
             boolean hasLevels = !levels.isEmpty();
             effortCombo.setVisible(hasLevels);
-            effortButton.setVisible(hasLevels);
+            effortButton.setVisible(canToggle || hasLevels);
             if (hasLevels) {
                 effortCombo.setSelectedItem(pickDefaultLevel(levels, prefixedModel));
                 Object selected = effortCombo.getSelectedItem();
@@ -132,7 +97,6 @@ class ReasoningControls extends JPanel {
             }
             syncEffortButtonLabel();
             setVisible(canToggle || hasLevels);
-            syncEffortEnabled();
         } finally {
             updating = false;
         }
@@ -141,51 +105,51 @@ class ReasoningControls extends JPanel {
     }
 
     private void showEffortMenu() {
-        if (!effortButton.isEnabled() || effortCombo.getItemCount() == 0) {
-            return;
-        }
+        effortMenu().show(effortButton, 0, effortButton.getHeight());
+    }
+
+    JPopupMenu effortMenu() {
         JPopupMenu menu = new JPopupMenu();
+        if (thinkingToggle.isVisible()) {
+            menu.add(thinkingToggle);
+            if (effortCombo.getItemCount() > 0) {
+                menu.addSeparator();
+            }
+        }
         ButtonGroup group = new ButtonGroup();
         Object current = effortCombo.getSelectedItem();
         for (int i = 0; i < effortCombo.getItemCount(); i++) {
             String level = effortCombo.getItemAt(i);
             JRadioButtonMenuItem item = new JRadioButtonMenuItem(level, level.equals(current));
-            item.addActionListener(e -> effortCombo.setSelectedItem(level));
+            item.addActionListener(e -> {
+                if (thinkingToggle.isVisible() && !thinkingToggle.isSelected()) {
+                    thinkingToggle.doClick(0);
+                }
+                effortCombo.setSelectedItem(level);
+            });
             group.add(item);
             menu.add(item);
         }
-        org.qainsights.jmeter.ai.gui.ds.DsPopup.styleMenu(menu);
-        menu.show(effortButton, 0, effortButton.getHeight());
+        return org.qainsights.jmeter.ai.gui.ds.DsPopup.styleMenu(menu);
     }
 
     private void syncEffortButtonLabel() {
         Object selected = effortCombo.getSelectedItem();
-        String value = selected == null ? ReasoningSettings.DEFAULT_EFFORT : selected.toString();
-        effortButton.setText(effortLabel(value));
-        effortButton.getAccessibleContext().setAccessibleName(effortButton.getText());
-    }
-
-    private String effortLabel(String level) {
-        return (thinkingToggle.isVisible() ? "Effort: " : "Thinking: ") + level;
-    }
-
-    private int widestEffortWidth(QuietButton button) {
-        FontMetrics metrics = button.getFontMetrics(button.getFont());
-        int textWidth = 0;
-        for (int i = 0; i < effortCombo.getItemCount(); i++) {
-            textWidth = Math.max(textWidth, metrics.stringWidth(effortLabel(effortCombo.getItemAt(i))));
+        String level = selected == null ? "On" : selected.toString();
+        if (thinkingToggle.isVisible() && !thinkingToggle.isSelected()) {
+            level = "Off";
         }
-        Icon icon = button.getIcon();
-        Insets insets = button.getInsets();
-        int iconWidth = icon == null ? 0 : icon.getIconWidth() + button.getIconTextGap();
-        return Math.max(UiTokens.EFFORT_MIN_WIDTH,
-                textWidth + iconWidth + insets.left + insets.right);
+        String label = Character.toUpperCase(level.charAt(0)) + level.substring(1);
+        effortButton.setText(compact ? label : "Thinking " + label);
+        effortButton.getAccessibleContext().setAccessibleName("Thinking " + label);
     }
 
-    private void syncEffortEnabled() {
-        boolean enabled = !thinkingToggle.isVisible() || thinkingToggle.isSelected();
-        effortCombo.setEnabled(enabled);
-        effortButton.setEnabled(enabled);
+    void setCompact(boolean compact) {
+        if (this.compact != compact) {
+            this.compact = compact;
+            divider.setVisible(!compact);
+            syncEffortButtonLabel();
+        }
     }
 
     private boolean effectiveToggleState(String prefixedModel) {
@@ -219,13 +183,14 @@ class ReasoningControls extends JPanel {
     }
 
     void applyTheme() {
-        thinkingToggle.setForeground(ThemeColors.foreground());
+        effortButton.setIcon(BrandLogo.actionIcon("brain", UiTokens.COMPOSER_MENU_ICON, ThemeColors.secondaryText()));
+        effortButton.setForeground(ThemeColors.secondaryText());
         effortButton.repaint();
         repaint();
     }
 
     /** The thinking checkbox (for tests). */
-    JCheckBox getThinkingToggle() {
+    JCheckBoxMenuItem getThinkingToggle() {
         return thinkingToggle;
     }
 

@@ -260,7 +260,7 @@ public class AiChatPanel
     private AppleFoundationAiService appleFoundationAiService;
     private StarterAiService starterService;
     private TreeNavigationButtons treeNavigationButtons;
-    private JPanel navigationPanel; // Added field for navigation panel
+    private ComposerRow modelFooter;
     private JPanel headerPanel;
     private JPanel headerIdentity;
     private JPanel headerActions;
@@ -1039,9 +1039,6 @@ public class AiChatPanel
                 transcript.addSystemMessage("Estimated spend is " + warning.describe()
                         + ". Requests stop at the limit unless you choose to continue.", ThemeColors.warning());
             }
-            if (inputOptionsRow != null) {
-                inputOptionsRow.refreshHintVisibility();
-            }
         });
     }
 
@@ -1260,10 +1257,22 @@ public class AiChatPanel
      * @return the assembled bottom panel
      */
     private JPanel createBottomPanel(Font font) {
-        bottomPanel = new JPanel(new BorderLayout(0, UiTokens.SPACE_1));
+        bottomPanel = new JPanel(new BorderLayout(0, UiTokens.SPACE_1)) {
+            @Override
+            public void doLayout() {
+                boolean compact = getWidth() <= UiTokens.COMPOSER_COMPACT_WIDTH;
+                int inset = compact ? UiTokens.SPACE_2 : UiTokens.COMPOSER_INSET;
+                if (getInsets().left != inset) {
+                    setBorder(BorderFactory.createEmptyBorder(UiTokens.SPACE_2, inset, UiTokens.SPACE_2, inset));
+                }
+                inputOptionsRow.setCompact(compact);
+                reasoningControls.setCompact(compact);
+                super.doLayout();
+            }
+        };
         bottomPanel.setBackground(ThemeColors.canvas());
         bottomPanel.setBorder(BorderFactory.createEmptyBorder(
-                UiTokens.SPACE_2, UiTokens.SPACE_3, UiTokens.SPACE_3, UiTokens.SPACE_3));
+                UiTokens.SPACE_2, UiTokens.COMPOSER_INSET, UiTokens.SPACE_2, UiTokens.COMPOSER_INSET));
 
         attachmentBar = new AttachmentBar(attachmentRegistry,
                 message -> runOnEdt(() -> transcript.addSystemMessage(message, ThemeColors.warning())));
@@ -1273,38 +1282,14 @@ public class AiChatPanel
                 .forNew(javax.swing.SwingUtilities.getWindowAncestor(this), promptLibrary(), body)
                 .setVisible(true));
 
-        JPanel aboveComposer = new JPanel(new BorderLayout(0, UiTokens.SPACE_1));
-        aboveComposer.setOpaque(false);
         queueStrip = new QueueStrip(this::resumeQueue, this::clearQueue);
         queueStrip.applyFont(font);
-        aboveComposer.add(attachmentBar, BorderLayout.NORTH);
-        aboveComposer.add(queueStrip, BorderLayout.CENTER);
-        bottomPanel.add(aboveComposer, BorderLayout.NORTH);
+        bottomPanel.add(queueStrip, BorderLayout.NORTH);
         bottomPanel.add(createInputPanel(font), BorderLayout.CENTER);
+        modelFooter = new ComposerRow(modelSelectorPanel, reasoningControls, contextStatsLabel);
+        modelFooter.setBorder(BorderFactory.createEmptyBorder(0, UiTokens.SPACE_1, 0, UiTokens.SPACE_2));
+        bottomPanel.add(modelFooter, BorderLayout.SOUTH);
         return bottomPanel;
-    }
-
-    /**
-     * Creates the slim model row kept directly inside the composer, replacing
-     * the old fixed-height "Navigation" block and avoiding pointer travel.
-     *
-     * @return the assembled toolbar row
-     */
-    private JPanel createToolbarRow() {
-        navigationPanel = new JPanel(new BorderLayout(UiTokens.SPACE_1, 0));
-        navigationPanel.setOpaque(false);
-        navigationPanel.setBorder(BorderFactory.createEmptyBorder(0, 0, UiTokens.SPACE_1, 0));
-
-        navigationPanel.add(modelSelectorPanel, BorderLayout.CENTER);
-
-        JPanel modelActions = new JPanel();
-        modelActions.setLayout(new BoxLayout(modelActions, BoxLayout.X_AXIS));
-        modelActions.setOpaque(false);
-        modelActions.add(reasoningControls);
-        navigationPanel.add(modelActions, BorderLayout.EAST);
-
-        navigationPanel.setVisible(true);
-        return navigationPanel;
     }
 
     /**
@@ -1316,17 +1301,17 @@ public class AiChatPanel
     private JPanel createInputPanel(Font font) {
         geminiBorderPanel = new GeminiBorderPanel();
 
-        RichComposerPane input = new RichComposerPane(3, 6, 20);
+        RichComposerPane input = new RichComposerPane(2, 6, 20);
         input.setUndoRedoFallbacks(transcript.getActionMap().get("undoAction"),
                 transcript.getActionMap().get("redoAction"));
-        input.setPlaceholder("Ask about your test plan, or type @ for commands & elements");
+        input.putClientProperty(javax.accessibility.AccessibleContext.ACCESSIBLE_NAME_PROPERTY, "Message Feather Wand");
         messageField = input;
         messageField.setFont(font);
         baseMessageFontSize = font.getSize2D();
         
         // Remove line border and set empty border for messageField
         messageField.setBorder(BorderFactory.createEmptyBorder(
-                UiTokens.SPACE_3, UiTokens.SPACE_3, UiTokens.SPACE_2, UiTokens.SPACE_3));
+                UiTokens.SPACE_1 / 2, UiTokens.SPACE_2, UiTokens.SPACE_1 / 2, UiTokens.SPACE_2));
         messageField.setOpaque(false); // Make it non-opaque to use GeminiBorderPanel's background
         messageField.addFocusListener(new java.awt.event.FocusAdapter() {
             @Override
@@ -1432,7 +1417,7 @@ public class AiChatPanel
             }
         );
 
-        ComposerViewport composerViewport = new ComposerViewport(input, this::availableComposerHeight);
+        ComposerViewport composerViewport = new ComposerViewport(input, this::availableComposerHeight, attachmentBar);
         addComponentListener(new ComponentAdapter() {
             @Override
             public void componentResized(ComponentEvent event) {
@@ -1444,6 +1429,7 @@ public class AiChatPanel
             }
         });
         input.setContentResizeListener(() -> {
+            refreshDraftActions();
             composerViewport.revalidate();
             geminiBorderPanel.revalidate();
             bottomPanel.revalidate();
@@ -1455,10 +1441,6 @@ public class AiChatPanel
                 messageField.getTransferHandler(), attachmentBar::addFileAsync,
                 pastedText -> input.tokenizePastedLinks(), attachmentBar::addImageAsync));
 
-        // Options area below the text box keeps model selection and reasoning
-        // beside the composer, with input actions and status on the final row.
-        // The trailing Send button swaps to Stop while the AI is processing.
-        QuietButton attachButton = new QuietButton("").iconOnly();
         interactionModeSelector = new InteractionModeSelector(JMeterAgent.isEnabled());
         interactionModeSelector.addModeChangeListener(this::refreshQueueControls);
         String selectedModel = modelSelectorPanel.getSelectedModel();
@@ -1467,9 +1449,10 @@ public class AiChatPanel
                     supportsAgent(selectedModel));
         }
         inputOptionsRow = new InputOptionsRow(
-                this, attachmentBar, attachButton, interactionModeSelector, this::sendMessage);
-        inputOptionsRow.setModelRow(createToolbarRow());
-        inputOptionsRow.setStatsComponent(contextStatsLabel);
+                this, attachmentBar, interactionModeSelector, intellisense::insertMention, this::sendMessage);
+        attachmentBar.setChangeListener(this::refreshDraftActions);
+        refreshDraftActions();
+        refreshQueueHint();
         geminiBorderPanel.add(inputOptionsRow, BorderLayout.SOUTH);
 
         return geminiBorderPanel;
@@ -1484,7 +1467,8 @@ public class AiChatPanel
         int reserved = UiTokens.SPACE_8
                 + headerPanel.getPreferredSize().height
                 + inputOptionsRow.getPreferredSize().height
-                + ((BorderLayout) bottomPanel.getLayout()).getVgap()
+                + modelFooter.getPreferredSize().height
+                + ((BorderLayout) bottomPanel.getLayout()).getVgap() * (queueStrip.isVisible() ? 2 : 1)
                 + verticalInsets(bottomPanel) + verticalInsets(geminiBorderPanel);
         if (attachmentBar.isVisible()) {
             reserved += attachmentBar.getPreferredSize().height;
@@ -3425,10 +3409,22 @@ public class AiChatPanel
         queueStrip.showNotice(queueNotice);
     }
 
+    private void refreshDraftActions() {
+        if (inputOptionsRow != null) {
+            boolean hasDraft = attachmentBar.hasAttachments() || !messageField.getText().isBlank();
+            inputOptionsRow.setDraftState(messageField.isEnabled(), hasDraft);
+        }
+    }
+
     private void refreshQueueHint() {
         if (inputOptionsRow != null) {
-            inputOptionsRow.setQueueHint((isRequestBusy() || submissions.hasPending())
-                    && MessageDelivery.configured() == MessageDelivery.QUEUE);
+            boolean queue = (isRequestBusy() || submissions.hasPending())
+                    && MessageDelivery.configured() == MessageDelivery.QUEUE;
+            inputOptionsRow.setQueueHint(queue);
+            RichComposerPane input = (RichComposerPane) messageField;
+            input.setPlaceholder(queue ? "Queue a follow-up…"
+                    : interactionModeSelector.isAgentSelected()
+                            ? "Describe a change to your test plan…" : "Ask about your test plan…");
         }
     }
 
@@ -3603,22 +3599,6 @@ public class AiChatPanel
             log.info("Appending AI response to chat");
             transcript.addAssistantMessage(takeNextSteps(response));
 
-            // Create element buttons for context-aware suggestions after the AI response
-            log.info("Creating element buttons for context-aware suggestions");
-
-            // Make sure the navigation panel is visible
-            navigationPanel.setVisible(true);
-
-            // Ensure the navigation panel is visible and properly laid out
-            navigationPanel.revalidate();
-            navigationPanel.repaint();
-
-            // Log the number of components in the navigation panel
-            log.info(
-                "Navigation panel now has {} components",
-                navigationPanel.getComponentCount()
-            );
-
             SwingUtilities.invokeLater(() -> {
                 playResponseChime();
                 refreshContextStats();
@@ -3644,7 +3624,7 @@ public class AiChatPanel
             interactionModeSelector.setBusy(busy && !allowCompose);
         }
         if (inputOptionsRow != null) {
-            inputOptionsRow.setSendEnabled(allowCompose);
+            refreshDraftActions();
             refreshQueueHint();
         }
         if (geminiBorderPanel != null) {
@@ -4134,6 +4114,7 @@ public class AiChatPanel
         Font newMessageFont = currentMessageFont.deriveFont(newMessageSize);
         messageField.setFont(newMessageFont);
         queueStrip.applyFont(newMessageFont);
+        contextStatsLabel.setFont(UiTokens.caption(newMessageFont));
         intellisense.applyZoom(newMessageFont, scale);
         if (sessionSidebar != null) {
             sessionSidebar.applyZoom(scale);
@@ -4646,6 +4627,8 @@ public class AiChatPanel
         }
         if (inputOptionsRow != null) {
             inputOptionsRow.applyTheme();
+            modelSelectorPanel.refreshLogo();
+            refreshContextStats();
         }
         if (queueStrip != null) {
             queueStrip.applyTheme();

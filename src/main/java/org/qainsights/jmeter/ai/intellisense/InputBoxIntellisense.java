@@ -93,6 +93,26 @@ public class InputBoxIntellisense {
         setupDocumentListener();
     }
 
+    /** Start the same picker used by typing @, keeping rich tokens around the selection intact. */
+    public void insertMention() {
+        if (!textArea.isEnabled() || !textArea.isEditable() || imeComposing) {
+            return;
+        }
+        textArea.requestFocusInWindow();
+        int start = textArea.getSelectionStart();
+        int end = textArea.getSelectionEnd();
+        String text = textArea.getText();
+        if (start == end && start > 0 && text.charAt(start - 1) == '@'
+                && (start == 1 || Character.isWhitespace(text.charAt(start - 2)))) {
+            scheduleIntellisenseUpdate();
+            return;
+        }
+        String prefix = start > 0 && !Character.isWhitespace(text.charAt(start - 1)) ? " @" : "@";
+        boolean needsSpace = end < text.length() && !Character.isWhitespace(text.charAt(end));
+        textArea.replaceSelection(needsSpace ? prefix + " " : prefix);
+        textArea.setCaretPosition(start + prefix.length());
+    }
+
     public boolean isPopupVisible() {
         return intellisensePopup.isVisible();
     }
@@ -529,6 +549,9 @@ public class InputBoxIntellisense {
      * the arrow keys and further typing).
      */
     private void showAt(List<String> suggestions) {
+        if (!textArea.isShowing()) {
+            return;
+        }
         Point topLeft = dockPoint();
         intellisensePopup.showAbove(textArea, topLeft.x, topLeft.y, suggestions);
     }
