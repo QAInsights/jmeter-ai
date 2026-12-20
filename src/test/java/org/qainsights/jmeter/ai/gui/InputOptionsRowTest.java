@@ -72,6 +72,23 @@ class InputOptionsRowTest {
     }
 
     @Test
+    void oversizedSpendMeterGetsItsOwnLineWithoutHidingTheModel() {
+        var model = new JButton("GPT-5.2");
+        var effort = new JButton("Thinking Medium");
+        var meter = new ContextStatsLabel();
+        meter.setText("90% · $120.50 / $150.00 monthly");
+        meter.setFont(meter.getFont().deriveFont(28f));
+        var footer = new ComposerRow(model, effort, meter);
+        footer.setSize(300, 1);
+        footer.setSize(300, footer.getPreferredSize().height);
+        footer.doLayout();
+        assertEquals(model.getPreferredSize().width, model.getWidth());
+        assertTrue(meter.getY() >= effort.getY() + effort.getHeight());
+        assertTrue(meter.getX() >= 0);
+        assertEquals(footer.getHeight(), meter.getY() + meter.getHeight());
+    }
+
+    @Test
     void stopStaysAvailableWhileQueueFollowsTheDraft() {
         AtomicBoolean stopped = new AtomicBoolean();
         InputOptionsRow row = new InputOptionsRow(null, attachmentBar, new InteractionModeSelector(true),
