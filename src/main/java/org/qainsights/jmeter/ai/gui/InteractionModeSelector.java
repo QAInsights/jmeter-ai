@@ -78,6 +78,15 @@ final class InteractionModeSelector extends JPanel {
         applyTheme();
     }
 
+    int heightForWidth(int width) {
+        // FlowLayout wraps the approval or read-only label below the switch.
+        if (getPreferredSize().width <= width) {
+            return getPreferredSize().height;
+        }
+        var status = isAgentSelected() ? approval : readOnly;
+        return segmentedControl.getPreferredSize().height + status.getPreferredSize().height;
+    }
+
     boolean isAgentSelected() {
         return model.getSelectedItem() == Mode.AGENT;
     }

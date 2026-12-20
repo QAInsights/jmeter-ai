@@ -71,6 +71,9 @@ class ComposerRow extends JPanel {
         int natural = left.width + GAP + right.width + (center.width > 0 ? center.width + GAP : 0);
         int width = getWidth() > 0 ? getWidth() - insets.left - insets.right : natural;
         boolean wrap = center.width > 0 && natural > width;
+        if (wrap && middle instanceof InteractionModeSelector modes) {
+            center.height = modes.heightForWidth(width);
+        }
         int height = Math.max(left.height, right.height);
         if (!wrap) {
             height = Math.max(height, center.height);

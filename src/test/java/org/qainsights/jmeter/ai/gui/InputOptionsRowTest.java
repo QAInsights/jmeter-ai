@@ -56,6 +56,22 @@ class InputOptionsRowTest {
     }
 
     @Test
+    void zoomedApprovalRemainsInsideTheToolbarWhenItWraps() {
+        var modes = new InteractionModeSelector(true);
+        var row = new InputOptionsRow(null, attachmentBar, modes, () -> { }, () -> { });
+        row.setCompact(true);
+        var approval = modes.getComponent(1);
+        approval.setFont(approval.getFont().deriveFont(32f));
+        row.setSize(modes.getPreferredSize().width - 16, 1);
+        row.setSize(row.getWidth(), row.getPreferredSize().height);
+        row.doLayout();
+        modes.doLayout();
+        assertTrue(approval.getY() >= modes.getComponent(0).getHeight());
+        assertTrue(approval.getY() + approval.getHeight() <= modes.getHeight());
+        assertTrue(modes.getY() + modes.getHeight() <= row.getHeight());
+    }
+
+    @Test
     void stopStaysAvailableWhileQueueFollowsTheDraft() {
         AtomicBoolean stopped = new AtomicBoolean();
         InputOptionsRow row = new InputOptionsRow(null, attachmentBar, new InteractionModeSelector(true),
