@@ -122,6 +122,7 @@ final class WorkloadPreflightPanel extends JPanel {
     void setTarget(JMeterTreeNode target, WorkloadPlan plan) {
         group = target;
         available = plan != null && group != null;
+        checkButton.setEnabled(available && worker == null);
         scope = available ? new CheckScope(plan.shapeConfig().shape(),
                 plan.agents() > 1 || !plan.generatorHosts().isEmpty()) : null;
         CheckScope previous = lastChecks.get(group);
@@ -151,7 +152,6 @@ final class WorkloadPreflightPanel extends JPanel {
         checked = false;
         results.setVisible(false);
         selectButton.setEnabled(false);
-        checkButton.setEnabled(available);
         revalidate();
         repaint();
     }
