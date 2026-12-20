@@ -119,6 +119,24 @@ class ReasoningControlsTest {
     }
 
     @Test
+    void noneDisablesThinkingAcrossModelChangesAndPreservesTheLastEffort() {
+        controls.updateForModel("openai:gpt-5.1");
+        var menu = controls.effortMenu();
+        var none = (javax.swing.JRadioButtonMenuItem) menu.getComponent(2);
+        assertEquals("none", none.getText());
+        none.doClick(0);
+        assertFalse(settings.isThinkingEnabled());
+        controls.getThinkingToggle().doClick(0);
+        assertTrue(settings.isThinkingEnabled());
+        none.doClick(0);
+        assertFalse(settings.isThinkingEnabled());
+        controls.updateForModel("claude-sonnet-4-6");
+        assertEquals("Thinking Off", controls.getEffortButton().getText());
+        controls.getThinkingToggle().doClick(0);
+        assertEquals("Thinking Medium", controls.getEffortButton().getText());
+    }
+
+    @Test
     void gpt5xShowsToggleWithNoneLevel() {
         controls.updateForModel("openai:gpt-5.1");
         assertTrue(controls.getThinkingToggle().isVisible());

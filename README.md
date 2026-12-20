@@ -1019,7 +1019,7 @@ jmeter.ai.streaming.enabled=false
 
 ## 🧠 Thinking & Effort
 
-The **Thinking** menu appears beside the model when it supports reasoning. Use the checkbox in the menu to turn thinking on or off where supported. Choosing an effort level also turns thinking on. In narrow panels, the menu shows just the brain icon and current setting. Reasoning streams into a collapsible **Thoughts** card above the answer, in both plain chat and Agent Mode.
+The **Thinking** menu appears beside the model when it supports reasoning. Use the checkbox in the menu to turn thinking on or off where supported. Choosing `none` turns thinking off. Other effort levels turn it on. In narrow panels, the menu shows just the brain icon and current setting. Reasoning streams into a collapsible **Thoughts** card above the answer, in both plain chat and Agent Mode.
 
 Effort levels shown in the dropdown come straight from the vendored per-model data (models.dev), so newer levels like `xhigh`/`max` appear automatically where supported.
 

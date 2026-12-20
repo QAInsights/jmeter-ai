@@ -117,15 +117,20 @@ class ReasoningControls extends JPanel {
             }
         }
         ButtonGroup group = new ButtonGroup();
-        Object current = effortCombo.getSelectedItem();
+        boolean toggleable = thinkingToggle.isVisible();
+        Object current = toggleable && !thinkingToggle.isSelected() ? "none" : effortCombo.getSelectedItem();
         for (int i = 0; i < effortCombo.getItemCount(); i++) {
             String level = effortCombo.getItemAt(i);
             JRadioButtonMenuItem item = new JRadioButtonMenuItem(level, level.equals(current));
             item.addActionListener(e -> {
-                if (thinkingToggle.isVisible() && !thinkingToggle.isSelected()) {
+                boolean off = toggleable && "none".equals(level);
+                if (toggleable && thinkingToggle.isSelected() == off) {
                     thinkingToggle.doClick(0);
                 }
-                effortCombo.setSelectedItem(level);
+                // Keep the last usable level for when Thinking is turned back on.
+                if (!off) {
+                    effortCombo.setSelectedItem(level);
+                }
             });
             group.add(item);
             menu.add(item);
