@@ -1,0 +1,60 @@
+name: Welcome feed
+
+on:
+  pull_request:
+    paths:
+      - pom.xml
+      - telemetry-worker/src/welcome.ts
+      - .github/workflows/welcome.yml
+  release:
+    types: [published]
+  schedule:
+    - cron: '17 12 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        if: github.event_name == 'pull_request'
+      - name: Compare welcome source with the plugin version
+        if: github.event_name == 'pull_request'
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          import xml.etree.ElementTree as ET
+
+          version = ET.parse("pom.xml").findtext("{*}version")
+          source = Path("telemetry-worker/src/welcome.ts").read_text()
+          stable = r"\d+\.\d+\.\d+"
+          feed = re.search(rf'^export const LATEST_PLUGIN_VERSION = "({stable})";$', source, re.M)
+          if not feed:
+              raise SystemExit("The welcome feed must advertise a stable version")
+          if re.fullmatch(stable, version) and feed[1] != version:
+              raise SystemExit(f"Update LATEST_PLUGIN_VERSION to match {version}")
+          PY
+      - name: Compare deployed welcome feed with the latest published release
+        shell: bash
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+          feed=$(curl -fsS --retry 3 --max-time 20 "https://telemetry.jmeter.ai/v1/welcome?version=${tag#v}")
+          live=$(jq -er '.latestVersion' <<< "$feed")
+          if [[ "$live" != "${tag#v}" ]]; then
+            echo "::error::Welcome feed reports $live, expected $tag. Check the telemetry Worker deployment."
+            exit 1
+          fi
+          # 4.0.7 got the new badge but no upgrade card on the previous Worker.
+          card="upgrade_${live//./_}"
+          jq -e 'all(.cards[]; .id | startswith("upgrade_") | not)' <<< "$feed"
+          curl -fsS --retry 3 --max-time 20 'https://telemetry.jmeter.ai/v1/welcome?version=4.0.7' |
+            jq -e --arg id "$card" --arg version "$live" \
+              '.latestVersion == $version and any(.cards[]; .id == $id and (.title | contains($version)))'

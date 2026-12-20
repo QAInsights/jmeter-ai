@@ -7,6 +7,7 @@ export interface WelcomeCard {
 	url: string;
 	minVersion?: string;
 	maxVersion?: string;
+	beforeVersion?: string;
 	requireParsedVersion?: boolean;
 	expiresAt?: string;
 }
@@ -23,14 +24,13 @@ export const LATEST_RELEASE_URL = "https://jmeter.ai/products/feather-wand/chang
 
 export const WELCOME_CARDS: readonly WelcomeCard[] = [
 	{
-		id: "upgrade_4_0_6",
+		id: `upgrade_${LATEST_PLUGIN_VERSION.replaceAll(".", "_")}`,
 		icon: "announcement",
-		title: "Feather Wand 4.0.6 is out",
-		description: "Try the 60-second Guided First Run, Sessions sidebar, live Plan Review, and Agent Mode fixes. Update in Plugins Manager.",
+		title: `Feather Wand ${LATEST_PLUGIN_VERSION} is out`,
+		description: "Import OpenAPI or HAR files and connect the Agent to Grafana. Update in Plugins Manager.",
 		cta: "See what's new & update",
 		url: LATEST_RELEASE_URL,
-		maxVersion: "4.0.5",
-		requireParsedVersion: true,
+		beforeVersion: LATEST_PLUGIN_VERSION,
 	},
 	{
 		id: "p95_bench",
@@ -120,6 +120,12 @@ export function filterWelcomeCards(
 	return cards.filter(card => {
 		if (card.requireParsedVersion && !version) {
 			return false;
+		}
+		if (card.beforeVersion != null) {
+			const cutoff = parseVersion(card.beforeVersion);
+			if (!version || !cutoff || compareParsedVersions(version, cutoff) >= 0) {
+				return false;
+			}
 		}
 		if (card.expiresAt != null) {
 			const expires = expiryMillis(card.expiresAt);
