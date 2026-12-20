@@ -4,9 +4,11 @@
 
 # 🪶 Feather Wand
 
-**No API key needed to start: 10 free messages + offline Extract this, Parameterize this & Workload Designer**
-
 **Build, Debug, and Fix JMeter Tests with AI.**
+
+**25 free chat messages a month and one guided Agent demo. No API key required.**
+
+Check your plan locally with [Workload Preflight](#workload-preflight), extract values from responses or parameterize requests offline.
 
 [![Release](https://img.shields.io/github/v/release/QAInsights/jmeter-ai?logo=github&style=flat-square)](https://github.com/QAInsights/jmeter-ai/releases)
 [![Downloads](https://img.shields.io/github/downloads/QAInsights/jmeter-ai/total?logo=github&style=flat-square&label=downloads)](https://github.com/QAInsights/jmeter-ai/releases)
@@ -98,9 +100,7 @@
 
 ## 📥 Installation
 
-**No API key needed to start: 10 free messages + offline Extract this, Parameterize this & Workload Designer**
-
-Install Feather Wand, then open it from the JMeter toolbar and send your first message with [Feather Wand Free](#feather-wand-free).
+Install Feather Wand, then open it from the JMeter toolbar. [Feather Wand Free](#feather-wand-free) gives you 25 chat messages a month and one guided Agent demo without an API key.
 
 **Requirements:** Apache JMeter 5.6.3+ running on Java 17 or newer. Feather Wand is compiled for Java 17 (class version 61), although JMeter itself runs on Java 8+. On Java 8 or 11, JMeter cannot load the plugin and its toolbar button will not appear.
 Check with `java -version` or in JMeter's `jmeter.log`.
@@ -159,11 +159,9 @@ It remains in the model picker when you connect your own provider, but does not
 replace that provider as the default. You can also select it as the first option in
 **Connect a provider**, then click **Use Feather Wand Free**.
 
-Free chat allows 10 lifetime messages per starter ID and 30 per shared IP, with
-burst limits and a service-wide paid-provider budget. After each reply the chat
-shows the remaining allowance and a **Connect a provider** action. Availability
-is not guaranteed; connect your own provider for continued use and Agent Mode.
-Free is chat-only: Agent Mode and tool calls are unavailable.
+- **Chat** includes 25 messages per starter ID each month. The allowance resets on the first day of the month (UTC). Each reply shows how many messages remain.
+- **Guided First Run** includes one Agent demo with up to 10 turns, separate from your chat allowance. Choose **Guided first run (60s demo)** in the session menu, review the demo target and click **Build & Run**. Connect a supported provider for ongoing Agent Mode.
+- **Shared networks** have a monthly limit of 250 requests per public IP across chat and guided runs. Burst limits and the service-wide budget also apply.
 
 Messages are sent through jmeter.ai to DeepInfra's paid NVIDIA Nemotron model.
 DeepInfra [doesn't train on or retain inference prompts](https://docs.deepinfra.com/account/data-privacy).
@@ -534,6 +532,8 @@ A new core CSV Data Set Config is placed first in the enclosing Thread Group. De
 ### `@load` Details
 `@load` opens a local workload designer. It parses the command without an AI call or server connection, previews the thread ramp and steady hold, and applies reviewed values to an enabled Thread Group.
 Open it from the toolbar button or Run > Workload Designer..., or type `@load` in chat.
+
+<a id="workload-preflight"></a>
 
 Use **Workload Preflight > Check plan** to review enabled heavy results listeners, CSV availability,
 endurance EOF settings, and existing or inherited timers in the selected Thread Group's scope.
