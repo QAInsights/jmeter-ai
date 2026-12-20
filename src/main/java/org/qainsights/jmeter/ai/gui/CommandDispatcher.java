@@ -492,7 +492,9 @@ public class CommandDispatcher {
                 String selectedModel = cb.getSelectedModel();
                 Function<String, String> aiCall = workloadAiCall(selectedModel, cb::resolveAiService);
                 new WorkloadDesignerDialog(preparation, completion -> {
-                    if (completion.cancelled()) {
+                    if (completion.readOnlyOutcome() != null) {
+                        cb.onWorkerSuccess(completion.readOnlyOutcome());
+                    } else if (completion.cancelled()) {
                         Telemetry.record(TelemetryFeature.LOAD_CANCELLED);
                         cb.onCommandRejected("Workload Designer closed. No changes made.");
                     } else {

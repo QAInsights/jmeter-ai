@@ -49,7 +49,7 @@ class WorkloadDesignerMenuItemTest {
             assertEquals(size, WorkloadDesignerMenuItem.getLoadIcon(size).getIconWidth());
             assertEquals(size, WorkloadDesignerMenuItem.getLoadIcon(size).getIconHeight());
         }
-        assertEquals("Workload Designer: threads, ramp-up and throughput from a target load",
+        assertEquals("Workload Designer: check your plan or size threads, ramp-up and throughput",
                 WorkloadDesignerMenuItem.TOOLTIP);
     }
 

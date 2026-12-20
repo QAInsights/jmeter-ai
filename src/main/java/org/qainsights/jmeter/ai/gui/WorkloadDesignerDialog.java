@@ -265,6 +265,7 @@ public final class WorkloadDesignerDialog extends DsDialog {
     private boolean capRowVisible;
     private boolean messagesPerSampleRowVisible;
     private boolean completed;
+    private boolean commandCopied;
     private boolean updatingPreview;
     private boolean stackedColumns;
     private boolean lookAndFeelListenerRegistered;
@@ -736,7 +737,7 @@ public final class WorkloadDesignerDialog extends DsDialog {
             return;
         }
         boolean stack = getWidth() < 900;
-        int expectedComponents = 3;
+        int expectedComponents = stack ? 5 : 3;
         boolean layoutMismatch = stack
                 ? !(columns.getLayout() instanceof BoxLayout)
                 : !(columns.getLayout() instanceof GridBagLayout);
@@ -748,7 +749,11 @@ public final class WorkloadDesignerDialog extends DsDialog {
             columns.removeAll();
             if (stack) {
                 rebuildCardStack(form, formCards, UiTokens.SPACE_3, formCardGaps);
-                rebuildCardStack(preview, previewCards, UiTokens.SPACE_3, previewCardGaps);
+                // Keep Preflight above the long form when the preview stacks below it.
+                rebuildCardStack(preview, previewCards.stream().filter(card -> card != preflightCard).toList(),
+                        UiTokens.SPACE_3, previewCardGaps);
+                columns.add(preflightCard);
+                columns.add(javax.swing.Box.createVerticalStrut(UiTokens.SPACE_3));
                 addStackedColumns(columns, form, preview);
             } else {
                 rebuildCardStack(form, formCards, UiTokens.SPACE_3, formCardGaps);
@@ -1677,6 +1682,8 @@ public final class WorkloadDesignerDialog extends DsDialog {
             }
         });
         loadShapeCard.body().add(kpiGrid, BorderLayout.SOUTH);
+        preflightCard.body().add(preflightPanel, BorderLayout.CENTER);
+        previewCards.add(preflightCard);
         previewCards.add(loadShapeCard);
 
         JPanel detailsBody = new JPanel(new BorderLayout(0, UiTokens.SPACE_2));
@@ -1723,9 +1730,6 @@ public final class WorkloadDesignerDialog extends DsDialog {
         detailsBody.add(notes, BorderLayout.CENTER);
         planDetailsCard.body().add(detailsBody, BorderLayout.CENTER);
         previewCards.add(planDetailsCard);
-
-        preflightCard.body().add(preflightPanel, BorderLayout.CENTER);
-        previewCards.add(preflightCard);
 
         cliArea.setEditable(false);
         cliArea.setLineWrap(true);
@@ -2043,7 +2047,7 @@ public final class WorkloadDesignerDialog extends DsDialog {
             evaluation = new WorkloadFormState.Evaluation(null, groupError);
         }
         String error = evaluation.error();
-        preflightPanel.setAvailable(evaluation.valid());
+        preflightPanel.setTarget(node, evaluation.valid());
         boolean blankTargetError = evaluation.field() == WorkloadField.TARGET
                 && target.getText().isBlank()
                 && (selectedShape == null || !selectedShape.usesOpenModelThreadGroup());
@@ -2540,9 +2544,10 @@ public final class WorkloadDesignerDialog extends DsDialog {
             return;
         }
         TreePath path = new TreePath(finding.node().getPath());
-        cancel();
         gui.getTreeListener().getJTree().setSelectionPath(path);
         gui.getTreeListener().getJTree().scrollPathToVisible(path);
+        Telemetry.record(TelemetryFeature.LOAD_PREFLIGHT_SELECTED);
+        closeWithoutApplying("Selected the finding. After editing, reopen Workload Designer and click Recheck.");
     }
 
     private void apply() {
@@ -2574,10 +2579,20 @@ public final class WorkloadDesignerDialog extends DsDialog {
     }
 
     private void cancel() {
+        String outcome = null;
+        if (commandCopied) {
+            outcome = "Copied the command. Workload changes were not applied.";
+        } else if (preflightPanel.completedCheck()) {
+            outcome = "Preflight completed. Workload changes were not applied.";
+        }
+        closeWithoutApplying(outcome);
+    }
+
+    private void closeWithoutApplying(String outcome) {
         if (!completed) {
             cancelAiWorker();
             completed = true;
-            onFinish.accept(new Completion(null, null, true, selectedShell()));
+            onFinish.accept(new Completion(null, null, outcome == null, selectedShell(), outcome));
         }
         dispose();
     }
@@ -2594,6 +2609,8 @@ public final class WorkloadDesignerDialog extends DsDialog {
         try {
             Toolkit.getDefaultToolkit().getSystemClipboard()
                     .setContents(new StringSelection(cliArea.getText()), null);
+            commandCopied = true;
+            Telemetry.record(TelemetryFeature.LOAD_COMMAND_COPIED);
             copyButton.setText("Copied");
             commandCodeBlock.updateTextInsets();
             javax.swing.Timer timer = new javax.swing.Timer(1500, event -> {
@@ -2719,7 +2736,12 @@ public final class WorkloadDesignerDialog extends DsDialog {
     }
 
     public record Completion(WorkloadPlan plan, WorkloadApplier.ApplyResult result,
-                             boolean cancelled, CommandShell commandShell) {
+                             boolean cancelled, CommandShell commandShell, String readOnlyOutcome) {
+        public Completion(WorkloadPlan plan, WorkloadApplier.ApplyResult result,
+                          boolean cancelled, CommandShell commandShell) {
+            this(plan, result, cancelled, commandShell, null);
+        }
+
         public Completion {
             commandShell = commandShell == null
                     ? CommandShell.forOsName(System.getProperty("os.name")) : commandShell;
