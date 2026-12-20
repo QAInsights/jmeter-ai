@@ -12,8 +12,10 @@ import java.util.function.Function;
 
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.apache.jmeter.testelement.TestElement;
+import org.apache.jmeter.testelement.property.BooleanProperty;
 import org.apache.jmeter.testelement.property.JMeterProperty;
 import org.apache.jmeter.testelement.property.MultiProperty;
+import org.apache.jmeter.testelement.property.StringProperty;
 import org.apache.jmeter.testelement.property.TestElementProperty;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.NodeId;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.Position;
@@ -78,8 +80,41 @@ final class PlanTreeSnapshot {
     }
 
     private static boolean sameProperties(Map<String, JMeterProperty> left, Map<String, JMeterProperty> right) {
-        return left.keySet().equals(right.keySet())
-                && left.entrySet().stream().allMatch(e -> sameProperty(e.getValue(), right.get(e.getKey())));
+        Set<String> names = new LinkedHashSet<>(left.keySet());
+        names.addAll(right.keySet());
+        return names.stream().allMatch(name -> equivalent(name, left.get(name), right.get(name)));
+    }
+
+    private static boolean equivalent(String name, JMeterProperty left, JMeterProperty right) {
+        if (TestElement.ENABLED.equals(name)) {
+            Boolean leftValue = literal(left);
+            Boolean rightValue = literal(right);
+            if (leftValue != null && rightValue != null) {
+                return leftValue.equals(rightValue);
+            }
+        }
+        return sameProperty(left, right);
+    }
+
+    private static Boolean literal(JMeterProperty property) {
+        if (property == null) {
+            return Boolean.TRUE;
+        }
+        if (property instanceof BooleanProperty booleanProperty) {
+            return booleanProperty.getBooleanValue();
+        }
+        if (property instanceof StringProperty stringProperty) {
+            String value = stringProperty.getStringValue();
+            if (value != null) {
+                if ("true".equalsIgnoreCase(value.trim())) {
+                    return Boolean.TRUE;
+                }
+                if ("false".equalsIgnoreCase(value.trim())) {
+                    return Boolean.FALSE;
+                }
+            }
+        }
+        return null;
     }
 
     private static boolean sameProperty(JMeterProperty left, JMeterProperty right) {

@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 import javax.swing.SwingUtilities;
@@ -25,6 +26,7 @@ import org.apache.jmeter.testelement.TestElement;
 import org.apache.jmeter.testelement.property.BooleanProperty;
 import org.apache.jmeter.testelement.property.CollectionProperty;
 import org.apache.jmeter.testelement.property.IntegerProperty;
+import org.apache.jmeter.timers.gui.ConstantTimerGui;
 import org.apache.jmeter.threads.ThreadGroup;
 import org.apache.jmeter.util.JMeterUtils;
 import org.junit.jupiter.api.BeforeAll;
@@ -45,7 +47,9 @@ import org.qainsights.jmeter.ai.agent.loop.ToolOutcome;
 import org.qainsights.jmeter.ai.agent.tool.ToolExecutor;
 import org.qainsights.jmeter.ai.agent.tool.ToolRegistry;
 import org.qainsights.jmeter.ai.agent.tool.ToolResult;
+import org.qainsights.jmeter.ai.agent.tool.handlers.DuplicateElementHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.RenameElementHandler;
+import org.qainsights.jmeter.ai.agent.tool.handlers.ToggleElementHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.FindCorrelationCandidatesHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.GetTestResultsHandler;
 import org.qainsights.jmeter.ai.agent.tool.handlers.RunTestHandler;
@@ -158,6 +162,60 @@ class PlanEditProposalTest {
                 .run("Batch", null).isCompleted());
         assertFalse(review.appliedWithoutReview());
         assertEquals(List.of(request), List.copyOf(notified.get().survivingNodes().values()));
+    }
+
+    @Test
+    void rejectedEnableOfDuplicatedDisabledElementIsReportedAsDeclined() {
+        request.setEnabled(false);
+        JMeterTreeNode other = add(users, new HTTPSamplerProxy(), "Other");
+        var registry = new ToolRegistry();
+        Supplier<JMeterTreeNode> root = () -> (JMeterTreeNode) model.getRoot();
+        registry.register(new DuplicateElementHandler(root, ids,
+                node -> fail("Staged duplicate must not dispatch the live handler")).tool());
+        registry.register(new ToggleElementHandler(root, ids,
+                (node, enabled) -> fail("Staged toggle must not dispatch the live handler")).tool());
+        registry.register(new RenameElementHandler(root, ids,
+                (node, label) -> fail("Staged rename must not dispatch the live handler")).tool());
+
+        var reviewer = mock(InteractivePlanReview.Reviewer.class);
+        when(reviewer.decide(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any())).thenAnswer(invocation -> {
+                    PlanChangeSet changes = invocation.getArgument(1);
+                    Group approved = changes.groups().stream()
+                            .filter(group -> group.nodes().stream()
+                                    .anyMatch(node -> node.name().equals("Accepted")))
+                            .findFirst().orElseThrow();
+                    return new Decision(Set.of(approved.id()), false);
+                });
+        var review = new InteractivePlanReview(AgentReviewMode.REVIEW, reviewer, this::capture, ignored -> { });
+        ChatModel chat = new ChatModel() {
+            @Override public AssistantTurn start(String prompt) {
+                return new AssistantTurn("", List.of(
+                        new AssistantTurn.ToolCall("duplicate", "duplicate_element",
+                                Map.of("element_id", id(request))),
+                        new AssistantTurn.ToolCall("enable", "toggle_element",
+                                Map.of("element_id", id(request) + "[2]", "enabled", true)),
+                        new AssistantTurn.ToolCall("rename", "rename_element",
+                                Map.of("element_id", id(other), "new_name", "Accepted"))));
+            }
+
+            @Override public AssistantTurn next(List<ToolOutcome> outcomes) {
+                assertEquals(List.of("duplicate", "enable", "rename"),
+                        outcomes.stream().map(ToolOutcome::getToolCallId).toList());
+                assertTrue(outcomes.get(1).isError());
+                assertTrue(outcomes.get(1).getContent().contains("declined_by_user"));
+                assertFalse(outcomes.get(1).getContent().contains("left no test plan changes to apply"));
+                assertFalse(outcomes.get(2).isError());
+                assertTrue(outcomes.get(2).getContent().contains("This call applied:"));
+                assertEquals("Login", request.getName());
+                assertEquals("Accepted", other.getName());
+                return new AssistantTurn("Done", List.of());
+            }
+        };
+
+        assertTrue(new AgentLoop(chat, new ToolExecutor(registry, Set.of(), null, review), 2)
+                .run("Duplicate, enable, and rename", null).isCompleted());
+        assertEquals(2, users.getChildCount());
     }
 
     @ParameterizedTest
@@ -738,6 +796,42 @@ class PlanEditProposalTest {
     }
 
     @Test
+    void guiOpenLeaveNormalizationDoesNotStaleProposal() {
+        JMeterTreeNode timer = addEnabledConstantTimer("Existing timer");
+        PlanEditProposal proposal = stageConstantTimerAdd();
+
+        EdtExecutor.swing().run(() -> {
+            ConstantTimerGui gui = new ConstantTimerGui();
+            gui.configure(timer.getTestElement());
+            gui.modifyTestElement(timer.getTestElement());
+        });
+
+        assertFalse(PlanTreeSnapshot.properties(timer.getTestElement()).containsKey(TestElement.ENABLED));
+        assertTrue(proposal.isCurrent());
+        assertEquals(Status.APPLIED, commitAll(proposal).status());
+    }
+
+    @Test
+    void renamingBaselineNodeMakesProposalNotCurrent() {
+        JMeterTreeNode timer = addEnabledConstantTimer("Existing timer");
+        PlanEditProposal proposal = stageConstantTimerAdd();
+
+        timer.setName("Renamed timer");
+
+        assertFalse(proposal.isCurrent());
+    }
+
+    @Test
+    void disablingBaselineNodeMakesProposalNotCurrent() {
+        JMeterTreeNode timer = addEnabledConstantTimer("Existing timer");
+        PlanEditProposal proposal = stageConstantTimerAdd();
+
+        timer.getTestElement().setEnabled(false);
+
+        assertFalse(proposal.isCurrent());
+    }
+
+    @Test
     void importRequestsStagesAThreadGroupWithDefaultsAndSamplers() {
         var source = org.qainsights.jmeter.ai.service.apiimport.ApiSourceParser.parse("shop.har",
                 org.qainsights.jmeter.ai.service.apiimport.ApiFixtures.HAR).orElseThrow();
@@ -853,6 +947,19 @@ class PlanEditProposalTest {
         JMeterTreeNode node = new JMeterTreeNode(element, model);
         model.insertNodeInto(node, parent, parent.getChildCount());
         return node;
+    }
+
+    private JMeterTreeNode addEnabledConstantTimer(String name) {
+        TestElement element = new ConstantTimerGui().createTestElement();
+        element.setEnabled(true);
+        return add(users, element, name);
+    }
+
+    private PlanEditProposal stageConstantTimerAdd() {
+        PlanEditProposal proposal = capture();
+        stage(proposal, "add_element", Map.of("element_type", "ConstantTimer", "parent_id", id(users),
+                "name", "Agent timer"));
+        return proposal;
     }
 
     private JMeterTreeNode namedPlan() {
