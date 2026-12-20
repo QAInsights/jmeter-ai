@@ -303,6 +303,8 @@ class PlanPeekPanelTest {
     void markedRowsPaintBlendedTintsInDarculaAndLight() throws Exception {
         var previousTheme = LafManager.getTheme();
         var previousLaf = UIManager.getLookAndFeel();
+        Object previousPanelBackground = UIManager.put("Panel.background", null);
+        Object previousTextPaneBackground = UIManager.put("TextPane.background", null);
         try {
             for (boolean dark : List.of(true, false)) {
                 onEdt(() -> {
@@ -385,6 +387,8 @@ class PlanPeekPanelTest {
                 } catch (javax.swing.UnsupportedLookAndFeelException exception) {
                     throw new AssertionError(exception);
                 }
+                UIManager.put("Panel.background", previousPanelBackground);
+                UIManager.put("TextPane.background", previousTextPaneBackground);
             });
         }
     }
