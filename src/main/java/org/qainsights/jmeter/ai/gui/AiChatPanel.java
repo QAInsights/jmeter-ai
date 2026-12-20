@@ -94,6 +94,7 @@ import org.qainsights.jmeter.ai.service.session.ConversationSession;
 import org.qainsights.jmeter.ai.service.session.ConversationStore;
 import org.qainsights.jmeter.ai.service.session.ConversationTracker;
 import org.qainsights.jmeter.ai.service.session.TestPlanContext;
+import org.qainsights.jmeter.ai.agent.jmeter.PlanPreview;
 import org.qainsights.jmeter.ai.service.usage.ContextEstimator;
 import org.qainsights.jmeter.ai.service.usage.SpendGuard;
 import org.qainsights.jmeter.ai.service.usage.SpendLedger;
@@ -2010,6 +2011,19 @@ public class AiChatPanel
             closePlanPeek(true);
             return;
         }
+        PlanPeekPanel panel = ensurePlanPeekPanel();
+        panel.setVisible(true);
+        if (panel.getParent() != this) {
+            add(panel, BorderLayout.EAST);
+        }
+        peekPlanButton.setSelected(true);
+        peekPlanButton.setIcon(ActionIcons.peekPlanSelected(16));
+        revalidate();
+        repaint();
+        panel.open();
+    }
+
+    private PlanPeekPanel ensurePlanPeekPanel() {
         if (planPeekPanel == null) {
             planPeekPanel = new PlanPeekPanel(
                     () -> closePlanPeek(true),
@@ -2021,15 +2035,7 @@ public class AiChatPanel
                     this::planPeekReservedWidth,
                     this::focusComposer);
         }
-        planPeekPanel.setVisible(true);
-        if (planPeekPanel.getParent() != this) {
-            add(planPeekPanel, BorderLayout.EAST);
-        }
-        peekPlanButton.setSelected(true);
-        peekPlanButton.setIcon(ActionIcons.peekPlanSelected(16));
-        revalidate();
-        repaint();
-        planPeekPanel.open();
+        return planPeekPanel;
     }
 
     private boolean isPlanPeekOpen() {
@@ -3958,6 +3964,12 @@ public class AiChatPanel
 
     @Override
     public void appendPlanReview(PlanReviewCard card) {
+        PlanPreview preview = card.preview();
+        if (preview != null && card.isPending()) {
+            PlanPeekPanel peek = ensurePlanPeekPanel();
+            peek.showChanges(preview);
+            card.onSettled(() -> peek.clearChanges(preview));
+        }
         activePlanReview = card;
         transcript.addPlanReview(card);
     }

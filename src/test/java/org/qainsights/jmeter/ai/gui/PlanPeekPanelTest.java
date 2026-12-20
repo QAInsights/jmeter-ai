@@ -1,26 +1,40 @@
 package org.qainsights.jmeter.ai.gui;
 
+import java.awt.image.BufferedImage;
 import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Container;
 import java.awt.Dimension;
 import java.awt.FontMetrics;
 import java.awt.Rectangle;
+import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
+import java.util.Enumeration;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
+import javax.imageio.ImageIO;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
+import javax.swing.JTextPane;
 import javax.swing.JTree;
 import javax.swing.JViewport;
 import javax.swing.SwingUtilities;
+import javax.swing.UIManager;
 import javax.swing.plaf.basic.BasicHTML;
+import javax.swing.tree.DefaultMutableTreeNode;
 import javax.swing.tree.TreePath;
+import javax.swing.text.StyleConstants;
+import javax.swing.text.StyledDocument;
 
+import com.github.weisj.darklaf.LafManager;
+import com.github.weisj.darklaf.theme.DarculaTheme;
+import com.github.weisj.darklaf.theme.IntelliJTheme;
 import org.apache.jmeter.control.LoopController;
 import org.apache.jmeter.control.WhileController;
 import org.apache.jmeter.config.ConfigTestElement;
@@ -36,11 +50,13 @@ import org.apache.jmeter.testelement.TestElement;
 import org.apache.jmeter.testelement.TestPlan;
 import org.apache.jmeter.threads.ThreadGroup;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
+import org.qainsights.jmeter.ai.gui.ds.DsButton;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -48,6 +64,194 @@ import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 
 class PlanPeekPanelTest {
+
+    @Test
+    void rendersMarkerScreenshotsWhenRequested() throws Exception {
+        String screenshots = System.getProperty("peek.markers.screenshots");
+        if (screenshots == null) {
+            return;
+        }
+        Path directory = Files.createDirectories(Path.of(screenshots));
+        var previousTheme = LafManager.getTheme();
+        var previousLaf = UIManager.getLookAndFeel();
+        try {
+            for (boolean dark : new boolean[]{true, false}) {
+                SwingUtilities.invokeAndWait(() -> {
+                    LafManager.install(dark ? new DarculaTheme() : new IntelliJTheme());
+                    PlanPeekChangesTest.Fixture fixture = PlanPeekChangesTest.fixture();
+                    GuiPackage gui = mock(GuiPackage.class);
+                    when(gui.getTreeModel()).thenReturn(fixture.model());
+                    when(gui.getGui(any(TestElement.class))).thenReturn(mock(JMeterGUIComponent.class));
+                    try (var singleton = mockStatic(GuiPackage.class)) {
+                        singleton.when(GuiPackage::getInstance).thenReturn(gui);
+                        JFrame frame = new JFrame();
+                        frame.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
+                        PlanPeekPanel panel = new PlanPeekPanel(() -> { }, null, () -> 440);
+                        frame.add(panel, BorderLayout.CENTER);
+                        try {
+                            frame.setSize(430, 760);
+                            frame.setVisible(true);
+                            panel.open();
+                            panel.showChanges(fixture.preview());
+                            JTree tree = findComponent(panel, JTree.class);
+                            PlanPeekChanges.PeekRow changed = rowNamed(tree.getModel().getRoot(), "A changed");
+                            tree.setSelectionPath(new TreePath(changed.getPath()));
+                            frame.validate();
+                            layoutDeep(panel);
+                            BufferedImage image = new BufferedImage(
+                                    panel.getWidth(), panel.getHeight(), BufferedImage.TYPE_INT_ARGB);
+                            var graphics = image.createGraphics();
+                            try {
+                                panel.printAll(graphics);
+                            } finally {
+                                graphics.dispose();
+                            }
+                            String theme = dark ? "darcula" : "light";
+                            ImageIO.write(image, "png",
+                                    directory.resolve(theme + "-peek-change-markers.png").toFile());
+                        } catch (IOException exception) {
+                            throw new AssertionError(exception);
+                        } finally {
+                            frame.dispose();
+                        }
+                    }
+                });
+            }
+        } finally {
+            SwingUtilities.invokeAndWait(() -> {
+                LafManager.setTheme(previousTheme);
+                try {
+                    UIManager.setLookAndFeel(previousLaf);
+                } catch (javax.swing.UnsupportedLookAndFeelException exception) {
+                    throw new AssertionError(exception);
+                }
+            });
+        }
+    }
+
+    @Test
+    void previewPillOverlayAndClearPreserveTheLiveSelection() throws Exception {
+        onEdt(() -> {
+            PlanPeekChangesTest.Fixture fixture = PlanPeekChangesTest.fixture();
+            GuiPackage gui = mock(GuiPackage.class);
+            when(gui.getTreeModel()).thenReturn(fixture.model());
+            when(gui.getGui(any(TestElement.class))).thenReturn(mock(JMeterGUIComponent.class));
+            try (var singleton = mockStatic(GuiPackage.class)) {
+                singleton.when(GuiPackage::getInstance).thenReturn(gui);
+                JFrame frame = new JFrame();
+                PlanPeekPanel panel = new PlanPeekPanel(() -> { }, null, () -> 440);
+                frame.add(panel);
+                try {
+                    frame.setSize(800, 700);
+                    panel.showChanges(fixture.preview());
+                    frame.setVisible(true);
+                    panel.open();
+                    JTree tree = findComponent(panel, JTree.class);
+                    assertTrue(tree.getModel() != fixture.model());
+                    JLabel pill = findLabel(panel, "5 changes · not applied");
+                    assertNotNull(pill);
+                    assertTrue(pill.isVisible());
+                    PlanPeekChanges.PeekRow changed = rowNamed(
+                            tree.getModel().getRoot(), "A changed");
+                    tree.setSelectionPath(new TreePath(changed.getPath()));
+                    assertTrue(hasText(panel, "A"));
+                    assertTrue(hasText(panel, "A changed"));
+                    assertTrue(hasText(panel, "/a"));
+                    assertTrue(hasText(panel, "/changed"));
+                    assertTrue(hasLabel(panel, "Moved to"));
+                    assertTrue(hasText(panel, "position 2"));
+                    JTextPane nameChange = findTextPaneContaining(panel, "A → A changed");
+                    assertNotNull(nameChange);
+                    StyledDocument nameValues = nameChange.getStyledDocument();
+                    assertTrue(StyleConstants.isStrikeThrough(
+                            nameValues.getCharacterElement(0).getAttributes()));
+                    assertEquals(ThemeColors.error(), StyleConstants.getForeground(
+                            nameValues.getCharacterElement(0).getAttributes()));
+                    int afterStart = nameChange.getText().indexOf("A changed");
+                    assertEquals(ThemeColors.success(), StyleConstants.getForeground(
+                            nameValues.getCharacterElement(afterStart).getAttributes()));
+
+                    var previousOverlay = tree.getModel();
+                    HTTPSamplerProxy liveEdit = new HTTPSamplerProxy();
+                    liveEdit.setName("Live edit");
+                    JMeterTreeNode liveEditNode = new JMeterTreeNode(liveEdit, fixture.model());
+                    fixture.model().insertNodeInto(
+                            liveEditNode, fixture.firstGroup(), fixture.firstGroup().getChildCount());
+                    assertTrue(tree.getModel() != previousOverlay);
+                    assertTrue(containsLiveRow(tree.getModel().getRoot(), liveEditNode));
+
+                    var otherPreview = new org.qainsights.jmeter.ai.agent.jmeter.PlanPreview(
+                            fixture.preview().changes(), fixture.liveNodes());
+                    panel.clearChanges(otherPreview);
+                    assertTrue(tree.getModel() != fixture.model());
+                    panel.clearChanges(fixture.preview());
+                    assertSame(fixture.model(), tree.getModel());
+                    assertEquals(new TreePath(fixture.a().getPath()), tree.getSelectionPath());
+                    assertFalse(pill.isVisible());
+                } finally {
+                    frame.dispose();
+                }
+            }
+        });
+    }
+
+    @Test
+    void addedRowsDisableEditingAndMarkersRenderWithSemanticGlyphs() throws Exception {
+        onEdt(() -> {
+            PlanPeekChangesTest.Fixture fixture = PlanPeekChangesTest.fixture();
+            GuiPackage gui = mock(GuiPackage.class);
+            when(gui.getTreeModel()).thenReturn(fixture.model());
+            when(gui.getGui(any(TestElement.class))).thenReturn(mock(JMeterGUIComponent.class));
+            try (var singleton = mockStatic(GuiPackage.class)) {
+                singleton.when(GuiPackage::getInstance).thenReturn(gui);
+                JFrame frame = new JFrame();
+                PlanPeekPanel panel = new PlanPeekPanel(() -> { }, () -> { }, () -> 440);
+                frame.add(panel);
+                try {
+                    frame.setSize(800, 700);
+                    frame.setVisible(true);
+                    panel.open();
+                    panel.showChanges(fixture.preview());
+                    JTree tree = findComponent(panel, JTree.class);
+                    PlanPeekChanges.PeekRow added = rowNamed(tree.getModel().getRoot(), "C");
+                    tree.setSelectionPath(new TreePath(added.getPath()));
+                    var edit = findButtonByText(panel, "Edit in IDE");
+                    assertFalse(edit.isEnabled());
+                    assertEquals("Not in the plan until you accept.", edit.getToolTipText());
+                    assertTrue(hasText(panel, "Added by this review, not applied yet."));
+                    assertTrue(hasLabel(panel, "Changes"));
+                    assertTrue(hasText(panel, "/c"));
+
+                    int addedIndex = tree.getRowForPath(new TreePath(added.getPath()));
+                    Component addedRenderer = tree.getCellRenderer().getTreeCellRendererComponent(
+                            tree, added, false, true, false, addedIndex, false);
+                    int markerWidth = findLabel(addedRenderer, "+").getPreferredSize().width;
+
+                    PlanPeekChanges.PeekRow removed = rowNamed(tree.getModel().getRoot(), "B");
+                    int removedIndex = tree.getRowForPath(new TreePath(removed.getPath()));
+                    Component removedRenderer = tree.getCellRenderer().getTreeCellRendererComponent(
+                            tree, removed, false, true, false, removedIndex, false);
+                    assertNotNull(findLabel(removedRenderer, "−"));
+                    JLabel removedName = findLabel(removedRenderer, "B");
+                    assertTrue(((PlanPeekPanel.StrikeLabel) removedName).isStrikethrough());
+                    assertEquals(markerWidth,
+                            findLabel(removedRenderer, "−").getPreferredSize().width);
+
+                    PlanPeekChanges.PeekRow changed = rowNamed(tree.getModel().getRoot(), "A changed");
+                    Component changedRenderer = renderer(tree, changed);
+                    assertNotNull(findLabel(changedRenderer, "~"));
+                    PlanPeekChanges.PeekRow moved = rowNamed(tree.getModel().getRoot(), "Moved");
+                    Component movedRenderer = renderer(tree, moved);
+                    assertNotNull(findLabel(movedRenderer, "↕"));
+                    tree.setSelectionPath(new TreePath(moved.getPath()));
+                    assertTrue(hasLabel(panel, "Moved to"));
+                    assertTrue(hasText(panel, "position 3"));
+                } finally {
+                    frame.dispose();
+                }
+            }
+        });
+    }
 
     @Test
     void deepTreeRowsUseViewportWidthAndGrowWhenWidened() throws Exception {
@@ -633,6 +837,95 @@ class PlanPeekPanelTest {
         if (component instanceof Container container) {
             for (Component child : container.getComponents()) {
                 JLabel found = findLabel(child, text);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static boolean hasLabel(Component component, String text) {
+        JLabel label = findLabel(component, text);
+        return label != null && label.isVisible();
+    }
+
+    private static PlanPeekChanges.PeekRow rowNamed(Object root, String name) {
+        Enumeration<?> rows = ((DefaultMutableTreeNode) root).preorderEnumeration();
+        while (rows.hasMoreElements()) {
+            Object value = rows.nextElement();
+            if (value instanceof PlanPeekChanges.PeekRow row
+                    && row.change != null && name.equals(row.change.name())) {
+                return row;
+            }
+        }
+        throw new AssertionError("Preview row not found: " + name);
+    }
+
+    private static boolean containsLiveRow(Object root, JMeterTreeNode live) {
+        Enumeration<?> rows = ((DefaultMutableTreeNode) root).preorderEnumeration();
+        while (rows.hasMoreElements()) {
+            Object value = rows.nextElement();
+            if (value instanceof PlanPeekChanges.PeekRow row && row.live == live) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static Component renderer(JTree tree, PlanPeekChanges.PeekRow row) {
+        int index = tree.getRowForPath(new TreePath(row.getPath()));
+        return tree.getCellRenderer().getTreeCellRendererComponent(
+                tree, row, false, true, false, index, false);
+    }
+
+    private static DsButton findButtonByText(Component component, String text) {
+        DsButton button = findButton(component, text);
+        if (button != null) {
+            return button;
+        }
+        throw new AssertionError("Button not found: " + text);
+    }
+
+    private static DsButton findButton(Component component, String text) {
+        if (component instanceof DsButton button && text.equals(button.getText())) {
+            return button;
+        }
+        if (component instanceof Container container) {
+            for (Component child : container.getComponents()) {
+                DsButton found = findButton(child, text);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static boolean hasText(Component component, String text) {
+        if (component instanceof JTextPane pane && pane.getText().contains(text)) {
+            return true;
+        }
+        if (component instanceof JTextArea area && area.getText().contains(text)) {
+            return true;
+        }
+        if (component instanceof Container container) {
+            for (Component child : container.getComponents()) {
+                if (hasText(child, text)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static JTextPane findTextPaneContaining(Component component, String text) {
+        if (component instanceof JTextPane pane && pane.getText().contains(text)) {
+            return pane;
+        }
+        if (component instanceof Container container) {
+            for (Component child : container.getComponents()) {
+                JTextPane found = findTextPaneContaining(child, text);
                 if (found != null) {
                     return found;
                 }

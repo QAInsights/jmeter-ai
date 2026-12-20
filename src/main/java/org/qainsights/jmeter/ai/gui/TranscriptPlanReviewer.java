@@ -16,6 +16,7 @@ import org.qainsights.jmeter.ai.agent.jmeter.InteractivePlanReview.Decision;
 import org.qainsights.jmeter.ai.agent.jmeter.InteractivePlanReview.Reviewer;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanEditProposal;
+import org.qainsights.jmeter.ai.agent.jmeter.PlanPreview;
 import org.qainsights.jmeter.ai.telemetry.Telemetry;
 import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
 
@@ -24,6 +25,7 @@ final class TranscriptPlanReviewer implements Reviewer {
     private final Runnable onUndo;
     private final List<PlanReviewCard> applied = new ArrayList<>();
     private PlanReviewCard active;
+    private boolean revisedNext;
 
     TranscriptPlanReviewer(CommandCallback callback, Runnable onUndo) {
         this.callback = callback;
@@ -52,15 +54,23 @@ final class TranscriptPlanReviewer implements Reviewer {
                 return true;
             });
             PlanReviewCard card = active;
+            PlanPreview preview = proposal.preview();
+            card.setPreview(preview);
+            if (revisedNext) {
+                card.markRevised();
+                revisedNext = false;
+            }
             GuiPackage gui = GuiPackage.getInstance();
             if (gui != null) {
                 var model = gui.getTreeModel();
                 TreeModelListener listener = new TreeModelListener() {
                     private void check() {
                         SwingUtilities.invokeLater(() -> {
-                            if (!answer.isDone() && !proposal.isCurrent()
-                                    && answer.complete(Decision.stalePlan())) {
-                                card.stale();
+                            if (!answer.isDone() && !proposal.isCurrent()) {
+                                if (answer.complete(Decision.stalePlan())) {
+                                    revisedNext = true;
+                                    card.stale();
+                                }
                             }
                         });
                     }
@@ -112,7 +122,10 @@ final class TranscriptPlanReviewer implements Reviewer {
                         applied.add(active);
                     }
                     case CANCELLED -> active.stopped();
-                    default -> active.stale();
+                    default -> {
+                        revisedNext = true;
+                        active.stale();
+                    }
                 }
                 active = null;
             }

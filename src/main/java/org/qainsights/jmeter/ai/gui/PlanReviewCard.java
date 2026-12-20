@@ -31,6 +31,7 @@ import javax.swing.text.View;
 import org.apache.jmeter.gui.GUIFactory;
 import org.qainsights.jmeter.ai.agent.jmeter.InteractivePlanReview.Decision;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet;
+import org.qainsights.jmeter.ai.agent.jmeter.PlanPreview;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.Group;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.Kind;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.NodeChange;
@@ -69,6 +70,7 @@ final class PlanReviewCard extends DsCard {
     private Font baseFont;
     private final List<JLabel> changedNames = new ArrayList<>();
     private final List<DiffText> values = new ArrayList<>();
+    private final List<Runnable> settledListeners = new ArrayList<>();
     private final DsButton reject = button("Reject", DsButton.Kind.GHOST);
     private final DsButton acceptRun = button("Accept all for the rest of this run", DsButton.Kind.GHOST);
     private final DsButton acceptSelected = button("Accept selected", DsButton.Kind.OUTLINED);
@@ -76,9 +78,30 @@ final class PlanReviewCard extends DsCard {
     private final DsButton undoButton = button("Undo", DsButton.Kind.OUTLINED);
     private boolean pending = true;
     private boolean acceptForRun;
+    private PlanPreview preview;
 
     boolean isPending() {
         return pending;
+    }
+
+    void setPreview(PlanPreview preview) {
+        this.preview = preview;
+    }
+
+    PlanPreview preview() {
+        return preview;
+    }
+
+    void onSettled(Runnable listener) {
+        if (pending) {
+            settledListeners.add(listener);
+        } else {
+            listener.run();
+        }
+    }
+
+    void markRevised() {
+        notice.setText("Updated after your edit. Review it again before accepting.");
     }
 
     PlanReviewCard(PlanChangeSet changes, Consumer<Decision> decide, BooleanSupplier undo) {
@@ -273,7 +296,7 @@ final class PlanReviewCard extends DsCard {
         return Math.min(depth, 4) * UiTokens.SPACE_4;
     }
 
-    private static Icon icon(PathEntry item) {
+    static Icon icon(PathEntry item) {
         if (item.guiClass().isEmpty()) {
             return null;
         }
@@ -284,7 +307,7 @@ final class PlanReviewCard extends DsCard {
         }
     }
 
-    private static String position(List<PathEntry> path, int index) {
+    static String position(List<PathEntry> path, int index) {
         String parent = path.size() > 1 ? String.join(" › ", path.subList(0, path.size() - 1).stream()
                 .map(PathEntry::name).toList()) : "Test plan";
         return parent + ", position " + (index + 1);
@@ -326,7 +349,7 @@ final class PlanReviewCard extends DsCard {
         return value.length() > 240 ? value.substring(0, 240) + "…" : value;
     }
 
-    private static String propertyLabel(String name) {
+    static String propertyLabel(String name) {
         return switch (name) {
             case "TestElement.name" -> "Name";
             case "TestElement.comments" -> "Comments";
@@ -384,11 +407,17 @@ final class PlanReviewCard extends DsCard {
     }
 
     private void stopWaiting() {
+        if (!pending) {
+            return;
+        }
         pending = false;
         choices.values().forEach(check -> check.setEnabled(false));
         actions.removeAll();
         revalidate();
         repaint();
+        List<Runnable> listeners = List.copyOf(settledListeners);
+        settledListeners.clear();
+        listeners.forEach(Runnable::run);
     }
 
     void rejected() {

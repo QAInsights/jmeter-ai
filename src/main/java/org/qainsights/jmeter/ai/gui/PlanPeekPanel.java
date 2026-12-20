@@ -52,23 +52,35 @@ import javax.swing.tree.DefaultTreeModel;
 import javax.swing.tree.DefaultMutableTreeNode;
 import javax.swing.tree.TreeCellRenderer;
 import javax.swing.tree.TreePath;
+import javax.swing.JTextPane;
 import javax.swing.plaf.basic.BasicTreeUI;
+import javax.swing.text.SimpleAttributeSet;
+import javax.swing.text.StyleConstants;
+import javax.swing.text.StyledDocument;
 import javax.swing.text.View;
 
 import org.apache.jmeter.gui.GuiPackage;
+import org.apache.jmeter.gui.JMeterGUIComponent;
 import org.apache.jmeter.gui.tree.JMeterTreeModel;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.apache.jmeter.testelement.TestPlan;
 import org.apache.jmeter.threads.AbstractThreadGroup;
 import org.qainsights.jmeter.ai.gui.ds.DsButton;
+import org.qainsights.jmeter.ai.gui.ds.DsPill;
 import org.qainsights.jmeter.ai.gui.ds.DsScrollPane;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
+import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet;
+import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.Kind;
+import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.NodeChange;
+import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.PathEntry;
+import org.qainsights.jmeter.ai.agent.jmeter.PlanPreview;
 
 final class PlanPeekPanel extends JPanel {
     private static final int MIN_WIDTH = 200;
     private static final int PREFERRED_MIN_WIDTH = 240;
     private static final int MAX_WIDTH = 380;
+    private static final int MARKER_WIDTH = UiTokens.SPACE_4;
 
     private final Runnable closeAction;
     private final Runnable switchWorkspaceView;
@@ -80,6 +92,10 @@ final class PlanPeekPanel extends JPanel {
     private final JLabel placeholder = new JLabel("Select an element to view details.");
     private final DetailsContentPanel details = new DetailsContentPanel();
     private final JPanel content = new JPanel();
+    private final DsPill changesPill = new DsPill("", DsPill.Tone.WARNING);
+    private final DetailRow reviewNoticeRow = new DetailRow("Review");
+    private final ChangesDetailRow changesRow = new ChangesDetailRow();
+    private final DetailRow movedToRow = new DetailRow("Moved to");
     private final DetailRow typeRow = new DetailRow("Type");
     private final RequestDetailRow requestRow = new RequestDetailRow();
     private final DetailRow assertionsRow = new DetailRow("Assertions");
@@ -91,23 +107,23 @@ final class PlanPeekPanel extends JPanel {
     private final TreeModelListener modelListener = new TreeModelListener() {
         @Override
         public void treeNodesChanged(TreeModelEvent event) {
-            refreshSelection();
+            refreshFromLiveModel();
         }
 
         @Override
         public void treeNodesInserted(TreeModelEvent event) {
-            refreshSelection();
+            refreshFromLiveModel();
         }
 
         @Override
         public void treeNodesRemoved(TreeModelEvent event) {
-            refreshSelection();
+            refreshFromLiveModel();
         }
 
         @Override
         public void treeStructureChanged(TreeModelEvent event) {
             rootNode = boundModel.getRoot() instanceof JMeterTreeNode root ? root : null;
-            refreshSelection();
+            refreshFromLiveModel();
         }
     };
     private final PropertyChangeListener themeListener = event -> SwingUtilities.invokeLater(this::refreshTheme);
@@ -115,6 +131,9 @@ final class PlanPeekPanel extends JPanel {
     private JMeterTreeModel boundModel;
     private JMeterTreeNode rootNode;
     private JMeterTreeNode selectedNode;
+    private PlanPeekChanges.PeekRow selectedRow;
+    private PlanPreview preview;
+    private DefaultTreeModel overlayModel;
     private Container widthParent;
     private boolean pinned;
     private final ComponentAdapter parentResizeListener = new ComponentAdapter() {
@@ -189,13 +208,7 @@ final class PlanPeekPanel extends JPanel {
         details.setOpaque(false);
         placeholder.setFont(UiTokens.body(placeholder.getFont()));
         details.add(placeholder);
-        details.add(typeRow);
-        details.add(Box.createVerticalStrut(UiTokens.SPACE_2));
-        details.add(requestRow);
-        details.add(Box.createVerticalStrut(UiTokens.SPACE_2));
-        details.add(assertionsRow);
-        details.add(Box.createVerticalStrut(UiTokens.SPACE_2));
-        details.add(variablesRow);
+        setDetailsOrder(null);
         detailsScroll = new JScrollPane(
                 details, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED, JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
         DsScrollPane.style(detailsScroll, false);
@@ -315,6 +328,10 @@ final class PlanPeekPanel extends JPanel {
         return pinned;
     }
 
+    PlanPreview preview() {
+        return preview;
+    }
+
     void open() {
         if (isShowing()) {
             bindModel();
@@ -339,9 +356,11 @@ final class PlanPeekPanel extends JPanel {
         boundModel = null;
         rootNode = null;
         selectedNode = null;
+        selectedRow = null;
+        overlayModel = null;
         tree.clearSelection();
         tree.setModel(emptyTreeModel());
-        refreshDetails(null);
+        refreshDetails(null, null);
     }
 
     private JPanel createHeader() {
@@ -352,6 +371,8 @@ final class PlanPeekPanel extends JPanel {
         title.setFont(UiTokens.heading(title.getFont()));
         JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, UiTokens.SPACE_1, 0));
         actions.setOpaque(false);
+        changesPill.setVisible(false);
+        actions.add(changesPill);
         actions.add(pinButton);
         actions.add(closeButton);
         header.add(title, BorderLayout.CENTER);
@@ -375,60 +396,268 @@ final class PlanPeekPanel extends JPanel {
         unbindModel();
         boundModel = model;
         boundModel.addTreeModelListener(modelListener);
-        tree.setModel(boundModel);
         rootNode = boundModel.getRoot() instanceof JMeterTreeNode root ? root : null;
-        expandPlanAndThreadGroups();
+        if (preview == null) {
+            tree.setModel(boundModel);
+            overlayModel = null;
+            expandPlanAndThreadGroups();
+            refreshSelection();
+        } else {
+            rebuildOverlay();
+        }
+    }
+
+    void showChanges(PlanPreview nextPreview) {
+        preview = Objects.requireNonNull(nextPreview);
+        int count = preview.changes().groups().stream().mapToInt(group -> group.nodes().size()).sum();
+        changesPill.setText(count + " changes · not applied");
+        changesPill.setVisible(true);
+        if (isShowing() && boundModel != null) {
+            rebuildOverlay();
+        }
+    }
+
+    void clearChanges(PlanPreview settledPreview) {
+        if (preview != settledPreview) {
+            return;
+        }
+        preview = null;
+        overlayModel = null;
+        changesPill.setVisible(false);
+        if (boundModel != null) {
+            JMeterTreeNode selected = selectedNode;
+            tree.setModel(boundModel);
+            expandPlanAndThreadGroups();
+            if (selected != null && isInBoundModel(selected)) {
+                tree.setSelectionPath(new TreePath(selected.getPath()));
+            } else {
+                tree.clearSelection();
+            }
+        }
         refreshSelection();
+    }
+
+    private void refreshFromLiveModel() {
+        if (preview != null && boundModel != null) {
+            rebuildOverlay();
+        } else {
+            refreshSelection();
+        }
+    }
+
+    private void rebuildOverlay() {
+        if (boundModel == null || rootNode == null || preview == null) {
+            return;
+        }
+        JMeterTreeNode liveSelection = selectedNode;
+        PlanPeekChanges.PeekRow selectedBefore = selectedRow;
+        var selectedId = selectedBefore == null || selectedBefore.change == null
+                ? null : selectedBefore.change.id();
+        overlayModel = PlanPeekChanges.build(rootNode, preview);
+        tree.setModel(overlayModel);
+        expandPlanAndThreadGroups();
+        PlanPeekChanges.PeekRow target = findRow(
+                (PlanPeekChanges.PeekRow) overlayModel.getRoot(), liveSelection, selectedId);
+        if (target != null) {
+            tree.setSelectionPath(new TreePath(target.getPath()));
+        } else {
+            tree.clearSelection();
+        }
+        refreshSelection();
+    }
+
+    private static PlanPeekChanges.PeekRow findRow(
+            PlanPeekChanges.PeekRow root, JMeterTreeNode live, PlanChangeSet.NodeId id) {
+        Enumeration<?> rows = root.preorderEnumeration();
+        while (rows.hasMoreElements()) {
+            PlanPeekChanges.PeekRow row = (PlanPeekChanges.PeekRow) rows.nextElement();
+            if (live != null && row.live == live
+                    || id != null && row.change != null && id.equals(row.change.id())) {
+                return row;
+            }
+        }
+        return null;
     }
 
     private void expandPlanAndThreadGroups() {
         if (rootNode == null) {
             return;
         }
-        Enumeration<?> nodes = rootNode.preorderEnumeration();
-        while (nodes.hasMoreElements()) {
-            JMeterTreeNode node = (JMeterTreeNode) nodes.nextElement();
-            if (node.getTestElement() instanceof TestPlan
-                    || node.getTestElement() instanceof AbstractThreadGroup) {
-                tree.expandPath(new TreePath(node.getPath()));
+        if (overlayModel != null) {
+            PlanPeekChanges.PeekRow root = (PlanPeekChanges.PeekRow) overlayModel.getRoot();
+            Enumeration<?> nodes = root.preorderEnumeration();
+            while (nodes.hasMoreElements()) {
+                PlanPeekChanges.PeekRow row = (PlanPeekChanges.PeekRow) nodes.nextElement();
+                if (row.live != null && (row.live.getTestElement() instanceof TestPlan
+                        || row.live.getTestElement() instanceof AbstractThreadGroup)) {
+                    tree.expandPath(new TreePath(row.getPath()));
+                }
+                if (row.marker != null) {
+                    Object[] path = row.getPath();
+                    for (int i = 1; i < path.length - 1; i++) {
+                        tree.expandPath(new TreePath(Arrays.copyOf(path, i + 1)));
+                    }
+                }
+            }
+        } else {
+            Enumeration<?> nodes = rootNode.preorderEnumeration();
+            while (nodes.hasMoreElements()) {
+                JMeterTreeNode node = (JMeterTreeNode) nodes.nextElement();
+                if (node.getTestElement() instanceof TestPlan
+                        || node.getTestElement() instanceof AbstractThreadGroup) {
+                    tree.expandPath(new TreePath(node.getPath()));
+                }
             }
         }
     }
 
     private void refreshSelection() {
         Object selected = tree.getLastSelectedPathComponent();
-        if (selected instanceof JMeterTreeNode node && isInBoundModel(node)) {
+        if (selected instanceof PlanPeekChanges.PeekRow row) {
+            selectedRow = row;
+            selectedNode = row.live != null && isInBoundModel(row.live) ? row.live : null;
+        } else if (selected instanceof JMeterTreeNode node && isInBoundModel(node)) {
+            selectedRow = null;
             selectedNode = node;
         } else {
+            selectedRow = null;
             selectedNode = null;
         }
-        refreshDetails(selectedNode);
+        refreshDetails(selectedNode, selectedRow);
         editButton.setEnabled(selectedNode != null && switchWorkspaceView != null);
+        editButton.setToolTipText(selectedRow != null && selectedRow.marker == Kind.ADDED
+                ? "Not in the plan until you accept." : null);
     }
 
-    private void refreshDetails(JMeterTreeNode node) {
+    private void refreshDetails(JMeterTreeNode node, PlanPeekChanges.PeekRow row) {
         if (node == null || rootNode == null) {
-            placeholder.setVisible(true);
-            typeRow.setValue("");
-            requestRow.setRequest("", "");
-            assertionsRow.setValue("");
-            variablesRow.setVariables(List.of());
+            if (row == null) {
+                placeholder.setVisible(true);
+                typeRow.setValue("");
+                reviewNoticeRow.setValue("");
+                changesRow.setChanges(null, false);
+                movedToRow.setValue("");
+                requestRow.setRequest("", "");
+                assertionsRow.setValue("");
+                variablesRow.setVariables(List.of());
+                setDetailsOrder(null);
+            } else {
+                refreshAddedDetails(row);
+            }
         } else {
             placeholder.setVisible(false);
+            reviewNoticeRow.setValue("");
+            changesRow.setChanges(row == null ? null : row.change, false);
+            movedToRow.setValue("");
             PlanPeekDetails.Details selected = PlanPeekDetails.of(node, rootNode);
             typeRow.setValue(selected.type());
             requestRow.setRequest(selected.method(), selected.url());
             assertionsRow.setValue(String.join("\n", selected.assertions()));
             variablesRow.setVariables(selected.variables());
+            if (row != null && row.change != null) {
+                if (row.marker == Kind.REMOVED) {
+                    reviewNoticeRow.setValue("Removed by this review, not applied yet.");
+                }
+                if (row.change.kinds().contains(Kind.MOVED)) {
+                    movedToRow.setValue(PlanReviewCard.position(
+                            row.change.afterPath(), row.change.after().index()));
+                }
+            }
+            setDetailsOrder(row);
         }
-        for (int index = 2; index < details.getComponentCount(); index += 2) {
-            details.getComponent(index).setVisible(
-                    details.getComponent(index - 1).isVisible()
-                            && details.getComponent(index + 1).isVisible());
-        }
+        refreshDetailSpacing();
         details.revalidate();
         details.repaint();
         revalidateDetailsAtCurrentWidth();
+    }
+
+    private void refreshAddedDetails(PlanPeekChanges.PeekRow row) {
+        placeholder.setVisible(false);
+        PlanChangeSet.NodeChange change = row.change;
+        String type = addedStaticLabel(change);
+        typeRow.setValue(type);
+        reviewNoticeRow.setValue("Added by this review, not applied yet.");
+        changesRow.setChanges(change, true);
+        movedToRow.setValue("");
+        requestRow.setRequest("", "");
+        assertionsRow.setValue("");
+        variablesRow.setVariables(List.of());
+        setDetailsOrder(row);
+    }
+
+    private void setDetailsOrder(PlanPeekChanges.PeekRow row) {
+        details.removeAll();
+        details.add(placeholder);
+        List<Component> rows = new ArrayList<>();
+        if (row != null && row.marker == Kind.ADDED) {
+            rows.add(typeRow);
+            rows.add(reviewNoticeRow);
+            rows.add(changesRow);
+        } else if (row != null && row.change != null
+                && row.change.kinds().contains(Kind.CHANGED)) {
+            rows.add(changesRow);
+            rows.add(movedToRow);
+            rows.add(reviewNoticeRow);
+            rows.add(typeRow);
+        } else if (row != null && row.marker == Kind.MOVED) {
+            rows.add(movedToRow);
+            rows.add(reviewNoticeRow);
+            rows.add(typeRow);
+        } else {
+            rows.add(reviewNoticeRow);
+            rows.add(movedToRow);
+            rows.add(typeRow);
+        }
+        rows.add(requestRow);
+        rows.add(assertionsRow);
+        rows.add(variablesRow);
+        for (int i = 0; i < rows.size(); i++) {
+            if (i > 0) {
+                details.add(Box.createVerticalStrut(UiTokens.SPACE_2));
+            }
+            details.add(rows.get(i));
+        }
+    }
+
+    private void refreshDetailSpacing() {
+        Component[] rows = details.getComponents();
+        for (int i = 2; i < rows.length - 1; i++) {
+            if (rows[i] instanceof Box.Filler) {
+                rows[i].setVisible(rows[i - 1].isVisible() && rows[i + 1].isVisible());
+            }
+        }
+    }
+
+    private static String addedStaticLabel(NodeChange change) {
+        PathEntry path = change.afterPath().isEmpty()
+                ? null : change.afterPath().get(change.afterPath().size() - 1);
+        if (path != null && !path.guiClass().isBlank()) {
+            try {
+                Object gui = Class.forName(path.guiClass(), false, PlanPeekPanel.class.getClassLoader())
+                        .getDeclaredConstructor().newInstance();
+                if (gui instanceof JMeterGUIComponent component) {
+                    String label = component.getStaticLabel();
+                    if (label != null && !label.isBlank()) {
+                        return plainText(label);
+                    }
+                }
+            } catch (ReflectiveOperationException | LinkageError | RuntimeException unavailable) {
+                return simpleClassName(change.className());
+            }
+        }
+        return simpleClassName(change.className());
+    }
+
+    private static String simpleClassName(String className) {
+        className = className == null ? "" : className;
+        int separator = className.lastIndexOf('.');
+        String simpleName = separator < 0 ? className : className.substring(separator + 1);
+        return plainText(simpleName);
+    }
+
+    private static String addedName(NodeChange change) {
+        String name = change.name();
+        return name != null && !name.isBlank() ? plainText(name) : addedStaticLabel(change);
     }
 
     private void revalidateDetailsAtCurrentWidth() {
@@ -492,6 +721,9 @@ final class PlanPeekPanel extends JPanel {
         livePlan.setForeground(ThemeColors.secondaryText());
         placeholder.setForeground(ThemeColors.secondaryText());
         typeRow.refreshTheme();
+        reviewNoticeRow.refreshTheme();
+        changesRow.refreshTheme();
+        movedToRow.refreshTheme();
         requestRow.refreshTheme();
         assertionsRow.refreshTheme();
         variablesRow.refreshTheme();
@@ -597,9 +829,11 @@ final class PlanPeekPanel extends JPanel {
 
     private final class PlanTreeRenderer extends JPanel implements TreeCellRenderer {
         private final JLabel icon = new JLabel();
-        private final JLabel name = new JLabel();
+        private final StrikeLabel name = new StrikeLabel();
         private final EllipsizedLabel summary = new EllipsizedLabel();
+        private final JLabel markerGlyph = new JLabel("", SwingConstants.CENTER);
         private JMeterTreeNode rowNode;
+        private Kind rowMarker;
         private boolean rowSelected;
         private JTree rowTree;
         private TreePath rowPath;
@@ -615,7 +849,16 @@ final class PlanPeekPanel extends JPanel {
             labels.setLayout(new BorderLayout(UiTokens.SPACE_2, 0));
             labels.add(name, BorderLayout.WEST);
             labels.add(summary, BorderLayout.CENTER);
-            add(icon, BorderLayout.WEST);
+            JPanel prefix = new JPanel(new FlowLayout(FlowLayout.LEFT, UiTokens.SPACE_2, 0));
+            prefix.setOpaque(false);
+            markerGlyph.setPreferredSize(new Dimension(MARKER_WIDTH, UiTokens.TABLE_ROW_HEIGHT));
+            markerGlyph.setMinimumSize(new Dimension(MARKER_WIDTH, 0));
+            markerGlyph.setMaximumSize(new Dimension(MARKER_WIDTH, Integer.MAX_VALUE));
+            markerGlyph.setFont(UiTokens.body(markerGlyph.getFont()).deriveFont(Font.BOLD));
+            markerGlyph.putClientProperty("html.disable", Boolean.TRUE);
+            prefix.add(markerGlyph);
+            prefix.add(icon);
+            add(prefix, BorderLayout.WEST);
             add(labels, BorderLayout.CENTER);
             name.setFont(UiTokens.body(name.getFont()));
             summary.setFont(UiTokens.caption(summary.getFont()));
@@ -624,22 +867,42 @@ final class PlanPeekPanel extends JPanel {
         @Override
         public java.awt.Component getTreeCellRendererComponent(
                 JTree source, Object value, boolean selected, boolean expanded, boolean leaf, int row, boolean hasFocus) {
-            if (value instanceof JMeterTreeNode node) {
+            if (value instanceof JMeterTreeNode || value instanceof PlanPeekChanges.PeekRow) {
+                PlanPeekChanges.PeekRow peekRow = value instanceof PlanPeekChanges.PeekRow rowValue
+                        ? rowValue : null;
+                JMeterTreeNode node = peekRow == null
+                        ? (JMeterTreeNode) value : peekRow.live;
+                NodeChange change = peekRow == null ? null : peekRow.change;
+                rowMarker = peekRow == null ? null : peekRow.marker;
                 rowTree = source;
                 rowPath = source.getPathForRow(row);
-                Icon nodeIcon = node.getIcon();
-                icon.setIcon(node.isEnabled() || nodeIcon == null ? nodeIcon : ActionIcons.mutedIcon(nodeIcon));
-                String nodeName = node.getName();
-                name.setText(plainText(nodeName == null || nodeName.isBlank() ? node.getStaticLabel() : nodeName));
-                String rowSummary = PlanPeekDetails.summary(node.getTestElement());
-                if (!node.isEnabled()) {
-                    rowSummary = rowSummary.isBlank() ? "disabled" : rowSummary + " · disabled";
+                String nodeName;
+                String rowSummary;
+                if (node == null && change != null && rowMarker == Kind.ADDED) {
+                    PathEntry path = change.afterPath().isEmpty()
+                            ? null : change.afterPath().get(change.afterPath().size() - 1);
+                    icon.setIcon(path == null ? null : PlanReviewCard.icon(path));
+                    nodeName = addedName(change);
+                    rowSummary = "";
+                } else {
+                    Icon nodeIcon = node.getIcon();
+                    icon.setIcon(node.isEnabled() || nodeIcon == null ? nodeIcon : ActionIcons.mutedIcon(nodeIcon));
+                    String liveName = node.getName();
+                    nodeName = plainText(liveName == null || liveName.isBlank()
+                            ? node.getStaticLabel() : liveName);
+                    rowSummary = PlanPeekDetails.summary(node.getTestElement());
+                    if (!node.isEnabled()) {
+                        rowSummary = rowSummary.isBlank() ? "disabled" : rowSummary + " · disabled";
+                    }
                 }
+                markerGlyph.setText(markerGlyphText(rowMarker));
                 summary.setFullText(rowSummary);
                 summary.setVisible(!rowSummary.isBlank());
+                name.setText(nodeName);
+                name.setStrikethrough(rowMarker == Kind.REMOVED);
                 rowNode = node;
                 rowSelected = selected;
-                applyRowStyle(node, selected);
+                applyRowStyle(node, rowMarker, selected);
             }
             return this;
         }
@@ -662,23 +925,83 @@ final class PlanPeekPanel extends JPanel {
             Insets insets = getInsets();
             int iconWidth = icon.getIcon() == null ? 0 : icon.getPreferredSize().width;
             int labelGap = summary.isVisible() ? UiTokens.SPACE_2 : 0;
-            int minimumWidth = insets.left + insets.right + iconWidth + UiTokens.SPACE_2
+            int minimumWidth = insets.left + insets.right + MARKER_WIDTH + iconWidth + UiTokens.SPACE_2
                     + labelGap + name.getPreferredSize().width;
             int availableWidth = extentWidth - rowX - insets.right;
             return new Dimension(Math.max(minimumWidth, Math.min(natural.width, availableWidth)), natural.height);
         }
 
-        private void applyRowStyle(JMeterTreeNode node, boolean selected) {
-            Color foreground = node.isEnabled() ? ThemeColors.foreground() : ThemeColors.secondaryText();
+        private void applyRowStyle(JMeterTreeNode node, Kind marker, boolean selected) {
+            Color foreground = marker == Kind.REMOVED || node != null && !node.isEnabled()
+                    ? ThemeColors.secondaryText() : ThemeColors.foreground();
             name.setForeground(foreground);
             summary.setForeground(ThemeColors.secondaryText());
-            setBackground(selected ? ThemeColors.selectedBackground() : ThemeColors.canvas());
-            setOpaque(selected);
+            markerGlyph.setForeground(markerColor(marker));
+            setBackground(selected ? ThemeColors.selectedBackground()
+                    : marker == null ? ThemeColors.canvas()
+                    : ThemeColors.blend(markerColor(marker), ThemeColors.canvas(), 0.12f));
+            setOpaque(selected || marker != null);
         }
 
         void refreshTheme() {
-            if (rowNode != null) {
-                applyRowStyle(rowNode, rowSelected);
+            if (rowTree != null) {
+                applyRowStyle(rowNode, rowMarker, rowSelected);
+            }
+        }
+    }
+
+    private static String markerGlyphText(Kind marker) {
+        if (marker == null) {
+            return "";
+        }
+        return switch (marker) {
+            case ADDED -> "+";
+            case CHANGED -> "~";
+            case REMOVED -> "−";
+            case MOVED -> "↕";
+        };
+    }
+
+    private static Color markerColor(Kind marker) {
+        if (marker == null) {
+            return ThemeColors.secondaryText();
+        }
+        return switch (marker) {
+            case ADDED -> ThemeColors.success();
+            case CHANGED -> ThemeColors.warning();
+            case REMOVED -> ThemeColors.error();
+            case MOVED -> ThemeColors.accent();
+        };
+    }
+
+    static final class StrikeLabel extends JLabel {
+        private boolean strikethrough;
+
+        void setStrikethrough(boolean value) {
+            strikethrough = value;
+            repaint();
+        }
+
+        boolean isStrikethrough() {
+            return strikethrough;
+        }
+
+        @Override
+        protected void paintComponent(Graphics graphics) {
+            super.paintComponent(graphics);
+            if (strikethrough && getText() != null && !getText().isEmpty()) {
+                Graphics2D line = (Graphics2D) graphics.create();
+                try {
+                    line.setColor(getForeground());
+                    Insets insets = getInsets();
+                    FontMetrics metrics = line.getFontMetrics(getFont());
+                    int y = (getHeight() - metrics.getHeight()) / 2
+                            + metrics.getAscent() - metrics.getDescent() / 3;
+                    line.drawLine(insets.left, y,
+                            insets.left + metrics.stringWidth(getText()), y);
+                } finally {
+                    line.dispose();
+                }
             }
         }
     }
@@ -842,6 +1165,8 @@ final class PlanPeekPanel extends JPanel {
                 }
                 if (child instanceof RequestDetailRow row) {
                     height += row.preferredHeightAtWidth(childWidth);
+                } else if (child instanceof ChangesDetailRow row) {
+                    height += row.preferredHeightAtWidth(childWidth);
                 } else if (child instanceof DetailRow row) {
                     height += row.preferredHeightAtWidth(childWidth);
                 } else {
@@ -869,6 +1194,141 @@ final class PlanPeekPanel extends JPanel {
         @Override
         public boolean getScrollableTracksViewportHeight() {
             return false;
+        }
+    }
+
+    private static final class ChangesDetailRow extends JPanel {
+        private final JLabel label = new JLabel("Changes");
+        private final JPanel entries = new JPanel();
+
+        ChangesDetailRow() {
+            super(new BorderLayout(0, UiTokens.SPACE_1));
+            setOpaque(false);
+            label.setFont(UiTokens.caption(label.getFont()));
+            entries.setLayout(new BoxLayout(entries, BoxLayout.Y_AXIS));
+            entries.setOpaque(false);
+            add(label, BorderLayout.NORTH);
+            add(entries, BorderLayout.CENTER);
+            setChanges(null, false);
+        }
+
+        void setChanges(NodeChange change, boolean added) {
+            entries.removeAll();
+            if (change != null) {
+                change.properties().forEach(property -> {
+                    entries.add(new ChangeDetailEntry(property, added));
+                    entries.add(Box.createVerticalStrut(UiTokens.SPACE_1));
+                });
+            }
+            setVisible(change != null && !change.properties().isEmpty());
+            revalidate();
+            repaint();
+        }
+
+        int preferredHeightAtWidth(int width) {
+            Insets insets = getInsets();
+            BorderLayout layout = (BorderLayout) getLayout();
+            int childWidth = Math.max(0, width - insets.left - insets.right);
+            int height = insets.top + insets.bottom + label.getPreferredSize().height + layout.getVgap();
+            for (Component child : entries.getComponents()) {
+                if (child.isVisible()) {
+                    height += child instanceof ChangeDetailEntry entry
+                            ? entry.preferredHeightAtWidth(childWidth) : child.getPreferredSize().height;
+                }
+            }
+            return height;
+        }
+
+        void refreshTheme() {
+            label.setForeground(ThemeColors.secondaryText());
+            for (Component child : entries.getComponents()) {
+                if (child instanceof ChangeDetailEntry entry) {
+                    entry.refreshTheme();
+                }
+            }
+        }
+    }
+
+    private static final class ChangeDetailEntry extends JPanel {
+        private final JLabel label = new JLabel();
+        private final JTextPane value = new JTextPane();
+        private int separatorStart = -1;
+        private int separatorEnd = -1;
+
+        ChangeDetailEntry(PlanChangeSet.PropertyChange change, boolean added) {
+            super(new BorderLayout(0, UiTokens.SPACE_1));
+            setOpaque(false);
+            label.setText(plainText(PlanReviewCard.propertyLabel(change.name())));
+            label.setFont(UiTokens.body(label.getFont()));
+            value.putClientProperty("html.disable", Boolean.TRUE);
+            value.setEditable(false);
+            value.setFocusable(false);
+            value.setOpaque(false);
+            value.setBorder(BorderFactory.createEmptyBorder());
+            value.setFont(UiTokens.body(value.getFont()));
+            value.setMinimumSize(new Dimension(0, 0));
+            renderValues(change, added);
+            add(label, BorderLayout.NORTH);
+            add(value, BorderLayout.CENTER);
+            refreshTheme();
+        }
+
+        private void renderValues(PlanChangeSet.PropertyChange change, boolean added) {
+            StyledDocument document = value.getStyledDocument();
+            try {
+                if (!added) {
+                    append(document, displayChangeValue(change.displayBefore()), ThemeColors.error(), true);
+                    separatorStart = document.getLength();
+                    append(document, " → ", ThemeColors.secondaryText(), false);
+                    separatorEnd = document.getLength();
+                }
+                append(document, displayChangeValue(change.displayAfter()), ThemeColors.success(), false);
+            } catch (javax.swing.text.BadLocationException impossible) {
+                throw new IllegalStateException(impossible);
+            }
+        }
+
+        int preferredHeightAtWidth(int width) {
+            Insets insets = getInsets();
+            BorderLayout layout = (BorderLayout) getLayout();
+            int valueWidth = Math.max(0, width - insets.left - insets.right);
+            return insets.top + insets.bottom + label.getPreferredSize().height + layout.getVgap()
+                    + wrappedTextHeight(value, valueWidth);
+        }
+
+        void refreshTheme() {
+            label.setForeground(ThemeColors.secondaryText());
+            renderValuesForeground();
+        }
+
+        private void renderValuesForeground() {
+            StyledDocument document = value.getStyledDocument();
+            int length = document.getLength();
+            for (int i = 0; i < length; i++) {
+                var attributes = document.getCharacterElement(i).getAttributes();
+                boolean before = StyleConstants.isStrikeThrough(attributes);
+                SimpleAttributeSet update = new SimpleAttributeSet();
+                Color foreground = before ? ThemeColors.error()
+                        : i >= separatorStart && i < separatorEnd
+                                ? ThemeColors.secondaryText() : ThemeColors.success();
+                StyleConstants.setForeground(update, foreground);
+                document.setCharacterAttributes(i, 1, update, false);
+            }
+        }
+
+        private static void append(StyledDocument document, String text, Color color, boolean strike)
+                throws javax.swing.text.BadLocationException {
+            SimpleAttributeSet style = new SimpleAttributeSet();
+            StyleConstants.setForeground(style, color);
+            StyleConstants.setStrikeThrough(style, strike);
+            document.insertString(document.getLength(), plainText(text), style);
+        }
+
+        private static String displayChangeValue(String text) {
+            if (text == null) {
+                return "(none)";
+            }
+            return text.length() > 240 ? text.substring(0, 240) + "…" : text;
         }
     }
 
@@ -993,6 +1453,15 @@ final class PlanPeekPanel extends JPanel {
         int textWidth = Math.max(1, width - insets.left - insets.right);
         TextUI ui = area.getUI();
         View root = ui.getRootView(area);
+        root.setSize(textWidth, Integer.MAX_VALUE);
+        return (int) Math.ceil(root.getPreferredSpan(View.Y_AXIS)) + insets.top + insets.bottom;
+    }
+
+    private static int wrappedTextHeight(JTextPane pane, int width) {
+        Insets insets = pane.getInsets();
+        int textWidth = Math.max(1, width - insets.left - insets.right);
+        TextUI ui = pane.getUI();
+        View root = ui.getRootView(pane);
         root.setSize(textWidth, Integer.MAX_VALUE);
         return (int) Math.ceil(root.getPreferredSpan(View.Y_AXIS)) + insets.top + insets.bottom;
     }

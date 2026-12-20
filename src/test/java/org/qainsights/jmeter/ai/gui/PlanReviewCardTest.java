@@ -7,6 +7,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 
@@ -138,6 +139,29 @@ class PlanReviewCardTest {
     }
 
     @Test
+    void settlementListenersFireOnceForEveryPendingExit() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            assertSettlesOnce(card -> button(card, "Accept").doClick(0));
+            assertSettlesOnce(card -> button(card, "Reject").doClick(0));
+            assertSettlesOnce(PlanReviewCard::stale);
+            assertSettlesOnce(PlanReviewCard::stopped);
+            assertSettlesOnce(card -> card.applied(List.of(parent)));
+            assertSettlesOnce(PlanReviewCard::rejectUnavailable);
+        });
+    }
+
+    @Test
+    void markRevisedUpdatesTheExistingNotice() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            var card = new PlanReviewCard(changes, ignored -> { }, () -> false);
+            card.markRevised();
+            assertTrue(children(card).filter(JLabel.class::isInstance).map(JLabel.class::cast)
+                    .anyMatch(label -> "Updated after your edit. Review it again before accepting."
+                            .equals(label.getText())));
+        });
+    }
+
+    @Test
     void telemetryRecordsResolvedDecisionsWithoutPlanData() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             try (var telemetry = mockStatic(Telemetry.class)) {
@@ -204,6 +228,17 @@ class PlanReviewCardTest {
         NodeChange node = new NodeChange(leaf.id(), Set.of(Kind.CHANGED), leaf.name(), "TestElement",
                 null, null, path, path, List.of());
         return new Group(leaf.id(), List.of(node), requires);
+    }
+
+    private void assertSettlesOnce(java.util.function.Consumer<PlanReviewCard> exit) {
+        var card = new PlanReviewCard(new PlanChangeSet(List.of(parent)), ignored -> { }, () -> false);
+        AtomicInteger settled = new AtomicInteger();
+        card.onSettled(settled::incrementAndGet);
+        card.onSettled(settled::incrementAndGet);
+        exit.accept(card);
+        assertEquals(2, settled.get());
+        card.stopped();
+        assertEquals(2, settled.get());
     }
 
     private static JButton button(Container root, String name) {
