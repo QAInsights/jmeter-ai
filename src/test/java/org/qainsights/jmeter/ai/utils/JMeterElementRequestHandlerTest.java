@@ -92,6 +92,30 @@ class JMeterElementRequestHandlerTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {
+            "Can you create a Groovy snippet?",
+            "create a summary of this plan",
+            "Add a latency graph under the Transaction Controller"
+    })
+    void mayEditPlanLeavesUnsupportedCreationRequestsForTheAi(String message) {
+        assertFalse(JMeterElementRequestHandler.mayEditPlan(message));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "add a think time",
+            "add an HTTP request",
+            "thread group and http request",
+            "Can you add a thread group?",
+            "Add a thread group with 10 users",
+            "add an HTTP request named Login",
+            "add a constant timer under the login request"
+    })
+    void mayEditPlanRecognizesSupportedElementRequests(String message) {
+        assertTrue(JMeterElementRequestHandler.mayEditPlan(message));
+    }
+
+    @ParameterizedTest
     @CsvSource({
             "Thread Group, a Thread Group",
             "HTTP Request, an HTTP Request",

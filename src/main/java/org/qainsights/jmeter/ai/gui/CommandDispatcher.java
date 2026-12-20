@@ -177,16 +177,29 @@ public class CommandDispatcher {
         }
 
         recordChatRequest();
-        log.info("Checking if message is an element request: '{}'", message);
         cb.setInputEnabled(false);
 
-        String elementResponse = JMeterElementRequestHandler.processElementRequest(message);
-        if (elementResponse != null && !elementResponse.contains("I couldn't understand what to do with")
-                && !elementResponse.startsWith("I couldn't find a JMeter element type")) {
-            log.info("Detected element request");
+        if (JMeterElementRequestHandler.mayEditPlan(message)) {
+            String selectedModel = cb.getSelectedModel();
+            boolean agentEnabled = JMeterAgent.isEnabled();
+            boolean canSwitchToAct = shouldUseAgent(agentEnabled, true, selectedModel);
+            String reply;
+            if (canSwitchToAct) {
+                reply = "Chat mode can't change the test plan. Switch to Agent mode to make this change.";
+            } else if (!agentEnabled) {
+                reply = "Chat mode can't change the test plan. Agent mode is turned off in settings, "
+                        + "so it can't make this change.";
+            } else {
+                String modelName = ModelDisplay.friendlyName(selectedModel);
+                reply = "Chat mode can't change the test plan, and " + modelName
+                        + " doesn't support Agent mode. Choose a model that supports Agent mode to make changes.";
+            }
             cb.removeLoadingIndicator();
-            cb.processAiResponse(elementResponse);
-            cb.addToConversationHistory(elementResponse);
+            Runnable switchToAct = canSwitchToAct
+                    ? () -> cb.switchToActAndResend(displayMessage, message)
+                    : null;
+            cb.appendAskReadOnlyNotice(reply, switchToAct);
+            cb.addToConversationHistory(reply);
             cb.setInputEnabled(true);
             cb.requestFinished(true);
             return;

@@ -49,6 +49,13 @@ public interface CommandCallback {
 
     void processAiResponse(String response);
 
+    default void appendAskReadOnlyNotice(String message, Runnable switchToAct) {
+        processAiResponse(message);
+    }
+
+    default void switchToActAndResend(String displayMessage, String modelMessage) {
+    }
+
     void appendRedMessage(String message);
 
     // --- Streaming UI control ---

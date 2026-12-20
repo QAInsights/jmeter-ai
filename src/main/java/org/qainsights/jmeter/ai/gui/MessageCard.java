@@ -29,6 +29,7 @@ import javax.swing.text.SimpleAttributeSet;
 import javax.swing.text.Style;
 import javax.swing.text.StyleConstants;
 import javax.swing.text.StyledDocument;
+import org.qainsights.jmeter.ai.gui.ds.DsButton;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 import org.slf4j.Logger;
@@ -75,6 +76,8 @@ class MessageCard extends JPanel {
     private final StringBuilder rawText = new StringBuilder();
     private final MessageProcessor messageProcessor;
     private final JPanel chipsPanel;
+    private final JPanel assistantActions = new JPanel(
+            new FlowLayout(FlowLayout.LEFT, UiTokens.SPACE_1, 0));
     private java.util.function.Function<String, org.qainsights.jmeter.ai.service.attach.Attachment> attachmentLookup;
     private final MessageActionsBar actionsBar;
     private final java.awt.event.MouseAdapter hoverListener = new java.awt.event.MouseAdapter() {
@@ -148,6 +151,9 @@ class MessageCard extends JPanel {
         body.setMargin(role == Role.USER
                 ? new Insets(UiTokens.SPACE_1, 0, 0, 0)
                 : new Insets(6, 0, 4, 0));
+        assistantActions.setOpaque(false);
+        assistantActions.setBorder(BorderFactory.createEmptyBorder(UiTokens.SPACE_2, 0, 0, 0));
+        assistantActions.setVisible(false);
         if (role == Role.USER) {
             JPanel bubblePanel = createUserBubblePanel(top, body);
             add(new UserBubbleRow(bubblePanel, top, body), BorderLayout.CENTER);
@@ -160,7 +166,15 @@ class MessageCard extends JPanel {
                 () -> role == Role.USER ? textWithAttachmentNames() : getText(),
                 this::textWithAttachmentNames,
                 this::textForPrompt);
-        add(actionsBar, BorderLayout.SOUTH);
+        if (role == Role.ASSISTANT) {
+            JPanel south = new JPanel(new BorderLayout());
+            south.setOpaque(false);
+            south.add(assistantActions, BorderLayout.NORTH);
+            south.add(actionsBar, BorderLayout.SOUTH);
+            add(south, BorderLayout.SOUTH);
+        } else {
+            add(actionsBar, BorderLayout.SOUTH);
+        }
         installHoverTracking(this);
         applyFont(font);
         applyTheme();
@@ -201,6 +215,23 @@ class MessageCard extends JPanel {
 
     void setRetryHandler(Runnable handler) {
         actionsBar.setRetryHandler(handler);
+    }
+
+    DsButton addPrimaryAction(String label, Runnable action) {
+        DsButton button = new DsButton(label, DsButton.Kind.PRIMARY).compact();
+        button.setFont(UiTokens.compactButton(body.getFont()));
+        button.addActionListener(event -> {
+            if (!button.isEnabled()) {
+                return;
+            }
+            button.setEnabled(false);
+            action.run();
+        });
+        assistantActions.add(button);
+        assistantActions.setVisible(true);
+        assistantActions.revalidate();
+        assistantActions.repaint();
+        return button;
     }
 
     private java.time.Instant createdAt;
@@ -598,6 +629,9 @@ class MessageCard extends JPanel {
                 }
             }
             actionsBar.applyFont(font);
+            for (Component component : assistantActions.getComponents()) {
+                component.setFont(UiTokens.compactButton(font));
+            }
             if (markdownRendered && pendingMarkdown == null && !streamTokensDeferred) {
                 rebuildMarkdownPreservingSelection();
             }

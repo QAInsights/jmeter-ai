@@ -54,6 +54,7 @@ import org.apache.jmeter.gui.MainFrame;
 import org.apache.jmeter.gui.tree.JMeterTreeListener;
 import org.apache.jmeter.gui.tree.JMeterTreeModel;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
+import org.apache.jmeter.testelement.TestPlan;
 import org.apache.jorphan.gui.JFactory;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -2142,6 +2143,103 @@ class AiChatPanelTest {
                 assertSame(workspace, dock.getLeftComponent());
                 assertSame(panel, dock.getRightComponent());
             }
+        });
+    }
+
+    @Test
+    void askReadOnlyNoticeSwitchesToActAndResendsOnlyOnce() throws Exception {
+        onEdtWithPanelConfig(() -> {
+            AiChatPanel panel = queueTestPanel();
+            InteractionModeSelector modes = findComponent(panel, InteractionModeSelector.class);
+            modes.chatButton().doClick(0);
+
+            CommandDispatcher dispatcher = mock(CommandDispatcher.class);
+            var dispatcherField = AiChatPanel.class.getDeclaredField("commandDispatcher");
+            dispatcherField.setAccessible(true);
+            dispatcherField.set(panel, dispatcher);
+
+            String message = "add a think time";
+            String reply = "Chat mode can't change the test plan. Switch to Agent mode to make this change.";
+            panel.appendAskReadOnlyNotice(
+                    reply,
+                    () -> panel.switchToActAndResend(message, message));
+            javax.swing.AbstractButton button = findButtonByText(panel, "Switch to Agent mode and send");
+            assertNotNull(button);
+            assertEquals(reply, findComponent(panel, TranscriptView.class).getCard(0).getText());
+            assertFalse(modes.isAgentSelected());
+
+            button.doClick(0);
+            assertTrue(modes.isAgentSelected());
+            assertFalse(button.isEnabled());
+            button.doClick(0);
+
+            verify(dispatcher).dispatch(message, message, null);
+        });
+    }
+
+    @Test
+    void askReadOnlyNoticeDoesNotResendWhenTheOpenPlanChanges() throws Exception {
+        onEdtWithPanelConfig(() -> {
+            AiChatPanel panel = queueTestPanel();
+            InteractionModeSelector modes = findComponent(panel, InteractionModeSelector.class);
+            modes.chatButton().doClick(0);
+
+            CommandDispatcher dispatcher = mock(CommandDispatcher.class);
+            var dispatcherField = AiChatPanel.class.getDeclaredField("commandDispatcher");
+            dispatcherField.setAccessible(true);
+            dispatcherField.set(panel, dispatcher);
+
+            GuiPackage gui = mock(GuiPackage.class);
+            var currentModel = new java.util.concurrent.atomic.AtomicReference<>(
+                    new org.apache.jmeter.gui.tree.JMeterTreeModel(new TestPlan("Original")));
+            when(gui.getTreeModel()).thenAnswer(invocation -> currentModel.get());
+            String reply = "Chat mode can't change the test plan. Switch to Agent mode to make this change.";
+            try (var singleton = mockStatic(GuiPackage.class)) {
+                singleton.when(GuiPackage::getInstance).thenReturn(gui);
+                panel.appendAskReadOnlyNotice(reply,
+                        () -> panel.switchToActAndResend("add a think time", "add a think time"));
+                javax.swing.AbstractButton button = findButtonByText(panel, "Switch to Agent mode and send");
+                assertNotNull(button);
+
+                currentModel.set(new org.apache.jmeter.gui.tree.JMeterTreeModel(new TestPlan("Replacement")));
+                button.doClick(0);
+
+                verify(dispatcher, org.mockito.Mockito.never()).dispatch("add a think time", "add a think time", null);
+                TranscriptView transcript = findComponent(panel, TranscriptView.class);
+                assertTrue(java.util.Arrays.stream(transcript.getComponents())
+                        .filter(JTextArea.class::isInstance)
+                        .map(JTextArea.class::cast)
+                        .anyMatch(note -> note.getText().equals(
+                                "The open test plan changed, so this request wasn't sent. Send it again in Agent mode.")
+                                && "warning".equals(note.getClientProperty("featherwand.systemNoteTone"))));
+            }
+        });
+    }
+
+    @Test
+    void askReadOnlyNoticeHasNoActButtonWhenTheModelCannotSwitch() throws Exception {
+        onEdtWithPanelConfig(() -> {
+            AiChatPanel panel = queueTestPanel();
+            String reply = "Chat mode can't change the test plan, and Mistral doesn't support Agent mode. "
+                    + "Choose a model that supports Agent mode to make changes.";
+            panel.appendAskReadOnlyNotice(reply, null);
+
+            assertNull(findButtonByText(panel, "Switch to Agent mode and send"));
+            assertEquals(reply, findComponent(panel, TranscriptView.class).getCard(0).getText());
+        });
+    }
+
+    @Test
+    void queuedAskPlanEditIsNotPresentedAsAPlanAction() throws Exception {
+        delivery = MessageDelivery.IMMEDIATE;
+        onEdtWithPanelConfig(() -> {
+            AiChatPanel panel = queueTestPanel();
+            findComponent(panel, InteractionModeSelector.class).chatButton().doClick(0);
+            panel.setInputEnabled(false);
+            send(panel, "add a think time");
+
+            assertTrue(hasLabel(findComponent(panel, QueueStrip.class),
+                    "Chat mode can't change the test plan; a read-only reply is queued."));
         });
     }
 

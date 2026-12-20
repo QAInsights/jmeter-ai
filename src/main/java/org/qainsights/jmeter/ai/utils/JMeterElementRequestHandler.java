@@ -41,6 +41,9 @@ public class JMeterElementRequestHandler {
     private static final Pattern NEGATION = Pattern.compile("(?i)\\b(?:not|never)\\b|n't\\b");
 
     private static final Pattern LEADING_ARTICLE = Pattern.compile("(?i)^(?:a|an|the)\\s+");
+    private static final Pattern TRAILING_REQUEST_PUNCTUATION = Pattern.compile("[?.!]+\\s*$");
+    private static final Pattern ELEMENT_REQUEST_QUALIFIER = Pattern.compile(
+            "(?i)\\s+(?:with|under|to|in|inside|after|before|named|called|for)\\b.*$");
 
     // Common synonyms and variations for element types
     private static final Map<String, List<String>> ELEMENT_SYNONYMS = new LinkedHashMap<>();
@@ -323,7 +326,27 @@ public class JMeterElementRequestHandler {
 
     public static boolean mayEditPlan(String message) {
         List<String> instructions = splitIntoInstructions(message);
-        return !isQuestion(message, instructions) && isElementCommand(message, instructions);
+        if (isQuestion(message, instructions) || !isElementCommand(message, instructions)) {
+            return false;
+        }
+        for (String instruction : instructions) {
+            if (hasSupportedElementType(instruction)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasSupportedElementType(String instruction) {
+        String normalizedInstruction = TRAILING_REQUEST_PUNCTUATION.matcher(instruction.trim())
+                .replaceFirst("").trim();
+        Matcher add = ADD_ELEMENT_PATTERN.matcher(normalizedInstruction);
+        String phrase = add.find() ? add.group(2).trim() : normalizedInstruction;
+        phrase = TRAILING_REQUEST_PUNCTUATION.matcher(phrase).replaceFirst("").trim();
+        phrase = ELEMENT_REQUEST_QUALIFIER.matcher(phrase).replaceFirst("").trim();
+        phrase = LEADING_ARTICLE.matcher(phrase).replaceFirst("").trim();
+        String type = mapToSupportedElementType(phrase);
+        return type != null && JMeterElementManager.isElementTypeSupported(type) && isBareElementName(phrase);
     }
 
     /**

@@ -582,7 +582,7 @@ To turn Agent Mode back on, remove that override or set it to `true`, then resta
 
 ### Plan review and approval modes
 
-The approval chip next to **Chat / Agent** changes the mode for the current chat. Chat mode does not edit the test plan, so the chip is disabled in Chat.
+The approval chip next to **Chat / Agent** changes the mode for the current chat. Natural-language Chat mode requests are read-only and never change the test plan; use Agent mode to make changes. Explicit `@` commands retain their documented behavior.
 
 | Mode | What Agent Mode does |
 | --- | --- |
