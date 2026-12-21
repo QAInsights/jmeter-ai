@@ -32,7 +32,13 @@ Check your plan locally with [Workload Preflight](#workload-preflight), extract 
 
 <sub>In this one-minute demo, Feather Wand turns one prompt into a JMeter plan for five users to browse products, view an item and add it to the cart.</sub>
 
+**Docked panel**
+
 <img src="./images/Feather-Wand-AI-Agent-JMeter.png" alt="Feather Wand Agent Mode in JMeter showing a passed smoke test for jmeter.ai with an HTTP 200 assertion and zero errors" width="800">
+
+**Agent view with Peek plan**
+
+<img src="./images/feather-wand-agent-view.png" alt="Feather Wand in Agent view with chat history on the left, a passed smoke test in the center and the live JMeter test plan on the right" width="800">
 
 </div>
 
@@ -568,13 +574,7 @@ Agent Mode lets the AI **autonomously edit your live JMeter test plan** through 
 
 > ⚠️ **Supported Agent Mode backends:** API-backed **Anthropic Claude**, **OpenAI**, **Google Gemini**, **DeepSeek**, **Grok**, **OpenRouter**, and **Meta Muse**, plus the **ChatGPT / Codex CLI**, **Claude Code CLI**, and **OpenCode CLI** providers. Ollama and Bedrock currently fall back to plain chat.
 
-<div align="center">
-
-<img src="./images/feather-wand-agent-view.png" alt="Feather Wand in Agent view with chat history on the left, a passed smoke test in the center and the live JMeter test plan on the right" width="800">
-
-<sub>In Agent view, open Peek plan to see the HTTP request and its assertion alongside the smoke test result.</sub>
-
-</div>
+In [Agent view](./images/feather-wand-agent-view.png), open **Peek plan** to see the HTTP request and its assertion alongside the smoke test result.
 
 ### Enabling Agent Mode
 
