@@ -32,7 +32,7 @@ Check your plan locally with [Workload Preflight](#workload-preflight), extract 
 
 <sub>In this one-minute demo, Feather Wand turns one prompt into a JMeter plan for five users to browse products, view an item and add it to the cart.</sub>
 
-<img src="./images/Feather-Wand-AI-Agent-JMeter.png" alt="Feather Wand Chat UI" width="700">
+<img src="./images/Feather-Wand-AI-Agent-JMeter.png" alt="Feather Wand Agent Mode in JMeter showing a passed smoke test for jmeter.ai with an HTTP 200 assertion and zero errors" width="800">
 
 </div>
 
