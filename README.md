@@ -28,9 +28,9 @@ Check your plan locally with [Workload Preflight](#workload-preflight), extract 
 
 <div align="center">
 
-<img src="./images/feather-wand-agent-demo.gif" alt="Feather Wand Agent Mode building a JMeter load test from one prompt" width="800">
+<img src="./images/feather-wand-agent-demo.gif" alt="Feather Wand opens in JMeter, shows Settings, then switches to Agent view to build and review a five-user shopping flow." width="800">
 
-<sub>Agent Mode builds a 20-user load test with an assertion and a Summary Report from a single prompt (sped up 3x).</sub>
+<sub>From one prompt, Feather Wand builds a JMeter plan for five users to browse products, view an item and add it to the cart (sped up).</sub>
 
 <img src="./images/Feather-Wand-AI-Agent-JMeter.png" alt="Feather Wand Chat UI" width="700">
 
