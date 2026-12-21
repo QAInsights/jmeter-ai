@@ -19,7 +19,7 @@ export interface WelcomePayload {
 	cards: WelcomeCard[];
 }
 
-export const LATEST_PLUGIN_VERSION = "4.0.8";
+export const LATEST_PLUGIN_VERSION = "4.0.9";
 export const LATEST_RELEASE_URL = "https://jmeter.ai/products/feather-wand/changelog/";
 
 export const WELCOME_CARDS: readonly WelcomeCard[] = [
@@ -27,7 +27,7 @@ export const WELCOME_CARDS: readonly WelcomeCard[] = [
 		id: `upgrade_${LATEST_PLUGIN_VERSION.replaceAll(".", "_")}`,
 		icon: "announcement",
 		title: `Feather Wand ${LATEST_PLUGIN_VERSION} is out`,
-		description: "Import OpenAPI or HAR files and connect the Agent to Grafana. Update in Plugins Manager.",
+		description: "Review proposed test plan changes beside your chat in Agent view with Peek plan. Update in Plugins Manager.",
 		cta: "See what's new & update",
 		url: LATEST_RELEASE_URL,
 		beforeVersion: LATEST_PLUGIN_VERSION,
