@@ -109,6 +109,22 @@ class QuickReplyTest {
     }
 
     @Test
+    void shiftSpaceEditsTheFocusedShortcutInsteadOfSending() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            var edits = new ArrayList<String>();
+            var strip = new QuickReplyStrip(QuickReply.DEFAULTS, QuickReply::message, (text, edit) -> {
+                assertTrue(edit);
+                edits.add(text);
+            }, new Font(Font.DIALOG, Font.PLAIN, 14));
+            var button = (JButton) strip.getComponent(1);
+            Object binding = button.getInputMap().get(javax.swing.KeyStroke.getKeyStroke("shift SPACE"));
+            button.getActionMap().get(binding).actionPerformed(
+                    new java.awt.event.ActionEvent(button, java.awt.event.ActionEvent.ACTION_PERFORMED, "edit"));
+            assertEquals(List.of("No."), edits);
+        });
+    }
+
+    @Test
     void allLucideIconsLoadAndButtonsFitNarrowPanelsAtBothZoomLevels() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             for (var symbol : QuickReply.Symbol.values()) {

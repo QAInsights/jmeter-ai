@@ -7,11 +7,14 @@ import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.event.ActionEvent;
+import java.awt.event.KeyEvent;
 import java.util.List;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
+import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
 import javax.swing.JPanel;
+import javax.swing.KeyStroke;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 
@@ -28,6 +31,13 @@ final class QuickReplyStrip extends JPanel {
             ReplyButton button = new ReplyButton(reply, prompt);
             button.addActionListener(event -> submit.accept(prompt.apply(reply),
                     (event.getModifiers() & ActionEvent.SHIFT_MASK) != 0));
+            button.getInputMap().put(KeyStroke.getKeyStroke(KeyEvent.VK_SPACE, KeyEvent.SHIFT_DOWN_MASK), "editReply");
+            button.getActionMap().put("editReply", new AbstractAction() {
+                @Override
+                public void actionPerformed(ActionEvent event) {
+                    submit.accept(prompt.apply(reply), true);
+                }
+            });
             add(button);
         }
         applyFont(font);
@@ -103,7 +113,7 @@ final class QuickReplyStrip extends JPanel {
             round();
             setIconTextGap(UiTokens.SPACE_1);
             getAccessibleContext().setAccessibleName("Send quick reply: " + reply.label());
-            getAccessibleContext().setAccessibleDescription(reply.message() + " Shift-click to edit.");
+            getAccessibleContext().setAccessibleDescription(reply.message() + " Shift-click or Shift+Space to edit.");
             // Register with ToolTipManager. The quote depends on whether newer turns exist.
             javax.swing.ToolTipManager.sharedInstance().registerComponent(this);
         }
@@ -116,7 +126,7 @@ final class QuickReplyStrip extends JPanel {
             String text = prompt.apply(reply);
             String width = text.length() > 50 ? " width='260'" : "";
             return "<html><body" + width + "><b>" + WelcomeCardSpec.escapeHtml(reply.label())
-                    + "</b> · Shift-click to edit<br>Send: "
+                    + "</b> · Shift-click or Shift+Space to edit<br>Send: "
                     + WelcomeCardSpec.escapeHtml(text).replace("\n", "<br>") + "</body></html>";
         }
 
