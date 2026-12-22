@@ -3821,6 +3821,15 @@ public class AiChatPanel
 
     @Override
     public void onStreamComplete(String fullResponse) {
+        finishStream(fullResponse, true);
+    }
+
+    @Override
+    public void onStreamIncomplete(String fullResponse) {
+        finishStream(fullResponse, false);
+    }
+
+    private void finishStream(String fullResponse, boolean successful) {
         int generation = streamGeneration.get();
         Runnable finish = () -> {
             if (generation != streamGeneration.get()) {
@@ -3830,12 +3839,12 @@ public class AiChatPanel
             // Re-render the streamed card with full markdown so code blocks
             // get their styled panel with the Copy button.
             nextStepFilter = new NextStep.StreamFilter();
-            transcript.completeStream(takeNextSteps(fullResponse));
+            transcript.completeStream(takeNextSteps(fullResponse), successful);
             firstTokenReceived = false;
             hideStopButton();
             setInputEnabled(true, !hasFocusedTranscriptSelection());
             refreshContextStats();
-            requestFinished(true);
+            requestFinished(successful);
         };
         if (streamingChat && SwingUtilities.isEventDispatchThread()) {
             finish.run();

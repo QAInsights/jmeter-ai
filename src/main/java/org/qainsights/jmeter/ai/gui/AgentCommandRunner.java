@@ -403,7 +403,9 @@ final class AgentCommandRunner {
                     }
                     cb.removeLoadingIndicator();
                     cb.hideStopButton();
-                    if (streamFinalText) {
+                    if (streamFinalText && failed.get() && outcome != TelemetryFeature.OUTCOME_FALLBACK) {
+                        cb.onStreamIncomplete(response);
+                    } else if (streamFinalText) {
                         cb.onStreamComplete(response);
                     } else {
                         cb.onWorkerSuccess(response);

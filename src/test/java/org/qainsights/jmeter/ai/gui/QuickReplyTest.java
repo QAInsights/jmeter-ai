@@ -66,6 +66,11 @@ class QuickReplyTest {
             view.beginAssistantStream();
             view.completeStream("Error: connection refused. Check the sampler port.");
             assertTrue(view.getCard(6).actionsBar().hasQuickReplies());
+            view.beginAssistantStream();
+            view.completeStream("Error: The agent stopped while editing the test plan.", false);
+            assertFalse(view.getCard(7).actionsBar().hasQuickReplies());
+            view.completeStream("Partial progress", false);
+            assertFalse(view.getCard(8).actionsBar().hasQuickReplies());
         });
     }
 

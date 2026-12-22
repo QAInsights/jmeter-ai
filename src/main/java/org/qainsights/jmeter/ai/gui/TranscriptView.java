@@ -483,16 +483,22 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
 
     /** Re-renders the streaming card with fully processed markdown. */
     void completeStream(String fullMarkdown) {
+        completeStream(fullMarkdown, true);
+    }
+
+    void completeStream(String fullMarkdown, boolean successful) {
         finishReasoningIfRunning();
         if (streamingCard != null) {
             streamingCard.finishStreamingText(fullMarkdown);
-            offerQuickReplies(streamingCard);
+            if (successful) {
+                offerQuickReplies(streamingCard);
+            }
             attachRetryToLatestAssistant(streamingCard);
             relayout(streamingCard);
             streamingCard = null;
             showFollowUpChips(fullMarkdown);
         } else if (fullMarkdown != null && !fullMarkdown.isEmpty()) {
-            addAssistantMessage(fullMarkdown);
+            addAssistantMessage(fullMarkdown, successful);
         }
     }
 

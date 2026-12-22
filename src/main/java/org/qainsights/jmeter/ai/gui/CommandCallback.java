@@ -72,6 +72,11 @@ public interface CommandCallback {
 
     void onStreamComplete(String fullResponse);
 
+    /** Finish rendering an Agent failure that was replayed as stream tokens. */
+    default void onStreamIncomplete(String fullResponse) {
+        onStreamComplete(fullResponse);
+    }
+
     void onStreamError(String logMessage, Exception e, String userMessage);
 
     default void onStreamError(String logMessage, Exception e, String userMessage, String failedModel) {
