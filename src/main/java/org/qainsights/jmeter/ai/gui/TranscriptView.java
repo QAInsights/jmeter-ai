@@ -6,6 +6,7 @@ import java.awt.Dimension;
 import java.awt.Font;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import javax.swing.BorderFactory;
@@ -54,6 +55,8 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
     private WelcomePanel welcomePanel;
     private Consumer<WelcomeUseCaseGrid.UseCase> welcomeUseCaseHandler;
     private Consumer<FollowUpChipsPanel.Suggestion> followUpHandler;
+    private QuickReplyStore.Settings quickReplies = QuickReplyStore.Settings.DEFAULTS;
+    private BiConsumer<String, Boolean> quickReplyHandler;
     private FollowUpChipsPanel followUpChipsPanel;
     private Consumer<String> nextStepSink;
     private List<String> nextSteps = List.of();
@@ -135,6 +138,26 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
 
     void setFollowUpHandler(Consumer<FollowUpChipsPanel.Suggestion> handler) {
         this.followUpHandler = handler;
+    }
+
+    void setQuickReplies(QuickReplyStore.Settings settings, BiConsumer<String, Boolean> handler) {
+        quickReplies = settings;
+        quickReplyHandler = handler;
+        for (MessageCard card : cards) {
+            if (card.actionsBar().hasQuickReplies()) {
+                offerQuickReplies(card);
+            }
+        }
+    }
+
+    private void offerQuickReplies(MessageCard card) {
+        if (quickReplyHandler == null || card.getText().isBlank()) {
+            return;
+        }
+        card.setQuickReplies(new QuickReplyStrip(quickReplies,
+                reply -> !cards.isEmpty() && cards.get(cards.size() - 1) == card
+                        ? reply.message() : reply.forEarlierAnswer(card.getText()),
+                quickReplyHandler, baseFont));
     }
 
     FollowUpChipsPanel followUpChipsPanel() {
@@ -257,12 +280,28 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
 
     /** Adds a complete assistant message (markdown-rendered). */
     void addAssistantMessage(String markdown) {
+        addAssistantMessage(markdown, true);
+    }
+
+    void restoreAssistantMessage(String markdown) {
+        // Older sessions lack an explicit completion status.
+        boolean completed = AiChatPanel.isSuccessfulResponse(markdown)
+                && !AiChatPanel.STOPPED_REPLY.equals(markdown)
+                && !org.qainsights.jmeter.ai.service.HistoryWindow.FAILED_REPLY.equals(markdown)
+                && !markdown.startsWith("Recording failed");
+        addAssistantMessage(markdown, completed);
+    }
+
+    void addAssistantMessage(String markdown, boolean accepted) {
         finishActivityIfRunning();
         MessageCard card = new MessageCard(
             MessageCard.Role.ASSISTANT, baseFont, messageProcessor
         );
         card.setTimestamp(java.time.Instant.now(), assistantMetadataPrefix());
         card.setMarkdownContent(markdown);
+        if (accepted) {
+            offerQuickReplies(card);
+        }
         addCard(card);
         attachRetryToLatestAssistant(card);
         showFollowUpChips(markdown);
@@ -418,12 +457,16 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         return card;
     }
 
-    void updateImmediateReply(MessageCard card, String text, boolean finished) {
-        if (finished) {
-            card.actionsBar().setStreamStop(null);
-            card.finishStreamingText(text);
-        } else {
-            card.appendRawText(text);
+    void appendImmediateReply(MessageCard card, String text) {
+        card.appendRawText(text);
+        relayout(card);
+    }
+
+    void finishImmediateReply(MessageCard card, String text, boolean successful) {
+        card.actionsBar().setStreamStop(null);
+        card.finishStreamingText(text);
+        if (successful) {
+            offerQuickReplies(card);
         }
         relayout(card);
     }
@@ -440,15 +483,22 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
 
     /** Re-renders the streaming card with fully processed markdown. */
     void completeStream(String fullMarkdown) {
+        completeStream(fullMarkdown, true);
+    }
+
+    void completeStream(String fullMarkdown, boolean successful) {
         finishReasoningIfRunning();
         if (streamingCard != null) {
             streamingCard.finishStreamingText(fullMarkdown);
-            relayout(streamingCard);
+            if (successful) {
+                offerQuickReplies(streamingCard);
+            }
             attachRetryToLatestAssistant(streamingCard);
+            relayout(streamingCard);
             streamingCard = null;
             showFollowUpChips(fullMarkdown);
         } else if (fullMarkdown != null && !fullMarkdown.isEmpty()) {
-            addAssistantMessage(fullMarkdown);
+            addAssistantMessage(fullMarkdown, successful);
         }
     }
 

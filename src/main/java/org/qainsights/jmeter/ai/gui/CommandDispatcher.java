@@ -256,7 +256,7 @@ public class CommandDispatcher {
                 () -> {
                     String response = fullResponse.toString();
                     cb.onStreamComplete(response);
-                    cb.addToConversationHistory(response);
+                    cb.addToConversationHistory(response, true);
                 },
                 e -> cb.onStreamError("Error getting AI stream response", e, chatErrorMessage(e), model)
             );
@@ -319,7 +319,7 @@ public class CommandDispatcher {
                     () -> {
                         String response = fullResponse.toString();
                         cb.onStreamComplete(response);
-                        cb.addToConversationHistory(response);
+                        cb.addToConversationHistory(response, true);
                     },
                     e -> cb.onStreamError("Error getting AI stream response", e, chatErrorMessage(e), model)
                 );

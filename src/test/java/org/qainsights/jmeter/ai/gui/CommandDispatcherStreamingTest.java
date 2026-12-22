@@ -201,7 +201,7 @@ class CommandDispatcherStreamingTest {
         verify(cb).appendStreamToken(" test.");
 
         // After completion, response should be added to conversation history
-        verify(cb).addToConversationHistory("This is a test.");
+        verify(cb).addToConversationHistory("This is a test.", true);
         verify(cb).onStreamComplete("This is a test.");
     }
 

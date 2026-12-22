@@ -431,6 +431,19 @@ class CommandDispatcherAgentModeTest {
     // ==================== Streaming final text ====================
 
     @Test
+    void streamingIncompleteAgentRunReportsFailureAfterReplay() {
+        aiConfigMockedStatic.when(AiConfig::isStreamingEnabled).thenReturn(true);
+        agentResolvesTo(agent);
+        agentRunReturns(result(false, "Partial progress"));
+
+        commandDispatcher.dispatch(MESSAGE);
+
+        verify(cb, timeout(WORKER_TIMEOUT_MS)).onStreamIncomplete(
+                "Partial progress\n\n[Agent stopped after reaching the step limit.]");
+        verify(cb, never()).onStreamComplete(anyString());
+    }
+
+    @Test
     void streamingEnabledReplaysSuccessfulAnswerAsTokensThenCompletes() {
         aiConfigMockedStatic.when(AiConfig::isStreamingEnabled).thenReturn(true);
         agentResolvesTo(agent);

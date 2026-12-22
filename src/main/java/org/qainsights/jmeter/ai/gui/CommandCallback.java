@@ -49,6 +49,10 @@ public interface CommandCallback {
 
     void processAiResponse(String response);
 
+    default void processAiResponse(String response, boolean completed) {
+        processAiResponse(response);
+    }
+
     default void appendAskReadOnlyNotice(String message, Runnable switchToAct) {
         processAiResponse(message);
     }
@@ -71,6 +75,11 @@ public interface CommandCallback {
     void appendStreamToken(String token);
 
     void onStreamComplete(String fullResponse);
+
+    /** Finish rendering an Agent failure that was replayed as stream tokens. */
+    default void onStreamIncomplete(String fullResponse) {
+        onStreamComplete(fullResponse);
+    }
 
     void onStreamError(String logMessage, Exception e, String userMessage);
 
@@ -148,6 +157,10 @@ public interface CommandCallback {
     void addUserToConversationHistory(String entry);
 
     void addToConversationHistory(String entry);
+
+    default void addToConversationHistory(String entry, boolean completed) {
+        addToConversationHistory(entry);
+    }
 
     // --- Service resolution ---
 

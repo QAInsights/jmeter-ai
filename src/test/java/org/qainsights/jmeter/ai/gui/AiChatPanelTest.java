@@ -975,6 +975,39 @@ class AiChatPanelTest {
     }
 
     @Test
+    void restoredShortcutsFollowCompletionEvenForPartialTextAndTroubleshootingAnswers() throws Exception {
+        delivery = MessageDelivery.IMMEDIATE;
+        streamingEnabled = true;
+        onEdtWithPanelConfig(() -> {
+            var requests = new java.util.ArrayList<ImmediateRequest>();
+            AiChatPanel chat = immediateTestPanel(requests);
+            send(chat, "first");
+            send(chat, "second");
+            send(chat, "third");
+            requests.get(0).token().accept("Partial text");
+            flushImmediateCallbacks();
+            var view = findComponent(chat, TranscriptView.class);
+            findButtonByText(view, "Stop").doClick(0);
+            requests.get(0).done().run();
+            requests.get(1).token().accept("Error: connection refused. Check the port.");
+            requests.get(1).done().run();
+            requests.get(2).token().accept("<next>Run it</next>");
+            requests.get(2).done().run();
+            flushImmediateCallbacks();
+            assertFalse(view.getCard(5).actionsBar().hasQuickReplies());
+
+            var saved = ConversationStore.open().load(chat.buildSession().id()).orElseThrow();
+            var reopened = queueTestPanel();
+            reopened.restoreSession(saved);
+            var restored = findComponent(reopened, TranscriptView.class);
+            assertEquals("Partial text", restored.getCard(1).getText());
+            assertFalse(restored.getCard(1).actionsBar().hasQuickReplies());
+            assertTrue(restored.getCard(3).actionsBar().hasQuickReplies());
+            assertFalse(restored.getCard(5).actionsBar().hasQuickReplies());
+        });
+    }
+
+    @Test
     void immediateChatStopsOnlyTheTargetAndIgnoresLateCallbacks() throws Exception {
         delivery = MessageDelivery.IMMEDIATE;
         streamingEnabled = true;
@@ -1096,6 +1129,46 @@ class AiChatPanelTest {
             flushImmediateCallbacks();
             findButtonByText(chat, "Undo changes").doClick(0);
             assertTrue(undone.get());
+        });
+    }
+
+    @Test
+    void quickRepliesPreserveDraftAndAttachmentsAndRespectPlanReview() throws Exception {
+        onEdtWithPanelConfig(() -> {
+            try (var stores = mockConstruction(QuickReplyStore.class,
+                         (store, context) -> when(store.load()).thenReturn(QuickReplyStore.Settings.DEFAULTS));
+                 var dispatchers = mockConstruction(CommandDispatcher.class);
+                 var toast = mockStatic(org.qainsights.jmeter.ai.gui.ds.DsToast.class)) {
+                AiChatPanel panel = queueTestPanel();
+                var dispatcher = dispatchers.constructed().get(0);
+                clearInvocations(dispatcher);
+                var transcript = findComponent(panel, TranscriptView.class);
+                transcript.addAssistantMessage("Show the ramp-up?");
+                var composer = findComponent(panel, RichComposerPane.class);
+                composer.setText("Draft");
+                panel.attachmentRegistry().register("notes.txt", "pending",
+                        org.qainsights.jmeter.ai.service.attach.FileContentPreparer.Mode.RAW);
+                var strip = findComponent(panel, QuickReplyStrip.class);
+                var yes = (javax.swing.JButton) strip.getComponent(0);
+                var shift = new java.awt.event.ActionEvent(yes, java.awt.event.ActionEvent.ACTION_PERFORMED,
+                        "edit", java.awt.event.ActionEvent.SHIFT_MASK);
+                for (var listener : yes.getActionListeners()) {
+                    listener.actionPerformed(shift);
+                }
+                assertEquals("Draft\nYes.", composer.getText());
+                verifyNoInteractions(dispatcher);
+                yes.doClick(0);
+                verify(dispatcher).dispatch("Yes.", "Yes.", null);
+                assertEquals("Draft\nYes.", composer.getText());
+                assertEquals(1, panel.attachmentRegistry().pendingCount());
+                panel.requestFinished(true);
+                flushImmediateCallbacks();
+                clearInvocations(dispatcher);
+                panel.appendPlanReview(new PlanReviewCard(new PlanChangeSet(List.of()), ignored -> {}, () -> false));
+                yes.doClick(0);
+                toast.verify(() -> org.qainsights.jmeter.ai.gui.ds.DsToast.info(eq(panel), anyString()));
+                verifyNoInteractions(dispatcher);
+            }
         });
     }
 

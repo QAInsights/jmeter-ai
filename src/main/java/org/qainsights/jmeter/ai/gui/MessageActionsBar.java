@@ -32,6 +32,7 @@ final class MessageActionsBar extends JPanel {
     private QuietButton streamStop;
     private QuietButton goodButton;
     private QuietButton badButton;
+    private QuickReplyStrip quickReplies;
 
     private Consumer<String> editHandler;
     private Consumer<String> savePromptHandler;
@@ -45,9 +46,9 @@ final class MessageActionsBar extends JPanel {
             Supplier<String> clipboardTextSupplier,
             Supplier<String> editTextSupplier,
             Supplier<String> promptTextSupplier) {
-        super(new FlowLayout(
-                role == MessageCard.Role.USER ? FlowLayout.RIGHT : FlowLayout.LEFT,
-                UiTokens.SPACE_1, 0));
+        super(role == MessageCard.Role.USER
+                ? new FlowLayout(FlowLayout.RIGHT, UiTokens.SPACE_1, 0)
+                : new WrapLayout(FlowLayout.LEFT, UiTokens.SPACE_1 / 2, UiTokens.SPACE_1));
         setOpaque(false);
         setBorder(BorderFactory.createEmptyBorder(UiTokens.SPACE_1, 0, 0, 0));
 
@@ -114,6 +115,30 @@ final class MessageActionsBar extends JPanel {
         }
     }
 
+    void setQuickReplies(QuickReplyStrip strip) {
+        if (quickReplies != null) {
+            remove(quickReplies);
+        }
+        quickReplies = strip;
+        for (var child : strip.getComponents()) {
+            attachFocusTracking((JButton) child);
+        }
+        add(strip);
+        refreshActions();
+        revalidate();
+    }
+
+    boolean hasQuickReplies() {
+        return quickReplies != null;
+    }
+
+    private void refreshActions() {
+        if (quickReplies != null) {
+            quickReplies.setRevealed(hovered || childFocused);
+        }
+        repaint();
+    }
+
     private void setRating(Rating next) {
         if (rating == next) {
             rating = Rating.NONE;
@@ -155,13 +180,13 @@ final class MessageActionsBar extends JPanel {
             @Override
             public void focusGained(FocusEvent e) {
                 childFocused = true;
-                repaint();
+                refreshActions();
             }
 
             @Override
             public void focusLost(FocusEvent e) {
                 childFocused = false;
-                repaint();
+                refreshActions();
             }
         });
     }
@@ -169,7 +194,7 @@ final class MessageActionsBar extends JPanel {
     void setHovered(boolean hovered) {
         if (this.hovered != hovered) {
             this.hovered = hovered;
-            repaint();
+            refreshActions();
         }
     }
 
@@ -216,13 +241,15 @@ final class MessageActionsBar extends JPanel {
         }
     }
 
-    void setRetryHandler(Runnable handler) {
+    boolean setRetryHandler(Runnable handler) {
+        boolean visibilityChanged = retryButton != null && retryButton.isVisible() != (handler != null);
         this.retryHandler = handler;
-        if (retryButton != null) {
+        if (visibilityChanged) {
             retryButton.setVisible(handler != null);
             revalidate();
             repaint();
         }
+        return visibilityChanged;
     }
 
     void applyFont(Font font) {
@@ -230,6 +257,9 @@ final class MessageActionsBar extends JPanel {
             return;
         }
         Font actionFont = UiTokens.caption(font);
+        if (quickReplies != null) {
+            quickReplies.applyFont(font);
+        }
         for (JButton action : new JButton[] {savePromptButton, editButton, retryButton, streamStop}) {
             if (action != null) {
                 action.setFont(actionFont);
@@ -238,6 +268,9 @@ final class MessageActionsBar extends JPanel {
     }
 
     void applyTheme() {
+        if (quickReplies != null) {
+            quickReplies.refreshIcons();
+        }
         java.awt.Color defaultFg = ThemeColors.secondaryText(ThemeColors.canvas());
         copyButton.setForeground(copyButton.isCopied() ? ThemeColors.success() : defaultFg);
         for (JButton action : new JButton[] {retryButton, editButton, savePromptButton, streamStop}) {

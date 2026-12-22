@@ -53,6 +53,7 @@ import org.qainsights.jmeter.ai.gui.ds.DsPill;
 import org.qainsights.jmeter.ai.gui.theme.MotionTokens;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
+import org.qainsights.jmeter.ai.gui.ds.DsToast;
 import org.qainsights.jmeter.ai.utils.AiConfig;
 import org.qainsights.jmeter.ai.utils.JMeterElementRequestHandler;
 import org.qainsights.jmeter.ai.intellisense.CommandIntellisenseProvider;
@@ -364,6 +365,8 @@ public class AiChatPanel
     private Runnable togglePanelPlacement;
     private Runnable switchWorkspaceView;
     private SessionMenuButton sessionMenu;
+    private final QuickReplyStore quickReplyStore = new QuickReplyStore(
+            java.nio.file.Path.of(System.getProperty("user.home"), ".jmeter-ai", "quick-replies.json"));
     private QuietButton panelPlacementButton;
     private QuietButton agentViewButton;
     private JComboBox<WorkspaceView> workspaceViewModel;
@@ -592,8 +595,10 @@ public class AiChatPanel
             if ("user".equals(turn.role())) {
                 transcript.addUserMessage(turn.text());
                 sentMessages.add(turn.text());
+            } else if (turn.completed() != null) {
+                transcript.addAssistantMessage(turn.text(), turn.completed());
             } else {
-                transcript.addAssistantMessage(turn.text());
+                transcript.restoreAssistantMessage(turn.text());
             }
         }
         refreshContextStats();
@@ -1115,6 +1120,7 @@ public class AiChatPanel
         transcript = new TranscriptView(font);
         transcript.setWelcomeUseCaseHandler(this::onWelcomeUseCaseSelected);
         transcript.setFollowUpHandler(suggestion -> loadPromptIntoComposer(suggestion.prompt()));
+        transcript.setQuickReplies(quickReplyStore.load(), this::quickReply);
         transcript.setNextStepSink(suggestion -> {
             if (messageField instanceof RichComposerPane composer) {
                 composer.setSuggestion(suggestion);
@@ -2196,6 +2202,41 @@ public class AiChatPanel
         messageField.requestFocusInWindow();
     }
 
+    void editQuickReplies(java.awt.Window owner) {
+        new QuickReplyDialog(owner, messageField.getFont(), quickReplyStore,
+                replies -> transcript.setQuickReplies(replies, this::quickReply)).setVisible(true);
+    }
+
+    private void quickReply(String prompt, boolean edit) {
+        if (edit) {
+            if (messageField.isEnabled()) {
+                int end = messageField.getDocument().getLength();
+                messageField.setCaretPosition(end);
+                messageField.replaceSelection(end == 0 ? prompt : "\n" + prompt);
+                messageField.requestFocusInWindow();
+            }
+            return;
+        }
+        if (!canSubmit()) {
+            return;
+        }
+        if ((activePlanReview != null && activePlanReview.isPending())
+                || (activeQuestion != null && activeQuestion.isPending())) {
+            DsToast.info(this, "Answer the pending Agent question or review before sending a quick reply.");
+            return;
+        }
+        if (armedRecordingDirectory() != null) {
+            DsToast.info(this, "Finish or cancel recording before sending a quick reply.");
+            return;
+        }
+        if (!SpendGuard.getInstance().permit()) {
+            refreshContextStats();
+            return;
+        }
+        // Submit independently of any draft, rich mentions or pending attachments.
+        submit(captureSubmission(prompt, prompt, List.of(), null));
+    }
+
     private void retryChat(RetryPrompt prompt) {
         if (prompt == retryPrompt && !isRequestBusy() && !confirmingQueueDiscard
                 && (!submissions.hasPending() || submissions.isPaused())) {
@@ -3219,7 +3260,7 @@ public class AiChatPanel
             String visible = run.shown.accept(token);
             if (!visible.isEmpty()) {
                 run.visible.append(visible);
-                transcript.updateImmediateReply(run.card, visible, false);
+                transcript.appendImmediateReply(run.card, visible);
             }
         }
     }
@@ -3231,7 +3272,7 @@ public class AiChatPanel
         }
         run.stopped = true;
         Telemetry.record(TelemetryFeature.OUTCOME_CANCELLED);
-        transcript.updateImmediateReply(run.card, immediateAnswer(run, false), true);
+        transcript.finishImmediateReply(run.card, immediateAnswer(run, false), false);
         if (run.cancel != null) {
             try {
                 run.cancel.run();
@@ -3245,7 +3286,7 @@ public class AiChatPanel
     /** An unfinished reply keeps only what was shown, so a half-written tag stays hidden. */
     private static String immediateAnswer(RunningChat run, boolean complete) {
         String answer = complete ? NextStep.parse(run.answer.toString()).text() : run.visible.toString();
-        if (!answer.isEmpty()) {
+        if (!answer.isBlank()) {
             return answer;
         }
         return run.stopped ? STOPPED_REPLY : org.qainsights.jmeter.ai.service.HistoryWindow.FAILED_REPLY;
@@ -3257,10 +3298,12 @@ public class AiChatPanel
             return;
         }
         String answer = immediateAnswer(run, error == null && !run.stopped);
+        boolean completed = error == null && !run.stopped
+                && !org.qainsights.jmeter.ai.service.HistoryWindow.FAILED_REPLY.equals(answer);
         if (!run.stopped) {
             String rendered = error == null ? answer : answer + "\n\n"
                     + org.qainsights.jmeter.ai.utils.ProviderErrors.describe(error);
-            transcript.updateImmediateReply(run.card, rendered, true);
+            transcript.finishImmediateReply(run.card, rendered, completed);
             if (error != null) {
                 submissions.pause();
             } else {
@@ -3275,7 +3318,7 @@ public class AiChatPanel
         TestPlanContext currentPlan = planRoot != null && planRoot == currentPlanRoot()
                 ? TestPlanContext.current() : TestPlanContext.NONE;
         conversationTracker.addConcurrentAnswer(run.historyIndex, answer, run.submission.chat().plan(), currentPlan,
-                getPickerModel(), attachmentRegistry.all());
+                getPickerModel(), attachmentRegistry.all(), completed);
         immediateChats.forEach((laterId, later) -> {
             if (laterId > id) {
                 later.historyIndex++;
@@ -3580,6 +3623,11 @@ public class AiChatPanel
      */
     @Override
     public void processAiResponse(String response) {
+        processAiResponse(response, false);
+    }
+
+    @Override
+    public void processAiResponse(String response, boolean accepted) {
         runOnEdt(() -> {
             if (response == null || response.isEmpty()) {
                 transcript.addSystemMessage(
@@ -3597,7 +3645,7 @@ public class AiChatPanel
 
             // Add the AI response to the chat
             log.info("Appending AI response to chat");
-            transcript.addAssistantMessage(takeNextSteps(response));
+            transcript.addAssistantMessage(takeNextSteps(response), accepted);
 
             SwingUtilities.invokeLater(() -> {
                 playResponseChime();
@@ -3686,7 +3734,7 @@ public class AiChatPanel
         String partial = transcript.abandonStream(true);
         firstTokenReceived = false;
         if (conversationTracker.history().size() == requestHistorySize && conversationTracker.lastTurnIsUser()) {
-            addToConversationHistory(partial.isBlank() ? STOPPED_REPLY : partial);
+            addToConversationHistory(partial.isBlank() ? STOPPED_REPLY : partial, false);
         }
         appendMessageToChat("\nResponse stopped.");
         hideStopButton();
@@ -3778,6 +3826,15 @@ public class AiChatPanel
 
     @Override
     public void onStreamComplete(String fullResponse) {
+        finishStream(fullResponse, true);
+    }
+
+    @Override
+    public void onStreamIncomplete(String fullResponse) {
+        finishStream(fullResponse, false);
+    }
+
+    private void finishStream(String fullResponse, boolean successful) {
         int generation = streamGeneration.get();
         Runnable finish = () -> {
             if (generation != streamGeneration.get()) {
@@ -3787,12 +3844,12 @@ public class AiChatPanel
             // Re-render the streamed card with full markdown so code blocks
             // get their styled panel with the Copy button.
             nextStepFilter = new NextStep.StreamFilter();
-            transcript.completeStream(takeNextSteps(fullResponse));
+            transcript.completeStream(takeNextSteps(fullResponse), successful);
             firstTokenReceived = false;
             hideStopButton();
             setInputEnabled(true, !hasFocusedTranscriptSelection());
             refreshContextStats();
-            requestFinished(true);
+            requestFinished(successful);
         };
         if (streamingChat && SwingUtilities.isEventDispatchThread()) {
             finish.run();
@@ -3822,7 +3879,7 @@ public class AiChatPanel
             hideStopButton();
             String partial = transcript.abandonStream(false);
             if (!partial.isBlank() && conversationTracker.lastTurnIsUser()) {
-                addToConversationHistory(partial);
+                addToConversationHistory(partial, false);
             }
             onWorkerError(logMessage, e, userMessage, failedModel);
         });
@@ -3998,6 +4055,13 @@ public class AiChatPanel
     @Override
     public void addToConversationHistory(String entry) {
         addConversationTurn("assistant", NextStep.parse(entry).text());
+    }
+
+    @Override
+    public void addToConversationHistory(String entry, boolean completed) {
+        conversationTracker.addTurn("assistant", NextStep.parse(entry).text(), modelSelectorPanel.getSelectedModel(),
+                attachmentRegistry.all(), completed);
+        refreshContextStats();
     }
 
     private void addConversationTurn(String role, String entry) {
@@ -4407,23 +4471,28 @@ public class AiChatPanel
      */
     @Override
     public void onWorkerSuccess(String response) {
-        showWorkerResponse(response);
         // Several non-streaming adapters return a formatted error instead of throwing.
-        requestFinished(response != null && !response.isBlank()
-                && !response.startsWith("Error:") && !response.startsWith("Error generating response:"));
+        boolean success = isSuccessfulResponse(response);
+        showWorkerResponse(response, success);
+        requestFinished(success);
+    }
+
+    static boolean isSuccessfulResponse(String response) {
+        return response != null && !response.isBlank()
+                && !response.startsWith("Error:") && !response.startsWith("Error generating response:");
     }
 
     @Override
     public void onCommandRejected(String response) {
-        showWorkerResponse(response);
+        showWorkerResponse(response, false);
         requestFinished(false);
     }
 
-    private void showWorkerResponse(String response) {
+    private void showWorkerResponse(String response, boolean accepted) {
         removeLoadingIndicator();
         runOnEdt(() -> transcript.finishReasoning());
         showNonStreamReasoning();
-        processAiResponse(response);
+        processAiResponse(response, accepted);
         StarterAiService freeService = nonStreamFreeResponse.getAndSet(null);
         runOnEdt(() -> showFreeConnectAction(freeService));
     }

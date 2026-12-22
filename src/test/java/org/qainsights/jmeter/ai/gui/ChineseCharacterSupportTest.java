@@ -212,7 +212,7 @@ class ChineseCharacterSupportTest {
         verify(cb).appendStreamToken(token1);
         verify(cb).appendStreamToken(token2);
         // The fully assembled Chinese response must be stored in history
-        verify(cb).addToConversationHistory(fullReply);
+        verify(cb).addToConversationHistory(fullReply, true);
         verify(cb).onStreamComplete(fullReply);
     }
 
