@@ -44,9 +44,10 @@ class NextStepTest {
 
     @Test
     void recoversTruncatedSuggestionsWithPerformanceThresholds() {
-        String suggestion = "Check p95 < 200 ms and errors <1%";
-        assertEquals(new NextStep.Reply("Done.", List.of(suggestion)),
-                NextStep.parse("Done.\n<next>" + suggestion + "</next"));
+        for (String suggestion : List.of("Check p95 < 200 ms and errors <1%", "Use (?<!test) in the extractor")) {
+            assertEquals(new NextStep.Reply("Done.", List.of(suggestion)),
+                    NextStep.parse("Done.\n<next>" + suggestion + "</next"));
+        }
     }
 
     @Test

@@ -29,7 +29,8 @@ public final class NextStep {
     static final int MAX_LENGTH = 300;
     private static final String OPEN = "<next>";
     private static final String CLOSE = "</next>";
-    private static final Pattern XML_MARKUP = Pattern.compile("<[!?]|</?[\\p{L}_:][^<>]*>");
+    private static final Pattern XML_MARKUP = Pattern.compile(
+            "<!--|<!\\[CDATA\\[|<!DOCTYPE\\s|<\\?[\\p{L}_:]|</?[\\p{L}_:][^<>]*>");
     private static final Parser MARKDOWN_PARSER = Parser.builder().build();
 
     private NextStep() {
