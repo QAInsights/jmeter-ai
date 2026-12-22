@@ -50,6 +50,19 @@ class NextStepTest {
     }
 
     @Test
+    void closingFenceMustMatchTheOpeningMarkerAndBeAtLeastAsLong() {
+        String tag = "\n<next>Run it</next";
+        for (String marker : List.of("````", "~~~~")) {
+            String code = "Example:\n" + marker + "xml\n" + marker.substring(1);
+            assertEquals(code + tag, NextStep.parse(code + tag).text());
+            for (String closing : List.of(marker, marker + marker)) {
+                String answer = code + "\n" + closing;
+                assertEquals(new NextStep.Reply(answer, List.of("Run it")), NextStep.parse(answer + tag));
+            }
+        }
+    }
+
+    @Test
     void preservesTruncatedXmlExamples() {
         for (String xml : List.of("<next>value</next", "Use <next>value</next", "XML:\n<next><id>5</id></next",
                 "Example:\n```xml\n<next>value</next", "Use <next>value</nextItem> in XML.")) {
