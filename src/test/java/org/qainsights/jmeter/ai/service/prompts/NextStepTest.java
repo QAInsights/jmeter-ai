@@ -43,6 +43,13 @@ class NextStepTest {
     }
 
     @Test
+    void recoversTruncatedSuggestionsWithPerformanceThresholds() {
+        String suggestion = "Check p95 < 200 ms and errors <1%";
+        assertEquals(new NextStep.Reply("Done.", List.of(suggestion)),
+                NextStep.parse("Done.\n<next>" + suggestion + "</next"));
+    }
+
+    @Test
     void preservesTruncatedXmlExamples() {
         for (String xml : List.of("<next>value</next", "Use <next>value</next", "XML:\n<next><id>5</id></next",
                 "Example:\n```xml\n<next>value</next", "Use <next>value</nextItem> in XML.")) {

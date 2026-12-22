@@ -2,6 +2,7 @@ package org.qainsights.jmeter.ai.service.prompts;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 import org.qainsights.jmeter.ai.utils.AiConfig;
 
 /**
@@ -26,6 +27,7 @@ public final class NextStep {
     static final int MAX_LENGTH = 300;
     private static final String OPEN = "<next>";
     private static final String CLOSE = "</next>";
+    private static final Pattern XML_TAG = Pattern.compile("</?[\\p{L}_:][^<>]*>");
 
     private NextStep() {
     }
@@ -74,7 +76,7 @@ public final class NextStep {
         // Only recover a missing bracket on a separate suggestion line after an answer.
         // Inline XML and unfinished code samples can also end in "</next".
         if (closeLength < CLOSE.length() && (answer.isEmpty() || trimmed.charAt(open - 1) != '\n'
-                || content.isBlank() || content.contains("<") || insideCodeFence(answer))) {
+                || content.isBlank() || XML_TAG.matcher(content).find() || insideCodeFence(answer))) {
             return new Reply(reply, List.of());
         }
         List<String> suggestions = new ArrayList<>();
