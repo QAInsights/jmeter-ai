@@ -24,7 +24,6 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import org.qainsights.jmeter.ai.service.attach.AttachmentMarkerParser;
-import org.qainsights.jmeter.ai.service.prompts.NextStep;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -815,14 +814,9 @@ public final class ConversationStore {
     private static ConversationSession fromJson(JsonNode root) {
         List<ConversationSession.Turn> turns = new ArrayList<>();
         for (JsonNode node : root.path("turns")) {
-            String role = node.path("role").asText(turns.size() % 2 == 0 ? "user" : "assistant");
-            String text = node.path("text").asText("");
-            // Older versions saved suggestions whose closing tag lacked its last bracket.
-            if ("assistant".equals(role) && !text.stripTrailing().endsWith(">")) {
-                text = NextStep.parse(text).text();
-            }
             turns.add(new ConversationSession.Turn(
-                    role, text,
+                    node.path("role").asText(turns.size() % 2 == 0 ? "user" : "assistant"),
+                    node.path("text").asText(""),
                     node.path("ts").asLong(0L),
                     switch (node.path("undoMarker").asText()) {
                         case "REVERTED_REQUEST" -> ConversationSession.UndoMarker.REVERTED_REQUEST;

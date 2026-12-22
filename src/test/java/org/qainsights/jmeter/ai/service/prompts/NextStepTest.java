@@ -40,8 +40,14 @@ class NextStepTest {
         assertEquals(new NextStep.Reply(answer, List.of(suggestion)), NextStep.parse(response));
         JMeterUtils.setProperty(NextStep.ENABLED_KEY, "false");
         assertEquals(new NextStep.Reply(answer, List.of()), NextStep.parse(response));
-        String xml = "Use <next>value</nextItem> in XML.";
-        assertEquals(xml, NextStep.parse(xml).text());
+    }
+
+    @Test
+    void preservesTruncatedXmlExamples() {
+        for (String xml : List.of("<next>value</next", "Use <next>value</next", "XML:\n<next><id>5</id></next",
+                "Example:\n```xml\n<next>value</next", "Use <next>value</nextItem> in XML.")) {
+            assertEquals(new NextStep.Reply(xml, List.of()), NextStep.parse(xml));
+        }
     }
 
     @Test

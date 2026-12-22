@@ -70,6 +70,13 @@ public final class NextStep {
             return new Reply(reply, List.of());
         }
         String content = trimmed.substring(open + OPEN.length(), close);
+        String answer = reply.substring(0, open).stripTrailing();
+        // Only recover a missing bracket on a separate suggestion line after an answer.
+        // Inline XML and unfinished code samples can also end in "</next".
+        if (closeLength < CLOSE.length() && (answer.isEmpty() || trimmed.charAt(open - 1) != '\n'
+                || content.isBlank() || content.contains("<") || insideCodeFence(answer))) {
+            return new Reply(reply, List.of());
+        }
         List<String> suggestions = new ArrayList<>();
         if (enabled()) {
             for (String line : content.split("\\R")) {
@@ -81,7 +88,22 @@ public final class NextStep {
                 }
             }
         }
-        return new Reply(reply.substring(0, open).stripTrailing(), List.copyOf(suggestions));
+        return new Reply(answer, List.copyOf(suggestions));
+    }
+
+    private static boolean insideCodeFence(String answer) {
+        String fence = null;
+        for (String line : answer.split("\\R")) {
+            String stripped = line.stripLeading();
+            if (fence != null) {
+                if (stripped.startsWith(fence) && stripped.substring(fence.length()).isBlank()) {
+                    fence = null;
+                }
+            } else if (stripped.startsWith("```") || stripped.startsWith("~~~")) {
+                fence = stripped.substring(0, 3);
+            }
+        }
+        return fence != null;
     }
 
     private static int lastIndexOf(String text, String tag, int from) {
