@@ -73,6 +73,7 @@ class NextStepTest {
     void preservesTruncatedXmlExamples() {
         for (String xml : List.of("<next>value</next", "Use <next>value</next", "XML:\n<next><id>5</id></next",
                 "XML:\n<next><!-- sample --></next", "XML:\n<next><![CDATA[value]]></next",
+                "Example:\n```xml\n<next>value\n```\nClose it with </next",
                 "Example:\n```xml\n<next>value</next", "Use <next>value</nextItem> in XML.")) {
             assertEquals(new NextStep.Reply(xml, List.of()), NextStep.parse(xml));
         }

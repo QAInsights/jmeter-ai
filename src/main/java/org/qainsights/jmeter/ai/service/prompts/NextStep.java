@@ -80,7 +80,8 @@ public final class NextStep {
         // Inline XML and unfinished code samples can also end in "</next".
         if (closeLength < CLOSE.length() && (answer.isEmpty() || trimmed.charAt(open - 1) != '\n'
                 || content.isBlank() || XML_MARKUP.matcher(content).find()
-                || MARKDOWN_PARSER.parse(trimmed).getLastChild() instanceof FencedCodeBlock)) {
+                || MARKDOWN_PARSER.parse(trimmed.substring(0, open + OPEN.length())).getLastChild()
+                        instanceof FencedCodeBlock)) {
             return new Reply(reply, List.of());
         }
         List<String> suggestions = new ArrayList<>();
