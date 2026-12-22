@@ -154,6 +154,29 @@ class QuickReplyTest {
     }
 
     @Test
+    void shiftSpaceTargetsOnlyTheVisibleReplyUnderThePointer() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            var edits = new ArrayList<String>();
+            var strip = new QuickReplyStrip(QuickReplyStore.Settings.DEFAULTS, QuickReply::message, (text, edit) -> {
+                assertTrue(edit);
+                edits.add(text);
+            }, new Font(Font.DIALOG, Font.PLAIN, 14));
+            strip.setSize(strip.getPreferredSize());
+            strip.doLayout();
+            var no = strip.getComponent(1);
+            var pointer = new java.awt.Point(no.getX() + no.getWidth() / 2, no.getY() + no.getHeight() / 2);
+            assertFalse(QuickReplyStrip.editAt(strip, pointer));
+            strip.setRevealed(true);
+            assertFalse(QuickReplyStrip.editAt(strip, null));
+            assertFalse(QuickReplyStrip.editAt(strip, new java.awt.Point(0, 0)));
+            assertTrue(QuickReplyStrip.editAt(strip, pointer));
+            no.setEnabled(false);
+            assertFalse(QuickReplyStrip.editAt(strip, pointer));
+            assertEquals(List.of("No."), edits);
+        });
+    }
+
+    @Test
     void allLucideIconsLoadAndButtonsFitNarrowPanelsAtBothZoomLevels() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             for (var symbol : QuickReply.Symbol.values()) {
