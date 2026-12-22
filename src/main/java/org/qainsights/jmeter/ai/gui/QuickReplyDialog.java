@@ -19,6 +19,7 @@ import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
+import org.qainsights.jmeter.ai.gui.ds.DsCheckBox;
 import org.qainsights.jmeter.ai.gui.ds.DsDialog;
 import org.qainsights.jmeter.ai.gui.ds.DsField;
 import org.qainsights.jmeter.ai.gui.ds.DsScrollPane;
@@ -39,9 +40,10 @@ final class QuickReplyDialog extends DsDialog {
     private final JLabel error = new JLabel(" ");
     private int selected;
 
-    QuickReplyDialog(Window owner, Font font, QuickReplyStore store, Consumer<List<QuickReply>> onSave) {
-        super(owner, "Quick replies", "Click to send a message. Shift-click to edit it first.", null, true, true);
-        replies = new ArrayList<>(store.load());
+    QuickReplyDialog(Window owner, Font font, QuickReplyStore store, Consumer<QuickReplyStore.Settings> onSave) {
+        super(owner, "Quick replies", "Choose up to seven shortcuts for your answers.", null, true, true);
+        var settings = store.load();
+        replies = new ArrayList<>(settings.replies());
         JPanel body = panel();
         body.setBorder(BorderFactory.createEmptyBorder(
                 UiTokens.SPACE_4, UiTokens.SPACE_4, UiTokens.SPACE_4, UiTokens.SPACE_4));
@@ -81,7 +83,24 @@ final class QuickReplyDialog extends DsDialog {
         order.add(earlier);
         order.add(later);
         order.add(remove);
-        footer.add(order, BorderLayout.NORTH);
+        DsCheckBox sendImmediately = new DsCheckBox("Send immediately", settings.sendImmediately());
+        sendImmediately.setFont(UiTokens.body(font));
+        JLabel hint = new JLabel();
+        hint.setFont(UiTokens.caption(font));
+        Runnable updateHint = () -> {
+            String text = sendImmediately.isSelected()
+                    ? "Click or press Space to send. Shift-click or Shift+Space to edit."
+                    : "Click or press Space to add the reply to your draft.";
+            hint.setText(text);
+            sendImmediately.getAccessibleContext().setAccessibleDescription(text);
+        };
+        sendImmediately.addItemListener(e -> updateHint.run());
+        updateHint.run();
+        JPanel options = panel();
+        options.add(order, BorderLayout.NORTH);
+        options.add(sendImmediately, BorderLayout.CENTER);
+        options.add(hint, BorderLayout.SOUTH);
+        footer.add(options, BorderLayout.NORTH);
         error.setForeground(ThemeColors.error());
         footer.add(error, BorderLayout.CENTER);
 
@@ -90,6 +109,7 @@ final class QuickReplyDialog extends DsDialog {
         reset.addActionListener(e -> {
             replies.clear();
             replies.addAll(QuickReply.DEFAULTS);
+            sendImmediately.setSelected(QuickReplyStore.Settings.DEFAULTS.sendImmediately());
             select(0);
         });
         actions.add(reset, BorderLayout.WEST);
@@ -102,8 +122,9 @@ final class QuickReplyDialog extends DsDialog {
                 return;
             }
             try {
-                store.save(replies);
-                onSave.accept(List.copyOf(replies));
+                var updated = new QuickReplyStore.Settings(replies, sendImmediately.isSelected());
+                store.save(updated);
+                onSave.accept(updated);
                 dispose();
             } catch (IOException ex) {
                 DsToast.error(this, "Could not save quick replies. Check your home folder permissions.");

@@ -1102,7 +1102,9 @@ class AiChatPanelTest {
     @Test
     void quickRepliesPreserveDraftAndAttachmentsAndRespectPlanReview() throws Exception {
         onEdtWithPanelConfig(() -> {
-            try (var dispatchers = mockConstruction(CommandDispatcher.class);
+            try (var stores = mockConstruction(QuickReplyStore.class,
+                         (store, context) -> when(store.load()).thenReturn(QuickReplyStore.Settings.DEFAULTS));
+                 var dispatchers = mockConstruction(CommandDispatcher.class);
                  var toast = mockStatic(org.qainsights.jmeter.ai.gui.ds.DsToast.class)) {
                 AiChatPanel panel = queueTestPanel();
                 var dispatcher = dispatchers.constructed().get(0);

@@ -20,19 +20,24 @@ class QuickReplyTest {
     void savesCustomOrderAndMultilineMessagesAndFallsBackOnInvalidSettings(@TempDir Path dir) throws Exception {
         Path file = dir.resolve("quick-replies.json");
         var store = new QuickReplyStore(file);
-        assertEquals(7, store.load().size());
-        assertEquals("Yes", store.load().get(0).label());
-        assertEquals("No", store.load().get(1).label());
+        assertTrue(store.load().sendImmediately());
+        assertEquals(7, store.load().replies().size());
+        assertEquals("Yes", store.load().replies().get(0).label());
+        assertEquals("No", store.load().replies().get(1).label());
         QuickReply custom = new QuickReply(QuickReply.Symbol.CODE, "Sample", "Show me an example.\nUse Groovy.");
         List<QuickReply> replies = List.of(custom, QuickReply.DEFAULTS.get(1));
-        store.save(replies);
-        assertEquals(replies, new QuickReplyStore(file).load());
-        assertThrows(IllegalArgumentException.class, () -> store.save(Collections.nCopies(8, custom)));
-        assertEquals(replies, store.load());
+        Files.writeString(file, new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(replies));
+        assertEquals(new QuickReplyStore.Settings(replies, true), store.load());
+        var settings = new QuickReplyStore.Settings(replies, false);
+        store.save(settings);
+        assertEquals(settings, new QuickReplyStore(file).load());
+        assertThrows(IllegalArgumentException.class,
+                () -> new QuickReplyStore.Settings(Collections.nCopies(8, custom), false));
+        assertEquals(settings, store.load());
         Files.writeString(file, "[null]");
-        assertEquals(QuickReply.DEFAULTS, store.load());
+        assertEquals(QuickReplyStore.Settings.DEFAULTS, store.load());
         Files.writeString(file, "{");
-        assertEquals(QuickReply.DEFAULTS, store.load());
+        assertEquals(QuickReplyStore.Settings.DEFAULTS, store.load());
     }
 
     @Test
@@ -52,7 +57,7 @@ class QuickReplyTest {
     void rejectedCommandsAndRestoredFailurePlaceholdersDoNotOfferShortcuts() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             var view = new TranscriptView(new Font(Font.DIALOG, Font.PLAIN, 14));
-            view.setQuickReplies(QuickReply.DEFAULTS, (text, edit) -> {});
+            view.setQuickReplies(QuickReplyStore.Settings.DEFAULTS, (text, edit) -> {});
             view.addAssistantMessage("Select a sampler first.", false);
             view.restoreAssistantMessage(AiChatPanel.STOPPED_REPLY);
             view.restoreAssistantMessage(org.qainsights.jmeter.ai.service.HistoryWindow.FAILED_REPLY);
@@ -79,7 +84,10 @@ class QuickReplyTest {
         SwingUtilities.invokeAndWait(() -> {
             var view = new TranscriptView(new Font(Font.DIALOG, Font.PLAIN, 14));
             var sent = new ArrayList<String>();
-            view.setQuickReplies(QuickReply.DEFAULTS, (text, edit) -> sent.add(text));
+            view.setQuickReplies(QuickReplyStore.Settings.DEFAULTS, (text, edit) -> {
+                assertFalse(edit);
+                sent.add(text);
+            });
             view.addUserMessage("Show p95");
             assertFalse(view.getCard(0).actionsBar().hasQuickReplies());
             view.beginAssistantStream();
@@ -110,9 +118,22 @@ class QuickReplyTest {
             assertEquals("Regarding your earlier answer “First answer”:\nYes.", sent.get(1));
             var immediate = view.beginImmediateReply("Chat", () -> {});
             view.finishImmediateReply(immediate, "Failed", false);
-            view.setQuickReplies(List.of(QuickReply.DEFAULTS.get(1)), (text, edit) -> sent.add(text));
+            var draftOnly = new QuickReplyStore.Settings(List.of(QuickReply.DEFAULTS.get(1)), false);
+            var edits = new ArrayList<String>();
+            view.setQuickReplies(draftOnly, (text, edit) -> {
+                assertTrue(edit);
+                edits.add(text);
+            });
             assertFalse(immediate.actionsBar().hasQuickReplies());
             assertEquals(1, strip(bar).getComponentCount());
+            var no = (JButton) strip(bar).getComponent(0);
+            assertTrue(no.getToolTipText().contains("Add to draft"));
+            assertTrue(no.getAccessibleContext().getAccessibleName().contains("Add to draft"));
+            no.doClick(0);
+            assertEquals("Regarding your earlier answer “First answer”:\nNo.", edits.get(0));
+            view.addAssistantMessage("New answer");
+            ((JButton) strip(view.getCard(4).actionsBar()).getComponent(0)).doClick(0);
+            assertEquals("No.", edits.get(1));
         });
     }
 
@@ -120,7 +141,7 @@ class QuickReplyTest {
     void shiftSpaceEditsTheFocusedShortcutInsteadOfSending() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             var edits = new ArrayList<String>();
-            var strip = new QuickReplyStrip(QuickReply.DEFAULTS, QuickReply::message, (text, edit) -> {
+            var strip = new QuickReplyStrip(QuickReplyStore.Settings.DEFAULTS, QuickReply::message, (text, edit) -> {
                 assertTrue(edit);
                 edits.add(text);
             }, new Font(Font.DIALOG, Font.PLAIN, 14));
@@ -140,7 +161,7 @@ class QuickReplyTest {
             }
             for (int size : List.of(14, 18)) {
                 var view = new TranscriptView(new Font(Font.DIALOG, Font.PLAIN, size));
-                view.setQuickReplies(QuickReply.DEFAULTS, (text, edit) -> {});
+                view.setQuickReplies(QuickReplyStore.Settings.DEFAULTS, (text, edit) -> {});
                 view.setRetryHandler(() -> {});
                 view.addAssistantMessage("Show more?");
                 var bar = view.getCard(0).actionsBar();

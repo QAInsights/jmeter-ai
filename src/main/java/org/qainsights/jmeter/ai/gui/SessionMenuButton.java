@@ -233,8 +233,8 @@ class SessionMenuButton extends QuietButton {
                 QuietButton customize = new QuietButton("Customize…");
                 customize.addActionListener(e -> chat.editQuickReplies((java.awt.Window) dialog));
                 rows.add(new SettingsDialog.Setting("Quick replies",
-                        "Choose up to seven shortcuts to send from a response.",
-                        "message prompt icon hover shortcuts", customize));
+                        "Choose up to seven shortcuts and whether to send immediately.",
+                        "message prompt icon hover shortcuts draft edit send immediately", customize));
             }
             rows.addAll(SettingsDialog.spendLimits(dialog, UserPropertiesWriter.resolve()));
             return rows;

@@ -8,7 +8,6 @@ import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
-import java.util.List;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
 import javax.swing.AbstractAction;
@@ -22,15 +21,15 @@ import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 final class QuickReplyStrip extends JPanel {
     private boolean revealed;
 
-    QuickReplyStrip(List<QuickReply> replies, Function<QuickReply, String> prompt,
+    QuickReplyStrip(QuickReplyStore.Settings settings, Function<QuickReply, String> prompt,
                     BiConsumer<String, Boolean> submit, Font font) {
         super(new WrapLayout(FlowLayout.LEFT, 0, 0));
         setOpaque(false);
         setBorder(BorderFactory.createEmptyBorder(1, 1, 1, 1));
-        for (QuickReply reply : replies) {
-            ReplyButton button = new ReplyButton(reply, prompt);
+        for (QuickReply reply : settings.replies()) {
+            ReplyButton button = new ReplyButton(reply, prompt, settings.sendImmediately());
             button.addActionListener(event -> submit.accept(prompt.apply(reply),
-                    (event.getModifiers() & ActionEvent.SHIFT_MASK) != 0));
+                    !settings.sendImmediately() || (event.getModifiers() & ActionEvent.SHIFT_MASK) != 0));
             button.getInputMap().put(KeyStroke.getKeyStroke(KeyEvent.VK_SPACE, KeyEvent.SHIFT_DOWN_MASK), "editReply");
             button.getActionMap().put("editReply", new AbstractAction() {
                 @Override
@@ -104,16 +103,21 @@ final class QuickReplyStrip extends JPanel {
         private final QuickReply reply;
         private final Function<QuickReply, String> prompt;
 
-        ReplyButton(QuickReply reply, Function<QuickReply, String> prompt) {
+        private final boolean sendImmediately;
+
+        ReplyButton(QuickReply reply, Function<QuickReply, String> prompt, boolean sendImmediately) {
             super(reply.label().equals("Yes") || reply.label().equals("No") ? reply.label() : "");
             this.reply = reply;
             this.prompt = prompt;
+            this.sendImmediately = sendImmediately;
             compact();
             setBorder(BorderFactory.createEmptyBorder());
             round();
             setIconTextGap(UiTokens.SPACE_1);
-            getAccessibleContext().setAccessibleName("Send quick reply: " + reply.label());
-            getAccessibleContext().setAccessibleDescription(reply.message() + " Shift-click or Shift+Space to edit.");
+            String action = sendImmediately ? "Send quick reply: " : "Add to draft: ";
+            getAccessibleContext().setAccessibleName(action + reply.label());
+            getAccessibleContext().setAccessibleDescription(reply.message()
+                    + (sendImmediately ? " Shift-click or Shift+Space to edit." : ""));
             // Register with ToolTipManager. The quote depends on whether newer turns exist.
             javax.swing.ToolTipManager.sharedInstance().registerComponent(this);
         }
@@ -126,7 +130,8 @@ final class QuickReplyStrip extends JPanel {
             String text = prompt.apply(reply);
             String width = text.length() > 50 ? " width='260'" : "";
             return "<html><body" + width + "><b>" + WelcomeCardSpec.escapeHtml(reply.label())
-                    + "</b> · Shift-click or Shift+Space to edit<br>Send: "
+                    + (sendImmediately ? "</b> · Shift-click or Shift+Space to edit<br>Send: "
+                            : "</b><br>Add to draft: ")
                     + WelcomeCardSpec.escapeHtml(text).replace("\n", "<br>") + "</body></html>";
         }
 

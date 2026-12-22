@@ -55,7 +55,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
     private WelcomePanel welcomePanel;
     private Consumer<WelcomeUseCaseGrid.UseCase> welcomeUseCaseHandler;
     private Consumer<FollowUpChipsPanel.Suggestion> followUpHandler;
-    private List<QuickReply> quickReplies = QuickReply.DEFAULTS;
+    private QuickReplyStore.Settings quickReplies = QuickReplyStore.Settings.DEFAULTS;
     private BiConsumer<String, Boolean> quickReplyHandler;
     private FollowUpChipsPanel followUpChipsPanel;
     private Consumer<String> nextStepSink;
@@ -140,8 +140,8 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         this.followUpHandler = handler;
     }
 
-    void setQuickReplies(List<QuickReply> replies, BiConsumer<String, Boolean> handler) {
-        quickReplies = replies;
+    void setQuickReplies(QuickReplyStore.Settings settings, BiConsumer<String, Boolean> handler) {
+        quickReplies = settings;
         quickReplyHandler = handler;
         for (MessageCard card : cards) {
             if (card.actionsBar().hasQuickReplies()) {

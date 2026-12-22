@@ -18,29 +18,41 @@ final class QuickReplyStore {
         this.path = path.toAbsolutePath();
     }
 
-    List<QuickReply> load() {
+    record Settings(List<QuickReply> replies, boolean sendImmediately) {
+        static final Settings DEFAULTS = new Settings(QuickReply.DEFAULTS, true);
+
+        Settings {
+            if (replies == null || replies.isEmpty() || replies.size() > QuickReply.LIMIT
+                    || replies.stream().anyMatch(java.util.Objects::isNull)) {
+                throw new IllegalArgumentException("Choose between one and seven quick replies.");
+            }
+            replies = List.copyOf(replies);
+        }
+    }
+
+    Settings load() {
         if (Files.exists(path)) {
             try {
-                QuickReply[] replies = JSON.readValue(path.toFile(), QuickReply[].class);
-                if (replies != null && replies.length > 0 && replies.length <= QuickReply.LIMIT
-                        && java.util.Arrays.stream(replies).allMatch(java.util.Objects::nonNull)) {
-                    return List.of(replies);
+                var data = JSON.readTree(path.toFile());
+                if (data.isArray()) {
+                    // Earlier versions saved just the shortcuts and always sent on click.
+                    return new Settings(java.util.Arrays.asList(JSON.treeToValue(data, QuickReply[].class)), true);
                 }
-            } catch (IOException e) {
+                if (data.path("sendImmediately").isBoolean()) {
+                    return JSON.treeToValue(data, Settings.class);
+                }
+            } catch (IOException | IllegalArgumentException e) {
                 LoggerFactory.getLogger(QuickReplyStore.class).warn("Could not read quick replies, using defaults");
             }
         }
-        return QuickReply.DEFAULTS;
+        return Settings.DEFAULTS;
     }
 
-    void save(List<QuickReply> replies) throws IOException {
-        if (replies.isEmpty() || replies.size() > QuickReply.LIMIT) {
-            throw new IllegalArgumentException("Choose between one and seven quick replies.");
-        }
+    void save(Settings settings) throws IOException {
         Files.createDirectories(path.getParent());
         Path tmp = Files.createTempFile(path.getParent(), "quick-replies-", ".tmp");
         try {
-            JSON.writerWithDefaultPrettyPrinter().writeValue(tmp.toFile(), List.copyOf(replies));
+            JSON.writerWithDefaultPrettyPrinter().writeValue(tmp.toFile(), settings);
             try {
                 Files.move(tmp, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
             } catch (AtomicMoveNotSupportedException e) {
