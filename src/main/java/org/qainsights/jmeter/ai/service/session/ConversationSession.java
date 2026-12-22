@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import org.qainsights.jmeter.ai.service.attach.Attachment;
+import org.qainsights.jmeter.ai.service.prompts.NextStep;
 
 /**
  * One chat conversation as a persistable value: the explicit user/assistant
@@ -249,6 +250,13 @@ public final class ConversationSession {
         return turns.stream()
                 .filter(turn -> turn.undoMarker() != UndoMarker.UNDO_NOTE)
                 .map(turn -> {
+                    // Hide truncated suggestions saved by older versions only in the display copy.
+                    if ("assistant".equals(turn.role()) && turn.text() != null && !turn.text().stripTrailing().endsWith(">")) {
+                        String answer = NextStep.parse(turn.text()).text();
+                        if (!answer.equals(turn.text())) {
+                            return new Turn(turn.role(), answer, turn.timestamp(), turn.undoMarker(), turn.completed());
+                        }
+                    }
                     if (turn.undoMarker() == UndoMarker.REVERTED_REQUEST && turn.text() != null) {
                         String stripped = ConversationTracker.stripRevertedRequestPrefix(turn.text());
                         if (!stripped.equals(turn.text())) {

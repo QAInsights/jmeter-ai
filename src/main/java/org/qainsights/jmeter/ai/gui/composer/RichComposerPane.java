@@ -49,7 +49,7 @@ public class RichComposerPane extends JTextPane {
     private final int columns;
     private String placeholder = "";
     private String suggestion = "";
-    private boolean swallowTypedTab;
+    private char suppressTypedChar;
     private boolean transforming;
     private boolean tokenizeScheduled;
     private int lastInsertEnd = -1;
@@ -226,10 +226,20 @@ public class RichComposerPane extends JTextPane {
 
     @Override
     protected void processKeyEvent(KeyEvent event) {
+        if (suppressTypedChar != 0) {
+            char expected = suppressTypedChar;
+            suppressTypedChar = 0;
+            if (event.getID() == KeyEvent.KEY_TYPED && event.getKeyChar() == expected) {
+                event.consume();
+                return;
+            }
+        }
         if (event.getID() == KeyEvent.KEY_PRESSED && event.getModifiersEx() == 0 && suggestionShown()) {
             int key = event.getKeyCode();
             if (key == KeyEvent.VK_TAB || key == KeyEvent.VK_RIGHT) {
-                swallowTypedTab = key == KeyEvent.VK_TAB;
+                if (key == KeyEvent.VK_TAB) {
+                    suppressTypedChar = '\t';
+                }
                 String accepted = suggestion;
                 setSuggestion(null);
                 setText(accepted);
@@ -243,14 +253,12 @@ public class RichComposerPane extends JTextPane {
                 return;
             }
         }
-        if (swallowTypedTab && event.getID() != KeyEvent.KEY_PRESSED) {
-            swallowTypedTab = false;
-            if (event.getID() == KeyEvent.KEY_TYPED && event.getKeyChar() == '\t') {
-                event.consume();
-                return;
-            }
-        }
         super.processKeyEvent(event);
+        // A handled Shift+Space press can still produce a separate typed space in the editor.
+        if (event.isConsumed() && event.getID() == KeyEvent.KEY_PRESSED
+                && event.getKeyCode() == KeyEvent.VK_SPACE && event.isShiftDown()) {
+            suppressTypedChar = ' ';
+        }
     }
 
     public void setExactMentionResolver(Function<String, Optional<ElementMention>> resolver) {

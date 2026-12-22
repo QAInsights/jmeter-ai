@@ -312,6 +312,30 @@ class RichComposerPaneTest {
     }
 
     @Test
+    void consumedShiftSpaceDoesNotLeaveASpaceAfterTheReply() throws Exception {
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            RichComposerPane pane = new RichComposerPane(3, 6, 20);
+            pane.setText("Draft");
+            pane.addKeyListener(new java.awt.event.KeyAdapter() {
+                @Override
+                public void keyPressed(java.awt.event.KeyEvent event) {
+                    event.consume();
+                    pane.setText("Draft\nNo.");
+                }
+            });
+            pane.processKeyEvent(new java.awt.event.KeyEvent(pane, java.awt.event.KeyEvent.KEY_PRESSED, 0,
+                    java.awt.event.KeyEvent.SHIFT_DOWN_MASK, java.awt.event.KeyEvent.VK_SPACE, ' '));
+            pane.processKeyEvent(new java.awt.event.KeyEvent(pane, java.awt.event.KeyEvent.KEY_TYPED, 0,
+                    java.awt.event.KeyEvent.SHIFT_DOWN_MASK, java.awt.event.KeyEvent.VK_UNDEFINED, ' '));
+            assertEquals("Draft\nNo.", pane.getText());
+            pane.setCaretPosition(pane.getDocument().getLength());
+            pane.processKeyEvent(new java.awt.event.KeyEvent(pane, java.awt.event.KeyEvent.KEY_TYPED, 0, 0,
+                    java.awt.event.KeyEvent.VK_UNDEFINED, ' '));
+            assertEquals("Draft\nNo. ", pane.getText());
+        });
+    }
+
+    @Test
     void suggestionIsIgnoredOnceTextIsTypedAndEscapeDismissesIt() {
         RichComposerPane pane = new RichComposerPane(3, 6, 20);
         pane.setSuggestion("Run it");

@@ -1,10 +1,12 @@
 package org.qainsights.jmeter.ai.gui;
 
+import java.awt.Container;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.awt.Point;
 import java.awt.RenderingHints;
 import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
@@ -14,11 +16,13 @@ import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
 import javax.swing.JPanel;
 import javax.swing.KeyStroke;
+import javax.swing.SwingUtilities;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 
 /** Reserve the same space at rest and on hover, including when the action row wraps. */
 final class QuickReplyStrip extends JPanel {
+    static final KeyStroke EDIT_KEY = KeyStroke.getKeyStroke(KeyEvent.VK_SPACE, KeyEvent.SHIFT_DOWN_MASK);
     private boolean revealed;
 
     QuickReplyStrip(QuickReplyStore.Settings settings, Function<QuickReply, String> prompt,
@@ -27,19 +31,29 @@ final class QuickReplyStrip extends JPanel {
         setOpaque(false);
         setBorder(BorderFactory.createEmptyBorder(1, 1, 1, 1));
         for (QuickReply reply : settings.replies()) {
-            ReplyButton button = new ReplyButton(reply, prompt, settings.sendImmediately());
+            ReplyButton button = new ReplyButton(reply, prompt, settings.sendImmediately(),
+                    () -> submit.accept(prompt.apply(reply), true));
             button.addActionListener(event -> submit.accept(prompt.apply(reply),
                     !settings.sendImmediately() || (event.getModifiers() & ActionEvent.SHIFT_MASK) != 0));
-            button.getInputMap().put(KeyStroke.getKeyStroke(KeyEvent.VK_SPACE, KeyEvent.SHIFT_DOWN_MASK), "editReply");
+            button.getInputMap().put(EDIT_KEY, "editReply");
             button.getActionMap().put("editReply", new AbstractAction() {
                 @Override
                 public void actionPerformed(ActionEvent event) {
-                    submit.accept(prompt.apply(reply), true);
+                    button.edit.run();
                 }
             });
             add(button);
         }
         applyFont(font);
+    }
+
+    static boolean editAt(Container transcript, Point pointer) {
+        if (pointer == null || !(SwingUtilities.getDeepestComponentAt(transcript, pointer.x, pointer.y)
+                instanceof ReplyButton button) || !button.isEnabled()) {
+            return false;
+        }
+        button.edit.run();
+        return true;
     }
 
     void applyFont(Font font) {
@@ -104,12 +118,14 @@ final class QuickReplyStrip extends JPanel {
         private final Function<QuickReply, String> prompt;
 
         private final boolean sendImmediately;
+        private final Runnable edit;
 
-        ReplyButton(QuickReply reply, Function<QuickReply, String> prompt, boolean sendImmediately) {
+        ReplyButton(QuickReply reply, Function<QuickReply, String> prompt, boolean sendImmediately, Runnable edit) {
             super(reply.label().equals("Yes") || reply.label().equals("No") ? reply.label() : "");
             this.reply = reply;
             this.prompt = prompt;
             this.sendImmediately = sendImmediately;
+            this.edit = edit;
             compact();
             setBorder(BorderFactory.createEmptyBorder());
             round();

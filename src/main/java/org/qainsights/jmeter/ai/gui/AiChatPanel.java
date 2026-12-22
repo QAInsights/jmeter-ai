@@ -2067,6 +2067,16 @@ public class AiChatPanel
         }
     }
 
+    @Override
+    protected boolean processKeyBinding(KeyStroke key, KeyEvent event, int condition, boolean pressed) {
+        // Swing gives the focused reply first chance. Hovering alone leaves focus in the composer.
+        if (condition == WHEN_ANCESTOR_OF_FOCUSED_COMPONENT && pressed && QuickReplyStrip.EDIT_KEY.equals(key)
+                && messageField.isEnabled() && QuickReplyStrip.editAt(transcript, transcript.getMousePosition(true))) {
+            return true;
+        }
+        return super.processKeyBinding(key, event, condition, pressed);
+    }
+
     private void registerPanelShortcuts() {
         int mask = Constants.REDO_KEY_STROKE.getModifiers();
         InputMap windowInputs = getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW);

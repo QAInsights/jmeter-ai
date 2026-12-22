@@ -2,6 +2,9 @@ package org.qainsights.jmeter.ai.service.prompts;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
+import org.commonmark.node.FencedCodeBlock;
+import org.commonmark.parser.Parser;
 import org.qainsights.jmeter.ai.utils.AiConfig;
 
 /**
@@ -26,6 +29,9 @@ public final class NextStep {
     static final int MAX_LENGTH = 300;
     private static final String OPEN = "<next>";
     private static final String CLOSE = "</next>";
+    private static final Pattern XML_MARKUP = Pattern.compile(
+            "<!--|<!\\[CDATA\\[|<!DOCTYPE\\s|<\\?[\\p{L}_:]|</?[\\p{L}_:][^<>]*>");
+    private static final Parser MARKDOWN_PARSER = Parser.builder().build();
 
     private NextStep() {
     }
@@ -59,12 +65,26 @@ public final class NextStep {
             return new Reply(null, List.of());
         }
         String trimmed = reply.stripTrailing();
-        int close = trimmed.length() - CLOSE.length();
-        int open = close < 0 ? -1 : lastIndexOf(trimmed, OPEN, close - OPEN.length());
-        if (open < 0 || !trimmed.regionMatches(true, close, CLOSE, 0, CLOSE.length())) {
+        // Some providers truncate the last '>' of the closing tag. Require the full tag name.
+        int closeLength = trimmed.endsWith(">") ? CLOSE.length() : CLOSE.length() - 1;
+        int close = trimmed.length() - closeLength;
+        if (!trimmed.regionMatches(true, close, CLOSE, 0, closeLength)) {
+            return new Reply(reply, List.of());
+        }
+        int open = lastIndexOf(trimmed, OPEN, close - OPEN.length());
+        if (open < 0) {
             return new Reply(reply, List.of());
         }
         String content = trimmed.substring(open + OPEN.length(), close);
+        String answer = reply.substring(0, open).stripTrailing();
+        // Only recover a missing bracket on a separate suggestion line after an answer.
+        // Inline XML and unfinished code samples can also end in "</next".
+        if (closeLength < CLOSE.length() && (answer.isEmpty() || trimmed.charAt(open - 1) != '\n'
+                || content.isBlank() || XML_MARKUP.matcher(content).find()
+                || MARKDOWN_PARSER.parse(trimmed.substring(0, open + OPEN.length())).getLastChild()
+                        instanceof FencedCodeBlock)) {
+            return new Reply(reply, List.of());
+        }
         List<String> suggestions = new ArrayList<>();
         if (enabled()) {
             for (String line : content.split("\\R")) {
@@ -76,7 +96,7 @@ public final class NextStep {
                 }
             }
         }
-        return new Reply(reply.substring(0, open).stripTrailing(), List.copyOf(suggestions));
+        return new Reply(answer, List.copyOf(suggestions));
     }
 
     private static int lastIndexOf(String text, String tag, int from) {

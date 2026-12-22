@@ -31,6 +31,56 @@ class NextStepTest {
     }
 
     @Test
+    void hidesASuggestionMissingOnlyTheLastClosingBracket() {
+        String answer = "• Use Thread Group with Ramp-Up and Constant Throughput Timer for 100 RPS over 10 mins  \n"
+                + "• Add Constant Throughput Timer to manage load during ramp-up phase  \n"
+                + "• Ensure HTTP Request Defaults set for consistent headers and timeouts";
+        String suggestion = "Run it with 5 users and show me the failed samples";
+        String response = answer + "  \n\n<next>" + suggestion + "</next  \n";
+        assertEquals(new NextStep.Reply(answer, List.of(suggestion)), NextStep.parse(response));
+        JMeterUtils.setProperty(NextStep.ENABLED_KEY, "false");
+        assertEquals(new NextStep.Reply(answer, List.of()), NextStep.parse(response));
+    }
+
+    @Test
+    void recoversTruncatedSuggestionsWithPerformanceThresholds() {
+        for (String suggestion : List.of("Check p95 < 200 ms and errors <1%", "Use (?<!test) in the extractor")) {
+            assertEquals(new NextStep.Reply("Done.", List.of(suggestion)),
+                    NextStep.parse("Done.\n<next>" + suggestion + "</next"));
+        }
+    }
+
+    @Test
+    void recoversSuggestionAfterCodeNestedInAList() {
+        String answer = "1. Example\n\n   ```xml\n    <sample/>\n    ```";
+        assertEquals(new NextStep.Reply(answer, List.of("Run it")),
+                NextStep.parse(answer + "\n\n<next>Run it</next"));
+    }
+
+    @Test
+    void closingFenceMustMatchTheOpeningMarkerAndBeAtLeastAsLong() {
+        String tag = "\n<next>Run it</next";
+        for (String marker : List.of("````", "~~~~")) {
+            String code = "Example:\n" + marker + "xml\n" + marker.substring(1);
+            assertEquals(code + tag, NextStep.parse(code + tag).text());
+            for (String closing : List.of(marker, marker + marker)) {
+                String answer = code + "\n" + closing;
+                assertEquals(new NextStep.Reply(answer, List.of("Run it")), NextStep.parse(answer + tag));
+            }
+        }
+    }
+
+    @Test
+    void preservesTruncatedXmlExamples() {
+        for (String xml : List.of("<next>value</next", "Use <next>value</next", "XML:\n<next><id>5</id></next",
+                "XML:\n<next><!-- sample --></next", "XML:\n<next><![CDATA[value]]></next",
+                "Example:\n```xml\n<next>value\n```\nClose it with </next",
+                "Example:\n```xml\n<next>value</next", "Use <next>value</nextItem> in XML.")) {
+            assertEquals(new NextStep.Reply(xml, List.of()), NextStep.parse(xml));
+        }
+    }
+
+    @Test
     void readsUpToThreeAlternativesAndDropsListMarkersAndDuplicates() {
         NextStep.Reply reply = NextStep.parse("Done.\n<NEXT>\n- Run it\n2. Add  an assertion\nRun it\n* Save\nFourth\n</NEXT>");
         assertEquals(List.of("Run it", "Add an assertion", "Save"), reply.suggestions());
