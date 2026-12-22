@@ -151,7 +151,11 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
     }
 
     private void offerQuickReplies(MessageCard card) {
-        if (quickReplyHandler == null || card.getText().isBlank()) {
+        String answer = card.getText();
+        if (quickReplyHandler == null || !AiChatPanel.isSuccessfulResponse(answer)
+                || AiChatPanel.STOPPED_REPLY.equals(answer)
+                || org.qainsights.jmeter.ai.service.HistoryWindow.FAILED_REPLY.equals(answer)
+                || answer.startsWith("Recording failed")) {
             return;
         }
         card.setQuickReplies(new QuickReplyStrip(quickReplies,
@@ -280,13 +284,19 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
 
     /** Adds a complete assistant message (markdown-rendered). */
     void addAssistantMessage(String markdown) {
+        addAssistantMessage(markdown, true);
+    }
+
+    void addAssistantMessage(String markdown, boolean accepted) {
         finishActivityIfRunning();
         MessageCard card = new MessageCard(
             MessageCard.Role.ASSISTANT, baseFont, messageProcessor
         );
         card.setTimestamp(java.time.Instant.now(), assistantMetadataPrefix());
         card.setMarkdownContent(markdown);
-        offerQuickReplies(card);
+        if (accepted) {
+            offerQuickReplies(card);
+        }
         addCard(card);
         attachRetryToLatestAssistant(card);
         showFollowUpChips(markdown);

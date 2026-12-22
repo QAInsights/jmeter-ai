@@ -3619,6 +3619,10 @@ public class AiChatPanel
      */
     @Override
     public void processAiResponse(String response) {
+        processAiResponse(response, true);
+    }
+
+    private void processAiResponse(String response, boolean accepted) {
         runOnEdt(() -> {
             if (response == null || response.isEmpty()) {
                 transcript.addSystemMessage(
@@ -3636,7 +3640,7 @@ public class AiChatPanel
 
             // Add the AI response to the chat
             log.info("Appending AI response to chat");
-            transcript.addAssistantMessage(takeNextSteps(response));
+            transcript.addAssistantMessage(takeNextSteps(response), accepted);
 
             SwingUtilities.invokeLater(() -> {
                 playResponseChime();
@@ -4446,23 +4450,28 @@ public class AiChatPanel
      */
     @Override
     public void onWorkerSuccess(String response) {
-        showWorkerResponse(response);
         // Several non-streaming adapters return a formatted error instead of throwing.
-        requestFinished(response != null && !response.isBlank()
-                && !response.startsWith("Error:") && !response.startsWith("Error generating response:"));
+        boolean success = isSuccessfulResponse(response);
+        showWorkerResponse(response, success);
+        requestFinished(success);
+    }
+
+    static boolean isSuccessfulResponse(String response) {
+        return response != null && !response.isBlank()
+                && !response.startsWith("Error:") && !response.startsWith("Error generating response:");
     }
 
     @Override
     public void onCommandRejected(String response) {
-        showWorkerResponse(response);
+        showWorkerResponse(response, false);
         requestFinished(false);
     }
 
-    private void showWorkerResponse(String response) {
+    private void showWorkerResponse(String response, boolean accepted) {
         removeLoadingIndicator();
         runOnEdt(() -> transcript.finishReasoning());
         showNonStreamReasoning();
-        processAiResponse(response);
+        processAiResponse(response, accepted);
         StarterAiService freeService = nonStreamFreeResponse.getAndSet(null);
         runOnEdt(() -> showFreeConnectAction(freeService));
     }
