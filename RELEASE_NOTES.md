@@ -1,17 +1,14 @@
-## Feather Wand - JMeter AI Agent v4.0.9
+## Feather Wand - JMeter AI Agent v4.0.10
 
 ### What's new
 
-- **Full-window Agent view.** Press Ctrl+Shift+J (⌘⇧J on macOS) to give your conversation and chat history the full JMeter window. Switch back to the IDE with your draft, queued messages and running reply intact.
-- **Peek plan.** Open the live test tree beside the conversation, including unsaved edits. In Review mode, see which elements the Agent proposes to add, change, move or remove before you decide. Pin the tree to keep it open or select **Edit in IDE** to open an element in JMeter.
-- **Read-only Chat.** Chat now includes a short outline of the open plan by default. Ask questions in plain English without changing the plan. For edits, choose **Switch to Agent mode and send** with a supported model. To omit the outline, set `jmeter.ai.chat.plan_outline=false`.
-- **Spend limits.** Set optional limits on estimated AI costs per conversation, day or month in **Settings → Spend limits**. Feather Wand warns you at 80% and pauses before the next model call when you reach a limit. Stop or continue for that conversation. Use `@usage` to see your totals.
+- **Quick replies.** Hover over a completed answer or tab to its actions to reveal shortcuts for common follow-ups. Click or press **Space** to send one immediately, or **Shift-click** and **Shift+Space** to add it to your draft. Replies to earlier answers include a short quote, so the model knows which answer you mean.
+- **Your own shortcuts.** Open **More actions → Settings → Quick replies → Customize** to edit, reorder or restore up to seven replies. Each shortcut has a Lucide icon, a label of up to 20 characters and a message of up to 280 characters, stored locally in `~/.jmeter-ai/quick-replies.json`.
 
 ### Improvements and fixes
 
-- **Chat controls.** Resize the message box, adjust thinking effort beside supported models and queue a follow-up while keeping **Stop** available. Controls wrap in narrow panels.
-- **Workload Preflight.** Results distinguish warnings from checks that could not be verified. After fixing a finding, reopen the same Thread Group with the same workload shape and generator mode and select **Recheck**. [Try the missing CSV example](https://github.com/QAInsights/jmeter-ai/tree/v4.0.9/examples/preflight).
-- **Plan review.** Pending changes stay available when JMeter omits the default enabled flag on an element.
-- **Settings and layout.** Telemetry controls now sit under **Privacy**. Switching back from Agent view restores the previous panel layout and avoids a flash with floating panels.
+- **Review before sending.** Clear **Send immediately** in the Quick replies settings to make every shortcut append to the composer instead of sending.
+- **Keyboard access.** Focus a quick reply and press **Space** to use it, or **Shift+Space** to edit it first.
+- **Reliable replies.** Quick replies stay with completed answers across session restores and panel resizing. Failed or rejected responses do not offer stale prompts.
 
-[Full comparison with v4.0.8](https://github.com/QAInsights/jmeter-ai/compare/v4.0.8...v4.0.9)
+[Full comparison with v4.0.9](https://github.com/QAInsights/jmeter-ai/compare/v4.0.9...v4.0.10)

@@ -10,7 +10,7 @@ beforeEach(async () => {
 });
 
 describe("GET /v1/welcome", () => {
-	it.each(["4.0.5", "4.0.6", "4.0.7", "4.0.8", "4.0.9-rc.1"])("offers the latest release to %s", async version => {
+	it.each(["4.0.5", "4.0.6", "4.0.7", "4.0.8", "4.0.9", "4.0.10-rc.1"])("offers the latest release to %s", async version => {
 		const oldRes = await SELF.fetch(`https://example.com/v1/welcome?version=${version}`);
 		expect(oldRes.status).toBe(200);
 		expect(oldRes.headers.get("Cache-Control")).toContain("max-age=");
@@ -19,9 +19,9 @@ describe("GET /v1/welcome", () => {
 			version: number; latestVersion?: string; releaseUrl?: string; cards: WelcomeCard[];
 		}>();
 		expect(oldBody.version).toBe(1);
-		expect(oldBody.latestVersion).toBe("4.0.9");
+		expect(oldBody.latestVersion).toBe("4.0.10");
 		expect(oldBody.releaseUrl).toBe("https://jmeter.ai/products/feather-wand/changelog/");
-		expect(oldBody.cards.map(c => c.id)).toEqual(["upgrade_4_0_9", "p95_bench", "feedback"]);
+		expect(oldBody.cards.map(c => c.id)).toEqual(["upgrade_4_0_10", "p95_bench", "feedback"]);
 		expect(oldBody.cards[0].title).toContain(oldBody.latestVersion);
 		expect(oldBody.cards[0].url).toBe("https://jmeter.ai/products/feather-wand/changelog/");
 		expect(oldBody.cards[1].url).toBe("https://p95.qainsights.com/");
@@ -31,7 +31,7 @@ describe("GET /v1/welcome", () => {
 
 	it("omits the upgrade card for current, newer and unknown versions", async () => {
 		for (const url of [
-			"https://example.com/v1/welcome?version=4.0.9",
+			"https://example.com/v1/welcome?version=4.0.10",
 			"https://example.com/v1/welcome?version=4.1.0",
 			"https://example.com/v1/welcome?version=unknown",
 			"https://example.com/v1/welcome",
@@ -41,7 +41,7 @@ describe("GET /v1/welcome", () => {
 			const body = await res.json<{
 				version: number; latestVersion?: string; releaseUrl?: string; cards: WelcomeCard[];
 			}>();
-			expect(body.latestVersion).toBe("4.0.9");
+			expect(body.latestVersion).toBe("4.0.10");
 			expect(body.cards.map(c => c.id)).toEqual(["p95_bench", "feedback"]);
 		}
 	});
