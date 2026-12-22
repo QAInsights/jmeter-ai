@@ -27,7 +27,7 @@ public final class NextStep {
     static final int MAX_LENGTH = 300;
     private static final String OPEN = "<next>";
     private static final String CLOSE = "</next>";
-    private static final Pattern XML_TAG = Pattern.compile("</?[\\p{L}_:][^<>]*>");
+    private static final Pattern XML_MARKUP = Pattern.compile("<[!?]|</?[\\p{L}_:][^<>]*>");
     private static final Pattern FENCE = Pattern.compile(" {0,3}(`{3,}|~{3,})");
 
     private NextStep() {
@@ -77,7 +77,7 @@ public final class NextStep {
         // Only recover a missing bracket on a separate suggestion line after an answer.
         // Inline XML and unfinished code samples can also end in "</next".
         if (closeLength < CLOSE.length() && (answer.isEmpty() || trimmed.charAt(open - 1) != '\n'
-                || content.isBlank() || XML_TAG.matcher(content).find() || insideCodeFence(answer))) {
+                || content.isBlank() || XML_MARKUP.matcher(content).find() || insideCodeFence(answer))) {
             return new Reply(reply, List.of());
         }
         List<String> suggestions = new ArrayList<>();
