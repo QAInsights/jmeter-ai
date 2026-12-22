@@ -229,6 +229,13 @@ class SessionMenuButton extends QuietButton {
             java.util.List<SettingsDialog.Setting> rows = new java.util.ArrayList<>(SettingsDialog.fromMenu(
                     PreferencesMenuBuilder.build(dialogParent, dialog, UserPropertiesWriter.resolve()),
                     telemetryToggleItem(dialog)));
+            if (dialogParent instanceof AiChatPanel chat) {
+                QuietButton customize = new QuietButton("Customize…");
+                customize.addActionListener(e -> chat.editQuickReplies((java.awt.Window) dialog));
+                rows.add(new SettingsDialog.Setting("Quick replies",
+                        "Choose up to seven shortcuts to send from a response.",
+                        "message prompt icon hover shortcuts", customize));
+            }
             rows.addAll(SettingsDialog.spendLimits(dialog, UserPropertiesWriter.resolve()));
             return rows;
         }).setVisible(true);

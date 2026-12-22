@@ -1100,6 +1100,44 @@ class AiChatPanelTest {
     }
 
     @Test
+    void quickRepliesPreserveDraftAndAttachmentsAndRespectPlanReview() throws Exception {
+        onEdtWithPanelConfig(() -> {
+            try (var dispatchers = mockConstruction(CommandDispatcher.class);
+                 var toast = mockStatic(org.qainsights.jmeter.ai.gui.ds.DsToast.class)) {
+                AiChatPanel panel = queueTestPanel();
+                var dispatcher = dispatchers.constructed().get(0);
+                clearInvocations(dispatcher);
+                var transcript = findComponent(panel, TranscriptView.class);
+                transcript.addAssistantMessage("Show the ramp-up?");
+                var composer = findComponent(panel, RichComposerPane.class);
+                composer.setText("Draft");
+                panel.attachmentRegistry().register("notes.txt", "pending",
+                        org.qainsights.jmeter.ai.service.attach.FileContentPreparer.Mode.RAW);
+                var strip = findComponent(panel, QuickReplyStrip.class);
+                var yes = (javax.swing.JButton) strip.getComponent(0);
+                var shift = new java.awt.event.ActionEvent(yes, java.awt.event.ActionEvent.ACTION_PERFORMED,
+                        "edit", java.awt.event.ActionEvent.SHIFT_MASK);
+                for (var listener : yes.getActionListeners()) {
+                    listener.actionPerformed(shift);
+                }
+                assertEquals("Draft\nYes.", composer.getText());
+                verifyNoInteractions(dispatcher);
+                yes.doClick(0);
+                verify(dispatcher).dispatch("Yes.", "Yes.", null);
+                assertEquals("Draft\nYes.", composer.getText());
+                assertEquals(1, panel.attachmentRegistry().pendingCount());
+                panel.requestFinished(true);
+                flushImmediateCallbacks();
+                clearInvocations(dispatcher);
+                panel.appendPlanReview(new PlanReviewCard(new PlanChangeSet(List.of()), ignored -> {}, () -> false));
+                yes.doClick(0);
+                toast.verify(() -> org.qainsights.jmeter.ai.gui.ds.DsToast.info(eq(panel), anyString()));
+                verifyNoInteractions(dispatcher);
+            }
+        });
+    }
+
+    @Test
     void immediateChatDoesNotStopAnAgentWhilePlanReviewIsPending() throws Exception {
         delivery = MessageDelivery.IMMEDIATE;
         streamingEnabled = true;

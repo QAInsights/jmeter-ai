@@ -194,6 +194,23 @@ class MessageCard extends JPanel {
         return actionsBar;
     }
 
+    void setQuickReplies(QuickReplyStrip strip) {
+        if (!actionsBar.hasQuickReplies()) {
+            actionsBar.addComponentListener(new java.awt.event.ComponentAdapter() {
+                @Override
+                public void componentResized(java.awt.event.ComponentEvent event) {
+                    // BoxLayout pins the card height. Re-measure if the action row wrapped.
+                    if (actionsBar.getHeight() != actionsBar.getPreferredSize().height) {
+                        fitRenderedHeight();
+                    }
+                }
+            });
+        }
+        actionsBar.setQuickReplies(strip);
+        installHoverTracking(strip);
+        fitRenderedHeight();
+    }
+
     /** Registers the attachment lookup used to render file chips for {@code [file:<id>]} markers. */
     void setAttachmentLookup(
             java.util.function.Function<String, org.qainsights.jmeter.ai.service.attach.Attachment> lookup) {
@@ -214,7 +231,9 @@ class MessageCard extends JPanel {
     }
 
     void setRetryHandler(Runnable handler) {
-        actionsBar.setRetryHandler(handler);
+        if (actionsBar.setRetryHandler(handler) && actionsBar.hasQuickReplies()) {
+            fitRenderedHeight();
+        }
     }
 
     DsButton addPrimaryAction(String label, Runnable action) {

@@ -53,6 +53,7 @@ import org.qainsights.jmeter.ai.gui.ds.DsPill;
 import org.qainsights.jmeter.ai.gui.theme.MotionTokens;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
+import org.qainsights.jmeter.ai.gui.ds.DsToast;
 import org.qainsights.jmeter.ai.utils.AiConfig;
 import org.qainsights.jmeter.ai.utils.JMeterElementRequestHandler;
 import org.qainsights.jmeter.ai.intellisense.CommandIntellisenseProvider;
@@ -364,6 +365,8 @@ public class AiChatPanel
     private Runnable togglePanelPlacement;
     private Runnable switchWorkspaceView;
     private SessionMenuButton sessionMenu;
+    private final QuickReplyStore quickReplyStore = new QuickReplyStore(
+            java.nio.file.Path.of(System.getProperty("user.home"), ".jmeter-ai", "quick-replies.json"));
     private QuietButton panelPlacementButton;
     private QuietButton agentViewButton;
     private JComboBox<WorkspaceView> workspaceViewModel;
@@ -1115,6 +1118,7 @@ public class AiChatPanel
         transcript = new TranscriptView(font);
         transcript.setWelcomeUseCaseHandler(this::onWelcomeUseCaseSelected);
         transcript.setFollowUpHandler(suggestion -> loadPromptIntoComposer(suggestion.prompt()));
+        transcript.setQuickReplies(quickReplyStore.load(), this::quickReply);
         transcript.setNextStepSink(suggestion -> {
             if (messageField instanceof RichComposerPane composer) {
                 composer.setSuggestion(suggestion);
@@ -2196,6 +2200,41 @@ public class AiChatPanel
         messageField.requestFocusInWindow();
     }
 
+    void editQuickReplies(java.awt.Window owner) {
+        new QuickReplyDialog(owner, messageField.getFont(), quickReplyStore,
+                replies -> transcript.setQuickReplies(replies, this::quickReply)).setVisible(true);
+    }
+
+    private void quickReply(String prompt, boolean edit) {
+        if (edit) {
+            if (messageField.isEnabled()) {
+                int end = messageField.getDocument().getLength();
+                messageField.setCaretPosition(end);
+                messageField.replaceSelection(end == 0 ? prompt : "\n" + prompt);
+                messageField.requestFocusInWindow();
+            }
+            return;
+        }
+        if (!canSubmit()) {
+            return;
+        }
+        if ((activePlanReview != null && activePlanReview.isPending())
+                || (activeQuestion != null && activeQuestion.isPending())) {
+            DsToast.info(this, "Answer the pending Agent question or review before sending a quick reply.");
+            return;
+        }
+        if (armedRecordingDirectory() != null) {
+            DsToast.info(this, "Finish or cancel recording before sending a quick reply.");
+            return;
+        }
+        if (!SpendGuard.getInstance().permit()) {
+            refreshContextStats();
+            return;
+        }
+        // Submit independently of any draft, rich mentions or pending attachments.
+        submit(captureSubmission(prompt, prompt, List.of(), null));
+    }
+
     private void retryChat(RetryPrompt prompt) {
         if (prompt == retryPrompt && !isRequestBusy() && !confirmingQueueDiscard
                 && (!submissions.hasPending() || submissions.isPaused())) {
@@ -3219,7 +3258,7 @@ public class AiChatPanel
             String visible = run.shown.accept(token);
             if (!visible.isEmpty()) {
                 run.visible.append(visible);
-                transcript.updateImmediateReply(run.card, visible, false);
+                transcript.appendImmediateReply(run.card, visible);
             }
         }
     }
@@ -3231,7 +3270,7 @@ public class AiChatPanel
         }
         run.stopped = true;
         Telemetry.record(TelemetryFeature.OUTCOME_CANCELLED);
-        transcript.updateImmediateReply(run.card, immediateAnswer(run, false), true);
+        transcript.finishImmediateReply(run.card, immediateAnswer(run, false), false);
         if (run.cancel != null) {
             try {
                 run.cancel.run();
@@ -3260,7 +3299,7 @@ public class AiChatPanel
         if (!run.stopped) {
             String rendered = error == null ? answer : answer + "\n\n"
                     + org.qainsights.jmeter.ai.utils.ProviderErrors.describe(error);
-            transcript.updateImmediateReply(run.card, rendered, true);
+            transcript.finishImmediateReply(run.card, rendered, error == null && !run.answer.toString().isBlank());
             if (error != null) {
                 submissions.pause();
             } else {

@@ -6,6 +6,7 @@ import java.awt.Dimension;
 import java.awt.Font;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import javax.swing.BorderFactory;
@@ -54,6 +55,8 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
     private WelcomePanel welcomePanel;
     private Consumer<WelcomeUseCaseGrid.UseCase> welcomeUseCaseHandler;
     private Consumer<FollowUpChipsPanel.Suggestion> followUpHandler;
+    private List<QuickReply> quickReplies = QuickReply.DEFAULTS;
+    private BiConsumer<String, Boolean> quickReplyHandler;
     private FollowUpChipsPanel followUpChipsPanel;
     private Consumer<String> nextStepSink;
     private List<String> nextSteps = List.of();
@@ -135,6 +138,26 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
 
     void setFollowUpHandler(Consumer<FollowUpChipsPanel.Suggestion> handler) {
         this.followUpHandler = handler;
+    }
+
+    void setQuickReplies(List<QuickReply> replies, BiConsumer<String, Boolean> handler) {
+        quickReplies = replies;
+        quickReplyHandler = handler;
+        for (MessageCard card : cards) {
+            if (card.actionsBar().hasQuickReplies()) {
+                offerQuickReplies(card);
+            }
+        }
+    }
+
+    private void offerQuickReplies(MessageCard card) {
+        if (quickReplyHandler == null || card.getText().isBlank()) {
+            return;
+        }
+        card.setQuickReplies(new QuickReplyStrip(quickReplies,
+                reply -> !cards.isEmpty() && cards.get(cards.size() - 1) == card
+                        ? reply.message() : reply.forEarlierAnswer(card.getText()),
+                quickReplyHandler, baseFont));
     }
 
     FollowUpChipsPanel followUpChipsPanel() {
@@ -263,6 +286,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         );
         card.setTimestamp(java.time.Instant.now(), assistantMetadataPrefix());
         card.setMarkdownContent(markdown);
+        offerQuickReplies(card);
         addCard(card);
         attachRetryToLatestAssistant(card);
         showFollowUpChips(markdown);
@@ -418,12 +442,16 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         return card;
     }
 
-    void updateImmediateReply(MessageCard card, String text, boolean finished) {
-        if (finished) {
-            card.actionsBar().setStreamStop(null);
-            card.finishStreamingText(text);
-        } else {
-            card.appendRawText(text);
+    void appendImmediateReply(MessageCard card, String text) {
+        card.appendRawText(text);
+        relayout(card);
+    }
+
+    void finishImmediateReply(MessageCard card, String text, boolean successful) {
+        card.actionsBar().setStreamStop(null);
+        card.finishStreamingText(text);
+        if (successful) {
+            offerQuickReplies(card);
         }
         relayout(card);
     }
@@ -443,8 +471,9 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         finishReasoningIfRunning();
         if (streamingCard != null) {
             streamingCard.finishStreamingText(fullMarkdown);
-            relayout(streamingCard);
+            offerQuickReplies(streamingCard);
             attachRetryToLatestAssistant(streamingCard);
+            relayout(streamingCard);
             streamingCard = null;
             showFollowUpChips(fullMarkdown);
         } else if (fullMarkdown != null && !fullMarkdown.isEmpty()) {
