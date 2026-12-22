@@ -62,6 +62,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.api.function.ThrowingSupplier;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -1501,8 +1503,9 @@ class AiChatPanelTest {
         });
     }
 
-    @Test
-    void streamedReplyOffersItsNextStepInTheComposerAndHidesTheTagEverywhere() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"xt>", "xt"})
+    void streamedReplyOffersItsNextStepInTheComposerAndHidesTheTagEverywhere(String ending) throws Exception {
         streamingEnabled = true;
         nextSteps = true;
         record Request(List<String> history, Consumer<String> token, Runnable done) {}
@@ -1530,7 +1533,7 @@ class AiChatPanelTest {
             assertTrue(requests.get(0).history().get(0).startsWith("first question\n\n[Reply format:"));
             assertEquals(List.of("first question"), chat.getConversationHistory());
 
-            for (String token : List.of("Added the sampler.\n\n<ne", "xt>Run it with ", "5 users</next>")) {
+            for (String token : List.of("Added the sampler.\n\n<ne", "xt>Run it with ", "5 users</ne", ending)) {
                 requests.get(0).token().accept(token);
             }
             drainQueueEvents();

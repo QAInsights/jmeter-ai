@@ -45,6 +45,16 @@ class ConversationStoreTest {
     }
 
     @Test
+    void restoresTruncatedSuggestionsOnlyAsPartOfUserInput() {
+        ConversationStore store = new ConversationStore(sessionsDir());
+        String text = "Done.\n<next>Run it</next";
+        store.save(ConversationSession.fromHistory("s1", 1000L, "", List.of(text, text), List.of(), List.of()));
+        ConversationSession restored = store.load("s1").orElseThrow();
+        assertEquals(List.of(text, "Done."), restored.toHistory());
+        assertEquals("Done.", restored.displayTurns().get(1).text());
+    }
+
+    @Test
     void nullUndoMarkerSavesAndReloadsAsAnOrdinaryTurn() {
         ConversationStore store = new ConversationStore(sessionsDir());
         var turn = new ConversationSession.Turn("user", "Ordinary message", 1L, null);

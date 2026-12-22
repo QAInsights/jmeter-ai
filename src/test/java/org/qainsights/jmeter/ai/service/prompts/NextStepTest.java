@@ -31,6 +31,20 @@ class NextStepTest {
     }
 
     @Test
+    void hidesASuggestionMissingOnlyTheLastClosingBracket() {
+        String answer = "• Use Thread Group with Ramp-Up and Constant Throughput Timer for 100 RPS over 10 mins  \n"
+                + "• Add Constant Throughput Timer to manage load during ramp-up phase  \n"
+                + "• Ensure HTTP Request Defaults set for consistent headers and timeouts";
+        String suggestion = "Run it with 5 users and show me the failed samples";
+        String response = answer + "  \n\n<next>" + suggestion + "</next  \n";
+        assertEquals(new NextStep.Reply(answer, List.of(suggestion)), NextStep.parse(response));
+        JMeterUtils.setProperty(NextStep.ENABLED_KEY, "false");
+        assertEquals(new NextStep.Reply(answer, List.of()), NextStep.parse(response));
+        String xml = "Use <next>value</nextItem> in XML.";
+        assertEquals(xml, NextStep.parse(xml).text());
+    }
+
+    @Test
     void readsUpToThreeAlternativesAndDropsListMarkersAndDuplicates() {
         NextStep.Reply reply = NextStep.parse("Done.\n<NEXT>\n- Run it\n2. Add  an assertion\nRun it\n* Save\nFourth\n</NEXT>");
         assertEquals(List.of("Run it", "Add an assertion", "Save"), reply.suggestions());

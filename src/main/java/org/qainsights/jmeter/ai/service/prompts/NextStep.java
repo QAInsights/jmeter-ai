@@ -59,9 +59,14 @@ public final class NextStep {
             return new Reply(null, List.of());
         }
         String trimmed = reply.stripTrailing();
-        int close = trimmed.length() - CLOSE.length();
-        int open = close < 0 ? -1 : lastIndexOf(trimmed, OPEN, close - OPEN.length());
-        if (open < 0 || !trimmed.regionMatches(true, close, CLOSE, 0, CLOSE.length())) {
+        // Some providers truncate the last '>' of the closing tag. Require the full tag name.
+        int closeLength = trimmed.endsWith(">") ? CLOSE.length() : CLOSE.length() - 1;
+        int close = trimmed.length() - closeLength;
+        if (!trimmed.regionMatches(true, close, CLOSE, 0, closeLength)) {
+            return new Reply(reply, List.of());
+        }
+        int open = lastIndexOf(trimmed, OPEN, close - OPEN.length());
+        if (open < 0) {
             return new Reply(reply, List.of());
         }
         String content = trimmed.substring(open + OPEN.length(), close);
