@@ -151,11 +151,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
     }
 
     private void offerQuickReplies(MessageCard card) {
-        String answer = card.getText();
-        if (quickReplyHandler == null || !AiChatPanel.isSuccessfulResponse(answer)
-                || AiChatPanel.STOPPED_REPLY.equals(answer)
-                || org.qainsights.jmeter.ai.service.HistoryWindow.FAILED_REPLY.equals(answer)
-                || answer.startsWith("Recording failed")) {
+        if (quickReplyHandler == null || card.getText().isBlank()) {
             return;
         }
         card.setQuickReplies(new QuickReplyStrip(quickReplies,
@@ -285,6 +281,15 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
     /** Adds a complete assistant message (markdown-rendered). */
     void addAssistantMessage(String markdown) {
         addAssistantMessage(markdown, true);
+    }
+
+    void restoreAssistantMessage(String markdown) {
+        // Saved turns contain only role and text. Live streams have an explicit completion signal.
+        boolean completed = AiChatPanel.isSuccessfulResponse(markdown)
+                && !AiChatPanel.STOPPED_REPLY.equals(markdown)
+                && !org.qainsights.jmeter.ai.service.HistoryWindow.FAILED_REPLY.equals(markdown)
+                && !markdown.startsWith("Recording failed");
+        addAssistantMessage(markdown, completed);
     }
 
     void addAssistantMessage(String markdown, boolean accepted) {

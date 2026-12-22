@@ -596,7 +596,7 @@ public class AiChatPanel
                 transcript.addUserMessage(turn.text());
                 sentMessages.add(turn.text());
             } else {
-                transcript.addAssistantMessage(turn.text());
+                transcript.restoreAssistantMessage(turn.text());
             }
         }
         refreshContextStats();
@@ -3619,7 +3619,7 @@ public class AiChatPanel
      */
     @Override
     public void processAiResponse(String response) {
-        processAiResponse(response, true);
+        processAiResponse(response, response != null && !response.startsWith("Recording failed"));
     }
 
     private void processAiResponse(String response, boolean accepted) {

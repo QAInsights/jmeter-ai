@@ -54,15 +54,18 @@ class QuickReplyTest {
             var view = new TranscriptView(new Font(Font.DIALOG, Font.PLAIN, 14));
             view.setQuickReplies(QuickReply.DEFAULTS, (text, edit) -> {});
             view.addAssistantMessage("Select a sampler first.", false);
-            view.addAssistantMessage(AiChatPanel.STOPPED_REPLY);
-            view.addAssistantMessage(org.qainsights.jmeter.ai.service.HistoryWindow.FAILED_REPLY);
-            view.addAssistantMessage("Error: model unavailable");
-            view.addAssistantMessage("Recording failed: no session");
-            view.addAssistantMessage("Here are the metrics.");
+            view.restoreAssistantMessage(AiChatPanel.STOPPED_REPLY);
+            view.restoreAssistantMessage(org.qainsights.jmeter.ai.service.HistoryWindow.FAILED_REPLY);
+            view.restoreAssistantMessage("Error: model unavailable");
+            view.restoreAssistantMessage("Recording failed: no session");
+            view.restoreAssistantMessage("Here are the metrics.");
             for (int index = 0; index < 5; index++) {
                 assertFalse(view.getCard(index).actionsBar().hasQuickReplies());
             }
             assertTrue(view.getCard(5).actionsBar().hasQuickReplies());
+            view.beginAssistantStream();
+            view.completeStream("Error: connection refused. Check the sampler port.");
+            assertTrue(view.getCard(6).actionsBar().hasQuickReplies());
         });
     }
 
