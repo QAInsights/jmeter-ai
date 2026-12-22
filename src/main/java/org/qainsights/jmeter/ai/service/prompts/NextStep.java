@@ -3,6 +3,8 @@ package org.qainsights.jmeter.ai.service.prompts;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
+import org.commonmark.node.FencedCodeBlock;
+import org.commonmark.parser.Parser;
 import org.qainsights.jmeter.ai.utils.AiConfig;
 
 /**
@@ -28,7 +30,7 @@ public final class NextStep {
     private static final String OPEN = "<next>";
     private static final String CLOSE = "</next>";
     private static final Pattern XML_MARKUP = Pattern.compile("<[!?]|</?[\\p{L}_:][^<>]*>");
-    private static final Pattern FENCE = Pattern.compile(" {0,3}(`{3,}|~{3,})");
+    private static final Parser MARKDOWN_PARSER = Parser.builder().build();
 
     private NextStep() {
     }
@@ -77,7 +79,8 @@ public final class NextStep {
         // Only recover a missing bracket on a separate suggestion line after an answer.
         // Inline XML and unfinished code samples can also end in "</next".
         if (closeLength < CLOSE.length() && (answer.isEmpty() || trimmed.charAt(open - 1) != '\n'
-                || content.isBlank() || XML_MARKUP.matcher(content).find() || insideCodeFence(answer))) {
+                || content.isBlank() || XML_MARKUP.matcher(content).find()
+                || MARKDOWN_PARSER.parse(trimmed).getLastChild() instanceof FencedCodeBlock)) {
             return new Reply(reply, List.of());
         }
         List<String> suggestions = new ArrayList<>();
@@ -92,22 +95,6 @@ public final class NextStep {
             }
         }
         return new Reply(answer, List.copyOf(suggestions));
-    }
-
-    private static boolean insideCodeFence(String answer) {
-        String fence = null;
-        for (String line : answer.split("\\R")) {
-            var marker = FENCE.matcher(line);
-            if (!marker.lookingAt()) {
-                continue;
-            }
-            if (fence == null) {
-                fence = marker.group(1);
-            } else if (marker.group(1).startsWith(fence) && line.substring(marker.end()).isBlank()) {
-                fence = null;
-            }
-        }
-        return fence != null;
     }
 
     private static int lastIndexOf(String text, String tag, int from) {

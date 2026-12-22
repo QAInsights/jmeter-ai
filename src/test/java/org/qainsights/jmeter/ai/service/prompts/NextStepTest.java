@@ -50,6 +50,13 @@ class NextStepTest {
     }
 
     @Test
+    void recoversSuggestionAfterCodeNestedInAList() {
+        String answer = "1. Example\n\n   ```xml\n    <sample/>\n    ```";
+        assertEquals(new NextStep.Reply(answer, List.of("Run it")),
+                NextStep.parse(answer + "\n\n<next>Run it</next"));
+    }
+
+    @Test
     void closingFenceMustMatchTheOpeningMarkerAndBeAtLeastAsLong() {
         String tag = "\n<next>Run it</next";
         for (String marker : List.of("````", "~~~~")) {
