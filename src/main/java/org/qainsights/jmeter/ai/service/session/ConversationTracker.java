@@ -49,7 +49,8 @@ public final class ConversationTracker {
     private final java.util.function.Supplier<TestPlanContext> testPlanSupplier;
     private final List<String> history = new ArrayList<>();
     private final List<String> roles = new ArrayList<>();
-    private final List<Long> timestamps = new ArrayList<>();
+    private record TurnInfo(long timestamp, Boolean completed) {}
+    private final List<TurnInfo> turnInfo = new ArrayList<>();
     private final List<UndoMarker> undoMarkers = new ArrayList<>();
     private String sessionId;
     private long createdAt;
@@ -130,11 +131,15 @@ public final class ConversationTracker {
 
     /** Appends a turn and autosaves the session. */
     public void addTurn(String role, String entry, String model, List<Attachment> attachments) {
+        addTurn(role, entry, model, attachments, null);
+    }
+
+    public void addTurn(String role, String entry, String model, List<Attachment> attachments, Boolean completed) {
         synchronized (this) {
             boolean firstTurn = history.isEmpty();
             history.add(entry);
             roles.add(role);
-            timestamps.add(System.currentTimeMillis());
+            turnInfo.add(new TurnInfo(System.currentTimeMillis(), completed));
             undoMarkers.add(UndoMarker.NONE);
             captureTestPlanIfNeededLocked(firstTurn, safeTestPlanContext());
             if (!customTitle && title.isEmpty() && "user".equals(role)) {
@@ -160,7 +165,7 @@ public final class ConversationTracker {
             index = history.size();
             history.add(prompt);
             roles.add("user");
-            timestamps.add(sentAt);
+            turnInfo.add(new TurnInfo(sentAt, null));
             undoMarkers.add(UndoMarker.NONE);
             captureTestPlanIfNeededLocked(index == 0, plan);
             if (!customTitle && title.isEmpty()) {
@@ -175,11 +180,16 @@ public final class ConversationTracker {
     /** Saves the response directly after its prompt, recognizing a first save of the same plan. */
     public void addConcurrentAnswer(int promptIndex, String answer, TestPlanContext planAtSend,
             TestPlanContext samePlanNow, String model, List<Attachment> attachments) {
+        addConcurrentAnswer(promptIndex, answer, planAtSend, samePlanNow, model, attachments, null);
+    }
+
+    public void addConcurrentAnswer(int promptIndex, String answer, TestPlanContext planAtSend,
+            TestPlanContext samePlanNow, String model, List<Attachment> attachments, Boolean completed) {
         synchronized (this) {
             int index = promptIndex + 1;
             history.add(index, answer);
             roles.add(index, "assistant");
-            timestamps.add(index, System.currentTimeMillis());
+            turnInfo.add(index, new TurnInfo(System.currentTimeMillis(), completed));
             undoMarkers.add(index, UndoMarker.NONE);
             if (testPlanKey.equals(planAtSend.key()) && samePlanNow.isPresent()
                     && !samePlanNow.key().startsWith("unsaved:")) {
@@ -209,11 +219,11 @@ public final class ConversationTracker {
             undoMarkers.set(requestIndex, UndoMarker.REVERTED_REQUEST);
             history.subList(replyIndex, nextRequest).clear();
             roles.subList(replyIndex, nextRequest).clear();
-            timestamps.subList(replyIndex, nextRequest).clear();
+            turnInfo.subList(replyIndex, nextRequest).clear();
             undoMarkers.subList(replyIndex, nextRequest).clear();
             history.add(replyIndex, AGENT_UNDO_NOTE);
             roles.add(replyIndex, "assistant");
-            timestamps.add(replyIndex, System.currentTimeMillis());
+            turnInfo.add(replyIndex, new TurnInfo(System.currentTimeMillis(), null));
             undoMarkers.add(replyIndex, UndoMarker.UNDO_NOTE);
             store.save(snapshotLocked(model, attachments));
             changed = true;
@@ -298,7 +308,7 @@ public final class ConversationTracker {
             }
             history.clear();
             roles.clear();
-            timestamps.clear();
+            turnInfo.clear();
             undoMarkers.clear();
             resetSessionState();
         }
@@ -310,7 +320,7 @@ public final class ConversationTracker {
         synchronized (this) {
             history.clear();
             roles.clear();
-            timestamps.clear();
+            turnInfo.clear();
             undoMarkers.clear();
             resetSessionState();
         }
@@ -335,8 +345,8 @@ public final class ConversationTracker {
             history.addAll(session.toHistory());
             roles.clear();
             session.turns().forEach(turn -> roles.add(turn.role()));
-            timestamps.clear();
-            timestamps.addAll(session.turnTimestamps());
+            turnInfo.clear();
+            session.turns().forEach(turn -> turnInfo.add(new TurnInfo(turn.timestamp(), turn.completed())));
             undoMarkers.clear();
             session.turns().forEach(turn -> undoMarkers.add(turn.undoMarker()));
         }
@@ -379,8 +389,9 @@ public final class ConversationTracker {
     private ConversationSession snapshotLocked(String model, List<Attachment> attachments) {
         List<ConversationSession.Turn> turns = new ArrayList<>(history.size());
         for (int i = 0; i < history.size(); i++) {
-            turns.add(new ConversationSession.Turn(roles.get(i), history.get(i), timestamps.get(i),
-                    undoMarkers.get(i)));
+            TurnInfo info = turnInfo.get(i);
+            turns.add(new ConversationSession.Turn(roles.get(i), history.get(i), info.timestamp(),
+                    undoMarkers.get(i), info.completed()));
         }
         return ConversationSession.fromTurns(sessionId, createdAt, System.currentTimeMillis(),
                 model, title, customTitle, pinned, archived, testPlanKey, testPlanName, turns, attachments);

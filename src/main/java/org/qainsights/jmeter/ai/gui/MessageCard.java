@@ -200,7 +200,7 @@ class MessageCard extends JPanel {
                 @Override
                 public void componentResized(java.awt.event.ComponentEvent event) {
                     // BoxLayout pins the card height. Re-measure if the action row wrapped.
-                    if (actionsBar.getHeight() != actionsBar.getPreferredSize().height) {
+                    if (getMaximumSize().height != getPreferredSize().height) {
                         fitRenderedHeight();
                     }
                 }

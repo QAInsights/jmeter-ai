@@ -17,8 +17,8 @@ public final class ConversationSession {
         NONE, REVERTED_REQUEST, UNDO_NOTE
     }
 
-    /** One turn of the conversation. Role is {@code "user"} or {@code "assistant"}. */
-    public record Turn(String role, String text, long timestamp, UndoMarker undoMarker) {
+    /** Completion is unknown for legacy turns and is omitted for user prompts. */
+    public record Turn(String role, String text, long timestamp, UndoMarker undoMarker, Boolean completed) {
         public Turn {
             if (undoMarker == null) {
                 undoMarker = UndoMarker.NONE;
@@ -27,6 +27,10 @@ public final class ConversationSession {
 
         public Turn(String role, String text, long timestamp) {
             this(role, text, timestamp, UndoMarker.NONE);
+        }
+
+        public Turn(String role, String text, long timestamp, UndoMarker undoMarker) {
+            this(role, text, timestamp, undoMarker, null);
         }
     }
 

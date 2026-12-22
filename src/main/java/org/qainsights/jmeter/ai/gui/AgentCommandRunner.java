@@ -403,14 +403,18 @@ final class AgentCommandRunner {
                     }
                     cb.removeLoadingIndicator();
                     cb.hideStopButton();
-                    if (streamFinalText && failed.get() && outcome != TelemetryFeature.OUTCOME_FALLBACK) {
-                        cb.onStreamIncomplete(response);
-                    } else if (streamFinalText) {
-                        cb.onStreamComplete(response);
+                    if (streamFinalText) {
+                        boolean completed = !failed.get() || outcome == TelemetryFeature.OUTCOME_FALLBACK;
+                        if (completed) {
+                            cb.onStreamComplete(response);
+                        } else {
+                            cb.onStreamIncomplete(response);
+                        }
+                        cb.addToConversationHistory(response, completed);
                     } else {
                         cb.onWorkerSuccess(response);
+                        cb.addToConversationHistory(response);
                     }
-                    cb.addToConversationHistory(response);
                     if (offeredFix.get()) {
                         cb.offerMakeItPass();
                     }

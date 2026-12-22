@@ -284,7 +284,7 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
     }
 
     void restoreAssistantMessage(String markdown) {
-        // Saved turns contain only role and text. Live streams have an explicit completion signal.
+        // Older sessions lack an explicit completion status.
         boolean completed = AiChatPanel.isSuccessfulResponse(markdown)
                 && !AiChatPanel.STOPPED_REPLY.equals(markdown)
                 && !org.qainsights.jmeter.ai.service.HistoryWindow.FAILED_REPLY.equals(markdown)

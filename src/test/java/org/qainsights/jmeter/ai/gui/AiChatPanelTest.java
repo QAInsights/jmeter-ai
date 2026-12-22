@@ -975,6 +975,39 @@ class AiChatPanelTest {
     }
 
     @Test
+    void restoredShortcutsFollowCompletionEvenForPartialTextAndTroubleshootingAnswers() throws Exception {
+        delivery = MessageDelivery.IMMEDIATE;
+        streamingEnabled = true;
+        onEdtWithPanelConfig(() -> {
+            var requests = new java.util.ArrayList<ImmediateRequest>();
+            AiChatPanel chat = immediateTestPanel(requests);
+            send(chat, "first");
+            send(chat, "second");
+            send(chat, "third");
+            requests.get(0).token().accept("Partial text");
+            flushImmediateCallbacks();
+            var view = findComponent(chat, TranscriptView.class);
+            findButtonByText(view, "Stop").doClick(0);
+            requests.get(0).done().run();
+            requests.get(1).token().accept("Error: connection refused. Check the port.");
+            requests.get(1).done().run();
+            requests.get(2).token().accept("<next>Run it</next>");
+            requests.get(2).done().run();
+            flushImmediateCallbacks();
+            assertFalse(view.getCard(5).actionsBar().hasQuickReplies());
+
+            var saved = ConversationStore.open().load(chat.buildSession().id()).orElseThrow();
+            var reopened = queueTestPanel();
+            reopened.restoreSession(saved);
+            var restored = findComponent(reopened, TranscriptView.class);
+            assertEquals("Partial text", restored.getCard(1).getText());
+            assertFalse(restored.getCard(1).actionsBar().hasQuickReplies());
+            assertTrue(restored.getCard(3).actionsBar().hasQuickReplies());
+            assertFalse(restored.getCard(5).actionsBar().hasQuickReplies());
+        });
+    }
+
+    @Test
     void immediateChatStopsOnlyTheTargetAndIgnoresLateCallbacks() throws Exception {
         delivery = MessageDelivery.IMMEDIATE;
         streamingEnabled = true;

@@ -787,6 +787,9 @@ public final class ConversationStore {
             node.put("role", turn.role());
             node.put("text", turn.text());
             node.put("ts", turn.timestamp());
+            if (turn.completed() != null) {
+                node.put("completed", turn.completed());
+            }
             if (turn.undoMarker() != ConversationSession.UndoMarker.NONE) {
                 node.put("undoMarker", turn.undoMarker().name());
             }
@@ -819,7 +822,7 @@ public final class ConversationStore {
                         case "REVERTED_REQUEST" -> ConversationSession.UndoMarker.REVERTED_REQUEST;
                         case "UNDO_NOTE" -> ConversationSession.UndoMarker.UNDO_NOTE;
                         default -> ConversationSession.UndoMarker.NONE;
-                    }));
+                    }, node.path("completed").isBoolean() ? node.get("completed").booleanValue() : null));
         }
         List<ConversationSession.AttachmentSnapshot> attachments = new ArrayList<>();
         for (JsonNode node : root.path("attachments")) {

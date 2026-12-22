@@ -52,7 +52,7 @@ public final class DefaultRecordingWorkflow implements RecordingWorkflowRunnable
             RecordingWorkflowService.RecordingOutcome outcome =
                     service.record(config, artifactDir, line -> cb.processAiResponse(line));
 
-            cb.processAiResponse(report(outcome));
+            cb.processAiResponse(report(outcome), outcome.completed());
             if (outcome.sampleCount() > 0) {
                 cb.offerMakeItPass();
             }

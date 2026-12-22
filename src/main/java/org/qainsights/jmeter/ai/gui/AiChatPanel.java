@@ -595,6 +595,8 @@ public class AiChatPanel
             if ("user".equals(turn.role())) {
                 transcript.addUserMessage(turn.text());
                 sentMessages.add(turn.text());
+            } else if (turn.completed() != null) {
+                transcript.addAssistantMessage(turn.text(), turn.completed());
             } else {
                 transcript.restoreAssistantMessage(turn.text());
             }
@@ -3284,7 +3286,7 @@ public class AiChatPanel
     /** An unfinished reply keeps only what was shown, so a half-written tag stays hidden. */
     private static String immediateAnswer(RunningChat run, boolean complete) {
         String answer = complete ? NextStep.parse(run.answer.toString()).text() : run.visible.toString();
-        if (!answer.isEmpty()) {
+        if (!answer.isBlank()) {
             return answer;
         }
         return run.stopped ? STOPPED_REPLY : org.qainsights.jmeter.ai.service.HistoryWindow.FAILED_REPLY;
@@ -3296,10 +3298,12 @@ public class AiChatPanel
             return;
         }
         String answer = immediateAnswer(run, error == null && !run.stopped);
+        boolean completed = error == null && !run.stopped
+                && !org.qainsights.jmeter.ai.service.HistoryWindow.FAILED_REPLY.equals(answer);
         if (!run.stopped) {
             String rendered = error == null ? answer : answer + "\n\n"
                     + org.qainsights.jmeter.ai.utils.ProviderErrors.describe(error);
-            transcript.finishImmediateReply(run.card, rendered, error == null && !run.answer.toString().isBlank());
+            transcript.finishImmediateReply(run.card, rendered, completed);
             if (error != null) {
                 submissions.pause();
             } else {
@@ -3314,7 +3318,7 @@ public class AiChatPanel
         TestPlanContext currentPlan = planRoot != null && planRoot == currentPlanRoot()
                 ? TestPlanContext.current() : TestPlanContext.NONE;
         conversationTracker.addConcurrentAnswer(run.historyIndex, answer, run.submission.chat().plan(), currentPlan,
-                getPickerModel(), attachmentRegistry.all());
+                getPickerModel(), attachmentRegistry.all(), completed);
         immediateChats.forEach((laterId, later) -> {
             if (laterId > id) {
                 later.historyIndex++;
@@ -3619,10 +3623,11 @@ public class AiChatPanel
      */
     @Override
     public void processAiResponse(String response) {
-        processAiResponse(response, response != null && !response.startsWith("Recording failed"));
+        processAiResponse(response, false);
     }
 
-    private void processAiResponse(String response, boolean accepted) {
+    @Override
+    public void processAiResponse(String response, boolean accepted) {
         runOnEdt(() -> {
             if (response == null || response.isEmpty()) {
                 transcript.addSystemMessage(
@@ -3729,7 +3734,7 @@ public class AiChatPanel
         String partial = transcript.abandonStream(true);
         firstTokenReceived = false;
         if (conversationTracker.history().size() == requestHistorySize && conversationTracker.lastTurnIsUser()) {
-            addToConversationHistory(partial.isBlank() ? STOPPED_REPLY : partial);
+            addToConversationHistory(partial.isBlank() ? STOPPED_REPLY : partial, false);
         }
         appendMessageToChat("\nResponse stopped.");
         hideStopButton();
@@ -3874,7 +3879,7 @@ public class AiChatPanel
             hideStopButton();
             String partial = transcript.abandonStream(false);
             if (!partial.isBlank() && conversationTracker.lastTurnIsUser()) {
-                addToConversationHistory(partial);
+                addToConversationHistory(partial, false);
             }
             onWorkerError(logMessage, e, userMessage, failedModel);
         });
@@ -4050,6 +4055,13 @@ public class AiChatPanel
     @Override
     public void addToConversationHistory(String entry) {
         addConversationTurn("assistant", NextStep.parse(entry).text());
+    }
+
+    @Override
+    public void addToConversationHistory(String entry, boolean completed) {
+        conversationTracker.addTurn("assistant", NextStep.parse(entry).text(), modelSelectorPanel.getSelectedModel(),
+                attachmentRegistry.all(), completed);
+        refreshContextStats();
     }
 
     private void addConversationTurn(String role, String entry) {
