@@ -196,6 +196,12 @@ class QuickReplyTest {
                     bar.doLayout();
                     strip.doLayout();
                     assertTrue(bar.getBounds().contains(strip.getBounds()));
+                    double center = bar.goodButton().getBounds().getCenterY();
+                    for (var action : bar.getComponents()) {
+                        if (action.isVisible() && action instanceof JButton) {
+                            assertEquals(center, action.getBounds().getCenterY(), 0.5);
+                        }
+                    }
                     for (var button : strip.getComponents()) {
                         assertTrue(button.getWidth() >= 24);
                         assertTrue(button.getHeight() >= 24);

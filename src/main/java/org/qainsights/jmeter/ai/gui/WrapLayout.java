@@ -9,6 +9,12 @@ import java.awt.Insets;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 
 final class WrapLayout extends FlowLayout {
+    private boolean centerVertically;
+
+    WrapLayout centerVertically() {
+        centerVertically = true;
+        return this;
+    }
 
     WrapLayout() {
         this(FlowLayout.LEFT, UiTokens.SPACE_1, UiTokens.SPACE_1);
@@ -104,13 +110,20 @@ final class WrapLayout extends FlowLayout {
             int contentWidth = Math.max(1, right - left);
             int rowHeight = 0;
             boolean rowHasComponent = false;
-            for (Component component : parent.getComponents()) {
+            Component[] components = parent.getComponents();
+            int rowStart = 0;
+            for (int i = 0; i < components.length; i++) {
+                Component component = components[i];
                 if (!component.isVisible()) {
                     continue;
                 }
                 Dimension size = component.getPreferredSize();
                 int componentWidth = Math.min(contentWidth, size.width);
                 if (rowHasComponent && x + getHgap() + componentWidth > right) {
+                    if (centerVertically) {
+                        centerRow(components, rowStart, i, y, rowHeight);
+                    }
+                    rowStart = i;
                     x = left;
                     y += rowHeight + getVgap();
                     rowHeight = 0;
@@ -119,10 +132,22 @@ final class WrapLayout extends FlowLayout {
                 if (rowHasComponent) {
                     x += getHgap();
                 }
-                component.setBounds(x, y, componentWidth, size.height);
+                component.setBounds(x, centerVertically ? component.getY() : y, componentWidth, size.height);
                 x += componentWidth;
                 rowHeight = Math.max(rowHeight, size.height);
                 rowHasComponent = true;
+            }
+            if (centerVertically) {
+                centerRow(components, rowStart, components.length, y, rowHeight);
+            }
+        }
+    }
+
+    private static void centerRow(Component[] components, int start, int end, int y, int height) {
+        for (int i = start; i < end; i++) {
+            Component component = components[i];
+            if (component.isVisible()) {
+                component.setLocation(component.getX(), y + (height - component.getHeight()) / 2);
             }
         }
     }

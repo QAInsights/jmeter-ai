@@ -48,7 +48,7 @@ final class MessageActionsBar extends JPanel {
             Supplier<String> promptTextSupplier) {
         super(role == MessageCard.Role.USER
                 ? new FlowLayout(FlowLayout.RIGHT, UiTokens.SPACE_1, 0)
-                : new WrapLayout(FlowLayout.LEFT, UiTokens.SPACE_1 / 2, UiTokens.SPACE_1));
+                : new WrapLayout(FlowLayout.LEFT, UiTokens.SPACE_1 / 2, UiTokens.SPACE_1).centerVertically());
         setOpaque(false);
         setBorder(BorderFactory.createEmptyBorder(UiTokens.SPACE_1, 0, 0, 0));
 
@@ -84,7 +84,7 @@ final class MessageActionsBar extends JPanel {
             add(copyButton);
 
             retryButton = new QuietButton("Retry").compact();
-            retryButton.setIcon(ActionIcons.regenerate(14));
+            retryButton.setIcon(ActionIcons.regenerate(UiTokens.MESSAGE_ACTION_ICON_SIZE));
             retryButton.setIconTextGap(UiTokens.SPACE_1);
             retryButton.setToolTipText("Regenerate the last response");
             retryButton.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
@@ -97,16 +97,16 @@ final class MessageActionsBar extends JPanel {
             attachFocusTracking(retryButton);
             add(retryButton);
 
-            goodButton = new QuietButton("").compact().iconOnly(24);
-            goodButton.setIcon(ActionIcons.thumbUp(14));
+            goodButton = new QuietButton("").compact().iconOnly(UiTokens.MESSAGE_ACTION_SIZE);
+            goodButton.setIcon(ActionIcons.thumbUp(UiTokens.MESSAGE_ACTION_ICON_SIZE));
             goodButton.setToolTipText("Good response");
             goodButton.getAccessibleContext().setAccessibleName("Good response");
             goodButton.addActionListener(e -> setRating(Rating.GOOD));
             attachFocusTracking(goodButton);
             add(goodButton);
 
-            badButton = new QuietButton("").compact().iconOnly(24);
-            badButton.setIcon(ActionIcons.thumbDown(14));
+            badButton = new QuietButton("").compact().iconOnly(UiTokens.MESSAGE_ACTION_SIZE);
+            badButton.setIcon(ActionIcons.thumbDown(UiTokens.MESSAGE_ACTION_ICON_SIZE));
             badButton.setToolTipText("Bad response");
             badButton.getAccessibleContext().setAccessibleName("Bad response");
             badButton.addActionListener(e -> setRating(Rating.BAD));
