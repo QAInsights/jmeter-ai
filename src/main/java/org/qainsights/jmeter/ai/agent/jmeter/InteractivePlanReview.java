@@ -58,8 +58,8 @@ public final class InteractivePlanReview {
         this(mode, reviewer, capture, ignored -> { });
     }
 
-    InteractivePlanReview(AgentReviewMode mode, Reviewer reviewer, Supplier<PlanEditProposal> capture,
-                          Consumer<PlanEditProposal.CommitResult> onApplied) {
+    public InteractivePlanReview(AgentReviewMode mode, Reviewer reviewer, Supplier<PlanEditProposal> capture,
+                                 Consumer<PlanEditProposal.CommitResult> onApplied) {
         this.mode = mode;
         this.reviewer = reviewer;
         this.capture = capture;

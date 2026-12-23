@@ -5,6 +5,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 
 import org.apache.jmeter.JMeter;
 import org.apache.jmeter.control.LoopController;
@@ -46,13 +47,31 @@ import org.slf4j.LoggerFactory;
  */
 public final class TestPlanRunner {
     private final Source smokeSource;
+    private final Supplier<HashTree> planSupplier;
+    private final Supplier<TestPlanContext> contextSupplier;
 
     public TestPlanRunner() {
         this(Source.AGENT);
     }
 
     public TestPlanRunner(Source smokeSource) {
-        this.smokeSource = smokeSource;
+        this(smokeSource, TestPlanRunner::guiPlanTree, TestPlanContext::currentForRun);
+    }
+
+    /** Headless constructor accepting explicit plan and context suppliers (no GuiPackage required). */
+    public TestPlanRunner(Source smokeSource, Supplier<HashTree> planSupplier,
+                          Supplier<TestPlanContext> contextSupplier) {
+        this.smokeSource = smokeSource == null ? Source.AGENT : smokeSource;
+        this.planSupplier = planSupplier;
+        this.contextSupplier = contextSupplier == null ? () -> TestPlanContext.NONE : contextSupplier;
+    }
+
+    private static HashTree guiPlanTree() {
+        GuiPackage gui = GuiPackage.getInstance();
+        if (gui == null) {
+            throw new TestExecutionException("No live JMeter GUI available.");
+        }
+        return gui.getTreeModel().getTestPlan();
     }
 
     private static final Logger log = LoggerFactory.getLogger(TestPlanRunner.class);
@@ -121,11 +140,7 @@ public final class TestPlanRunner {
     }
 
     private TestRunSummary run(long timeoutSeconds, int threads, int loops) {
-        GuiPackage gui = GuiPackage.getInstance();
-        if (gui == null) {
-            throw new TestExecutionException("No live JMeter GUI available.");
-        }
-        HashTree testPlanTree = gui.getTreeModel().getTestPlan();
+        HashTree testPlanTree = planSupplier.get();
         if (testPlanTree == null || testPlanTree.size() == 0) {
             throw new TestExecutionException("No test plan is currently open.");
         }
@@ -167,7 +182,7 @@ public final class TestPlanRunner {
                 additionalValidation.run();
             }
             execTree = prepareExecutionTree(testPlanTree, threads, loops);
-            smokeProbe = SmokeRunProbe.attach(execTree, TestPlanContext.currentForRun(), smokeSource);
+            smokeProbe = SmokeRunProbe.attach(execTree, contextSupplier.get(), smokeSource);
 
             // JMeter reflectively clones per-thread SampleListener/TestStateListener test elements
             // via their no-arg constructor (see AbstractTestElement.clone()) - any instance field set

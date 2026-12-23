@@ -67,12 +67,12 @@ public final class JMeterTreeMutator {
         this(edt, JMeterTreeMutator::refreshIfSelected);
     }
 
-    JMeterTreeMutator(EdtExecutor edt, Consumer<JMeterTreeNode> refresh) {
+    public JMeterTreeMutator(EdtExecutor edt, Consumer<JMeterTreeNode> refresh) {
         this(edt, refresh, JavaSamplerClients::configure);
     }
 
-    JMeterTreeMutator(EdtExecutor edt, Consumer<JMeterTreeNode> refresh,
-                      JavaSamplerClients.Configurator configureJava) {
+    public JMeterTreeMutator(EdtExecutor edt, Consumer<JMeterTreeNode> refresh,
+                             JavaSamplerClients.Configurator configureJava) {
         this.edt = edt == null ? EdtExecutor.swing() : edt;
         this.refresh = refresh;
         this.configureJava = configureJava;

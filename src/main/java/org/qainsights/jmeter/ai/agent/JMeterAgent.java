@@ -108,10 +108,16 @@ public final class JMeterAgent {
     }
 
 
+    @FunctionalInterface
+    public interface ToolRegistryFactory {
+        ToolRegistry create(AgentRunListeners sinks);
+    }
+
     private final AgentChatModelFactory chatModelFactory;
     private final int maxIterations;
     private final ToolConfirmationGate confirmationGate;
     private final AgentRequestRouter requestRouter;
+    private final ToolRegistryFactory toolRegistryFactory;
 
     public JMeterAgent(ClaudeChatModel.MessageService service, String model, long maxTokens, int maxIterations) {
         this(service, model, maxTokens, maxIterations, null);
@@ -139,6 +145,12 @@ public final class JMeterAgent {
 
     public JMeterAgent(AgentChatModelFactory chatModelFactory, int maxIterations,
                        ToolConfirmationGate confirmationGate, AgentRequestRouter requestRouter) {
+        this(chatModelFactory, maxIterations, confirmationGate, requestRouter, null);
+    }
+
+    public JMeterAgent(AgentChatModelFactory chatModelFactory, int maxIterations,
+                       ToolConfirmationGate confirmationGate, AgentRequestRouter requestRouter,
+                       ToolRegistryFactory toolRegistryFactory) {
         if (chatModelFactory == null) {
             throw new IllegalArgumentException("chatModelFactory must not be null");
         }
@@ -146,6 +158,12 @@ public final class JMeterAgent {
         this.maxIterations = maxIterations;
         this.confirmationGate = confirmationGate;
         this.requestRouter = requestRouter;
+        this.toolRegistryFactory = toolRegistryFactory;
+    }
+
+    /** Returns a copy of this agent that builds tool registries via {@code factory}. */
+    public JMeterAgent withToolRegistryFactory(ToolRegistryFactory factory) {
+        return new JMeterAgent(chatModelFactory, maxIterations, confirmationGate, requestRouter, factory);
     }
 
     /** Builds a factory that wires the Anthropic {@link ClaudeChatModel} for each run. */
@@ -381,6 +399,15 @@ public final class JMeterAgent {
     }
 
     /**
+     * Headless-friendly overload allowing callers to supply a custom confirmation gate
+     * and tool registry factory without touching {@code GuiPackage} or Swing dialogs.
+     */
+    public static JMeterAgent forService(AiService service, ToolConfirmationGate gate,
+                                         ToolRegistryFactory registryFactory) {
+        return JMeterAgentProviderResolver.forService(service, gate, registryFactory);
+    }
+
+    /**
      * Wires an agent against a CLI-backed provider (Codex, Claude Code, OpenCode), reusing the
      * same tool registry, system prompt, limits and destructive-tool confirmation as
      * {@link #forClaude(ClaudeService)}.
@@ -469,18 +496,20 @@ public final class JMeterAgent {
                                       List<String> priorConversationTurns, AgentRunListeners listeners,
                                       BooleanSupplier stopRequested) {
         AgentRunListeners sinks = AgentRunListeners.orEmpty(listeners);
-        ToolRegistry fullRegistry = AgentToolRegistry.createDefault(
-                sinks.triageNotice(), sinks.testResults(), sinks.testRunController());
+        ToolRegistry fullRegistry = toolRegistryFactory != null
+                ? toolRegistryFactory.create(sinks)
+                : AgentToolRegistry.createDefault(
+                        sinks.triageNotice(), sinks.testResults(), sinks.testRunController());
         AgentRequestRouter.Decision decision = route(routingMessage);
         ToolRegistry registry = AgentToolPacks.select(fullRegistry, decision);
-        if (sinks.userQuestions() != null) {
+        if (sinks.userQuestions() != null && !fullRegistry.isRegistered(AskUserHandler.ASK_USER)) {
             Tool askUser = new AskUserHandler(sinks.userQuestions()).tool();
             fullRegistry.register(askUser);
             if (registry != fullRegistry) {
                 registry.register(askUser);
             }
         }
-        if (sinks.apiSources() != null) {
+        if (sinks.apiSources() != null && !fullRegistry.isRegistered(ImportRequestsHandler.IMPORT_REQUESTS)) {
             Tool importRequests = new ImportRequestsHandler(sinks.apiSources()).tool();
             fullRegistry.register(importRequests);
             if (registry != fullRegistry) {
@@ -545,7 +574,8 @@ public final class JMeterAgent {
         ToolConfirmationGate gate = confirmationGate;
         if (review != null) {
             gate = review.mode().confirmsDestructive()
-                    ? (gate == null ? new SwingToolConfirmationGate() : gate)
+                    ? (gate == null && !java.awt.GraphicsEnvironment.isHeadless()
+                            ? new SwingToolConfirmationGate() : gate)
                     : null;
         }
         if (gate instanceof SwingToolConfirmationGate swingGate && sinks.dialogParent() != null) {

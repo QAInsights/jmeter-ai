@@ -23,7 +23,7 @@ public class CorrelationInjector {
         return applied;
     }
 
-    int apply(List<CorrelationCandidate> candidates, JMeterTreeModel model) {
+    public int apply(List<CorrelationCandidate> candidates, JMeterTreeModel model) {
         JMeterTreeNode root = (JMeterTreeNode) model.getRoot();
 
         int applied = 0;
@@ -47,7 +47,12 @@ public class CorrelationInjector {
             }
 
             try {
-                model.addComponent(extractor, sourceNode);
+                if (GuiPackage.getInstance() == null) {
+                    JMeterTreeNode extractorNode = new JMeterTreeNode(extractor, model);
+                    model.insertNodeInto(extractorNode, sourceNode, sourceNode.getChildCount());
+                } else {
+                    model.addComponent(extractor, sourceNode);
+                }
                 log.info("Added {} extractor to '{}'", c.getExtractorType(), sourceNode.getName());
             } catch (Exception ex) {
                 log.error("Failed to add extractor to '{}': {}", sourceNode.getName(), ex.getMessage());

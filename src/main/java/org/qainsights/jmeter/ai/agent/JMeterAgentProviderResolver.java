@@ -76,31 +76,17 @@ final class JMeterAgentProviderResolver {
     }
 
     static JMeterAgent forService(AiService service) {
-        if (service instanceof ClaudeService) {
-            return forClaude((ClaudeService) service);
+        return forService(service, destructiveGate(), null);
+    }
+
+    static JMeterAgent forService(AiService service, ToolConfirmationGate gate,
+                                  JMeterAgent.ToolRegistryFactory registryFactory) {
+        AgentChatModelFactory factory = chatModelFactoryFor(service);
+        if (factory == null) {
+            return null;
         }
-        if (service instanceof OpenAiService) {
-            return forOpenAi((OpenAiService) service);
-        }
-        if (service instanceof GoogleAiService) {
-            return forGoogle((GoogleAiService) service);
-        }
-        if (service instanceof DeepseekAiService) {
-            return forDeepseek((DeepseekAiService) service);
-        }
-        if (service instanceof GrokAiService) {
-            return forGrok((GrokAiService) service);
-        }
-        if (service instanceof OpenRouterAiService) {
-            return forOpenRouter((OpenRouterAiService) service);
-        }
-        if (service instanceof MetaMuseAiService) {
-            return forMetaMuse((MetaMuseAiService) service);
-        }
-        if (service instanceof CliSubscriptionAiService) {
-            return forCli((CliSubscriptionAiService) service);
-        }
-        return null;
+        return new JMeterAgent(factory, JMeterAgent.maxIterations(), gate,
+                AgentRoutingConfig.createRouter(), registryFactory);
     }
 
     static JMeterAgent forCli(CliSubscriptionAiService service) {

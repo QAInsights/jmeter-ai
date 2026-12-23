@@ -81,9 +81,9 @@ public final class GetTestResultsHandler {
         this(rootSupplier, controller, runner, triageSupplier, triageNotice, null);
     }
 
-    GetTestResultsHandler(Supplier<JMeterTreeNode> rootSupplier, TestRunController controller,
-                          TestResultsRunner runner, Supplier<FailureTriage> triageSupplier,
-                          Consumer<TriageNotice> triageNotice, Consumer<TestRunSummary> testResults) {
+    public GetTestResultsHandler(Supplier<JMeterTreeNode> rootSupplier, TestRunController controller,
+                                 TestResultsRunner runner, Supplier<FailureTriage> triageSupplier,
+                                 Consumer<TriageNotice> triageNotice, Consumer<TestRunSummary> testResults) {
         this.rootSupplier = rootSupplier;
         this.controller = controller;
         this.runner = runner;
