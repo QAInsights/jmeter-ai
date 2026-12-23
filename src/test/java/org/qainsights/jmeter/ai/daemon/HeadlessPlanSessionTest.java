@@ -29,8 +29,9 @@ class HeadlessPlanSessionTest {
 
     @BeforeAll
     static void init() throws Exception {
+        Path jmeterHome = Path.of("/tmp/apache-jmeter-5.6.3");
         if (JMeterUtils.getJMeterProperties() == null) {
-            HeadlessJMeterBootstrap.initialize(null, null);
+            HeadlessJMeterBootstrap.initialize(Files.isDirectory(jmeterHome) ? jmeterHome : null, null);
         }
     }
 

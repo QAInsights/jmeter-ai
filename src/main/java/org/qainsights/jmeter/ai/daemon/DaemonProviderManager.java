@@ -333,6 +333,60 @@ public final class DaemonProviderManager {
         return out;
     }
 
+    public ObjectNode getSpendJson() {
+        var ledger = org.qainsights.jmeter.ai.service.usage.SpendLedger.getInstance();
+        var guard = org.qainsights.jmeter.ai.service.usage.SpendGuard.getInstance();
+        var verdict = guard.evaluate();
+        ObjectNode out = JSON.createObjectNode();
+        out.put("conversationUsd", ledger.conversationUsd());
+        out.put("todayUsd", ledger.todayUsd());
+        out.put("monthUsd", ledger.monthUsd());
+        ObjectNode limits = out.putObject("limits");
+        limits.put("conversation", org.qainsights.jmeter.ai.service.usage.SpendGuard.limit(
+                org.qainsights.jmeter.ai.service.usage.SpendGuard.CONVERSATION_LIMIT_KEY));
+        limits.put("day", org.qainsights.jmeter.ai.service.usage.SpendGuard.limit(
+                org.qainsights.jmeter.ai.service.usage.SpendGuard.DAY_LIMIT_KEY));
+        limits.put("month", org.qainsights.jmeter.ai.service.usage.SpendGuard.limit(
+                org.qainsights.jmeter.ai.service.usage.SpendGuard.MONTH_LIMIT_KEY));
+        ObjectNode v = out.putObject("verdict");
+        v.put("level", verdict.level().name());
+        v.put("scope", verdict.scope() == null ? "" : verdict.scope().name());
+        v.put("description", verdict.describe());
+        out.put("propertiesPath", userPropertiesPath.toString());
+        return out;
+    }
+
+    public ObjectNode saveSpendLimits(JsonNode body) {
+        LinkedHashMap<String, String> values = new LinkedHashMap<>();
+        putLimit(values, org.qainsights.jmeter.ai.service.usage.SpendGuard.CONVERSATION_LIMIT_KEY, body.path("conversation"));
+        putLimit(values, org.qainsights.jmeter.ai.service.usage.SpendGuard.DAY_LIMIT_KEY, body.path("day"));
+        putLimit(values, org.qainsights.jmeter.ai.service.usage.SpendGuard.MONTH_LIMIT_KEY, body.path("month"));
+        boolean persisted = true;
+        String warning = null;
+        if (!values.isEmpty()) {
+            try {
+                UserPropertiesWriter.apply(userPropertiesPath, values);
+            } catch (IOException e) {
+                persisted = false;
+                warning = "Applied for this session only (could not write " + userPropertiesPath + ": " + e.getMessage() + ")";
+            }
+        }
+        ObjectNode out = getSpendJson();
+        out.put("saved", persisted);
+        if (warning != null) {
+            out.put("warning", warning);
+        }
+        return out;
+    }
+
+    private static void putLimit(LinkedHashMap<String, String> map, String key, JsonNode node) {
+        if (node == null || node.isMissingNode() || node.isNull()) {
+            return;
+        }
+        double val = node.asDouble(0);
+        map.put(key, val > 0 && Double.isFinite(val) ? String.valueOf(val) : "");
+    }
+
     public boolean togglePin(String modelId) {
         if (modelId == null || modelId.isBlank()) {
             return false;

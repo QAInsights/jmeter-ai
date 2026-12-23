@@ -689,17 +689,43 @@ public final class HeadlessPlanSession {
         };
     }
 
+    private volatile List<CorrelationCandidate> lastScannedCandidates = List.of();
+
+    public List<CorrelationCandidate> scanCorrelationCandidates() throws Exception {
+        CorrelationEngine engine = new CorrelationEngine();
+        activeCorrelation.set(engine);
+        try {
+            List<CorrelationCandidate> found = engine.runAndCorrelate(model());
+            lastScannedCandidates = found == null ? List.of() : List.copyOf(found);
+            return lastScannedCandidates;
+        } finally {
+            activeCorrelation.compareAndSet(engine, null);
+        }
+    }
+
+    public int applyCorrelationIndices(List<Integer> indices) {
+        List<CorrelationCandidate> current = lastScannedCandidates;
+        if (current.isEmpty() || indices == null || indices.isEmpty()) {
+            return 0;
+        }
+        List<CorrelationCandidate> selected = new ArrayList<>();
+        for (Integer idx : indices) {
+            if (idx != null && idx >= 0 && idx < current.size()) {
+                CorrelationCandidate c = current.get(idx);
+                c.setStatus(CorrelationCandidate.Status.APPROVED);
+                selected.add(c);
+            }
+        }
+        return selected.isEmpty() ? 0 : applyCorrelation(selected);
+    }
+
     private CorrelationCandidateFinder correlationFinder() {
         return () -> {
-            CorrelationEngine engine = new CorrelationEngine();
-            activeCorrelation.set(engine);
             try {
-                return engine.runAndCorrelate(model());
+                return scanCorrelationCandidates();
             } catch (Exception e) {
                 throw new CorrelationExecutionException(
                         e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
-            } finally {
-                activeCorrelation.compareAndSet(engine, null);
             }
         };
     }

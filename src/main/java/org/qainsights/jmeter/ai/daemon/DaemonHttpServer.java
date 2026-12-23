@@ -59,6 +59,7 @@ public final class DaemonHttpServer implements AutoCloseable {
     private static final Set<String> LOCAL_HOSTS = Set.of("localhost", "127.0.0.1", "[::1]", "::1");
     private static final int MAX_BODY_BYTES = 16 * 1024 * 1024;
     private static final Pattern SESSION_ACTION_PATH = Pattern.compile("^/api/v1/sessions/([^/]+)/action$");
+    private static final Pattern SESSION_EXPORT_PATH = Pattern.compile("^/api/v1/sessions/([^/]+)/export$");
     private static final Pattern SESSION_ID_PATH = Pattern.compile("^/api/v1/sessions/([^/]+)$");
     private static final Pattern REVIEW_DECIDE_PATH = Pattern.compile("^/api/v1/review/([^/]+)/decide$");
     private static final Pattern REVIEW_UNDO_PATH = Pattern.compile("^/api/v1/review/([^/]+)/undo$");
@@ -389,6 +390,35 @@ public final class DaemonHttpServer implements AutoCloseable {
             sendJson(exchange, ok ? 200 : 404, out);
             return;
         }
+        Matcher exportMatch = SESSION_EXPORT_PATH.matcher(path);
+        if ("GET".equals(method) && exportMatch.matches()) {
+            String id = decode(exportMatch.group(1));
+            String format = queryParam(exchange, "format");
+            boolean isHtml = "html".equalsIgnoreCase(format);
+            var opt = agentRunner.store().load(id);
+            if (opt.isEmpty()) {
+                sendError(exchange, 404, "Session not found: " + id);
+                return;
+            }
+            var session = opt.get();
+            String exported = isHtml
+                    ? org.qainsights.jmeter.ai.service.session.ConversationExporter.toHtml(session)
+                    : org.qainsights.jmeter.ai.service.session.ConversationExporter.toMarkdown(session);
+            String safeName = (session.effectiveTitle() == null || session.effectiveTitle().isBlank()
+                    ? "feather-wand-chat" : session.effectiveTitle())
+                    .replaceAll("[^a-zA-Z0-9._-]+", "-")
+                    .replaceAll("^-+|-+$", "");
+            if (safeName.isBlank()) {
+                safeName = "feather-wand-chat";
+            }
+            ObjectNode out = JSON.createObjectNode();
+            out.put("id", session.id());
+            out.put("format", isHtml ? "html" : "md");
+            out.put("fileName", safeName + (isHtml ? ".html" : ".md"));
+            out.put("content", exported);
+            sendJson(exchange, 200, out);
+            return;
+        }
         Matcher sessionMatch = SESSION_ID_PATH.matcher(path);
         if ("GET".equals(method) && sessionMatch.matches()) {
             String id = decode(sessionMatch.group(1));
@@ -402,18 +432,32 @@ public final class DaemonHttpServer implements AutoCloseable {
         }
         if ("POST".equals(method) && "/api/v1/attachments".equals(path)) {
             JsonNode body = readJson(exchange);
-            String fileName = body.path("fileName").asText("attachment.txt");
-            String content = body.path("content").asText("");
-            String mode = body.path("mode").asText("smart");
-            Attachment added = agentRunner.attachments().register(fileName, content, FileContentPreparer.Mode.parse(mode));
+            boolean isImage = body.path("image").asBoolean(false);
+            Attachment added;
+            int size;
+            if (isImage) {
+                String fileName = body.path("fileName").asText("pasted-image.png");
+                String mimeType = body.path("mimeType").asText("image/png");
+                String base64 = body.path("base64").asText("");
+                byte[] imageBytes = java.util.Base64.getDecoder().decode(base64);
+                size = imageBytes.length;
+                added = agentRunner.attachments().registerImage(fileName, mimeType, imageBytes);
+            } else {
+                String fileName = body.path("fileName").asText("attachment.txt");
+                String content = body.path("content").asText("");
+                String mode = body.path("mode").asText("smart");
+                size = content.length();
+                added = agentRunner.attachments().register(fileName, content, FileContentPreparer.Mode.parse(mode));
+            }
             if (added == null) {
                 throw new IllegalArgumentException("Could not register attachment (limit reached or unsupported content).");
             }
             ObjectNode out = JSON.createObjectNode();
             out.put("id", added.getId());
             out.put("fileName", added.getFileName());
-            out.put("size", content.length());
-            out.put("mode", added.getMode().name().toLowerCase(Locale.ROOT));
+            out.put("size", size);
+            out.put("image", added.isImage());
+            out.put("mode", added.isImage() ? "image" : added.getMode().name().toLowerCase(Locale.ROOT));
             sendJson(exchange, 200, out);
             return;
         }
@@ -535,6 +579,47 @@ public final class DaemonHttpServer implements AutoCloseable {
             String summary = planSession.applySla(body.path("elementId").asText(null), body.path("sla").asText(""));
             ObjectNode out = JSON.createObjectNode();
             out.put("summary", summary);
+            sendJson(exchange, 200, out);
+            return;
+        }
+        if ("GET".equals(method) && "/api/v1/spend".equals(path)) {
+            sendJson(exchange, 200, providers.getSpendJson());
+            return;
+        }
+        if ("POST".equals(method) && "/api/v1/spend".equals(path)) {
+            sendJson(exchange, 200, providers.saveSpendLimits(readJson(exchange)));
+            return;
+        }
+        if ("POST".equals(method) && "/api/v1/plan/correlate/scan".equals(path)) {
+            var candidates = planSession.scanCorrelationCandidates();
+            ObjectNode out = JSON.createObjectNode();
+            ArrayNode arr = out.putArray("candidates");
+            for (int i = 0; i < candidates.size(); i++) {
+                var c = candidates.get(i);
+                ObjectNode item = arr.addObject();
+                item.put("index", i);
+                item.put("parameterName", c.getParameterName() == null ? "" : c.getParameterName());
+                item.put("variableName", c.getVariableName() == null ? "" : c.getVariableName());
+                item.put("sampleValue", c.getSampleValue() == null ? "" : c.getSampleValue());
+                item.put("sourceSamplerName", c.getSourceSamplerName() == null ? "" : c.getSourceSamplerName());
+                item.put("extractorType", c.getExtractorType() == null ? "regex" : c.getExtractorType());
+                item.put("extractionPattern", c.getExtractionPattern() == null ? "" : c.getExtractionPattern());
+                item.put("usageCount", c.getUsageCount());
+                ArrayNode targets = item.putArray("targetSamplerNames");
+                for (String t : c.getTargetSamplerNames()) {
+                    targets.add(t);
+                }
+            }
+            sendJson(exchange, 200, out);
+            return;
+        }
+        if ("POST".equals(method) && "/api/v1/plan/correlate/apply".equals(path)) {
+            JsonNode body = readJson(exchange);
+            List<Integer> indices = new ArrayList<>();
+            body.path("indices").forEach(n -> indices.add(n.asInt()));
+            int applied = planSession.applyCorrelationIndices(indices);
+            ObjectNode out = JSON.createObjectNode();
+            out.put("applied", applied);
             sendJson(exchange, 200, out);
             return;
         }
