@@ -74,6 +74,7 @@ public final class DaemonHttpServer implements AutoCloseable {
     private final DaemonProviderManager providers;
     private final DaemonEventBus eventBus;
     private final DaemonAgentRunner agentRunner;
+    private final DaemonRecordingManager recordingManager;
     private final McpServerProtocol mcpProtocol;
     private final Runnable shutdownHook;
     private final String version;
@@ -89,6 +90,7 @@ public final class DaemonHttpServer implements AutoCloseable {
         this.providers = new DaemonProviderManager(userPropertiesPath);
         this.eventBus = new DaemonEventBus();
         this.agentRunner = new DaemonAgentRunner(planSession, providers, eventBus, store);
+        this.recordingManager = new DaemonRecordingManager(planSession, providers, eventBus);
         this.planSession.setOnPlanChanged(() -> {
             PlanEditProposal active = agentRunner.activePreviewProposal();
             eventBus.emit("plan_changed", planSession.snapshotJson(active == null ? null : active.preview()));
@@ -333,6 +335,43 @@ public final class DaemonHttpServer implements AutoCloseable {
         }
         if ("GET".equals(method) && "/api/v1/plan/preflight".equals(path)) {
             sendJson(exchange, 200, planSession.runPreflight());
+            return;
+        }
+        if ("GET".equals(method) && "/api/v1/record/status".equals(path)) {
+            sendJson(exchange, 200, recordingManager.statusJson());
+            return;
+        }
+        if ("POST".equals(method) && "/api/v1/record/start".equals(path)) {
+            JsonNode body = readJson(exchange);
+            String recMode = body.path("mode").asText("manual");
+            String baseUri = body.path("baseUri").asText("");
+            if ("ai".equalsIgnoreCase(recMode)) {
+                String prompt = body.path("prompt").asText("");
+                String modelId = body.path("model").asText("");
+                String browser = body.path("browser").asText("chromium");
+                sendJson(exchange, 200, recordingManager.startAi(baseUri, prompt, modelId, browser));
+            } else {
+                int recPort = body.path("port").asInt(0);
+                boolean restrictToBaseHost = body.path("restrictToBaseHost").asBoolean(false);
+                List<String> includes = new ArrayList<>();
+                if (body.has("includePatterns") && body.get("includePatterns").isArray()) {
+                    for (JsonNode item : body.get("includePatterns")) {
+                        if (item.isTextual() && !item.asText().isBlank()) {
+                            includes.add(item.asText().trim());
+                        }
+                    }
+                }
+                sendJson(exchange, 200, recordingManager.startManual(baseUri, recPort, includes, restrictToBaseHost));
+            }
+            return;
+        }
+        if ("POST".equals(method) && "/api/v1/record/step".equals(path)) {
+            JsonNode body = readJson(exchange);
+            sendJson(exchange, 200, recordingManager.beginStep(body.path("name").asText("")));
+            return;
+        }
+        if ("POST".equals(method) && "/api/v1/record/stop".equals(path)) {
+            sendJson(exchange, 200, recordingManager.stop());
             return;
         }
         if ("GET".equals(method) && "/api/v1/models".equals(path)) {
@@ -766,6 +805,7 @@ public final class DaemonHttpServer implements AutoCloseable {
 
     @Override
     public void close() {
+        recordingManager.close();
         agentRunner.close();
         eventBus.close();
         server.stop(0);
