@@ -92,7 +92,9 @@ public final class DaemonHttpServer implements AutoCloseable {
             PlanEditProposal active = agentRunner.activePreviewProposal();
             eventBus.emit("plan_changed", planSession.snapshotJson(active == null ? null : active.preview()));
         });
-        ToolConfirmationGate mcpGate = (tool, args) -> true;
+        ToolConfirmationGate mcpGate = (tool, args) ->
+                !org.qainsights.jmeter.ai.agent.AgentReviewMode.configured().confirmsDestructive()
+                        || agentRunner.confirmMcpTool(tool, args);
         this.mcpProtocol = new McpServerProtocol(
                 planSession.createToolRegistry(null, null, null),
                 JMeterAgent.destructiveTools(),
@@ -194,7 +196,13 @@ public final class DaemonHttpServer implements AutoCloseable {
             sendText(exchange, 400, "Unsupported MCP-Protocol-Version: " + mcpVersion);
             return;
         }
-        JsonNode message = readJson(exchange);
+        JsonNode message;
+        try {
+            message = readJson(exchange);
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            sendJson(exchange, 400, mcpProtocol.parseError());
+            return;
+        }
         if (message == null || message.isMissingNode()) {
             sendJson(exchange, 400, mcpProtocol.parseError());
             return;
@@ -544,20 +552,29 @@ public final class DaemonHttpServer implements AutoCloseable {
 
     static WorkloadPlan calculateWorkload(String query, String planFileName) {
         var spec = WorkloadParser.parse(query);
-        var targetType = spec.requestsPerSecond() != null
-                ? org.qainsights.jmeter.ai.load.WorkloadInputs.TargetType.REQUEST_RATE
-                : spec.iterationsPerSecond() != null
-                ? org.qainsights.jmeter.ai.load.WorkloadInputs.TargetType.ITERATION_RATE
-                : spec.messagesPerSecond() != null
-                ? org.qainsights.jmeter.ai.load.WorkloadInputs.TargetType.MESSAGE_RATE
-                : org.qainsights.jmeter.ai.load.WorkloadInputs.TargetType.USERS;
-        double targetValue = spec.requestsPerSecond() != null ? spec.requestsPerSecond()
-                : spec.iterationsPerSecond() != null ? spec.iterationsPerSecond()
-                : spec.messagesPerSecond() != null ? spec.messagesPerSecond()
-                : spec.users() != null ? spec.users() : 10.0;
+        org.qainsights.jmeter.ai.load.WorkloadInputs.TargetType targetType;
+        double targetValue;
+        Double rateCap = null;
+        if (spec.users() != null) {
+            targetType = org.qainsights.jmeter.ai.load.WorkloadInputs.TargetType.USERS;
+            targetValue = spec.users();
+            rateCap = spec.requestsPerSecond();
+        } else if (spec.requestsPerSecond() != null) {
+            targetType = org.qainsights.jmeter.ai.load.WorkloadInputs.TargetType.REQUEST_RATE;
+            targetValue = spec.requestsPerSecond();
+        } else if (spec.iterationsPerSecond() != null) {
+            targetType = org.qainsights.jmeter.ai.load.WorkloadInputs.TargetType.ITERATION_RATE;
+            targetValue = spec.iterationsPerSecond();
+        } else if (spec.messagesPerSecond() != null) {
+            targetType = org.qainsights.jmeter.ai.load.WorkloadInputs.TargetType.MESSAGE_RATE;
+            targetValue = spec.messagesPerSecond();
+        } else {
+            targetType = org.qainsights.jmeter.ai.load.WorkloadInputs.TargetType.USERS;
+            targetValue = 10.0;
+        }
         String effectiveFile = (planFileName == null || planFileName.isBlank()) ? "plan.jmx" : planFileName;
         var inputs = new org.qainsights.jmeter.ai.load.WorkloadInputs(
-                targetType, targetValue, null, spec.responseMillis(), spec.thinkMillis(),
+                targetType, targetValue, rateCap, spec.responseMillis(), spec.thinkMillis(),
                 spec.rampSeconds(), spec.holdSeconds(), spec.agents(), 1, "load", effectiveFile,
                 1.0, null, List.of(), List.of(), List.of(), spec.generatorVcpus(), spec.generatorRamGb(),
                 null, false, spec.shapeConfig());

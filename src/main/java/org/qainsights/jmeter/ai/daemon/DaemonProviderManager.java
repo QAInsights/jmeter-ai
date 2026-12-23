@@ -56,7 +56,8 @@ public final class DaemonProviderManager {
 
     private final Path userPropertiesPath;
     private final ReasoningSettings reasoningSettings = new ReasoningSettings();
-    private final UsageStats usageStats = new UsageStats();
+    private final UsageStats usageStats = new UsageStats(
+            org.qainsights.jmeter.ai.service.usage.SpendLedger.getInstance());
     private final ModelSelectorPreferences preferences = ModelSelectorPreferences.load();
     private final ProviderConnectionTester connectionTester = new ProviderConnectionTester();
 
@@ -239,6 +240,7 @@ public final class DaemonProviderManager {
         ProviderSetupOption option = ProviderSetupOption.valueOf(id.toUpperCase(Locale.ROOT));
         String apiKey = body.path("apiKey").asText("");
         String baseUrl = body.path("baseUrl").asText("");
+        String extraHeaders = body.path("extraHeaders").asText("");
         int port = body.path("port").asInt(-1);
         ProviderConnectionTester.Result result;
         if (option == ProviderSetupOption.FREE) {
@@ -250,7 +252,17 @@ public final class DaemonProviderManager {
             freeOut.put("reason", enabled ? "Feather Wand Free is ready." : "Disabled via jmeter.ai.starter.enabled=false");
             return freeOut;
         }
-        result = connectionTester.test(option, apiKey, baseUrl.isBlank() ? null : baseUrl, port);
+        if (option == ProviderSetupOption.OLLAMA) {
+            result = connectionTester.test(option, apiKey, baseUrl.isBlank() ? null : baseUrl, port);
+        } else {
+            result = connectionTester.test(
+                    option,
+                    apiKey,
+                    null,
+                    -1,
+                    baseUrl.isBlank() ? null : baseUrl,
+                    extraHeaders.isBlank() ? null : extraHeaders);
+        }
         ObjectNode out = JSON.createObjectNode();
         out.put("ok", result.outcome() == ProviderConnectionTester.Outcome.OK);
         out.put("outcome", result.outcome().name());
@@ -260,7 +272,7 @@ public final class DaemonProviderManager {
         return out;
     }
 
-    public ObjectNode saveProvider(JsonNode body) throws IOException {
+    public ObjectNode saveProvider(JsonNode body) {
         String id = body.path("id").asText("");
         ProviderSetupOption option = ProviderSetupOption.valueOf(id.toUpperCase(Locale.ROOT));
         LinkedHashMap<String, String> values = new LinkedHashMap<>();
@@ -296,13 +308,28 @@ public final class DaemonProviderManager {
         } else if (option == ProviderSetupOption.OPENCODE) {
             values.put("jmeter.ai.opencode.enabled", "true");
         }
+        boolean persisted = true;
+        String persistenceWarning = null;
         if (!values.isEmpty()) {
-            UserPropertiesWriter.apply(userPropertiesPath, values);
+            try {
+                UserPropertiesWriter.apply(userPropertiesPath, values);
+            } catch (IOException e) {
+                // UserPropertiesWriter.apply still updates runtime properties on IOException;
+                // reload services so live clients stay consistent and report the partial save.
+                persisted = false;
+                persistenceWarning = "Applied for this session only (could not write "
+                        + userPropertiesPath + ": " + e.getMessage() + ")";
+                log.warn("Provider settings applied in memory only: {}", e.getMessage());
+            }
         }
         reloadServices();
         cachedModels = List.of();
         ObjectNode out = listModelsJson(true);
-        out.put("saved", true);
+        out.put("saved", persisted);
+        out.put("appliedInMemory", true);
+        if (persistenceWarning != null) {
+            out.put("warning", persistenceWarning);
+        }
         return out;
     }
 

@@ -31,6 +31,7 @@ public final class HeadlessJMeterBootstrap {
      */
     public static synchronized void initialize(Path jmeterHome, Path userPropertiesOverride) throws IOException {
         if (!initialized) {
+            Path fwUserProps = Path.of(System.getProperty("user.home"), ".jmeter-ai", "user.properties");
             if (jmeterHome != null && Files.isDirectory(jmeterHome)) {
                 Path normalizedHome = jmeterHome.toAbsolutePath().normalize();
                 Path propsFile = normalizedHome.resolve("bin").resolve("jmeter.properties");
@@ -40,13 +41,13 @@ public final class HeadlessJMeterBootstrap {
                 } else {
                     JMeterUtils.loadJMeterProperties("nonexistent.properties");
                 }
+                mergeProperties(fwUserProps);
                 Path jmeterUserProps = normalizedHome.resolve("bin").resolve("user.properties");
                 mergeProperties(jmeterUserProps);
             } else {
                 JMeterUtils.loadJMeterProperties("nonexistent.properties");
+                mergeProperties(fwUserProps);
             }
-            Path fwUserProps = Path.of(System.getProperty("user.home"), ".jmeter-ai", "user.properties");
-            mergeProperties(fwUserProps);
             try {
                 JMeterUtils.initLocale();
             } catch (RuntimeException e) {

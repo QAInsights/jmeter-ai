@@ -157,7 +157,13 @@ public final class PlanSnapshotSerializer {
                 : change.afterPath().get(change.afterPath().size() - 1).guiClass();
         json.put("guiClass", guiClass == null ? "" : guiClass);
         json.put("category", categoryByClassName(change.className()));
-        json.put("enabled", true);
+        boolean enabled = true;
+        for (PropertyChange prop : change.properties()) {
+            if (TestElement.ENABLED.equals(prop.name()) && prop.displayAfter() != null) {
+                enabled = !"false".equalsIgnoreCase(prop.displayAfter().trim());
+            }
+        }
+        json.put("enabled", enabled);
         json.put("summary", "");
         json.put("isScript", change.className() != null && change.className().contains("JSR223"));
         json.put("changeKind", Kind.ADDED.name());

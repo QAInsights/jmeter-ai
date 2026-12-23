@@ -4,10 +4,13 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -19,48 +22,76 @@ import org.slf4j.LoggerFactory;
  * Fan-out SSE event bus for live Agent View updates (chat tokens, reasoning,
  * tool activity, plan review cards, question cards, confirmation prompts,
  * smoke run cards, and test-plan mutations).
+ * <p>
+ * Each subscriber owns a bounded queue and dedicated daemon writer thread so a
+ * slow or stalled SSE client can never block {@link #emit} or daemon shutdown.
  */
 public final class DaemonEventBus implements AutoCloseable {
 
     private static final Logger log = LoggerFactory.getLogger(DaemonEventBus.class);
     private static final byte[] HEARTBEAT = ": ping\n\n".getBytes(StandardCharsets.UTF_8);
+    private static final int SUBSCRIBER_QUEUE_CAPACITY = 256;
 
     private final ObjectMapper json = new ObjectMapper();
     private final List<Subscriber> subscribers = new CopyOnWriteArrayList<>();
     private final ScheduledExecutorService heartbeat;
 
-    private static final class Subscriber {
+    private final class Subscriber {
         private final HttpExchange exchange;
         private final OutputStream out;
-        private volatile boolean closed;
+        private final BlockingQueue<byte[]> queue = new ArrayBlockingQueue<>(SUBSCRIBER_QUEUE_CAPACITY);
+        private final AtomicBoolean closed = new AtomicBoolean(false);
+        private final Thread writer;
 
         Subscriber(HttpExchange exchange, OutputStream out) {
             this.exchange = exchange;
             this.out = out;
+            this.writer = new Thread(this::drainLoop, "fw-daemon-sse-writer");
+            this.writer.setDaemon(true);
+            this.writer.start();
         }
 
-        synchronized boolean send(byte[] frame) {
-            if (closed) {
+        boolean offer(byte[] frame) {
+            if (closed.get()) {
                 return false;
             }
-            try {
-                out.write(frame);
-                out.flush();
-                return true;
-            } catch (IOException | RuntimeException e) {
+            if (!queue.offer(frame)) {
+                log.debug("Dropping stalled SSE subscriber (queue full)");
                 close();
                 return false;
             }
+            return true;
         }
 
-        synchronized void close() {
-            if (closed) {
+        private void drainLoop() {
+            try {
+                while (!closed.get()) {
+                    byte[] frame = queue.take();
+                    if (closed.get()) {
+                        break;
+                    }
+                    out.write(frame);
+                    out.flush();
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } catch (IOException | RuntimeException e) {
+                // client disconnected or stream closed
+            } finally {
+                close();
+            }
+        }
+
+        void close() {
+            if (!closed.compareAndSet(false, true)) {
                 return;
             }
-            closed = true;
+            subscribers.remove(this);
+            queue.clear();
+            writer.interrupt();
             try {
                 out.close();
-            } catch (IOException ignored) {
+            } catch (IOException | RuntimeException ignored) {
                 // already closed
             }
             try {
@@ -89,12 +120,12 @@ public final class DaemonEventBus implements AutoCloseable {
         exchange.sendResponseHeaders(200, 0);
         Subscriber subscriber = new Subscriber(exchange, exchange.getResponseBody());
         subscribers.add(subscriber);
-        if (!subscriber.send(": connected\n\n".getBytes(StandardCharsets.UTF_8))) {
-            subscribers.remove(subscriber);
+        if (!subscriber.offer(": connected\n\n".getBytes(StandardCharsets.UTF_8))) {
+            subscriber.close();
         }
     }
 
-    /** Broadcasts a typed JSON event to all connected SSE clients. */
+    /** Broadcasts a typed JSON event to all connected SSE clients without blocking callers. */
     public void emit(String eventType, ObjectNode payload) {
         if (subscribers.isEmpty()) {
             return;
@@ -108,9 +139,7 @@ public final class DaemonEventBus implements AutoCloseable {
             return;
         }
         for (Subscriber subscriber : subscribers) {
-            if (!subscriber.send(frame)) {
-                subscribers.remove(subscriber);
-            }
+            subscriber.offer(frame);
         }
     }
 
@@ -120,9 +149,7 @@ public final class DaemonEventBus implements AutoCloseable {
 
     private void sendHeartbeats() {
         for (Subscriber subscriber : subscribers) {
-            if (!subscriber.send(HEARTBEAT)) {
-                subscribers.remove(subscriber);
-            }
+            subscriber.offer(HEARTBEAT);
         }
     }
 

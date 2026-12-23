@@ -502,17 +502,23 @@ public final class JMeterAgent {
                         sinks.triageNotice(), sinks.testResults(), sinks.testRunController());
         AgentRequestRouter.Decision decision = route(routingMessage);
         ToolRegistry registry = AgentToolPacks.select(fullRegistry, decision);
-        if (sinks.userQuestions() != null && !fullRegistry.isRegistered(AskUserHandler.ASK_USER)) {
-            Tool askUser = new AskUserHandler(sinks.userQuestions()).tool();
-            fullRegistry.register(askUser);
-            if (registry != fullRegistry) {
+        if (sinks.userQuestions() != null) {
+            Tool askUser = fullRegistry.get(AskUserHandler.ASK_USER);
+            if (askUser == null) {
+                askUser = new AskUserHandler(sinks.userQuestions()).tool();
+                fullRegistry.register(askUser);
+            }
+            if (registry != fullRegistry && !registry.isRegistered(AskUserHandler.ASK_USER)) {
                 registry.register(askUser);
             }
         }
-        if (sinks.apiSources() != null && !fullRegistry.isRegistered(ImportRequestsHandler.IMPORT_REQUESTS)) {
-            Tool importRequests = new ImportRequestsHandler(sinks.apiSources()).tool();
-            fullRegistry.register(importRequests);
-            if (registry != fullRegistry) {
+        if (sinks.apiSources() != null) {
+            Tool importRequests = fullRegistry.get(ImportRequestsHandler.IMPORT_REQUESTS);
+            if (importRequests == null) {
+                importRequests = new ImportRequestsHandler(sinks.apiSources()).tool();
+                fullRegistry.register(importRequests);
+            }
+            if (registry != fullRegistry && !registry.isRegistered(ImportRequestsHandler.IMPORT_REQUESTS)) {
                 registry.register(importRequests);
             }
         }

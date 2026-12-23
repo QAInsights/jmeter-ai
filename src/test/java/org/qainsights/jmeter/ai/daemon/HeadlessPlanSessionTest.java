@@ -152,4 +152,31 @@ class HeadlessPlanSessionTest {
         assertTrue(preflight.has("findings"));
         assertTrue(preflight.get("findings").isArray());
     }
+
+    @Test
+    void openAndSavePreservesLoadedPlanContent(@TempDir Path tempDir) throws Exception {
+        Path sample = Path.of("examples/preflight/checkout.jmx");
+        if (!Files.isRegularFile(sample)) {
+            return;
+        }
+        Path jmeterHome = Path.of("/tmp/apache-jmeter-5.6.3");
+        if (Files.isDirectory(jmeterHome)) {
+            HeadlessJMeterBootstrap.initialize(jmeterHome, null);
+        }
+        HeadlessPlanSession session = new HeadlessPlanSession();
+        session.loadFromFile(sample);
+        assertEquals(1, session.root().getChildCount(), "Root should contain only the opened TestPlan");
+
+        Path out = tempDir.resolve("resaved.jmx");
+        session.saveToFile(out);
+        String savedXml = Files.readString(out);
+        assertTrue(savedXml.contains("ThreadGroup") || savedXml.contains("HTTPSamplerProxy"),
+                "Resaved JMX must preserve loaded elements, not overwrite with an empty plan");
+    }
+
+    @Test
+    void workloadCalculatorPreservesUsersWithRateCap() {
+        var plan = DaemonHttpServer.calculateWorkload("100 users, 10 rps for 10 min", "plan.jmx");
+        assertEquals(100, plan.threads());
+    }
 }

@@ -98,6 +98,8 @@ public final class HeadlessPlanSession {
     private final ElementIdResolver resolver = new ElementIdResolver();
     private final SchemaGrounding schema = new SchemaGrounding();
     private final AtomicLong version = new AtomicLong(1);
+    private final java.util.concurrent.atomic.AtomicReference<CorrelationEngine> activeCorrelation =
+            new java.util.concurrent.atomic.AtomicReference<>();
 
     private JMeterTreeModel model;
     private Path planFile;
@@ -171,33 +173,45 @@ public final class HeadlessPlanSession {
     }
 
     public void saveToFile(Path target) throws IOException {
-        Path destination = target != null ? target.toAbsolutePath().normalize() : planFile;
-        if (destination == null) {
-            throw new IllegalArgumentException("No destination path provided and no file is associated with this plan.");
-        }
-        HashTree tree;
+        Path destination;
+        JMeterTreeModel capturedModel;
+        long capturedVersion;
+        byte[] serialized;
         lock.readLock().lock();
         try {
-            tree = model.getTestPlan();
+            destination = target != null ? target.toAbsolutePath().normalize() : planFile;
+            if (destination == null) {
+                throw new IllegalArgumentException("No destination path provided and no file is associated with this plan.");
+            }
+            HashTree tree = model.getTestPlan();
+            if (tree == null || tree.size() == 0) {
+                throw new IllegalStateException("The current test plan is empty.");
+            }
+            capturedModel = this.model;
+            capturedVersion = this.version.get();
+            serialized = ElementSaver.serializeTree(tree);
         } finally {
             lock.readLock().unlock();
-        }
-        if (tree == null || tree.size() == 0) {
-            throw new IllegalStateException("The current test plan is empty.");
         }
         if (destination.getParent() != null) {
             Files.createDirectories(destination.getParent());
         }
-        ElementSaver.writeTree(tree, destination.toFile());
+        Files.write(destination, serialized);
+        boolean notify = false;
         lock.writeLock().lock();
         try {
-            this.planFile = destination;
-            this.dirty = false;
-            this.version.incrementAndGet();
+            if (this.model == capturedModel && this.version.get() == capturedVersion) {
+                this.planFile = destination;
+                this.dirty = false;
+                this.version.incrementAndGet();
+                notify = true;
+            }
         } finally {
             lock.writeLock().unlock();
         }
-        onPlanChanged.run();
+        if (notify) {
+            onPlanChanged.run();
+        }
     }
 
     public String serializeJmx() throws IOException {
@@ -349,8 +363,44 @@ public final class HeadlessPlanSession {
         return updated;
     }
 
+    private EdtExecutor writeLockEdt() {
+        return task -> {
+            lock.writeLock().lock();
+            try {
+                task.run();
+            } finally {
+                lock.writeLock().unlock();
+            }
+        };
+    }
+
+    private Tool withWriteLock(Tool delegate) {
+        return new Tool() {
+            @Override
+            public org.qainsights.jmeter.ai.agent.tool.ToolSpec getSpec() {
+                return delegate.getSpec();
+            }
+
+            @Override
+            public org.qainsights.jmeter.ai.agent.tool.ToolResult execute(java.util.Map<String, Object> arguments) {
+                long beforeVersion = version.get();
+                org.qainsights.jmeter.ai.agent.tool.ToolResult result;
+                lock.writeLock().lock();
+                try {
+                    result = delegate.execute(arguments);
+                } finally {
+                    lock.writeLock().unlock();
+                }
+                if (version.get() != beforeVersion) {
+                    onPlanChanged.run();
+                }
+                return result;
+            }
+        };
+    }
+
     public PlanEditProposal captureProposal() {
-        return PlanEditProposal.capture(EdtExecutor.direct(),
+        return PlanEditProposal.capture(writeLockEdt(),
                 () -> new PlanEditProposal.LivePlan(model(), model(), planFilePath(),
                         () -> { }, this::markDirtyAndBump));
     }
@@ -363,12 +413,26 @@ public final class HeadlessPlanSession {
         return runner.runSingleIteration(timeoutSeconds);
     }
 
+    public TestRunSummary runConfiguredPlan(long timeoutSeconds) {
+        TestPlanRunner runner = new TestPlanRunner(Source.AGENT, this::testPlanTree, this::planContext);
+        return runner.run(timeoutSeconds);
+    }
+
     public boolean stopActiveRun(boolean force) {
-        return TestPlanRunner.stopActive(force);
+        boolean stoppedRun = TestPlanRunner.stopActive(force);
+        CorrelationEngine engine = activeCorrelation.get();
+        boolean stoppedCorrelation = false;
+        if (engine != null) {
+            engine.cancel();
+            stoppedCorrelation = true;
+        }
+        return stoppedRun || stoppedCorrelation;
     }
 
     public boolean isRunning() {
-        return TestPlanRunner.hasActiveRun() || JMeterContextService.getNumberOfThreads() > 0;
+        return TestPlanRunner.hasActiveRun()
+                || activeCorrelation.get() != null
+                || JMeterContextService.getNumberOfThreads() > 0;
     }
 
     public String applySla(String elementId, String slaText) {
@@ -484,7 +548,8 @@ public final class HeadlessPlanSession {
                                            Consumer<TestRunSummary> testResults,
                                            Function<String, ApiSource> apiSources) {
         ToolRegistry registry = new ToolRegistry();
-        JMeterTreeMutator mutator = new JMeterTreeMutator(EdtExecutor.direct(), node -> { },
+        EdtExecutor lockedEdt = writeLockEdt();
+        JMeterTreeMutator mutator = new JMeterTreeMutator(lockedEdt, node -> { },
                 JavaSamplerClients::configure);
         ReadToolHandlers reads = new ReadToolHandlers(this::root, resolver, schema);
         for (Tool tool : reads.tools()) {
@@ -492,38 +557,37 @@ public final class HeadlessPlanSession {
         }
 
         AddElementHandler addHandler = new AddElementHandler(this::root, resolver, schema,
-                JMeterElementManager::createDetachedElement, this::insertConfigured,
-                JavaSamplerClients::configure, EdtExecutor.direct());
-        Tool addTool = addHandler.tool();
+                JMeterElementManager::createDetachedElement, this::insertNodeLocked,
+                JavaSamplerClients::configure, lockedEdt);
+        Tool addTool = withWriteLock(addHandler.tool());
         registry.register(addTool);
 
-        registry.register(new UpdateElementPropertyHandler(this::root, resolver,
-                (node, property, value) -> notifyIfTrue(mutator.updatePropertyOrThrow(model(), node, property, value)))
-                .tool());
-        registry.register(new SetPropertyListHandler(this::root, resolver,
-                (node, property, values) -> notifyIfTrue(mutator.replacePropertyList(model(), node, property, values)))
-                .tool());
-        registry.register(new SetStructuredPropertyListHandler(this::root, resolver,
-                (node, property, entries) -> notifyIfTrue(mutator.replaceStructuredPropertyList(model(), node, property, entries)))
-                .tool());
-        registry.register(new DeleteElementHandler(this::root, resolver,
-                (node, force) -> notifyIfTrue(mutator.deleteElement(model(), node, force))).tool());
-        registry.register(new ToggleElementHandler(this::root, resolver,
-                (node, enabled) -> notifyIfTrue(mutator.setEnabled(model(), node, enabled))).tool());
-        registry.register(new MoveElementHandler(this::root, resolver,
-                (node, parent) -> notifyIfTrue(mutator.moveElement(model(), node, parent))).tool());
-        registry.register(new DuplicateElementHandler(this::root, resolver, node -> {
-            JMeterTreeNode copy = mutator.duplicateElement(model(), node);
+        registry.register(withWriteLock(new UpdateElementPropertyHandler(this::root, resolver,
+                (node, property, value) -> markDirtyIfTrueLocked(mutator.updatePropertyOrThrow(model, node, property, value)))
+                .tool()));
+        registry.register(withWriteLock(new SetPropertyListHandler(this::root, resolver,
+                (node, property, values) -> markDirtyIfTrueLocked(mutator.replacePropertyList(model, node, property, values)))
+                .tool()));
+        registry.register(withWriteLock(new SetStructuredPropertyListHandler(this::root, resolver,
+                (node, property, entries) -> markDirtyIfTrueLocked(mutator.replaceStructuredPropertyList(model, node, property, entries)))
+                .tool()));
+        registry.register(withWriteLock(new DeleteElementHandler(this::root, resolver,
+                (node, force) -> markDirtyIfTrueLocked(mutator.deleteElement(model, node, force))).tool()));
+        registry.register(withWriteLock(new ToggleElementHandler(this::root, resolver,
+                (node, enabled) -> markDirtyIfTrueLocked(mutator.setEnabled(model, node, enabled))).tool()));
+        registry.register(withWriteLock(new MoveElementHandler(this::root, resolver,
+                (node, parent) -> markDirtyIfTrueLocked(mutator.moveElement(model, node, parent))).tool()));
+        registry.register(withWriteLock(new DuplicateElementHandler(this::root, resolver, node -> {
+            JMeterTreeNode copy = mutator.duplicateElement(model, node);
             if (copy != null) {
-                markDirtyAndBump();
-                onPlanChanged.run();
+                markDirtyAndBumpLocked();
             }
             return copy;
-        }).tool());
-        registry.register(new RenameElementHandler(this::root, resolver,
-                (node, name) -> notifyIfTrue(mutator.renameElement(model(), node, name))).tool());
-        registry.register(new ReorderElementHandler(this::root, resolver,
-                (node, index) -> notifyIfTrue(mutator.reorderElement(model(), node, index))).tool());
+        }).tool()));
+        registry.register(withWriteLock(new RenameElementHandler(this::root, resolver,
+                (node, name) -> markDirtyIfTrueLocked(mutator.renameElement(model, node, name))).tool()));
+        registry.register(withWriteLock(new ReorderElementHandler(this::root, resolver,
+                (node, index) -> markDirtyIfTrueLocked(mutator.reorderElement(model, node, index))).tool()));
 
         TestRunController controller = runController();
         registry.register(new RunTestHandler(this::root, controller, EdtExecutor.direct()).tool());
@@ -537,7 +601,23 @@ public final class HeadlessPlanSession {
         registry.register(new ImportPlanContentHandler(this::isDirty, controller, elementLoader()).tool());
         registry.register(new FindCorrelationCandidatesHandler(this::root, controller, correlationFinder()).tool());
         registry.register(new ApplyCorrelationHandler(this::root, this::applyCorrelation).tool());
-        registry.register(new ParameterizeValuesHandler(this::model, this::planFilePath, EdtExecutor.direct()).tool());
+
+        Tool rawParameterize = new ParameterizeValuesHandler(this::model, this::planFilePath, lockedEdt).tool();
+        registry.register(withWriteLock(new Tool() {
+            @Override
+            public org.qainsights.jmeter.ai.agent.tool.ToolSpec getSpec() {
+                return rawParameterize.getSpec();
+            }
+
+            @Override
+            public org.qainsights.jmeter.ai.agent.tool.ToolResult execute(java.util.Map<String, Object> arguments) {
+                org.qainsights.jmeter.ai.agent.tool.ToolResult result = rawParameterize.execute(arguments);
+                if (result.isSuccess() && ParameterizeValuesHandler.writesFile(arguments)) {
+                    markDirtyAndBumpLocked();
+                }
+                return result;
+            }
+        }));
 
         if (apiSources != null) {
             registry.register(new ImportRequestsHandler(apiSources, addTool::execute, this::root, resolver).tool());
@@ -551,12 +631,12 @@ public final class HeadlessPlanSession {
             public boolean dispatch(String actionName) {
                 if ("stop".equalsIgnoreCase(actionName) || "shutdown".equalsIgnoreCase(actionName)) {
                     boolean force = "stop".equalsIgnoreCase(actionName);
-                    return TestPlanRunner.stopActive(force);
+                    return stopActiveRun(force);
                 }
                 if ("start".equalsIgnoreCase(actionName)) {
                     Thread runner = new Thread(() -> {
                         try {
-                            runSmokeTest(0, 0, 300);
+                            runConfiguredPlan(300);
                         } catch (RuntimeException e) {
                             log.warn("Headless run_test execution failed: {}", e.getMessage());
                         }
@@ -575,7 +655,7 @@ public final class HeadlessPlanSession {
 
             @Override
             public void stopOwnedRun() {
-                TestPlanRunner.stopActive(true);
+                stopActiveRun(true);
             }
         };
     }
@@ -611,11 +691,15 @@ public final class HeadlessPlanSession {
 
     private CorrelationCandidateFinder correlationFinder() {
         return () -> {
+            CorrelationEngine engine = new CorrelationEngine();
+            activeCorrelation.set(engine);
             try {
-                return new CorrelationEngine().runAndCorrelate(model());
+                return engine.runAndCorrelate(model());
             } catch (Exception e) {
                 throw new CorrelationExecutionException(
                         e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
+            } finally {
+                activeCorrelation.compareAndSet(engine, null);
             }
         };
     }
@@ -637,28 +721,16 @@ public final class HeadlessPlanSession {
         return applied;
     }
 
-    private JMeterTreeNode insertConfigured(JMeterTreeNode parent, TestElement element) {
-        JMeterTreeNode created;
-        lock.writeLock().lock();
-        try {
-            created = insertNodeLocked(parent, element);
-            markDirtyAndBumpLocked();
-        } finally {
-            lock.writeLock().unlock();
-        }
-        onPlanChanged.run();
-        return created;
-    }
-
     private JMeterTreeNode insertNodeLocked(JMeterTreeNode parent, TestElement element) {
         JMeterTreeNode created = new JMeterTreeNode(element, model);
         model.insertNodeInto(created, parent, parent.getChildCount());
+        markDirtyAndBumpLocked();
         return created;
     }
 
-    private boolean notifyIfTrue(boolean changed) {
+    private boolean markDirtyIfTrueLocked(boolean changed) {
         if (changed) {
-            markDirtyAndBump();
+            markDirtyAndBumpLocked();
         }
         return changed;
     }
@@ -692,11 +764,10 @@ public final class HeadlessPlanSession {
     private static JMeterTreeModel buildModelFromHashTree(HashTree loaded) {
         JMeterTreeModel fresh = createEmptyModel();
         JMeterTreeNode root = (JMeterTreeNode) fresh.getRoot();
-        for (int i = root.getChildCount() - 1; i >= 0; i--) {
-            if (root.getChildAt(i) instanceof JMeterTreeNode child) {
-                fresh.removeNodeFromParent(child);
-            }
-        }
+        // JMeterTreeModel.removeNodeFromParent refuses to remove the initial TestPlan node;
+        // clear children directly so the loaded TestPlan becomes child 0 for getTestPlan().
+        root.removeAllChildren();
+        fresh.nodeStructureChanged(root);
         addSubTreeHeadless(fresh, root, loaded);
         if (root.getChildCount() == 0) {
             return createEmptyModel();

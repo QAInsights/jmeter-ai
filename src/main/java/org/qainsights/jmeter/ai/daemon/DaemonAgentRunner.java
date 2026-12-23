@@ -75,6 +75,7 @@ public final class DaemonAgentRunner implements AutoCloseable {
     private final AtomicBoolean busy = new AtomicBoolean(false);
     private final AtomicBoolean stopRequested = new AtomicBoolean(false);
     private final AtomicReference<Runnable> activeCancel = new AtomicReference<>();
+    private final AtomicReference<CompletableFuture<Void>> activeTurn = new AtomicReference<>();
 
     private final Map<String, CompletableFuture<InteractivePlanReview.Decision>> pendingReviews =
             new ConcurrentHashMap<>();
@@ -137,27 +138,39 @@ public final class DaemonAgentRunner implements AutoCloseable {
         String turnId = UUID.randomUUID().toString();
 
         List<Attachment> pending = new ArrayList<>();
-        if (attachmentIds != null) {
+        if (attachmentIds != null && !attachmentIds.isEmpty()) {
             for (String id : attachmentIds) {
                 Attachment found = attachments.find(id);
                 if (found != null) {
                     pending.add(found);
                 }
             }
+            // Consume pending slots so the per-message quota resets while keeping byId entries for history.
+            attachments.consumePending();
         }
         attachments.registerDispatched(pending);
         String storedPrompt = formatPromptWithAttachments(message, pending);
+        String originSessionId = tracker.sessionId();
         tracker.addTurn("user", storedPrompt, effectiveModel, attachments.all());
         providers.recordRecent(effectiveModel);
 
         ObjectNode started = JSON.createObjectNode();
         started.put("turnId", turnId);
-        started.put("sessionId", tracker.sessionId());
+        started.put("sessionId", originSessionId);
         started.put("model", effectiveModel);
         started.put("mode", effectiveMode);
         events.emit("chat_started", started);
 
-        executor.submit(() -> executeTurn(turnId, message, storedPrompt, effectiveModel, effectiveMode, reviewMode));
+        CompletableFuture<Void> turnDone = new CompletableFuture<>();
+        activeTurn.set(turnDone);
+        executor.submit(() -> {
+            try {
+                executeTurn(turnId, originSessionId, message, storedPrompt, effectiveModel, effectiveMode, reviewMode);
+            } finally {
+                turnDone.complete(null);
+                activeTurn.compareAndSet(turnDone, null);
+            }
+        });
         return started;
     }
 
@@ -227,16 +240,34 @@ public final class DaemonAgentRunner implements AutoCloseable {
         return future.complete(allow);
     }
 
-    public void newSession() {
-        if (busy.get()) {
+    private void awaitActiveTurnStopped() {
+        CompletableFuture<Void> current = activeTurn.get();
+        if (current != null && !current.isDone()) {
             stop();
+            try {
+                current.get(5, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (Exception ignored) {
+                // proceed after timeout or interruption
+            }
         }
+    }
+
+    public boolean confirmMcpTool(String toolName, Map<String, Object> arguments) {
+        if (events.subscriberCount() == 0) {
+            return false;
+        }
+        return new DaemonConfirmationGate(null).confirm(toolName, arguments);
+    }
+
+    public synchronized void newSession() {
+        awaitActiveTurnStopped();
         tracker.rotate(StarterAiService.MODEL_ID, attachments.all());
         attachments.clear();
         providers.usageStats().reset();
     }
 
-    public ObjectNode loadSession(String id) {
+    public synchronized ObjectNode loadSession(String id) {
+        awaitActiveTurnStopped();
         return store.load(id).map(session -> {
             tracker.adopt(session);
             attachments.clear();
@@ -266,7 +297,7 @@ public final class DaemonAgentRunner implements AutoCloseable {
         return out;
     }
 
-    public boolean sessionAction(String id, String action, String value) {
+    public synchronized boolean sessionAction(String id, String action, String value) {
         return switch (action == null ? "" : action) {
             case "pin" -> {
                 boolean ok = store.setPinned(id, true);
@@ -303,24 +334,48 @@ public final class DaemonAgentRunner implements AutoCloseable {
                 }
                 yield ok;
             }
-            case "delete" -> store.delete(id);
+            case "delete" -> {
+                boolean deletingActive = id != null && id.equals(tracker.sessionId());
+                if (deletingActive) {
+                    awaitActiveTurnStopped();
+                }
+                boolean ok = store.delete(id);
+                if (ok && deletingActive) {
+                    tracker.discardAndRotate();
+                    attachments.clear();
+                    providers.usageStats().reset();
+                }
+                yield ok;
+            }
             case "restore" -> store.restoreFromTrash(id);
-            case "deletePermanent" -> store.deletePermanently(id);
+            case "deletePermanent" -> {
+                boolean deletingActive = id != null && id.equals(tracker.sessionId());
+                if (deletingActive) {
+                    awaitActiveTurnStopped();
+                }
+                boolean ok = store.deletePermanently(id);
+                if (ok && deletingActive) {
+                    tracker.discardAndRotate();
+                    attachments.clear();
+                    providers.usageStats().reset();
+                }
+                yield ok;
+            }
             default -> false;
         };
     }
 
-    private void executeTurn(String turnId, String rawMessage, String storedPrompt,
+    private void executeTurn(String turnId, String originSessionId, String rawMessage, String storedPrompt,
                              String model, String mode, AgentReviewMode reviewMode) {
         try {
             String trimmed = rawMessage.trim();
             if (trimmed.equalsIgnoreCase("@usage")) {
-                completeTurn(turnId, model, formatUsage(), List.of(), true, null);
+                completeTurn(turnId, originSessionId, model, formatUsage(), List.of(), true, null);
                 return;
             }
             if (trimmed.toLowerCase(java.util.Locale.ROOT).startsWith("@sla ")) {
                 String result = planSession.applySla(null, trimmed);
-                completeTurn(turnId, model, result, List.of(), true, null);
+                completeTurn(turnId, originSessionId, model, result, List.of(), true, null);
                 return;
             }
             if (trimmed.toLowerCase(java.util.Locale.ROOT).startsWith("@load ")) {
@@ -328,13 +383,13 @@ public final class DaemonAgentRunner implements AutoCloseable {
                 String planFileName = planSession.planFile() != null && planSession.planFile().getFileName() != null
                         ? planSession.planFile().getFileName().toString() : "plan.jmx";
                 var plan = DaemonHttpServer.calculateWorkload(query, planFileName);
-                completeTurn(turnId, model, formatWorkload(plan), List.of(), true, null);
+                completeTurn(turnId, originSessionId, model, formatWorkload(plan), List.of(), true, null);
                 return;
             }
 
             if ("agent".equals(mode)) {
                 if (StarterAiService.MODEL_ID.equals(model)) {
-                    completeTurn(turnId, model,
+                    completeTurn(turnId, originSessionId, model,
                             "Feather Wand Free supports Chat mode (25 free messages/month). "
                                     + "Switch to **Chat** or connect a provider (Anthropic, OpenAI, Gemini, "
                                     + "OpenRouter, DeepSeek, Grok, Meta Muse, Codex, Claude Code, or OpenCode) "
@@ -342,13 +397,14 @@ public final class DaemonAgentRunner implements AutoCloseable {
                             List.of(), true, null);
                     return;
                 }
-                runAgentTurn(turnId, rawMessage, storedPrompt, model, reviewMode);
+                runAgentTurn(turnId, originSessionId, rawMessage, storedPrompt, model, reviewMode);
             } else {
-                runChatTurn(turnId, model);
+                runChatTurn(turnId, originSessionId, model);
             }
         } catch (Exception e) {
             log.warn("Daemon turn failed", e);
-            completeTurn(turnId, model, "Error: " + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()),
+            completeTurn(turnId, originSessionId, model,
+                    "Error: " + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()),
                     List.of(), false, e.getMessage());
         } finally {
             activeCancel.set(null);
@@ -357,10 +413,17 @@ public final class DaemonAgentRunner implements AutoCloseable {
         }
     }
 
-    private void runChatTurn(String turnId, String model) {
+    private void runChatTurn(String turnId, String originSessionId, String model) {
+        if (!StarterAiService.MODEL_ID.equals(model)
+                && !org.qainsights.jmeter.ai.service.usage.SpendGuard.getInstance().permit()) {
+            completeTurn(turnId, originSessionId, model,
+                    "Not sent: " + AgentLoop.SPEND_LIMIT_NOTICE,
+                    List.of(), false, AgentLoop.SPEND_LIMIT_NOTICE);
+            return;
+        }
         AiService service = providers.resolveService(model);
         if (service == null) {
-            completeTurn(turnId, model,
+            completeTurn(turnId, originSessionId, model,
                     "No AI provider is configured for `" + model + "`. Open **Connect a provider…** to set one up.",
                     List.of(), false, "Provider not configured");
             return;
@@ -405,7 +468,19 @@ public final class DaemonAgentRunner implements AutoCloseable {
                     },
                     () -> done.complete(null),
                     done::completeExceptionally);
-            activeCancel.set(cancel);
+            Runnable wrappedCancel = () -> {
+                try {
+                    if (cancel != null) {
+                        cancel.run();
+                    }
+                } finally {
+                    done.complete(null);
+                }
+            };
+            activeCancel.set(wrappedCancel);
+            if (stopRequested.get()) {
+                wrappedCancel.run();
+            }
             done.join();
         } catch (UnsupportedOperationException nonStreaming) {
             String response = providers.router().getAiResponse(model, history);
@@ -419,29 +494,35 @@ public final class DaemonAgentRunner implements AutoCloseable {
             }
         } catch (RuntimeException ex) {
             String msg = ex.getCause() != null ? ex.getCause().getMessage() : ex.getMessage();
-            completeTurn(turnId, model, fullReply.length() > 0 ? fullReply.toString() : "Error: " + msg,
+            completeTurn(turnId, originSessionId, model, fullReply.length() > 0 ? fullReply.toString() : "Error: " + msg,
                     List.of(), false, msg);
             return;
         }
         NextStep.Reply parsed = NextStep.parse(fullReply.toString());
-        completeTurn(turnId, model, parsed.text() == null ? "" : parsed.text(),
+        completeTurn(turnId, originSessionId, model, parsed.text() == null ? "" : parsed.text(),
                 parsed.suggestions(), !stopRequested.get(), null);
     }
 
-    private void runAgentTurn(String turnId, String rawMessage, String storedPrompt, String model,
-                              AgentReviewMode reviewMode) {
+    private void runAgentTurn(String turnId, String originSessionId, String rawMessage, String storedPrompt,
+                              String model, AgentReviewMode reviewMode) throws Exception {
+        if (!org.qainsights.jmeter.ai.service.usage.SpendGuard.getInstance().permit()) {
+            completeTurn(turnId, originSessionId, model,
+                    "Not sent: " + AgentLoop.SPEND_LIMIT_NOTICE,
+                    List.of(), false, AgentLoop.SPEND_LIMIT_NOTICE);
+            return;
+        }
         AiService service = providers.resolveService(model);
         if (service == null) {
-            completeTurn(turnId, model,
+            completeTurn(turnId, originSessionId, model,
                     "No AI provider is configured for `" + model + "`. Open **Connect a provider…** to set one up.",
                     List.of(), false, "Provider not configured");
             return;
         }
         ToolConfirmationGate gate = reviewMode.confirmsDestructive() ? new DaemonConfirmationGate(turnId) : null;
         JMeterAgent agent = JMeterAgent.forService(service, gate, sinks ->
-                planSession.createToolRegistry(sinks.triageNotice(), sinks.testResults(), null));
+                planSession.createToolRegistry(sinks.triageNotice(), sinks.testResults(), attachments::findApiSource));
         if (agent == null) {
-            completeTurn(turnId, model,
+            completeTurn(turnId, originSessionId, model,
                     "Agent mode is not supported for `" + model + "`. Switch to Chat or pick a tool-capable provider.",
                     List.of(), false, "Agent unsupported");
             return;
@@ -516,14 +597,17 @@ public final class DaemonAgentRunner implements AutoCloseable {
                 review,
                 null,
                 new DaemonQuestionGate(turnId),
-                null);
+                attachments::findApiSource);
 
         String resolvedPrompt = attachments.resolveInlineMarkers(storedPrompt,
                 ImageAttachmentCodec.supportsImageInput(model));
-        AgentLoop.AgentResult result = agent.run(resolvedPrompt, rawMessage, prior, listeners, stopRequested::get);
+        AgentLoop.AgentResult result;
+        try (AutoCloseable ignored = org.qainsights.jmeter.ai.service.usage.SpendLedger.pricingRunAs(model)) {
+            result = agent.run(resolvedPrompt, rawMessage, prior, listeners, stopRequested::get);
+        }
         String finalText = result.getFinalText() == null ? "" : result.getFinalText();
         NextStep.Reply parsed = NextStep.parse(finalText);
-        completeTurn(turnId, model, parsed.text() == null ? "" : parsed.text(),
+        completeTurn(turnId, originSessionId, model, parsed.text() == null ? "" : parsed.text(),
                 parsed.suggestions(), result.isCompleted(),
                 result.isCompleted() ? null : finalText);
     }
@@ -535,14 +619,15 @@ public final class DaemonAgentRunner implements AutoCloseable {
         events.emit("chat_token", node);
     }
 
-    private void completeTurn(String turnId, String model, String text, List<String> suggestions,
+    private void completeTurn(String turnId, String originSessionId, String model, String text, List<String> suggestions,
                               boolean completed, String error) {
-        if (text != null && !text.isBlank()) {
+        if (text != null && !text.isBlank()
+                && originSessionId != null && originSessionId.equals(tracker.sessionId())) {
             tracker.addTurn("assistant", text, model, attachments.all(), completed);
         }
         ObjectNode out = JSON.createObjectNode();
         out.put("turnId", turnId);
-        out.put("sessionId", tracker.sessionId());
+        out.put("sessionId", originSessionId == null ? tracker.sessionId() : originSessionId);
         out.put("model", model);
         out.put("text", text == null ? "" : text);
         out.put("completed", completed);
@@ -627,9 +712,23 @@ public final class DaemonAgentRunner implements AutoCloseable {
 
             try {
                 if (stopped.getAsBoolean()) {
+                    activePreviewProposal = null;
                     return new InteractivePlanReview.Decision(Set.of(), false);
                 }
-                return future.join();
+                InteractivePlanReview.Decision decision = future.join();
+                if (decision == null || (decision.selected().isEmpty() && !stopped.getAsBoolean())) {
+                    activePreviewProposal = null;
+                    activeProposal = null;
+                    ObjectNode declined = JSON.createObjectNode();
+                    declined.put("turnId", turnId);
+                    declined.put("proposalId", proposalId);
+                    declined.put("status", "DECLINED");
+                    declined.put("appliedCount", 0);
+                    declined.put("canUndo", false);
+                    events.emit("review_completed", declined);
+                    events.emit("plan_changed", planSession.snapshotJson(null));
+                }
+                return decision == null ? new InteractivePlanReview.Decision(Set.of(), false) : decision;
             } finally {
                 pendingReviews.remove(proposalId);
             }
@@ -668,23 +767,25 @@ public final class DaemonAgentRunner implements AutoCloseable {
             String questionId = UUID.randomUUID().toString();
             CompletableFuture<List<Answer>> future = new CompletableFuture<>();
             pendingQuestions.put(questionId, future);
-
-            ObjectNode payload = JSON.createObjectNode();
-            payload.put("turnId", turnId);
-            payload.put("questionId", questionId);
-            ArrayNode arr = payload.putArray("questions");
-            for (Question q : questions) {
-                ObjectNode qNode = arr.addObject();
-                qNode.put("question", q.question());
-                qNode.put("allowMultiple", q.allowMultiple());
-                qNode.put("allowFreeText", q.allowFreeText());
-                ArrayNode opts = qNode.putArray("options");
-                for (String opt : q.options()) {
-                    opts.add(opt);
-                }
-            }
-            events.emit("question_requested", payload);
             try {
+                if (stopRequested.get()) {
+                    return null;
+                }
+                ObjectNode payload = JSON.createObjectNode();
+                payload.put("turnId", turnId);
+                payload.put("questionId", questionId);
+                ArrayNode arr = payload.putArray("questions");
+                for (Question q : questions) {
+                    ObjectNode qNode = arr.addObject();
+                    qNode.put("question", q.question());
+                    qNode.put("allowMultiple", q.allowMultiple());
+                    qNode.put("allowFreeText", q.allowFreeText());
+                    ArrayNode opts = qNode.putArray("options");
+                    for (String opt : q.options()) {
+                        opts.add(opt);
+                    }
+                }
+                events.emit("question_requested", payload);
                 return future.join();
             } finally {
                 pendingQuestions.remove(questionId);
@@ -704,14 +805,18 @@ public final class DaemonAgentRunner implements AutoCloseable {
             String confirmId = UUID.randomUUID().toString();
             CompletableFuture<Boolean> future = new CompletableFuture<>();
             pendingConfirmations.put(confirmId, future);
-
-            ObjectNode payload = JSON.createObjectNode();
-            payload.put("turnId", turnId);
-            payload.put("confirmId", confirmId);
-            payload.put("toolName", toolName);
-            payload.set("arguments", JSON.valueToTree(arguments == null ? Map.of() : arguments));
-            events.emit("confirm_requested", payload);
             try {
+                if (turnId != null && stopRequested.get()) {
+                    return false;
+                }
+                ObjectNode payload = JSON.createObjectNode();
+                if (turnId != null) {
+                    payload.put("turnId", turnId);
+                }
+                payload.put("confirmId", confirmId);
+                payload.put("toolName", toolName);
+                payload.set("arguments", JSON.valueToTree(arguments == null ? Map.of() : arguments));
+                events.emit("confirm_requested", payload);
                 return Boolean.TRUE.equals(future.join());
             } finally {
                 pendingConfirmations.remove(confirmId);
