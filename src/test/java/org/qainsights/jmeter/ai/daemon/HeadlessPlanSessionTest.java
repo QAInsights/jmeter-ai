@@ -12,6 +12,7 @@ import java.util.stream.Collectors;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.apache.jmeter.control.LoopController;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
+import org.apache.jmeter.protocol.http.sampler.HTTPSamplerProxy;
 import org.apache.jmeter.protocol.java.sampler.JSR223Sampler;
 import org.apache.jmeter.protocol.java.sampler.JavaSampler;
 import org.apache.jmeter.threads.ThreadGroup;
@@ -156,23 +157,49 @@ class HeadlessPlanSessionTest {
 
     @Test
     void openAndSavePreservesLoadedPlanContent(@TempDir Path tempDir) throws Exception {
-        Path sample = Path.of("examples/preflight/checkout.jmx");
-        if (!Files.isRegularFile(sample)) {
-            return;
-        }
-        Path jmeterHome = Path.of("/tmp/apache-jmeter-5.6.3");
-        if (Files.isDirectory(jmeterHome)) {
-            HeadlessJMeterBootstrap.initialize(jmeterHome, null);
-        }
-        HeadlessPlanSession session = new HeadlessPlanSession();
-        session.loadFromFile(sample);
-        assertEquals(1, session.root().getChildCount(), "Root should contain only the opened TestPlan");
+        // Always verify save -> reload -> resave preserves elements (works without a full JMeter install)
+        HeadlessPlanSession builder = new HeadlessPlanSession();
+        JMeterTreeNode planNode = (JMeterTreeNode) builder.root().getChildAt(0);
+        ThreadGroup tg = new ThreadGroup();
+        tg.setName("Checkout Users");
+        JMeterTreeNode tgNode = new JMeterTreeNode(tg, builder.model());
+        builder.model().insertNodeInto(tgNode, planNode, 0);
+        HTTPSamplerProxy sampler = new HTTPSamplerProxy();
+        sampler.setName("GET /checkout");
+        sampler.setDomain("example.com");
+        sampler.setPath("/checkout");
+        sampler.setMethod("GET");
+        JMeterTreeNode sNode = new JMeterTreeNode(sampler, builder.model());
+        builder.model().insertNodeInto(sNode, tgNode, 0);
 
-        Path out = tempDir.resolve("resaved.jmx");
-        session.saveToFile(out);
-        String savedXml = Files.readString(out);
-        assertTrue(savedXml.contains("ThreadGroup") || savedXml.contains("HTTPSamplerProxy"),
+        Path initial = tempDir.resolve("initial.jmx");
+        builder.saveToFile(initial);
+
+        HeadlessPlanSession reloaded = new HeadlessPlanSession();
+        reloaded.loadFromFile(initial);
+        assertEquals(1, reloaded.root().getChildCount(), "Root should contain only the opened TestPlan");
+
+        Path resaved = tempDir.resolve("resaved.jmx");
+        reloaded.saveToFile(resaved);
+        String savedXml = Files.readString(resaved);
+        assertTrue(savedXml.contains("Checkout Users") && savedXml.contains("GET /checkout"),
                 "Resaved JMX must preserve loaded elements, not overwrite with an empty plan");
+
+        // Additionally verify loading a real JMeter-authored .jmx when saveservice.properties is available
+        Path jmeterHome = Path.of("/tmp/apache-jmeter-5.6.3");
+        Path sample = Path.of("examples/preflight/checkout.jmx");
+        if (Files.isRegularFile(jmeterHome.resolve("bin").resolve("saveservice.properties"))
+                && Files.isRegularFile(sample)) {
+            HeadlessJMeterBootstrap.initialize(jmeterHome, null);
+            HeadlessPlanSession sampleSession = new HeadlessPlanSession();
+            sampleSession.loadFromFile(sample);
+            assertEquals(1, sampleSession.root().getChildCount(), "Root should contain only the opened TestPlan");
+            Path sampleOut = tempDir.resolve("sample-resaved.jmx");
+            sampleSession.saveToFile(sampleOut);
+            String sampleXml = Files.readString(sampleOut);
+            assertTrue(sampleXml.contains("ThreadGroup") || sampleXml.contains("HTTPSamplerProxy"),
+                    "Resaved sample JMX must preserve loaded elements");
+        }
     }
 
     @Test

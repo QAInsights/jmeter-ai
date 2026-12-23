@@ -31,14 +31,27 @@ class DaemonRecordingTest {
     @BeforeAll
     static void initJMeter() throws Exception {
         Path cachedJMeter = Path.of("/tmp/apache-jmeter-5.6.3");
-        HeadlessJMeterBootstrap.initialize(Files.isDirectory(cachedJMeter) ? cachedJMeter : null, null);
+        Path jmeterHome;
+        if (Files.isDirectory(cachedJMeter.resolve("bin"))) {
+            jmeterHome = cachedJMeter;
+        } else {
+            jmeterHome = Path.of("target", "test-jmeter-home").toAbsolutePath();
+            Files.createDirectories(jmeterHome.resolve("bin"));
+        }
+        HeadlessJMeterBootstrap.initialize(jmeterHome, null);
+        if (org.apache.jmeter.util.JMeterUtils.getJMeterHome() == null) {
+            org.apache.jmeter.util.JMeterUtils.setJMeterHome(jmeterHome.toString());
+        }
+    }
+
+    private static boolean hasJMeterBin() {
+        String home = org.apache.jmeter.util.JMeterUtils.getJMeterHome();
+        return home != null && !home.isBlank() && Files.isDirectory(Path.of(home, "bin"));
     }
 
     @Test
     void manualProxyRecordingCapturesRealHttpSamplersAndBusinessSteps(@TempDir Path tmp) throws Exception {
-        // Skip only if no JMeter home with bin/ exists in this test environment
-        Path jmeterBin = Path.of(org.apache.jmeter.util.JMeterUtils.getJMeterHome(), "bin");
-        if (!Files.isDirectory(jmeterBin)) {
+        if (!hasJMeterBin()) {
             return;
         }
 
@@ -146,8 +159,7 @@ class DaemonRecordingTest {
 
     @Test
     void manualProxyRecordingPreservesChronologicalOrderAndCleansUpEmptyRuns(@TempDir Path tmp) throws Exception {
-        Path jmeterBin = Path.of(org.apache.jmeter.util.JMeterUtils.getJMeterHome(), "bin");
-        if (!Files.isDirectory(jmeterBin)) {
+        if (!hasJMeterBin()) {
             return;
         }
 
@@ -221,15 +233,40 @@ class DaemonRecordingTest {
                             .GET()
                             .build(),
                     HttpResponse.BodyHandlers.ofString());
-            String xml = JSON.readTree(planRes.body()).path("xml").asText();
-            int loginIdx = xml.indexOf("/api/login");
-            int cartIdx = xml.indexOf("/api/cart");
-            int checkoutIdx = xml.indexOf("/api/checkout");
-            assertTrue(loginIdx > 0 && cartIdx > loginIdx && checkoutIdx > cartIdx,
-                    "Expected login -> cart -> checkout in JMX XML, got indices: "
-                            + loginIdx + ", " + cartIdx + ", " + checkoutIdx);
-            assertEquals(1, xml.split("testname=\"Feather Wand Recording\"", -1).length - 1,
-                    "Expected exactly one Feather Wand Recording Thread Group");
+            JsonNode planJson = JSON.readTree(planRes.body());
+            JsonNode testPlanNode = planJson.path("root").path("children").path(0);
+            JsonNode recordingTg = null;
+            int recordingThreadGroups = 0;
+            for (JsonNode child : testPlanNode.path("children")) {
+                if ("Feather Wand Recording".equals(child.path("name").asText())) {
+                    recordingThreadGroups++;
+                    recordingTg = child;
+                }
+            }
+            assertEquals(1, recordingThreadGroups,
+                    "Expected exactly one Feather Wand Recording Thread Group in: " + testPlanNode);
+
+            java.util.List<String> samplerNames = new java.util.ArrayList<>();
+            for (JsonNode child : recordingTg.path("children")) {
+                if ("HTTPSamplerProxy".equals(child.path("type").asText())) {
+                    samplerNames.add(child.path("name").asText());
+                }
+            }
+            assertEquals(3, samplerNames.size(), "Expected 3 recorded HTTP samplers, got: " + samplerNames);
+            assertTrue(samplerNames.get(0).contains("/api/login"), "First sampler should be /api/login: " + samplerNames);
+            assertTrue(samplerNames.get(1).contains("/api/cart"), "Second sampler should be /api/cart: " + samplerNames);
+            assertTrue(samplerNames.get(2).contains("/api/checkout"), "Third sampler should be /api/checkout: " + samplerNames);
+
+            // When SaveService properties are loaded (real JMeter install), also verify serialized JMX XML order
+            String xml = planJson.path("xml").asText();
+            if (xml.contains("<jmeterTestPlan")) {
+                int loginIdx = xml.indexOf("/api/login");
+                int cartIdx = xml.indexOf("/api/cart");
+                int checkoutIdx = xml.indexOf("/api/checkout");
+                assertTrue(loginIdx > 0 && cartIdx > loginIdx && checkoutIdx > cartIdx,
+                        "Expected login -> cart -> checkout in JMX XML, got indices: "
+                                + loginIdx + ", " + cartIdx + ", " + checkoutIdx);
+            }
         } finally {
             target.stop(0);
         }
