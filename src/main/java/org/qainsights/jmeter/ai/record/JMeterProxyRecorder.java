@@ -50,6 +50,7 @@ public final class JMeterProxyRecorder {
     private final RecordingSampleCounter counter = new RecordingSampleCounter();
     private final java.util.Map<org.apache.jmeter.protocol.http.sampler.HTTPSamplerBase, long[]> samplerTimestamps =
             java.util.Collections.synchronizedMap(new java.util.IdentityHashMap<>());
+    private final java.util.concurrent.atomic.AtomicLong lastDeliveredAt = new java.util.concurrent.atomic.AtomicLong();
 
     private JMeterTreeNode proxyNode;
     private int port;
@@ -57,7 +58,7 @@ public final class JMeterProxyRecorder {
 
     public JMeterProxyRecorder(JMeterTreeModel model) {
         this.model = requireModel(model);
-        this.proxy = new TimestampingProxyControl(samplerTimestamps);
+        this.proxy = new TimestampingProxyControl(samplerTimestamps, lastDeliveredAt);
     }
 
     JMeterProxyRecorder(JMeterTreeModel model, ProxyControl proxy) {
@@ -70,6 +71,31 @@ public final class JMeterProxyRecorder {
             throw new RecordingException("Cannot record without a tree model");
         }
         return model;
+    }
+
+    /**
+     * Waits for {@code ProxyControl}'s asynchronous 200 ms insertion timer to drain any
+     * samplers queued by {@code deliverSampler} before {@link #stop()} cancels the timer.
+     */
+    public void drainPendingInsertions(long timeoutMillis) {
+        awaitQuiescence(300L, timeoutMillis);
+        long last = lastDeliveredAt.get();
+        if (last <= 0L) {
+            return;
+        }
+        long deadline = System.currentTimeMillis() + Math.max(350L, timeoutMillis);
+        while (System.currentTimeMillis() < deadline) {
+            long elapsed = System.currentTimeMillis() - lastDeliveredAt.get();
+            if (elapsed >= 350L) {
+                return;
+            }
+            try {
+                Thread.sleep(50L);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+        }
     }
 
     /**
@@ -87,10 +113,13 @@ public final class JMeterProxyRecorder {
 
     private static final class TimestampingProxyControl extends ProxyControl {
         private final java.util.Map<org.apache.jmeter.protocol.http.sampler.HTTPSamplerBase, long[]> timestamps;
+        private final java.util.concurrent.atomic.AtomicLong lastDeliveredAt;
 
         TimestampingProxyControl(
-                java.util.Map<org.apache.jmeter.protocol.http.sampler.HTTPSamplerBase, long[]> timestamps) {
+                java.util.Map<org.apache.jmeter.protocol.http.sampler.HTTPSamplerBase, long[]> timestamps,
+                java.util.concurrent.atomic.AtomicLong lastDeliveredAt) {
             this.timestamps = timestamps;
+            this.lastDeliveredAt = lastDeliveredAt;
         }
 
         @Override
@@ -101,6 +130,7 @@ public final class JMeterProxyRecorder {
             if (sampler != null && result != null) {
                 timestamps.put(sampler, new long[] { result.getStartTime(), result.getEndTime() });
             }
+            lastDeliveredAt.set(System.currentTimeMillis());
             super.deliverSampler(sampler, subConfigs, result);
         }
     }

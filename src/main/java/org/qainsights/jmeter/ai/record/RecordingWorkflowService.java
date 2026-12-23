@@ -141,7 +141,7 @@ public final class RecordingWorkflowService {
             browser.close();
             browser = null;
 
-            recorder.awaitQuiescence(250L, 1_500L);
+            recorder.drainPendingInsertions(1_500L);
             recorder.stop();
 
             // Only safe once the proxy is stopped: its target points inside this subtree.

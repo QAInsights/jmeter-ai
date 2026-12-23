@@ -170,6 +170,8 @@ public final class DaemonHttpServer implements AutoCloseable {
                 return;
             }
             routeApi(exchange, method, path);
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            sendError(exchange, 400, "Malformed JSON: " + e.getOriginalMessage());
         } catch (IllegalArgumentException e) {
             sendError(exchange, 400, e.getMessage());
         } catch (IllegalStateException e) {
@@ -240,11 +242,13 @@ public final class DaemonHttpServer implements AutoCloseable {
             return;
         }
         if ("POST".equals(method) && "/api/v1/plan/new".equals(path)) {
+            recordingManager.requireIdleForPlanSwitch();
             planSession.newPlan();
             sendJson(exchange, 200, planSession.snapshotJson(null));
             return;
         }
         if ("POST".equals(method) && "/api/v1/plan/open".equals(path)) {
+            recordingManager.requireIdleForPlanSwitch();
             JsonNode body = readJson(exchange);
             String filePath = body.path("path").asText("");
             if (filePath.isBlank()) {
@@ -255,6 +259,7 @@ public final class DaemonHttpServer implements AutoCloseable {
             return;
         }
         if ("POST".equals(method) && "/api/v1/plan/reload".equals(path)) {
+            recordingManager.requireIdleForPlanSwitch();
             JsonNode body = readJson(exchange);
             String xml = body.path("xml").asText("");
             String associated = body.path("path").asText("");
@@ -478,7 +483,18 @@ public final class DaemonHttpServer implements AutoCloseable {
                 String fileName = body.path("fileName").asText("pasted-image.png");
                 String mimeType = body.path("mimeType").asText("image/png");
                 String base64 = body.path("base64").asText("");
+                if (base64.isBlank()) {
+                    throw new IllegalArgumentException("Image base64 payload is required.");
+                }
+                // Guard before decoding: 10 MB binary is ~13.4 MB base64
+                final int maxImageBytes = 10 * 1024 * 1024;
+                if (base64.length() > (maxImageBytes * 4L) / 3L + 16) {
+                    throw new IllegalArgumentException("Image attachment exceeds maximum allowed size of 10 MB.");
+                }
                 byte[] imageBytes = java.util.Base64.getDecoder().decode(base64);
+                if (imageBytes.length == 0 || imageBytes.length > maxImageBytes) {
+                    throw new IllegalArgumentException("Image attachment must be between 1 byte and 10 MB.");
+                }
                 size = imageBytes.length;
                 added = agentRunner.attachments().registerImage(fileName, mimeType, imageBytes);
             } else {
@@ -630,8 +646,10 @@ public final class DaemonHttpServer implements AutoCloseable {
             return;
         }
         if ("POST".equals(method) && "/api/v1/plan/correlate/scan".equals(path)) {
-            var candidates = planSession.scanCorrelationCandidates();
+            var scan = planSession.scanCorrelationCandidatesWithId();
+            var candidates = scan.candidates();
             ObjectNode out = JSON.createObjectNode();
+            out.put("scanId", scan.scanId());
             ArrayNode arr = out.putArray("candidates");
             for (int i = 0; i < candidates.size(); i++) {
                 var c = candidates.get(i);
@@ -654,9 +672,19 @@ public final class DaemonHttpServer implements AutoCloseable {
         }
         if ("POST".equals(method) && "/api/v1/plan/correlate/apply".equals(path)) {
             JsonNode body = readJson(exchange);
+            JsonNode indicesNode = body.path("indices");
+            if (!indicesNode.isArray()) {
+                throw new IllegalArgumentException("indices must be an array of integers");
+            }
             List<Integer> indices = new ArrayList<>();
-            body.path("indices").forEach(n -> indices.add(n.asInt()));
-            int applied = planSession.applyCorrelationIndices(indices);
+            for (JsonNode n : indicesNode) {
+                if (!n.isIntegralNumber()) {
+                    throw new IllegalArgumentException("Correlation index must be an integer: " + n);
+                }
+                indices.add(n.intValue());
+            }
+            String scanId = body.path("scanId").isTextual() ? body.path("scanId").asText() : null;
+            int applied = planSession.applyCorrelationIndices(scanId, indices);
             ObjectNode out = JSON.createObjectNode();
             out.put("applied", applied);
             sendJson(exchange, 200, out);

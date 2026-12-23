@@ -383,8 +383,27 @@ public final class DaemonProviderManager {
         if (node == null || node.isMissingNode() || node.isNull()) {
             return;
         }
-        double val = node.asDouble(0);
-        map.put(key, val > 0 && Double.isFinite(val) ? String.valueOf(val) : "");
+        double val;
+        if (node.isNumber()) {
+            val = node.asDouble();
+        } else if (node.isTextual()) {
+            String raw = node.asText().trim();
+            if (raw.isEmpty()) {
+                map.put(key, "");
+                return;
+            }
+            try {
+                val = Double.parseDouble(raw);
+            } catch (NumberFormatException e) {
+                throw new IllegalArgumentException("Invalid spend limit for " + key + ": " + raw);
+            }
+        } else {
+            throw new IllegalArgumentException("Spend limit for " + key + " must be a number");
+        }
+        if (!Double.isFinite(val) || val < 0) {
+            throw new IllegalArgumentException("Spend limit for " + key + " must be a non-negative finite number");
+        }
+        map.put(key, val > 0 ? String.valueOf(val) : "");
     }
 
     public boolean togglePin(String modelId) {

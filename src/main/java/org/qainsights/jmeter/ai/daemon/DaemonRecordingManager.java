@@ -95,6 +95,19 @@ public final class DaemonRecordingManager implements AutoCloseable {
     }
 
     /**
+     * Rejects plan replacement (new/open/reload) while a recording is active so recorded
+     * traffic is never silently written into an orphaned tree model.
+     */
+    public void requireIdleForPlanSwitch() {
+        synchronized (lock) {
+            if (active) {
+                throw new IllegalStateException(
+                        "Stop the active recording (" + mode + ") before switching or reloading the test plan.");
+            }
+        }
+    }
+
+    /**
      * Starts a manual HTTP(S) proxy recording session.
      */
     public ObjectNode startManual(String baseUri, int requestedPort, List<String> includePatterns,
@@ -116,12 +129,16 @@ public final class DaemonRecordingManager implements AutoCloseable {
             List<String> effectiveIncludes = resolveIncludes(effectiveBaseUri, includePatterns, restrictToBaseHost);
             JMeterTreeModel treeModel = planSession.model();
 
-            RecordingScaffold scaffold = RecordingScaffold.createIn(treeModel, effectiveBaseUri);
+            RecordingScaffold scaffold = planSession.withWriteLock(
+                    () -> RecordingScaffold.createIn(treeModel, effectiveBaseUri));
             JMeterProxyRecorder recorder = new JMeterProxyRecorder(treeModel);
             try {
                 recorder.start(scaffold.recordingControllerNode(), jtl, bindPort, effectiveIncludes);
             } catch (RuntimeException e) {
-                RecordingScaffold.removeFrom(treeModel, scaffold);
+                planSession.withWriteLock(() -> {
+                    RecordingScaffold.removeFrom(treeModel, scaffold);
+                    return null;
+                });
                 throw e;
             }
             RecordingSession session = new RecordingSession(scaffold, recorder, 400L, 5_000L);
@@ -224,11 +241,17 @@ public final class DaemonRecordingManager implements AutoCloseable {
      */
     public ObjectNode beginStep(String stepName) {
         synchronized (lock) {
-            if (!active || !"manual".equals(mode) || manualSession == null) {
+            if (!active || !"manual".equals(mode) || manualSession == null || manualScaffold == null) {
                 throw new IllegalStateException("Manual recording is not active");
             }
-            int count = manualSession.beginStep(stepName);
-            this.sampleCount = Math.max(this.sampleCount, count);
+            planSession.withWriteLock(() -> {
+                manualSession.beginStep(stepName);
+                return null;
+            });
+            // Report actual captured tree samplers rather than listener notifications (which include filtered requests)
+            int captured = RecordedPlanFinalizer.countSamplers(manualScaffold.threadGroupNode());
+            this.sampleCount = captured;
+            this.lastPolledSamples = captured;
             this.lastStepNames = manualSession.stepNames();
             appendProgress("Started business step: " + stepName.trim());
             planSession.markDirtyAndBump();
@@ -258,26 +281,34 @@ public final class DaemonRecordingManager implements AutoCloseable {
                     java.util.Map<org.apache.jmeter.protocol.http.sampler.HTTPSamplerBase, long[]> timestamps =
                             Collections.emptyMap();
                     if (manualRecorder != null) {
-                        manualRecorder.awaitQuiescence(250L, 1_500L);
+                        manualRecorder.drainPendingInsertions(1_500L);
                         manualRecorder.stop();
                         timestamps = manualRecorder.samplerTimestamps();
                     }
                     if (manualScaffold != null) {
-                        JMeterTreeModel treeModel = planSession.model();
-                        RecordedPlanFinalizer.orderSamplersChronologically(
-                                treeModel, manualScaffold.recordingControllerNode(), timestamps);
-                        int promoted = RecordedPlanFinalizer.promoteRecordedSteps(treeModel, manualScaffold);
-                        captured = RecordedPlanFinalizer.countSamplers(manualScaffold.threadGroupNode());
-                        if (captured == 0 && promoted == 0) {
-                            RecordingScaffold.removeFrom(treeModel, manualScaffold);
-                        }
+                        final java.util.Map<org.apache.jmeter.protocol.http.sampler.HTTPSamplerBase, long[]> finalTs = timestamps;
+                        final RecordingScaffold scaffoldRef = manualScaffold;
+                        captured = planSession.withWriteLock(() -> {
+                            JMeterTreeModel treeModel = planSession.model();
+                            RecordedPlanFinalizer.orderSamplersChronologically(
+                                    treeModel, scaffoldRef.recordingControllerNode(), finalTs);
+                            int promoted = RecordedPlanFinalizer.promoteRecordedSteps(treeModel, scaffoldRef);
+                            int count = RecordedPlanFinalizer.countSamplers(scaffoldRef.threadGroupNode());
+                            if (count == 0 && promoted == 0) {
+                                RecordingScaffold.removeFrom(treeModel, scaffoldRef);
+                            }
+                            return count;
+                        });
                     }
                 } catch (RuntimeException e) {
                     log.warn("Error while finalizing manual recording", e);
                     this.error = e.getMessage();
-                    if (manualScaffold != null
-                            && RecordedPlanFinalizer.countSamplers(manualScaffold.threadGroupNode()) == 0) {
-                        RecordingScaffold.removeFrom(planSession.model(), manualScaffold);
+                    if (manualScaffold != null) {
+                        final RecordingScaffold scaffoldRef = manualScaffold;
+                        planSession.withWriteLock(() -> {
+                            RecordingScaffold.removeFrom(planSession.model(), scaffoldRef);
+                            return null;
+                        });
                     }
                 } finally {
                     this.manualRecorder = null;

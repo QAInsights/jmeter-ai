@@ -689,34 +689,62 @@ public final class HeadlessPlanSession {
         };
     }
 
-    private volatile List<CorrelationCandidate> lastScannedCandidates = List.of();
+    public record CorrelationScanResult(String scanId, List<CorrelationCandidate> candidates) { }
+
+    private record CorrelationScanCache(String scanId, long planVersion, List<CorrelationCandidate> candidates) { }
+
+    private volatile CorrelationScanCache lastCorrelationScan;
 
     public List<CorrelationCandidate> scanCorrelationCandidates() throws Exception {
+        return scanCorrelationCandidatesWithId().candidates();
+    }
+
+    public CorrelationScanResult scanCorrelationCandidatesWithId() throws Exception {
+        long scannedVersion = version.get();
         CorrelationEngine engine = new CorrelationEngine();
         activeCorrelation.set(engine);
         try {
             List<CorrelationCandidate> found = engine.runAndCorrelate(model());
-            lastScannedCandidates = found == null ? List.of() : List.copyOf(found);
-            return lastScannedCandidates;
+            List<CorrelationCandidate> copy = found == null ? List.of() : List.copyOf(found);
+            String scanId = java.util.UUID.randomUUID().toString();
+            lastCorrelationScan = new CorrelationScanCache(scanId, scannedVersion, copy);
+            return new CorrelationScanResult(scanId, copy);
         } finally {
             activeCorrelation.compareAndSet(engine, null);
         }
     }
 
     public int applyCorrelationIndices(List<Integer> indices) {
-        List<CorrelationCandidate> current = lastScannedCandidates;
+        return applyCorrelationIndices(null, indices);
+    }
+
+    public int applyCorrelationIndices(String scanId, List<Integer> indices) {
+        CorrelationScanCache cache = lastCorrelationScan;
+        if (cache == null || cache.planVersion() != version.get()) {
+            throw new IllegalStateException("Correlation scan results are stale or missing; please scan the plan again.");
+        }
+        if (scanId != null && !scanId.isBlank() && !cache.scanId().equals(scanId)) {
+            throw new IllegalStateException("Correlation scan ID does not match the latest scan; please scan again.");
+        }
+        List<CorrelationCandidate> current = cache.candidates();
         if (current.isEmpty() || indices == null || indices.isEmpty()) {
             return 0;
         }
         List<CorrelationCandidate> selected = new ArrayList<>();
+        java.util.Set<Integer> seen = new java.util.HashSet<>();
         for (Integer idx : indices) {
-            if (idx != null && idx >= 0 && idx < current.size()) {
+            if (idx == null || idx < 0 || idx >= current.size()) {
+                throw new IllegalArgumentException("Correlation index out of range: " + idx);
+            }
+            if (seen.add(idx)) {
                 CorrelationCandidate c = current.get(idx);
                 c.setStatus(CorrelationCandidate.Status.APPROVED);
                 selected.add(c);
             }
         }
-        return selected.isEmpty() ? 0 : applyCorrelation(selected);
+        int applied = selected.isEmpty() ? 0 : applyCorrelation(selected);
+        lastCorrelationScan = null;
+        return applied;
     }
 
     private CorrelationCandidateFinder correlationFinder() {
@@ -747,6 +775,19 @@ public final class HeadlessPlanSession {
         return applied;
     }
 
+    /**
+     * Executes {@code action} while holding the plan session's write lock so external tree
+     * mutators (such as headless recording) never race with plan reads, saves, or reloads.
+     */
+    public <T> T withWriteLock(java.util.function.Supplier<T> action) {
+        lock.writeLock().lock();
+        try {
+            return action.get();
+        } finally {
+            lock.writeLock().unlock();
+        }
+    }
+
     private JMeterTreeNode insertNodeLocked(JMeterTreeNode parent, TestElement element) {
         JMeterTreeNode created = new JMeterTreeNode(element, model);
         model.insertNodeInto(created, parent, parent.getChildCount());
@@ -774,6 +815,7 @@ public final class HeadlessPlanSession {
     private void markDirtyAndBumpLocked() {
         this.dirty = true;
         this.version.incrementAndGet();
+        this.lastCorrelationScan = null;
     }
 
     private static JMeterTreeModel createEmptyModel() {

@@ -104,15 +104,15 @@ public final class RecordingScaffold {
     }
 
     /**
-     * Removes this scaffold's Thread Group from {@code model} if it is still attached.
-     * Safe to call multiple times.
+     * Removes this scaffold's Thread Group from {@code model} if it is still attached and
+     * contains no user-added elements or recorded samplers. Safe to call multiple times.
      */
     public static void removeFrom(JMeterTreeModel model, RecordingScaffold scaffold) {
         if (model == null || scaffold == null) {
             return;
         }
         JMeterTreeNode tg = scaffold.threadGroupNode();
-        if (tg != null && tg.getParent() != null) {
+        if (tg != null && tg.getParent() != null && isEmptyRecordingScaffold(tg)) {
             model.removeNodeFromParent(tg);
         }
     }
@@ -140,20 +140,28 @@ public final class RecordingScaffold {
         if (name == null || (!name.equals(THREAD_GROUP_NAME) && !name.startsWith(THREAD_GROUP_NAME + " "))) {
             return false;
         }
-        if (RecordedPlanFinalizer.countSamplers(node) > 0) {
-            return false;
-        }
-        // Only treat as an unused scaffold if it still contains an empty RecordingController
-        // and no business step controllers.
+        // Only treat as a disposable scaffold if EVERY child is one of the default scaffold
+        // elements (CookieManager, CacheManager, HTTP Request Defaults, or an empty
+        // RecordingController). Any user-added sampler (JSR223, Java, HTTP), timer, listener,
+        // assertion, or controller preserves the Thread Group.
         boolean hasRecordingController = false;
         for (int i = 0; i < node.getChildCount(); i++) {
             JMeterTreeNode child = (JMeterTreeNode) node.getChildAt(i);
-            if (child.getTestElement() instanceof RecordingController) {
-                hasRecordingController = true;
+            TestElement el = child.getTestElement();
+            if (el instanceof RecordingController) {
                 if (child.getChildCount() > 0) {
                     return false;
                 }
-            } else if (child.getTestElement() instanceof TransactionController) {
+                hasRecordingController = true;
+            } else if (el instanceof CookieManager || el instanceof CacheManager) {
+                if (child.getChildCount() > 0) {
+                    return false;
+                }
+            } else if (el instanceof ConfigTestElement && "HTTP Request Defaults".equals(el.getName())) {
+                if (child.getChildCount() > 0) {
+                    return false;
+                }
+            } else {
                 return false;
             }
         }
