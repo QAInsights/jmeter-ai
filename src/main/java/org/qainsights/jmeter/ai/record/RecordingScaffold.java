@@ -77,9 +77,11 @@ public final class RecordingScaffold {
             throw new RecordingException("Tree model has no JMeter root node");
         }
         JMeterTreeNode planNode = testPlanNode((JMeterTreeNode) rawRoot);
+        removeEmptyRecordingScaffolds(model, planNode);
 
+        String threadGroupName = uniqueThreadGroupName(planNode);
         JMeterTreeNode threadGroupNode =
-                insert(model, planNode, buildThreadGroup(), planNode.getChildCount());
+                insert(model, planNode, buildThreadGroup(threadGroupName), planNode.getChildCount());
         insert(model, threadGroupNode, buildCookieManager(), threadGroupNode.getChildCount());
         insert(model, threadGroupNode, buildCacheManager(), threadGroupNode.getChildCount());
 
@@ -99,6 +101,81 @@ public final class RecordingScaffold {
                 insert(model, threadGroupNode, controller, threadGroupNode.getChildCount());
 
         return new RecordingScaffold(model, threadGroupNode, recordingControllerNode);
+    }
+
+    /**
+     * Removes this scaffold's Thread Group from {@code model} if it is still attached.
+     * Safe to call multiple times.
+     */
+    public static void removeFrom(JMeterTreeModel model, RecordingScaffold scaffold) {
+        if (model == null || scaffold == null) {
+            return;
+        }
+        JMeterTreeNode tg = scaffold.threadGroupNode();
+        if (tg != null && tg.getParent() != null) {
+            model.removeNodeFromParent(tg);
+        }
+    }
+
+    private static void removeEmptyRecordingScaffolds(JMeterTreeModel model, JMeterTreeNode planNode) {
+        List<JMeterTreeNode> empty = new ArrayList<>();
+        for (int i = 0; i < planNode.getChildCount(); i++) {
+            JMeterTreeNode child = (JMeterTreeNode) planNode.getChildAt(i);
+            if (isEmptyRecordingScaffold(child)) {
+                empty.add(child);
+            }
+        }
+        for (JMeterTreeNode node : empty) {
+            if (node.getParent() != null) {
+                model.removeNodeFromParent(node);
+            }
+        }
+    }
+
+    private static boolean isEmptyRecordingScaffold(JMeterTreeNode node) {
+        if (!(node.getTestElement() instanceof ThreadGroup)) {
+            return false;
+        }
+        String name = node.getName();
+        if (name == null || (!name.equals(THREAD_GROUP_NAME) && !name.startsWith(THREAD_GROUP_NAME + " "))) {
+            return false;
+        }
+        if (RecordedPlanFinalizer.countSamplers(node) > 0) {
+            return false;
+        }
+        // Only treat as an unused scaffold if it still contains an empty RecordingController
+        // and no business step controllers.
+        boolean hasRecordingController = false;
+        for (int i = 0; i < node.getChildCount(); i++) {
+            JMeterTreeNode child = (JMeterTreeNode) node.getChildAt(i);
+            if (child.getTestElement() instanceof RecordingController) {
+                hasRecordingController = true;
+                if (child.getChildCount() > 0) {
+                    return false;
+                }
+            } else if (child.getTestElement() instanceof TransactionController) {
+                return false;
+            }
+        }
+        return hasRecordingController;
+    }
+
+    private static String uniqueThreadGroupName(JMeterTreeNode planNode) {
+        java.util.Set<String> existing = new java.util.HashSet<>();
+        for (int i = 0; i < planNode.getChildCount(); i++) {
+            JMeterTreeNode child = (JMeterTreeNode) planNode.getChildAt(i);
+            if (child.getName() != null) {
+                existing.add(child.getName());
+            }
+        }
+        if (!existing.contains(THREAD_GROUP_NAME)) {
+            return THREAD_GROUP_NAME;
+        }
+        int suffix = 2;
+        while (existing.contains(THREAD_GROUP_NAME + " " + suffix)) {
+            suffix++;
+        }
+        return THREAD_GROUP_NAME + " " + suffix;
     }
 
     /**
@@ -167,7 +244,7 @@ public final class RecordingScaffold {
         return node;
     }
 
-    private static ThreadGroup buildThreadGroup() {
+    private static ThreadGroup buildThreadGroup(String name) {
         LoopController loop = new LoopController();
         loop.setLoops(1);
         loop.setFirst(true);
@@ -175,7 +252,7 @@ public final class RecordingScaffold {
         loop.setProperty(TestElement.GUI_CLASS, LoopControlPanel.class.getName());
 
         ThreadGroup threadGroup = new ThreadGroup();
-        threadGroup.setName(THREAD_GROUP_NAME);
+        threadGroup.setName(name);
         threadGroup.setNumThreads(1);
         threadGroup.setRampUp(1);
         threadGroup.setSamplerController(loop);

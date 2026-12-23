@@ -144,6 +144,97 @@ class DaemonRecordingTest {
         }
     }
 
+    @Test
+    void manualProxyRecordingPreservesChronologicalOrderAndCleansUpEmptyRuns(@TempDir Path tmp) throws Exception {
+        Path jmeterBin = Path.of(org.apache.jmeter.util.JMeterUtils.getJMeterHome(), "bin");
+        if (!Files.isDirectory(jmeterBin)) {
+            return;
+        }
+
+        HttpServer target = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        for (String endpoint : new String[] { "/api/login", "/api/cart", "/api/checkout" }) {
+            target.createContext(endpoint, ex -> {
+                byte[] body = ("{\"endpoint\":\"" + endpoint + "\"}").getBytes(StandardCharsets.UTF_8);
+                ex.getResponseHeaders().set("Content-Type", "application/json");
+                ex.sendResponseHeaders(200, body.length);
+                try (OutputStream out = ex.getResponseBody()) {
+                    out.write(body);
+                }
+            });
+        }
+        target.start();
+
+        int targetPort = target.getAddress().getPort();
+        String baseUri = "http://127.0.0.1:" + targetPort;
+        Path props = tmp.resolve("user.properties");
+        Files.writeString(props, "");
+        ConversationStore store = new ConversationStore(tmp.resolve("conversations"));
+        HttpClient direct = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+
+        try (DaemonHttpServer server = new DaemonHttpServer(0, TOKEN, props, store, () -> { })) {
+            server.start();
+
+            // 1. Start and stop an empty recording -> no orphaned Feather Wand Recording Thread Group
+            HttpResponse<String> emptyStart = postJson(direct, server.url() + "/api/v1/record/start",
+                    "{\"mode\":\"manual\",\"baseUri\":\"" + baseUri + "\",\"port\":0,\"restrictToBaseHost\":false}");
+            assertEquals(200, emptyStart.statusCode(), emptyStart.body());
+            HttpResponse<String> emptyStop = postJson(direct, server.url() + "/api/v1/record/stop", "{}");
+            assertEquals(200, emptyStop.statusCode(), emptyStop.body());
+            assertEquals(0, JSON.readTree(emptyStop.body()).path("sampleCount").asInt());
+
+            HttpResponse<String> planAfterEmpty = direct.send(
+                    HttpRequest.newBuilder(URI.create(server.url() + "/api/v1/plan?includeXml=true"))
+                            .header("Authorization", "Bearer " + TOKEN)
+                            .GET()
+                            .build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertFalse(JSON.readTree(planAfterEmpty.body()).path("xml").asText().contains("Feather Wand Recording"),
+                    "Empty recording should not leave an orphaned Feather Wand Recording Thread Group");
+
+            // 2. Record 3 sequential HTTP requests: login -> cart -> checkout
+            HttpResponse<String> startRes = postJson(direct, server.url() + "/api/v1/record/start",
+                    "{\"mode\":\"manual\",\"baseUri\":\"" + baseUri + "\",\"port\":0,\"restrictToBaseHost\":false}");
+            assertEquals(200, startRes.statusCode(), startRes.body());
+            int proxyPort = JSON.readTree(startRes.body()).path("port").asInt();
+
+            HttpClient proxied = HttpClient.newBuilder()
+                    .proxy(ProxySelector.of(new InetSocketAddress("127.0.0.1", proxyPort)))
+                    .connectTimeout(Duration.ofSeconds(5))
+                    .build();
+
+            for (String endpoint : new String[] { "/api/login", "/api/cart", "/api/checkout" }) {
+                HttpResponse<String> res = proxied.send(
+                        HttpRequest.newBuilder(URI.create(baseUri + endpoint)).GET().build(),
+                        HttpResponse.BodyHandlers.ofString());
+                assertEquals(200, res.statusCode());
+                Thread.sleep(25);
+            }
+
+            HttpResponse<String> stopRes = postJson(direct, server.url() + "/api/v1/record/stop", "{}");
+            assertEquals(200, stopRes.statusCode(), stopRes.body());
+            assertEquals(3, JSON.readTree(stopRes.body()).path("sampleCount").asInt(), stopRes.body());
+
+            // 3. Verify exact chronological order in JMX XML and exactly one Thread Group
+            HttpResponse<String> planRes = direct.send(
+                    HttpRequest.newBuilder(URI.create(server.url() + "/api/v1/plan?includeXml=true"))
+                            .header("Authorization", "Bearer " + TOKEN)
+                            .GET()
+                            .build(),
+                    HttpResponse.BodyHandlers.ofString());
+            String xml = JSON.readTree(planRes.body()).path("xml").asText();
+            int loginIdx = xml.indexOf("/api/login");
+            int cartIdx = xml.indexOf("/api/cart");
+            int checkoutIdx = xml.indexOf("/api/checkout");
+            assertTrue(loginIdx > 0 && cartIdx > loginIdx && checkoutIdx > cartIdx,
+                    "Expected login -> cart -> checkout in JMX XML, got indices: "
+                            + loginIdx + ", " + cartIdx + ", " + checkoutIdx);
+            assertEquals(1, xml.split("testname=\"Feather Wand Recording\"", -1).length - 1,
+                    "Expected exactly one Feather Wand Recording Thread Group");
+        } finally {
+            target.stop(0);
+        }
+    }
+
     private static HttpResponse<String> postJson(HttpClient client, String url, String json) throws Exception {
         return client.send(
                 HttpRequest.newBuilder(URI.create(url))

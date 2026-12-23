@@ -299,6 +299,37 @@ class RecordingWorkflowServiceTest {
 
         assertTrue(e.getMessage().contains("Node.js"), "the cause must reach the user");
         assertEquals(RecordingSessionState.FAILED, controller.getSnapshot().state());
+        assertTrue(model.getNodesOfType(org.apache.jmeter.threads.ThreadGroup.class).isEmpty(),
+                "a failed browser launch must not leave an orphaned Feather Wand Recording Thread Group");
+        assertTrue(model.getNodesOfType(
+                        org.apache.jmeter.protocol.http.control.RecordingController.class).isEmpty(),
+                "a failed browser launch must not leave an orphaned Recording Controller");
+    }
+
+    @Test
+    void should_notLeaveDuplicateThreadGroups_when_retryingAfterFailure() {
+        browser.failOnOpen = new RecordingException("Browser crashed");
+        assertThrows(RecordingException.class,
+                () -> serviceFor(List.of()).record(
+                        new SessionConfig("Retry test", "https://shop.test", "chromium"),
+                        artifactDir, null));
+
+        controller.resetToOff();
+        controller.startSession(new SessionConfig("Retry test", "https://shop.test", "chromium"),
+                "artifacts");
+        browser.failOnOpen = null;
+
+        serviceFor(List.of(
+                call(RecordingStepTools.BEGIN_STEP, Map.of("name", "Open Home")),
+                call(RecordingStepTools.FINISH, Map.of())))
+                .record(new SessionConfig("Retry test", "https://shop.test", "chromium"),
+                        artifactDir, null);
+
+        List<org.apache.jmeter.gui.tree.JMeterTreeNode> threadGroups =
+                model.getNodesOfType(org.apache.jmeter.threads.ThreadGroup.class);
+        assertEquals(1, threadGroups.size(),
+                "retrying after a failed recording must leave exactly one recording Thread Group");
+        assertEquals(RecordingScaffold.THREAD_GROUP_NAME, threadGroups.get(0).getName());
     }
 
     @Test

@@ -48,21 +48,61 @@ public final class JMeterProxyRecorder {
     private final JMeterTreeModel model;
     private final ProxyControl proxy;
     private final RecordingSampleCounter counter = new RecordingSampleCounter();
+    private final java.util.Map<org.apache.jmeter.protocol.http.sampler.HTTPSamplerBase, long[]> samplerTimestamps =
+            java.util.Collections.synchronizedMap(new java.util.IdentityHashMap<>());
 
     private JMeterTreeNode proxyNode;
     private int port;
     private volatile boolean running;
 
     public JMeterProxyRecorder(JMeterTreeModel model) {
-        this(model, new ProxyControl());
+        this.model = requireModel(model);
+        this.proxy = new TimestampingProxyControl(samplerTimestamps);
     }
 
     JMeterProxyRecorder(JMeterTreeModel model, ProxyControl proxy) {
+        this.model = requireModel(model);
+        this.proxy = proxy;
+    }
+
+    private static JMeterTreeModel requireModel(JMeterTreeModel model) {
         if (model == null) {
             throw new RecordingException("Cannot record without a tree model");
         }
-        this.model = model;
-        this.proxy = proxy;
+        return model;
+    }
+
+    /**
+     * Returns a snapshot of {@code [startTimeMs, endTimeMs]} captured from each recorded
+     * sampler's {@link org.apache.jmeter.samplers.SampleResult}, keyed by sampler identity.
+     */
+    public java.util.Map<org.apache.jmeter.protocol.http.sampler.HTTPSamplerBase, long[]> samplerTimestamps() {
+        synchronized (samplerTimestamps) {
+            java.util.Map<org.apache.jmeter.protocol.http.sampler.HTTPSamplerBase, long[]> copy =
+                    new java.util.IdentityHashMap<>(samplerTimestamps.size());
+            copy.putAll(samplerTimestamps);
+            return copy;
+        }
+    }
+
+    private static final class TimestampingProxyControl extends ProxyControl {
+        private final java.util.Map<org.apache.jmeter.protocol.http.sampler.HTTPSamplerBase, long[]> timestamps;
+
+        TimestampingProxyControl(
+                java.util.Map<org.apache.jmeter.protocol.http.sampler.HTTPSamplerBase, long[]> timestamps) {
+            this.timestamps = timestamps;
+        }
+
+        @Override
+        public synchronized void deliverSampler(
+                org.apache.jmeter.protocol.http.sampler.HTTPSamplerBase sampler,
+                TestElement[] subConfigs,
+                org.apache.jmeter.samplers.SampleResult result) {
+            if (sampler != null && result != null) {
+                timestamps.put(sampler, new long[] { result.getStartTime(), result.getEndTime() });
+            }
+            super.deliverSampler(sampler, subConfigs, result);
+        }
     }
 
     /**

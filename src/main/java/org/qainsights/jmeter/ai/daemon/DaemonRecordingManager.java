@@ -118,7 +118,12 @@ public final class DaemonRecordingManager implements AutoCloseable {
 
             RecordingScaffold scaffold = RecordingScaffold.createIn(treeModel, effectiveBaseUri);
             JMeterProxyRecorder recorder = new JMeterProxyRecorder(treeModel);
-            recorder.start(scaffold.recordingControllerNode(), jtl, bindPort, effectiveIncludes);
+            try {
+                recorder.start(scaffold.recordingControllerNode(), jtl, bindPort, effectiveIncludes);
+            } catch (RuntimeException e) {
+                RecordingScaffold.removeFrom(treeModel, scaffold);
+                throw e;
+            }
             RecordingSession session = new RecordingSession(scaffold, recorder, 400L, 5_000L);
 
             this.active = true;
@@ -250,17 +255,30 @@ public final class DaemonRecordingManager implements AutoCloseable {
                     if (manualSession != null) {
                         this.lastStepNames = manualSession.stepNames();
                     }
+                    java.util.Map<org.apache.jmeter.protocol.http.sampler.HTTPSamplerBase, long[]> timestamps =
+                            Collections.emptyMap();
                     if (manualRecorder != null) {
+                        manualRecorder.awaitQuiescence(250L, 1_500L);
                         manualRecorder.stop();
+                        timestamps = manualRecorder.samplerTimestamps();
                     }
                     if (manualScaffold != null) {
                         JMeterTreeModel treeModel = planSession.model();
-                        RecordedPlanFinalizer.promoteRecordedSteps(treeModel, manualScaffold);
+                        RecordedPlanFinalizer.orderSamplersChronologically(
+                                treeModel, manualScaffold.recordingControllerNode(), timestamps);
+                        int promoted = RecordedPlanFinalizer.promoteRecordedSteps(treeModel, manualScaffold);
                         captured = RecordedPlanFinalizer.countSamplers(manualScaffold.threadGroupNode());
+                        if (captured == 0 && promoted == 0) {
+                            RecordingScaffold.removeFrom(treeModel, manualScaffold);
+                        }
                     }
                 } catch (RuntimeException e) {
                     log.warn("Error while finalizing manual recording", e);
                     this.error = e.getMessage();
+                    if (manualScaffold != null
+                            && RecordedPlanFinalizer.countSamplers(manualScaffold.threadGroupNode()) == 0) {
+                        RecordingScaffold.removeFrom(planSession.model(), manualScaffold);
+                    }
                 } finally {
                     this.manualRecorder = null;
                     this.manualScaffold = null;
