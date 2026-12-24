@@ -20,6 +20,7 @@ public final class HeadlessJMeterBootstrap {
 
     private static final Logger log = LoggerFactory.getLogger(HeadlessJMeterBootstrap.class);
     private static boolean initialized;
+    private static boolean initializedWithHome;
 
     private HeadlessJMeterBootstrap() {
     }
@@ -27,12 +28,14 @@ public final class HeadlessJMeterBootstrap {
     /**
      * Initializes JMeter properties, locale, and {@link SaveService} against
      * {@code jmeterHome}. Idempotent; subsequent calls only merge any newly
-     * supplied {@code userPropertiesOverride}.
+     * supplied {@code userPropertiesOverride} (or upgrade a home-less init when
+     * a valid {@code jmeterHome} is later supplied).
      */
     public static synchronized void initialize(Path jmeterHome, Path userPropertiesOverride) throws IOException {
-        if (!initialized) {
+        boolean hasValidHome = jmeterHome != null && Files.isDirectory(jmeterHome);
+        if (!initialized || (!initializedWithHome && hasValidHome)) {
             Path fwUserProps = Path.of(System.getProperty("user.home"), ".jmeter-ai", "user.properties");
-            if (jmeterHome != null && Files.isDirectory(jmeterHome)) {
+            if (hasValidHome) {
                 Path normalizedHome = jmeterHome.toAbsolutePath().normalize();
                 Path propsFile = normalizedHome.resolve("bin").resolve("jmeter.properties");
                 JMeterUtils.setJMeterHome(normalizedHome.toString());
@@ -44,6 +47,7 @@ public final class HeadlessJMeterBootstrap {
                 mergeProperties(fwUserProps);
                 Path jmeterUserProps = normalizedHome.resolve("bin").resolve("user.properties");
                 mergeProperties(jmeterUserProps);
+                initializedWithHome = true;
             } else {
                 JMeterUtils.loadJMeterProperties("nonexistent.properties");
                 mergeProperties(fwUserProps);
@@ -53,10 +57,12 @@ public final class HeadlessJMeterBootstrap {
             } catch (RuntimeException e) {
                 log.debug("Could not initialize JMeter locale cleanly in headless mode: {}", e.getMessage());
             }
-            try {
-                SaveService.loadProperties();
-            } catch (RuntimeException e) {
-                log.debug("SaveService properties not loaded during bootstrap: {}", e.getMessage());
+            if (hasValidHome) {
+                try {
+                    SaveService.loadProperties();
+                } catch (RuntimeException e) {
+                    log.debug("SaveService properties not loaded during bootstrap: {}", e.getMessage());
+                }
             }
             initialized = true;
         }

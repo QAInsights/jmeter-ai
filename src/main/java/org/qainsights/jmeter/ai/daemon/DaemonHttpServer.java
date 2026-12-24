@@ -615,9 +615,14 @@ public final class DaemonHttpServer implements AutoCloseable {
             sendJson(exchange, 200, prefsAndConnectors.savePrompt(readJson(exchange)));
             return;
         }
+        if ("POST".equals(method) && "/api/v1/prompts/delete".equals(path)) {
+            JsonNode body = readJson(exchange);
+            sendJson(exchange, 200, prefsAndConnectors.deletePrompt(body.path("name").asText("")));
+            return;
+        }
         Matcher promptDelete = PROMPT_NAME_PATH.matcher(path);
         if ("DELETE".equals(method) && promptDelete.matches()) {
-            sendJson(exchange, 200, prefsAndConnectors.deletePrompt(decode(promptDelete.group(1))));
+            sendJson(exchange, 200, prefsAndConnectors.deletePrompt(promptDelete.group(1)));
             return;
         }
         if ("GET".equals(method) && "/api/v1/settings".equals(path)) {

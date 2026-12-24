@@ -31,9 +31,7 @@ class HeadlessPlanSessionTest {
     @BeforeAll
     static void init() throws Exception {
         Path jmeterHome = Path.of("/tmp/apache-jmeter-5.6.3");
-        if (JMeterUtils.getJMeterProperties() == null) {
-            HeadlessJMeterBootstrap.initialize(Files.isDirectory(jmeterHome) ? jmeterHome : null, null);
-        }
+        HeadlessJMeterBootstrap.initialize(Files.isDirectory(jmeterHome) ? jmeterHome : null, null);
     }
 
     @Test
@@ -162,6 +160,9 @@ class HeadlessPlanSessionTest {
         JMeterTreeNode planNode = (JMeterTreeNode) builder.root().getChildAt(0);
         ThreadGroup tg = new ThreadGroup();
         tg.setName("Checkout Users");
+        tg.setProperty(org.apache.jmeter.testelement.TestElement.TEST_CLASS, ThreadGroup.class.getName());
+        tg.setProperty(org.apache.jmeter.testelement.TestElement.GUI_CLASS,
+                org.apache.jmeter.threads.gui.ThreadGroupGui.class.getName());
         JMeterTreeNode tgNode = new JMeterTreeNode(tg, builder.model());
         builder.model().insertNodeInto(tgNode, planNode, 0);
         HTTPSamplerProxy sampler = new HTTPSamplerProxy();
@@ -169,6 +170,9 @@ class HeadlessPlanSessionTest {
         sampler.setDomain("example.com");
         sampler.setPath("/checkout");
         sampler.setMethod("GET");
+        sampler.setProperty(org.apache.jmeter.testelement.TestElement.TEST_CLASS, HTTPSamplerProxy.class.getName());
+        sampler.setProperty(org.apache.jmeter.testelement.TestElement.GUI_CLASS,
+                org.apache.jmeter.protocol.http.control.gui.HttpTestSampleGui.class.getName());
         JMeterTreeNode sNode = new JMeterTreeNode(sampler, builder.model());
         builder.model().insertNodeInto(sNode, tgNode, 0);
 

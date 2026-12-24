@@ -21,7 +21,8 @@ class DaemonPreferencesAndConnectorsTest {
 
     @BeforeAll
     static void init() throws Exception {
-        HeadlessJMeterBootstrap.initialize(null, null);
+        Path jmeterHome = Path.of("/tmp/apache-jmeter-5.6.3");
+        HeadlessJMeterBootstrap.initialize(Files.isDirectory(jmeterHome) ? jmeterHome : null, null);
     }
 
     @Test
@@ -140,6 +141,101 @@ class DaemonPreferencesAndConnectorsTest {
             assertFalse(stillThere);
 
             assertThrows(IllegalArgumentException.class, () -> facade.deletePrompt("Analyze results"));
+        } finally {
+            if (prev == null) {
+                System.clearProperty(PromptLibrary.PATH_PROPERTY);
+            } else {
+                System.setProperty(PromptLibrary.PATH_PROPERTY, prev);
+            }
+        }
+    }
+
+    @Test
+    void connectorCreateRejectsExistingAndReservedPresetIds(@TempDir Path tmp) throws Exception {
+        Path props = tmp.resolve("user.properties");
+        Files.writeString(props, "");
+        DaemonPreferencesAndConnectors facade = new DaemonPreferencesAndConnectors(props, tmp.resolve("qr.json"));
+
+        ObjectNode reserved = JSON.createObjectNode();
+        reserved.put("id", "grafana");
+        reserved.put("name", "My Grafana");
+        reserved.put("command", "uvx mcp-grafana");
+        reserved.put("create", true);
+        assertThrows(IllegalArgumentException.class, () -> facade.saveConnector(reserved));
+
+        ObjectNode custom = JSON.createObjectNode();
+        custom.put("id", "datadog");
+        custom.put("name", "Datadog");
+        custom.put("command", "npx @datadog/mcp");
+        custom.put("create", true);
+        facade.saveConnector(custom);
+        try {
+            ObjectNode duplicate = JSON.createObjectNode();
+            duplicate.put("id", "DataDog");
+            duplicate.put("name", "Datadog 2");
+            duplicate.put("command", "npx other-mcp");
+            duplicate.put("create", true);
+            assertThrows(IllegalArgumentException.class, () -> facade.saveConnector(duplicate));
+        } finally {
+            facade.removeConnector("datadog");
+        }
+    }
+
+    @Test
+    void promptUniquenessAndSpecialCharacterDeletion(@TempDir Path tmp) throws Exception {
+        String prev = System.getProperty(PromptLibrary.PATH_PROPERTY);
+        System.setProperty(PromptLibrary.PATH_PROPERTY, tmp.resolve("prompts-special.json").toString());
+        try {
+            Path props = tmp.resolve("user.properties");
+            Files.writeString(props, "");
+            DaemonPreferencesAndConnectors facade = new DaemonPreferencesAndConnectors(props, tmp.resolve("qr.json"));
+
+            for (String name : new String[]{"A+B", "A B", "100% check", ".", ".."}) {
+                ObjectNode req = JSON.createObjectNode();
+                req.put("name", name);
+                req.put("body", "Body for " + name);
+                facade.savePrompt(req);
+            }
+
+            // Creating a duplicate name must fail
+            ObjectNode dupCreate = JSON.createObjectNode();
+            dupCreate.put("name", "A+B");
+            dupCreate.put("body", "Overwrite attempt");
+            assertThrows(IllegalArgumentException.class, () -> facade.savePrompt(dupCreate));
+
+            // Renaming onto another existing name must fail
+            ObjectNode dupRename = JSON.createObjectNode();
+            dupRename.put("name", "A B");
+            dupRename.put("originalName", "A+B");
+            dupRename.put("body", "Rename collision");
+            assertThrows(IllegalArgumentException.class, () -> facade.savePrompt(dupRename));
+
+            // In-place edit (same originalName) must succeed
+            ObjectNode editSame = JSON.createObjectNode();
+            editSame.put("name", "A+B");
+            editSame.put("originalName", "A+B");
+            editSame.put("body", "Updated body for A+B");
+            facade.savePrompt(editSame);
+
+            // Deleting A+B must remove only A+B and keep A B intact
+            ObjectNode afterDeletePlus = facade.deletePrompt("A+B");
+            boolean hasPlus = false;
+            boolean hasSpace = false;
+            for (JsonNode p : afterDeletePlus.path("prompts")) {
+                if ("A+B".equals(p.path("name").asText())) {
+                    hasPlus = true;
+                }
+                if ("A B".equals(p.path("name").asText())) {
+                    hasSpace = true;
+                }
+            }
+            assertFalse(hasPlus);
+            assertTrue(hasSpace);
+
+            // Special dot and percent names delete cleanly
+            facade.deletePrompt("100% check");
+            facade.deletePrompt(".");
+            facade.deletePrompt("..");
         } finally {
             if (prev == null) {
                 System.clearProperty(PromptLibrary.PATH_PROPERTY);

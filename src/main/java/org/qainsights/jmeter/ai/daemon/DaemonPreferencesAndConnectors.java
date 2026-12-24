@@ -137,6 +137,19 @@ public final class DaemonPreferencesAndConnectors {
     public ObjectNode saveConnector(JsonNode body) throws IOException {
         ConnectorStore store = connectorStore();
         ConnectorConfig config = parseConnectorConfig(body, store);
+        boolean create = body.path("create").asBoolean(false);
+        if (create) {
+            if (store.find(config.id()) != null) {
+                throw new IllegalArgumentException(
+                        "Connector '" + config.id() + "' already exists. Choose a different id or edit the existing connector.");
+            }
+            for (ConnectorPreset preset : ConnectorPreset.named()) {
+                if (preset.id().equals(config.id())) {
+                    throw new IllegalArgumentException(
+                            "Connector id '" + config.id() + "' is reserved for a built-in preset. Choose a different id.");
+                }
+            }
+        }
         store.save(config);
         ConnectorManager.get().restart(config.id());
         ObjectNode out = listConnectorsJson();
@@ -468,6 +481,14 @@ public final class DaemonPreferencesAndConnectors {
             throw new IllegalArgumentException("Cannot overwrite built-in prompt '" + name + "'. Choose a different name.");
         }
         PromptLibrary library = PromptLibrary.load();
+        boolean samePromptEdit = !originalName.isEmpty() && originalName.equals(name);
+        if (!samePromptEdit) {
+            boolean duplicate = library.all().stream().anyMatch(p -> p.name().equals(name));
+            if (duplicate) {
+                throw new IllegalArgumentException(
+                        "A prompt named '" + name + "' already exists. Choose a different name.");
+            }
+        }
         if (!library.save(name, text)) {
             throw new IllegalStateException("Could not save prompt '" + name + "'.");
         }
