@@ -67,7 +67,26 @@ public final class DaemonProviderManager {
 
     public DaemonProviderManager(Path userPropertiesPath) {
         this.userPropertiesPath = userPropertiesPath;
-        reloadServices();
+        Thread warmup = new Thread(() -> {
+            try {
+                ensureInitialized();
+            } catch (Throwable t) {
+                log.warn("Background provider initialization failed: {}", t.getMessage(), t);
+            }
+        }, "fw-daemon-provider-init");
+        warmup.setDaemon(true);
+        warmup.start();
+    }
+
+    private void ensureInitialized() {
+        if (holder != null) {
+            return;
+        }
+        synchronized (this) {
+            if (holder == null) {
+                reloadServices();
+            }
+        }
     }
 
     public synchronized void reloadServices() {
@@ -97,24 +116,27 @@ public final class DaemonProviderManager {
             }
         }
         injectSettings(next);
-        this.holder = next;
         this.router = new AiResponseRouter(next);
+        this.holder = next;
     }
 
     public AiServiceHolder serviceHolder() {
+        ensureInitialized();
         return holder;
     }
 
     public AiResponseRouter router() {
+        ensureInitialized();
         return router;
     }
 
     public AiService resolveService(String modelId) {
-        return router.resolveAiService(modelId);
+        return router().resolveAiService(modelId);
     }
 
     public StarterAiService starterService() {
-        return holder == null ? null : holder.getStarterService();
+        AiServiceHolder h = serviceHolder();
+        return h == null ? null : h.getStarterService();
     }
 
     public ReasoningSettings reasoningSettings() {
@@ -141,7 +163,7 @@ public final class DaemonProviderManager {
         if (refresh || cachedModels.isEmpty()) {
             List<String> discovered = new ArrayList<>();
             try {
-                discovered.addAll(Models.loadAllModels(holder));
+                discovered.addAll(Models.loadAllModels(serviceHolder()));
             } catch (RuntimeException e) {
                 log.warn("Model discovery failed: {}", e.getMessage());
             }
@@ -454,12 +476,21 @@ public final class DaemonProviderManager {
                     || GatewayConfig.hasAnthropicGatewayCredentials();
             case OPENAI -> ProviderStatus.isApiKeyConfigured("openai.api.key")
                     || GatewayConfig.hasOpenAiGatewayCredentials();
-            case OLLAMA -> holder.getOllamaService() != null;
-            case CODEX -> holder.getCodexService() != null && holder.getCodexService().getCodexProvider().isEnabled();
-            case CLAUDE_CODE -> holder.getClaudeCodeService() != null
-                    && holder.getClaudeCodeService().getClaudeCodeProvider().isEnabled();
-            case OPENCODE -> holder.getOpenCodeService() != null
-                    && holder.getOpenCodeService().getOpenCodeProvider().isEnabled();
+            case OLLAMA -> serviceHolder().getOllamaService() != null;
+            case CODEX -> {
+                AiServiceHolder h = serviceHolder();
+                yield h.getCodexService() != null && h.getCodexService().getCodexProvider().isEnabled();
+            }
+            case CLAUDE_CODE -> {
+                AiServiceHolder h = serviceHolder();
+                yield h.getClaudeCodeService() != null
+                        && h.getClaudeCodeService().getClaudeCodeProvider().isEnabled();
+            }
+            case OPENCODE -> {
+                AiServiceHolder h = serviceHolder();
+                yield h.getOpenCodeService() != null
+                        && h.getOpenCodeService().getOpenCodeProvider().isEnabled();
+            }
             default -> option.keyProperty() != null && ProviderStatus.isApiKeyConfigured(option.keyProperty());
         };
     }
