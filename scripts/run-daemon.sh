@@ -10,18 +10,33 @@ if [ ! -d "$JMETER_HOME/lib" ] || [ ! -d "$JMETER_HOME/lib/ext" ]; then
 fi
 
 JAR=""
-for candidate in "$ROOT"/target/jmeter-agent-*.jar; do
-    [ -f "$candidate" ] || continue
-    case "$(basename "$candidate")" in
-        *-sources.jar|*-javadoc.jar|original-*|*-original-*.jar) continue ;;
-    esac
-    JAR="$candidate"
-    break
-done
+POM_VERSION="$(awk -F'[<>]' '/<version>/{print $3; exit}' "$ROOT/pom.xml" 2>/dev/null || true)"
+if [ -n "$POM_VERSION" ] && [ -f "$ROOT/target/jmeter-agent-$POM_VERSION.jar" ]; then
+    JAR="$ROOT/target/jmeter-agent-$POM_VERSION.jar"
+fi
 
 if [ -z "$JAR" ]; then
-    JAR="$(find "$JMETER_HOME/lib/ext" -maxdepth 1 -name 'jmeter-agent-*.jar' \
-        ! -name '*-sources.jar' ! -name '*-javadoc.jar' | head -n 1 || true)"
+    for candidate in "$ROOT"/target/jmeter-agent-*.jar; do
+        [ -f "$candidate" ] || continue
+        case "$(basename "$candidate")" in
+            *-sources.jar|*-javadoc.jar|original-*|*-original-*.jar) continue ;;
+        esac
+        if [ -z "$JAR" ] || [ "$candidate" -nt "$JAR" ]; then
+            JAR="$candidate"
+        fi
+    done
+fi
+
+if [ -z "$JAR" ]; then
+    for candidate in "$JMETER_HOME"/lib/ext/jmeter-agent-*.jar; do
+        [ -f "$candidate" ] || continue
+        case "$(basename "$candidate")" in
+            *-sources.jar|*-javadoc.jar|original-*|*-original-*.jar) continue ;;
+        esac
+        if [ -z "$JAR" ] || [ "$candidate" -nt "$JAR" ]; then
+            JAR="$candidate"
+        fi
+    done
 fi
 
 if [ -z "$JAR" ]; then
