@@ -59,6 +59,7 @@ Check your plan locally with [Workload Preflight](#workload-preflight), extract 
 - [Agent Mode](#-agent-mode)
 - [Connectors](#-connectors)
 - [MCP Server](#-feather-wand-as-an-mcp-server)
+- [Headless daemon](#-headless-daemon-for-ide-integrations)
 - [Streaming](#-streaming-ai-responses)
 - [File Attachments](#-file-attachments)
 - [Conversation Persistence & Export](#-conversation-persistence--export)
@@ -92,6 +93,7 @@ Check your plan locally with [Workload Preflight](#workload-preflight), extract 
 | 💬 **Agent questions** | When the agent needs information it cannot read from the plan, it shows a question card with option buttons, checkboxes, and a text field, then continues the same run with your answer. |
 | 📥 **API spec and HAR import** | Attach an OpenAPI 3 or Swagger 2 description or a browser `.har` recording in Agent Mode, and the agent adds its requests as HTTP Request samplers through Plan review. See [Import an API spec or HAR](#import-an-api-spec-or-har). |
 | 🔗 **Connectors** | Let the agent read Grafana metrics for the exact time a load test ran, and work with GitHub, Slack, Jira or any MCP server, with a confirmation before anything is changed. See [Connectors](#-connectors). |
+| 🧩 **Headless daemon** | Run Feather Wand without the Swing UI through a token-authenticated loopback REST, SSE and Streamable MCP service for IDE integrations. See [Headless daemon](#-headless-daemon-for-ide-integrations). |
 | ⌨️ **Suggested next message** | After a reply, the chat input shows the message you are most likely to send next in grey. Press **Tab** to use it. See [Suggested Next Message](#-suggested-next-message). |
 | 🛠️ **Make it pass** | Run a plan once with one user, let a restricted Agent repair failures, and verify each round with a real JMeter run. |
 | **Jev Smart Routing** | Optional TypeSafe Jev (or OpenAI Decisions, OpenRouter Decisions with Microsoft-Decision-1, or local EmbeddingGemma through Ollama) intent routing gives Agent Mode a focused tool pack, with a visible route/confidence card and automatic full-tool fallback. |
@@ -1010,6 +1012,30 @@ Then ask the client something like *"Open checkout.jmx in JMeter, add a Response
 - It uses the MCP Streamable HTTP transport with JSON replies (protocol versions `2025-06-18`, `2025-03-26` and `2024-11-05`). It offers tools only, with no resources, prompts or SSE stream.
 - `get_test_results` and `find_correlation_candidates` run the plan and block until it finishes, so keep thread counts and durations small when a client calls them.
 - Edits and runs go one at a time, even across clients, so two clients cannot change the tree under each other. A call that waits more than 5 seconds for the previous one gets a `busy` error and can retry. Read tools wait for an edit in progress so they never see half of it, but keep working during a long run; `stop_test` always runs at once. When too many requests arrive together, the extras get HTTP 503, but `ping` and `stop_test` still get through.
+
+## 🧩 Headless daemon for IDE integrations
+
+Feather Wand can run without the JMeter Swing UI as a headless local service for editor integrations such as the [VS Code Agent View](https://github.com/QAInsights/vscode-feather-wand). The daemon uses the same JMeter engine, providers, Chat and Agent Mode orchestration, plan review, smoke runs, correlation, connectors and MCP tools as the plugin, while the owning IDE supplies the user interface.
+
+The daemon is designed to be launched and owned by an editor extension. From a source checkout, `scripts/run-daemon.sh` starts it against a JMeter installation:
+
+```bash
+JMETER_HOME=/path/to/apache-jmeter-5.6.3 scripts/run-daemon.sh \
+  --plan /path/to/test-plan.jmx \
+  --port 0 \
+  --watch-stdin
+```
+
+`--port 0` selects a free loopback port. Startup prints one JSON line on stdout with `ready`, `port`, `token`, `url`, `mcpUrl` and `version`; `--watch-stdin` shuts the daemon down when the parent process closes stdin. Clients can also shut it down with `POST /api/v1/shutdown`.
+
+The service exposes:
+
+- **REST** endpoints under `/api/v1/*` for plans, elements and JSR223 scripts, smoke runs, Workload Preflight, workload calculation, SLA application, correlation scans and application, providers and models, sessions, attachments, chat turns, quick replies, prompt library entries, settings, connectors, spend limits and shutdown.
+- **Server-Sent Events** at `/api/v1/events` for streaming chat tokens, agent progress, plan review requests, question cards and confirmation gates.
+- **Streamable HTTP MCP** at `/mcp` for headless-compatible Feather Wand tools.
+- **Recording controls** for manual proxy and AI browser capture through `/api/v1/record/start`, `/step` and `/stop`.
+
+Security matches the GUI MCP server: the daemon binds only `127.0.0.1`, every REST, SSE and MCP request requires `Authorization: Bearer <token>`, and requests with a non-local browser `Origin` are refused. Pass `--token` or `--mcp-token-file` when the embedding IDE needs a known token; otherwise a random 256-bit token is generated for that process.
 
 ## 💨 Streaming AI Responses
 

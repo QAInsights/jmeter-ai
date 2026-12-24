@@ -5,7 +5,7 @@
 - **Headless daemon for IDE integrations.** Run Feather Wand without the JMeter Swing UI so editors can use the same JMeter engine, Chat, Agent Mode, plan review, smoke runs, correlation, providers and MCP tools. The loopback-only server requires a bearer token, validates local origins, exposes authenticated REST and Server-Sent Events endpoints, and provides a Streamable HTTP MCP endpoint.
 - **VS Code-ready plan control.** Open, create, save and inspect test plans; edit JSR223 scripts; run smoke tests and Workload Preflight; calculate workloads; apply SLA settings; scan and apply correlations; and manage providers, models, sessions, quick replies, prompt library entries, settings and connectors through local API endpoints.
 - **Headless recording.** Start a manual proxy or AI browser recording, add steps, stop the capture and produce a plan without opening the JMeter UI.
-- **Startup handshake.** Launch with `scripts/run-daemon.sh` or `FeatherWandDaemonMain` and read one JSON line with the port, bearer token, REST URL, MCP URL and Feather Wand version. The daemon shuts down cleanly on request or when its parent process closes stdin.
+- **Startup handshake.** IDE extensions can launch `FeatherWandDaemonMain` directly, while source checkouts include `scripts/run-daemon.sh`. Read one JSON line with the port, bearer token, REST URL, MCP URL and Feather Wand version. The daemon shuts down cleanly on request or when its parent process closes stdin.
 
 ### Improvements and fixes
 
