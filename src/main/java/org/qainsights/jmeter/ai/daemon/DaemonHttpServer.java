@@ -66,12 +66,15 @@ public final class DaemonHttpServer implements AutoCloseable {
     private static final Pattern QUESTION_ANSWER_PATH = Pattern.compile("^/api/v1/question/([^/]+)/answer$");
     private static final Pattern CONFIRM_DECIDE_PATH = Pattern.compile("^/api/v1/confirm/([^/]+)/decide$");
     private static final Pattern ATTACHMENT_ID_PATH = Pattern.compile("^/api/v1/attachments/([^/]+)$");
+    private static final Pattern CONNECTOR_ID_PATH = Pattern.compile("^/api/v1/connectors/([^/]+)$");
+    private static final Pattern PROMPT_NAME_PATH = Pattern.compile("^/api/v1/prompts/(.+)$");
 
     private final HttpServer server;
     private final ExecutorService executor;
     private final byte[] expectedToken;
     private final HeadlessPlanSession planSession;
     private final DaemonProviderManager providers;
+    private final DaemonPreferencesAndConnectors prefsAndConnectors;
     private final DaemonEventBus eventBus;
     private final DaemonAgentRunner agentRunner;
     private final DaemonRecordingManager recordingManager;
@@ -88,8 +91,10 @@ public final class DaemonHttpServer implements AutoCloseable {
         this.version = TelemetryClient.pluginVersion();
         this.planSession = new HeadlessPlanSession();
         this.providers = new DaemonProviderManager(userPropertiesPath);
+        this.prefsAndConnectors = new DaemonPreferencesAndConnectors(userPropertiesPath);
         this.eventBus = new DaemonEventBus();
         this.agentRunner = new DaemonAgentRunner(planSession, providers, eventBus, store);
+        this.agentRunner.setConnectorStoreSupplier(prefsAndConnectors::connectorStore);
         this.recordingManager = new DaemonRecordingManager(planSession, providers, eventBus);
         this.planSession.setOnPlanChanged(() -> {
             PlanEditProposal active = agentRunner.activePreviewProposal();
@@ -595,21 +600,49 @@ public final class DaemonHttpServer implements AutoCloseable {
             return;
         }
         if ("GET".equals(method) && "/api/v1/quick-replies".equals(path)) {
-            sendJson(exchange, 200, defaultQuickReplies());
+            sendJson(exchange, 200, prefsAndConnectors.getQuickRepliesJson());
+            return;
+        }
+        if ("POST".equals(method) && "/api/v1/quick-replies".equals(path)) {
+            sendJson(exchange, 200, prefsAndConnectors.saveQuickReplies(readJson(exchange)));
             return;
         }
         if ("GET".equals(method) && "/api/v1/prompts".equals(path)) {
-            PromptLibrary library = PromptLibrary.load();
-            ObjectNode out = JSON.createObjectNode();
-            ArrayNode prompts = out.putArray("prompts");
-            for (PromptLibrary.Prompt prompt : library.all()) {
-                ObjectNode p = prompts.addObject();
-                p.put("name", prompt.name());
-                p.put("body", prompt.body());
-                p.put("preview", prompt.preview());
-                p.put("builtin", prompt.builtin());
-            }
-            sendJson(exchange, 200, out);
+            sendJson(exchange, 200, prefsAndConnectors.listPromptsJson());
+            return;
+        }
+        if ("POST".equals(method) && "/api/v1/prompts".equals(path)) {
+            sendJson(exchange, 200, prefsAndConnectors.savePrompt(readJson(exchange)));
+            return;
+        }
+        Matcher promptDelete = PROMPT_NAME_PATH.matcher(path);
+        if ("DELETE".equals(method) && promptDelete.matches()) {
+            sendJson(exchange, 200, prefsAndConnectors.deletePrompt(decode(promptDelete.group(1))));
+            return;
+        }
+        if ("GET".equals(method) && "/api/v1/settings".equals(path)) {
+            sendJson(exchange, 200, prefsAndConnectors.getSettingsJson());
+            return;
+        }
+        if ("POST".equals(method) && "/api/v1/settings".equals(path)) {
+            sendJson(exchange, 200, prefsAndConnectors.saveSettings(readJson(exchange)));
+            return;
+        }
+        if ("GET".equals(method) && "/api/v1/connectors".equals(path)) {
+            sendJson(exchange, 200, prefsAndConnectors.listConnectorsJson());
+            return;
+        }
+        if ("POST".equals(method) && "/api/v1/connectors/test".equals(path)) {
+            sendJson(exchange, 200, prefsAndConnectors.testConnector(readJson(exchange)));
+            return;
+        }
+        if ("POST".equals(method) && "/api/v1/connectors/save".equals(path)) {
+            sendJson(exchange, 200, prefsAndConnectors.saveConnector(readJson(exchange)));
+            return;
+        }
+        Matcher connectorDelete = CONNECTOR_ID_PATH.matcher(path);
+        if ("DELETE".equals(method) && connectorDelete.matches()) {
+            sendJson(exchange, 200, prefsAndConnectors.removeConnector(decode(connectorDelete.group(1))));
             return;
         }
         if ("POST".equals(method) && "/api/v1/workload/calculate".equals(path)) {

@@ -90,6 +90,7 @@ public final class DaemonAgentRunner implements AutoCloseable {
             new ConcurrentHashMap<>();
     private final Map<String, CompletableFuture<Boolean>> pendingConfirmations = new ConcurrentHashMap<>();
     private volatile PlanEditProposal activePreviewProposal;
+    private volatile java.util.function.Supplier<org.qainsights.jmeter.ai.connect.ConnectorStore> connectorStoreSupplier;
 
     public DaemonAgentRunner(HeadlessPlanSession planSession,
                              DaemonProviderManager providers,
@@ -100,6 +101,11 @@ public final class DaemonAgentRunner implements AutoCloseable {
         this.events = events;
         this.store = store;
         this.tracker = new ConversationTracker(store, planSession::planContext);
+    }
+
+    public void setConnectorStoreSupplier(
+            java.util.function.Supplier<org.qainsights.jmeter.ai.connect.ConnectorStore> supplier) {
+        this.connectorStoreSupplier = supplier;
     }
 
     public PlanEditProposal activePreviewProposal() {
@@ -519,8 +525,12 @@ public final class DaemonAgentRunner implements AutoCloseable {
             return;
         }
         ToolConfirmationGate gate = reviewMode.confirmsDestructive() ? new DaemonConfirmationGate(turnId) : null;
-        JMeterAgent agent = JMeterAgent.forService(service, gate, sinks ->
-                planSession.createToolRegistry(sinks.triageNotice(), sinks.testResults(), attachments::findApiSource));
+        JMeterAgent agent = JMeterAgent.forService(service, gate, sinks -> {
+            org.qainsights.jmeter.ai.agent.tool.ToolRegistry registry = planSession.createToolRegistry(
+                    sinks.triageNotice(), sinks.testResults(), attachments::findApiSource);
+            registerConnectorTools(registry, turnId, reviewMode);
+            return registry;
+        });
         if (agent == null) {
             completeTurn(turnId, originSessionId, model,
                     "Agent mode is not supported for `" + model + "`. Switch to Chat or pick a tool-capable provider.",
@@ -610,6 +620,43 @@ public final class DaemonAgentRunner implements AutoCloseable {
         completeTurn(turnId, originSessionId, model, parsed.text() == null ? "" : parsed.text(),
                 parsed.suggestions(), result.isCompleted(),
                 result.isCompleted() ? null : finalText);
+    }
+
+    private void registerConnectorTools(org.qainsights.jmeter.ai.agent.tool.ToolRegistry registry,
+                                        String turnId, AgentReviewMode reviewMode) {
+        var supplier = this.connectorStoreSupplier;
+        if (supplier == null) {
+            return;
+        }
+        try {
+            org.qainsights.jmeter.ai.connect.ConnectorStore cStore = supplier.get();
+            org.qainsights.jmeter.ai.connect.ConnectorApproval approval = (connector, toolName, args) -> {
+                if (!reviewMode.confirmsDestructive()) {
+                    return org.qainsights.jmeter.ai.connect.ConnectorApproval.Decision.ALLOW_ONCE;
+                }
+                boolean allowed = new DaemonConfirmationGate(turnId)
+                        .confirm(connector.name() + ": " + toolName, args);
+                return allowed
+                        ? org.qainsights.jmeter.ai.connect.ConnectorApproval.Decision.ALLOW_ONCE
+                        : org.qainsights.jmeter.ai.connect.ConnectorApproval.Decision.DENY;
+            };
+            List<org.qainsights.jmeter.ai.agent.tool.Tool> connectorTools =
+                    org.qainsights.jmeter.ai.connect.ConnectorManager.get().agentTools(
+                            cStore, approval, notice -> {
+                                ObjectNode p = JSON.createObjectNode();
+                                p.put("turnId", turnId);
+                                p.put("text", notice);
+                                events.emit("tool_progress", p);
+                            });
+            if (!connectorTools.isEmpty()) {
+                for (org.qainsights.jmeter.ai.agent.tool.Tool tool : connectorTools) {
+                    registry.register(tool);
+                }
+                registry.register(new org.qainsights.jmeter.ai.connect.RunWindowTool());
+            }
+        } catch (RuntimeException e) {
+            log.warn("Could not load connector tools for Agent run: {}", e.getMessage());
+        }
     }
 
     private void emitToken(String turnId, String token) {
