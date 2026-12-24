@@ -129,6 +129,7 @@ public final class RecordingWorkflowService {
 
         RecordingSession session = new RecordingSession(scaffold, recorder);
         BrowserSession browser = null;
+        boolean finalized = false;
         try {
             progress.accept("Opening the browser\u2026");
             browser = browserSessionFactory.open(port, artifactDir, allowedOrigins(config));
@@ -140,9 +141,12 @@ public final class RecordingWorkflowService {
             browser.close();
             browser = null;
 
+            recorder.drainPendingInsertions(1_500L);
             recorder.stop();
 
             // Only safe once the proxy is stopped: its target points inside this subtree.
+            RecordedPlanFinalizer.orderSamplersChronologically(
+                    treeModel, scaffold.recordingControllerNode(), recorder.samplerTimestamps());
             int promoted = RecordedPlanFinalizer.promoteRecordedSteps(treeModel, scaffold);
             if (promoted > 0) {
                 progress.accept("Moved the recorded steps into the "
@@ -156,6 +160,11 @@ public final class RecordingWorkflowService {
             // reported 1,557 "captured" requests while every step was empty.
             int captured = RecordedPlanFinalizer.countSamplers(scaffold.threadGroupNode());
             int observed = recorder.sampleCount();
+            if (captured == 0 && promoted == 0) {
+                RecordingScaffold.removeFrom(treeModel, scaffold);
+            }
+            finalized = true;
+
             if (captured == 0 && observed > 0) {
                 progress.accept("Warning: " + observed + " requests went through the proxy but "
                         + "none were captured, which means every one was rejected by the "
@@ -173,6 +182,9 @@ public final class RecordingWorkflowService {
         } finally {
             closeQuietly(browser);
             recorder.stop();
+            if (!finalized && RecordedPlanFinalizer.countSamplers(scaffold.threadGroupNode()) == 0) {
+                RecordingScaffold.removeFrom(treeModel, scaffold);
+            }
         }
     }
 

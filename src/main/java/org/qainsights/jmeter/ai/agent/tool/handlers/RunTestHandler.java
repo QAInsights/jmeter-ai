@@ -35,6 +35,7 @@ public final class RunTestHandler {
     private final Supplier<JMeterTreeNode> rootSupplier;
     private final TestRunController controller;
     private final Runnable commitEditor;
+    private final EdtExecutor edt;
 
     /** Production constructor wiring the live JMeter tree and {@code ActionRouter}. */
     public RunTestHandler() {
@@ -47,17 +48,23 @@ public final class RunTestHandler {
             if (gui != null) {
                 gui.updateCurrentGui();
             }
-        });
+        }, EdtExecutor.swing());
     }
 
     public RunTestHandler(Supplier<JMeterTreeNode> rootSupplier, TestRunController controller) {
-        this(rootSupplier, controller, () -> { });
+        this(rootSupplier, controller, () -> { }, EdtExecutor.swing());
     }
 
-    private RunTestHandler(Supplier<JMeterTreeNode> rootSupplier, TestRunController controller, Runnable commitEditor) {
+    public RunTestHandler(Supplier<JMeterTreeNode> rootSupplier, TestRunController controller, EdtExecutor edt) {
+        this(rootSupplier, controller, () -> { }, edt == null ? EdtExecutor.direct() : edt);
+    }
+
+    private RunTestHandler(Supplier<JMeterTreeNode> rootSupplier, TestRunController controller, Runnable commitEditor,
+                           EdtExecutor edt) {
         this.rootSupplier = rootSupplier;
         this.controller = controller;
         this.commitEditor = commitEditor;
+        this.edt = edt;
     }
 
     public Tool tool() {
@@ -90,7 +97,7 @@ public final class RunTestHandler {
 
     private ToolResult handle() {
         AtomicReference<ToolResult> result = new AtomicReference<>();
-        EdtExecutor.swing().run(() -> result.set(startIfReady()));
+        edt.run(() -> result.set(startIfReady()));
         return result.get();
     }
 

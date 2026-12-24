@@ -63,10 +63,16 @@ public class CorrelationEngine {
     public int getReusedFound() { return reusedFound; }
 
     public List<CorrelationCandidate> runAndCorrelate() throws Exception {
-        List<AbstractSampler> samplers = collectSamplers();
+        checkCancelled();
+        return runAndCorrelate(GuiPackage.getInstance().getTreeModel());
+    }
+
+    /** Headless entry point: runs correlation against an explicit {@link JMeterTreeModel} without GuiPackage. */
+    public List<CorrelationCandidate> runAndCorrelate(JMeterTreeModel model) throws Exception {
+        List<AbstractSampler> samplers = collectSamplers(model);
         samplersFound = samplers.size();
         if (samplers.isEmpty()) return Collections.emptyList();
-        List<SampleResult> results = replayTestPlan();
+        List<SampleResult> results = replayTestPlan(model);
         resultsCaptured = results.size();
         return correlate(samplers, results);
     }
@@ -94,8 +100,12 @@ public class CorrelationEngine {
 
     private List<AbstractSampler> collectSamplers() {
         checkCancelled();
+        return collectSamplers(GuiPackage.getInstance().getTreeModel());
+    }
+
+    private List<AbstractSampler> collectSamplers(JMeterTreeModel model) {
+        checkCancelled();
         List<AbstractSampler> samplers = new ArrayList<>();
-        JMeterTreeModel model = GuiPackage.getInstance().getTreeModel();
         JMeterTreeNode root = (JMeterTreeNode) model.getRoot();
         Enumeration<TreeNode> nodes = root.depthFirstEnumeration();
         while (nodes.hasMoreElements()) {
@@ -108,21 +118,20 @@ public class CorrelationEngine {
         return samplers;
     }
 
-    private List<SampleResult> replayTestPlan() throws Exception {
+    private List<SampleResult> replayTestPlan(JMeterTreeModel model) throws Exception {
         checkCancelled();
         if (!REPLAY_LOCK.tryLock()) {
             throw new IllegalStateException("A previous correlation replay is still running or stopping.");
         }
         try {
-            return replayUnderLock();
+            return replayUnderLock(model);
         } finally {
             REPLAY_LOCK.unlock();
         }
     }
 
-    private List<SampleResult> replayUnderLock() throws Exception {
-        GuiPackage guiPackage = GuiPackage.getInstance();
-        HashTree testPlanTree = guiPackage.getTreeModel().getTestPlan();
+    private List<SampleResult> replayUnderLock(JMeterTreeModel model) throws Exception {
+        HashTree testPlanTree = model.getTestPlan();
         ListedHashTree clonedTree = (ListedHashTree) testPlanTree.clone();
         HashTree execTree = JMeter.convertSubTree(clonedTree, true);
         TestPlanRunner.forceSingleIteration(execTree);

@@ -48,21 +48,91 @@ public final class JMeterProxyRecorder {
     private final JMeterTreeModel model;
     private final ProxyControl proxy;
     private final RecordingSampleCounter counter = new RecordingSampleCounter();
+    private final java.util.Map<org.apache.jmeter.protocol.http.sampler.HTTPSamplerBase, long[]> samplerTimestamps =
+            java.util.Collections.synchronizedMap(new java.util.IdentityHashMap<>());
+    private final java.util.concurrent.atomic.AtomicLong lastDeliveredAt = new java.util.concurrent.atomic.AtomicLong();
 
     private JMeterTreeNode proxyNode;
     private int port;
     private volatile boolean running;
 
     public JMeterProxyRecorder(JMeterTreeModel model) {
-        this(model, new ProxyControl());
+        this.model = requireModel(model);
+        this.proxy = new TimestampingProxyControl(samplerTimestamps, lastDeliveredAt);
     }
 
     JMeterProxyRecorder(JMeterTreeModel model, ProxyControl proxy) {
+        this.model = requireModel(model);
+        this.proxy = proxy;
+    }
+
+    private static JMeterTreeModel requireModel(JMeterTreeModel model) {
         if (model == null) {
             throw new RecordingException("Cannot record without a tree model");
         }
-        this.model = model;
-        this.proxy = proxy;
+        return model;
+    }
+
+    /**
+     * Waits for {@code ProxyControl}'s asynchronous 200 ms insertion timer to drain any
+     * samplers queued by {@code deliverSampler} before {@link #stop()} cancels the timer.
+     */
+    public void drainPendingInsertions(long timeoutMillis) {
+        awaitQuiescence(300L, timeoutMillis);
+        long last = lastDeliveredAt.get();
+        if (last <= 0L) {
+            return;
+        }
+        long deadline = System.currentTimeMillis() + Math.max(350L, timeoutMillis);
+        while (System.currentTimeMillis() < deadline) {
+            long elapsed = System.currentTimeMillis() - lastDeliveredAt.get();
+            if (elapsed >= 350L) {
+                return;
+            }
+            try {
+                Thread.sleep(50L);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+        }
+    }
+
+    /**
+     * Returns a snapshot of {@code [startTimeMs, endTimeMs]} captured from each recorded
+     * sampler's {@link org.apache.jmeter.samplers.SampleResult}, keyed by sampler identity.
+     */
+    public java.util.Map<org.apache.jmeter.protocol.http.sampler.HTTPSamplerBase, long[]> samplerTimestamps() {
+        synchronized (samplerTimestamps) {
+            java.util.Map<org.apache.jmeter.protocol.http.sampler.HTTPSamplerBase, long[]> copy =
+                    new java.util.IdentityHashMap<>(samplerTimestamps.size());
+            copy.putAll(samplerTimestamps);
+            return copy;
+        }
+    }
+
+    private static final class TimestampingProxyControl extends ProxyControl {
+        private final java.util.Map<org.apache.jmeter.protocol.http.sampler.HTTPSamplerBase, long[]> timestamps;
+        private final java.util.concurrent.atomic.AtomicLong lastDeliveredAt;
+
+        TimestampingProxyControl(
+                java.util.Map<org.apache.jmeter.protocol.http.sampler.HTTPSamplerBase, long[]> timestamps,
+                java.util.concurrent.atomic.AtomicLong lastDeliveredAt) {
+            this.timestamps = timestamps;
+            this.lastDeliveredAt = lastDeliveredAt;
+        }
+
+        @Override
+        public synchronized void deliverSampler(
+                org.apache.jmeter.protocol.http.sampler.HTTPSamplerBase sampler,
+                TestElement[] subConfigs,
+                org.apache.jmeter.samplers.SampleResult result) {
+            if (sampler != null && result != null) {
+                timestamps.put(sampler, new long[] { result.getStartTime(), result.getEndTime() });
+            }
+            lastDeliveredAt.set(System.currentTimeMillis());
+            super.deliverSampler(sampler, subConfigs, result);
+        }
     }
 
     /**

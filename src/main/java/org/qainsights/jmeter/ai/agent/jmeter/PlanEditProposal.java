@@ -40,7 +40,7 @@ public final class PlanEditProposal {
         }
     }
 
-    record LivePlan(JMeterTreeModel model, Object owner, String file, Runnable flush, Runnable changed) {
+    public record LivePlan(JMeterTreeModel model, Object owner, String file, Runnable flush, Runnable changed) {
         void apply(Runnable edits) {
             if (owner instanceof GuiPackage gui) {
                 gui.beginUndoTransaction();
@@ -85,7 +85,7 @@ public final class PlanEditProposal {
         });
     }
 
-    static PlanEditProposal capture(EdtExecutor edt, Supplier<LivePlan> currentPlan) {
+    public static PlanEditProposal capture(EdtExecutor edt, Supplier<LivePlan> currentPlan) {
         PlanEditProposal[] result = new PlanEditProposal[1];
         edt.run(() -> result[0] = new PlanEditProposal(edt, currentPlan));
         return result[0];

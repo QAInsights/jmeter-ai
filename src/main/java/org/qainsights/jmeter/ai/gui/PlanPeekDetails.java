@@ -41,26 +41,26 @@ import org.apache.jmeter.threads.AbstractThreadGroup;
 import org.apache.jmeter.threads.ThreadGroup;
 import org.qainsights.jmeter.ai.param.ParameterPlacement;
 
-final class PlanPeekDetails {
+public final class PlanPeekDetails {
     private static final Pattern VARIABLE = Pattern.compile("\\$\\{([^{}]+)}");
     private static final Pattern ABSOLUTE_HTTP_URL = Pattern.compile("(?i)^https?://");
 
-    enum Confidence {
+    public enum Confidence {
         CONFIRMED,
         POSSIBLE,
         UNDEFINED
     }
 
-    record VariableUse(String name, String source, Confidence confidence) {
+    public record VariableUse(String name, String source, Confidence confidence) {
     }
 
-    record Details(String type, String method, String url, List<String> assertions, List<VariableUse> variables) {
+    public record Details(String type, String method, String url, List<String> assertions, List<VariableUse> variables) {
     }
 
     private PlanPeekDetails() {
     }
 
-    static String summary(TestElement element) {
+    public static String summary(TestElement element) {
         if (element == null) {
             return "";
         }
@@ -119,7 +119,7 @@ final class PlanPeekDetails {
         return value.trim();
     }
 
-    static Details of(JMeterTreeNode node, JMeterTreeNode root) {
+    public static Details of(JMeterTreeNode node, JMeterTreeNode root) {
         TestElement element = node == null ? null : node.getTestElement();
         if (element == null) {
             return new Details("", "", "", List.of(), List.of());

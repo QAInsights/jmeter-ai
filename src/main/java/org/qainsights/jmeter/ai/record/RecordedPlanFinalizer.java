@@ -78,6 +78,87 @@ public final class RecordedPlanFinalizer {
     }
 
     /**
+     * Stably orders direct {@link HTTPSamplerBase} children inside {@code container} (and
+     * recursively inside any child controllers) by their recorded {@code [startTimeMs, endTimeMs]}
+     * timestamps. Non-sampler elements (config elements, controllers) remain at their original
+     * indices.
+     * <p>
+     * JMeter's {@code Proxy} worker threads send the HTTP response back to the client before
+     * calling {@code ProxyControl.deliverSampler(...)}, so rapid sequential requests can race
+     * into the tree out of order. Sorting by the {@code SampleResult} start timestamp restores
+     * the exact chronological request order.
+     */
+    public static void orderSamplersChronologically(
+            JMeterTreeModel model,
+            JMeterTreeNode container,
+            java.util.Map<HTTPSamplerBase, long[]> timestamps) {
+        if (model == null || container == null || timestamps == null || timestamps.isEmpty()) {
+            return;
+        }
+        List<Integer> samplerSlots = new ArrayList<>();
+        List<JMeterTreeNode> samplerNodes = new ArrayList<>();
+        for (int i = 0; i < container.getChildCount(); i++) {
+            TreeNode raw = container.getChildAt(i);
+            if (!(raw instanceof JMeterTreeNode child)) {
+                continue;
+            }
+            if (child.getTestElement() instanceof HTTPSamplerBase) {
+                samplerSlots.add(i);
+                samplerNodes.add(child);
+            } else if (child.getChildCount() > 0) {
+                orderSamplersChronologically(model, child, timestamps);
+            }
+        }
+        if (samplerNodes.size() < 2) {
+            return;
+        }
+
+        List<Integer> order = new ArrayList<>(samplerNodes.size());
+        for (int i = 0; i < samplerNodes.size(); i++) {
+            order.add(i);
+        }
+        order.sort((a, b) -> {
+            long[] ta = timestamps.get(samplerNodes.get(a).getTestElement());
+            long[] tb = timestamps.get(samplerNodes.get(b).getTestElement());
+            long startA = ta != null ? ta[0] : Long.MAX_VALUE;
+            long startB = tb != null ? tb[0] : Long.MAX_VALUE;
+            int cmp = Long.compare(startA, startB);
+            if (cmp != 0) {
+                return cmp;
+            }
+            long endA = ta != null && ta.length > 1 ? ta[1] : Long.MAX_VALUE;
+            long endB = tb != null && tb.length > 1 ? tb[1] : Long.MAX_VALUE;
+            cmp = Long.compare(endA, endB);
+            if (cmp != 0) {
+                return cmp;
+            }
+            return Integer.compare(a, b);
+        });
+
+        boolean changed = false;
+        for (int i = 0; i < order.size(); i++) {
+            if (order.get(i) != i) {
+                changed = true;
+                break;
+            }
+        }
+        if (!changed) {
+            return;
+        }
+
+        // Remove all sampler nodes first (from highest index down to avoid shifting),
+        // then re-insert in chronological order at the exact original sampler slots.
+        for (int i = samplerSlots.size() - 1; i >= 0; i--) {
+            model.removeNodeFromParent(samplerNodes.get(i));
+        }
+        for (int i = 0; i < samplerSlots.size(); i++) {
+            JMeterTreeNode node = samplerNodes.get(order.get(i));
+            int slot = Math.min(samplerSlots.get(i), container.getChildCount());
+            model.insertNodeInto(node, container, slot);
+        }
+    }
+
+    /**
      * The number of HTTP samplers actually present under {@code node}.
      * <p>
      * This exists because {@code JMeterProxyRecorder.sampleCount()} counts sample

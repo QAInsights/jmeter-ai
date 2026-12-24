@@ -38,7 +38,17 @@ public interface TestResultsRunner {
     }
 
     static TestResultsRunner live(Source source) {
-        TestPlanRunner runner = new TestPlanRunner(source);
+        return wrap(new TestPlanRunner(source));
+    }
+
+    /** Headless runner backed by an explicit plan and context supplier (no GuiPackage required). */
+    public static TestResultsRunner forPlan(Source source,
+                                            java.util.function.Supplier<org.apache.jorphan.collections.HashTree> planSupplier,
+                                            java.util.function.Supplier<org.qainsights.jmeter.ai.service.session.TestPlanContext> contextSupplier) {
+        return wrap(new TestPlanRunner(source, planSupplier, contextSupplier));
+    }
+
+    private static TestResultsRunner wrap(TestPlanRunner runner) {
         return new TestResultsRunner() {
             @Override
             public TestRunSummary run(long timeoutSeconds) {

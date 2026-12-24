@@ -116,6 +116,33 @@ class RecordedPlanFinalizerTest {
     }
 
     @Test
+    void should_orderSamplersChronologically_when_deliveredOutOfOrder() {
+        JMeterTreeNode login = captureSampler(scaffold.recordingControllerNode(), "/api/login");
+        JMeterTreeNode checkout = captureSampler(scaffold.recordingControllerNode(), "/api/checkout");
+        JMeterTreeNode cart = captureSampler(scaffold.recordingControllerNode(), "/api/cart");
+
+        java.util.Map<org.apache.jmeter.protocol.http.sampler.HTTPSamplerBase, long[]> timestamps =
+                new java.util.IdentityHashMap<>();
+        timestamps.put((org.apache.jmeter.protocol.http.sampler.HTTPSamplerBase) login.getTestElement(),
+                new long[] { 1000L, 1010L });
+        timestamps.put((org.apache.jmeter.protocol.http.sampler.HTTPSamplerBase) cart.getTestElement(),
+                new long[] { 1020L, 1030L });
+        timestamps.put((org.apache.jmeter.protocol.http.sampler.HTTPSamplerBase) checkout.getTestElement(),
+                new long[] { 1040L, 1050L });
+
+        RecordedPlanFinalizer.orderSamplersChronologically(
+                model, scaffold.recordingControllerNode(), timestamps);
+        RecordedPlanFinalizer.promoteRecordedSteps(model, scaffold);
+
+        List<String> names = childNames(scaffold.threadGroupNode());
+        int loginIdx = names.indexOf("/api/login");
+        int cartIdx = names.indexOf("/api/cart");
+        int checkoutIdx = names.indexOf("/api/checkout");
+        assertTrue(loginIdx >= 0 && cartIdx > loginIdx && checkoutIdx > cartIdx,
+                "Expected login -> cart -> checkout order, got: " + names);
+    }
+
+    @Test
     void should_promoteSamplersRecordedBeforeAnyStep() {
         // Traffic that arrives before the agent opens a step lands on the Recording
         // Controller itself. Dropping it would silently lose the initial page load.

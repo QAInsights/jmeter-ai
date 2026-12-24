@@ -16,7 +16,7 @@ import org.qainsights.jmeter.ai.utils.AiConfig;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-final class PlanOutline {
+public final class PlanOutline {
     private static final Logger log = LoggerFactory.getLogger(PlanOutline.class);
     private static final String PROPERTY = "jmeter.ai.chat.plan_outline";
     private static final String HEADER =
@@ -74,7 +74,7 @@ final class PlanOutline {
         return format(root);
     }
 
-    static String format(JMeterTreeNode root) {
+    public static String format(JMeterTreeNode root) {
         List<NodeAtDepth> elements = new ArrayList<>();
         for (int i = 0; i < root.getChildCount(); i++) {
             collect((JMeterTreeNode) root.getChildAt(i), 0, elements);
@@ -114,7 +114,7 @@ final class PlanOutline {
         return outline.toString();
     }
 
-    static List<String> attach(List<String> request, String outline) {
+    public static List<String> attach(List<String> request, String outline) {
         if (request == null || request.isEmpty() || outline == null || outline.isBlank()) {
             return request;
         }
