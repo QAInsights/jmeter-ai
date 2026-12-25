@@ -19,7 +19,7 @@ export interface WelcomePayload {
 	cards: WelcomeCard[];
 }
 
-export const LATEST_PLUGIN_VERSION = "4.1.0";
+export const LATEST_PLUGIN_VERSION = "4.1.1";
 export const LATEST_RELEASE_URL = "https://jmeter.ai/products/feather-wand/changelog/";
 
 export const WELCOME_CARDS: readonly WelcomeCard[] = [
@@ -27,7 +27,7 @@ export const WELCOME_CARDS: readonly WelcomeCard[] = [
 		id: `upgrade_${LATEST_PLUGIN_VERSION.replaceAll(".", "_")}`,
 		icon: "announcement",
 		title: `Feather Wand ${LATEST_PLUGIN_VERSION} is out`,
-		description: "Run Feather Wand headlessly from IDE integrations through a local authenticated REST, SSE and MCP daemon. Update in Plugins Manager.",
+		description: "Search, filter and inspect your test plan from an improved Plan Peek, in JMeter and VS Code. Update in Plugins Manager.",
 		cta: "See what's new & update",
 		url: LATEST_RELEASE_URL,
 		beforeVersion: LATEST_PLUGIN_VERSION,
