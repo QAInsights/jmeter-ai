@@ -2661,6 +2661,38 @@ class AiChatPanelTest {
     }
 
     @Test
+    void onlyAnOpenPinnedPeekReturnsAfterVisitingTheIde() throws Exception {
+        callOnEdtWithPanelConfig(() -> {
+            GuiPackage gui = mock(GuiPackage.class);
+            when(gui.getTreeModel()).thenReturn(new JMeterTreeModel());
+            try (var singleton = mockStatic(GuiPackage.class)) {
+                singleton.when(GuiPackage::getInstance).thenReturn(gui);
+                AiChatPanel panel = queueTestPanel();
+                panel.setAgentView(true, () -> { });
+                findButton(panel, "Peek plan").doClick(0);
+                panel.setAgentView(false, null);
+                panel.setAgentView(true, () -> { });
+                assertNull(findComponent(panel, PlanPeekPanel.class));
+
+                findButton(panel, "Peek plan").doClick(0);
+                findButton(panel, "Keep open after sending").doClick(0);
+                panel.setAgentView(false, null);
+                assertNull(findComponent(panel, PlanPeekPanel.class));
+                panel.setAgentView(true, () -> { });
+                assertNotNull(findComponent(panel, PlanPeekPanel.class));
+                assertTrue(findButton(panel, "Keep open after sending").isSelected());
+                assertTrue(findButton(panel, "Peek plan").isSelected());
+
+                findButton(panel, "Peek plan").doClick(0);
+                panel.setAgentView(false, null);
+                panel.setAgentView(true, () -> { });
+                assertNull(findComponent(panel, PlanPeekPanel.class));
+            }
+            return null;
+        });
+    }
+
+    @Test
     void agentViewSwitchWaitsForSelectorAnimationToSettle() throws Exception {
         var switches = new java.util.concurrent.atomic.AtomicInteger();
         CountDownLatch settled = new CountDownLatch(1);
