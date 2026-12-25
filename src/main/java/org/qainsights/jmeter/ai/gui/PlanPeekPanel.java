@@ -164,6 +164,7 @@ final class PlanPeekPanel extends JPanel {
     private final List<MeasurableCard> dynamicCards = new ArrayList<>();
     private final JScrollPane detailsScroll;
     private final QuietButton pinButton = new QuietButton("").iconOnly(UiTokens.ICON_BUTTON_SIZE);
+    private final QuietButton searchButton = new QuietButton("").iconOnly(UiTokens.ICON_BUTTON_SIZE);
     private final QuietButton closeButton = new QuietButton("").iconOnly(UiTokens.ICON_BUTTON_SIZE);
     private final DsButton editButton = new DsButton("Edit in IDE", DsButton.Kind.OUTLINED).compact();
     private final CopyButton footerCopyButton = CopyButton.compactIcon(
@@ -174,14 +175,13 @@ final class PlanPeekPanel extends JPanel {
             this::selectedCopyText);
 
     private final JTextField searchField = new JTextField();
-    private final JLabel searchIcon = new JLabel(ActionIcons.search(UiTokens.MESSAGE_ACTION_ICON_SIZE));
     private final JLabel matchCount = new JLabel();
     private final QuietButton prevMatchButton =
             iconButton("Previous match (Shift+Enter)", ActionIcons.chevronUp(UiTokens.MESSAGE_ACTION_ICON_SIZE));
     private final QuietButton nextMatchButton =
             iconButton("Next match (Enter)", ActionIcons.chevronDown(UiTokens.MESSAGE_ACTION_ICON_SIZE));
     private final QuietButton clearSearchButton =
-            iconButton("Clear search (Esc)", ActionIcons.close(UiTokens.MESSAGE_ACTION_ICON_SIZE));
+            iconButton("Close search (Esc)", ActionIcons.close(UiTokens.MESSAGE_ACTION_ICON_SIZE));
     private final QuietButton expandAllButton =
             iconButton("Expand all", ActionIcons.expandAll(UiTokens.MESSAGE_ACTION_ICON_SIZE));
     private final QuietButton collapseAllButton =
@@ -250,6 +250,8 @@ final class PlanPeekPanel extends JPanel {
     private DefaultTreeModel filteredModel;
     private Container widthParent;
     private boolean pinned;
+    private List<Object> appliedTheme;
+    private JPanel searchRow;
     private boolean applyingModel;
     private final ComponentAdapter parentResizeListener = new ComponentAdapter() {
         @Override
@@ -368,6 +370,16 @@ final class PlanPeekPanel extends JPanel {
 
         add(createFooter(), BorderLayout.SOUTH);
 
+        searchButton.setIcon(ActionIcons.search(UiTokens.DIALOG_HEADER_ICON_SIZE));
+        searchButton.setToolTipText("Search plan (Ctrl+F)");
+        searchButton.getAccessibleContext().setAccessibleName("Search plan");
+        searchButton.addActionListener(event -> {
+            if (searchRow.isVisible()) {
+                closeSearch();
+            } else {
+                openSearch();
+            }
+        });
         pinButton.setToolTipText("Keep open after sending");
         pinButton.getAccessibleContext().setAccessibleName("Keep open after sending");
         pinButton.addActionListener(event -> setPinned(!pinned));
@@ -383,6 +395,10 @@ final class PlanPeekPanel extends JPanel {
         getActionMap().put("closePlanPeek", new AbstractAction() {
             @Override
             public void actionPerformed(ActionEvent event) {
+                if (searchRow.isVisible()) {
+                    closeSearch();
+                    return;
+                }
                 if (isSearchActive()) {
                     clearSearch();
                     return;
@@ -393,8 +409,7 @@ final class PlanPeekPanel extends JPanel {
         getActionMap().put("focusPeekSearch", new AbstractAction() {
             @Override
             public void actionPerformed(ActionEvent event) {
-                searchField.requestFocusInWindow();
-                searchField.selectAll();
+                openSearch();
             }
         });
         addHierarchyListener(event -> {
@@ -409,6 +424,7 @@ final class PlanPeekPanel extends JPanel {
         updatePinButton();
         refreshSelection();
         refreshTheme();
+        appliedTheme = currentTheme();
     }
 
     private void installTreeListeners() {
@@ -626,6 +642,7 @@ final class PlanPeekPanel extends JPanel {
     @Override
     public void addNotify() {
         super.addNotify();
+        catchUpWithTheme();
         UIManager.addPropertyChangeListener(themeListener);
         if (isShowing()) {
             bindModel();
@@ -645,7 +662,24 @@ final class PlanPeekPanel extends JPanel {
         super.updateUI();
         if (tree != null) {
             refreshTheme();
+            appliedTheme = currentTheme();
         }
+    }
+
+    private static List<Object> currentTheme() {
+        return List.of(UIManager.getLookAndFeel(), ThemeColors.canvas(), ThemeColors.foreground(), ThemeColors.accent());
+    }
+
+    /** JMeter only re-themes attached components, so a peek that was closed during a theme change is stale. */
+    private void catchUpWithTheme() {
+        if (currentTheme().equals(appliedTheme)) {
+            return;
+        }
+        SwingUtilities.updateComponentTreeUI(this);
+        if (currentBaseFont != null) {
+            applyFont(currentBaseFont);
+        }
+        refreshTheme();
     }
 
     boolean isPinned() {
@@ -789,6 +823,7 @@ final class PlanPeekPanel extends JPanel {
         changesPill.setVisible(false);
         actions.add(changesPill);
         actions.add(editButton);
+        actions.add(searchButton);
         actions.add(pinButton);
         actions.add(closeButton);
         header.setLayout(new HeaderLayout(title, actions));
@@ -1581,7 +1616,6 @@ final class PlanPeekPanel extends JPanel {
         }
         searchField.setForeground(ThemeColors.foreground());
         searchField.setCaretColor(ThemeColors.foreground());
-        searchIcon.setForeground(ThemeColors.secondaryText());
         matchCount.setForeground(ThemeColors.secondaryText());
         censusLabel.setForeground(ThemeColors.secondaryText());
         resizeHandle.repaint();
@@ -1605,8 +1639,6 @@ final class PlanPeekPanel extends JPanel {
         matchCount.setVisible(false);
         prevMatchButton.setVisible(false);
         nextMatchButton.setVisible(false);
-        clearSearchButton.setVisible(false);
-        searchIcon.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, UiTokens.SPACE_1));
 
         JPanel trailing = new JPanel(new FlowLayout(FlowLayout.RIGHT, UiTokens.SPACE_1, 0));
         trailing.setOpaque(false);
@@ -1618,9 +1650,9 @@ final class PlanPeekPanel extends JPanel {
         searchField.setToolTipText("Search elements, URLs, variables…");
         searchField.getAccessibleContext().setAccessibleName("Search elements");
 
-        JPanel searchRow = new JPanel(new BorderLayout(UiTokens.SPACE_1, 0));
+        searchRow = new JPanel(new BorderLayout(UiTokens.SPACE_1, 0));
+        searchRow.setVisible(false);
         searchRow.setOpaque(false);
-        searchRow.add(searchIcon, BorderLayout.WEST);
         searchRow.add(field, BorderLayout.CENTER);
 
         allChip.onClick(() -> setActiveFilter("all"));
@@ -1677,7 +1709,7 @@ final class PlanPeekPanel extends JPanel {
         });
         prevMatchButton.addActionListener(event -> stepMatch(-1));
         nextMatchButton.addActionListener(event -> stepMatch(1));
-        clearSearchButton.addActionListener(event -> clearSearch());
+        clearSearchButton.addActionListener(event -> closeSearch());
         return bar;
     }
 
@@ -1889,13 +1921,34 @@ final class PlanPeekPanel extends JPanel {
             applyActiveModel(selectedNode, selectedRowId());
         }
         updateMatchCount();
+        setSearchVisible(false);
+        tree.requestFocusInWindow();
+    }
+
+    private void openSearch() {
+        setSearchVisible(true);
         searchField.requestFocusInWindow();
+        searchField.selectAll();
+    }
+
+    private void closeSearch() {
+        if (!searchField.getText().isEmpty()) {
+            searchField.setText("");
+        }
+        setSearchVisible(false);
+        tree.requestFocusInWindow();
+    }
+
+    private void setSearchVisible(boolean visible) {
+        searchRow.setVisible(visible);
+        searchButton.setSelected(visible);
+        revalidate();
+        repaint();
     }
 
     private void updateMatchCount() {
         boolean searching = isSearchActive();
         matchCount.setVisible(searching);
-        clearSearchButton.setVisible(searching);
         boolean many = matchPaths.size() > 1;
         prevMatchButton.setVisible(many);
         nextMatchButton.setVisible(many);
@@ -2394,6 +2447,11 @@ final class PlanPeekPanel extends JPanel {
         @Override
         public void setBackground(Color background) {
             super.setBackground(rowMarker != null && !rowSelected ? markerTint(rowMarker) : background);
+            // The look and feel swaps in its own selection color after applyRowStyle.
+            if (rowSelected && background != null) {
+                name.setForeground(ThemeColors.readable(name.getForeground(), background));
+                summary.setForeground(ThemeColors.readable(summary.getForeground(), background));
+            }
         }
 
         @Override

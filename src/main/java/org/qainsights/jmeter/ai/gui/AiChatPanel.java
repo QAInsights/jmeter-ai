@@ -373,6 +373,7 @@ public class AiChatPanel
     private SegmentedControl<WorkspaceView> workspaceViewSelector;
     private QuietButton peekPlanButton;
     private PlanPeekPanel planPeekPanel;
+    private boolean reopenPinnedPeek;
     private JPanel mainContentPanel;
     private boolean agentView;
     private boolean workspaceViewSwitchPending;
@@ -1929,7 +1930,11 @@ public class AiChatPanel
             workspaceViewSelector.setVisible(true);
             peekPlanButton.setVisible(true);
             refreshPeekPlanAvailability();
+            if (reopenPinnedPeek && peekPlanButton.isEnabled()) {
+                showPlanPeek();
+            }
         } else {
+            reopenPinnedPeek = isPlanPeekOpen() && planPeekPanel.isPinned();
             closePlanPeek(false);
             agentView = false;
             observePeekModel(null);
@@ -2001,6 +2006,11 @@ public class AiChatPanel
             closePlanPeek(true);
             return;
         }
+        showPlanPeek();
+        planPeekPanel.open();
+    }
+
+    private void showPlanPeek() {
         PlanPeekPanel panel = ensurePlanPeekPanel();
         panel.setVisible(true);
         if (panel.getParent() != this) {
@@ -2010,7 +2020,6 @@ public class AiChatPanel
         peekPlanButton.setIcon(ActionIcons.peekPlanSelected(16));
         revalidate();
         repaint();
-        panel.open();
     }
 
     private PlanPeekPanel ensurePlanPeekPanel() {

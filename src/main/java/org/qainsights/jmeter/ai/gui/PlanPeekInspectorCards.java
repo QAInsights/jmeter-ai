@@ -125,7 +125,13 @@ final class PlanPeekInspectorCards {
     }
 
     private static JTextArea readOnlyArea(Font font) {
-        JTextArea area = new JTextArea(1, 1);
+        JTextArea area = new JTextArea(1, 1) {
+            @Override
+            public void updateUI() {
+                super.updateUI();
+                setBorder(BorderFactory.createEmptyBorder());
+            }
+        };
         area.setEditable(false);
         area.setFocusable(false);
         area.setLineWrap(true);

@@ -309,15 +309,17 @@ class PlanPeekPanelTest {
             assertTrue(actions.getComponent(0).isVisible());
             assertSame(edit, actions.getComponent(1));
             assertTrue(actions.getComponent(0) instanceof JLabel);
-            DsButton pin = (DsButton) actions.getComponent(2);
-            DsButton close = (DsButton) actions.getComponent(3);
+            DsButton search = (DsButton) actions.getComponent(2);
+            DsButton pin = (DsButton) actions.getComponent(3);
+            DsButton close = (DsButton) actions.getComponent(4);
+            assertEquals("Search plan", search.getAccessibleContext().getAccessibleName());
             assertEquals("Keep open after sending", pin.getAccessibleContext().getAccessibleName());
             assertEquals("Close plan peek", close.getAccessibleContext().getAccessibleName());
             assertEquals(2, livePlan.getParent().getComponentCount());
             assertSame(livePlan, livePlan.getParent().getComponent(0));
 
             Rectangle headerBounds = new Rectangle(0, 0, header.getWidth(), header.getHeight());
-            for (DsButton button : List.of(edit, pin, close)) {
+            for (DsButton button : List.of(edit, search, pin, close)) {
                 Rectangle buttonBounds = SwingUtilities.convertRectangle(
                         button.getParent(), button.getBounds(), header);
                 assertTrue(headerBounds.contains(buttonBounds),
@@ -634,6 +636,108 @@ class PlanPeekPanelTest {
                 UIManager.put("TextPane.background", previousTextPaneBackground);
             });
         }
+    }
+
+    @Test
+    void themeChangedWhilePeekIsClosedIsAppliedOnReopen() throws Exception {
+        var previousTheme = LafManager.getTheme();
+        var previousLaf = UIManager.getLookAndFeel();
+        Object previousPanelBackground = UIManager.put("Panel.background", null);
+        Object previousTextPaneBackground = UIManager.put("TextPane.background", null);
+        try {
+            onEdt(() -> {
+                LafManager.install(new DarculaTheme());
+                PlanPeekChangesTest.Fixture fixture = PlanPeekChangesTest.fixture();
+                GuiPackage gui = mock(GuiPackage.class);
+                when(gui.getTreeModel()).thenReturn(fixture.model());
+                when(gui.getGui(any(TestElement.class))).thenReturn(mock(JMeterGUIComponent.class));
+                try (var singleton = mockStatic(GuiPackage.class)) {
+                    singleton.when(GuiPackage::getInstance).thenReturn(gui);
+                    PlanPeekPanel panel = new PlanPeekPanel(() -> { }, () -> { }, () -> 440);
+                    JFrame frame = new JFrame();
+                    frame.add(panel);
+                    try {
+                        frame.setSize(800, 700);
+                        frame.setVisible(true);
+                        Color dark = panel.getBackground();
+                        frame.remove(panel);
+
+                        LafManager.install(new IntelliJTheme());
+                        frame.add(panel);
+                        frame.validate();
+
+                        assertNotEquals(dark, ThemeColors.canvas());
+                        assertEquals(ThemeColors.canvas(), panel.getBackground());
+                        assertEquals(ThemeColors.foreground(), findLabel(panel, "Test plan").getForeground());
+
+                        JTree tree = findComponent(panel, JTree.class);
+                        TreePath path = new TreePath(fixture.a().getPath());
+                        Component row = tree.getCellRenderer().getTreeCellRendererComponent(
+                                tree, fixture.a(), true, false, true, tree.getRowForPath(path), true);
+                        Color selection = new Color(0x2675BF);
+                        row.setBackground(selection);
+                        PlanPeekPanel.StrikeLabel name =
+                                findComponent((Container) row, PlanPeekPanel.StrikeLabel.class);
+                        assertTrue(ThemeColors.contrastRatio(name.getForeground(), selection) >= 4.5);
+                    } finally {
+                        frame.dispose();
+                    }
+                }
+            });
+        } finally {
+            onEdt(() -> {
+                LafManager.setTheme(previousTheme);
+                try {
+                    UIManager.setLookAndFeel(previousLaf);
+                } catch (javax.swing.UnsupportedLookAndFeelException exception) {
+                    throw new AssertionError(exception);
+                }
+                UIManager.put("Panel.background", previousPanelBackground);
+                UIManager.put("TextPane.background", previousTextPaneBackground);
+            });
+        }
+    }
+
+    @Test
+    void searchStaysCollapsedUntilTheIconOpensItAndClosingRestoresThePlan() throws Exception {
+        onEdt(() -> {
+            PlanPeekChangesTest.Fixture fixture = PlanPeekChangesTest.fixture();
+            GuiPackage gui = mock(GuiPackage.class);
+            when(gui.getTreeModel()).thenReturn(fixture.model());
+            when(gui.getGui(any(TestElement.class))).thenReturn(mock(JMeterGUIComponent.class));
+            try (var singleton = mockStatic(GuiPackage.class)) {
+                singleton.when(GuiPackage::getInstance).thenReturn(gui);
+                JFrame frame = new JFrame();
+                AtomicReference<Boolean> closed = new AtomicReference<>(false);
+                PlanPeekPanel panel = new PlanPeekPanel(() -> closed.set(true), () -> { }, () -> 440);
+                frame.add(panel);
+                try {
+                    frame.setSize(480, 760);
+                    frame.setVisible(true);
+                    panel.open();
+                    JTextField field = findComponent(panel, JTextField.class);
+                    JTree tree = findComponent(panel, JTree.class);
+                    assertFalse(field.isShowing());
+
+                    findButtonByAccessibleName(panel, "Search plan").doClick(0);
+                    assertTrue(field.isShowing());
+                    field.setText("/a");
+                    assertNotEquals(fixture.model(), tree.getModel());
+
+                    var escape = panel.getActionMap().get("closePlanPeek");
+                    escape.actionPerformed(null);
+                    assertFalse(field.isShowing());
+                    assertEquals("", field.getText());
+                    assertSame(fixture.model(), tree.getModel());
+                    assertFalse(closed.get());
+
+                    escape.actionPerformed(null);
+                    assertTrue(closed.get());
+                } finally {
+                    frame.dispose();
+                }
+            }
+        });
     }
 
     @Test

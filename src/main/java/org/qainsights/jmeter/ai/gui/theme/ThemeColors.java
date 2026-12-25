@@ -173,7 +173,11 @@ public final class ThemeColors {
         if (background == null) {
             return rawSecondaryText();
         }
-        Color preferred = rawSecondaryText();
+        return readable(rawSecondaryText(), background);
+    }
+
+    /** Returns the preferred text color, shifted only as far as needed to meet WCAG AA contrast on the background. */
+    public static Color readable(Color preferred, Color background) {
         if (contrastRatio(preferred, background) >= 4.5) {
             return preferred;
         }
