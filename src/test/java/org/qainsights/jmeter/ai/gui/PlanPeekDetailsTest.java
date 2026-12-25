@@ -974,6 +974,207 @@ class PlanPeekDetailsTest {
         }
     }
 
+    @Test
+    void inspectsHttpSamplerHeadersBodyExtractorsAssertionsAndMasksSecrets() {
+        JMeterTreeNode root = node(new TestPlan("Test Plan"));
+        JMeterTreeNode group = node(new ThreadGroup());
+        root.add(group);
+
+        org.apache.jmeter.protocol.http.control.HeaderManager globalHeaders =
+                new org.apache.jmeter.protocol.http.control.HeaderManager();
+        globalHeaders.add(new org.apache.jmeter.protocol.http.control.Header("Authorization", "Bearer super-secret"));
+        globalHeaders.add(new org.apache.jmeter.protocol.http.control.Header("X-Trace", "abc"));
+        group.add(node(globalHeaders));
+
+        ConfigTestElement defaults = new ConfigTestElement();
+        defaults.setProperty(TestElement.GUI_CLASS, HttpDefaultsGui.class.getName());
+        defaults.setProperty(HTTPSamplerBase.PROTOCOL, "https");
+        defaults.setProperty(HTTPSamplerBase.DOMAIN, "api.example.test");
+        group.add(node(defaults));
+
+        HTTPSamplerProxy sampler = new HTTPSamplerProxy();
+        sampler.setName("Submit Order");
+        sampler.setMethod("POST");
+        sampler.setPath("/orders");
+        sampler.setPostBodyRaw(true);
+        sampler.setProperty(HTTPSamplerBase.CONNECT_TIMEOUT, "3000");
+        Arguments bodyArgs = new Arguments();
+        HTTPArgument bodyArg = new HTTPArgument("", "{\"sku\":\"${sku}\"}");
+        bodyArgs.addArgument(bodyArg);
+        sampler.setArguments(bodyArgs);
+        JMeterTreeNode req = node(sampler);
+        group.add(req);
+
+        org.apache.jmeter.protocol.http.control.HeaderManager localHeaders =
+                new org.apache.jmeter.protocol.http.control.HeaderManager();
+        localHeaders.add(new org.apache.jmeter.protocol.http.control.Header("Content-Type", "application/json"));
+        req.add(node(localHeaders));
+
+        JSONPostProcessor extractor = new JSONPostProcessor();
+        extractor.setName("Extract Order ID");
+        extractor.setRefNames("orderId");
+        extractor.setJsonPathExpressions("$.id");
+        req.add(node(extractor));
+
+        ResponseAssertion assertion = new ResponseAssertion();
+        assertion.setName("HTTP 201");
+        req.add(node(assertion));
+
+        PlanPeekDetails.Inspection info = PlanPeekDetails.inspect(req, root);
+        assertEquals("POST", info.method());
+        assertEquals("https://api.example.test/orders", info.url());
+        assertEquals("https://api.example.test", info.inheritedDefaults());
+        assertEquals("{\"sku\":\"${sku}\"}", info.body());
+        assertEquals(List.of("HTTP 201"), info.assertions());
+        assertEquals(1, info.extractors().size());
+        assertEquals("orderId", info.extractors().get(0).variable());
+        assertEquals("$.id", info.extractors().get(0).expression());
+        assertTrue(info.headers().stream().anyMatch(h -> "Authorization".equals(h.label()) && h.masked()));
+        assertTrue(info.headers().stream().anyMatch(h -> "Content-Type".equals(h.label()) && !h.masked()));
+        assertTrue(info.sections().stream().anyMatch(s -> "Settings".equals(s.title())
+                && s.entries().stream().anyMatch(e -> "Connect timeout".equals(e.label()) && "3000 ms".equals(e.value()))));
+        String haystack = PlanPeekDetails.searchableText(req, root).toLowerCase(java.util.Locale.ROOT);
+        assertTrue(haystack.contains("submit order"));
+        assertTrue(haystack.contains("/orders"));
+    }
+
+    @Test
+    void inspectsControllersExtractorsAssertionsTimersScriptsCsvAndGenericPluginFallback() {
+        JMeterTreeNode root = node(new TestPlan("Test Plan"));
+
+        ThreadGroup tg = new ThreadGroup();
+        tg.setName("Users");
+        tg.setNumThreads(10);
+        tg.setRampUp(5);
+        tg.setSamplerController(loop(3));
+        assertTrue(PlanPeekDetails.inspect(node(tg), root).sections().stream()
+                .anyMatch(s -> "Workload".equals(s.title())
+                        && s.entries().stream().anyMatch(e -> "10".equals(e.value()))));
+
+        CSVDataSet csv = new CSVDataSet();
+        csv.setProperty("filename", "users.csv");
+        csv.setProperty("variableNames", "user, pass");
+        PlanPeekDetails.Inspection csvInfo = PlanPeekDetails.inspect(node(csv), root);
+        assertEquals(List.of("user", "pass"), csvInfo.definedVariables());
+        assertEquals("users.csv", PlanPeekDetails.summary(csv));
+
+        IfController ifCtrl = new IfController();
+        ifCtrl.setCondition("${ready} == true");
+        assertTrue(PlanPeekDetails.inspect(node(ifCtrl), root).codeBlocks().stream()
+                .anyMatch(b -> "jexl3".equals(b.language()) && b.code().contains("${ready}")));
+
+        WhileController whileCtrl = new WhileController();
+        whileCtrl.setCondition("${hasMore}");
+        assertFalse(PlanPeekDetails.inspect(node(whileCtrl), root).codeBlocks().isEmpty());
+
+        org.apache.jmeter.control.ForeachController foreach = new org.apache.jmeter.control.ForeachController();
+        foreach.setProperty("ForeachController.inputVal", "items");
+        foreach.setProperty("ForeachController.returnVal", "item");
+        assertEquals("${items} → ${item}", PlanPeekDetails.summary(foreach));
+        assertFalse(PlanPeekDetails.inspect(node(foreach), root).sections().isEmpty());
+
+        org.apache.jmeter.control.TransactionController tx = new org.apache.jmeter.control.TransactionController();
+        tx.setGenerateParentSample(true);
+        assertFalse(PlanPeekDetails.inspect(node(tx), root).sections().isEmpty());
+
+        org.apache.jmeter.control.ThroughputController tp = new org.apache.jmeter.control.ThroughputController();
+        tp.setProperty("ThroughputController.percentThroughput", "50");
+        assertFalse(PlanPeekDetails.inspect(node(tp), root).sections().isEmpty());
+
+        RegexExtractor regex = new RegexExtractor();
+        regex.setRefName("csrf");
+        regex.setRegex("token=(.*)");
+        assertEquals("→ csrf", PlanPeekDetails.summary(regex));
+        assertTrue(PlanPeekDetails.inspect(node(regex), root).codeBlocks().stream()
+                .anyMatch(b -> "regex".equals(b.language())));
+
+        BoundaryExtractor boundary = new BoundaryExtractor();
+        boundary.setRefName("bid");
+        boundary.setLeftBoundary("<id>");
+        boundary.setRightBoundary("</id>");
+        assertTrue(PlanPeekDetails.inspect(node(boundary), root).codeBlocks().stream()
+                .anyMatch(b -> b.code().contains("<id>")));
+
+        org.apache.jmeter.assertions.DurationAssertion duration = new org.apache.jmeter.assertions.DurationAssertion();
+        duration.setAllowedDuration(500);
+        assertFalse(PlanPeekDetails.inspect(node(duration), root).sections().isEmpty());
+
+        org.apache.jmeter.timers.ConstantTimer ct = new org.apache.jmeter.timers.ConstantTimer();
+        ct.setDelay("250");
+        assertEquals("250 ms", PlanPeekDetails.summary(ct));
+
+        org.apache.jmeter.timers.GaussianRandomTimer grt = new org.apache.jmeter.timers.GaussianRandomTimer();
+        grt.setDelay("100");
+        grt.setRange(50);
+        assertFalse(PlanPeekDetails.inspect(node(grt), root).sections().isEmpty());
+
+        org.apache.jmeter.protocol.java.sampler.JSR223Sampler jsr =
+                new org.apache.jmeter.protocol.java.sampler.JSR223Sampler();
+        jsr.setProperty("scriptLanguage", "groovy");
+        jsr.setProperty("script", "log.info('hi')");
+        assertEquals("groovy", PlanPeekDetails.summary(jsr));
+        assertTrue(PlanPeekDetails.inspect(node(jsr), root).codeBlocks().stream()
+                .anyMatch(b -> "groovy".equals(b.language()) && b.code().contains("log.info")));
+
+        ConfigTestElement custom = new ConfigTestElement();
+        custom.setProperty("CustomPlugin.endpoint", "wss://example.test");
+        custom.setProperty("CustomPlugin.apiToken", "secret-token-value");
+        PlanPeekDetails.Inspection customInfo = PlanPeekDetails.inspect(node(custom), root);
+        assertTrue(customInfo.sections().stream().flatMap(s -> s.entries().stream())
+                .anyMatch(e -> e.label().toLowerCase().contains("token") && e.masked()));
+        assertTrue(customInfo.sections().stream().flatMap(s -> s.entries().stream())
+                .anyMatch(e -> "wss://example.test".equals(e.value())));
+    }
+
+    @Test
+    void computesCensusWarningsAndResolvesVariableAndModuleLineageWithoutMutatingFields() {
+        JMeterTreeNode root = node(new TestPlan("Test Plan"));
+        ThreadGroup tgElement = new ThreadGroup();
+        tgElement.setSamplerController(loop(1));
+        JMeterTreeNode group = node(tgElement);
+        root.add(group);
+
+        CSVDataSet csv = new CSVDataSet();
+        csv.setName("Users CSV");
+        csv.setProperty("variableNames", "user");
+        JMeterTreeNode csvNode = node(csv);
+        group.add(csvNode);
+
+        HTTPSamplerProxy ok = new HTTPSamplerProxy();
+        ok.setPath("/users/${user}");
+        JMeterTreeNode okNode = node(ok);
+        group.add(okNode);
+
+        HTTPSamplerProxy warn = new HTTPSamplerProxy();
+        warn.setPath("/orders/${missingSku}");
+        JMeterTreeNode warnNode = node(warn);
+        group.add(warnNode);
+
+        TestFragmentController fragElement = new TestFragmentController();
+        fragElement.setName("Auth Fragment");
+        JMeterTreeNode fragNode = node(fragElement);
+        root.add(fragNode);
+
+        ModuleController caller = new ModuleController();
+        caller.setName("Call Auth");
+        caller.setProperty(new CollectionProperty(
+                "ModuleController.node_path", List.of("Root", "Test Plan", "Auth Fragment")));
+        JMeterTreeNode callerNode = node(caller);
+        group.add(callerNode);
+
+        PlanPeekDetails.Census census = PlanPeekDetails.census(root);
+        assertEquals(1, census.threadGroups());
+        assertEquals(2, census.requests());
+        assertEquals(1, census.warnings());
+        assertTrue(PlanPeekDetails.warningNodes(root).contains(warnNode));
+        assertFalse(PlanPeekDetails.warningNodes(root).contains(okNode));
+
+        assertEquals(csvNode, PlanPeekDetails.resolveVariableSource("user", okNode, root));
+        assertNull(PlanPeekDetails.resolveVariableSource("missingSku", warnNode, root));
+        assertEquals(fragNode, PlanPeekDetails.resolveModuleTarget(callerNode, root));
+        assertNull(selectedNode(caller));
+    }
+
     private static Object selectedNode(ModuleController module) {
         try {
             Field field = ModuleController.class.getDeclaredField("selectedNode");
@@ -1029,6 +1230,202 @@ class PlanPeekDetailsTest {
         LoopController controller = new LoopController();
         controller.setLoops(count);
         return controller;
+    }
+
+    @Test
+    void throughputControllerUsesActiveStyleAndExecutionUnits() {
+        JMeterTreeNode root = node(new TestPlan("Plan"));
+        org.apache.jmeter.control.ThroughputController byNumber = new org.apache.jmeter.control.ThroughputController();
+        byNumber.setStyle(org.apache.jmeter.control.ThroughputController.BYNUMBER);
+        byNumber.setMaxThroughput(5);
+        byNumber.setPercentThroughput(100);
+        byNumber.setPerThread(true);
+
+        assertEquals("5 executions · per user", PlanPeekDetails.summary(byNumber));
+        PlanPeekDetails.Inspection numInspection = PlanPeekDetails.inspect(node(byNumber), root);
+        String numDump = numInspection.sections().toString();
+        assertTrue(numDump.contains("Total executions"), numDump);
+        assertTrue(numDump.contains("5"), numDump);
+        assertFalse(numDump.contains("per min"), numDump);
+
+        org.apache.jmeter.control.ThroughputController byPercent = new org.apache.jmeter.control.ThroughputController();
+        byPercent.setStyle(org.apache.jmeter.control.ThroughputController.BYPERCENT);
+        byPercent.setPercentThroughput(25);
+        byPercent.setPerThread(false);
+
+        assertEquals("25.0% executions", PlanPeekDetails.summary(byPercent));
+        PlanPeekDetails.Inspection pctInspection = PlanPeekDetails.inspect(node(byPercent), root);
+        String pctDump = pctInspection.sections().toString();
+        assertTrue(pctDump.contains("Percent executions"), pctDump);
+        assertTrue(pctDump.contains("25.0%"), pctDump);
+        assertFalse(pctDump.contains("per min"), pctDump);
+    }
+
+    @Test
+    void mergedHeadersDeduplicatesCaseInsensitivelyWithNearestWinning() {
+        JMeterTreeNode root = node(new TestPlan("Plan"));
+        JMeterTreeNode group = node(new ThreadGroup());
+        root.add(group);
+
+        org.apache.jmeter.protocol.http.control.HeaderManager inherited =
+                new org.apache.jmeter.protocol.http.control.HeaderManager();
+        inherited.add(new org.apache.jmeter.protocol.http.control.Header("Authorization", "Bearer old-token"));
+        inherited.add(new org.apache.jmeter.protocol.http.control.Header("Accept", "application/json"));
+        group.add(node(inherited));
+
+        HTTPSamplerProxy sampler = new HTTPSamplerProxy();
+        sampler.setMethod("GET");
+        sampler.setPath("/me");
+        JMeterTreeNode samplerNode = node(sampler);
+        group.add(samplerNode);
+
+        org.apache.jmeter.protocol.http.control.HeaderManager local =
+                new org.apache.jmeter.protocol.http.control.HeaderManager();
+        local.add(new org.apache.jmeter.protocol.http.control.Header("authorization", "Bearer new-token"));
+        samplerNode.add(node(local));
+
+        List<PlanPeekDetails.Entry> headers = PlanPeekDetails.inspect(samplerNode, root).headers();
+        assertEquals(2, headers.size());
+        assertTrue(headers.stream().anyMatch(e -> "authorization".equals(e.label()) && "Bearer new-token".equals(e.value())));
+        assertFalse(headers.stream().anyMatch(e -> "Authorization".equals(e.label())));
+    }
+
+    @Test
+    void inspectSurfacesUnnamedPostParametersAsBodyEvenWithoutPostBodyRawFlag() {
+        JMeterTreeNode root = node(new TestPlan("Plan"));
+        HTTPSamplerProxy post = new HTTPSamplerProxy();
+        post.setMethod("POST");
+        post.setPath("/submit");
+        post.setPostBodyRaw(false);
+        org.apache.jmeter.config.Arguments args = new org.apache.jmeter.config.Arguments();
+        args.addArgument(new org.apache.jmeter.protocol.http.util.HTTPArgument("", "{\"hello\":\"world\"}"));
+        post.setArguments(args);
+
+        PlanPeekDetails.Inspection inspection = PlanPeekDetails.inspect(node(post), root);
+        assertEquals("{\"hello\":\"world\"}", inspection.body());
+        assertTrue(inspection.parameters().isEmpty());
+    }
+
+    @Test
+    void censusAndWarningNodesRespectThreadGroupScopeAndCsvHeaderFallback() {
+        JMeterTreeNode root = node(new TestPlan("Plan"));
+
+        ThreadGroup groupA = new ThreadGroup();
+        groupA.setName("Group A");
+        JMeterTreeNode nodeA = node(groupA);
+        root.add(nodeA);
+
+        CSVDataSet csvA = new CSVDataSet();
+        csvA.setName("Accounts CSV");
+        csvA.setProperty("variableNames", "account");
+        nodeA.add(node(csvA));
+
+        ThreadGroup groupB = new ThreadGroup();
+        groupB.setName("Group B");
+        JMeterTreeNode nodeB = node(groupB);
+        root.add(nodeB);
+
+        HTTPSamplerProxy usesOtherGroupVar = new HTTPSamplerProxy();
+        usesOtherGroupVar.setName("Uses Group A Var");
+        usesOtherGroupVar.setMethod("GET");
+        usesOtherGroupVar.setPath("/accounts/${account}");
+        JMeterTreeNode otherGroupReq = node(usesOtherGroupVar);
+        nodeB.add(otherGroupReq);
+
+        ThreadGroup groupC = new ThreadGroup();
+        groupC.setName("Group C");
+        JMeterTreeNode nodeC = node(groupC);
+        root.add(nodeC);
+
+        CSVDataSet headerCsv = new CSVDataSet();
+        headerCsv.setName("Header CSV");
+        headerCsv.setProperty("filename", "users.csv");
+        headerCsv.setProperty("variableNames", "");
+        nodeC.add(node(headerCsv));
+
+        HTTPSamplerProxy usesHeaderCsv = new HTTPSamplerProxy();
+        usesHeaderCsv.setName("Uses Header CSV");
+        usesHeaderCsv.setMethod("GET");
+        usesHeaderCsv.setPath("/users/${email}");
+        JMeterTreeNode headerReq = node(usesHeaderCsv);
+        nodeC.add(headerReq);
+
+        var warnings = PlanPeekDetails.warningNodes(root);
+        assertTrue(warnings.contains(otherGroupReq), "variable from another thread group must warn");
+        assertFalse(warnings.contains(headerReq), "POSSIBLE CSV header variable must not warn");
+        assertEquals(1, PlanPeekDetails.census(root).warnings());
+    }
+
+    @Test
+    void mergedHeadersKeepsDuplicateEntriesWithinSingleManagerAndOverridesAncestors() {
+        JMeterTreeNode root = node(new TestPlan("Plan"));
+        JMeterTreeNode group = node(new ThreadGroup());
+        root.add(group);
+
+        org.apache.jmeter.protocol.http.control.HeaderManager ancestor =
+                new org.apache.jmeter.protocol.http.control.HeaderManager();
+        ancestor.add(new org.apache.jmeter.protocol.http.control.Header("x-trace", "ancestor-trace"));
+        ancestor.add(new org.apache.jmeter.protocol.http.control.Header("Accept", "*/*"));
+        group.add(node(ancestor));
+
+        HTTPSamplerProxy sampler = new HTTPSamplerProxy();
+        sampler.setMethod("GET");
+        sampler.setPath("/trace");
+        JMeterTreeNode samplerNode = node(sampler);
+        group.add(samplerNode);
+
+        org.apache.jmeter.protocol.http.control.HeaderManager local =
+                new org.apache.jmeter.protocol.http.control.HeaderManager();
+        local.add(new org.apache.jmeter.protocol.http.control.Header("X-Trace", "first"));
+        local.add(new org.apache.jmeter.protocol.http.control.Header("X-Trace", "second"));
+        samplerNode.add(node(local));
+
+        List<PlanPeekDetails.Entry> headers = PlanPeekDetails.inspect(samplerNode, root).headers();
+        assertEquals(3, headers.size(), headers.toString());
+        assertEquals(2, headers.stream().filter(h -> "X-Trace".equals(h.label())).count());
+        assertTrue(headers.stream().anyMatch(h -> "first".equals(h.value())));
+        assertTrue(headers.stream().anyMatch(h -> "second".equals(h.value())));
+        assertFalse(headers.stream().anyMatch(h -> "ancestor-trace".equals(h.value())));
+        assertTrue(headers.stream().anyMatch(h -> "Accept".equals(h.label()) && "*/*".equals(h.value())));
+    }
+
+    @Test
+    void maskSecretPreservesAuthSchemeOnlyOnAuthorizationHeaders() {
+        assertEquals("••••••••", PlanPeekDetails.maskSecret("Bearer super-secret"));
+        assertEquals("••••••••", PlanPeekDetails.maskSecret("Password", "my pass phrase"));
+        assertEquals("••••••••", PlanPeekDetails.maskSecret("X-Api-Key", "Bearer secret-key"));
+        assertEquals("Bearer ••••••••", PlanPeekDetails.maskSecret("Authorization", "Bearer super-secret"));
+        assertEquals("Basic ••••••••", PlanPeekDetails.maskSecret("Proxy-Authorization", "Basic dXNlcjpwYXNz"));
+        assertEquals("••••••••", PlanPeekDetails.maskSecret("Authorization", "opaque-token-without-scheme"));
+    }
+
+    @Test
+    void inspectsSizeAssertionOperatorsJsonPathAndGaussianTimerRange() {
+        JMeterTreeNode root = node(new TestPlan("Plan"));
+
+        org.apache.jmeter.assertions.SizeAssertion size = new org.apache.jmeter.assertions.SizeAssertion();
+        size.setAllowedSize(1024L);
+        size.setCompOper(org.apache.jmeter.assertions.SizeAssertion.LESSTHANEQUAL);
+        assertEquals("≤ 1024 bytes", PlanPeekDetails.summary(size));
+        String sizeDump = PlanPeekDetails.inspect(node(size), root).sections().toString();
+        assertTrue(sizeDump.contains("Less than or equal"), sizeDump);
+        assertTrue(sizeDump.contains("1024 bytes"), sizeDump);
+
+        org.apache.jmeter.assertions.JSONPathAssertion json = new org.apache.jmeter.assertions.JSONPathAssertion();
+        json.setJsonPath("$.status");
+        json.setExpectedValue("ok");
+        json.setJsonValidationBool(true);
+        assertEquals("$.status", PlanPeekDetails.summary(json));
+        String jsonDump = PlanPeekDetails.inspect(node(json), root).sections().toString();
+        assertTrue(jsonDump.contains("$.status"), jsonDump);
+        assertTrue(jsonDump.contains("ok"), jsonDump);
+
+        org.apache.jmeter.timers.GaussianRandomTimer timer = new org.apache.jmeter.timers.GaussianRandomTimer();
+        timer.setDelay("300");
+        timer.setRange(75.0);
+        assertEquals("300 ms ± 75.0 ms", PlanPeekDetails.summary(timer));
+        String timerDump = PlanPeekDetails.inspect(node(timer), root).sections().toString();
+        assertTrue(timerDump.contains("75.0 ms"), timerDump);
     }
 
     private static JMeterTreeNode node(TestElement element) {

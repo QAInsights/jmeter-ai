@@ -2024,6 +2024,21 @@ public class AiChatPanel
                     },
                     this::planPeekReservedWidth,
                     this::focusComposer);
+            planPeekPanel.setElementMentionHandler(mention -> {
+                if (messageField instanceof RichComposerPane composer) {
+                    composer.requestFocusInWindow();
+                    composer.insertElementMentionAtCaret(mention);
+                } else if (messageField != null) {
+                    messageField.requestFocusInWindow();
+                    messageField.replaceSelection("[" + mention.name() + "] ");
+                }
+                focusComposer();
+            });
+            commandDispatcher.glowController().setPeekActivityListener(node -> {
+                if (planPeekPanel != null) {
+                    planPeekPanel.highlightAgentActivity(node);
+                }
+            });
         }
         return planPeekPanel;
     }
@@ -4192,6 +4207,9 @@ public class AiChatPanel
         intellisense.applyZoom(newMessageFont, scale);
         if (sessionSidebar != null) {
             sessionSidebar.applyZoom(scale);
+        }
+        if (planPeekPanel != null) {
+            planPeekPanel.applyFont(newMessageFont);
         }
     }
 

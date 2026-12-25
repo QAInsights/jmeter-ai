@@ -15,6 +15,7 @@ import java.util.Enumeration;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
@@ -24,6 +25,7 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
+import javax.swing.JTextField;
 import javax.swing.JTextPane;
 import javax.swing.JTree;
 import javax.swing.JViewport;
@@ -85,6 +87,10 @@ class PlanPeekPanelTest {
         Path directory = Files.createDirectories(Path.of(screenshots));
         var previousTheme = LafManager.getTheme();
         var previousLaf = UIManager.getLookAndFeel();
+        Object prevPanelBg = UIManager.put("Panel.background", null);
+        Object prevTextPaneBg = UIManager.put("TextPane.background", null);
+        Object prevLabelFg = UIManager.put("Label.foreground", null);
+        Object prevBorder = UIManager.put("Component.borderColor", null);
         try {
             for (int screenshot = 0; screenshot < 3; screenshot++) {
                 int scenario = screenshot;
@@ -97,6 +103,7 @@ class PlanPeekPanelTest {
                 };
                 SwingUtilities.invokeAndWait(() -> {
                     LafManager.install(dark ? new DarculaTheme() : new IntelliJTheme());
+                    assertEquals(dark, ThemeColors.isDark());
                     PlanPeekChangesTest.Fixture fixture = PlanPeekChangesTest.fixture();
                     GuiPackage gui = mock(GuiPackage.class);
                     when(gui.getTreeModel()).thenReturn(fixture.model());
@@ -153,6 +160,7 @@ class PlanPeekPanelTest {
                     }
                 });
             }
+            captureRichScreenshots(directory);
         } finally {
             SwingUtilities.invokeAndWait(() -> {
                 LafManager.setTheme(previousTheme);
@@ -160,6 +168,125 @@ class PlanPeekPanelTest {
                     UIManager.setLookAndFeel(previousLaf);
                 } catch (javax.swing.UnsupportedLookAndFeelException exception) {
                     throw new AssertionError(exception);
+                }
+                UIManager.put("Panel.background", prevPanelBg);
+                UIManager.put("TextPane.background", prevTextPaneBg);
+                UIManager.put("Label.foreground", prevLabelFg);
+                UIManager.put("Component.borderColor", prevBorder);
+            });
+        }
+    }
+
+    private static void captureRichScreenshots(Path directory) throws Exception {
+        for (int scenario = 0; scenario < 4; scenario++) {
+            boolean dark = scenario != 1;
+            boolean searchFiltered = scenario == 2;
+            boolean zoomed = scenario == 3;
+            String filename = switch (scenario) {
+                case 0 -> "darcula-rich-inspector.png";
+                case 1 -> "light-rich-inspector.png";
+                case 2 -> "darcula-search-filtered.png";
+                default -> "darcula-zoomed.png";
+            };
+            SwingUtilities.invokeAndWait(() -> {
+                LafManager.install(dark ? new DarculaTheme() : new IntelliJTheme());
+                JMeterTreeModel model = new JMeterTreeModel(new TestPlan("Checkout Plan"));
+                JMeterTreeNode root = (JMeterTreeNode) model.getRoot();
+                JMeterTreeNode plan = (JMeterTreeNode) root.getChildAt(0);
+                ThreadGroup tg = new ThreadGroup();
+                tg.setName("Checkout Flow");
+                tg.setNumThreads(50);
+                tg.setRampUp(60);
+                LoopController loop = new LoopController();
+                loop.setLoops(-1);
+                tg.setSamplerController(loop);
+                JMeterTreeNode group = new JMeterTreeNode(tg, model);
+                model.insertNodeInto(group, plan, plan.getChildCount());
+
+                CSVDataSet csv = new CSVDataSet();
+                csv.setName("Users CSV");
+                csv.setProperty("filename", "data/users.csv");
+                csv.setProperty("variableNames", "username,password,region");
+                model.insertNodeInto(new JMeterTreeNode(csv, model), group, group.getChildCount());
+
+                ConfigTestElement defaults = new ConfigTestElement();
+                defaults.setName("HTTP Request Defaults");
+                defaults.setProperty(TestElement.GUI_CLASS, HttpDefaultsGui.class.getName());
+                defaults.setProperty(HTTPSamplerBase.PROTOCOL, "https");
+                defaults.setProperty(HTTPSamplerBase.DOMAIN, "api.staging.shop.io");
+                model.insertNodeInto(new JMeterTreeNode(defaults, model), group, group.getChildCount());
+
+                org.apache.jmeter.protocol.http.control.HeaderManager headers =
+                        new org.apache.jmeter.protocol.http.control.HeaderManager();
+                headers.setName("Auth Headers");
+                headers.add(new org.apache.jmeter.protocol.http.control.Header("Authorization", "Bearer secret-jwt"));
+                headers.add(new org.apache.jmeter.protocol.http.control.Header("Content-Type", "application/json"));
+                model.insertNodeInto(new JMeterTreeNode(headers, model), group, group.getChildCount());
+
+                HTTPSamplerProxy login = new HTTPSamplerProxy();
+                login.setName("POST Login");
+                login.setMethod("POST");
+                login.setPath("/api/v2/auth/login");
+                login.setPostBodyRaw(true);
+                org.apache.jmeter.config.Arguments args = new org.apache.jmeter.config.Arguments();
+                args.addArgument(new org.apache.jmeter.protocol.http.util.HTTPArgument(
+                        "", "{\"email\":\"${username}\",\"sku\":\"${sku}\"}"));
+                login.setArguments(args);
+                login.setProperty(HTTPSamplerBase.CONNECT_TIMEOUT, "3000");
+                JMeterTreeNode loginNode = new JMeterTreeNode(login, model);
+                model.insertNodeInto(loginNode, group, group.getChildCount());
+
+                org.apache.jmeter.extractor.json.jsonpath.JSONPostProcessor extractor =
+                        new org.apache.jmeter.extractor.json.jsonpath.JSONPostProcessor();
+                extractor.setName("Extract Token");
+                extractor.setRefNames("authToken");
+                extractor.setJsonPathExpressions("$.data.token");
+                model.insertNodeInto(new JMeterTreeNode(extractor, model), loginNode, loginNode.getChildCount());
+
+                HTTPSamplerProxy health = new HTTPSamplerProxy();
+                health.setName("GET Health");
+                health.setMethod("GET");
+                health.setPath("/healthz");
+                model.insertNodeInto(new JMeterTreeNode(health, model), group, group.getChildCount());
+
+                GuiPackage gui = mock(GuiPackage.class);
+                when(gui.getTreeModel()).thenReturn(model);
+                when(gui.getGui(any(TestElement.class))).thenReturn(mock(JMeterGUIComponent.class));
+                try (var singleton = mockStatic(GuiPackage.class)) {
+                    singleton.when(GuiPackage::getInstance).thenReturn(gui);
+                    JFrame frame = new JFrame();
+                    PlanPeekPanel panel = new PlanPeekPanel(() -> { }, () -> { }, () -> 440);
+                    frame.add(panel, BorderLayout.CENTER);
+                    try {
+                        frame.setSize(zoomed ? 500 : 440, 820);
+                        frame.setVisible(true);
+                        panel.open();
+                        if (zoomed) {
+                            panel.applyFont(UIManager.getFont("Label.font").deriveFont(15f));
+                        }
+                        JTree tree = findComponent(panel, JTree.class);
+                        if (searchFiltered) {
+                            JTextField search = findComponent(panel, JTextField.class);
+                            search.setText("login");
+                        } else {
+                            tree.setSelectionPath(new TreePath(loginNode.getPath()));
+                        }
+                        frame.validate();
+                        layoutDeep(panel);
+                        BufferedImage image = new BufferedImage(
+                                panel.getWidth(), panel.getHeight(), BufferedImage.TYPE_INT_ARGB);
+                        var graphics = image.createGraphics();
+                        try {
+                            panel.printAll(graphics);
+                        } finally {
+                            graphics.dispose();
+                        }
+                        ImageIO.write(image, "png", directory.resolve(filename).toFile());
+                    } catch (IOException exception) {
+                        throw new AssertionError(exception);
+                    } finally {
+                        frame.dispose();
+                    }
                 }
             });
         }
@@ -186,7 +313,7 @@ class PlanPeekPanelTest {
             DsButton close = (DsButton) actions.getComponent(3);
             assertEquals("Keep open after sending", pin.getAccessibleContext().getAccessibleName());
             assertEquals("Close plan peek", close.getAccessibleContext().getAccessibleName());
-            assertEquals(1, livePlan.getParent().getComponentCount());
+            assertEquals(2, livePlan.getParent().getComponentCount());
             assertSame(livePlan, livePlan.getParent().getComponent(0));
 
             Rectangle headerBounds = new Rectangle(0, 0, header.getWidth(), header.getHeight());
@@ -285,8 +412,9 @@ class PlanPeekPanelTest {
                     tree.setSelectionPath(new TreePath(changed.getPath()));
                     frame.validate();
                     layoutDeep(panel);
-                    JLabel changesHeader = findLabel(panel, "Changes");
-                    JLabel typeHeader = findLabel(panel, "Type");
+                    JScrollPane detailsPane = findDetailsScrollPane(panel);
+                    JLabel changesHeader = findLabel(detailsPane, "Changes");
+                    JLabel typeHeader = findLabel(detailsPane, "Type");
                     assertNotNull(changesHeader);
                     assertNotNull(typeHeader);
                     assertEquals(
@@ -1094,6 +1222,896 @@ class PlanPeekPanelTest {
         });
     }
 
+    @Test
+    void searchMatchCountExpandButtonsMentionAndCensus() throws Exception {
+        onEdt(() -> {
+            JMeterTreeModel model = new JMeterTreeModel(new TestPlan("Test Plan"));
+            JMeterTreeNode root = (JMeterTreeNode) model.getRoot();
+            JMeterTreeNode plan = (JMeterTreeNode) root.getChildAt(0);
+            ThreadGroup groupElement = new ThreadGroup();
+            groupElement.setSamplerController(new LoopController());
+            JMeterTreeNode group = new JMeterTreeNode(groupElement, model);
+            model.insertNodeInto(group, plan, plan.getChildCount());
+
+            HTTPSamplerProxy login = new HTTPSamplerProxy();
+            login.setName("Login Request");
+            login.setMethod("POST");
+            login.setPath("/login");
+            JMeterTreeNode loginNode = new JMeterTreeNode(login, model);
+            model.insertNodeInto(loginNode, group, group.getChildCount());
+
+            HTTPSamplerProxy health = new HTTPSamplerProxy();
+            health.setName("Health Check");
+            health.setPath("/health");
+            JMeterTreeNode healthNode = new JMeterTreeNode(health, model);
+            model.insertNodeInto(healthNode, group, group.getChildCount());
+
+            GuiPackage gui = mock(GuiPackage.class);
+            when(gui.getTreeModel()).thenReturn(model);
+            when(gui.getGui(any(TestElement.class))).thenReturn(mock(JMeterGUIComponent.class));
+            try (var singleton = mockStatic(GuiPackage.class)) {
+                singleton.when(GuiPackage::getInstance).thenReturn(gui);
+                JFrame frame = new JFrame();
+                PlanPeekPanel panel = new PlanPeekPanel(() -> { }, null, () -> 440);
+                frame.add(panel);
+                try {
+                    frame.setSize(800, 700);
+                    frame.setVisible(true);
+                    panel.open();
+                    frame.validate();
+                    layoutDeep(panel);
+
+                    JTree tree = findComponent(panel, JTree.class);
+                    JTextField field = findComponent(panel, JTextField.class);
+                    assertNotNull(tree);
+                    assertNotNull(field);
+
+                    field.setText("zzz-no-such-element");
+                    layoutDeep(panel);
+                    assertNotNull(findLabel(panel, "0 matches"));
+
+                    field.setText("login");
+                    layoutDeep(panel);
+                    JLabel count = findLabelMatching(panel, java.util.regex.Pattern.compile("\\d+/\\d+"));
+                    assertNotNull(count);
+                    assertTrue(count.getText().startsWith("1/"));
+                    assertNotNull(tree.getSelectionPath());
+
+                    assertNotNull(findButtonByAccessibleName(panel, "Expand all"));
+                    assertNotNull(findButtonByAccessibleName(panel, "Collapse all"));
+
+                    AtomicReference<String> mentioned = new AtomicReference<>();
+                    panel.setMentionHandler(mentioned::set);
+                    tree.setSelectionPath(new TreePath(loginNode.getPath()));
+                    frame.validate();
+                    layoutDeep(panel);
+                    DsButton mention = findButtonByAccessibleName(panel, "Mention in chat (@)");
+                    assertNotNull(mention);
+                    mention.doClick();
+                    assertNotNull(mentioned.get());
+                    assertTrue(mentioned.get().contains("Login Request"));
+
+                    assertNotNull(findLabel(panel, "1 groups · 2 requests"));
+                } finally {
+                    frame.dispose();
+                }
+            }
+        });
+    }
+
+    @Test
+    void searchFiltersRowsPreservesAncestorsShowsEmptyStateAndRestoresLiveModel() throws Exception {
+        onEdt(() -> {
+            PlanPeekChangesTest.Fixture fixture = PlanPeekChangesTest.fixture();
+            GuiPackage gui = mock(GuiPackage.class);
+            when(gui.getTreeModel()).thenReturn(fixture.model());
+            when(gui.getGui(any(TestElement.class))).thenReturn(mock(JMeterGUIComponent.class));
+            try (var singleton = mockStatic(GuiPackage.class)) {
+                singleton.when(GuiPackage::getInstance).thenReturn(gui);
+                JFrame frame = new JFrame();
+                PlanPeekPanel panel = new PlanPeekPanel(() -> { }, () -> { }, () -> 440);
+                frame.add(panel);
+                try {
+                    frame.setSize(480, 760);
+                    frame.setVisible(true);
+                    panel.open();
+                    frame.validate();
+                    layoutDeep(panel);
+
+                    JTree tree = findComponent(panel, JTree.class);
+                    JTextField field = findComponent(panel, JTextField.class);
+                    assertSame(fixture.model(), tree.getModel());
+
+                    // Filter in live mode: non-matching sibling "B" must be hidden while ancestor "First Group" stays.
+                    field.setText("/a");
+                    frame.validate();
+                    layoutDeep(panel);
+                    assertTrue(tree.getModel() instanceof javax.swing.tree.DefaultTreeModel);
+                    assertNotEquals(fixture.model(), tree.getModel());
+                    assertTrue(containsLabelInTreeModel(tree.getModel().getRoot(), "First Group"));
+                    assertFalse(containsLabelInTreeModel(tree.getModel().getRoot(), "B"));
+
+                    // Inline highlight query is populated on StrikeLabel.
+                    Object firstMatch = tree.getLastSelectedPathComponent();
+                    assertNotNull(firstMatch);
+                    int matchRow = tree.getRowForPath(tree.getSelectionPath());
+                    Component matchRenderer = tree.getCellRenderer().getTreeCellRendererComponent(
+                            tree, firstMatch, false, true, true, matchRow, false);
+                    PlanPeekPanel.StrikeLabel strikeLabel = findComponent((Container) matchRenderer, PlanPeekPanel.StrikeLabel.class);
+                    assertNotNull(strikeLabel);
+                    assertEquals("/a", strikeLabel.highlightQuery());
+                    assertEquals(Boolean.TRUE, strikeLabel.getClientProperty("html.disable"));
+
+                    // Zero matches show empty state + Clear search button.
+                    field.setText("no-such-node-xyz");
+                    frame.validate();
+                    layoutDeep(panel);
+                    assertNotNull(findLabel(panel, "No matching elements"));
+                    DsButton clearBtn = findButtonByText(panel, "Clear search");
+                    clearBtn.doClick();
+                    frame.validate();
+                    layoutDeep(panel);
+                    assertSame(fixture.model(), tree.getModel());
+
+                    // Filtering also works cleanly over review overlay mode ("Changes").
+                    panel.showChanges(fixture.preview());
+                    frame.validate();
+                    field.setText("/c");
+                    frame.validate();
+                    layoutDeep(panel);
+                    assertTrue(containsLabelInTreeModel(tree.getModel().getRoot(), "C"));
+                    assertFalse(containsLabelInTreeModel(tree.getModel().getRoot(), "B"));
+                    field.setText("");
+                    frame.validate();
+                    panel.clearChanges(fixture.preview());
+                    assertSame(fixture.model(), tree.getModel());
+                } finally {
+                    frame.dispose();
+                }
+            }
+        });
+    }
+
+    @Test
+    void verticalSplitterAdjustsDetailsHeightAndDoubleClickResets() throws Exception {
+        onEdt(() -> {
+            JMeterTreeModel model = new JMeterTreeModel(new TestPlan("Test Plan"));
+            JMeterTreeNode root = (JMeterTreeNode) model.getRoot();
+            JMeterTreeNode plan = (JMeterTreeNode) root.getChildAt(0);
+            ThreadGroup tg = new ThreadGroup();
+            tg.setSamplerController(new LoopController());
+            JMeterTreeNode group = new JMeterTreeNode(tg, model);
+            model.insertNodeInto(group, plan, plan.getChildCount());
+            HTTPSamplerProxy sampler = new HTTPSamplerProxy();
+            sampler.setPath("/" + "seg/".repeat(40));
+            JMeterTreeNode request = new JMeterTreeNode(sampler, model);
+            model.insertNodeInto(request, group, group.getChildCount());
+
+            GuiPackage gui = mock(GuiPackage.class);
+            when(gui.getTreeModel()).thenReturn(model);
+            when(gui.getGui(any(TestElement.class))).thenReturn(mock(JMeterGUIComponent.class));
+            try (var singleton = mockStatic(GuiPackage.class)) {
+                singleton.when(GuiPackage::getInstance).thenReturn(gui);
+                JFrame frame = new JFrame();
+                PlanPeekPanel panel = new PlanPeekPanel(() -> { }, () -> { }, () -> 440);
+                frame.add(panel);
+                try {
+                    frame.setSize(480, 760);
+                    frame.setVisible(true);
+                    panel.open();
+                    JTree tree = findComponent(panel, JTree.class);
+                    tree.setSelectionPath(new TreePath(request.getPath()));
+                    frame.validate();
+                    layoutDeep(panel);
+
+                    PlanPeekPanel.VerticalSplitter splitter =
+                            findComponent(panel, PlanPeekPanel.VerticalSplitter.class);
+                    assertNotNull(splitter);
+                    int initial = panel.detailsHeightForTest();
+                    splitter.setDetailsHeight(320);
+                    frame.validate();
+                    layoutDeep(panel);
+                    assertEquals(320, panel.detailsHeightForTest());
+
+                    splitter.setDetailsHeight(20); // clamped to MIN_DETAILS_HEIGHT (96)
+                    frame.validate();
+                    layoutDeep(panel);
+                    assertEquals(96, panel.detailsHeightForTest());
+
+                    // Double-click resets to auto-fit.
+                    java.awt.event.MouseEvent dbl = new java.awt.event.MouseEvent(
+                            splitter, java.awt.event.MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(),
+                            java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 10, 3, 2, false,
+                            java.awt.event.MouseEvent.BUTTON1);
+                    for (var listener : splitter.getMouseListeners()) {
+                        listener.mousePressed(dbl);
+                    }
+                    frame.validate();
+                    layoutDeep(panel);
+                    assertEquals(initial, panel.detailsHeightForTest());
+                } finally {
+                    frame.dispose();
+                }
+            }
+        });
+    }
+
+    @Test
+    void dsCardInspectorSupportsClickableVariableLineageJumpAndBack() throws Exception {
+        onEdt(() -> {
+            JMeterTreeModel model = new JMeterTreeModel(new TestPlan("Test Plan"));
+            JMeterTreeNode root = (JMeterTreeNode) model.getRoot();
+            JMeterTreeNode plan = (JMeterTreeNode) root.getChildAt(0);
+            ThreadGroup tg = new ThreadGroup();
+            tg.setSamplerController(new LoopController());
+            JMeterTreeNode group = new JMeterTreeNode(tg, model);
+            model.insertNodeInto(group, plan, plan.getChildCount());
+
+            CSVDataSet csv = new CSVDataSet();
+            csv.setName("Users CSV");
+            csv.setProperty("variableNames", "account");
+            JMeterTreeNode csvNode = new JMeterTreeNode(csv, model);
+            model.insertNodeInto(csvNode, group, group.getChildCount());
+
+            HTTPSamplerProxy sampler = new HTTPSamplerProxy();
+            sampler.setName("Get Account");
+            sampler.setMethod("GET");
+            sampler.setPath("/accounts/${account}");
+            JMeterTreeNode req = new JMeterTreeNode(sampler, model);
+            model.insertNodeInto(req, group, group.getChildCount());
+
+            GuiPackage gui = mock(GuiPackage.class);
+            when(gui.getTreeModel()).thenReturn(model);
+            when(gui.getGui(any(TestElement.class))).thenReturn(mock(JMeterGUIComponent.class));
+            try (var singleton = mockStatic(GuiPackage.class)) {
+                singleton.when(GuiPackage::getInstance).thenReturn(gui);
+                JFrame frame = new JFrame();
+                PlanPeekPanel panel = new PlanPeekPanel(() -> { }, () -> { }, () -> 440);
+                frame.add(panel);
+                try {
+                    frame.setSize(480, 760);
+                    frame.setVisible(true);
+                    panel.open();
+                    JTree tree = findComponent(panel, JTree.class);
+                    tree.setSelectionPath(new TreePath(req.getPath()));
+                    frame.validate();
+                    layoutDeep(panel);
+
+                    assertNotNull(findLabel(panel, "GET"));
+                    assertNotNull(findLabel(panel, "Request"));
+                    assertNotNull(findLabel(panel, "Settings"));
+                    assertNotNull(findLabel(panel, "Variables"));
+
+                    JLabel source = findLabel(panel, "Users CSV");
+                    assertNotNull(source);
+                    java.awt.event.MouseEvent click = new java.awt.event.MouseEvent(
+                            source, java.awt.event.MouseEvent.MOUSE_CLICKED, System.currentTimeMillis(),
+                            0, 5, 5, 1, false);
+                    for (var listener : source.getMouseListeners()) {
+                        listener.mouseClicked(click);
+                    }
+                    frame.validate();
+                    layoutDeep(panel);
+                    assertSame(csvNode, tree.getLastSelectedPathComponent());
+
+                    QuietButton back = findQuietButtonByAccessibleName(panel, "Back to previous element");
+                    assertNotNull(back);
+                    assertTrue(back.isVisible());
+                    back.doClick();
+                    frame.validate();
+                    assertSame(req, tree.getLastSelectedPathComponent());
+                } finally {
+                    frame.dispose();
+                }
+            }
+        });
+    }
+
+    @Test
+    void contextMenuTogglesLiveElementAndGuardsTestPlanAndAddedRows() throws Exception {
+        onEdt(() -> {
+            PlanPeekChangesTest.Fixture fixture = PlanPeekChangesTest.fixture();
+            GuiPackage gui = mock(GuiPackage.class);
+            when(gui.getTreeModel()).thenReturn(fixture.model());
+            when(gui.getGui(any(TestElement.class))).thenReturn(mock(JMeterGUIComponent.class));
+            try (var singleton = mockStatic(GuiPackage.class)) {
+                singleton.when(GuiPackage::getInstance).thenReturn(gui);
+                JFrame frame = new JFrame();
+                PlanPeekPanel panel = new PlanPeekPanel(() -> { }, () -> { }, () -> 440);
+                frame.add(panel);
+                try {
+                    frame.setSize(480, 760);
+                    frame.setVisible(true);
+                    panel.open();
+                    JTree tree = findComponent(panel, JTree.class);
+
+                    // Guard TestPlan
+                    TreePath planPath = new TreePath(fixture.plan().getPath());
+                    tree.setSelectionPath(planPath);
+                    javax.swing.JPopupMenu planMenu = panel.buildTreeContextMenu(planPath);
+                    assertFalse(findMenuItem(planMenu, "Disable element").isEnabled());
+
+                    // Toggle live sampler
+                    TreePath aPath = new TreePath(fixture.a().getPath());
+                    tree.setSelectionPath(aPath);
+                    javax.swing.JPopupMenu aMenu = panel.buildTreeContextMenu(aPath);
+                    javax.swing.JMenuItem disableItem = findMenuItem(aMenu, "Disable element");
+                    assertTrue(disableItem.isEnabled());
+                    disableItem.doClick();
+                    assertFalse(fixture.a().isEnabled());
+
+                    javax.swing.JPopupMenu reenableMenu = panel.buildTreeContextMenu(aPath);
+                    javax.swing.JMenuItem enableItem = findMenuItem(reenableMenu, "Enable element");
+                    assertTrue(enableItem.isEnabled());
+                    enableItem.doClick();
+                    assertTrue(fixture.a().isEnabled());
+
+                    // Guard pending ADDED row
+                    panel.showChanges(fixture.preview());
+                    PlanPeekChanges.PeekRow added = rowNamed(tree.getModel().getRoot(), "C");
+                    TreePath addedPath = new TreePath(added.getPath());
+                    tree.setSelectionPath(addedPath);
+                    javax.swing.JPopupMenu addedMenu = panel.buildTreeContextMenu(addedPath);
+                    assertFalse(findMenuItem(addedMenu, "Disable element").isEnabled());
+                    assertFalse(findMenuItem(addedMenu, "Edit in IDE").isEnabled());
+                } finally {
+                    frame.dispose();
+                }
+            }
+        });
+    }
+
+    @Test
+    void highlightAgentActivityExpandsRespectsReduceMotionAndCleansUp() throws Exception {
+        onEdt(() -> {
+            JMeterTreeModel model = new JMeterTreeModel(new TestPlan("Test Plan"));
+            JMeterTreeNode root = (JMeterTreeNode) model.getRoot();
+            JMeterTreeNode plan = (JMeterTreeNode) root.getChildAt(0);
+            ThreadGroup tg = new ThreadGroup();
+            tg.setSamplerController(new LoopController());
+            JMeterTreeNode group = new JMeterTreeNode(tg, model);
+            model.insertNodeInto(group, plan, plan.getChildCount());
+            LoopController nested = new LoopController();
+            nested.setName("Nested Loop");
+            JMeterTreeNode nestedNode = new JMeterTreeNode(nested, model);
+            model.insertNodeInto(nestedNode, group, group.getChildCount());
+            HTTPSamplerProxy leaf = new HTTPSamplerProxy();
+            leaf.setName("Deep Sampler");
+            JMeterTreeNode leafNode = new JMeterTreeNode(leaf, model);
+            model.insertNodeInto(leafNode, nestedNode, nestedNode.getChildCount());
+
+            GuiPackage gui = mock(GuiPackage.class);
+            when(gui.getTreeModel()).thenReturn(model);
+            when(gui.getGui(any(TestElement.class))).thenReturn(mock(JMeterGUIComponent.class));
+            try (var singleton = mockStatic(GuiPackage.class);
+                 var config = mockStatic(org.qainsights.jmeter.ai.utils.AiConfig.class)) {
+                singleton.when(GuiPackage::getInstance).thenReturn(gui);
+                config.when(() -> org.qainsights.jmeter.ai.utils.AiConfig.getProperty(
+                        MotionPreference.REDUCE_MOTION_KEY, "false")).thenReturn("false");
+                JFrame frame = new JFrame();
+                PlanPeekPanel panel = new PlanPeekPanel(() -> { }, () -> { }, () -> 440);
+                frame.add(panel);
+                try {
+                    frame.setSize(480, 760);
+                    frame.setVisible(true);
+                    panel.open();
+                    JTree tree = findComponent(panel, JTree.class);
+                    tree.collapsePath(new TreePath(nestedNode.getPath()));
+
+                    panel.highlightAgentActivity(leafNode);
+                    assertSame(leafNode, panel.activeAgentNode());
+                    assertTrue(tree.isExpanded(new TreePath(nestedNode.getPath())));
+                    assertTrue(panel.isActivityTimerRunning());
+
+                    config.when(() -> org.qainsights.jmeter.ai.utils.AiConfig.getProperty(
+                            MotionPreference.REDUCE_MOTION_KEY, "false")).thenReturn("true");
+                    panel.highlightAgentActivity(leafNode);
+                    assertSame(leafNode, panel.activeAgentNode());
+                    assertFalse(panel.isActivityTimerRunning());
+
+                    panel.highlightAgentActivity(null);
+                    assertTrue(panel.activeAgentNode() == null);
+                    assertFalse(panel.isActivityTimerRunning());
+
+                    panel.highlightAgentActivity(leafNode);
+                    panel.unbindModel();
+                    assertTrue(panel.activeAgentNode() == null);
+                    assertFalse(panel.isActivityTimerRunning());
+                } finally {
+                    frame.dispose();
+                }
+            }
+        });
+    }
+
+    @Test
+    void fullRowDoubleClickTriggersIdeViewAndApplyFontScalesRowHeight() throws Exception {
+        onEdt(() -> {
+            PlanPeekChangesTest.Fixture fixture = PlanPeekChangesTest.fixture();
+            GuiPackage gui = mock(GuiPackage.class);
+            when(gui.getTreeModel()).thenReturn(fixture.model());
+            when(gui.getGui(any(TestElement.class))).thenReturn(mock(JMeterGUIComponent.class));
+            AtomicBoolean switched = new AtomicBoolean();
+            try (var singleton = mockStatic(GuiPackage.class)) {
+                singleton.when(GuiPackage::getInstance).thenReturn(gui);
+                JFrame frame = new JFrame();
+                PlanPeekPanel panel = new PlanPeekPanel(() -> { }, () -> switched.set(true), () -> 440);
+                frame.add(panel);
+                try {
+                    frame.setSize(480, 760);
+                    frame.setVisible(true);
+                    panel.open();
+                    frame.validate();
+                    layoutDeep(panel);
+
+                    JTree tree = findComponent(panel, JTree.class);
+                    Rectangle rowBounds = tree.getPathBounds(new TreePath(fixture.a().getPath()));
+                    assertNotNull(rowBounds);
+                    int farRightX = Math.max(rowBounds.x + rowBounds.width + 40, tree.getWidth() - 16);
+                    int midY = rowBounds.y + rowBounds.height / 2;
+                    java.awt.event.MouseEvent dbl = new java.awt.event.MouseEvent(
+                            tree, java.awt.event.MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(),
+                            java.awt.event.InputEvent.BUTTON1_DOWN_MASK, farRightX, midY, 2, false,
+                            java.awt.event.MouseEvent.BUTTON1);
+                    for (var listener : tree.getMouseListeners()) {
+                        listener.mousePressed(dbl);
+                    }
+                    assertTrue(switched.get(), "double-click on right edge of row should open IDE view");
+
+                    int baseHeight = tree.getRowHeight();
+                    panel.applyFont(tree.getFont().deriveFont(22f));
+                    assertTrue(tree.getRowHeight() > baseHeight, "applyFont should scale tree row height");
+                } finally {
+                    frame.dispose();
+                }
+            }
+        });
+    }
+
+    @Test
+    void unicodeExpandingLowercaseHighlightsPaintSafelyInDarculaAndLight() throws Exception {
+        List<int[]> spans = PlanPeekPanel.findMatchSpans("İstanbul", "stanbul", 0);
+        assertEquals(1, spans.size());
+        assertEquals(1, spans.get(0)[0]);
+        assertEquals(8, spans.get(0)[1]);
+
+        var previousTheme = LafManager.getTheme();
+        var previousLaf = UIManager.getLookAndFeel();
+        try {
+            for (boolean dark : new boolean[] {true, false}) {
+                onEdt(() -> {
+                    LafManager.install(dark ? new DarculaTheme() : new IntelliJTheme());
+                    PlanPeekPanel.StrikeLabel strike = new PlanPeekPanel.StrikeLabel();
+                    strike.setText("İstanbul");
+                    strike.setHighlightQuery("stanbul");
+                    strike.setSize(160, 24);
+                    BufferedImage img = new BufferedImage(160, 24, BufferedImage.TYPE_INT_ARGB);
+                    var g = img.createGraphics();
+                    try {
+                        strike.paint(g);
+                    } finally {
+                        g.dispose();
+                    }
+
+                    PlanPeekPanel.EllipsizedLabel ellipsized = new PlanPeekPanel.EllipsizedLabel();
+                    ellipsized.setFullText("İstanbul");
+                    ellipsized.setHighlightQuery("stanbul");
+                    ellipsized.setSize(160, 24);
+                    var g2 = img.createGraphics();
+                    try {
+                        ellipsized.paint(g2);
+                    } finally {
+                        g2.dispose();
+                    }
+                });
+            }
+        } finally {
+            onEdt(() -> {
+                LafManager.setTheme(previousTheme);
+                try {
+                    UIManager.setLookAndFeel(previousLaf);
+                } catch (javax.swing.UnsupportedLookAndFeelException exception) {
+                    throw new AssertionError(exception);
+                }
+            });
+        }
+    }
+
+    @Test
+    void clearSearchPreservesCustomNestedExpansion() throws Exception {
+        onEdt(() -> {
+            JMeterTreeModel model = new JMeterTreeModel(new TestPlan("Plan"));
+            JMeterTreeNode root = (JMeterTreeNode) model.getRoot();
+            JMeterTreeNode plan = (JMeterTreeNode) root.getChildAt(0);
+            ThreadGroup tg = new ThreadGroup();
+            tg.setName("Group");
+            JMeterTreeNode group = new JMeterTreeNode(tg, model);
+            model.insertNodeInto(group, plan, plan.getChildCount());
+            org.apache.jmeter.control.TransactionController tx = new org.apache.jmeter.control.TransactionController();
+            tx.setName("Checkout Tx");
+            JMeterTreeNode txNode = new JMeterTreeNode(tx, model);
+            model.insertNodeInto(txNode, group, group.getChildCount());
+            HTTPSamplerProxy leaf = new HTTPSamplerProxy();
+            leaf.setName("Pay");
+            leaf.setMethod("POST");
+            leaf.setPath("/pay");
+            model.insertNodeInto(new JMeterTreeNode(leaf, model), txNode, txNode.getChildCount());
+
+            GuiPackage gui = mock(GuiPackage.class);
+            when(gui.getTreeModel()).thenReturn(model);
+            when(gui.getGui(any(TestElement.class))).thenReturn(mock(JMeterGUIComponent.class));
+            try (var singleton = mockStatic(GuiPackage.class)) {
+                singleton.when(GuiPackage::getInstance).thenReturn(gui);
+                JFrame frame = new JFrame();
+                PlanPeekPanel panel = new PlanPeekPanel(() -> { }, () -> { }, () -> 440);
+                frame.add(panel);
+                try {
+                    frame.setSize(440, 760);
+                    frame.setVisible(true);
+                    panel.open();
+                    JTree tree = findComponent(panel, JTree.class);
+                    TreePath txPath = new TreePath(txNode.getPath());
+                    tree.expandPath(txPath);
+                    assertTrue(tree.isExpanded(txPath));
+
+                    JTextField search = findComponent(panel, JTextField.class);
+                    search.setText("nonexistent-xyz-token");
+                    assertEquals(0, findLabel(panel, "No matching elements") == null ? 1 : 0);
+
+                    DsButton clearBtn = findButtonByText(panel, "Clear search");
+                    clearBtn.doClick();
+                    assertTrue(tree.isExpanded(txPath), "custom nested controller expansion must survive Clear search");
+                } finally {
+                    frame.dispose();
+                }
+            }
+        });
+    }
+
+    @Test
+    void searchInReviewModeMatchesProposedEditValues() throws Exception {
+        PlanPeekChangesTest.Fixture fixture = PlanPeekChangesTest.fixture();
+        PlanPeekFilter.Result result = PlanPeekFilter.build(
+                fixture.preview() == null ? null : PlanPeekChanges.build(fixture.root(), fixture.preview()).getRoot(),
+                fixture.root(),
+                "changed",
+                "changes",
+                java.util.Set.of());
+        assertFalse(result.matchPaths().isEmpty());
+        assertTrue(containsLabelInTreeModel(result.model().getRoot(), "A"),
+                "CHANGED row A should match proposed displayAfter value");
+    }
+
+    @Test
+    void richElementMentionPreservesDistinctPathAndInsertsComposerPill() throws Exception {
+        onEdt(() -> {
+            JMeterTreeModel model = new JMeterTreeModel(new TestPlan("Plan"));
+            JMeterTreeNode root = (JMeterTreeNode) model.getRoot();
+            JMeterTreeNode plan = (JMeterTreeNode) root.getChildAt(0);
+            ThreadGroup buyers = new ThreadGroup();
+            buyers.setName("Buyers");
+            JMeterTreeNode buyersNode = new JMeterTreeNode(buyers, model);
+            model.insertNodeInto(buyersNode, plan, plan.getChildCount());
+            HTTPSamplerProxy buyersLogin = new HTTPSamplerProxy();
+            buyersLogin.setName("Login");
+            JMeterTreeNode buyersLoginNode = new JMeterTreeNode(buyersLogin, model);
+            model.insertNodeInto(buyersLoginNode, buyersNode, buyersNode.getChildCount());
+
+            ThreadGroup sellers = new ThreadGroup();
+            sellers.setName("Sellers");
+            JMeterTreeNode sellersNode = new JMeterTreeNode(sellers, model);
+            model.insertNodeInto(sellersNode, plan, plan.getChildCount());
+            HTTPSamplerProxy sellersLogin = new HTTPSamplerProxy();
+            sellersLogin.setName("Login");
+            JMeterTreeNode sellersLoginNode = new JMeterTreeNode(sellersLogin, model);
+            model.insertNodeInto(sellersLoginNode, sellersNode, sellersNode.getChildCount());
+
+            GuiPackage gui = mock(GuiPackage.class);
+            when(gui.getTreeModel()).thenReturn(model);
+            when(gui.getGui(any(TestElement.class))).thenReturn(mock(JMeterGUIComponent.class));
+            try (var singleton = mockStatic(GuiPackage.class)) {
+                singleton.when(GuiPackage::getInstance).thenReturn(gui);
+                JFrame frame = new JFrame();
+                PlanPeekPanel panel = new PlanPeekPanel(() -> { }, () -> { }, () -> 440);
+                frame.add(panel);
+                try {
+                    frame.setSize(440, 760);
+                    frame.setVisible(true);
+                    panel.open();
+                    java.util.ArrayList<org.qainsights.jmeter.ai.intellisense.ElementMention> mentions =
+                            new java.util.ArrayList<>();
+                    panel.setElementMentionHandler(mentions::add);
+                    JTree tree = findComponent(panel, JTree.class);
+                    DsButton mentionBtn = findButtonByAccessibleName(panel, "Mention in chat (@)");
+
+                    tree.setSelectionPath(new TreePath(buyersLoginNode.getPath()));
+                    mentionBtn.doClick();
+                    tree.setSelectionPath(new TreePath(sellersLoginNode.getPath()));
+                    mentionBtn.doClick();
+
+                    assertEquals(2, mentions.size());
+                    assertTrue(mentions.get(0).path().contains("Buyers"));
+                    assertTrue(mentions.get(1).path().contains("Sellers"));
+
+                    org.qainsights.jmeter.ai.gui.composer.RichComposerPane composer =
+                            new org.qainsights.jmeter.ai.gui.composer.RichComposerPane(3, 40);
+                    composer.setText("Check");
+                    composer.setCaretPosition(5);
+                    composer.insertElementMentionAtCaret(mentions.get(0));
+                    assertEquals(1, composer.tokenCount());
+                    assertTrue(composer.serializedText().contains("Buyers"));
+                } finally {
+                    frame.dispose();
+                }
+            }
+        });
+    }
+
+    @Test
+    void blockCopyAndCopyAllShowTickWithoutToastAndMaskSecrets() throws Exception {
+        onEdt(() -> {
+            JMeterTreeModel model = new JMeterTreeModel(new TestPlan("Plan"));
+            JMeterTreeNode root = (JMeterTreeNode) model.getRoot();
+            JMeterTreeNode plan = (JMeterTreeNode) root.getChildAt(0);
+            ThreadGroup tg = new ThreadGroup();
+            tg.setName("Flow");
+            JMeterTreeNode group = new JMeterTreeNode(tg, model);
+            model.insertNodeInto(group, plan, plan.getChildCount());
+            org.apache.jmeter.protocol.http.control.HeaderManager hm =
+                    new org.apache.jmeter.protocol.http.control.HeaderManager();
+            hm.setName("Auth Headers");
+            hm.add(new org.apache.jmeter.protocol.http.control.Header("Authorization", "Bearer top-secret-token"));
+            model.insertNodeInto(new JMeterTreeNode(hm, model), group, group.getChildCount());
+            HTTPSamplerProxy post = new HTTPSamplerProxy();
+            post.setName("POST Login");
+            post.setMethod("POST");
+            post.setPath("/login");
+            JMeterTreeNode postNode = new JMeterTreeNode(post, model);
+            model.insertNodeInto(postNode, group, group.getChildCount());
+
+            GuiPackage gui = mock(GuiPackage.class);
+            when(gui.getTreeModel()).thenReturn(model);
+            when(gui.getGui(any(TestElement.class))).thenReturn(mock(JMeterGUIComponent.class));
+            try (var singleton = mockStatic(GuiPackage.class);
+                 var toast = mockStatic(org.qainsights.jmeter.ai.gui.ds.DsToast.class)) {
+                singleton.when(GuiPackage::getInstance).thenReturn(gui);
+                JFrame frame = new JFrame();
+                PlanPeekPanel panel = new PlanPeekPanel(() -> { }, () -> { }, () -> 440);
+                frame.add(panel);
+                try {
+                    frame.setSize(440, 760);
+                    frame.setVisible(true);
+                    panel.open();
+                    JTree tree = findComponent(panel, JTree.class);
+                    tree.setSelectionPath(new TreePath(postNode.getPath()));
+                    frame.validate();
+                    layoutDeep(panel);
+
+                    CopyButton copyUrl = (CopyButton) findQuietButtonByAccessibleName(panel, "Copy URL");
+                    assertNotNull(copyUrl);
+                    copyUrl.doClick();
+                    assertTrue(copyUrl.isCopied(), "URL copy button should switch to tick state");
+                    assertEquals("/login", readClipboardText());
+
+                    CopyButton copyHeaders = (CopyButton) findQuietButtonByAccessibleName(panel, "Copy Headers (1)");
+                    assertNotNull(copyHeaders);
+                    copyHeaders.doClick();
+                    assertTrue(copyHeaders.isCopied(), "block copy button should switch to tick state");
+                    String headersCopied = readClipboardText();
+                    assertTrue(headersCopied.contains("Authorization"));
+                    assertFalse(headersCopied.contains("top-secret-token"), "secrets must stay masked when copied");
+
+                    CopyButton copyAll = (CopyButton) findQuietButtonByAccessibleName(panel, "Copy all");
+                    assertNotNull(copyAll);
+                    copyAll.doClick();
+                    assertTrue(copyAll.isCopied(), "Copy all button should switch to tick state");
+                    String allCopied = readClipboardText();
+                    assertTrue(allCopied.contains("POST Login"));
+                    assertTrue(allCopied.contains("Request:"));
+                    assertTrue(allCopied.contains("Headers (1):"));
+                    assertFalse(allCopied.contains("top-secret-token"));
+
+                    toast.verifyNoInteractions();
+                } finally {
+                    frame.dispose();
+                }
+            }
+        });
+    }
+
+    @Test
+    void requestsFilterIncludesPendingAdditionSamplersAndExcludesNonSamplers() {
+        PlanPeekChangesTest.Fixture fixture = PlanPeekChangesTest.fixture();
+        NodeChange existingAdded = fixture.preview().changes().groups().stream()
+                .flatMap(g -> g.nodes().stream())
+                .filter(c -> c.kinds().contains(Kind.ADDED))
+                .findFirst()
+                .orElseThrow();
+        var samplerId = new PlanChangeSet.NodeId(java.util.UUID.randomUUID());
+        var headerId = new PlanChangeSet.NodeId(java.util.UUID.randomUUID());
+        var addedSampler = new NodeChange(
+                samplerId, Set.of(Kind.ADDED), "New Login", HTTPSamplerProxy.class.getName(),
+                null, existingAdded.after(), List.of(), existingAdded.afterPath(), List.of(), List.of());
+        var addedHeaders = new NodeChange(
+                headerId, Set.of(Kind.ADDED), "New Headers",
+                org.apache.jmeter.protocol.http.control.HeaderManager.class.getName(),
+                null, existingAdded.after(), List.of(), existingAdded.afterPath(), List.of(), List.of());
+        PlanPreview preview = new PlanPreview(
+                new PlanChangeSet(List.of(new Group(
+                        samplerId, List.of(addedSampler, addedHeaders), Set.of()))),
+                fixture.liveNodes());
+        var overlay = PlanPeekChanges.build(fixture.root(), preview);
+        PlanPeekFilter.Result filtered = PlanPeekFilter.build(
+                overlay.getRoot(), fixture.root(), "", "requests", java.util.Set.of());
+
+        assertTrue(containsLabelInTreeModel(filtered.model().getRoot(), "New Login"),
+                "pending HTTP sampler addition should match Requests filter");
+        assertFalse(containsLabelInTreeModel(filtered.model().getRoot(), "New Headers"),
+                "pending HeaderManager addition should not match Requests filter");
+    }
+
+    @Test
+    void inspectorNavigationLinksAreKeyboardAccessible() throws Exception {
+        onEdt(() -> {
+            JMeterTreeNode root = new JMeterTreeNode(new TestPlan("Plan"), null);
+            org.apache.jmeter.control.TestFragmentController fragmentElement =
+                    new org.apache.jmeter.control.TestFragmentController();
+            fragmentElement.setName("Shared Auth");
+            JMeterTreeNode fragmentNode = new JMeterTreeNode(fragmentElement, null);
+            root.add(fragmentNode);
+
+            org.apache.jmeter.config.Arguments vars = new org.apache.jmeter.config.Arguments();
+            vars.setName("Env Vars");
+            vars.addArgument("token", "abc");
+            JMeterTreeNode varsNode = new JMeterTreeNode(vars, null);
+            root.add(varsNode);
+
+            java.util.concurrent.atomic.AtomicReference<JMeterTreeNode> jumped =
+                    new java.util.concurrent.atomic.AtomicReference<>();
+
+            var targetEntry = new PlanPeekDetails.Entry("Target", "Shared Auth", false);
+            var kvCard = new PlanPeekInspectorCards.KeyValueCard(
+                    "Module",
+                    List.of(targetEntry),
+                    e -> fragmentNode,
+                    jumped::set);
+            javax.swing.JTextArea moduleLink = findTextArea(kvCard, "Shared Auth");
+            assertNotNull(moduleLink);
+            assertTrue(moduleLink.isFocusable(), "module link must be keyboard focusable");
+            assertEquals("Jump to Shared Auth", moduleLink.getAccessibleContext().getAccessibleName());
+            Object enterKey = moduleLink.getInputMap(javax.swing.JComponent.WHEN_FOCUSED)
+                    .get(javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ENTER, 0));
+            assertNotNull(enterKey, "module link must bind Enter");
+            moduleLink.getActionMap().get(enterKey)
+                    .actionPerformed(new java.awt.event.ActionEvent(moduleLink, 0, "enter"));
+            assertSame(fragmentNode, jumped.get());
+
+            jumped.set(null);
+            var variablesCard = new PlanPeekInspectorCards.VariablesDetailRow();
+            var varUse = new PlanPeekDetails.VariableUse("token", "Env Vars", PlanPeekDetails.Confidence.CONFIRMED);
+            variablesCard.setVariables(List.of(varUse), root, root, jumped::set);
+            JLabel varLink = findLabel(variablesCard, "Env Vars");
+            assertNotNull(varLink);
+            assertTrue(varLink.isFocusable(), "variable source link must be keyboard focusable");
+            assertEquals("Jump to Env Vars", varLink.getAccessibleContext().getAccessibleName());
+            Object spaceKey = varLink.getInputMap(javax.swing.JComponent.WHEN_FOCUSED)
+                    .get(javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_SPACE, 0));
+            assertNotNull(spaceKey, "variable source link must bind Space");
+            varLink.getActionMap().get(spaceKey)
+                    .actionPerformed(new java.awt.event.ActionEvent(varLink, 0, "space"));
+            assertSame(varsNode, jumped.get());
+        });
+    }
+
+    @Test
+    void footerLayoutReservesHeightWhenActionsWrapAtNarrowWidth() throws Exception {
+        onEdt(() -> {
+            JMeterTreeModel model = new JMeterTreeModel(new TestPlan("Plan"));
+            JMeterTreeNode root = (JMeterTreeNode) model.getRoot();
+            JMeterTreeNode plan = (JMeterTreeNode) root.getChildAt(0);
+            ThreadGroup tg = new ThreadGroup();
+            tg.setName("Users");
+            tg.setSamplerController(new org.apache.jmeter.control.LoopController());
+            JMeterTreeNode tgNode = new JMeterTreeNode(tg, model);
+            model.insertNodeInto(tgNode, plan, 0);
+            HTTPSamplerProxy sampler = new HTTPSamplerProxy();
+            sampler.setName("Req");
+            sampler.setPath("/${missingVar}");
+            model.insertNodeInto(new JMeterTreeNode(sampler, model), tgNode, 0);
+
+            GuiPackage gui = mock(GuiPackage.class);
+            when(gui.getTreeModel()).thenReturn(model);
+            when(gui.getGui(any(TestElement.class))).thenReturn(mock(JMeterGUIComponent.class));
+            try (var singleton = mockStatic(GuiPackage.class)) {
+                singleton.when(GuiPackage::getInstance).thenReturn(gui);
+                JPanel host = new JPanel(new BorderLayout());
+                PlanPeekPanel panel = new PlanPeekPanel(() -> { }, () -> { }, () -> 0);
+                host.add(panel, BorderLayout.CENTER);
+                JFrame frame = new JFrame();
+                frame.setContentPane(host);
+                frame.setSize(180, 400);
+                frame.setVisible(true);
+                try {
+                    panel.open();
+                    frame.validate();
+                    layoutDeep(panel);
+                    JLabel census = findLabelMatching(panel, java.util.regex.Pattern.compile("1 group"));
+                    assertNotNull(census);
+                    Container footer = census.getParent();
+                    while (footer != null && !(footer.getLayout() != null
+                            && footer.getLayout().getClass().getSimpleName().equals("FooterLayout"))) {
+                        footer = footer.getParent();
+                    }
+                    assertNotNull(footer, "footer with FooterLayout should exist");
+                    int narrowPreferredHeight = footer.getPreferredSize().height;
+                    frame.setSize(520, 400);
+                    frame.validate();
+                    layoutDeep(panel);
+                    int widePreferredHeight = footer.getPreferredSize().height;
+                    assertTrue(narrowPreferredHeight > widePreferredHeight,
+                            "wrapped narrow footer (" + narrowPreferredHeight
+                                    + ") should reserve more height than single-row wide footer ("
+                                    + widePreferredHeight + ")");
+                } finally {
+                    frame.dispose();
+                }
+            }
+        });
+    }
+
+    private static String readClipboardText() {
+        try {
+            Object data = java.awt.Toolkit.getDefaultToolkit().getSystemClipboard()
+                    .getData(java.awt.datatransfer.DataFlavor.stringFlavor);
+            return data == null ? "" : data.toString();
+        } catch (Exception e) {
+            throw new AssertionError("Failed reading clipboard", e);
+        }
+    }
+
+    private static boolean containsLabelInTreeModel(Object rootObj, String targetName) {
+        java.util.Enumeration<?> rows = ((DefaultMutableTreeNode) rootObj).preorderEnumeration();
+        while (rows.hasMoreElements()) {
+            Object value = rows.nextElement();
+            Object unwrapped = value instanceof PlanPeekFilter.FilteredRow filtered ? filtered.source : value;
+            if (unwrapped instanceof PlanPeekChanges.PeekRow peekRow) {
+                String name = peekRow.live != null ? peekRow.live.getName()
+                        : peekRow.change != null ? peekRow.change.name() : null;
+                if (targetName.equals(name)) {
+                    return true;
+                }
+            } else if (unwrapped instanceof JMeterTreeNode node && targetName.equals(node.getName())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static QuietButton findQuietButtonByAccessibleName(Container parent, String name) {
+        if (parent instanceof QuietButton button
+                && name.equals(button.getAccessibleContext().getAccessibleName())) {
+            return button;
+        }
+        for (Component child : parent.getComponents()) {
+            if (child instanceof Container container) {
+                QuietButton found = findQuietButtonByAccessibleName(container, name);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static javax.swing.JMenuItem findMenuItem(javax.swing.JPopupMenu menu, String text) {
+        for (Component component : menu.getComponents()) {
+            if (component instanceof javax.swing.JMenuItem item && text.equals(item.getText())) {
+                return item;
+            }
+        }
+        throw new AssertionError("Menu item not found: " + text);
+    }
+
     private static void resizeAndValidate(JFrame frame, int width, int height) {
         frame.setSize(width, height);
         frame.validate();
@@ -1212,6 +2230,38 @@ class PlanPeekPanelTest {
         if (component instanceof Container container) {
             for (Component child : container.getComponents()) {
                 DsButton found = findButton(child, text);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static JLabel findLabelMatching(Component component, java.util.regex.Pattern pattern) {
+        if (component instanceof JLabel label && label.getText() != null
+                && pattern.matcher(label.getText()).find()) {
+            return label;
+        }
+        if (component instanceof Container container) {
+            for (Component child : container.getComponents()) {
+                JLabel found = findLabelMatching(child, pattern);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static DsButton findButtonByAccessibleName(Container parent, String name) {
+        if (parent instanceof DsButton button
+                && name.equals(button.getAccessibleContext().getAccessibleName())) {
+            return button;
+        }
+        for (Component child : parent.getComponents()) {
+            if (child instanceof Container container) {
+                DsButton found = findButtonByAccessibleName(container, name);
                 if (found != null) {
                     return found;
                 }

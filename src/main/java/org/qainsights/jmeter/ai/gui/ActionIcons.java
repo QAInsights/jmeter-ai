@@ -418,6 +418,18 @@ public final class ActionIcons {
         });
     }
 
+    static Icon chevronLeft(int size) {
+        return icon(size, (g2, x, y, s) -> {
+            int top = y + Math.round(s * 0.22f);
+            int bottom = y + Math.round(s * 0.78f);
+            int center = y + s / 2;
+            int right = x + Math.round(s * 0.64f);
+            int left = x + Math.round(s * 0.34f);
+            g2.drawLine(right, top, left, center);
+            g2.drawLine(left, center, right, bottom);
+        });
+    }
+
     private static Icon chevron(int size, boolean up) {
         return icon(size, (g2, x, y, s) -> {
             int left = x + Math.round(s * 0.2f);
@@ -427,6 +439,98 @@ public final class ActionIcons {
             int far = y + Math.round(s * (up ? 0.34f : 0.66f));
             g2.drawLine(left, near, center, far);
             g2.drawLine(center, far, right, near);
+        });
+    }
+
+    static Icon search(int size) {
+        return icon(size, (g2, x, y, s) -> {
+            int inset = Math.max(2, Math.round(s * 0.14f));
+            int diameter = s - inset * 2 - Math.max(2, Math.round(s * 0.22f));
+            int cx = x + inset;
+            int cy = y + inset;
+            g2.drawOval(cx, cy, diameter, diameter);
+            int handleStart = Math.round(s * 0.68f);
+            g2.drawLine(x + handleStart, y + handleStart, x + s - inset, y + s - inset);
+        });
+    }
+
+    static Icon expandAll(int size) {
+        return icon(size, (g2, x, y, s) -> {
+            int left = x + Math.round(s * 0.28f);
+            int right = x + Math.round(s * 0.72f);
+            int centerX = x + s / 2;
+            int topPeak = y + Math.round(s * 0.14f);
+            int topValley = y + Math.round(s * 0.34f);
+            int bottomValley = y + Math.round(s * 0.66f);
+            int bottomPeak = y + Math.round(s * 0.86f);
+            g2.drawLine(left, topValley, centerX, topPeak);
+            g2.drawLine(centerX, topPeak, right, topValley);
+            g2.drawLine(left, bottomValley, centerX, bottomPeak);
+            g2.drawLine(centerX, bottomPeak, right, bottomValley);
+        });
+    }
+
+    static Icon collapseAll(int size) {
+        return icon(size, (g2, x, y, s) -> {
+            int left = x + Math.round(s * 0.28f);
+            int right = x + Math.round(s * 0.72f);
+            int centerX = x + s / 2;
+            int topPeak = y + Math.round(s * 0.16f);
+            int topValley = y + Math.round(s * 0.38f);
+            int bottomValley = y + Math.round(s * 0.62f);
+            int bottomPeak = y + Math.round(s * 0.84f);
+            g2.drawLine(left, topPeak, centerX, topValley);
+            g2.drawLine(centerX, topValley, right, topPeak);
+            g2.drawLine(left, bottomPeak, centerX, bottomValley);
+            g2.drawLine(centerX, bottomValley, right, bottomPeak);
+        });
+    }
+
+    static Icon warning(int size) {
+        return icon(size, (g2, x, y, s) -> {
+            float scale = s / 24f;
+            Graphics2D g = (Graphics2D) g2.create();
+            try {
+                g.translate(x, y);
+                g.scale(scale, scale);
+                g.setStroke(new BasicStroke(2.0f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                Path2D triangle = new Path2D.Float();
+                triangle.moveTo(10.29f, 3.86f);
+                triangle.lineTo(1.82f, 18f);
+                triangle.quadTo(2.53f, 21f, 4.53f, 21f);
+                triangle.lineTo(19.47f, 21f);
+                triangle.quadTo(21.47f, 21f, 22.18f, 18f);
+                triangle.lineTo(13.71f, 3.86f);
+                triangle.quadTo(12f, 2.6f, 10.29f, 3.86f);
+                triangle.closePath();
+                g.draw(triangle);
+                g.drawLine(12, 9, 12, 13);
+                g.fillOval(11, 16, 2, 2);
+            } finally {
+                g.dispose();
+            }
+        });
+    }
+
+    static Icon mention(int size) {
+        return icon(size, (g2, x, y, s) -> {
+            float scale = s / 24f;
+            Graphics2D g = (Graphics2D) g2.create();
+            try {
+                g.translate(x, y);
+                g.scale(scale, scale);
+                g.setStroke(new BasicStroke(1.9f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                g.drawOval(8, 8, 8, 8);
+                g.drawArc(3, 3, 18, 18, -45, 315);
+                Path2D tail = new Path2D.Float();
+                tail.moveTo(16f, 8f);
+                tail.lineTo(16f, 13.5f);
+                tail.quadTo(16f, 16f, 18.5f, 16f);
+                tail.quadTo(21f, 16f, 21f, 12f);
+                g.draw(tail);
+            } finally {
+                g.dispose();
+            }
         });
     }
 

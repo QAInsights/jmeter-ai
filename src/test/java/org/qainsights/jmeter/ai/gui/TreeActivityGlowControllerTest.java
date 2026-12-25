@@ -214,4 +214,46 @@ class TreeActivityGlowControllerTest {
             assertDoesNotThrow(controller::onRunFinished);
         }
     }
+
+    @Test
+    void peekActivityListener_notifiesWithoutMainTreeAndClearsOnFinish() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            JMeterTreeNode wrapperRoot = new JMeterTreeNode();
+            JMeterTreeNode testPlan = node("Test Plan");
+            JMeterTreeNode child = node("Login Request");
+            testPlan.add(child);
+            wrapperRoot.add(testPlan);
+
+            GuiPackage gui = mock(GuiPackage.class);
+            JMeterTreeModel model = mock(JMeterTreeModel.class);
+            when(gui.getTreeModel()).thenReturn(model);
+            when(model.getRoot()).thenReturn(wrapperRoot);
+            when(gui.getTreeListener()).thenReturn(null);
+
+            List<JMeterTreeNode> events = new java.util.ArrayList<>();
+            TreeActivityGlowController controller = new TreeActivityGlowController();
+            controller.setPeekActivityListener(events::add);
+
+            try (MockedStatic<GuiPackage> mocked = mockStatic(GuiPackage.class)) {
+                mocked.when(GuiPackage::getInstance).thenReturn(gui);
+
+                controller.handleToolCallStarted("Test Plan/Login Request");
+                assertEquals(1, events.size());
+                assertSame(child, events.get(0));
+
+                controller.handlePlanApplied(List.of(testPlan));
+                assertEquals(2, events.size());
+                assertSame(testPlan, events.get(1));
+
+                controller.handleRunFinished();
+                assertEquals(3, events.size());
+                assertNull(events.get(2));
+
+                controller.handleToolCallStarted("Test Plan/Login Request");
+                controller.clear();
+                assertEquals(5, events.size());
+                assertNull(events.get(4));
+            }
+        });
+    }
 }

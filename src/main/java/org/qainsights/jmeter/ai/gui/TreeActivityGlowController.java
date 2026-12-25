@@ -51,6 +51,7 @@ public final class TreeActivityGlowController {
     private int rotationAngle;
     private Set<JMeterTreeNode> paintedNodes = Set.of();
     private float paintedAlpha;
+    private java.util.function.Consumer<JMeterTreeNode> peekActivityListener;
 
     public TreeActivityGlowController() {
         this(new AgentTargetResolver());
@@ -60,6 +61,17 @@ public final class TreeActivityGlowController {
         this.targetResolver = targetResolver;
         this.timer = new Timer(TICK_MILLIS, e -> tick(true));
         this.staticTimer = new Timer((int) TreeActivitySequencer.MIN_VISIBLE_MILLIS, e -> tick(false));
+    }
+
+    void setPeekActivityListener(java.util.function.Consumer<JMeterTreeNode> listener) {
+        this.peekActivityListener = listener;
+    }
+
+    private void notifyPeekListener(JMeterTreeNode node) {
+        java.util.function.Consumer<JMeterTreeNode> listener = peekActivityListener;
+        if (listener != null) {
+            listener.accept(node);
+        }
     }
 
     /**
@@ -87,6 +99,7 @@ public final class TreeActivityGlowController {
         if (nodes.isEmpty()) {
             return;
         }
+        notifyPeekListener(nodes.get(0));
         ensureInstalled();
         if (installedOn == null) {
             return;
@@ -107,6 +120,7 @@ public final class TreeActivityGlowController {
             SwingUtilities.invokeLater(this::clear);
             return;
         }
+        notifyPeekListener(null);
         sequencer.reset();
         commits.reset();
         tick(false);
@@ -118,6 +132,7 @@ public final class TreeActivityGlowController {
         if (node == null) {
             return;
         }
+        notifyPeekListener(node);
         ensureInstalled();
         if (installedOn == null) {
             return;
@@ -132,6 +147,7 @@ public final class TreeActivityGlowController {
 
     /** Package-private for direct (EDT-hop-free) testing; real callers use {@link #onRunFinished}. */
     void handleRunFinished() {
+        notifyPeekListener(null);
         if (paintedNodes.isEmpty() || reduceMotion) {
             sequencer.reset();
         } else {
