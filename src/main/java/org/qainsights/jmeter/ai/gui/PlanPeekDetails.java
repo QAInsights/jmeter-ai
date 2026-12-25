@@ -128,7 +128,7 @@ public final class PlanPeekDetails {
             return "";
         }
         if (element instanceof AbstractThreadGroup group) {
-            Controller samplerController = group.getSamplerController();
+            Controller samplerController = safeSamplerController(group);
             if (!(samplerController instanceof LoopController loop)) {
                 return "";
             }
@@ -184,12 +184,18 @@ public final class PlanPeekDetails {
             return transaction.isIncludeTimers() ? base + " · timers" : base;
         }
         if (element instanceof ThroughputController throughput) {
-            String percent = throughput.getPropertyAsString("ThroughputController.percentThroughput").trim();
-            String max = throughput.getPropertyAsString("ThroughputController.maxThroughput").trim();
-            if (!percent.isBlank() && !"0".equals(percent)) {
-                return percent + "% throughput";
+            String suffix = throughput.isPerThread() ? " · per user" : "";
+            if (throughput.getStyle() == ThroughputController.BYPERCENT) {
+                String percent = throughput.getPercentThroughput();
+                percent = percent == null ? "" : percent.trim();
+                return percent.isBlank() ? "" : percent + "% executions" + suffix;
             }
-            return max.isBlank() ? "" : max + " per min";
+            String max = throughput.getMaxThroughput();
+            max = max == null ? "" : max.trim();
+            if (max.isBlank()) {
+                return "";
+            }
+            return max + ("1".equals(max) ? " execution" : " executions") + suffix;
         }
         if (element instanceof ModuleController module) {
             List<?> path = module.getNodePath();
@@ -208,7 +214,7 @@ public final class PlanPeekDetails {
         }
         if (element instanceof GaussianRandomTimer gaussian) {
             String delay = gaussian.getPropertyAsString(ConstantTimer.DELAY).trim();
-            String deviation = gaussian.getPropertyAsString("GaussianRandomTimer.deviation").trim();
+            String deviation = gaussian.getPropertyAsString(RandomTimer.RANGE).trim();
             if (delay.isBlank() && deviation.isBlank()) {
                 return "";
             }
@@ -251,11 +257,16 @@ public final class PlanPeekDetails {
             return duration.isBlank() ? "" : "<= " + duration + " ms";
         }
         if (element instanceof SizeAssertion assertion) {
-            String size = assertion.getPropertyAsString("SizeAssertion.size").trim();
-            return size.isBlank() ? "" : assertionFieldLabel(assertion.getTestField()) + " " + size + " bytes";
+            String size = assertion.getAllowedSize().trim();
+            if (size.isBlank()) {
+                return "";
+            }
+            String op = sizeOperatorSymbol(assertion.getCompOper());
+            String middle = op.isEmpty() ? " " : " " + op + " ";
+            return assertionFieldLabel(assertion.getTestField()) + middle + size + " bytes";
         }
         if (element instanceof JSONPathAssertion assertion) {
-            String path = assertion.getPropertyAsString("JSONPathAssertion.jsonPath");
+            String path = assertion.getJsonPath();
             return path == null || path.isBlank() ? "" : path.trim();
         }
         if (element instanceof HeaderManager headers) {
@@ -643,10 +654,22 @@ public final class PlanPeekDetails {
         if (root == null) {
             return null;
         }
+        return findBestSourceNode(name, node, root, collectPreorder(root));
+    }
+
+    private static List<JMeterTreeNode> collectPreorder(JMeterTreeNode root) {
         List<JMeterTreeNode> preorder = new ArrayList<>();
         Enumeration<?> nodes = root.preorderEnumeration();
         while (nodes.hasMoreElements()) {
             preorder.add((JMeterTreeNode) nodes.nextElement());
+        }
+        return preorder;
+    }
+
+    private static ResolvedSource findBestSourceNode(
+            String name, JMeterTreeNode node, JMeterTreeNode root, List<JMeterTreeNode> preorder) {
+        if (root == null) {
+            return null;
         }
         int nodeIndex = identityIndexOf(preorder, node);
         JMeterTreeNode selectedThreadGroup = ParameterPlacement.threadGroupOf(node);
@@ -925,6 +948,9 @@ public final class PlanPeekDetails {
 
     private static final Pattern SENSITIVE_LABEL = Pattern.compile(
             "(?i).*(authorization|token|secret|password|passwd|api[_-]?key|credential|private[_-]?key|cookie|session).*");
+    private static final Pattern AUTH_HEADER_LABEL = Pattern.compile("(?i)^(proxy-)?authorization$");
+    private static final Pattern RECOGNIZED_AUTH_SCHEME = Pattern.compile(
+            "(?i)^(bearer|basic|digest|negotiate|ntlm|hoba|mutual|vapid|scram-sha-256|aws4-hmac-sha256|token|apikey)(\\s+)(\\S.*)$");
     private static final String MASK = "••••••••";
     private static final int MAX_CODE_PREVIEW = 4000;
     private static final int MAX_VALUE_LENGTH = 240;
@@ -934,15 +960,24 @@ public final class PlanPeekDetails {
         return label != null && SENSITIVE_LABEL.matcher(label).matches();
     }
 
-    /** Masks a secret value, keeping a leading scheme such as {@code Bearer}. */
+    /** Masks a secret value completely so arbitrary passphrases never leak prefixes. */
     public static String maskSecret(String value) {
+        return MASK;
+    }
+
+    /**
+     * Masks a secret value completely by default, preserving a recognized
+     * authentication scheme (e.g. {@code Bearer}) only on authentication headers.
+     */
+    public static String maskSecret(String label, String value) {
         if (value == null || value.isBlank()) {
             return MASK;
         }
-        String trimmed = value.trim();
-        Matcher scheme = Pattern.compile("^(\\w[\\w+.-]*\\s+)(\\S.*)$").matcher(trimmed);
-        if (scheme.matches()) {
-            return scheme.group(1) + MASK;
+        if (label != null && AUTH_HEADER_LABEL.matcher(label.trim()).matches()) {
+            Matcher scheme = RECOGNIZED_AUTH_SCHEME.matcher(value.trim());
+            if (scheme.matches()) {
+                return scheme.group(1) + scheme.group(2) + MASK;
+            }
         }
         return MASK;
     }
@@ -1022,20 +1057,11 @@ public final class PlanPeekDetails {
         if (root == null) {
             return new Census(0, 0, 0);
         }
-        Set<String> defined = new LinkedHashSet<>();
-        List<JMeterTreeNode> nodes = new ArrayList<>();
-        Enumeration<?> enumeration = root.preorderEnumeration();
-        while (enumeration.hasMoreElements()) {
-            JMeterTreeNode node = (JMeterTreeNode) enumeration.nextElement();
-            nodes.add(node);
-            if (isEnabledInTree(node)) {
-                collectDefinedNames(node.getTestElement(), defined);
-            }
-        }
+        List<JMeterTreeNode> preorder = collectPreorder(root);
         int threadGroups = 0;
         int requests = 0;
         int warnings = 0;
-        for (JMeterTreeNode node : nodes) {
+        for (JMeterTreeNode node : preorder) {
             TestElement element = node.getTestElement();
             if (element instanceof AbstractThreadGroup) {
                 threadGroups++;
@@ -1043,38 +1069,30 @@ public final class PlanPeekDetails {
             if (element instanceof Sampler) {
                 requests++;
             }
-            if (element != null && isEnabledInTree(node) && referencesUndefined(node, defined)) {
+            if (element != null && isEnabledInTree(node) && hasUndefinedVariable(node, root, preorder)) {
                 warnings++;
             }
         }
         return new Census(threadGroups, requests, warnings);
     }
 
-    /** Nodes whose properties reference a {@code ${variable}} that no enabled element defines. */
+    /** Nodes whose properties reference a {@code ${variable}} with no in-scope source (confirmed or possible CSV header). */
     public static Set<JMeterTreeNode> warningNodes(JMeterTreeNode root) {
         Set<JMeterTreeNode> warnings = Collections.newSetFromMap(new IdentityHashMap<>());
         if (root == null) {
             return warnings;
         }
-        Set<String> defined = new LinkedHashSet<>();
-        Enumeration<?> enumeration = root.preorderEnumeration();
-        while (enumeration.hasMoreElements()) {
-            JMeterTreeNode node = (JMeterTreeNode) enumeration.nextElement();
-            if (isEnabledInTree(node)) {
-                collectDefinedNames(node.getTestElement(), defined);
-            }
-        }
-        enumeration = root.preorderEnumeration();
-        while (enumeration.hasMoreElements()) {
-            JMeterTreeNode node = (JMeterTreeNode) enumeration.nextElement();
-            if (node.getTestElement() != null && isEnabledInTree(node) && referencesUndefined(node, defined)) {
+        List<JMeterTreeNode> preorder = collectPreorder(root);
+        for (JMeterTreeNode node : preorder) {
+            if (node.getTestElement() != null && isEnabledInTree(node) && hasUndefinedVariable(node, root, preorder)) {
                 warnings.add(node);
             }
         }
         return warnings;
     }
 
-    private static boolean referencesUndefined(JMeterTreeNode node, Set<String> defined) {
+    private static boolean hasUndefinedVariable(
+            JMeterTreeNode node, JMeterTreeNode root, List<JMeterTreeNode> preorder) {
         LinkedHashSet<String> references = new LinkedHashSet<>();
         TestElement element = node.getTestElement();
         if (element != null) {
@@ -1084,66 +1102,24 @@ public final class PlanPeekDetails {
             }
         }
         for (String name : references) {
-            if (!defined.contains(name)) {
+            ResolvedSource resolved = findBestSourceNode(name, node, root, preorder);
+            if (resolved == null) {
+                return true;
+            }
+            JMeterTreeNode best = resolved.node();
+            TestElement bestElement = best.getTestElement();
+            String source = bestElement == null ? null : bestElement.getName();
+            if (source == null || source.isBlank()) {
+                source = best.getName();
+            }
+            if (source == null || source.isBlank()) {
+                source = bestElement == null ? null : bestElement.getClass().getSimpleName();
+            }
+            if (source == null || source.isBlank()) {
                 return true;
             }
         }
         return false;
-    }
-
-    private static void collectDefinedNames(TestElement element, Set<String> defined) {
-        if (element == null) {
-            return;
-        }
-        if (element instanceof CSVDataSet csv) {
-            String names = csv.getPropertyAsString("variableNames");
-            if (names != null && !names.isBlank()) {
-                for (String name : names.split(",")) {
-                    if (!name.isBlank()) {
-                        defined.add(name.trim());
-                    }
-                }
-            }
-        }
-        if (element instanceof RegexExtractor extractor) {
-            addDefined(defined, extractor.getRefName());
-        }
-        if (element instanceof BoundaryExtractor extractor) {
-            addDefined(defined, extractor.getRefName());
-        }
-        if (element instanceof XPathExtractor extractor) {
-            addDefined(defined, extractor.getRefName());
-        }
-        if (element instanceof XPath2Extractor extractor) {
-            addDefined(defined, extractor.getRefName());
-        }
-        if (element instanceof JSONPostProcessor processor) {
-            String refs = processor.getRefNames();
-            if (refs != null && !refs.isBlank()) {
-                for (String name : refs.split(";")) {
-                    addDefined(defined, name);
-                }
-            }
-        }
-        if (element instanceof Arguments arguments) {
-            for (int i = 0; i < arguments.getArgumentCount(); i++) {
-                addDefined(defined, arguments.getArgument(i).getName());
-            }
-        }
-        if (element instanceof TestPlan plan) {
-            JMeterProperty variables = plan.getUserDefinedVariablesAsProperty();
-            if (variables instanceof TestElementProperty property && property.getElement() instanceof Arguments arguments) {
-                for (int i = 0; i < arguments.getArgumentCount(); i++) {
-                    addDefined(defined, arguments.getArgument(i).getName());
-                }
-            }
-        }
-    }
-
-    private static void addDefined(Set<String> defined, String name) {
-        if (name != null && !name.isBlank()) {
-            defined.add(name.trim());
-        }
     }
 
     /** Builds the structured inspector model for one node. */
@@ -1189,16 +1165,32 @@ public final class PlanPeekDetails {
             List<Entry> params = new ArrayList<>();
             Arguments arguments = sampler.getArguments();
             boolean rawBody = sampler.getPostBodyRaw();
-            if (arguments != null) {
+            if (arguments != null && arguments.getArgumentCount() > 0) {
+                boolean allUnnamed = true;
+                for (int i = 0; i < arguments.getArgumentCount(); i++) {
+                    String name = arguments.getArgument(i).getName();
+                    if (name != null && !name.isBlank()) {
+                        allUnnamed = false;
+                        break;
+                    }
+                }
+                boolean treatUnnamedAsBody = rawBody
+                        || (allUnnamed && !"GET".equalsIgnoreCase(method) && !"HEAD".equalsIgnoreCase(method));
+                StringBuilder rawBodyBuilder = new StringBuilder();
                 for (int i = 0; i < arguments.getArgumentCount(); i++) {
                     Argument argument = arguments.getArgument(i);
                     String name = argument.getName();
                     String value = argument.getValue();
-                    if (rawBody && (name == null || name.isBlank())) {
-                        body = value;
+                    if (treatUnnamedAsBody && (name == null || name.isBlank())) {
+                        if (value != null) {
+                            rawBodyBuilder.append(value);
+                        }
                     } else if (name != null && !name.isBlank()) {
                         params.add(new Entry(name, value, isSensitiveLabel(name)));
                     }
+                }
+                if (rawBodyBuilder.length() > 0) {
+                    body = rawBodyBuilder.toString();
                 }
             }
             parameters = List.copyOf(params);
@@ -1253,12 +1245,16 @@ public final class PlanPeekDetails {
                     new Entry("Generate parent sample", yesNo(transaction.isGenerateParentSample())),
                     new Entry("Include timers", yesNo(transaction.isIncludeTimers())))));
         } else if (element instanceof ThroughputController throughput) {
+            boolean byPercent = throughput.getStyle() == ThroughputController.BYPERCENT;
+            Entry limitEntry = byPercent
+                    ? new Entry("Percent", (throughput.getPercentThroughput() == null
+                            ? "" : throughput.getPercentThroughput().trim()) + "%")
+                    : new Entry("Executions", throughput.getMaxThroughput() == null
+                            ? "" : throughput.getMaxThroughput().trim());
             sections.add(new Section("Throughput", List.of(
-                    new Entry("Percent throughput",
-                            throughput.getPropertyAsString("ThroughputController.percentThroughput") + "%"),
-                    new Entry("Max throughput", throughput.getPropertyAsString("ThroughputController.maxThroughput")
-                            + " per min"),
-                    new Entry("Per user", yesNo(throughput.getPropertyAsString("ThroughputController.perThread"))))));
+                    new Entry("Mode", byPercent ? "Percent executions" : "Total executions"),
+                    limitEntry,
+                    new Entry("Per user", yesNo(throughput.isPerThread())))));
         } else if (element instanceof ModuleController module) {
             List<?> path = module.getNodePath();
             sections.add(new Section("Target", List.of(new Entry("Module path",
@@ -1311,12 +1307,12 @@ public final class PlanPeekDetails {
         } else if (element instanceof SizeAssertion assertion) {
             sections.add(new Section("Assertion rule", List.of(
                     new Entry("Field to test", assertionFieldLabel(assertion.getTestField())),
-                    new Entry("Size", assertion.getPropertyAsString("SizeAssertion.size") + " bytes"),
-                    new Entry("Matching rule", assertionRuleLabel(assertion.getPropertyAsString("Assertion.test_type"))))));
+                    new Entry("Size", assertion.getAllowedSize() + " bytes"),
+                    new Entry("Matching rule", sizeOperatorLabel(assertion.getCompOper())))));
         } else if (element instanceof JSONPathAssertion assertion) {
             sections.add(new Section("Assertion rule", List.of(
-                    new Entry("JSONPath", assertion.getPropertyAsString("JSONPathAssertion.jsonPath")),
-                    new Entry("Expected value", assertion.getPropertyAsString("JSONPathAssertion.expectedValue")))));
+                    new Entry("JSONPath", assertion.getJsonPath()),
+                    new Entry("Expected value", assertion.isExpectNull() ? "null" : assertion.getExpectedValue()))));
         } else if (element instanceof ConstantThroughputTimer timer) {
             sections.add(new Section("Pacing", List.of(
                     new Entry("Target throughput", timer.getPropertyAsString(ConstantThroughputTimer.THROUGHPUT) + " req/min"),
@@ -1324,7 +1320,7 @@ public final class PlanPeekDetails {
         } else if (element instanceof GaussianRandomTimer timer) {
             sections.add(new Section("Pacing", List.of(
                     new Entry("Constant delay offset", timer.getPropertyAsString(ConstantTimer.DELAY) + " ms"),
-                    new Entry("Standard deviation", timer.getPropertyAsString("GaussianRandomTimer.deviation") + " ms"))));
+                    new Entry("Standard deviation", timer.getPropertyAsString(RandomTimer.RANGE) + " ms"))));
         } else if (element instanceof RandomTimer timer) {
             sections.add(new Section("Pacing", List.of(
                     new Entry("Constant delay offset", timer.getPropertyAsString(ConstantTimer.DELAY) + " ms"),
@@ -1464,7 +1460,7 @@ public final class PlanPeekDetails {
         List<Entry> entries = new ArrayList<>();
         entries.add(new Entry("Threads (users)", propertyValue(group, AbstractThreadGroup.NUM_THREADS)));
         entries.add(new Entry("Ramp-up period", propertyValue(group, ThreadGroup.RAMP_TIME) + " s"));
-        Controller samplerController = group.getSamplerController();
+        Controller samplerController = safeSamplerController(group);
         if (samplerController instanceof LoopController loop) {
             entries.add(new Entry("Loop count", loopCountLabel(loop)));
         }
@@ -1628,7 +1624,7 @@ public final class PlanPeekDetails {
         java.util.Map<String, Entry> byName = new LinkedHashMap<>();
         for (HeaderManager manager : managers) {
             for (Entry entry : headerEntries(manager)) {
-                byName.putIfAbsent(entry.label(), entry);
+                byName.putIfAbsent(entry.label().toLowerCase(java.util.Locale.ROOT), entry);
             }
         }
         return List.copyOf(byName.values());
@@ -1704,5 +1700,37 @@ public final class PlanPeekDetails {
         }
         byGroup.computeIfAbsent(group, key -> new ArrayList<>())
                 .add(new Entry(label, value, isSensitiveLabel(name) || isSensitiveLabel(label)));
+    }
+
+    private static Controller safeSamplerController(AbstractThreadGroup g) {
+        try {
+            return g.getSamplerController();
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    private static String sizeOperatorSymbol(int op) {
+        switch (op) {
+            case 1: return "=";
+            case 2: return "\u2260";
+            case 3: return ">";
+            case 4: return "<";
+            case 5: return "\u2265";
+            case 6: return "\u2264";
+            default: return "";
+        }
+    }
+
+    private static String sizeOperatorLabel(int op) {
+        switch (op) {
+            case 1: return "Equal to";
+            case 2: return "Not equal to";
+            case 3: return "Greater than";
+            case 4: return "Less than";
+            case 5: return "Greater than or equal";
+            case 6: return "Less than or equal";
+            default: return "";
+        }
     }
 }

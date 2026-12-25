@@ -1232,6 +1232,130 @@ class PlanPeekDetailsTest {
         return controller;
     }
 
+    @Test
+    void throughputControllerUsesActiveStyleAndExecutionUnits() {
+        JMeterTreeNode root = node(new TestPlan("Plan"));
+        org.apache.jmeter.control.ThroughputController byNumber = new org.apache.jmeter.control.ThroughputController();
+        byNumber.setStyle(org.apache.jmeter.control.ThroughputController.BYNUMBER);
+        byNumber.setMaxThroughput(5);
+        byNumber.setPercentThroughput(100);
+        byNumber.setPerThread(true);
+
+        assertEquals("5 executions · per user", PlanPeekDetails.summary(byNumber));
+        PlanPeekDetails.Inspection numInspection = PlanPeekDetails.inspect(node(byNumber), root);
+        String numDump = numInspection.sections().toString();
+        assertTrue(numDump.contains("Total executions"), numDump);
+        assertTrue(numDump.contains("5"), numDump);
+        assertFalse(numDump.contains("per min"), numDump);
+
+        org.apache.jmeter.control.ThroughputController byPercent = new org.apache.jmeter.control.ThroughputController();
+        byPercent.setStyle(org.apache.jmeter.control.ThroughputController.BYPERCENT);
+        byPercent.setPercentThroughput(25);
+        byPercent.setPerThread(false);
+
+        assertEquals("25.0% executions", PlanPeekDetails.summary(byPercent));
+        PlanPeekDetails.Inspection pctInspection = PlanPeekDetails.inspect(node(byPercent), root);
+        String pctDump = pctInspection.sections().toString();
+        assertTrue(pctDump.contains("Percent executions"), pctDump);
+        assertTrue(pctDump.contains("25.0%"), pctDump);
+        assertFalse(pctDump.contains("per min"), pctDump);
+    }
+
+    @Test
+    void mergedHeadersDeduplicatesCaseInsensitivelyWithNearestWinning() {
+        JMeterTreeNode root = node(new TestPlan("Plan"));
+        JMeterTreeNode group = node(new ThreadGroup());
+        root.add(group);
+
+        org.apache.jmeter.protocol.http.control.HeaderManager inherited =
+                new org.apache.jmeter.protocol.http.control.HeaderManager();
+        inherited.add(new org.apache.jmeter.protocol.http.control.Header("Authorization", "Bearer old-token"));
+        inherited.add(new org.apache.jmeter.protocol.http.control.Header("Accept", "application/json"));
+        group.add(node(inherited));
+
+        HTTPSamplerProxy sampler = new HTTPSamplerProxy();
+        sampler.setMethod("GET");
+        sampler.setPath("/me");
+        JMeterTreeNode samplerNode = node(sampler);
+        group.add(samplerNode);
+
+        org.apache.jmeter.protocol.http.control.HeaderManager local =
+                new org.apache.jmeter.protocol.http.control.HeaderManager();
+        local.add(new org.apache.jmeter.protocol.http.control.Header("authorization", "Bearer new-token"));
+        samplerNode.add(node(local));
+
+        List<PlanPeekDetails.Entry> headers = PlanPeekDetails.inspect(samplerNode, root).headers();
+        assertEquals(2, headers.size());
+        assertTrue(headers.stream().anyMatch(e -> "authorization".equals(e.label()) && "Bearer new-token".equals(e.value())));
+        assertFalse(headers.stream().anyMatch(e -> "Authorization".equals(e.label())));
+    }
+
+    @Test
+    void inspectSurfacesUnnamedPostParametersAsBodyEvenWithoutPostBodyRawFlag() {
+        JMeterTreeNode root = node(new TestPlan("Plan"));
+        HTTPSamplerProxy post = new HTTPSamplerProxy();
+        post.setMethod("POST");
+        post.setPath("/submit");
+        post.setPostBodyRaw(false);
+        org.apache.jmeter.config.Arguments args = new org.apache.jmeter.config.Arguments();
+        args.addArgument(new org.apache.jmeter.protocol.http.util.HTTPArgument("", "{\"hello\":\"world\"}"));
+        post.setArguments(args);
+
+        PlanPeekDetails.Inspection inspection = PlanPeekDetails.inspect(node(post), root);
+        assertEquals("{\"hello\":\"world\"}", inspection.body());
+        assertTrue(inspection.parameters().isEmpty());
+    }
+
+    @Test
+    void censusAndWarningNodesRespectThreadGroupScopeAndCsvHeaderFallback() {
+        JMeterTreeNode root = node(new TestPlan("Plan"));
+
+        ThreadGroup groupA = new ThreadGroup();
+        groupA.setName("Group A");
+        JMeterTreeNode nodeA = node(groupA);
+        root.add(nodeA);
+
+        CSVDataSet csvA = new CSVDataSet();
+        csvA.setName("Accounts CSV");
+        csvA.setProperty("variableNames", "account");
+        nodeA.add(node(csvA));
+
+        ThreadGroup groupB = new ThreadGroup();
+        groupB.setName("Group B");
+        JMeterTreeNode nodeB = node(groupB);
+        root.add(nodeB);
+
+        HTTPSamplerProxy usesOtherGroupVar = new HTTPSamplerProxy();
+        usesOtherGroupVar.setName("Uses Group A Var");
+        usesOtherGroupVar.setMethod("GET");
+        usesOtherGroupVar.setPath("/accounts/${account}");
+        JMeterTreeNode otherGroupReq = node(usesOtherGroupVar);
+        nodeB.add(otherGroupReq);
+
+        ThreadGroup groupC = new ThreadGroup();
+        groupC.setName("Group C");
+        JMeterTreeNode nodeC = node(groupC);
+        root.add(nodeC);
+
+        CSVDataSet headerCsv = new CSVDataSet();
+        headerCsv.setName("Header CSV");
+        headerCsv.setProperty("filename", "users.csv");
+        headerCsv.setProperty("variableNames", "");
+        nodeC.add(node(headerCsv));
+
+        HTTPSamplerProxy usesHeaderCsv = new HTTPSamplerProxy();
+        usesHeaderCsv.setName("Uses Header CSV");
+        usesHeaderCsv.setMethod("GET");
+        usesHeaderCsv.setPath("/users/${email}");
+        JMeterTreeNode headerReq = node(usesHeaderCsv);
+        nodeC.add(headerReq);
+
+        var warnings = PlanPeekDetails.warningNodes(root);
+        assertTrue(warnings.contains(otherGroupReq), "variable from another thread group must warn");
+        assertFalse(warnings.contains(headerReq), "POSSIBLE CSV header variable must not warn");
+        assertEquals(1, PlanPeekDetails.census(root).warnings());
+    }
+
     private static JMeterTreeNode node(TestElement element) {
         return new JMeterTreeNode(element, null);
     }

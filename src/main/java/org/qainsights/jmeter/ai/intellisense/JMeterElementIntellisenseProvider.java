@@ -151,6 +151,33 @@ public class JMeterElementIntellisenseProvider {
         return node instanceof JMeterTreeNode jmeterNode ? jmeterNode.getTestElement() : null;
     }
 
+    /** Builds an {@link ElementMention} for a live tree node matching {@link #allElements()} path format. */
+    public static ElementMention mentionFor(TreeNode node) {
+        if (node == null) {
+            return null;
+        }
+        List<TreeNode> chain = new ArrayList<>();
+        for (TreeNode current = node; current != null; current = current.getParent()) {
+            chain.add(current);
+        }
+        java.util.Collections.reverse(chain);
+        String parentPath = "";
+        for (int i = 0; i < chain.size() - 1; i++) {
+            parentPath = appendPath(parentPath, nodeName(chain.get(i)));
+        }
+        String name = nodeName(node);
+        TestElement element = testElement(node);
+        if (name.isBlank() && node instanceof JMeterTreeNode jmeterNode) {
+            String label = jmeterNode.getStaticLabel();
+            name = label == null ? "" : label.trim();
+        }
+        if (name.isBlank() && element != null) {
+            name = element.getClass().getSimpleName();
+        }
+        String type = element == null ? "JMeter Element" : friendlyType(element);
+        return new ElementMention(name, type, parentPath);
+    }
+
     static String friendlyType(TestElement element) {
         String guiClass = element.getPropertyAsString(TestElement.GUI_CLASS);
         return JMeterElementLabels.forClassName(guiClass == null || guiClass.isBlank()

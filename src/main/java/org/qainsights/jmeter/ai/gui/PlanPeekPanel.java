@@ -109,6 +109,8 @@ import org.qainsights.jmeter.ai.gui.ds.DsScrollPane;
 import org.qainsights.jmeter.ai.gui.ds.DsToast;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
+import org.qainsights.jmeter.ai.intellisense.ElementMention;
+import org.qainsights.jmeter.ai.intellisense.JMeterElementIntellisenseProvider;
 
 final class PlanPeekPanel extends JPanel {
     private static final int MIN_WIDTH = 200;
@@ -148,12 +150,13 @@ final class PlanPeekPanel extends JPanel {
     private final DetailsContentPanel details = new DetailsContentPanel();
     private final JPanel content = new JPanel();
     private final DsPill changesPill = new DsPill("", DsPill.Tone.WARNING);
-    private final InspectorHeaderCard inspectorHeader = new InspectorHeaderCard(this::navigateBack);
+    private final InspectorHeaderCard inspectorHeader =
+            new InspectorHeaderCard(this::navigateBack, this::copyableAllProperties);
     private final DetailRow reviewNoticeRow = new DetailRow("Review");
     private final ChangesDetailRow changesRow = new ChangesDetailRow();
     private final DetailRow movedToRow = new DetailRow("Moved to");
     private final DetailRow typeRow = new DetailRow("Type");
-    private final RequestDetailRow requestRow = new RequestDetailRow(this::copySelectedUrl);
+    private final RequestDetailRow requestRow = new RequestDetailRow();
     private final DetailRow assertionsRow = new DetailRow("Assertions");
     private final ExtractorsCard extractorsRow = new ExtractorsCard();
     private final DefinesCard definesRow = new DefinesCard();
@@ -163,6 +166,12 @@ final class PlanPeekPanel extends JPanel {
     private final QuietButton pinButton = new QuietButton("").iconOnly(UiTokens.ICON_BUTTON_SIZE);
     private final QuietButton closeButton = new QuietButton("").iconOnly(UiTokens.ICON_BUTTON_SIZE);
     private final DsButton editButton = new DsButton("Edit in IDE", DsButton.Kind.OUTLINED).compact();
+    private final CopyButton footerCopyButton = CopyButton.compactIcon(
+            UiTokens.MESSAGE_ACTION_SIZE,
+            UiTokens.MESSAGE_ACTION_ICON_SIZE,
+            "Copy URL or element path",
+            "Copy URL or element path",
+            this::selectedCopyText);
 
     private final JTextField searchField = new JTextField();
     private final JLabel searchIcon = new JLabel(ActionIcons.search(UiTokens.MESSAGE_ACTION_ICON_SIZE));
@@ -194,6 +203,7 @@ final class PlanPeekPanel extends JPanel {
     private int matchCursor = -1;
     private TreePath hoverPath;
     private Consumer<String> mentionHandler;
+    private Consumer<ElementMention> elementMentionHandler;
     private int userWidth;
     private int userDetailsHeight;
     private Font currentBaseFont;
@@ -489,16 +499,13 @@ final class PlanPeekPanel extends JPanel {
         warningFooter.onClick(() -> setActiveFilter("warnings"));
         QuietButton mentionButton =
                 iconButton("Mention in chat (@)", ActionIcons.mention(UiTokens.MESSAGE_ACTION_ICON_SIZE));
-        QuietButton copyButton =
-                iconButton("Copy URL or element path", ActionIcons.copy(UiTokens.MESSAGE_ACTION_ICON_SIZE));
         mentionButton.addActionListener(event -> mentionSelected());
-        copyButton.addActionListener(event -> copySelectedPath());
         JPanel footerActions = new JPanel(new FlowLayout(FlowLayout.RIGHT, UiTokens.SPACE_1, 0));
         footerActions.setOpaque(false);
         footerActions.add(censusLabel);
         footerActions.add(warningFooter);
         footerActions.add(mentionButton);
-        footerActions.add(copyButton);
+        footerActions.add(footerCopyButton);
         footer.setLayout(new FooterLayout(livePlan, footerActions));
         footer.add(livePlan);
         footer.add(footerActions);
@@ -714,6 +721,8 @@ final class PlanPeekPanel extends JPanel {
         for (MeasurableCard card : dynamicCards) {
             card.applyFont(baseFont);
         }
+        footerCopyButton.applyFont(baseFont);
+        alignKeyValueCards();
         if (tree.getCellRenderer() instanceof PlanTreeRenderer renderer) {
             renderer.applyFont(baseFont);
         }
@@ -1164,6 +1173,7 @@ final class PlanPeekPanel extends JPanel {
             selectedNode = null;
         }
         refreshDetails(selectedNode, selectedRow);
+        footerCopyButton.clearFeedback();
         editButton.setEnabled(selectedNode != null && switchWorkspaceView != null);
         editButton.setToolTipText(selectedRow != null && selectedRow.marker == Kind.ADDED
                 ? "Not in the plan until you accept." : null);
@@ -1275,12 +1285,31 @@ final class PlanPeekPanel extends JPanel {
                             displayPath(row.change.afterPath()), row.change.after().index()));
                 }
             }
+            alignKeyValueCards();
             setDetailsOrder(row);
         }
         refreshDetailSpacing();
         details.revalidate();
         details.repaint();
         revalidateDetailsAtCurrentWidth();
+    }
+
+    private void alignKeyValueCards() {
+        int maxKeyWidth = 0;
+        for (MeasurableCard card : dynamicCards) {
+            if (card instanceof KeyValueCard keyValueCard) {
+                maxKeyWidth = Math.max(maxKeyWidth, keyValueCard.maxNaturalKeyWidth());
+            }
+        }
+        if (maxKeyWidth <= 0) {
+            return;
+        }
+        int shared = Math.max(76, Math.min(132, maxKeyWidth));
+        for (MeasurableCard card : dynamicCards) {
+            if (card instanceof KeyValueCard keyValueCard) {
+                keyValueCard.setSharedKeyWidth(shared);
+            }
+        }
     }
 
     private void jumpToNode(JMeterTreeNode target) {
@@ -1310,11 +1339,15 @@ final class PlanPeekPanel extends JPanel {
     private void selectLiveNodeInTree(JMeterTreeNode target) {
         TreePath path = findPathForLiveNode(target);
         if (path == null && isSearchActive()) {
+            boolean hadText = searchField.getText() != null && !searchField.getText().isEmpty();
             activeFilter = "all";
             searchQuery = "";
-            searchField.setText("");
             updateChipTones();
-            applyActiveModel(target, null);
+            if (hadText) {
+                searchField.setText("");
+            } else {
+                applyActiveModel(target, null);
+            }
             path = findPathForLiveNode(target);
         }
         if (path != null) {
@@ -1838,12 +1871,17 @@ final class PlanPeekPanel extends JPanel {
     }
 
     private void clearSearch() {
+        boolean hadText = searchField.getText() != null && !searchField.getText().isEmpty();
+        boolean hadFilter = !"all".equals(activeFilter);
         activeFilter = "all";
         updateChipTones();
         searchQuery = "";
-        searchField.setText("");
         matchCursor = 0;
-        applyActiveModel(selectedNode, selectedRowId());
+        if (hadText) {
+            searchField.setText("");
+        } else if (hadFilter) {
+            applyActiveModel(selectedNode, selectedRowId());
+        }
         updateMatchCount();
         searchField.requestFocusInWindow();
     }
@@ -1895,8 +1933,22 @@ final class PlanPeekPanel extends JPanel {
         this.mentionHandler = handler;
     }
 
+    void setElementMentionHandler(Consumer<ElementMention> handler) {
+        this.elementMentionHandler = handler;
+    }
+
     private void mentionSelected() {
-        if (mentionHandler == null || selectedNode == null) {
+        if (selectedNode == null) {
+            return;
+        }
+        if (elementMentionHandler != null) {
+            ElementMention mention = JMeterElementIntellisenseProvider.mentionFor(selectedNode);
+            if (mention != null) {
+                elementMentionHandler.accept(mention);
+                return;
+            }
+        }
+        if (mentionHandler == null) {
             return;
         }
         String name = selectedNode.getName();
@@ -1906,37 +1958,73 @@ final class PlanPeekPanel extends JPanel {
         mentionHandler.accept("[" + name + "] ");
     }
 
-    private void copySelectedUrl() {
+    private String selectedCopyText() {
         if (selectedNode == null) {
-            return;
-        }
-        String url = PlanPeekDetails.of(selectedNode, rootNode).url();
-        if (url != null && !url.isBlank()) {
-            Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(url), null);
-            DsToast.success(this, "Copied URL");
-        }
-    }
-
-    private void copySelectedPath() {
-        if (selectedNode == null) {
-            return;
+            return "";
         }
         PlanPeekDetails.Details info = PlanPeekDetails.of(selectedNode, rootNode);
         String text = info.url();
-        boolean url = text != null && !text.isBlank();
-        if (!url) {
-            StringBuilder path = new StringBuilder();
-            Object[] nodes = selectedNode.getPath();
-            for (int i = 1; i < nodes.length; i++) {
-                if (path.length() > 0) {
-                    path.append(" / ");
-                }
-                path.append(nodes[i] instanceof JMeterTreeNode node ? node.getName() : String.valueOf(nodes[i]));
-            }
-            text = path.toString();
+        if (text != null && !text.isBlank()) {
+            return text;
         }
-        Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(text), null);
-        DsToast.success(this, url ? "Copied URL" : "Copied element path");
+        StringBuilder path = new StringBuilder();
+        Object[] nodes = selectedNode.getPath();
+        for (int i = 1; i < nodes.length; i++) {
+            if (path.length() > 0) {
+                path.append(" / ");
+            }
+            path.append(nodes[i] instanceof JMeterTreeNode node ? node.getName() : String.valueOf(nodes[i]));
+        }
+        return path.toString();
+    }
+
+    private void copySelectedPath() {
+        footerCopyButton.triggerCopy();
+    }
+
+    private String copyableAllProperties() {
+        StringBuilder out = new StringBuilder();
+        if (selectedNode != null) {
+            String name = selectedNode.getName();
+            if (name == null || name.isBlank()) {
+                name = selectedNode.getStaticLabel();
+            }
+            if (name != null && !name.isBlank()) {
+                out.append(name);
+            }
+            String crumb = breadcrumbText(selectedNode);
+            if (!crumb.isBlank()) {
+                out.append(out.length() > 0 ? "\n" : "").append(crumb);
+            }
+        } else if (selectedRow != null && selectedRow.change != null) {
+            String name = addedName(selectedRow.change);
+            if (!name.isBlank()) {
+                out.append(name);
+            }
+        }
+        for (Component child : details.getComponents()) {
+            if (!child.isVisible() || !(child instanceof MeasurableCard card)) {
+                continue;
+            }
+            String text = card.copyableText();
+            if (text == null || text.isBlank()) {
+                continue;
+            }
+            String sectionTitle = card.copyableTitle();
+            if (out.length() > 0) {
+                out.append("\n\n");
+            }
+            if (sectionTitle != null && !sectionTitle.isBlank()) {
+                if (text.contains("\n")) {
+                    out.append(sectionTitle).append(":\n").append(text);
+                } else {
+                    out.append(sectionTitle).append(": ").append(text);
+                }
+            } else {
+                out.append(text);
+            }
+        }
+        return out.toString();
     }
 
     private void updateCensus() {
@@ -2479,33 +2567,69 @@ final class PlanPeekPanel extends JPanel {
         return ThemeColors.codeBackground();
     }
 
-    private static void paintMatchHighlights(
-            Graphics2D g2, String text, String query, FontMetrics metrics, int startX, int y, int height) {
-        if (text == null || text.isEmpty() || query == null || query.isBlank()) {
-            return;
+    static List<int[]> findMatchSpans(String text, String query, int offset) {
+        if (text == null || text.isEmpty() || query == null || query.isBlank() || offset >= text.length()) {
+            return List.of();
         }
         String q = query.trim().toLowerCase(Locale.ROOT);
         if (q.isEmpty()) {
-            return;
+            return List.of();
         }
-        String lower = text.toLowerCase(Locale.ROOT);
-        int offset = lower.startsWith("\u200b") ? 1 : 0;
-        int from = offset;
-        g2.setColor(matchHighlightColor());
-        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-        int rectY = Math.max(0, y);
-        int rectH = Math.max(1, height);
+        int safeOffset = Math.max(0, offset);
+        StringBuilder folded = new StringBuilder(text.length() - safeOffset);
+        List<Integer> origStarts = new ArrayList<>(text.length() - safeOffset);
+        List<Integer> origEnds = new ArrayList<>(text.length() - safeOffset);
+        int pos = safeOffset;
+        while (pos < text.length()) {
+            int cp = text.codePointAt(pos);
+            int charCount = Character.charCount(cp);
+            String lowerCp = new String(Character.toChars(cp)).toLowerCase(Locale.ROOT);
+            for (int k = 0; k < lowerCp.length(); k++) {
+                folded.append(lowerCp.charAt(k));
+                origStarts.add(pos);
+                origEnds.add(pos + charCount);
+            }
+            pos += charCount;
+        }
+        String lower = folded.toString();
+        List<int[]> spans = new ArrayList<>();
+        int from = 0;
         while (from < lower.length()) {
             int idx = lower.indexOf(q, from);
             if (idx < 0) {
                 break;
             }
-            int x1 = startX + metrics.stringWidth(text.substring(offset, idx));
-            int w = metrics.stringWidth(text.substring(idx, idx + q.length()));
+            int endIdx = idx + q.length() - 1;
+            int start = Math.max(safeOffset, Math.min(text.length(), origStarts.get(idx)));
+            int end = Math.max(start, Math.min(text.length(), origEnds.get(endIdx)));
+            if (end > start) {
+                spans.add(new int[] {start, end});
+            }
+            from = idx + q.length();
+        }
+        return spans;
+    }
+
+    private static void paintMatchHighlights(
+            Graphics2D g2, String text, String query, FontMetrics metrics, int startX, int y, int height) {
+        if (text == null || text.isEmpty() || query == null || query.isBlank()) {
+            return;
+        }
+        int offset = text.startsWith("\u200b") ? 1 : 0;
+        List<int[]> spans = findMatchSpans(text, query, offset);
+        if (spans.isEmpty()) {
+            return;
+        }
+        g2.setColor(matchHighlightColor());
+        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        int rectY = Math.max(0, y);
+        int rectH = Math.max(1, height);
+        for (int[] span : spans) {
+            int x1 = startX + metrics.stringWidth(text.substring(offset, span[0]));
+            int w = metrics.stringWidth(text.substring(span[0], span[1]));
             if (w > 0) {
                 g2.fill(new RoundRectangle2D.Float(x1 - 1f, rectY, w + 2f, rectH, 4f, 4f));
             }
-            from = idx + q.length();
         }
     }
 
@@ -2514,26 +2638,19 @@ final class PlanPeekPanel extends JPanel {
         if (!ThemeColors.isDark() || text == null || text.isEmpty() || query == null || query.isBlank()) {
             return;
         }
-        String q = query.trim().toLowerCase(Locale.ROOT);
-        if (q.isEmpty()) {
+        int offset = text.startsWith("\u200b") ? 1 : 0;
+        List<int[]> spans = findMatchSpans(text, query, offset);
+        if (spans.isEmpty()) {
             return;
         }
-        String lower = text.toLowerCase(Locale.ROOT);
-        int offset = lower.startsWith("\u200b") ? 1 : 0;
-        int from = offset;
         g2.setColor(matchHighlightForeground());
         g2.setFont(font);
-        while (from < lower.length()) {
-            int idx = lower.indexOf(q, from);
-            if (idx < 0) {
-                break;
-            }
-            int x1 = startX + metrics.stringWidth(text.substring(offset, idx));
-            String match = text.substring(idx, idx + q.length());
+        for (int[] span : spans) {
+            int x1 = startX + metrics.stringWidth(text.substring(offset, span[0]));
+            String match = text.substring(span[0], span[1]);
             if (!match.isEmpty()) {
                 g2.drawString(match, x1, baseline);
             }
-            from = idx + q.length();
         }
     }
 

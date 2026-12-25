@@ -144,10 +144,10 @@ final class PlanPeekFilter {
         if (normalizedQuery.isEmpty()) {
             return true;
         }
-        if (live != null) {
-            return PlanPeekDetails.searchableText(live, liveRoot)
-                    .toLowerCase(Locale.ROOT)
-                    .contains(normalizedQuery);
+        if (live != null && PlanPeekDetails.searchableText(live, liveRoot)
+                .toLowerCase(Locale.ROOT)
+                .contains(normalizedQuery)) {
+            return true;
         }
         if (row != null && row.change != null) {
             StringBuilder haystack = new StringBuilder();
@@ -160,9 +160,15 @@ final class PlanPeekFilter {
             for (PathEntry entry : row.change.afterPath()) {
                 haystack.append(' ').append(entry.name());
             }
+            for (PathEntry entry : row.change.beforePath()) {
+                haystack.append(' ').append(entry.name());
+            }
             for (var property : row.change.properties()) {
                 if (property.displayAfter() != null) {
                     haystack.append(' ').append(property.displayAfter());
+                }
+                if (property.displayBefore() != null) {
+                    haystack.append(' ').append(property.displayBefore());
                 }
             }
             return haystack.toString().toLowerCase(Locale.ROOT).contains(normalizedQuery);

@@ -2024,10 +2024,13 @@ public class AiChatPanel
                     },
                     this::planPeekReservedWidth,
                     this::focusComposer);
-            planPeekPanel.setMentionHandler(reference -> {
-                if (messageField != null) {
+            planPeekPanel.setElementMentionHandler(mention -> {
+                if (messageField instanceof RichComposerPane composer) {
+                    composer.requestFocusInWindow();
+                    composer.insertElementMentionAtCaret(mention);
+                } else if (messageField != null) {
                     messageField.requestFocusInWindow();
-                    messageField.replaceSelection(reference);
+                    messageField.replaceSelection("[" + mention.name() + "] ");
                 }
                 focusComposer();
             });

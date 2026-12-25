@@ -1,6 +1,7 @@
 package org.qainsights.jmeter.ai.gui;
 
 import java.awt.Dimension;
+import java.awt.Font;
 import java.awt.Toolkit;
 import java.awt.datatransfer.StringSelection;
 import java.util.function.Supplier;
@@ -9,47 +10,109 @@ import org.qainsights.jmeter.ai.gui.theme.MotionTokens;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 
-/** Shared clipboard confirmation for message actions and code headers. */
+/** Shared clipboard confirmation for message actions, code headers, and inspector blocks. */
 final class CopyButton extends QuietButton {
     private final Timer reset = new Timer(MotionTokens.COPY_CONFIRMATION_MILLIS, e -> clearFeedback());
-    private final boolean code;
+    private final Supplier<String> textSupplier;
+    private final String idleLabel;
+    private final String idleTooltip;
+    private final String idleAccessibleName;
+    private final int iconSize;
+    private final boolean showLabel;
     private boolean copied;
 
     static CopyButton forCode(String code) {
-        return new CopyButton(true, () -> code);
+        return new CopyButton(
+                true, "Copy", "Copy code to clipboard", "Copy code",
+                UiTokens.MESSAGE_ACTION_ICON_SIZE, 0, () -> code);
     }
 
     static CopyButton forMessage(Supplier<String> text) {
-        return new CopyButton(false, text);
+        return new CopyButton(
+                false, "", "Copy this message", "Copy message",
+                UiTokens.MESSAGE_ACTION_ICON_SIZE, UiTokens.MESSAGE_ACTION_SIZE, text);
     }
 
-    private CopyButton(boolean code, Supplier<String> text) {
+    static CopyButton compactIcon(
+            int buttonSize, int iconSize, String tooltip, String accessibleName, Supplier<String> text) {
+        return new CopyButton(false, "", tooltip, accessibleName, iconSize, buttonSize, text);
+    }
+
+    static CopyButton compactLabeled(String label, String tooltip, Supplier<String> text) {
+        return new CopyButton(true, label, tooltip, label, 12, 0, text);
+    }
+
+    private CopyButton(
+            boolean showLabel,
+            String idleLabel,
+            String idleTooltip,
+            String idleAccessibleName,
+            int iconSize,
+            int buttonSize,
+            Supplier<String> text) {
         super("");
-        this.code = code;
+        this.showLabel = showLabel;
+        this.idleLabel = idleLabel == null ? "" : idleLabel;
+        this.idleTooltip = idleTooltip == null ? "Copy" : idleTooltip;
+        this.idleAccessibleName = idleAccessibleName == null ? "Copy" : idleAccessibleName;
+        this.iconSize = iconSize;
+        this.textSupplier = text;
         compact();
-        if (code) {
+        if (showLabel) {
             setIconTextGap(UiTokens.SPACE_1);
             setFont(UiTokens.caption(getFont()));
         } else {
-            iconOnly(UiTokens.MESSAGE_ACTION_SIZE);
+            iconOnly(buttonSize);
         }
         reset.setRepeats(false);
         showFeedback(false);
-        addActionListener(e -> {
-            Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(text.get()), null);
-            showFeedback(true);
-            reset.restart();
-        });
+        addActionListener(e -> triggerCopy());
+    }
+
+    /** Copies non-blank text to the system clipboard and displays the confirmation tick. */
+    boolean triggerCopy() {
+        String value = textSupplier == null ? null : textSupplier.get();
+        if (value == null || value.isBlank()) {
+            return false;
+        }
+        Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(value), null);
+        showFeedback(true);
+        reset.restart();
+        return true;
+    }
+
+    void applyFont(Font base) {
+        if (showLabel) {
+            setFont(UiTokens.caption(base));
+        }
+        showFeedback(copied);
     }
 
     @Override
     public Dimension getPreferredSize() {
         Dimension size = super.getPreferredSize();
-        if (code && !copied) {
+        if (showLabel && !copied) {
             var metrics = getFontMetrics(getFont());
-            size.width += metrics.stringWidth("Copied") - metrics.stringWidth("Copy");
+            int extra = metrics.stringWidth("Copied") - metrics.stringWidth(idleLabel);
+            if (extra > 0) {
+                size.width += extra;
+            }
         }
         return size;
+    }
+
+    @Override
+    public void updateUI() {
+        super.updateUI();
+        if (idleLabel != null) {
+            showFeedback(copied);
+        }
+    }
+
+    @Override
+    public void removeNotify() {
+        reset.stop();
+        super.removeNotify();
     }
 
     boolean isCopied() {
@@ -65,16 +128,13 @@ final class CopyButton extends QuietButton {
 
     private void showFeedback(boolean active) {
         copied = active;
-        int size = UiTokens.MESSAGE_ACTION_ICON_SIZE;
-        setIcon(active ? ActionIcons.check(size) : ActionIcons.copy(size));
+        setIcon(active ? ActionIcons.check(iconSize) : ActionIcons.copy(iconSize));
         setForeground(active ? ThemeColors.success() : ThemeColors.secondaryText());
-        String action = active ? "Copied" : "Copy";
-        if (code) {
-            setText(action);
+        if (showLabel) {
+            setText(active ? "Copied" : idleLabel);
         }
-        String tooltip = code ? "Copy code to clipboard" : "Copy this message";
-        setToolTipText(active ? "Copied" : tooltip);
-        getAccessibleContext().setAccessibleName(action + (code ? " code" : " message"));
+        setToolTipText(active ? "Copied" : idleTooltip);
+        getAccessibleContext().setAccessibleName(active ? "Copied" : idleAccessibleName);
         if (getParent() != null) {
             // Message actions stay visible for the whole confirmation.
             getParent().repaint();

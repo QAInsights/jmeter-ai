@@ -8,16 +8,19 @@ import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
+import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Insets;
 import java.awt.LayoutManager;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 import javax.swing.BorderFactory;
 import javax.swing.Box;
@@ -27,6 +30,7 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JTextArea;
 import javax.swing.JTextPane;
+import javax.swing.SwingConstants;
 import javax.swing.plaf.TextUI;
 import javax.swing.text.BadLocationException;
 import javax.swing.text.SimpleAttributeSet;
@@ -61,13 +65,26 @@ final class PlanPeekInspectorCards {
     private PlanPeekInspectorCards() {
     }
 
-    /** Common height-for-width contract for inspector cards. */
+    /** Common height-for-width and copy contract for inspector cards. */
     interface MeasurableCard {
         int preferredHeightAtWidth(int width);
 
         void refreshTheme();
 
         void applyFont(Font baseFont);
+
+        default String copyableTitle() {
+            return "";
+        }
+
+        default String copyableText() {
+            return "";
+        }
+    }
+
+    private static CopyButton blockCopyButton(String blockTitle, Supplier<String> textSupplier) {
+        String label = blockTitle == null || blockTitle.isBlank() ? "properties" : blockTitle;
+        return CopyButton.compactIcon(18, 12, "Copy " + label, "Copy " + label, textSupplier);
     }
 
     private static int cardHeaderHeight(DsCard card) {
@@ -113,20 +130,22 @@ final class PlanPeekInspectorCards {
         return area;
     }
 
-    /** Identity header card: breadcrumb + Back chip, element icon + bold name + non-default state pills. */
+    /** Identity header card: breadcrumb + Back chip + Copy all, element icon + bold name + non-default state pills. */
     static final class InspectorHeaderCard extends JPanel implements MeasurableCard {
         private final JPanel topRow = new JPanel(new BorderLayout(UiTokens.SPACE_1, 0));
         private final QuietButton backButton = new QuietButton("Back");
         private final PlanPeekPanel.EllipsizedLabel breadcrumb = new PlanPeekPanel.EllipsizedLabel();
+        private final CopyButton copyAllButton;
         private final JPanel identityRow = new JPanel(new BorderLayout(UiTokens.SPACE_1, 0));
         private final JLabel iconLabel = new JLabel();
         private final PlanPeekPanel.EllipsizedLabel nameLabel = new PlanPeekPanel.EllipsizedLabel();
         private final JPanel pillsPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, UiTokens.SPACE_1, 0));
         private final DsPill statePill = new DsPill("", DsPill.Tone.NEUTRAL);
         private final DsPill reviewPill = new DsPill("", DsPill.Tone.WARNING);
+        private final boolean hasCopyAll;
         private Font baseFont;
 
-        InspectorHeaderCard(Runnable onBack) {
+        InspectorHeaderCard(Runnable onBack, Supplier<String> copyAllSupplier) {
             super(new BorderLayout(0, 2));
             setOpaque(false);
             setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -140,8 +159,14 @@ final class PlanPeekInspectorCards {
             backButton.setMargin(new Insets(0, 2, 0, 4));
             backButton.addActionListener(event -> onBack.run());
             breadcrumb.putClientProperty("html.disable", Boolean.TRUE);
+            hasCopyAll = copyAllSupplier != null;
+            copyAllButton = CopyButton.compactLabeled("Copy all", "Copy all properties", copyAllSupplier);
+            copyAllButton.setBorder(BorderFactory.createEmptyBorder(0, 4, 0, 2));
+            copyAllButton.setMargin(new Insets(0, 4, 0, 2));
+            copyAllButton.setVisible(false);
             topRow.add(backButton, BorderLayout.WEST);
             topRow.add(breadcrumb, BorderLayout.CENTER);
+            topRow.add(copyAllButton, BorderLayout.EAST);
 
             identityRow.setOpaque(false);
             nameLabel.putClientProperty("html.disable", Boolean.TRUE);
@@ -168,9 +193,11 @@ final class PlanPeekInspectorCards {
                 boolean canGoBack,
                 boolean disabled,
                 Kind reviewMarker) {
+            copyAllButton.clearFeedback();
             boolean hasName = name != null && !name.isBlank();
             setVisible(hasName);
             if (!hasName) {
+                copyAllButton.setVisible(false);
                 return;
             }
             iconLabel.setIcon(icon);
@@ -180,7 +207,8 @@ final class PlanPeekInspectorCards {
             breadcrumb.setFullText(showCrumb ? breadcrumbText : "");
             breadcrumb.setVisible(showCrumb);
             backButton.setVisible(canGoBack);
-            topRow.setVisible(canGoBack || showCrumb);
+            copyAllButton.setVisible(hasCopyAll);
+            topRow.setVisible(canGoBack || showCrumb || copyAllButton.isVisible());
 
             statePill.setText("Disabled");
             statePill.setTone(DsPill.Tone.NEUTRAL);
@@ -227,9 +255,13 @@ final class PlanPeekInspectorCards {
             Insets insets = getInsets();
             int height = insets.top + insets.bottom;
             if (topRow.isVisible()) {
-                height += Math.max(
+                int topHeight = Math.max(
                         backButton.isVisible() ? backButton.getPreferredSize().height : 0,
-                        breadcrumb.isVisible() ? breadcrumb.getPreferredSize().height : 0) + 2;
+                        breadcrumb.isVisible() ? breadcrumb.getPreferredSize().height : 0);
+                if (copyAllButton.isVisible()) {
+                    topHeight = Math.max(topHeight, copyAllButton.getPreferredSize().height);
+                }
+                height += topHeight + 2;
             }
             int rowHeight = nameLabel.getFontMetrics(nameLabel.getFont()).getHeight() + 3;
             if (iconLabel.isVisible()) {
@@ -255,6 +287,7 @@ final class PlanPeekInspectorCards {
             Font caption = UiTokens.caption(base);
             breadcrumb.setFont(caption);
             backButton.setFont(caption);
+            copyAllButton.applyFont(base);
             nameLabel.setFont(UiTokens.heading(base));
             statePill.setFont(caption);
             reviewPill.setFont(caption);
@@ -264,16 +297,23 @@ final class PlanPeekInspectorCards {
 
     /** Compact single-text card used for Type, Moved to, Assertions, and Review notices. */
     static final class DetailRow extends DsCard implements MeasurableCard {
+        private final String sectionTitle;
         private final JTextArea value;
+        private final CopyButton copyButton;
         private Font baseFont;
+        private String rawValue = "";
 
         DetailRow(String title) {
             super(Variant.SUBTLE, title, null);
+            this.sectionTitle = title == null ? "" : title;
             setRadius(UiTokens.RADIUS_SMALL);
             setBorder(BorderFactory.createEmptyBorder(CARD_PAD_V, CARD_PAD_H, CARD_PAD_V, CARD_PAD_H));
             if (getLayout() instanceof BorderLayout layout) {
                 layout.setVgap(CARD_GAP_V);
             }
+            titleLabel().setVerticalAlignment(SwingConstants.CENTER);
+            copyButton = blockCopyButton(this.sectionTitle, this::copyableText);
+            setHeaderTrailing(copyButton);
             value = readOnlyArea(UiTokens.body(null));
             body().add(value, BorderLayout.CENTER);
             setValue("");
@@ -281,13 +321,27 @@ final class PlanPeekInspectorCards {
         }
 
         void setValue(String text) {
-            value.setText(plain(text));
-            setVisible(text != null && !text.isBlank());
+            copyButton.clearFeedback();
+            rawValue = text == null ? "" : text;
+            value.setText(plain(rawValue));
+            boolean visible = !rawValue.isBlank();
+            copyButton.setVisible(visible);
+            setVisible(visible);
         }
 
         void setNoticeVariant(Variant variant) {
             setVariant(variant);
             refreshTheme();
+        }
+
+        @Override
+        public String copyableTitle() {
+            return sectionTitle;
+        }
+
+        @Override
+        public String copyableText() {
+            return rawValue;
         }
 
         @Override
@@ -318,6 +372,7 @@ final class PlanPeekInspectorCards {
             baseFont = base;
             titleLabel().setFont(UiTokens.caption(base));
             value.setFont(UiTokens.body(base));
+            copyButton.applyFont(base);
             refreshTheme();
         }
     }
@@ -325,32 +380,35 @@ final class PlanPeekInspectorCards {
     /** HTTP Request card with semantic method pill, monospace URL, optional defaults caption, and Copy action. */
     static final class RequestDetailRow extends DsCard implements MeasurableCard {
         private final DsPill methodPill = new DsPill("", DsPill.Tone.NEUTRAL).monoFont();
+        private final JPanel pillHolder = new JPanel(new BorderLayout());
         private final JTextArea url;
         private final JLabel defaultsCaption = new JLabel();
-        private final QuietButton copyButton;
+        private final CopyButton copyButton;
         private final JPanel request = new JPanel(new BorderLayout(UiTokens.SPACE_2, 0));
         private Font baseFont;
+        private String rawMethod = "";
         private String rawUrl = "";
+        private String rawDefaults = "";
 
-        RequestDetailRow(Runnable onCopyUrl) {
+        RequestDetailRow() {
             super(Variant.SUBTLE, "Request", null);
             setRadius(UiTokens.RADIUS_SMALL);
             setBorder(BorderFactory.createEmptyBorder(CARD_PAD_V, CARD_PAD_H, CARD_PAD_V, CARD_PAD_H));
             if (getLayout() instanceof BorderLayout layout) {
                 layout.setVgap(CARD_GAP_V);
             }
-            copyButton = new QuietButton("").iconOnly(20);
-            copyButton.setIcon(ActionIcons.copy(12));
-            copyButton.setToolTipText("Copy URL");
-            copyButton.getAccessibleContext().setAccessibleName("Copy request URL");
-            copyButton.addActionListener(event -> onCopyUrl.run());
+            titleLabel().setVerticalAlignment(SwingConstants.CENTER);
+            copyButton = blockCopyButton("URL", () -> rawUrl);
             setHeaderTrailing(copyButton);
 
             url = readOnlyArea(UiTokens.mono(null, -1f));
+            pillHolder.setOpaque(false);
+            pillHolder.add(methodPill, BorderLayout.NORTH);
             request.setOpaque(false);
-            request.add(methodPill, BorderLayout.WEST);
+            request.add(pillHolder, BorderLayout.WEST);
             request.add(url, BorderLayout.CENTER);
             defaultsCaption.putClientProperty("html.disable", Boolean.TRUE);
+            defaultsCaption.setBorder(BorderFactory.createEmptyBorder(UiTokens.SPACE_1, 0, 0, 0));
             defaultsCaption.setVisible(false);
             body().add(request, BorderLayout.CENTER);
             body().add(defaultsCaption, BorderLayout.SOUTH);
@@ -363,18 +421,60 @@ final class PlanPeekInspectorCards {
         }
 
         void setRequest(String methodValue, String urlValue, String inheritedDefaults) {
-            String method = methodValue == null ? "" : methodValue.trim();
+            copyButton.clearFeedback();
+            rawMethod = methodValue == null ? "" : methodValue.trim();
             rawUrl = urlValue == null ? "" : urlValue;
-            methodPill.setText(plain(method));
-            methodPill.setTone(methodTone(method));
-            methodPill.setVisible(!method.isEmpty());
+            rawDefaults = inheritedDefaults == null ? "" : inheritedDefaults.trim();
+            methodPill.setText(plain(rawMethod));
+            methodPill.setTone(methodTone(rawMethod));
+            boolean hasMethod = !rawMethod.isEmpty();
+            methodPill.setVisible(hasMethod);
+            pillHolder.setVisible(hasMethod);
             url.setText(plain(rawUrl));
-            boolean hasDefaults = inheritedDefaults != null && !inheritedDefaults.isBlank();
-            defaultsCaption.setText(hasDefaults ? plain("Defaults: " + inheritedDefaults) : "");
+            boolean hasDefaults = !rawDefaults.isEmpty();
+            defaultsCaption.setText(hasDefaults ? plain("Defaults: " + rawDefaults) : "");
             defaultsCaption.setVisible(hasDefaults);
             copyButton.setVisible(!rawUrl.isBlank());
-            setVisible(!method.isEmpty() || !rawUrl.isBlank());
+            setVisible(hasMethod || !rawUrl.isBlank());
+            alignRequestBaseline();
             refreshTheme();
+        }
+
+        @Override
+        public String copyableTitle() {
+            return "Request";
+        }
+
+        @Override
+        public String copyableText() {
+            if (rawMethod.isEmpty() && rawUrl.isEmpty()) {
+                return "";
+            }
+            StringBuilder out = new StringBuilder();
+            if (!rawMethod.isEmpty()) {
+                out.append(rawMethod);
+                if (!rawUrl.isEmpty()) {
+                    out.append(' ');
+                }
+            }
+            out.append(rawUrl);
+            if (!rawDefaults.isEmpty()) {
+                out.append("\nDefaults: ").append(rawDefaults);
+            }
+            return out.toString();
+        }
+
+        private void alignRequestBaseline() {
+            if (!methodPill.isVisible()) {
+                url.setBorder(BorderFactory.createEmptyBorder());
+                return;
+            }
+            int pillHeight = methodPill.getPreferredSize().height;
+            FontMetrics pillFm = methodPill.getFontMetrics(methodPill.getFont());
+            int pillBaseline = (pillHeight - pillFm.getHeight()) / 2 + pillFm.getAscent();
+            FontMetrics urlFm = url.getFontMetrics(url.getFont());
+            int topPad = Math.max(0, pillBaseline - urlFm.getAscent());
+            url.setBorder(BorderFactory.createEmptyBorder(topPad, 0, 0, 0));
         }
 
         private static DsPill.Tone methodTone(String method) {
@@ -395,14 +495,14 @@ final class PlanPeekInspectorCards {
             Insets insets = getInsets();
             int innerWidth = Math.max(1, width - insets.left - insets.right);
             int requestWidth = innerWidth;
-            if (methodPill.isVisible()) {
-                requestWidth -= methodPill.getPreferredSize().width + ((BorderLayout) request.getLayout()).getHgap();
+            if (pillHolder.isVisible()) {
+                requestWidth -= pillHolder.getPreferredSize().width + ((BorderLayout) request.getLayout()).getHgap();
             }
             int requestHeight = wrappedTextHeight(url, requestWidth);
-            if (methodPill.isVisible()) {
-                requestHeight = Math.max(requestHeight, methodPill.getPreferredSize().height);
+            if (pillHolder.isVisible()) {
+                requestHeight = Math.max(requestHeight, pillHolder.getPreferredSize().height);
             }
-            int captionHeight = defaultsCaption.isVisible() ? defaultsCaption.getPreferredSize().height + 2 : 0;
+            int captionHeight = defaultsCaption.isVisible() ? defaultsCaption.getPreferredSize().height : 0;
             return insets.top + insets.bottom + cardHeaderHeight(this) + requestHeight + captionHeight;
         }
 
@@ -425,13 +525,18 @@ final class PlanPeekInspectorCards {
             methodPill.setFont(UiTokens.mono(base, -1f));
             url.setFont(UiTokens.mono(base, -1f));
             defaultsCaption.setFont(UiTokens.caption(base));
+            copyButton.applyFont(base);
+            alignRequestBaseline();
             refreshTheme();
         }
     }
 
     /** Two-column aligned key-value card with secret masking and optional clickable target links. */
     static final class KeyValueCard extends DsCard implements MeasurableCard {
+        private final String sectionTitle;
         private final JPanel grid = new JPanel();
+        private final CopyButton copyButton;
+        private final String copyText;
         private Font baseFont;
 
         KeyValueCard(
@@ -440,39 +545,71 @@ final class PlanPeekInspectorCards {
                 Function<PlanPeekDetails.Entry, JMeterTreeNode> linkResolver,
                 Consumer<JMeterTreeNode> onJump) {
             super(Variant.SUBTLE, title, null);
+            this.sectionTitle = title == null ? "" : title;
             setRadius(UiTokens.RADIUS_SMALL);
             setBorder(BorderFactory.createEmptyBorder(CARD_PAD_V, CARD_PAD_H, CARD_PAD_V, CARD_PAD_H));
             if (getLayout() instanceof BorderLayout layout) {
                 layout.setVgap(CARD_GAP_V);
             }
+            titleLabel().setVerticalAlignment(SwingConstants.CENTER);
+            copyButton = blockCopyButton(this.sectionTitle, this::copyableText);
+            setHeaderTrailing(copyButton);
+
             grid.setLayout(new BoxLayout(grid, BoxLayout.Y_AXIS));
             grid.setOpaque(false);
+            StringBuilder formatted = new StringBuilder();
             for (int i = 0; i < entries.size(); i++) {
                 if (i > 0) {
-                    grid.add(Box.createVerticalStrut(1));
+                    grid.add(Box.createVerticalStrut(2));
+                    formatted.append('\n');
                 }
                 PlanPeekDetails.Entry entry = entries.get(i);
+                String displayValue = entry.value() == null ? "" : entry.value();
+                if (entry.masked()) {
+                    displayValue = PlanPeekDetails.maskSecret(displayValue);
+                }
+                formatted.append(plain(entry.label())).append(": ").append(plain(displayValue));
                 JMeterTreeNode target = linkResolver == null ? null : linkResolver.apply(entry);
-                grid.add(new KeyValueLine(entry, target, onJump));
+                grid.add(new KeyValueLine(entry, displayValue, target, onJump));
             }
+            this.copyText = formatted.toString();
             body().add(grid, BorderLayout.CENTER);
+            copyButton.setVisible(!entries.isEmpty());
             setVisible(!entries.isEmpty());
             applyFont(null);
         }
 
-        private void alignKeyColumn() {
-            int maxWidth = 54;
+        @Override
+        public String copyableTitle() {
+            return sectionTitle;
+        }
+
+        @Override
+        public String copyableText() {
+            return copyText;
+        }
+
+        int maxNaturalKeyWidth() {
+            int maxWidth = 0;
             for (Component child : grid.getComponents()) {
                 if (child instanceof KeyValueLine line) {
                     maxWidth = Math.max(maxWidth, line.naturalKeyWidth());
                 }
             }
-            int shared = Math.min(126, maxWidth);
+            return maxWidth;
+        }
+
+        void setSharedKeyWidth(int width) {
+            int clamped = Math.max(54, Math.min(132, width));
             for (Component child : grid.getComponents()) {
                 if (child instanceof KeyValueLine line) {
-                    line.setSharedKeyWidth(shared);
+                    line.setSharedKeyWidth(clamped);
                 }
             }
+        }
+
+        private void alignKeyColumn() {
+            setSharedKeyWidth(Math.max(54, maxNaturalKeyWidth()));
         }
 
         @Override
@@ -512,6 +649,7 @@ final class PlanPeekInspectorCards {
         public void applyFont(Font base) {
             baseFont = base;
             titleLabel().setFont(UiTokens.caption(base));
+            copyButton.applyFont(base);
             for (Component child : grid.getComponents()) {
                 if (child instanceof KeyValueLine line) {
                     line.applyFont(base);
@@ -530,6 +668,7 @@ final class PlanPeekInspectorCards {
 
         KeyValueLine(
                 PlanPeekDetails.Entry entry,
+                String displayValue,
                 JMeterTreeNode target,
                 Consumer<JMeterTreeNode> onJump) {
             super(new BorderLayout(UiTokens.SPACE_2, 0));
@@ -537,14 +676,9 @@ final class PlanPeekInspectorCards {
             setAlignmentX(Component.LEFT_ALIGNMENT);
             clickable = target != null && onJump != null;
 
-            String displayValue = entry.value() == null ? "" : entry.value();
-            if (entry.masked()) {
-                displayValue = PlanPeekDetails.maskSecret(displayValue);
-            }
             keyLabel.putClientProperty("html.disable", Boolean.TRUE);
+            keyLabel.setVerticalAlignment(SwingConstants.TOP);
             keyLabel.setText(plain(entry.label()));
-            keyLabel.setPreferredSize(new Dimension(Math.min(118, keyLabel.getPreferredSize().width),
-                    keyLabel.getPreferredSize().height));
             valueArea = readOnlyArea(UiTokens.mono(null, -1f));
             valueArea.setText(plain(displayValue));
             if (clickable) {
@@ -580,7 +714,18 @@ final class PlanPeekInspectorCards {
         }
 
         void setSharedKeyWidth(int width) {
-            keyLabel.setPreferredSize(new Dimension(width, keyLabel.getFontMetrics(keyLabel.getFont()).getHeight()));
+            Insets insets = keyLabel.getInsets();
+            int height = keyLabel.getFontMetrics(keyLabel.getFont()).getHeight() + insets.top + insets.bottom;
+            keyLabel.setPreferredSize(new Dimension(width, height));
+        }
+
+        private void alignBaselines() {
+            FontMetrics keyFm = keyLabel.getFontMetrics(keyLabel.getFont());
+            FontMetrics valFm = valueArea.getFontMetrics(valueArea.getFont());
+            int keyTop = Math.max(0, valFm.getAscent() - keyFm.getAscent());
+            int valTop = Math.max(0, keyFm.getAscent() - valFm.getAscent());
+            keyLabel.setBorder(BorderFactory.createEmptyBorder(keyTop, 0, 0, 0));
+            valueArea.setBorder(BorderFactory.createEmptyBorder(valTop, 0, 0, 0));
         }
 
         int preferredHeightAtWidth(int width) {
@@ -592,8 +737,9 @@ final class PlanPeekInspectorCards {
 
         void applyFont(Font base) {
             keyLabel.setFont(UiTokens.caption(base));
-            setSharedKeyWidth(Math.min(126, Math.max(54, naturalKeyWidth())));
             valueArea.setFont(UiTokens.mono(base, -1f));
+            alignBaselines();
+            setSharedKeyWidth(Math.min(132, Math.max(54, naturalKeyWidth())));
             refreshTheme();
         }
 
@@ -607,33 +753,57 @@ final class PlanPeekInspectorCards {
         }
     }
 
-    /** Monospace code/expression/body card with optional language pill and inner rounded code box. */
+    /** Monospace code/expression/body card with optional language pill, Copy action, and inner rounded code box. */
     static final class CodeBlockCard extends DsCard implements MeasurableCard {
+        private final String sectionTitle;
         private final DsPill languagePill;
+        private final CopyButton copyButton;
         private final CodeSurface codeSurface;
         private final JTextArea codeArea;
+        private final String rawCode;
         private Font baseFont;
 
         CodeBlockCard(String title, String language, String code) {
             super(Variant.SUBTLE, title, null);
+            this.sectionTitle = title == null ? "" : title;
+            this.rawCode = code == null ? "" : code;
             setRadius(UiTokens.RADIUS_SMALL);
             setBorder(BorderFactory.createEmptyBorder(CARD_PAD_V, CARD_PAD_H, CARD_PAD_V, CARD_PAD_H));
             if (getLayout() instanceof BorderLayout layout) {
                 layout.setVgap(CARD_GAP_V);
             }
+            titleLabel().setVerticalAlignment(SwingConstants.CENTER);
+            copyButton = blockCopyButton(this.sectionTitle, () -> rawCode);
+            JPanel trailing = new JPanel(new FlowLayout(FlowLayout.RIGHT, UiTokens.SPACE_1, 0));
+            trailing.setOpaque(false);
             if (language != null && !language.isBlank()) {
                 languagePill = new DsPill(plain(language), DsPill.Tone.NEUTRAL).monoFont();
-                setHeaderTrailing(languagePill);
+                trailing.add(languagePill);
             } else {
                 languagePill = null;
             }
+            trailing.add(copyButton);
+            setHeaderTrailing(trailing);
+
             codeArea = readOnlyArea(UiTokens.mono(null, -1f));
-            codeArea.setText(plain(code));
+            codeArea.setText(plain(rawCode));
             codeSurface = new CodeSurface();
             codeSurface.add(codeArea, BorderLayout.CENTER);
             body().add(codeSurface, BorderLayout.CENTER);
-            setVisible(code != null && !code.isBlank());
+            boolean visible = !rawCode.isBlank();
+            copyButton.setVisible(visible);
+            setVisible(visible);
             applyFont(null);
+        }
+
+        @Override
+        public String copyableTitle() {
+            return sectionTitle;
+        }
+
+        @Override
+        public String copyableText() {
+            return rawCode;
         }
 
         @Override
@@ -667,6 +837,7 @@ final class PlanPeekInspectorCards {
             if (languagePill != null) {
                 languagePill.setFont(UiTokens.mono(base, -2f));
             }
+            copyButton.applyFont(base);
             codeArea.setFont(UiTokens.mono(base, -1f));
             refreshTheme();
         }
@@ -677,7 +848,7 @@ final class PlanPeekInspectorCards {
             super(new BorderLayout());
             setOpaque(false);
             setBorder(BorderFactory.createEmptyBorder(
-                    UiTokens.SPACE_1, UiTokens.SPACE_2, UiTokens.SPACE_1, UiTokens.SPACE_2));
+                    UiTokens.SPACE_1 + 1, UiTokens.SPACE_2, UiTokens.SPACE_1 + 1, UiTokens.SPACE_2));
         }
 
         @Override
@@ -692,7 +863,9 @@ final class PlanPeekInspectorCards {
     /** Extractors card listing `${var} ← expression` entries. */
     static final class ExtractorsCard extends DsCard implements MeasurableCard {
         private final JPanel lines = new JPanel();
+        private final CopyButton copyButton;
         private Font baseFont;
+        private String copyText = "";
 
         ExtractorsCard() {
             super(Variant.SUBTLE, "Extractors", null);
@@ -701,6 +874,9 @@ final class PlanPeekInspectorCards {
             if (getLayout() instanceof BorderLayout layout) {
                 layout.setVgap(CARD_GAP_V);
             }
+            titleLabel().setVerticalAlignment(SwingConstants.CENTER);
+            copyButton = blockCopyButton("Extractors", this::copyableText);
+            setHeaderTrailing(copyButton);
             lines.setLayout(new BoxLayout(lines, BoxLayout.Y_AXIS));
             lines.setOpaque(false);
             body().add(lines, BorderLayout.CENTER);
@@ -709,15 +885,37 @@ final class PlanPeekInspectorCards {
         }
 
         void setExtractors(List<PlanPeekDetails.ExtractorUse> extractors) {
+            copyButton.clearFeedback();
             lines.removeAll();
-            for (PlanPeekDetails.ExtractorUse extractor : extractors) {
+            StringBuilder formatted = new StringBuilder();
+            for (int i = 0; i < extractors.size(); i++) {
+                PlanPeekDetails.ExtractorUse extractor = extractors.get(i);
+                String text = plain("${" + extractor.variable() + "} ← "
+                        + (extractor.expression() == null ? "" : extractor.expression()));
+                if (i > 0) {
+                    lines.add(Box.createVerticalStrut(2));
+                    formatted.append('\n');
+                }
+                formatted.append(text);
                 JTextArea line = readOnlyArea(UiTokens.mono(baseFont, -1f));
-                line.setText(plain("${" + extractor.variable() + "} ← "
-                        + (extractor.expression() == null ? "" : extractor.expression())));
+                line.setText(text);
                 lines.add(line);
             }
-            setVisible(!extractors.isEmpty());
+            copyText = formatted.toString();
+            boolean visible = !extractors.isEmpty();
+            copyButton.setVisible(visible);
+            setVisible(visible);
             refreshTheme();
+        }
+
+        @Override
+        public String copyableTitle() {
+            return "Extractors";
+        }
+
+        @Override
+        public String copyableText() {
+            return copyText;
         }
 
         @Override
@@ -731,6 +929,8 @@ final class PlanPeekInspectorCards {
             for (Component child : lines.getComponents()) {
                 if (child instanceof JTextArea area) {
                     height += wrappedTextHeight(area, innerWidth);
+                } else if (child.isVisible()) {
+                    height += child.getPreferredSize().height;
                 }
             }
             return height;
@@ -745,7 +945,9 @@ final class PlanPeekInspectorCards {
             titleLabel().setFont(UiTokens.caption(baseFont));
             titleLabel().setForeground(ThemeColors.secondaryText());
             for (Component child : lines.getComponents()) {
-                child.setForeground(ThemeColors.foreground());
+                if (child instanceof JTextArea) {
+                    child.setForeground(ThemeColors.foreground());
+                }
             }
         }
 
@@ -753,8 +955,11 @@ final class PlanPeekInspectorCards {
         public void applyFont(Font base) {
             baseFont = base;
             titleLabel().setFont(UiTokens.caption(base));
+            copyButton.applyFont(base);
             for (Component child : lines.getComponents()) {
-                child.setFont(UiTokens.mono(base, -1f));
+                if (child instanceof JTextArea) {
+                    child.setFont(UiTokens.mono(base, -1f));
+                }
             }
             refreshTheme();
         }
@@ -763,7 +968,9 @@ final class PlanPeekInspectorCards {
     /** Defines-variables card showing wrapped accent monospace pills. */
     static final class DefinesCard extends DsCard implements MeasurableCard {
         private final JPanel pills = new JPanel(new WrapPillLayout(UiTokens.SPACE_1, UiTokens.SPACE_1));
+        private final CopyButton copyButton;
         private Font baseFont;
+        private String copyText = "";
 
         DefinesCard() {
             super(Variant.SUBTLE, "Defines variables", null);
@@ -772,6 +979,9 @@ final class PlanPeekInspectorCards {
             if (getLayout() instanceof BorderLayout layout) {
                 layout.setVgap(CARD_GAP_V);
             }
+            titleLabel().setVerticalAlignment(SwingConstants.CENTER);
+            copyButton = blockCopyButton("Defines variables", this::copyableText);
+            setHeaderTrailing(copyButton);
             pills.setOpaque(false);
             body().add(pills, BorderLayout.CENTER);
             setVariables(List.of());
@@ -779,14 +989,31 @@ final class PlanPeekInspectorCards {
         }
 
         void setVariables(List<String> names) {
+            copyButton.clearFeedback();
             pills.removeAll();
+            List<String> formatted = new ArrayList<>(names.size());
             for (String name : names) {
-                DsPill pill = new DsPill(plain("${" + name + "}"), DsPill.Tone.ACCENT).monoFont();
+                String token = plain("${" + name + "}");
+                formatted.add(token);
+                DsPill pill = new DsPill(token, DsPill.Tone.ACCENT).monoFont();
                 pill.setFont(UiTokens.mono(baseFont, -1f));
                 pills.add(pill);
             }
-            setVisible(!names.isEmpty());
+            copyText = String.join(", ", formatted);
+            boolean visible = !names.isEmpty();
+            copyButton.setVisible(visible);
+            setVisible(visible);
             refreshTheme();
+        }
+
+        @Override
+        public String copyableTitle() {
+            return "Defines variables";
+        }
+
+        @Override
+        public String copyableText() {
+            return copyText;
         }
 
         @Override
@@ -815,6 +1042,7 @@ final class PlanPeekInspectorCards {
         public void applyFont(Font base) {
             baseFont = base;
             titleLabel().setFont(UiTokens.caption(base));
+            copyButton.applyFont(base);
             for (Component child : pills.getComponents()) {
                 child.setFont(UiTokens.mono(base, -1f));
             }
@@ -900,7 +1128,9 @@ final class PlanPeekInspectorCards {
     /** Review diff card showing red-strikethrough → green property diffs and deferred Java notices. */
     static final class ChangesDetailRow extends DsCard implements MeasurableCard {
         private final JPanel entries = new JPanel();
+        private final CopyButton copyButton;
         private Font baseFont;
+        private String copyText = "";
 
         ChangesDetailRow() {
             super(Variant.SUBTLE, "Changes", null);
@@ -909,6 +1139,9 @@ final class PlanPeekInspectorCards {
             if (getLayout() instanceof BorderLayout layout) {
                 layout.setVgap(CARD_GAP_V);
             }
+            titleLabel().setVerticalAlignment(SwingConstants.CENTER);
+            copyButton = blockCopyButton("Changes", this::copyableText);
+            setHeaderTrailing(copyButton);
             entries.setLayout(new BoxLayout(entries, BoxLayout.Y_AXIS));
             entries.setOpaque(false);
             body().add(entries, BorderLayout.CENTER);
@@ -917,11 +1150,24 @@ final class PlanPeekInspectorCards {
         }
 
         void setChanges(NodeChange change, boolean added) {
+            copyButton.clearFeedback();
             entries.removeAll();
+            StringBuilder formatted = new StringBuilder();
             if (change != null) {
                 change.properties().forEach(property -> {
                     entries.add(new ChangeDetailEntry(property, added, baseFont));
                     entries.add(Box.createVerticalStrut(UiTokens.SPACE_1));
+                    if (formatted.length() > 0) {
+                        formatted.append('\n');
+                    }
+                    String label = plain(PlanReviewCard.propertyLabel(property.name()));
+                    String after = property.displayAfter() == null ? "(none)" : plain(property.displayAfter());
+                    if (added) {
+                        formatted.append(label).append(": ").append(after);
+                    } else {
+                        String before = property.displayBefore() == null ? "(none)" : plain(property.displayBefore());
+                        formatted.append(label).append(": ").append(before).append(" → ").append(after);
+                    }
                 });
                 if (!change.deferredJavaClients().isEmpty()) {
                     entries.add(new ChangeDetailEntry(
@@ -929,12 +1175,31 @@ final class PlanPeekInspectorCards {
                             PlanReviewCard.JAVA_REQUEST_PARAMETERS_NOTICE,
                             baseFont));
                     entries.add(Box.createVerticalStrut(UiTokens.SPACE_1));
+                    if (formatted.length() > 0) {
+                        formatted.append('\n');
+                    }
+                    formatted.append(plain(PlanReviewCard.JAVA_REQUEST_PARAMETERS_LABEL))
+                            .append(": ")
+                            .append(plain(PlanReviewCard.JAVA_REQUEST_PARAMETERS_NOTICE));
                 }
             }
-            setVisible(change != null
-                    && (!change.properties().isEmpty() || !change.deferredJavaClients().isEmpty()));
+            copyText = formatted.toString();
+            boolean visible = change != null
+                    && (!change.properties().isEmpty() || !change.deferredJavaClients().isEmpty());
+            copyButton.setVisible(visible);
+            setVisible(visible);
             revalidate();
             repaint();
+        }
+
+        @Override
+        public String copyableTitle() {
+            return "Changes";
+        }
+
+        @Override
+        public String copyableText() {
+            return copyText;
         }
 
         @Override
@@ -973,6 +1238,7 @@ final class PlanPeekInspectorCards {
         public void applyFont(Font base) {
             baseFont = base;
             titleLabel().setFont(UiTokens.caption(base));
+            copyButton.applyFont(base);
             for (Component child : entries.getComponents()) {
                 if (child instanceof ChangeDetailEntry entry) {
                     entry.applyFont(base);
@@ -1089,7 +1355,9 @@ final class PlanPeekInspectorCards {
     /** Variables card with clickable source lineage navigation preserving warning foreground colors. */
     static final class VariablesDetailRow extends DsCard implements MeasurableCard {
         private final JPanel entries = new JPanel();
+        private final CopyButton copyButton;
         private Font baseFont;
+        private String copyText = "";
 
         VariablesDetailRow() {
             super(Variant.SUBTLE, "Variables", null);
@@ -1098,6 +1366,9 @@ final class PlanPeekInspectorCards {
             if (getLayout() instanceof BorderLayout layout) {
                 layout.setVgap(CARD_GAP_V);
             }
+            titleLabel().setVerticalAlignment(SwingConstants.CENTER);
+            copyButton = blockCopyButton("Variables", this::copyableText);
+            setHeaderTrailing(copyButton);
             entries.setLayout(new BoxLayout(entries, BoxLayout.Y_AXIS));
             entries.setOpaque(false);
             body().add(entries, BorderLayout.CENTER);
@@ -1110,15 +1381,41 @@ final class PlanPeekInspectorCards {
                 JMeterTreeNode node,
                 JMeterTreeNode root,
                 Consumer<JMeterTreeNode> onJump) {
+            copyButton.clearFeedback();
             entries.removeAll();
-            for (PlanPeekDetails.VariableUse variable : variables) {
+            StringBuilder formatted = new StringBuilder();
+            for (int i = 0; i < variables.size(); i++) {
+                PlanPeekDetails.VariableUse variable = variables.get(i);
+                if (i > 0) {
+                    entries.add(Box.createVerticalStrut(2));
+                    formatted.append('\n');
+                }
+                String sourceText = variable.confidence() == PlanPeekDetails.Confidence.UNDEFINED
+                        ? "not defined in this plan"
+                        : variable.confidence() == PlanPeekDetails.Confidence.POSSIBLE
+                                ? "possibly from " + variable.source() + " header"
+                                : variable.source();
+                formatted.append("${").append(plain(variable.name())).append("} ← ").append(plain(sourceText));
                 JMeterTreeNode sourceNode = variable.confidence() == PlanPeekDetails.Confidence.UNDEFINED
                         ? null : PlanPeekDetails.resolveVariableSource(variable.name(), node, root);
                 entries.add(new VariableLine(variable, sourceNode, onJump, baseFont));
             }
-            setVisible(!variables.isEmpty());
+            copyText = formatted.toString();
+            boolean visible = !variables.isEmpty();
+            copyButton.setVisible(visible);
+            setVisible(visible);
             revalidate();
             repaint();
+        }
+
+        @Override
+        public String copyableTitle() {
+            return "Variables";
+        }
+
+        @Override
+        public String copyableText() {
+            return copyText;
         }
 
         @Override
@@ -1155,6 +1452,7 @@ final class PlanPeekInspectorCards {
         public void applyFont(Font base) {
             baseFont = base;
             titleLabel().setFont(UiTokens.caption(base));
+            copyButton.applyFont(base);
             for (Component component : entries.getComponents()) {
                 if (component instanceof VariableLine line) {
                     line.applyFont(base);

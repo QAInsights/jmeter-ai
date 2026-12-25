@@ -485,6 +485,31 @@ public class RichComposerPane extends JTextPane {
         }
     }
 
+    /** Inserts an element mention as an atomic inline pill replacing the current selection or at the caret. */
+    public void insertElementMentionAtCaret(ElementMention mention) {
+        if (mention == null) {
+            return;
+        }
+        try {
+            Document document = getDocument();
+            String text = document.getText(0, document.getLength());
+            int start = Math.max(0, Math.min(getSelectionStart(), getSelectionEnd()));
+            int end = Math.min(text.length(), Math.max(getSelectionStart(), getSelectionEnd()));
+            boolean needsLeadingSpace = start > 0 && !isSeparator(text.charAt(start - 1));
+            if (needsLeadingSpace) {
+                document.insertString(start, " ", null);
+                start++;
+                end++;
+                text = document.getText(0, document.getLength());
+            }
+            boolean whitespaceAlreadyAfter = end < text.length()
+                    && isSeparator(text.charAt(end));
+            insertElementMentionRange(start, end, mention, whitespaceAlreadyAfter ? null : " ");
+        } catch (BadLocationException e) {
+            // The document changed under the caret; leaving the typed text intact is safest.
+        }
+    }
+
     /** Converts pasted or programmatically set links, including a link at the document end. */
     public void tokenizePastedLinks() {
         tokenizeLinks(true);
