@@ -17,29 +17,30 @@ final class CopyButton extends QuietButton {
     private final String idleLabel;
     private final String idleTooltip;
     private final String idleAccessibleName;
+    private final String copiedAccessibleName;
     private final int iconSize;
     private final boolean showLabel;
     private boolean copied;
 
     static CopyButton forCode(String code) {
         return new CopyButton(
-                true, "Copy", "Copy code to clipboard", "Copy code",
+                true, "Copy", "Copy code to clipboard", "Copy code", "Copied code",
                 UiTokens.MESSAGE_ACTION_ICON_SIZE, 0, () -> code);
     }
 
     static CopyButton forMessage(Supplier<String> text) {
         return new CopyButton(
-                false, "", "Copy this message", "Copy message",
+                false, "", "Copy this message", "Copy message", "Copied message",
                 UiTokens.MESSAGE_ACTION_ICON_SIZE, UiTokens.MESSAGE_ACTION_SIZE, text);
     }
 
     static CopyButton compactIcon(
             int buttonSize, int iconSize, String tooltip, String accessibleName, Supplier<String> text) {
-        return new CopyButton(false, "", tooltip, accessibleName, iconSize, buttonSize, text);
+        return new CopyButton(false, "", tooltip, accessibleName, "Copied", iconSize, buttonSize, text);
     }
 
     static CopyButton compactLabeled(String label, String tooltip, Supplier<String> text) {
-        return new CopyButton(true, label, tooltip, label, 12, 0, text);
+        return new CopyButton(true, label, tooltip, label, "Copied", 12, 0, text);
     }
 
     private CopyButton(
@@ -47,6 +48,7 @@ final class CopyButton extends QuietButton {
             String idleLabel,
             String idleTooltip,
             String idleAccessibleName,
+            String copiedAccessibleName,
             int iconSize,
             int buttonSize,
             Supplier<String> text) {
@@ -55,6 +57,7 @@ final class CopyButton extends QuietButton {
         this.idleLabel = idleLabel == null ? "" : idleLabel;
         this.idleTooltip = idleTooltip == null ? "Copy" : idleTooltip;
         this.idleAccessibleName = idleAccessibleName == null ? "Copy" : idleAccessibleName;
+        this.copiedAccessibleName = copiedAccessibleName == null ? "Copied" : copiedAccessibleName;
         this.iconSize = iconSize;
         this.textSupplier = text;
         compact();
@@ -134,7 +137,7 @@ final class CopyButton extends QuietButton {
             setText(active ? "Copied" : idleLabel);
         }
         setToolTipText(active ? "Copied" : idleTooltip);
-        getAccessibleContext().setAccessibleName(active ? "Copied" : idleAccessibleName);
+        getAccessibleContext().setAccessibleName(active ? copiedAccessibleName : idleAccessibleName);
         if (getParent() != null) {
             // Message actions stay visible for the whole confirmation.
             getParent().repaint();
