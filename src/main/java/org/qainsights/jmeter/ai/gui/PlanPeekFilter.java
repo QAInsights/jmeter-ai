@@ -133,7 +133,7 @@ final class PlanPeekFilter {
             return false;
         }
         boolean category = switch (activeFilter) {
-            case "requests" -> live != null && live.getTestElement() instanceof Sampler;
+            case "requests" -> isRequestNode(live, row);
             case "warnings" -> live != null && warnings.contains(live);
             case "changes" -> row != null && row.marker != null;
             default -> true;
@@ -174,5 +174,28 @@ final class PlanPeekFilter {
             return haystack.toString().toLowerCase(Locale.ROOT).contains(normalizedQuery);
         }
         return false;
+    }
+
+    private static boolean isRequestNode(JMeterTreeNode live, PlanPeekChanges.PeekRow row) {
+        if (live != null) {
+            return live.getTestElement() instanceof Sampler;
+        }
+        if (row == null || row.change == null) {
+            return false;
+        }
+        String className = row.change.className();
+        if (className == null || className.isBlank()) {
+            return false;
+        }
+        if (className.indexOf('.') >= 0) {
+            try {
+                Class<?> resolved = Class.forName(className, false, PlanPeekFilter.class.getClassLoader());
+                return Sampler.class.isAssignableFrom(resolved);
+            } catch (Throwable ignored) {
+                // Fall back to class-name heuristic when the class isn't on the classpath.
+            }
+        }
+        String lower = className.toLowerCase(Locale.ROOT);
+        return lower.contains("sampler") || lower.contains("http request") || lower.equals("httprequest");
     }
 }

@@ -261,9 +261,11 @@ public final class PlanPeekDetails {
             if (size.isBlank()) {
                 return "";
             }
+            String field = assertionFieldLabel(assertion.getTestField());
             String op = sizeOperatorSymbol(assertion.getCompOper());
-            String middle = op.isEmpty() ? " " : " " + op + " ";
-            return assertionFieldLabel(assertion.getTestField()) + middle + size + " bytes";
+            String prefix = field.isEmpty() ? "" : field + " ";
+            String opPrefix = op.isEmpty() ? "" : op + " ";
+            return prefix + opPrefix + size + " bytes";
         }
         if (element instanceof JSONPathAssertion assertion) {
             String path = assertion.getJsonPath();
@@ -1604,30 +1606,42 @@ public final class PlanPeekDetails {
     /** Headers from the sampler's own Header Manager plus enabled ancestor managers; nearer wins per name. */
     private static List<Entry> mergedHeaders(JMeterTreeNode samplerNode) {
         List<HeaderManager> managers = new ArrayList<>();
+        Set<HeaderManager> seenManagers = Collections.newSetFromMap(new IdentityHashMap<>());
         for (int i = 0; i < samplerNode.getChildCount(); i++) {
             if (samplerNode.getChildAt(i) instanceof JMeterTreeNode child
-                    && child.getTestElement() instanceof HeaderManager headerManager && child.isEnabled()) {
+                    && child.getTestElement() instanceof HeaderManager headerManager
+                    && child.isEnabled()
+                    && seenManagers.add(headerManager)) {
                 managers.add(headerManager);
             }
         }
-        for (JMeterTreeNode ancestor = samplerNode;
+        for (JMeterTreeNode ancestor = samplerNode.getParent() instanceof JMeterTreeNode parent ? parent : null;
                 ancestor != null;
                 ancestor = ancestor.getParent() instanceof JMeterTreeNode parent ? parent : null) {
             for (int i = 0; i < ancestor.getChildCount(); i++) {
                 if (ancestor.getChildAt(i) instanceof JMeterTreeNode child
                         && child.getTestElement() instanceof HeaderManager headerManager
-                        && isEnabledInTree(child)) {
+                        && isEnabledInTree(child)
+                        && seenManagers.add(headerManager)) {
                     managers.add(headerManager);
                 }
             }
         }
-        java.util.Map<String, Entry> byName = new LinkedHashMap<>();
+        List<Entry> merged = new ArrayList<>();
+        Set<String> claimedByNearerManagers = new java.util.HashSet<>();
         for (HeaderManager manager : managers) {
-            for (Entry entry : headerEntries(manager)) {
-                byName.putIfAbsent(entry.label().toLowerCase(java.util.Locale.ROOT), entry);
+            List<Entry> entries = headerEntries(manager);
+            for (Entry entry : entries) {
+                String key = entry.label().toLowerCase(java.util.Locale.ROOT);
+                if (!claimedByNearerManagers.contains(key)) {
+                    merged.add(entry);
+                }
+            }
+            for (Entry entry : entries) {
+                claimedByNearerManagers.add(entry.label().toLowerCase(java.util.Locale.ROOT));
             }
         }
-        return List.copyOf(byName.values());
+        return List.copyOf(merged);
     }
 
     private static List<ExtractorUse> extractorUses(JMeterTreeNode node) {

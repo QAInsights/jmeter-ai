@@ -1919,6 +1919,146 @@ class PlanPeekPanelTest {
         });
     }
 
+    @Test
+    void requestsFilterIncludesPendingAdditionSamplersAndExcludesNonSamplers() {
+        PlanPeekChangesTest.Fixture fixture = PlanPeekChangesTest.fixture();
+        NodeChange existingAdded = fixture.preview().changes().groups().stream()
+                .flatMap(g -> g.nodes().stream())
+                .filter(c -> c.kinds().contains(Kind.ADDED))
+                .findFirst()
+                .orElseThrow();
+        var samplerId = new PlanChangeSet.NodeId(java.util.UUID.randomUUID());
+        var headerId = new PlanChangeSet.NodeId(java.util.UUID.randomUUID());
+        var addedSampler = new NodeChange(
+                samplerId, Set.of(Kind.ADDED), "New Login", HTTPSamplerProxy.class.getName(),
+                null, existingAdded.after(), List.of(), existingAdded.afterPath(), List.of(), List.of());
+        var addedHeaders = new NodeChange(
+                headerId, Set.of(Kind.ADDED), "New Headers",
+                org.apache.jmeter.protocol.http.control.HeaderManager.class.getName(),
+                null, existingAdded.after(), List.of(), existingAdded.afterPath(), List.of(), List.of());
+        PlanPreview preview = new PlanPreview(
+                new PlanChangeSet(List.of(new Group(
+                        samplerId, List.of(addedSampler, addedHeaders), Set.of()))),
+                fixture.liveNodes());
+        var overlay = PlanPeekChanges.build(fixture.root(), preview);
+        PlanPeekFilter.Result filtered = PlanPeekFilter.build(
+                overlay.getRoot(), fixture.root(), "", "requests", java.util.Set.of());
+
+        assertTrue(containsLabelInTreeModel(filtered.model().getRoot(), "New Login"),
+                "pending HTTP sampler addition should match Requests filter");
+        assertFalse(containsLabelInTreeModel(filtered.model().getRoot(), "New Headers"),
+                "pending HeaderManager addition should not match Requests filter");
+    }
+
+    @Test
+    void inspectorNavigationLinksAreKeyboardAccessible() throws Exception {
+        onEdt(() -> {
+            JMeterTreeNode root = new JMeterTreeNode(new TestPlan("Plan"), null);
+            org.apache.jmeter.control.TestFragmentController fragmentElement =
+                    new org.apache.jmeter.control.TestFragmentController();
+            fragmentElement.setName("Shared Auth");
+            JMeterTreeNode fragmentNode = new JMeterTreeNode(fragmentElement, null);
+            root.add(fragmentNode);
+
+            org.apache.jmeter.config.Arguments vars = new org.apache.jmeter.config.Arguments();
+            vars.setName("Env Vars");
+            vars.addArgument("token", "abc");
+            JMeterTreeNode varsNode = new JMeterTreeNode(vars, null);
+            root.add(varsNode);
+
+            java.util.concurrent.atomic.AtomicReference<JMeterTreeNode> jumped =
+                    new java.util.concurrent.atomic.AtomicReference<>();
+
+            var targetEntry = new PlanPeekDetails.Entry("Target", "Shared Auth", false);
+            var kvCard = new PlanPeekInspectorCards.KeyValueCard(
+                    "Module",
+                    List.of(targetEntry),
+                    e -> fragmentNode,
+                    jumped::set);
+            javax.swing.JTextArea moduleLink = findTextArea(kvCard, "Shared Auth");
+            assertNotNull(moduleLink);
+            assertTrue(moduleLink.isFocusable(), "module link must be keyboard focusable");
+            assertEquals("Jump to Shared Auth", moduleLink.getAccessibleContext().getAccessibleName());
+            Object enterKey = moduleLink.getInputMap(javax.swing.JComponent.WHEN_FOCUSED)
+                    .get(javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ENTER, 0));
+            assertNotNull(enterKey, "module link must bind Enter");
+            moduleLink.getActionMap().get(enterKey)
+                    .actionPerformed(new java.awt.event.ActionEvent(moduleLink, 0, "enter"));
+            assertSame(fragmentNode, jumped.get());
+
+            jumped.set(null);
+            var variablesCard = new PlanPeekInspectorCards.VariablesDetailRow();
+            var varUse = new PlanPeekDetails.VariableUse("token", "Env Vars", PlanPeekDetails.Confidence.CONFIRMED);
+            variablesCard.setVariables(List.of(varUse), root, root, jumped::set);
+            JLabel varLink = findLabel(variablesCard, "Env Vars");
+            assertNotNull(varLink);
+            assertTrue(varLink.isFocusable(), "variable source link must be keyboard focusable");
+            assertEquals("Jump to Env Vars", varLink.getAccessibleContext().getAccessibleName());
+            Object spaceKey = varLink.getInputMap(javax.swing.JComponent.WHEN_FOCUSED)
+                    .get(javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_SPACE, 0));
+            assertNotNull(spaceKey, "variable source link must bind Space");
+            varLink.getActionMap().get(spaceKey)
+                    .actionPerformed(new java.awt.event.ActionEvent(varLink, 0, "space"));
+            assertSame(varsNode, jumped.get());
+        });
+    }
+
+    @Test
+    void footerLayoutReservesHeightWhenActionsWrapAtNarrowWidth() throws Exception {
+        onEdt(() -> {
+            JMeterTreeModel model = new JMeterTreeModel(new TestPlan("Plan"));
+            JMeterTreeNode root = (JMeterTreeNode) model.getRoot();
+            JMeterTreeNode plan = (JMeterTreeNode) root.getChildAt(0);
+            ThreadGroup tg = new ThreadGroup();
+            tg.setName("Users");
+            tg.setSamplerController(new org.apache.jmeter.control.LoopController());
+            JMeterTreeNode tgNode = new JMeterTreeNode(tg, model);
+            model.insertNodeInto(tgNode, plan, 0);
+            HTTPSamplerProxy sampler = new HTTPSamplerProxy();
+            sampler.setName("Req");
+            sampler.setPath("/${missingVar}");
+            model.insertNodeInto(new JMeterTreeNode(sampler, model), tgNode, 0);
+
+            GuiPackage gui = mock(GuiPackage.class);
+            when(gui.getTreeModel()).thenReturn(model);
+            when(gui.getGui(any(TestElement.class))).thenReturn(mock(JMeterGUIComponent.class));
+            try (var singleton = mockStatic(GuiPackage.class)) {
+                singleton.when(GuiPackage::getInstance).thenReturn(gui);
+                JPanel host = new JPanel(new BorderLayout());
+                PlanPeekPanel panel = new PlanPeekPanel(() -> { }, () -> { }, () -> 0);
+                host.add(panel, BorderLayout.CENTER);
+                JFrame frame = new JFrame();
+                frame.setContentPane(host);
+                frame.setSize(180, 400);
+                frame.setVisible(true);
+                try {
+                    panel.open();
+                    frame.validate();
+                    layoutDeep(panel);
+                    JLabel census = findLabelMatching(panel, java.util.regex.Pattern.compile("1 group"));
+                    assertNotNull(census);
+                    Container footer = census.getParent();
+                    while (footer != null && !(footer.getLayout() != null
+                            && footer.getLayout().getClass().getSimpleName().equals("FooterLayout"))) {
+                        footer = footer.getParent();
+                    }
+                    assertNotNull(footer, "footer with FooterLayout should exist");
+                    int narrowPreferredHeight = footer.getPreferredSize().height;
+                    frame.setSize(520, 400);
+                    frame.validate();
+                    layoutDeep(panel);
+                    int widePreferredHeight = footer.getPreferredSize().height;
+                    assertTrue(narrowPreferredHeight > widePreferredHeight,
+                            "wrapped narrow footer (" + narrowPreferredHeight
+                                    + ") should reserve more height than single-row wide footer ("
+                                    + widePreferredHeight + ")");
+                } finally {
+                    frame.dispose();
+                }
+            }
+        });
+    }
+
     private static String readClipboardText() {
         try {
             Object data = java.awt.Toolkit.getDefaultToolkit().getSystemClipboard()

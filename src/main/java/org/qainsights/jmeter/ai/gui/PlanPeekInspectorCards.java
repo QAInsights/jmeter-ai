@@ -13,6 +13,10 @@ import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Insets;
 import java.awt.LayoutManager;
+import java.awt.event.ActionEvent;
+import java.awt.event.FocusAdapter;
+import java.awt.event.FocusEvent;
+import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.util.ArrayList;
@@ -22,14 +26,17 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
+import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.Icon;
+import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JTextArea;
 import javax.swing.JTextPane;
+import javax.swing.KeyStroke;
 import javax.swing.SwingConstants;
 import javax.swing.plaf.TextUI;
 import javax.swing.text.BadLocationException;
@@ -566,7 +573,7 @@ final class PlanPeekInspectorCards {
                 PlanPeekDetails.Entry entry = entries.get(i);
                 String displayValue = entry.value() == null ? "" : entry.value();
                 if (entry.masked()) {
-                    displayValue = PlanPeekDetails.maskSecret(displayValue);
+                    displayValue = PlanPeekDetails.maskSecret(entry.label(), displayValue);
                 }
                 formatted.append(plain(entry.label())).append(": ").append(plain(displayValue));
                 JMeterTreeNode target = linkResolver == null ? null : linkResolver.apply(entry);
@@ -665,6 +672,7 @@ final class PlanPeekInspectorCards {
         private final JTextArea valueArea;
         private final boolean clickable;
         private boolean hovered;
+        private boolean focused;
 
         KeyValueLine(
                 PlanPeekDetails.Entry entry,
@@ -682,8 +690,25 @@ final class PlanPeekInspectorCards {
             valueArea = readOnlyArea(UiTokens.mono(null, -1f));
             valueArea.setText(plain(displayValue));
             if (clickable) {
+                String accessibleLabel = "Jump to " + plain(target.getName());
                 valueArea.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-                valueArea.setToolTipText("Jump to " + plain(target.getName()));
+                valueArea.setToolTipText(accessibleLabel);
+                valueArea.setFocusable(true);
+                valueArea.getAccessibleContext().setAccessibleName(accessibleLabel);
+                bindKeyboardActivation(valueArea, () -> onJump.accept(target));
+                valueArea.addFocusListener(new FocusAdapter() {
+                    @Override
+                    public void focusGained(FocusEvent event) {
+                        focused = true;
+                        refreshTheme();
+                    }
+
+                    @Override
+                    public void focusLost(FocusEvent event) {
+                        focused = false;
+                        refreshTheme();
+                    }
+                });
                 MouseAdapter jumper = new MouseAdapter() {
                     @Override
                     public void mouseClicked(MouseEvent event) {
@@ -746,7 +771,7 @@ final class PlanPeekInspectorCards {
         void refreshTheme() {
             keyLabel.setForeground(ThemeColors.secondaryText());
             if (clickable) {
-                valueArea.setForeground(hovered ? ThemeColors.foreground() : ThemeColors.accent());
+                valueArea.setForeground((hovered || focused) ? ThemeColors.foreground() : ThemeColors.accent());
             } else {
                 valueArea.setForeground(ThemeColors.foreground());
             }
@@ -1462,6 +1487,20 @@ final class PlanPeekInspectorCards {
         }
     }
 
+    private static void bindKeyboardActivation(JComponent component, Runnable action) {
+        String actionKey = "peekLinkActivate";
+        component.getInputMap(JComponent.WHEN_FOCUSED)
+                .put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), actionKey);
+        component.getInputMap(JComponent.WHEN_FOCUSED)
+                .put(KeyStroke.getKeyStroke(KeyEvent.VK_SPACE, 0), actionKey);
+        component.getActionMap().put(actionKey, new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent event) {
+                action.run();
+            }
+        });
+    }
+
     private static final class VariableLine extends JPanel {
         private final JLabel name;
         private final JLabel arrow = new JLabel(" ← ");
@@ -1470,6 +1509,7 @@ final class PlanPeekInspectorCards {
         private final boolean possible;
         private final boolean clickable;
         private boolean hovered;
+        private boolean focused;
 
         VariableLine(
                 PlanPeekDetails.VariableUse variable,
@@ -1490,7 +1530,26 @@ final class PlanPeekInspectorCards {
                     : possible ? "possibly from " + variable.source() + " header" : variable.source();
             source.setFullText(sourceText);
             if (clickable) {
+                String accessibleLabel = "Jump to " + plain(sourceNode.getName());
                 source.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+                source.setFocusable(true);
+                source.getAccessibleContext().setAccessibleName(accessibleLabel);
+                bindKeyboardActivation(source, () -> onJump.accept(sourceNode));
+                source.addFocusListener(new FocusAdapter() {
+                    @Override
+                    public void focusGained(FocusEvent event) {
+                        focused = true;
+                        source.setUnderline(true);
+                        refreshTheme();
+                    }
+
+                    @Override
+                    public void focusLost(FocusEvent event) {
+                        focused = false;
+                        source.setUnderline(hovered);
+                        refreshTheme();
+                    }
+                });
                 source.addMouseListener(new MouseAdapter() {
                     @Override
                     public void mouseClicked(MouseEvent event) {
@@ -1507,7 +1566,7 @@ final class PlanPeekInspectorCards {
                     @Override
                     public void mouseExited(MouseEvent event) {
                         hovered = false;
-                        source.setUnderline(false);
+                        source.setUnderline(focused);
                         refreshTheme();
                     }
                 });
@@ -1533,7 +1592,7 @@ final class PlanPeekInspectorCards {
             arrow.setForeground(ThemeColors.secondaryText());
             if (undefined || possible) {
                 source.setForeground(ThemeColors.warning());
-            } else if (clickable && hovered) {
+            } else if (clickable && (hovered || focused)) {
                 source.setForeground(ThemeColors.accent());
             } else {
                 source.setForeground(ThemeColors.secondaryText());

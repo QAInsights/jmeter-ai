@@ -540,8 +540,11 @@ final class PlanPeekPanel extends JPanel {
                         : parent.getWidth();
                 int available = width > 0 ? Math.max(0, width - insets.left - insets.right) : Integer.MAX_VALUE;
                 boolean wrap = leftSize.width + UiTokens.SPACE_2 + rightSize.width > available;
+                int rightHeight = (wrap && right instanceof Container container && available < Integer.MAX_VALUE)
+                        ? HeaderLayout.wrappedHeight(container, available)
+                        : rightSize.height;
                 int totalHeight = wrap
-                        ? leftSize.height + UiTokens.SPACE_1 + rightSize.height
+                        ? leftSize.height + UiTokens.SPACE_1 + rightHeight
                         : Math.max(leftSize.height, rightSize.height);
                 int totalWidth = leftSize.width + UiTokens.SPACE_2 + rightSize.width;
                 return new Dimension(totalWidth + insets.left + insets.right, totalHeight + insets.top + insets.bottom);
@@ -564,7 +567,10 @@ final class PlanPeekPanel extends JPanel {
                 Dimension rightSize = right.getPreferredSize();
                 boolean wrap = leftSize.width + UiTokens.SPACE_2 + rightSize.width > availableWidth;
                 if (wrap) {
-                    int rightHeight = Math.min(availableHeight, rightSize.height);
+                    int measuredRightHeight = right instanceof Container container
+                            ? HeaderLayout.wrappedHeight(container, availableWidth)
+                            : rightSize.height;
+                    int rightHeight = Math.min(availableHeight, measuredRightHeight);
                     int leftHeight = Math.max(0, Math.min(leftSize.height, availableHeight - rightHeight - UiTokens.SPACE_1));
                     left.setBounds(insets.left, insets.top, availableWidth, leftHeight);
                     right.setBounds(insets.left, insets.top + leftHeight + UiTokens.SPACE_1,

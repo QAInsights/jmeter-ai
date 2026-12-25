@@ -1356,6 +1356,78 @@ class PlanPeekDetailsTest {
         assertEquals(1, PlanPeekDetails.census(root).warnings());
     }
 
+    @Test
+    void mergedHeadersKeepsDuplicateEntriesWithinSingleManagerAndOverridesAncestors() {
+        JMeterTreeNode root = node(new TestPlan("Plan"));
+        JMeterTreeNode group = node(new ThreadGroup());
+        root.add(group);
+
+        org.apache.jmeter.protocol.http.control.HeaderManager ancestor =
+                new org.apache.jmeter.protocol.http.control.HeaderManager();
+        ancestor.add(new org.apache.jmeter.protocol.http.control.Header("x-trace", "ancestor-trace"));
+        ancestor.add(new org.apache.jmeter.protocol.http.control.Header("Accept", "*/*"));
+        group.add(node(ancestor));
+
+        HTTPSamplerProxy sampler = new HTTPSamplerProxy();
+        sampler.setMethod("GET");
+        sampler.setPath("/trace");
+        JMeterTreeNode samplerNode = node(sampler);
+        group.add(samplerNode);
+
+        org.apache.jmeter.protocol.http.control.HeaderManager local =
+                new org.apache.jmeter.protocol.http.control.HeaderManager();
+        local.add(new org.apache.jmeter.protocol.http.control.Header("X-Trace", "first"));
+        local.add(new org.apache.jmeter.protocol.http.control.Header("X-Trace", "second"));
+        samplerNode.add(node(local));
+
+        List<PlanPeekDetails.Entry> headers = PlanPeekDetails.inspect(samplerNode, root).headers();
+        assertEquals(3, headers.size(), headers.toString());
+        assertEquals(2, headers.stream().filter(h -> "X-Trace".equals(h.label())).count());
+        assertTrue(headers.stream().anyMatch(h -> "first".equals(h.value())));
+        assertTrue(headers.stream().anyMatch(h -> "second".equals(h.value())));
+        assertFalse(headers.stream().anyMatch(h -> "ancestor-trace".equals(h.value())));
+        assertTrue(headers.stream().anyMatch(h -> "Accept".equals(h.label()) && "*/*".equals(h.value())));
+    }
+
+    @Test
+    void maskSecretPreservesAuthSchemeOnlyOnAuthorizationHeaders() {
+        assertEquals("••••••••", PlanPeekDetails.maskSecret("Bearer super-secret"));
+        assertEquals("••••••••", PlanPeekDetails.maskSecret("Password", "my pass phrase"));
+        assertEquals("••••••••", PlanPeekDetails.maskSecret("X-Api-Key", "Bearer secret-key"));
+        assertEquals("Bearer ••••••••", PlanPeekDetails.maskSecret("Authorization", "Bearer super-secret"));
+        assertEquals("Basic ••••••••", PlanPeekDetails.maskSecret("Proxy-Authorization", "Basic dXNlcjpwYXNz"));
+        assertEquals("••••••••", PlanPeekDetails.maskSecret("Authorization", "opaque-token-without-scheme"));
+    }
+
+    @Test
+    void inspectsSizeAssertionOperatorsJsonPathAndGaussianTimerRange() {
+        JMeterTreeNode root = node(new TestPlan("Plan"));
+
+        org.apache.jmeter.assertions.SizeAssertion size = new org.apache.jmeter.assertions.SizeAssertion();
+        size.setAllowedSize(1024L);
+        size.setCompOper(org.apache.jmeter.assertions.SizeAssertion.LESSTHANEQUAL);
+        assertEquals("≤ 1024 bytes", PlanPeekDetails.summary(size));
+        String sizeDump = PlanPeekDetails.inspect(node(size), root).sections().toString();
+        assertTrue(sizeDump.contains("Less than or equal"), sizeDump);
+        assertTrue(sizeDump.contains("1024 bytes"), sizeDump);
+
+        org.apache.jmeter.assertions.JSONPathAssertion json = new org.apache.jmeter.assertions.JSONPathAssertion();
+        json.setJsonPath("$.status");
+        json.setExpectedValue("ok");
+        json.setJsonValidationBool(true);
+        assertEquals("$.status", PlanPeekDetails.summary(json));
+        String jsonDump = PlanPeekDetails.inspect(node(json), root).sections().toString();
+        assertTrue(jsonDump.contains("$.status"), jsonDump);
+        assertTrue(jsonDump.contains("ok"), jsonDump);
+
+        org.apache.jmeter.timers.GaussianRandomTimer timer = new org.apache.jmeter.timers.GaussianRandomTimer();
+        timer.setDelay("300");
+        timer.setRange(75.0);
+        assertEquals("300 ms ± 75.0 ms", PlanPeekDetails.summary(timer));
+        String timerDump = PlanPeekDetails.inspect(node(timer), root).sections().toString();
+        assertTrue(timerDump.contains("75.0 ms"), timerDump);
+    }
+
     private static JMeterTreeNode node(TestElement element) {
         return new JMeterTreeNode(element, null);
     }
