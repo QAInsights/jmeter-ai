@@ -178,7 +178,7 @@ public class JMeterElementIntellisenseProvider {
         return new ElementMention(name, type, parentPath);
     }
 
-    static String friendlyType(TestElement element) {
+    public static String friendlyType(TestElement element) {
         String guiClass = element.getPropertyAsString(TestElement.GUI_CLASS);
         return JMeterElementLabels.forClassName(guiClass == null || guiClass.isBlank()
                 ? element.getClass().getSimpleName() : guiClass);

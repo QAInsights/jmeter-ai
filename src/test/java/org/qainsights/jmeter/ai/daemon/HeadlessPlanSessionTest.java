@@ -9,12 +9,17 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import org.apache.jmeter.config.Arguments;
 import org.apache.jmeter.control.LoopController;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
+import org.apache.jmeter.protocol.http.control.Header;
+import org.apache.jmeter.protocol.http.control.HeaderManager;
 import org.apache.jmeter.protocol.http.sampler.HTTPSamplerProxy;
 import org.apache.jmeter.protocol.java.sampler.JSR223Sampler;
 import org.apache.jmeter.protocol.java.sampler.JavaSampler;
+import org.apache.jmeter.testelement.TestElement;
 import org.apache.jmeter.threads.ThreadGroup;
 import org.apache.jmeter.util.JMeterUtils;
 import org.junit.jupiter.api.BeforeAll;
@@ -104,6 +109,86 @@ class HeadlessPlanSessionTest {
         ObjectNode snapshot = session.snapshotJson(null);
         assertEquals(saved.toString(), snapshot.path("planPath").asText());
         assertTrue(snapshot.path("root").path("children").size() > 0);
+    }
+
+    @Test
+    void elementDetailsCarryInspectorDataWithMaskedSecretsAndJumpTargets() {
+        HeadlessPlanSession session = new HeadlessPlanSession();
+        JMeterTreeNode plan = (JMeterTreeNode) session.root().getChildAt(0);
+        JMeterTreeNode group = insert(session, new ThreadGroup(), "Users", plan);
+        Arguments variables = new Arguments();
+        variables.addArgument("host", "example.com");
+        insert(session, variables, "Shared variables", plan);
+        HTTPSamplerProxy request = new HTTPSamplerProxy();
+        request.setMethod("GET");
+        request.setDomain("${host}");
+        request.setPath("/orders/${orderId}");
+        JMeterTreeNode requestNode = insert(session, request, "Get order", group);
+        HeaderManager headers = new HeaderManager();
+        headers.add(new Header("Authorization", "Bearer abc123"));
+        insert(session, headers, "Headers", requestNode);
+
+        ObjectNode details = session.elementDetailsJson("Test Plan/Users/Get order");
+        assertEquals("HTTP Request", details.path("typeLabel").asText());
+        assertEquals("Test Plan/Shared variables",
+                variable(details, "host").path("sourceId").asText());
+        assertEquals("UNDEFINED", variable(details, "orderId").path("confidence").asText());
+        assertFalse(variable(details, "orderId").has("sourceId"));
+        assertEquals("Settings", details.at("/inspection/sections/0/title").asText());
+        assertEquals("Bearer ••••••••", details.at("/inspection/headers/0/value").asText());
+        assertFalse(details.path("inspection").toString().contains("abc123"));
+
+        ObjectNode snapshot = session.snapshotJson(null);
+        assertEquals(1, snapshot.path("undefinedVariables").asInt());
+        assertTrue(snapshot.at("/root/children/0/children/0/children/0/warning").asBoolean());
+        assertFalse(snapshot.at("/root/children/0/children/0/warning").asBoolean());
+        assertEquals("Test Plan/Users/Get order",
+                session.searchJson("ORDERID").at("/ids/0").asText());
+    }
+
+    @Test
+    void snapshotShowsPendingChangesInTheirProposedPosition() {
+        HeadlessPlanSession session = new HeadlessPlanSession();
+        JMeterTreeNode plan = (JMeterTreeNode) session.root().getChildAt(0);
+        insert(session, new ThreadGroup(), "First", plan);
+        insert(session, new ThreadGroup(), "Second", plan);
+        PlanEditProposal proposal = session.captureProposal();
+        assertTrue(proposal.stage("rename_element", Map.of(
+                "element_id", "Test Plan/First", "new_name", "Renamed")).isSuccess());
+        assertTrue(proposal.stage("add_element", Map.of(
+                "element_type", "ThreadGroup", "parent_id", "Test Plan",
+                "name", "Third", "config", Map.of())).isSuccess());
+        proposal.review();
+
+        ObjectNode snapshot = session.snapshotJson(proposal.preview());
+        assertEquals(2, snapshot.path("pendingChanges").asInt());
+        ObjectNode renamed = (ObjectNode) snapshot.at("/root/children/0/children/0");
+        assertEquals("CHANGED", renamed.path("changeKind").asText());
+        assertEquals("First", renamed.at("/change/properties/0/before").asText());
+        assertEquals("Renamed", renamed.at("/change/properties/0/after").asText());
+        assertFalse(snapshot.at("/root/children/0/children/1").has("changeKind"));
+        ObjectNode added = (ObjectNode) snapshot.at("/root/children/0/children/2");
+        assertEquals("ADDED", added.path("changeKind").asText());
+        assertEquals("Third", added.path("name").asText());
+        assertTrue(added.path("id").asText().startsWith("staged:"));
+    }
+
+    private static JMeterTreeNode insert(HeadlessPlanSession session, TestElement element, String name,
+                                         JMeterTreeNode parent) {
+        element.setName(name);
+        element.setProperty(TestElement.TEST_CLASS, element.getClass().getName());
+        JMeterTreeNode node = new JMeterTreeNode(element, session.model());
+        session.model().insertNodeInto(node, parent, parent.getChildCount());
+        return node;
+    }
+
+    private static JsonNode variable(ObjectNode details, String name) {
+        for (JsonNode variable : details.path("variables")) {
+            if (name.equals(variable.path("name").asText())) {
+                return variable;
+            }
+        }
+        return fail("No variable " + name);
     }
 
     @Test

@@ -20,15 +20,17 @@ import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.Kind;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.NodeChange;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.NodeId;
+import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.PathEntry;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanPreview;
 
-final class PlanPeekChanges {
+/** Overlays a pending plan review on the live tree so proposed changes show in their final position. */
+public final class PlanPeekChanges {
     private static final Logger log = LoggerFactory.getLogger(PlanPeekChanges.class);
 
     private PlanPeekChanges() {
     }
 
-    static DefaultTreeModel build(JMeterTreeNode liveRoot, PlanPreview preview) {
+    public static DefaultTreeModel build(JMeterTreeNode liveRoot, PlanPreview preview) {
         Objects.requireNonNull(liveRoot);
         Objects.requireNonNull(preview);
 
@@ -70,6 +72,11 @@ final class PlanPeekChanges {
             model.insertNodeInto(row, parent, insertionIndex(parent, row, changesById, rowsById));
         }
         return model;
+    }
+
+    /** Describes a move target, for example {@code "Checkout › Login, position 2"}. */
+    public static String position(List<PathEntry> path, int index) {
+        return PlanReviewCard.position(path, index);
     }
 
     private static void addLiveChildren(PeekRow parent, JMeterTreeNode liveParent,
@@ -195,11 +202,11 @@ final class PlanPeekChanges {
         return null;
     }
 
-    static final class PeekRow extends DefaultMutableTreeNode {
-        final JMeterTreeNode live;
-        final NodeChange change;
+    public static final class PeekRow extends DefaultMutableTreeNode {
+        public final JMeterTreeNode live;
+        public final NodeChange change;
         final NodeId id;
-        final Kind marker;
+        public final Kind marker;
 
         private PeekRow(JMeterTreeNode live, NodeChange change, NodeId id, Kind marker) {
             super(live == null ? change : live);
