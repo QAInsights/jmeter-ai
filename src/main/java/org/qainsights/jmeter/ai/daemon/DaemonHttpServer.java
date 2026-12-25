@@ -97,8 +97,7 @@ public final class DaemonHttpServer implements AutoCloseable {
         this.agentRunner.setConnectorStoreSupplier(prefsAndConnectors::connectorStore);
         this.recordingManager = new DaemonRecordingManager(planSession, providers, eventBus);
         this.planSession.setOnPlanChanged(() -> {
-            PlanEditProposal active = agentRunner.activePreviewProposal();
-            eventBus.emit("plan_changed", planSession.snapshotJson(active == null ? null : active.preview()));
+            eventBus.emit("plan_changed", currentSnapshot());
         });
         ToolConfirmationGate mcpGate = (tool, args) ->
                 !org.qainsights.jmeter.ai.agent.AgentReviewMode.configured().confirmsDestructive()
@@ -225,6 +224,11 @@ public final class DaemonHttpServer implements AutoCloseable {
         sendJson(exchange, 200, reply);
     }
 
+    private ObjectNode currentSnapshot() {
+        PlanEditProposal active = agentRunner.activePreviewProposal();
+        return planSession.snapshotJson(active == null ? null : active.preview());
+    }
+
     private void routeApi(HttpExchange exchange, String method, String path) throws Exception {
         if ("GET".equals(method) && "/api/v1/health".equals(path)) {
             ObjectNode out = JSON.createObjectNode();
@@ -238,8 +242,7 @@ public final class DaemonHttpServer implements AutoCloseable {
             return;
         }
         if ("GET".equals(method) && "/api/v1/plan".equals(path)) {
-            PlanEditProposal active = agentRunner.activePreviewProposal();
-            ObjectNode out = planSession.snapshotJson(active == null ? null : active.preview());
+            ObjectNode out = currentSnapshot();
             if ("true".equalsIgnoreCase(queryParam(exchange, "includeXml"))) {
                 out.put("xml", planSession.serializeJmx());
             }
@@ -299,6 +302,24 @@ public final class DaemonHttpServer implements AutoCloseable {
                 return;
             }
             sendJson(exchange, 200, details);
+            return;
+        }
+        if ("GET".equals(method) && "/api/v1/plan/search".equals(path)) {
+            String query = queryParam(exchange, "q");
+            sendJson(exchange, 200, planSession.searchJson(query == null ? "" : query));
+            return;
+        }
+        if ("POST".equals(method) && "/api/v1/plan/element/enabled".equals(path)) {
+            JsonNode body = readJson(exchange);
+            String elementId = body.path("id").asText("");
+            if (!body.path("enabled").isBoolean()) {
+                throw new IllegalArgumentException("enabled must be true or false");
+            }
+            if (!planSession.setElementEnabled(elementId, body.path("enabled").asBoolean())) {
+                sendError(exchange, 404, "Element not found: " + elementId);
+                return;
+            }
+            sendJson(exchange, 200, currentSnapshot());
             return;
         }
         if ("POST".equals(method) && "/api/v1/plan/element/script".equals(path)) {

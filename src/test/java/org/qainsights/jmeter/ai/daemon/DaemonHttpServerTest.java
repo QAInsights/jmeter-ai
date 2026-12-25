@@ -168,6 +168,35 @@ class DaemonHttpServerTest {
         assertEquals("log.info('edited')", JSON.readTree(details.body()).path("script").asText());
     }
 
+    @Test
+    void searchesAndTogglesPlanElements() throws Exception {
+        String addPayload = JSON.writeValueAsString(Map.of(
+                "jsonrpc", "2.0", "id", 1, "method", "tools/call",
+                "params", Map.of("name", "add_element", "arguments", Map.of(
+                        "element_type", "ThreadGroup", "parent_id", "Test Plan",
+                        "name", "Users & Admins", "config", Map.of()))));
+        assertEquals(200, post("/mcp", addPayload).statusCode());
+
+        JsonNode found = JSON.readTree(get("/api/v1/plan/search?q=users%20%26").body());
+        assertEquals(1, found.path("ids").size());
+        String id = found.path("ids").get(0).asText();
+        assertEquals("Test Plan/Users & Admins", id);
+        assertEquals(0, JSON.readTree(get("/api/v1/plan/search?q=").body()).path("ids").size());
+
+        HttpResponse<String> disabled = post("/api/v1/plan/element/enabled",
+                JSON.writeValueAsString(Map.of("id", id, "enabled", false)));
+        assertEquals(200, disabled.statusCode());
+        assertFalse(JSON.readTree(get("/api/v1/plan/element?id=Test%20Plan%2FUsers%20%26%20Admins").body())
+                .path("enabled").asBoolean());
+
+        assertEquals(404, post("/api/v1/plan/element/enabled",
+                JSON.writeValueAsString(Map.of("id", "Nope", "enabled", false))).statusCode());
+        assertEquals(400, post("/api/v1/plan/element/enabled",
+                JSON.writeValueAsString(Map.of("id", id))).statusCode());
+        assertEquals(400, post("/api/v1/plan/element/enabled",
+                JSON.writeValueAsString(Map.of("id", "Test Plan", "enabled", false))).statusCode());
+    }
+
     private HttpResponse<String> get(String path) throws Exception {
         return client.send(HttpRequest.newBuilder(URI.create(server.url() + path))
                 .header("Authorization", "Bearer " + TOKEN)

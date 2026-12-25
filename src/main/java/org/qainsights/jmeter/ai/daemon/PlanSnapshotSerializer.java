@@ -2,13 +2,12 @@ package org.qainsights.jmeter.ai.daemon;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.IdentityHashMap;
-import java.util.LinkedHashMap;
+import java.util.Enumeration;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
+import java.util.Set;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -37,9 +36,13 @@ import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.NodeId;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.PathEntry;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.PropertyChange;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanPreview;
+import org.qainsights.jmeter.ai.gui.PlanPeekChanges;
+import org.qainsights.jmeter.ai.gui.PlanPeekChanges.PeekRow;
 import org.qainsights.jmeter.ai.gui.PlanPeekDetails;
+import org.qainsights.jmeter.ai.intellisense.JMeterElementIntellisenseProvider;
 import org.qainsights.jmeter.ai.load.WorkloadPreflight;
 import org.qainsights.jmeter.ai.smoke.SmokeRunSnapshot;
+import org.qainsights.jmeter.ai.utils.JMeterElementLabels;
 import org.qainsights.jmeter.ai.utils.SafeText;
 
 /**
@@ -63,87 +66,120 @@ public final class PlanSnapshotSerializer {
         out.put("dirty", dirty);
         out.put("version", version);
 
-        Map<NodeId, NodeChange> changesById = new LinkedHashMap<>();
-        List<NodeChange> added = new ArrayList<>();
-        Map<JMeterTreeNode, NodeId> idsByLive = new IdentityHashMap<>();
-        if (preview != null) {
-            for (PlanChangeSet.Group group : preview.changes().groups()) {
-                for (NodeChange change : group.nodes()) {
-                    changesById.put(change.id(), change);
-                    if (change.kinds().contains(Kind.ADDED)) {
-                        added.add(change);
-                    }
-                }
-            }
-            preview.liveNodes().forEach((id, node) -> idsByLive.put(node, id));
-        }
-
+        Set<JMeterTreeNode> warnings = PlanPeekDetails.warningNodes(root);
         ElementIdResolver resolver = new ElementIdResolver();
-        Map<NodeId, ObjectNode> jsonById = new LinkedHashMap<>();
-        ObjectNode rootJson = serializeNode(root, resolver, idsByLive, changesById, jsonById);
+        if (preview == null) {
+            out.set("root", serializeNode(root, resolver, warnings));
+            out.put("pendingChanges", 0);
+        } else {
+            PeekRow overlay = (PeekRow) PlanPeekChanges.build(root, preview).getRoot();
+            out.set("root", serializeRow(overlay, resolver, warnings, preview, root));
+            out.put("pendingChanges", preview.changes().groups().stream().mapToInt(g -> g.nodes().size()).sum());
+        }
+        out.put("undefinedVariables", warnings.size());
+        return out;
+    }
 
-        if (!added.isEmpty()) {
-            added.sort(Comparator.comparingInt((NodeChange c) -> c.afterPath().size())
-                    .thenComparingInt(c -> c.after() == null ? 0 : c.after().index()));
-            for (NodeChange change : added) {
-                ObjectNode addedJson = serializeAddedNode(change);
-                jsonById.put(change.id(), addedJson);
+    /** Ids of the elements whose name, type, URL, variables, or property values contain {@code query}. */
+    public static ObjectNode serializeSearch(JMeterTreeNode root, String query) {
+        ObjectNode out = JSON.createObjectNode();
+        out.put("query", query);
+        ArrayNode ids = out.putArray("ids");
+        String needle = query.trim().toLowerCase(Locale.ROOT);
+        if (needle.isEmpty()) {
+            return out;
+        }
+        ElementIdResolver resolver = new ElementIdResolver();
+        Enumeration<?> nodes = root.preorderEnumeration();
+        while (nodes.hasMoreElements()) {
+            JMeterTreeNode node = (JMeterTreeNode) nodes.nextElement();
+            if (node == root || node.getTestElement() == null) {
+                continue;
             }
-            for (NodeChange change : added) {
-                ObjectNode addedJson = jsonById.get(change.id());
-                NodeId parentId = change.after() == null ? null : change.after().parent();
-                ObjectNode parentJson = parentId == null ? null : jsonById.get(parentId);
-                if (parentJson == null) {
-                    parentJson = rootJson;
-                }
-                ArrayNode children = (ArrayNode) parentJson.get("children");
-                int target = change.after() == null ? children.size()
-                        : Math.max(0, Math.min(change.after().index(), children.size()));
-                children.insert(target, addedJson);
+            String text = JMeterElementIntellisenseProvider.friendlyType(node.getTestElement()) + '\n'
+                    + PlanPeekDetails.searchableText(node, root);
+            if (text.toLowerCase(Locale.ROOT).contains(needle)) {
+                ids.add(resolver.idOf(node));
             }
         }
-
-        out.set("root", rootJson);
-        out.put("pendingChanges", changesById.size());
         return out;
     }
 
     private static ObjectNode serializeNode(JMeterTreeNode node, ElementIdResolver resolver,
-                                            Map<JMeterTreeNode, NodeId> idsByLive,
-                                            Map<NodeId, NodeChange> changesById,
-                                            Map<NodeId, ObjectNode> jsonById) {
+                                            Set<JMeterTreeNode> warnings) {
+        ObjectNode json = serializeLive(node, resolver, warnings);
+        ArrayNode children = json.putArray("children");
+        for (int i = 0; i < node.getChildCount(); i++) {
+            if (node.getChildAt(i) instanceof JMeterTreeNode child) {
+                children.add(serializeNode(child, resolver, warnings));
+            }
+        }
+        return json;
+    }
+
+    private static ObjectNode serializeRow(PeekRow row, ElementIdResolver resolver,
+                                           Set<JMeterTreeNode> warnings, PlanPreview preview, JMeterTreeNode root) {
+        ObjectNode json = row.live == null
+                ? serializeAddedNode(row.change) : serializeLive(row.live, resolver, warnings);
+        if (row.change != null) {
+            if (row.marker != null) {
+                json.put("changeKind", row.marker.name());
+            }
+            json.set("change", serializeRowChange(row.change, preview, root));
+        }
+        ArrayNode children = json.putArray("children");
+        for (int i = 0; i < row.getChildCount(); i++) {
+            children.add(serializeRow((PeekRow) row.getChildAt(i), resolver, warnings, preview, root));
+        }
+        return json;
+    }
+
+    private static ObjectNode serializeRowChange(NodeChange change, PlanPreview preview, JMeterTreeNode root) {
+        ObjectNode json = JSON.createObjectNode();
+        ArrayNode kinds = json.putArray("kinds");
+        change.kinds().forEach(kind -> kinds.add(kind.name()));
+        json.put("beforePath", joinPath(change.beforePath()));
+        json.put("afterPath", joinPath(change.afterPath()));
+        if (change.kinds().contains(Kind.MOVED) && change.after() != null) {
+            List<PathEntry> path = change.afterPath();
+            if (!path.isEmpty() && preview.liveNodes().get(path.get(0).id()) == root) {
+                path = path.subList(1, path.size());
+            }
+            json.put("movedTo", PlanPeekChanges.position(path, change.after().index()));
+        }
+        json.put("javaParametersPending", !change.deferredJavaClients().isEmpty());
+        writeProperties(json.putArray("properties"), change);
+        return json;
+    }
+
+    private static void writeProperties(ArrayNode properties, NodeChange change) {
+        for (PropertyChange property : change.properties()) {
+            ObjectNode json = properties.addObject();
+            json.put("name", property.name());
+            json.put("before", property.displayBefore());
+            json.put("after", property.displayAfter());
+        }
+    }
+
+    private static ObjectNode serializeLive(JMeterTreeNode node, ElementIdResolver resolver,
+                                            Set<JMeterTreeNode> warnings) {
         ObjectNode json = JSON.createObjectNode();
         TestElement element = node.getTestElement();
-        String elementId = resolver.idOf(node);
-        json.put("id", elementId);
+        json.put("id", resolver.idOf(node));
         json.put("name", node.getName() == null ? "" : node.getName());
         json.put("className", element == null ? "" : element.getClass().getName());
         json.put("type", element == null ? "Node" : element.getClass().getSimpleName());
+        json.put("typeLabel", element == null ? "Node" : JMeterElementIntellisenseProvider.friendlyType(element));
         json.put("guiClass", element == null ? "" : element.getPropertyAsString(TestElement.GUI_CLASS));
         json.put("category", categoryOf(element));
         json.put("enabled", node.isEnabled());
         json.put("summary", SafeText.redactUrls(PlanPeekDetails.summary(element)));
         boolean isScript = isJsr223Element(element);
         json.put("isScript", isScript);
-        if (isScript && element != null) {
+        if (isScript) {
             json.put("scriptLanguage", element.getPropertyAsString("scriptLanguage", "groovy"));
         }
-
-        NodeId nodeId = idsByLive.get(node);
-        if (nodeId != null) {
-            jsonById.put(nodeId, json);
-            NodeChange change = changesById.get(nodeId);
-            if (change != null) {
-                json.put("changeKind", primaryKind(change));
-            }
-        }
-
-        ArrayNode children = json.putArray("children");
-        for (int i = 0; i < node.getChildCount(); i++) {
-            if (node.getChildAt(i) instanceof JMeterTreeNode child) {
-                children.add(serializeNode(child, resolver, idsByLive, changesById, jsonById));
-            }
-        }
+        json.put("warning", warnings.contains(node));
         return json;
     }
 
@@ -156,6 +192,8 @@ public final class PlanSnapshotSerializer {
         String guiClass = change.afterPath().isEmpty() ? ""
                 : change.afterPath().get(change.afterPath().size() - 1).guiClass();
         json.put("guiClass", guiClass == null ? "" : guiClass);
+        json.put("typeLabel", JMeterElementLabels.forClassName(
+                guiClass == null || guiClass.isBlank() ? simpleTypeName(change.className()) : guiClass));
         json.put("category", categoryByClassName(change.className()));
         boolean enabled = true;
         for (PropertyChange prop : change.properties()) {
@@ -166,8 +204,7 @@ public final class PlanSnapshotSerializer {
         json.put("enabled", enabled);
         json.put("summary", "");
         json.put("isScript", change.className() != null && change.className().contains("JSR223"));
-        json.put("changeKind", Kind.ADDED.name());
-        json.putArray("children");
+        json.put("warning", false);
         return json;
     }
 
@@ -178,6 +215,8 @@ public final class PlanSnapshotSerializer {
         out.put("id", elementId);
         out.put("name", node.getName() == null ? "" : node.getName());
         out.put("type", details.type());
+        out.put("typeLabel", element == null ? details.type()
+                : JMeterElementIntellisenseProvider.friendlyType(element));
         out.put("className", element == null ? "" : element.getClass().getName());
         out.put("category", categoryOf(element));
         out.put("enabled", node.isEnabled());
@@ -187,12 +226,16 @@ public final class PlanSnapshotSerializer {
         for (String assertion : details.assertions()) {
             assertions.add(assertion);
         }
+        ElementIdResolver resolver = new ElementIdResolver();
         ArrayNode variables = out.putArray("variables");
         for (PlanPeekDetails.VariableUse use : details.variables()) {
             ObjectNode v = variables.addObject();
             v.put("name", use.name());
             v.put("source", use.source() == null ? "" : use.source());
             v.put("confidence", use.confidence().name());
+            if (use.confidence() != PlanPeekDetails.Confidence.UNDEFINED) {
+                putId(v, "sourceId", PlanPeekDetails.resolveVariableSource(use.name(), node, root), resolver);
+            }
         }
         boolean isScript = isJsr223Element(element);
         out.put("isScript", isScript);
@@ -215,7 +258,62 @@ public final class PlanSnapshotSerializer {
                 p.put("structured", prop instanceof MultiProperty || prop instanceof TestElementProperty);
             }
         }
+        out.set("inspection", serializeInspection(PlanPeekDetails.inspect(node, root),
+                PlanPeekDetails.resolveModuleTarget(node, root), resolver));
         return out;
+    }
+
+    private static ObjectNode serializeInspection(PlanPeekDetails.Inspection inspection,
+                                                  JMeterTreeNode moduleTarget, ElementIdResolver resolver) {
+        ObjectNode out = JSON.createObjectNode();
+        out.put("inheritedDefaults", inspection.inheritedDefaults());
+        out.put("body", inspection.body());
+        writeEntries(out.putArray("headers"), inspection.headers());
+        writeEntries(out.putArray("parameters"), inspection.parameters());
+        ArrayNode sections = out.putArray("sections");
+        for (PlanPeekDetails.Section section : inspection.sections()) {
+            ObjectNode json = sections.addObject();
+            json.put("title", section.title());
+            ArrayNode entries = json.putArray("entries");
+            writeEntries(entries, section.entries());
+            for (JsonNode entry : entries) {
+                if ("Module path".equals(entry.path("label").asText())) {
+                    putId((ObjectNode) entry, "targetId", moduleTarget, resolver);
+                }
+            }
+        }
+        ArrayNode codeBlocks = out.putArray("codeBlocks");
+        for (PlanPeekDetails.CodeBlock block : inspection.codeBlocks()) {
+            ObjectNode json = codeBlocks.addObject();
+            json.put("label", block.label());
+            json.put("language", block.language());
+            json.put("code", block.code());
+        }
+        ArrayNode extractors = out.putArray("extractors");
+        for (PlanPeekDetails.ExtractorUse extractor : inspection.extractors()) {
+            ObjectNode json = extractors.addObject();
+            json.put("variable", extractor.variable());
+            json.put("expression", extractor.expression());
+        }
+        ArrayNode defined = out.putArray("definedVariables");
+        inspection.definedVariables().forEach(defined::add);
+        return out;
+    }
+
+    /** Secrets are masked here so clients never receive the raw value through the inspector. */
+    private static void writeEntries(ArrayNode out, List<PlanPeekDetails.Entry> entries) {
+        for (PlanPeekDetails.Entry entry : entries) {
+            String value = entry.value() == null ? "" : entry.value();
+            ObjectNode json = out.addObject();
+            json.put("label", entry.label());
+            json.put("value", entry.masked() ? PlanPeekDetails.maskSecret(entry.label(), value) : value);
+        }
+    }
+
+    private static void putId(ObjectNode json, String field, JMeterTreeNode target, ElementIdResolver resolver) {
+        if (target != null) {
+            json.put(field, resolver.idOf(target));
+        }
     }
 
     public static ObjectNode serializeChangeSet(String proposalId, PlanChangeSet changes) {
@@ -242,13 +340,7 @@ public final class PlanSnapshotSerializer {
                 }
                 n.put("beforePath", joinPath(change.beforePath()));
                 n.put("afterPath", joinPath(change.afterPath()));
-                ArrayNode properties = n.putArray("properties");
-                for (PropertyChange pc : change.properties()) {
-                    ObjectNode p = properties.addObject();
-                    p.put("name", pc.name());
-                    p.put("before", pc.displayBefore());
-                    p.put("after", pc.displayAfter());
-                }
+                writeProperties(n.putArray("properties"), change);
             }
         }
         return out;
@@ -414,22 +506,6 @@ public final class PlanSnapshotSerializer {
             return "listener";
         }
         return "other";
-    }
-
-    private static String primaryKind(NodeChange change) {
-        if (change.kinds().contains(Kind.REMOVED)) {
-            return Kind.REMOVED.name();
-        }
-        if (change.kinds().contains(Kind.ADDED)) {
-            return Kind.ADDED.name();
-        }
-        if (change.kinds().contains(Kind.CHANGED)) {
-            return Kind.CHANGED.name();
-        }
-        if (change.kinds().contains(Kind.MOVED)) {
-            return Kind.MOVED.name();
-        }
-        return null;
     }
 
     private static String joinPath(List<PathEntry> path) {

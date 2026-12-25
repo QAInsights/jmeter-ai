@@ -330,6 +330,42 @@ public final class HeadlessPlanSession {
         }
     }
 
+    public ObjectNode searchJson(String query) {
+        lock.readLock().lock();
+        try {
+            return PlanSnapshotSerializer.serializeSearch((JMeterTreeNode) model.getRoot(), query);
+        } finally {
+            lock.readLock().unlock();
+        }
+    }
+
+    /** Enables or disables an element; returns {@code false} when it does not exist. */
+    public boolean setElementEnabled(String elementId, boolean enabled) {
+        boolean changed = false;
+        lock.writeLock().lock();
+        try {
+            JMeterTreeNode target = resolver.resolve((JMeterTreeNode) model.getRoot(), elementId);
+            if (target == null) {
+                return false;
+            }
+            if (target.getTestElement() instanceof TestPlan) {
+                throw new IllegalArgumentException("The Test Plan cannot be disabled");
+            }
+            if (target.isEnabled() != enabled) {
+                target.setEnabled(enabled);
+                model.nodeChanged(target);
+                markDirtyAndBumpLocked();
+                changed = true;
+            }
+        } finally {
+            lock.writeLock().unlock();
+        }
+        if (changed) {
+            onPlanChanged.run();
+        }
+        return true;
+    }
+
     public String getScript(String elementId) {
         lock.readLock().lock();
         try {
