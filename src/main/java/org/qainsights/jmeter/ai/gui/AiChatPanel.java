@@ -2024,6 +2024,13 @@ public class AiChatPanel
                     },
                     this::planPeekReservedWidth,
                     this::focusComposer);
+            planPeekPanel.setMentionHandler(reference -> {
+                if (messageField != null) {
+                    messageField.requestFocusInWindow();
+                    messageField.replaceSelection(reference);
+                }
+                focusComposer();
+            });
         }
         return planPeekPanel;
     }

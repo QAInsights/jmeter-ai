@@ -430,6 +430,99 @@ public final class ActionIcons {
         });
     }
 
+    static Icon search(int size) {
+        return icon(size, (g2, x, y, s) -> {
+            int inset = Math.max(2, Math.round(s * 0.14f));
+            int diameter = s - inset * 2 - Math.max(2, Math.round(s * 0.22f));
+            int cx = x + inset;
+            int cy = y + inset;
+            g2.drawOval(cx, cy, diameter, diameter);
+            int handleStart = Math.round(s * 0.68f);
+            g2.drawLine(x + handleStart, y + handleStart, x + s - inset, y + s - inset);
+        });
+    }
+
+    static Icon expandAll(int size) {
+        return icon(size, (g2, x, y, s) -> {
+            int left = x + Math.round(s * 0.28f);
+            int right = x + Math.round(s * 0.72f);
+            int centerX = x + s / 2;
+            int topPeak = y + Math.round(s * 0.14f);
+            int topValley = y + Math.round(s * 0.34f);
+            int bottomValley = y + Math.round(s * 0.66f);
+            int bottomPeak = y + Math.round(s * 0.86f);
+            g2.drawLine(left, topValley, centerX, topPeak);
+            g2.drawLine(centerX, topPeak, right, topValley);
+            g2.drawLine(left, bottomValley, centerX, bottomPeak);
+            g2.drawLine(centerX, bottomPeak, right, bottomValley);
+        });
+    }
+
+    static Icon collapseAll(int size) {
+        return icon(size, (g2, x, y, s) -> {
+            int left = x + Math.round(s * 0.28f);
+            int right = x + Math.round(s * 0.72f);
+            int centerX = x + s / 2;
+            int topPeak = y + Math.round(s * 0.16f);
+            int topValley = y + Math.round(s * 0.38f);
+            int bottomValley = y + Math.round(s * 0.62f);
+            int bottomPeak = y + Math.round(s * 0.84f);
+            g2.drawLine(left, topPeak, centerX, topValley);
+            g2.drawLine(centerX, topValley, right, topPeak);
+            g2.drawLine(left, bottomPeak, centerX, bottomValley);
+            g2.drawLine(centerX, bottomValley, right, bottomPeak);
+        });
+    }
+
+    static Icon warning(int size) {
+        return icon(size, (g2, x, y, s) -> {
+            float scale = s / 24f;
+            Graphics2D g = (Graphics2D) g2.create();
+            try {
+                g.translate(x, y);
+                g.scale(scale, scale);
+                Path2D triangle = new Path2D.Float();
+                triangle.moveTo(10.29f, 3.86f);
+                triangle.lineTo(1.82f, 18f);
+                triangle.quadTo(2.53f, 21f, 4.53f, 21f);
+                triangle.lineTo(19.47f, 21f);
+                triangle.quadTo(21.47f, 21f, 22.18f, 18f);
+                triangle.lineTo(13.71f, 3.86f);
+                triangle.quadTo(12f, 2.6f, 10.29f, 3.86f);
+                triangle.closePath();
+                g.draw(triangle);
+                g.drawLine(12, 9, 12, 13);
+                int dot = Math.max(1, Math.round(1.4f * scale));
+                g.fillOval(12 - dot / 2, 16, dot, dot);
+            } finally {
+                g.dispose();
+            }
+        });
+    }
+
+    static Icon mention(int size) {
+        return icon(size, (g2, x, y, s) -> {
+            float scale = s / 24f;
+            Graphics2D g = (Graphics2D) g2.create();
+            try {
+                g.translate(x, y);
+                g.scale(scale, scale);
+                int r = Math.max(3, Math.round(4f * scale));
+                int cx = Math.round(12f * scale);
+                int cy = Math.round(12f * scale);
+                g.drawOval(cx - r, cy - r, r * 2, r * 2);
+                g.drawArc(cx - Math.round(7f * scale), cy - Math.round(7f * scale),
+                        Math.round(14f * scale), Math.round(14f * scale), -90, 300);
+                int tailTop = Math.round(5f * scale);
+                int tailBottom = Math.round(19f * scale);
+                int tailX = Math.round(19f * scale);
+                g.drawLine(tailX, tailTop, tailX, tailBottom);
+            } finally {
+                g.dispose();
+            }
+        });
+    }
+
     private static Icon icon(int size, Painter painter) {
         return new Icon() {
             @Override

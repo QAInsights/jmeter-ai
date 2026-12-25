@@ -15,6 +15,7 @@ import java.util.Enumeration;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
@@ -24,6 +25,7 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
+import javax.swing.JTextField;
 import javax.swing.JTextPane;
 import javax.swing.JTree;
 import javax.swing.JViewport;
@@ -186,7 +188,7 @@ class PlanPeekPanelTest {
             DsButton close = (DsButton) actions.getComponent(3);
             assertEquals("Keep open after sending", pin.getAccessibleContext().getAccessibleName());
             assertEquals("Close plan peek", close.getAccessibleContext().getAccessibleName());
-            assertEquals(1, livePlan.getParent().getComponentCount());
+            assertEquals(2, livePlan.getParent().getComponentCount());
             assertSame(livePlan, livePlan.getParent().getComponent(0));
 
             Rectangle headerBounds = new Rectangle(0, 0, header.getWidth(), header.getHeight());
@@ -285,8 +287,9 @@ class PlanPeekPanelTest {
                     tree.setSelectionPath(new TreePath(changed.getPath()));
                     frame.validate();
                     layoutDeep(panel);
-                    JLabel changesHeader = findLabel(panel, "Changes");
-                    JLabel typeHeader = findLabel(panel, "Type");
+                    JScrollPane detailsPane = findDetailsScrollPane(panel);
+                    JLabel changesHeader = findLabel(detailsPane, "Changes");
+                    JLabel typeHeader = findLabel(detailsPane, "Type");
                     assertNotNull(changesHeader);
                     assertNotNull(typeHeader);
                     assertEquals(
@@ -1094,6 +1097,83 @@ class PlanPeekPanelTest {
         });
     }
 
+    @Test
+    void searchMatchCountExpandButtonsMentionAndCensus() throws Exception {
+        onEdt(() -> {
+            JMeterTreeModel model = new JMeterTreeModel(new TestPlan("Test Plan"));
+            JMeterTreeNode root = (JMeterTreeNode) model.getRoot();
+            JMeterTreeNode plan = (JMeterTreeNode) root.getChildAt(0);
+            ThreadGroup groupElement = new ThreadGroup();
+            groupElement.setSamplerController(new LoopController());
+            JMeterTreeNode group = new JMeterTreeNode(groupElement, model);
+            model.insertNodeInto(group, plan, plan.getChildCount());
+
+            HTTPSamplerProxy login = new HTTPSamplerProxy();
+            login.setName("Login Request");
+            login.setMethod("POST");
+            login.setPath("/login");
+            JMeterTreeNode loginNode = new JMeterTreeNode(login, model);
+            model.insertNodeInto(loginNode, group, group.getChildCount());
+
+            HTTPSamplerProxy health = new HTTPSamplerProxy();
+            health.setName("Health Check");
+            health.setPath("/health");
+            JMeterTreeNode healthNode = new JMeterTreeNode(health, model);
+            model.insertNodeInto(healthNode, group, group.getChildCount());
+
+            GuiPackage gui = mock(GuiPackage.class);
+            when(gui.getTreeModel()).thenReturn(model);
+            when(gui.getGui(any(TestElement.class))).thenReturn(mock(JMeterGUIComponent.class));
+            try (var singleton = mockStatic(GuiPackage.class)) {
+                singleton.when(GuiPackage::getInstance).thenReturn(gui);
+                JFrame frame = new JFrame();
+                PlanPeekPanel panel = new PlanPeekPanel(() -> { }, null, () -> 440);
+                frame.add(panel);
+                try {
+                    frame.setSize(800, 700);
+                    frame.setVisible(true);
+                    panel.open();
+                    frame.validate();
+                    layoutDeep(panel);
+
+                    JTree tree = findComponent(panel, JTree.class);
+                    JTextField field = findComponent(panel, JTextField.class);
+                    assertNotNull(tree);
+                    assertNotNull(field);
+
+                    field.setText("zzz-no-such-element");
+                    layoutDeep(panel);
+                    assertNotNull(findLabel(panel, "0 matches"));
+
+                    field.setText("login");
+                    layoutDeep(panel);
+                    JLabel count = findLabelMatching(panel, java.util.regex.Pattern.compile("\\d+/\\d+"));
+                    assertNotNull(count);
+                    assertTrue(count.getText().startsWith("1/"));
+                    assertNotNull(tree.getSelectionPath());
+
+                    assertNotNull(findButtonByAccessibleName(panel, "Expand all"));
+                    assertNotNull(findButtonByAccessibleName(panel, "Collapse all"));
+
+                    AtomicReference<String> mentioned = new AtomicReference<>();
+                    panel.setMentionHandler(mentioned::set);
+                    tree.setSelectionPath(new TreePath(loginNode.getPath()));
+                    frame.validate();
+                    layoutDeep(panel);
+                    DsButton mention = findButtonByAccessibleName(panel, "Mention in chat (@)");
+                    assertNotNull(mention);
+                    mention.doClick();
+                    assertNotNull(mentioned.get());
+                    assertTrue(mentioned.get().contains("Login Request"));
+
+                    assertNotNull(findLabel(panel, "1 groups · 2 requests"));
+                } finally {
+                    frame.dispose();
+                }
+            }
+        });
+    }
+
     private static void resizeAndValidate(JFrame frame, int width, int height) {
         frame.setSize(width, height);
         frame.validate();
@@ -1212,6 +1292,38 @@ class PlanPeekPanelTest {
         if (component instanceof Container container) {
             for (Component child : container.getComponents()) {
                 DsButton found = findButton(child, text);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static JLabel findLabelMatching(Component component, java.util.regex.Pattern pattern) {
+        if (component instanceof JLabel label && label.getText() != null
+                && pattern.matcher(label.getText()).find()) {
+            return label;
+        }
+        if (component instanceof Container container) {
+            for (Component child : container.getComponents()) {
+                JLabel found = findLabelMatching(child, pattern);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static DsButton findButtonByAccessibleName(Container parent, String name) {
+        if (parent instanceof DsButton button
+                && name.equals(button.getAccessibleContext().getAccessibleName())) {
+            return button;
+        }
+        for (Component child : parent.getComponents()) {
+            if (child instanceof Container container) {
+                DsButton found = findButtonByAccessibleName(container, name);
                 if (found != null) {
                     return found;
                 }

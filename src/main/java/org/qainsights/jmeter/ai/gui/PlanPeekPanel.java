@@ -4,8 +4,11 @@ import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Container;
+import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
+import java.awt.Toolkit;
+import java.awt.datatransfer.StringSelection;
 import java.awt.Font;
 import java.awt.FontMetrics;
 import java.awt.Graphics;
@@ -18,12 +21,16 @@ import java.awt.event.ComponentEvent;
 import java.awt.event.HierarchyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.awt.event.MouseMotionAdapter;
 import java.beans.PropertyChangeListener;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Enumeration;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.IntSupplier;
 
 import javax.swing.AbstractAction;
@@ -34,8 +41,12 @@ import javax.swing.Icon;
 import javax.swing.JComponent;
 import javax.swing.InputMap;
 import javax.swing.JLabel;
+import javax.swing.JMenuItem;
 import javax.swing.JPanel;
+import javax.swing.JPopupMenu;
 import javax.swing.JScrollPane;
+import javax.swing.JSeparator;
+import javax.swing.JTextField;
 import javax.swing.Scrollable;
 import javax.swing.SwingConstants;
 import javax.swing.JTextArea;
@@ -46,6 +57,8 @@ import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 import javax.swing.plaf.TextUI;
 import javax.swing.plaf.basic.BasicHTML;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
 import javax.swing.event.TreeModelEvent;
 import javax.swing.event.TreeModelListener;
 import javax.swing.tree.DefaultTreeModel;
@@ -63,11 +76,15 @@ import org.apache.jmeter.gui.GuiPackage;
 import org.apache.jmeter.gui.JMeterGUIComponent;
 import org.apache.jmeter.gui.tree.JMeterTreeModel;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
+import org.apache.jmeter.samplers.Sampler;
 import org.apache.jmeter.testelement.TestPlan;
 import org.apache.jmeter.threads.AbstractThreadGroup;
 import org.qainsights.jmeter.ai.gui.ds.DsButton;
+import org.qainsights.jmeter.ai.gui.ds.DsField;
 import org.qainsights.jmeter.ai.gui.ds.DsPill;
+import org.qainsights.jmeter.ai.gui.ds.DsPopup;
 import org.qainsights.jmeter.ai.gui.ds.DsScrollPane;
+import org.qainsights.jmeter.ai.gui.ds.DsToast;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet;
@@ -113,6 +130,41 @@ final class PlanPeekPanel extends JPanel {
     private final QuietButton pinButton = new QuietButton("").iconOnly(UiTokens.ICON_BUTTON_SIZE);
     private final QuietButton closeButton = new QuietButton("").iconOnly(UiTokens.ICON_BUTTON_SIZE);
     private final DsButton editButton = new DsButton("Edit in IDE", DsButton.Kind.OUTLINED).compact();
+
+    private final JTextField searchField = new JTextField();
+    private final JLabel searchIcon = new JLabel(ActionIcons.search(UiTokens.MESSAGE_ACTION_ICON_SIZE));
+    private final JLabel matchCount = new JLabel();
+    private final QuietButton prevMatchButton = iconButton("Previous match (Shift+Enter)", ActionIcons.chevronUp(UiTokens.MESSAGE_ACTION_ICON_SIZE));
+    private final QuietButton nextMatchButton = iconButton("Next match (Enter)", ActionIcons.chevronDown(UiTokens.MESSAGE_ACTION_ICON_SIZE));
+    private final QuietButton clearSearchButton = iconButton("Clear search (Esc)", ActionIcons.close(UiTokens.MESSAGE_ACTION_ICON_SIZE));
+    private final QuietButton expandAllButton = iconButton("Expand all", ActionIcons.expandAll(UiTokens.MESSAGE_ACTION_ICON_SIZE));
+    private final QuietButton collapseAllButton = iconButton("Collapse all", ActionIcons.collapseAll(UiTokens.MESSAGE_ACTION_ICON_SIZE));
+    private final DsPill allChip = new DsPill("All", DsPill.Tone.ACCENT);
+    private final DsPill requestsChip = new DsPill("Requests", DsPill.Tone.NEUTRAL);
+    private final DsPill warningsChip = new DsPill("Warnings", DsPill.Tone.NEUTRAL).withStatusDot(true);
+    private final DsPill changesChip = new DsPill("Changes", DsPill.Tone.NEUTRAL).withStatusDot(true);
+    private final JLabel censusLabel = new JLabel("");
+    private final DsPill warningFooter = new DsPill("", DsPill.Tone.WARNING).withStatusDot(true);
+
+    private final DetailRow sectionsRow = new DetailRow("Details");
+    private final DetailRow headersRow = new DetailRow("Headers");
+    private final DetailRow parametersRow = new DetailRow("Parameters");
+    private final DetailRow bodyRow = new DetailRow("Body");
+    private final DetailRow codeRow = new DetailRow("Script / expression");
+    private final DetailRow extractorsRow = new DetailRow("Extractors");
+    private final DetailRow definesRow = new DetailRow("Defines variables");
+
+    private String searchQuery = "";
+    private String activeFilter = "all";
+    private final List<TreePath> matchPaths = new ArrayList<>();
+    private int matchCursor = -1;
+    private TreePath hoverPath;
+    private Consumer<String> mentionHandler;
+    private int userWidth;
+    private boolean resizingWidth;
+    private int dragStartX;
+    private int dragStartWidth;
+
     private final TreeModelListener modelListener = new TreeModelListener() {
         @Override
         public void treeNodesChanged(TreeModelEvent event) {
@@ -157,7 +209,15 @@ final class PlanPeekPanel extends JPanel {
     };
 
     static String plainText(String value) {
-        return value != null && BasicHTML.isHTMLString(value) ? "\u200B" + value : value;
+        return value != null && BasicHTML.isHTMLString(value) ? "​" + value : value;
+    }
+
+    private static QuietButton iconButton(String name, Icon icon) {
+        QuietButton button = new QuietButton("").iconOnly(UiTokens.PILL_HEIGHT);
+        button.setIcon(icon);
+        button.setToolTipText(name);
+        button.getAccessibleContext().setAccessibleName(name);
+        return button;
     }
 
     PlanPeekPanel(Runnable closeAction, Runnable switchWorkspaceView, IntSupplier reservedWidth) {
@@ -181,7 +241,13 @@ final class PlanPeekPanel extends JPanel {
             }
         });
 
-        add(createHeader(), BorderLayout.NORTH);
+        JPanel northStack = new JPanel();
+        northStack.setOpaque(false);
+        northStack.setLayout(new BoxLayout(northStack, BoxLayout.Y_AXIS));
+        northStack.add(createHeader());
+        northStack.add(createSearchBar());
+        add(northStack, BorderLayout.NORTH);
+        add(createResizeHandle(), BorderLayout.WEST);
 
         content.setOpaque(false);
         tree.setRootVisible(false);
@@ -194,12 +260,76 @@ final class PlanPeekPanel extends JPanel {
         tree.setBorder(BorderFactory.createEmptyBorder());
         tree.getAccessibleContext().setAccessibleName("Test plan elements");
         tree.addTreeSelectionListener(event -> refreshSelection());
-        tree.addMouseListener(new MouseAdapter() {
+        MouseAdapter rowMouse = new MouseAdapter() {
+            @Override
+            public void mousePressed(MouseEvent event) {
+                TreePath path = pathForFullRow(event.getX(), event.getY());
+                if (path != null && SwingUtilities.isLeftMouseButton(event)) {
+                    tree.setSelectionPath(path);
+                }
+                if (event.isPopupTrigger()) {
+                    showTreeMenu(event);
+                }
+            }
+
             @Override
             public void mouseClicked(MouseEvent event) {
-                if (event.getClickCount() == 2 && tree.getPathForLocation(event.getX(), event.getY()) != null) {
-                    editSelectedNode();
+                if (SwingUtilities.isLeftMouseButton(event) && event.getClickCount() == 2) {
+                    TreePath path = pathForFullRow(event.getX(), event.getY());
+                    if (path != null) {
+                        tree.setSelectionPath(path);
+                        editSelectedNode();
+                    }
                 }
+                if (event.isPopupTrigger()) {
+                    showTreeMenu(event);
+                }
+            }
+
+            @Override
+            public void mouseReleased(MouseEvent event) {
+                if (event.isPopupTrigger()) {
+                    showTreeMenu(event);
+                }
+            }
+        };
+        tree.addMouseListener(rowMouse);
+        tree.addMouseMotionListener(new MouseMotionAdapter() {
+            @Override
+            public void mouseMoved(MouseEvent event) {
+                TreePath path = pathForFullRow(event.getX(), event.getY());
+                if (!Objects.equals(hoverPath, path)) {
+                    hoverPath = path;
+                    tree.repaint();
+                }
+            }
+
+            @Override
+            public void mouseDragged(MouseEvent event) {
+                if (resizingWidth) {
+                    int delta = dragStartX - event.getXOnScreen();
+                    int available = getParent() == null ? 560
+                            : Math.max(240, getParent().getWidth() - reservedWidth.getAsInt());
+                    userWidth = Math.max(240, Math.min(560, Math.min(available, dragStartWidth + delta)));
+                    revalidate();
+                    repaint();
+                }
+            }
+        });
+        tree.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseExited(MouseEvent event) {
+                if (hoverPath != null) {
+                    hoverPath = null;
+                    tree.repaint();
+                }
+            }
+        });
+        tree.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke("ENTER"), "peekEditSelected");
+        tree.getActionMap().put("peekEditSelected", new AbstractAction() {
+            @Override
+            public void actionPerformed(java.awt.event.ActionEvent event) {
+                editSelectedNode();
             }
         });
 
@@ -244,6 +374,22 @@ final class PlanPeekPanel extends JPanel {
         livePlan.setFont(UiTokens.caption(livePlan.getFont()));
         livePlan.setForeground(ThemeColors.secondaryText());
         footer.add(livePlan, BorderLayout.WEST);
+
+        censusLabel.setFont(UiTokens.caption(censusLabel.getFont()));
+        censusLabel.setForeground(ThemeColors.secondaryText());
+        warningFooter.setVisible(false);
+        warningFooter.onClick(() -> setActiveFilter("warnings"));
+        QuietButton mentionButton = iconButton("Mention in chat (@)", ActionIcons.mention(UiTokens.MESSAGE_ACTION_ICON_SIZE));
+        QuietButton copyButton = iconButton("Copy URL or element path", ActionIcons.copy(UiTokens.MESSAGE_ACTION_ICON_SIZE));
+        mentionButton.addActionListener(event -> mentionSelected());
+        copyButton.addActionListener(event -> copySelectedPath());
+        JPanel footerActions = new JPanel(new FlowLayout(FlowLayout.RIGHT, UiTokens.SPACE_1, 0));
+        footerActions.setOpaque(false);
+        footerActions.add(censusLabel);
+        footerActions.add(warningFooter);
+        footerActions.add(mentionButton);
+        footerActions.add(copyButton);
+        footer.add(footerActions, BorderLayout.EAST);
         add(footer, BorderLayout.SOUTH);
 
         pinButton.setToolTipText("Keep open after sending");
@@ -256,10 +402,23 @@ final class PlanPeekPanel extends JPanel {
 
         InputMap inputMap = getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT);
         inputMap.put(KeyStroke.getKeyStroke("ESCAPE"), "closePlanPeek");
+        inputMap.put(KeyStroke.getKeyStroke("ctrl F"), "focusPeekSearch");
+        inputMap.put(KeyStroke.getKeyStroke("meta F"), "focusPeekSearch");
         getActionMap().put("closePlanPeek", new AbstractAction() {
             @Override
             public void actionPerformed(java.awt.event.ActionEvent event) {
+                if (isSearchActive()) {
+                    clearSearch();
+                    return;
+                }
                 PlanPeekPanel.this.closeAction.run();
+            }
+        });
+        getActionMap().put("focusPeekSearch", new AbstractAction() {
+            @Override
+            public void actionPerformed(java.awt.event.ActionEvent event) {
+                searchField.requestFocusInWindow();
+                searchField.selectAll();
             }
         });
         addHierarchyListener(event -> {
@@ -281,11 +440,16 @@ final class PlanPeekPanel extends JPanel {
         Dimension preferred = super.getPreferredSize();
         int parentWidth = getParent() == null ? 0 : getParent().getWidth();
         int availableWidth = Math.max(0, parentWidth - reservedWidth.getAsInt());
-        int width = Math.min(
+        int autoWidth = Math.min(
                 Math.min(MAX_WIDTH, Math.max(PREFERRED_MIN_WIDTH, parentWidth / 3)),
                 availableWidth);
-        if (width < MIN_WIDTH) {
+        int width;
+        if (availableWidth < MIN_WIDTH) {
             width = 0;
+        } else if (userWidth >= MIN_WIDTH) {
+            width = Math.min(userWidth, availableWidth);
+        } else {
+            width = autoWidth < MIN_WIDTH ? 0 : autoWidth;
         }
         return new Dimension(width, preferred.height);
     }
@@ -649,6 +813,7 @@ final class PlanPeekPanel extends JPanel {
         editButton.setEnabled(selectedNode != null && switchWorkspaceView != null);
         editButton.setToolTipText(selectedRow != null && selectedRow.marker == Kind.ADDED
                 ? "Not in the plan until you accept." : null);
+        updateCensus();
     }
 
     private void refreshDetails(JMeterTreeNode node, PlanPeekChanges.PeekRow row) {
@@ -662,6 +827,7 @@ final class PlanPeekPanel extends JPanel {
                 requestRow.setRequest("", "");
                 assertionsRow.setValue("");
                 variablesRow.setVariables(List.of());
+                clearExtras();
                 setDetailsOrder(null);
             } else {
                 refreshAddedDetails(row);
@@ -676,6 +842,15 @@ final class PlanPeekPanel extends JPanel {
             requestRow.setRequest(selected.method(), selected.url());
             assertionsRow.setValue(String.join("\n", selected.assertions()));
             variablesRow.setVariables(selected.variables());
+            PlanPeekDetails.Inspection inspection = PlanPeekDetails.inspect(node, rootNode);
+            sectionsRow.setValue(formatSections(inspection.sections()));
+            headersRow.setValue(formatEntries(inspection.headers()));
+            parametersRow.setValue(formatEntries(inspection.parameters()));
+            bodyRow.setValue(inspection.body());
+            codeRow.setValue(formatCodeBlocks(inspection.codeBlocks()));
+            extractorsRow.setValue(formatExtractors(inspection.extractors()));
+            definesRow.setValue(inspection.definedVariables().isEmpty()
+                    ? "" : String.join(", ", inspection.definedVariables().stream().map(name -> "${" + name + "}").toList()));
             if (row != null && row.change != null) {
                 if (row.marker == Kind.REMOVED) {
                     reviewNoticeRow.setValue("Removed by this review, not applied yet.");
@@ -712,6 +887,7 @@ final class PlanPeekPanel extends JPanel {
         requestRow.setRequest("", "");
         assertionsRow.setValue("");
         variablesRow.setVariables(List.of());
+        clearExtras();
         setDetailsOrder(row);
     }
 
@@ -739,7 +915,14 @@ final class PlanPeekPanel extends JPanel {
             rows.add(typeRow);
         }
         rows.add(requestRow);
+        rows.add(sectionsRow);
+        rows.add(headersRow);
+        rows.add(parametersRow);
+        rows.add(bodyRow);
+        rows.add(codeRow);
         rows.add(assertionsRow);
+        rows.add(extractorsRow);
+        rows.add(definesRow);
         rows.add(variablesRow);
         for (int i = 0; i < rows.size(); i++) {
             if (i > 0) {
@@ -821,8 +1004,24 @@ final class PlanPeekPanel extends JPanel {
             mainTree.expandPath(new TreePath(Arrays.copyOf(path, i + 1)));
         }
         TreePath treePath = new TreePath(path);
+        // Force a selection event even when the node was already selected before Agent view.
+        mainTree.clearSelection();
         mainTree.setSelectionPath(treePath);
         mainTree.scrollPathToVisible(treePath);
+        try {
+            guiPackage.updateCurrentGui();
+        } catch (RuntimeException ignored) {
+            // Editor sync is best-effort; the tree selection and scroll still apply.
+        }
+        SwingUtilities.invokeLater(() -> {
+            mainTree.scrollPathToVisible(treePath);
+            mainTree.requestFocusInWindow();
+            try {
+                guiPackage.updateCurrentGui();
+            } catch (RuntimeException ignored) {
+                // Best-effort editor refresh after the split-pane layout settles.
+            }
+        });
     }
 
     private boolean isInBoundModel(JMeterTreeNode node) {
@@ -857,11 +1056,481 @@ final class PlanPeekPanel extends JPanel {
         requestRow.refreshTheme();
         assertionsRow.refreshTheme();
         variablesRow.refreshTheme();
+        sectionsRow.refreshTheme();
+        headersRow.refreshTheme();
+        parametersRow.refreshTheme();
+        bodyRow.refreshTheme();
+        codeRow.refreshTheme();
+        extractorsRow.refreshTheme();
+        definesRow.refreshTheme();
+        searchField.setForeground(ThemeColors.foreground());
+        searchField.setCaretColor(ThemeColors.foreground());
+        searchIcon.setForeground(ThemeColors.secondaryText());
+        matchCount.setForeground(ThemeColors.secondaryText());
+        censusLabel.setForeground(ThemeColors.secondaryText());
+        updateChipTones();
         if (tree.getCellRenderer() instanceof PlanTreeRenderer renderer) {
             renderer.refreshTheme();
         }
         revalidate();
         repaint();
+    }
+
+    private JComponent createSearchBar() {
+        JPanel bar = new JPanel(new BorderLayout(0, UiTokens.SPACE_1));
+        bar.setOpaque(false);
+        bar.setBorder(BorderFactory.createEmptyBorder(
+                UiTokens.SPACE_2, UiTokens.SPACE_2, UiTokens.SPACE_1, UiTokens.SPACE_2));
+
+        matchCount.setFont(UiTokens.caption(matchCount.getFont()));
+        matchCount.setForeground(ThemeColors.secondaryText());
+        matchCount.setVisible(false);
+        prevMatchButton.setVisible(false);
+        nextMatchButton.setVisible(false);
+        clearSearchButton.setVisible(false);
+        searchIcon.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, UiTokens.SPACE_1));
+
+        JPanel trailing = new JPanel(new FlowLayout(FlowLayout.RIGHT, UiTokens.SPACE_1, 0));
+        trailing.setOpaque(false);
+        trailing.add(matchCount);
+        trailing.add(prevMatchButton);
+        trailing.add(nextMatchButton);
+        trailing.add(clearSearchButton);
+        DsField field = new DsField(searchField, trailing);
+        searchField.setToolTipText("Search elements, URLs, variables…");
+        searchField.getAccessibleContext().setAccessibleName("Search elements");
+
+        JPanel searchRow = new JPanel(new BorderLayout(UiTokens.SPACE_1, 0));
+        searchRow.setOpaque(false);
+        searchRow.add(searchIcon, BorderLayout.WEST);
+        searchRow.add(field, BorderLayout.CENTER);
+
+        allChip.onClick(() -> setActiveFilter("all"));
+        requestsChip.onClick(() -> setActiveFilter("requests"));
+        warningsChip.onClick(() -> setActiveFilter("warnings"));
+        changesChip.onClick(() -> setActiveFilter("changes"));
+        changesChip.setVisible(false);
+        JPanel chips = new JPanel(new FlowLayout(FlowLayout.LEFT, UiTokens.SPACE_1, 0));
+        chips.setOpaque(false);
+        chips.add(allChip);
+        chips.add(requestsChip);
+        chips.add(warningsChip);
+        chips.add(changesChip);
+
+        expandAllButton.addActionListener(event -> expandAll());
+        collapseAllButton.addActionListener(event -> collapseAll());
+        JPanel expand = new JPanel(new FlowLayout(FlowLayout.RIGHT, UiTokens.SPACE_1, 0));
+        expand.setOpaque(false);
+        expand.add(expandAllButton);
+        expand.add(collapseAllButton);
+
+        JPanel chipsRow = new JPanel(new BorderLayout());
+        chipsRow.setOpaque(false);
+        chipsRow.add(chips, BorderLayout.WEST);
+        chipsRow.add(expand, BorderLayout.EAST);
+
+        bar.add(searchRow, BorderLayout.NORTH);
+        bar.add(chipsRow, BorderLayout.SOUTH);
+
+        searchField.getDocument().addDocumentListener(new DocumentListener() {
+            @Override
+            public void insertUpdate(DocumentEvent event) {
+                onSearchChanged();
+            }
+
+            @Override
+            public void removeUpdate(DocumentEvent event) {
+                onSearchChanged();
+            }
+
+            @Override
+            public void changedUpdate(DocumentEvent event) {
+                onSearchChanged();
+            }
+        });
+        prevMatchButton.addActionListener(event -> stepMatch(-1));
+        nextMatchButton.addActionListener(event -> stepMatch(1));
+        clearSearchButton.addActionListener(event -> clearSearch());
+        return bar;
+    }
+
+    private JComponent createResizeHandle() {
+        JPanel handle = new JPanel();
+        handle.setOpaque(true);
+        handle.setBackground(ThemeColors.separator());
+        handle.setPreferredSize(new Dimension(5, 0));
+        handle.setCursor(Cursor.getPredefinedCursor(Cursor.W_RESIZE_CURSOR));
+        handle.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mousePressed(MouseEvent event) {
+                resizingWidth = true;
+                dragStartX = event.getXOnScreen();
+                dragStartWidth = getWidth();
+            }
+
+            @Override
+            public void mouseReleased(MouseEvent event) {
+                resizingWidth = false;
+            }
+        });
+        handle.addMouseMotionListener(new MouseMotionAdapter() {
+            @Override
+            public void mouseDragged(MouseEvent event) {
+                if (!resizingWidth) {
+                    return;
+                }
+                int delta = dragStartX - event.getXOnScreen();
+                int available = getParent() == null
+                        ? 560 : Math.max(240, getParent().getWidth() - reservedWidth.getAsInt());
+                userWidth = Math.max(240, Math.min(560, Math.min(available, dragStartWidth + delta)));
+                revalidate();
+                repaint();
+            }
+        });
+        return handle;
+    }
+
+    private TreePath pathForFullRow(int x, int y) {
+        int row = tree.getClosestRowForLocation(x, y);
+        if (row < 0) {
+            return null;
+        }
+        Rectangle bounds = tree.getRowBounds(row);
+        if (bounds == null || y < bounds.y || y > bounds.y + bounds.height) {
+            return null;
+        }
+        TreePath path = tree.getPathForRow(row);
+        if (path == null) {
+            return null;
+        }
+        Object node = path.getLastPathComponent();
+        if (node instanceof DefaultMutableTreeNode treeNode && !treeNode.isLeaf()
+                && isInDisclosureStrip(path, x)) {
+            return null;
+        }
+        return path;
+    }
+
+    private boolean isInDisclosureStrip(TreePath path, int x) {
+        if (!(tree.getUI() instanceof BasicTreeUI ui)) {
+            return false;
+        }
+        int depth = path.getPathCount() - 1;
+        int depthOffset = (tree.isRootVisible() ? 0 : -1) + (tree.getShowsRootHandles() ? 1 : 0);
+        int indent = ui.getLeftChildIndent() + ui.getRightChildIndent();
+        int rowX = tree.getInsets().left + indent * (depth + depthOffset);
+        return x <= rowX + 2;
+    }
+
+    private void showTreeMenu(MouseEvent event) {
+        TreePath path = pathForFullRow(event.getX(), event.getY());
+        if (path == null) {
+            return;
+        }
+        tree.setSelectionPath(path);
+        JPopupMenu menu = new JPopupMenu();
+        JMenuItem edit = new JMenuItem("Edit in IDE");
+        edit.addActionListener(ev -> editSelectedNode());
+        JMenuItem mention = new JMenuItem("Mention in chat");
+        mention.addActionListener(ev -> mentionSelected());
+        JMenuItem copy = new JMenuItem("Copy URL / path");
+        copy.addActionListener(ev -> copySelectedPath());
+        menu.add(edit);
+        menu.add(mention);
+        menu.add(new JSeparator());
+        menu.add(copy);
+        DsPopup.styleMenu(menu);
+        menu.show(event.getComponent(), event.getX(), event.getY());
+    }
+
+    private void onSearchChanged() {
+        searchQuery = searchField.getText() == null ? "" : searchField.getText();
+        matchCursor = 0;
+        recomputeMatches();
+        if (!matchPaths.isEmpty()) {
+            TreePath first = matchPaths.get(0);
+            tree.setSelectionPath(first);
+            tree.scrollPathToVisible(first);
+        }
+        updateMatchCount();
+    }
+
+    private void recomputeMatches() {
+        matchPaths.clear();
+        var model = tree.getModel();
+        Object root = model == null ? null : model.getRoot();
+        if (root instanceof DefaultMutableTreeNode modelRoot) {
+            JMeterTreeNode liveRoot = this.rootNode;
+            Set<JMeterTreeNode> warnings = "warnings".equals(activeFilter) && liveRoot != null
+                    ? PlanPeekDetails.warningNodes(liveRoot) : Set.of();
+            String q = searchQuery == null ? "" : searchQuery.trim().toLowerCase(java.util.Locale.ROOT);
+            Enumeration<?> enumeration = modelRoot.preorderEnumeration();
+            while (enumeration.hasMoreElements()) {
+                Object element = enumeration.nextElement();
+                if (element == root) {
+                    continue;
+                }
+                if (nodeMatches(element, q, warnings)) {
+                    matchPaths.add(new TreePath(((DefaultMutableTreeNode) element).getPath()));
+                }
+            }
+        }
+        if (matchCursor < 0 || matchCursor >= matchPaths.size()) {
+            matchCursor = matchPaths.isEmpty() ? -1 : 0;
+        }
+        updateMatchCount();
+    }
+
+    private boolean nodeMatches(Object treeNode, String q, Set<JMeterTreeNode> warnings) {
+        JMeterTreeNode live = null;
+        PlanPeekChanges.PeekRow row = null;
+        if (treeNode instanceof PlanPeekChanges.PeekRow peekRow) {
+            row = peekRow;
+            live = peekRow.live;
+        } else if (treeNode instanceof JMeterTreeNode jmeterNode) {
+            live = jmeterNode;
+        } else {
+            return false;
+        }
+        boolean category = switch (activeFilter) {
+            case "requests" -> live != null && live.getTestElement() instanceof Sampler;
+            case "warnings" -> live != null && warnings.contains(live);
+            case "changes" -> row != null && row.marker != null;
+            default -> true;
+        };
+        if (!category) {
+            return false;
+        }
+        if (q.isEmpty()) {
+            return true;
+        }
+        if (live != null) {
+            return PlanPeekDetails.searchableText(live, rootNode).toLowerCase(java.util.Locale.ROOT).contains(q);
+        }
+        if (row != null && row.change != null) {
+            StringBuilder haystack = new StringBuilder();
+            haystack.append(row.change.name()).append(' ').append(row.change.className());
+            for (PathEntry entry : row.change.afterPath()) {
+                haystack.append(' ').append(entry.name());
+            }
+            return haystack.toString().toLowerCase(java.util.Locale.ROOT).contains(q);
+        }
+        return false;
+    }
+
+    private void stepMatch(int delta) {
+        if (matchPaths.isEmpty()) {
+            return;
+        }
+        int size = matchPaths.size();
+        matchCursor = (matchCursor + delta + size) % size;
+        TreePath path = matchPaths.get(matchCursor);
+        tree.setSelectionPath(path);
+        tree.scrollPathToVisible(path);
+        updateMatchCount();
+    }
+
+    private void setActiveFilter(String filter) {
+        activeFilter = filter == null ? "all" : filter;
+        updateChipTones();
+        matchCursor = 0;
+        recomputeMatches();
+        if (!matchPaths.isEmpty()) {
+            TreePath path = matchPaths.get(0);
+            tree.setSelectionPath(path);
+            tree.scrollPathToVisible(path);
+        }
+        updateMatchCount();
+    }
+
+    private void updateChipTones() {
+        allChip.setTone("all".equals(activeFilter) ? DsPill.Tone.ACCENT : DsPill.Tone.NEUTRAL);
+        requestsChip.setTone("requests".equals(activeFilter) ? DsPill.Tone.ACCENT : DsPill.Tone.NEUTRAL);
+        warningsChip.setTone("warnings".equals(activeFilter) ? DsPill.Tone.ACCENT : DsPill.Tone.NEUTRAL);
+        changesChip.setTone("changes".equals(activeFilter) ? DsPill.Tone.ACCENT : DsPill.Tone.NEUTRAL);
+        changesChip.setVisible(preview != null);
+    }
+
+    private boolean isSearchActive() {
+        return (searchQuery != null && !searchQuery.trim().isEmpty()) || !"all".equals(activeFilter);
+    }
+
+    private void clearSearch() {
+        activeFilter = "all";
+        updateChipTones();
+        searchField.setText("");
+        searchQuery = "";
+        matchCursor = 0;
+        recomputeMatches();
+        updateMatchCount();
+        searchField.requestFocusInWindow();
+    }
+
+    private void updateMatchCount() {
+        boolean searching = isSearchActive();
+        matchCount.setVisible(searching);
+        clearSearchButton.setVisible(searching);
+        boolean many = matchPaths.size() > 1;
+        prevMatchButton.setVisible(many);
+        nextMatchButton.setVisible(many);
+        if (!searching) {
+            matchCount.setText("");
+        } else if (matchPaths.isEmpty()) {
+            matchCount.setText("0 matches");
+        } else {
+            matchCount.setText((matchCursor + 1) + "/" + matchPaths.size());
+        }
+    }
+
+    private void expandAll() {
+        var model = tree.getModel();
+        Object root = model == null ? null : model.getRoot();
+        if (root instanceof DefaultMutableTreeNode node) {
+            Enumeration<?> enumeration = node.preorderEnumeration();
+            while (enumeration.hasMoreElements()) {
+                DefaultMutableTreeNode current = (DefaultMutableTreeNode) enumeration.nextElement();
+                if (!current.isLeaf()) {
+                    tree.expandPath(new TreePath(current.getPath()));
+                }
+            }
+        }
+    }
+
+    private void collapseAll() {
+        for (int i = tree.getRowCount() - 1; i >= 0; i--) {
+            tree.collapseRow(i);
+        }
+        if (tree.getRowCount() > 0) {
+            tree.expandRow(0);
+        }
+    }
+
+    void setMentionHandler(Consumer<String> handler) {
+        this.mentionHandler = handler;
+    }
+
+    private void mentionSelected() {
+        if (mentionHandler == null || selectedNode == null) {
+            return;
+        }
+        String name = selectedNode.getName();
+        if (name == null || name.isBlank()) {
+            name = selectedNode.getStaticLabel();
+        }
+        mentionHandler.accept("[" + name + "] ");
+    }
+
+    private void copySelectedPath() {
+        if (selectedNode == null) {
+            return;
+        }
+        PlanPeekDetails.Details details = PlanPeekDetails.of(selectedNode, rootNode);
+        String text = details.url();
+        boolean url = text != null && !text.isBlank();
+        if (!url) {
+            StringBuilder path = new StringBuilder();
+            Object[] nodes = selectedNode.getPath();
+            for (int i = 1; i < nodes.length; i++) {
+                if (path.length() > 0) {
+                    path.append(" / ");
+                }
+                path.append(nodes[i] instanceof JMeterTreeNode node ? node.getName() : String.valueOf(nodes[i]));
+            }
+            text = path.toString();
+        }
+        Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(text), null);
+        DsToast.success(this, url ? "Copied URL" : "Copied element path");
+    }
+
+    private void updateCensus() {
+        PlanPeekDetails.Census census = rootNode == null
+                ? new PlanPeekDetails.Census(0, 0, 0) : PlanPeekDetails.census(rootNode);
+        censusLabel.setText(census.threadGroups() + " groups · " + census.requests() + " requests");
+        warningFooter.setText(census.warnings() + " undefined var" + (census.warnings() == 1 ? "" : "s"));
+        warningFooter.setVisible(census.warnings() > 0);
+        updateChipTones();
+    }
+
+    private void clearExtras() {
+        sectionsRow.setValue("");
+        headersRow.setValue("");
+        parametersRow.setValue("");
+        bodyRow.setValue("");
+        codeRow.setValue("");
+        extractorsRow.setValue("");
+        definesRow.setValue("");
+    }
+
+    private static String formatSections(List<PlanPeekDetails.Section> sections) {
+        if (sections == null || sections.isEmpty()) {
+            return "";
+        }
+        StringBuilder result = new StringBuilder();
+        for (PlanPeekDetails.Section section : sections) {
+            if (result.length() > 0) {
+                result.append("\n\n");
+            }
+            result.append(section.title()).append('\n');
+            for (PlanPeekDetails.Entry entry : section.entries()) {
+                String value = entry.value() == null ? "" : entry.value();
+                if (entry.masked()) {
+                    value = PlanPeekDetails.maskSecret(value);
+                }
+                result.append(entry.label()).append(": ").append(value).append('\n');
+            }
+        }
+        return result.toString().trim();
+    }
+
+    private static String formatEntries(List<PlanPeekDetails.Entry> entries) {
+        if (entries == null || entries.isEmpty()) {
+            return "";
+        }
+        StringBuilder result = new StringBuilder();
+        for (PlanPeekDetails.Entry entry : entries) {
+            if (result.length() > 0) {
+                result.append('\n');
+            }
+            String value = entry.value() == null ? "" : entry.value();
+            if (entry.masked()) {
+                value = PlanPeekDetails.maskSecret(value);
+            }
+            result.append(entry.label()).append(": ").append(value);
+        }
+        return result.toString();
+    }
+
+    private static String formatCodeBlocks(List<PlanPeekDetails.CodeBlock> blocks) {
+        if (blocks == null || blocks.isEmpty()) {
+            return "";
+        }
+        StringBuilder result = new StringBuilder();
+        for (PlanPeekDetails.CodeBlock block : blocks) {
+            if (result.length() > 0) {
+                result.append("\n\n");
+            }
+            result.append(block.label());
+            if (block.language() != null && !block.language().isBlank()) {
+                result.append(" (").append(block.language()).append(')');
+            }
+            result.append(":\n").append(block.code() == null ? "" : block.code());
+        }
+        return result.toString();
+    }
+
+    private static String formatExtractors(List<PlanPeekDetails.ExtractorUse> extractors) {
+        if (extractors == null || extractors.isEmpty()) {
+            return "";
+        }
+        StringBuilder result = new StringBuilder();
+        for (PlanPeekDetails.ExtractorUse extractor : extractors) {
+            if (result.length() > 0) {
+                result.append('\n');
+            }
+            result.append("${").append(extractor.variable()).append("} ← ")
+                    .append(extractor.expression() == null ? "" : extractor.expression());
+        }
+        return result.toString();
     }
 
     private static DefaultTreeModel emptyTreeModel() {
@@ -967,6 +1636,7 @@ final class PlanPeekPanel extends JPanel {
         private JMeterTreeNode rowNode;
         private Kind rowMarker;
         private boolean rowSelected;
+        private boolean rowHover;
         private JTree rowTree;
         private TreePath rowPath;
 
@@ -1059,6 +1729,7 @@ final class PlanPeekPanel extends JPanel {
                 name.setStrikethrough(rowMarker == Kind.REMOVED);
                 rowNode = node;
                 rowSelected = selected;
+                rowHover = !selected && rowPath != null && rowPath.equals(hoverPath);
                 applyRowStyle(node, rowMarker, selected);
             }
             return this;
@@ -1097,10 +1768,18 @@ final class PlanPeekPanel extends JPanel {
             name.setForeground(foreground);
             summary.setForeground(ThemeColors.secondaryText());
             markerGlyph.setForeground(markerColor(marker));
-            setBackground(selected ? ThemeColors.selectedBackground()
-                    : marker == null ? ThemeColors.canvas()
-                    : markerTint(marker));
-            setOpaque(selected || marker != null);
+            Color background;
+            if (selected) {
+                background = ThemeColors.selectedBackground();
+            } else if (marker != null) {
+                background = markerTint(marker);
+            } else if (rowHover) {
+                background = ThemeColors.hoverBackground();
+            } else {
+                background = ThemeColors.canvas();
+            }
+            setBackground(background);
+            setOpaque(selected || marker != null || rowHover);
         }
 
         void refreshTheme() {
