@@ -188,10 +188,15 @@ public final class DaemonAgentRunner implements AutoCloseable {
             throw new IllegalStateException("Another request is already running.");
         }
         try {
-            if (providers.resolveService(model) == null) {
+            AiService service = providers.resolveService(model);
+            if (service == null) {
                 throw new IllegalStateException("No AI provider is configured for " + model + ".");
             }
-            return JmxRepair.parse(providers.router().getAiResponse(model, List.of(prompt)));
+            // As in chat, the free model has its own quota and is exempt from the spend limit the router applies.
+            String reply = StarterAiService.MODEL_ID.equals(model)
+                    ? service.generateResponse(List.of(prompt))
+                    : providers.router().getAiResponse(model, List.of(prompt));
+            return JmxRepair.apply(text, reply);
         } finally {
             busy.set(false);
         }
