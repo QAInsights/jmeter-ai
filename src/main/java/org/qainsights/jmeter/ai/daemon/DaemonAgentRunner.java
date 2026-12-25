@@ -180,6 +180,23 @@ public final class DaemonAgentRunner implements AutoCloseable {
         return started;
     }
 
+    /** Asks the model to repair JMX text. Kept out of the conversation, so it adds no turn or history. */
+    public String repairJmx(String modelId, String text, String problem) {
+        String prompt = JmxRepair.prompt(text, problem);
+        String model = modelId == null || modelId.isBlank() ? StarterAiService.MODEL_ID : modelId.trim();
+        if (!busy.compareAndSet(false, true)) {
+            throw new IllegalStateException("Another request is already running.");
+        }
+        try {
+            if (providers.resolveService(model) == null) {
+                throw new IllegalStateException("No AI provider is configured for " + model + ".");
+            }
+            return JmxRepair.parse(providers.router().getAiResponse(model, List.of(prompt)));
+        } finally {
+            busy.set(false);
+        }
+    }
+
     public void stop() {
         stopRequested.set(true);
         Runnable cancel = activeCancel.get();

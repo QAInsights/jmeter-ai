@@ -282,6 +282,16 @@ public final class DaemonHttpServer implements AutoCloseable {
             sendJson(exchange, 200, planSession.snapshotJson(null));
             return;
         }
+        if ("POST".equals(method) && "/api/v1/plan/xml/repair".equals(path)) {
+            JsonNode body = readJson(exchange);
+            ObjectNode out = JSON.createObjectNode();
+            out.put("text", agentRunner.repairJmx(
+                    body.path("model").asText(""),
+                    body.path("text").asText(""),
+                    body.path("problem").asText("")));
+            sendJson(exchange, 200, out);
+            return;
+        }
         if ("POST".equals(method) && "/api/v1/plan/save".equals(path)) {
             JsonNode body = readJson(exchange);
             String target = body.path("path").asText("");

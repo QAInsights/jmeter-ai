@@ -66,6 +66,13 @@ class DaemonHttpServerTest {
     }
 
     @Test
+    void repairRejectsAMissingProblem() throws Exception {
+        HttpResponse<String> response = post("/api/v1/plan/xml/repair", JSON.writeValueAsString(Map.of("text", "<a>")));
+        assertEquals(400, response.statusCode());
+        assertEquals("problem is required", JSON.readTree(response.body()).path("error").asText());
+    }
+
+    @Test
     void servesHealthPlanModelsSessionsAndMcp() throws Exception {
         HttpResponse<String> health = get("/api/v1/health");
         assertEquals(200, health.statusCode());
