@@ -418,6 +418,18 @@ public final class ActionIcons {
         });
     }
 
+    static Icon chevronLeft(int size) {
+        return icon(size, (g2, x, y, s) -> {
+            int top = y + Math.round(s * 0.22f);
+            int bottom = y + Math.round(s * 0.78f);
+            int center = y + s / 2;
+            int right = x + Math.round(s * 0.64f);
+            int left = x + Math.round(s * 0.34f);
+            g2.drawLine(right, top, left, center);
+            g2.drawLine(left, center, right, bottom);
+        });
+    }
+
     private static Icon chevron(int size, boolean up) {
         return icon(size, (g2, x, y, s) -> {
             int left = x + Math.round(s * 0.2f);
@@ -481,6 +493,7 @@ public final class ActionIcons {
             try {
                 g.translate(x, y);
                 g.scale(scale, scale);
+                g.setStroke(new BasicStroke(2.0f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
                 Path2D triangle = new Path2D.Float();
                 triangle.moveTo(10.29f, 3.86f);
                 triangle.lineTo(1.82f, 18f);
@@ -492,8 +505,7 @@ public final class ActionIcons {
                 triangle.closePath();
                 g.draw(triangle);
                 g.drawLine(12, 9, 12, 13);
-                int dot = Math.max(1, Math.round(1.4f * scale));
-                g.fillOval(12 - dot / 2, 16, dot, dot);
+                g.fillOval(11, 16, 2, 2);
             } finally {
                 g.dispose();
             }
@@ -507,16 +519,15 @@ public final class ActionIcons {
             try {
                 g.translate(x, y);
                 g.scale(scale, scale);
-                int r = Math.max(3, Math.round(4f * scale));
-                int cx = Math.round(12f * scale);
-                int cy = Math.round(12f * scale);
-                g.drawOval(cx - r, cy - r, r * 2, r * 2);
-                g.drawArc(cx - Math.round(7f * scale), cy - Math.round(7f * scale),
-                        Math.round(14f * scale), Math.round(14f * scale), -90, 300);
-                int tailTop = Math.round(5f * scale);
-                int tailBottom = Math.round(19f * scale);
-                int tailX = Math.round(19f * scale);
-                g.drawLine(tailX, tailTop, tailX, tailBottom);
+                g.setStroke(new BasicStroke(1.9f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                g.drawOval(8, 8, 8, 8);
+                g.drawArc(3, 3, 18, 18, -45, 315);
+                Path2D tail = new Path2D.Float();
+                tail.moveTo(16f, 8f);
+                tail.lineTo(16f, 13.5f);
+                tail.quadTo(16f, 16f, 18.5f, 16f);
+                tail.quadTo(21f, 16f, 21f, 12f);
+                g.draw(tail);
             } finally {
                 g.dispose();
             }

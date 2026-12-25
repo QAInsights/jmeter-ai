@@ -2031,6 +2031,11 @@ public class AiChatPanel
                 }
                 focusComposer();
             });
+            commandDispatcher.glowController().setPeekActivityListener(node -> {
+                if (planPeekPanel != null) {
+                    planPeekPanel.highlightAgentActivity(node);
+                }
+            });
         }
         return planPeekPanel;
     }
@@ -4199,6 +4204,9 @@ public class AiChatPanel
         intellisense.applyZoom(newMessageFont, scale);
         if (sessionSidebar != null) {
             sessionSidebar.applyZoom(scale);
+        }
+        if (planPeekPanel != null) {
+            planPeekPanel.applyFont(newMessageFont);
         }
     }
 

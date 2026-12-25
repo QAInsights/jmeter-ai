@@ -164,8 +164,8 @@ public final class PlanPeekDetails {
             return (method == null ? "" : method) + " " + path;
         }
         if (element instanceof CSVDataSet csv) {
-            String filename = csv.getFilename();
-            return filename == null || filename.isBlank() ? "" : filename.trim();
+            String filename = csvString(csv, "filename", csv.getFilename());
+            return filename.isBlank() ? "" : filename;
         }
         if (element instanceof ForeachController foreach) {
             String input = foreach.getPropertyAsString("ForeachController.inputVal");
@@ -281,8 +281,8 @@ public final class PlanPeekDetails {
             return summary.toString();
         }
         if (element instanceof JSR223TestElement script) {
-            String language = script.getScriptLanguage();
-            return language == null || language.isBlank() ? "" : language.trim();
+            String language = beanOrProperty(script, "scriptLanguage", script.getScriptLanguage());
+            return language.isBlank() ? "" : language;
         }
         return "";
     }
@@ -588,9 +588,60 @@ public final class PlanPeekDetails {
         }
     }
 
+    /** Resolves the defining node for a referenced variable using the same scoping rules as {@link #of}. */
+    public static JMeterTreeNode resolveVariableSource(String name, JMeterTreeNode node, JMeterTreeNode root) {
+        if (name == null || name.isBlank() || node == null || root == null) {
+            return null;
+        }
+        ResolvedSource resolved = findBestSourceNode(name.trim(), node, root);
+        return resolved == null ? null : resolved.node();
+    }
+
+    /** Resolves a {@link ModuleController}'s target node in {@code root}, or {@code null} if unresolved. */
+    public static JMeterTreeNode resolveModuleTarget(JMeterTreeNode node, JMeterTreeNode root) {
+        if (node == null || root == null || !(node.getTestElement() instanceof ModuleController module)) {
+            return null;
+        }
+        List<?> nodePath = module.getNodePath();
+        if (nodePath == null || nodePath.isEmpty()) {
+            return null;
+        }
+        Enumeration<?> nodes = root.preorderEnumeration();
+        while (nodes.hasMoreElements()) {
+            JMeterTreeNode candidate = (JMeterTreeNode) nodes.nextElement();
+            if (candidate != root && candidate.getTestElement() != null && nodePathMatches(nodePath, candidate)) {
+                return candidate;
+            }
+        }
+        return null;
+    }
+
+    private record ResolvedSource(JMeterTreeNode node, boolean headerFallback) {
+    }
+
     private static VariableUse findSource(String name, JMeterTreeNode node, JMeterTreeNode root) {
-        if (root == null) {
+        ResolvedSource resolved = findBestSourceNode(name, node, root);
+        if (resolved == null) {
             return new VariableUse(name, null, Confidence.UNDEFINED);
+        }
+        JMeterTreeNode best = resolved.node();
+        TestElement element = best.getTestElement();
+        String source = element.getName();
+        if (source == null || source.isBlank()) {
+            source = best.getName();
+        }
+        if (source == null || source.isBlank()) {
+            source = element.getClass().getSimpleName();
+        }
+        if (source == null || source.isBlank()) {
+            return new VariableUse(name, null, Confidence.UNDEFINED);
+        }
+        return new VariableUse(name, source, resolved.headerFallback() ? Confidence.POSSIBLE : Confidence.CONFIRMED);
+    }
+
+    private static ResolvedSource findBestSourceNode(String name, JMeterTreeNode node, JMeterTreeNode root) {
+        if (root == null) {
+            return null;
         }
         List<JMeterTreeNode> preorder = new ArrayList<>();
         Enumeration<?> nodes = root.preorderEnumeration();
@@ -660,21 +711,7 @@ public final class PlanPeekDetails {
         if (usingHeaderFallback) {
             best = headerFallback;
         }
-        if (best == null) {
-            return new VariableUse(name, null, Confidence.UNDEFINED);
-        }
-        TestElement element = best.getTestElement();
-        String source = element.getName();
-        if (source == null || source.isBlank()) {
-            source = best.getName();
-        }
-        if (source == null || source.isBlank()) {
-            source = element.getClass().getSimpleName();
-        }
-        if (source == null || source.isBlank()) {
-            return new VariableUse(name, null, Confidence.UNDEFINED);
-        }
-        return new VariableUse(name, source, usingHeaderFallback ? Confidence.POSSIBLE : Confidence.CONFIRMED);
+        return best == null ? null : new ResolvedSource(best, usingHeaderFallback);
     }
 
     private static int identityIndexOf(List<JMeterTreeNode> nodes, JMeterTreeNode node) {
@@ -1183,7 +1220,10 @@ public final class PlanPeekDetails {
             sections.add(authSection(auth));
         } else if (element instanceof CSVDataSet csv) {
             sections.add(csvSection(csv));
-            String names = csv.getVariableNames();
+            String names = csv.getPropertyAsString("variableNames");
+            if (names == null || names.isBlank()) {
+                names = csv.getVariableNames();
+            }
             if (names != null && !names.isBlank()) {
                 List<String> vars = new ArrayList<>();
                 for (String name : names.split(",")) {
@@ -1293,20 +1333,23 @@ public final class PlanPeekDetails {
             sections.add(new Section("Pacing", List.of(
                     new Entry("Delay", timer.getPropertyAsString(ConstantTimer.DELAY) + " ms"))));
         } else if (element instanceof JSR223TestElement script) {
+            String language = beanOrProperty(script, "scriptLanguage", script.getScriptLanguage());
+            String filename = beanOrProperty(script, "filename", script.getFilename());
+            String parametersVal = beanOrProperty(script, "parameters", script.getParameters());
+            String cacheKey = beanOrProperty(script, "cacheKey", script.getCacheKey());
             List<Entry> entries = new ArrayList<>();
-            entries.add(new Entry("Language", script.getScriptLanguage()));
-            String filename = script.getFilename();
-            if (filename != null && !filename.isBlank()) {
+            entries.add(new Entry("Language", language));
+            if (!filename.isBlank()) {
                 entries.add(new Entry("Script file", filename));
             }
-            entries.add(new Entry("Parameters", script.getParameters()));
-            entries.add(new Entry("Cache compiled script", yesNo(script.getCacheKey())));
+            entries.add(new Entry("Parameters", parametersVal));
+            entries.add(new Entry("Cache compiled script", yesNo(cacheKey)));
             sections.add(new Section("Script config", List.copyOf(entries)));
-            if (filename == null || filename.isBlank()) {
-                String code = script.getScript();
-                if (code != null && !code.isBlank()) {
+            if (filename.isBlank()) {
+                String code = beanOrProperty(script, "script", script.getScript());
+                if (!code.isBlank()) {
                     codeBlocks.add(new CodeBlock("Script preview",
-                            script.getScriptLanguage() == null ? "text" : script.getScriptLanguage(),
+                            language.isBlank() ? "text" : language,
                             code.length() > MAX_CODE_PREVIEW
                                     ? code.substring(0, MAX_CODE_PREVIEW) + "\n…" : code));
                 }
@@ -1450,15 +1493,9 @@ public final class PlanPeekDetails {
 
     private static Section httpSettingsSection(HTTPSamplerBase sampler) {
         List<Entry> entries = new ArrayList<>();
-        putIfSet(entries, "Protocol", sampler.getPropertyAsString(HTTPSamplerBase.PROTOCOL));
-        putIfSet(entries, "Server", sampler.getPropertyAsString(HTTPSamplerBase.DOMAIN));
-        putIfSet(entries, "Port", sampler.getPropertyAsString(HTTPSamplerBase.PORT));
-        putIfSet(entries, "Path", sampler.getPropertyAsString(HTTPSamplerBase.PATH));
-        putIfSet(entries, "Content encoding", sampler.getPropertyAsString(HTTPSamplerBase.CONTENT_ENCODING));
         putIfSet(entries, "Connect timeout", timeoutValue(sampler.getPropertyAsString(HTTPSamplerBase.CONNECT_TIMEOUT)));
         putIfSet(entries, "Response timeout", timeoutValue(sampler.getPropertyAsString(HTTPSamplerBase.RESPONSE_TIMEOUT)));
         entries.add(new Entry("Follow redirects", yesNo(sampler.getPropertyAsString(HTTPSamplerBase.FOLLOW_REDIRECTS))));
-        entries.add(new Entry("Auto redirects", yesNo(sampler.getPropertyAsString(HTTPSamplerBase.AUTO_REDIRECTS))));
         entries.add(new Entry("Keep-Alive", yesNo(sampler.getPropertyAsString(HTTPSamplerBase.USE_KEEPALIVE))));
         return new Section("Settings", List.copyOf(entries));
     }
@@ -1514,16 +1551,28 @@ public final class PlanPeekDetails {
         return new Section("Credentials", List.copyOf(entries));
     }
 
+    private static String beanOrProperty(TestElement element, String property, String fallback) {
+        String value = element.getPropertyAsString(property);
+        if (value == null || value.isBlank()) {
+            value = fallback;
+        }
+        return value == null ? "" : value.trim();
+    }
+
+    private static String csvString(CSVDataSet csv, String property, String fallback) {
+        return beanOrProperty(csv, property, fallback);
+    }
+
     private static Section csvSection(CSVDataSet csv) {
         return new Section("Dataset", List.of(
-                new Entry("Filename", csv.getFilename()),
-                new Entry("Delimiter", "\"" + csv.getDelimiter() + "\""),
-                new Entry("Encoding", csv.getFileEncoding()),
-                new Entry("Quoted data", yesNo(csv.getQuotedData())),
+                new Entry("Filename", csvString(csv, "filename", csv.getFilename())),
+                new Entry("Delimiter", "\"" + csvString(csv, "delimiter", csv.getDelimiter()) + "\""),
+                new Entry("Encoding", csvString(csv, "fileEncoding", csv.getFileEncoding())),
+                new Entry("Quoted data", yesNo(csvString(csv, "quotedData", String.valueOf(csv.getQuotedData())))),
                 new Entry("Ignore first line", yesNo(csv.getPropertyAsString("ignoreFirstLine"))),
-                new Entry("Sharing mode", shareModeLabel(csv.getShareMode())),
-                new Entry("Recycle on EOF", yesNo(csv.getRecycle())),
-                new Entry("Stop thread on EOF", yesNo(csv.getStopThread()))));
+                new Entry("Sharing mode", shareModeLabel(csvString(csv, "shareMode", csv.getShareMode()))),
+                new Entry("Recycle on EOF", yesNo(csvString(csv, "recycle", String.valueOf(csv.getRecycle())))),
+                new Entry("Stop thread on EOF", yesNo(csvString(csv, "stopThread", String.valueOf(csv.getStopThread()))))));
     }
 
     private static String shareModeLabel(String mode) {
