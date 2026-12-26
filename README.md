@@ -85,8 +85,9 @@ Check your plan locally with [Workload Preflight](#workload-preflight), extract 
 | 🎯 **Extract this** | Highlight a value in a View Results Tree response, right-click and pick **Extract this (Feather Wand)**. Feather Wand builds JSON, CSS selector, regex and boundary extractors, runs each one through JMeter's own extractor code against the real response, and offers only the ones that return exactly that value. Pick one, name the variable and it lands under the sampler that produced the response, optionally replacing later hard-coded copies with `${var}`. Works without an API key. |
 | 📋 **Parameterize this** | Turn hard-coded values in a selected sampler, controller or Thread Group into CSV variables. Preview candidates, edit variable names and apply locally with no API key. |
 | 🧹 **Smart Refactoring** | Right-click in the [JSR223 editor](./images/Feather-Wand-JSR223-Menu.png) to refactor, format, or inject functions with AI. |
-| 🔍 **Context-Aware Commands** | `@this`, `@testplan`, `@optimize`, `@lint`, `@wrap`, `@load`, `@fix`, `@code`, `@usage`, each tailored to your test plan. |
+| 🔍 **Context-Aware Commands** | `@this`, `@testplan`, `@optimize`, `@lint`, `@wrap`, `@load`, `@chaos`, `@fix`, `@code`, `@usage`, each tailored to your test plan. |
 | 📈 **Workload Designer** | Describe sample or message rates, iterations, users and generator hosts. Preview the sampler mix and closed-model load shape, apply JMeter properties and copy a ready CLI command without an AI call. |
+| 🧪 **Chaos Test** | Break an app in Kubernetes with Chaos Mesh while your JMeter test runs, and find out whether the SLA held. Off by default. See [`@chaos` Details](#chaos-details). |
 | 🔔 **Audio Chime** | Optional sound notification when AI finishes responding. |
 | 🐾 **Companion Pet** | A draggable animated pet that reacts to your test runs: cheers on success, frowns on failures. Pick from quill, glim, peacock, or monkey. |
 | 🤖 **Agent Mode** | AI autonomously edits your test plan through 26 tools with API-backed Claude, OpenAI, Gemini, DeepSeek, Grok, OpenRouter, Meta Muse, or the ChatGPT/Codex, Claude Code, and OpenCode CLI providers. |
@@ -514,6 +515,7 @@ Type any of these directly in the chat box. All commands are context-aware and w
 | `@usage` | Show token-usage stats and recent conversation history. | `@usage` |
 | `@sla` | Add SLA assertions (Duration Assertion and response-code Response Assertion) under the selected element. No AI call. | `@sla p95 under 800 ms and no 5xx` |
 | `@load` | Design sample rate, threads, ramp-up and generator setup from a target. No AI call. | `@load 200 rps, 10 min ramp-up, 1 hour soak` |
+| `@chaos` | Open Chaos Test with the fault, app and SLA filled in. Nothing is broken until you review and start it. No AI call. | `@chaos 300 ms delay on payment for 2 min, p95 under 800 ms` |
 | `@param` | Parameterize hard-coded values in the selected scope with a core CSV Data Set Config. Deterministic by default; AI is called only when Ask AI for sample rows is selected. | `@param` |
 | `@fix` | Run the plan with 1 user and fix failures until it passes. | `@fix` |
 | `@prompts` | Browse and insert prompts from the prompt library. | `@prompts analyze` |
@@ -585,6 +587,53 @@ After editing, reopen Workload Designer for the same Thread Group, restore the w
 - **Workload shapes:** Load and Endurance use a standard Thread Group. Step, Spike, Stress and Custom use JMeter's core Open Model Thread Group with random or even arrivals, optional ramp-down and per-stage rate properties. Every arrival creates a new thread and runs one iteration. JMeter 5.5 or newer is required on all generators. Existing timers and controller-driven sample counts are not included in the estimate.
 - **Endurance:** defaults to a 4-hour hold. Disable View Results Tree and other heavy listeners, check CSV recycle/EOF behavior, leave heap headroom and estimate results-file disk space.
 - **Step and Stress:** Step ramps through configurable levels. Stress does not stop by itself, so stop when errors or latency break your SLA. Open Model Thread Group does not cap concurrency, and a slow server can cause thread growth.
+
+<a id="chaos-details"></a>
+### `@chaos` Details
+
+A chaos test breaks part of your app on purpose while JMeter sends load, then tells you whether the SLA held. Use it to check that one slow or missing service does not take a whole user journey down, or that pods come back quickly enough.
+
+**You need:** [Chaos Mesh](https://chaos-mesh.org/) in a Kubernetes test cluster, `kubectl` on your PATH with that cluster selected, and permission to create, read and delete Chaos Mesh experiments. Feather Wand never installs anything in the cluster.
+
+**Turn it on:** add these lines to `user.properties` and restart JMeter.
+
+```properties
+jmeter.ai.chaos.enabled=true
+jmeter.ai.chaos.namespaces=staging
+```
+
+**Run one:**
+
+1. Open the test plan that sends load to your app. Let its Thread Groups run longer than the chaos test.
+2. Choose **Run > Chaos Test...**, or type `@chaos 300 ms delay on payment for 2 min` in chat.
+3. Pick the namespace, app, fault and number of pods.
+4. Set the SLA and the length of the warm-up, baseline, fault and recovery.
+5. Click **Review**. Check the cluster, the matching pods and the exact YAML, then click **Start chaos test**. This also starts the JMeter test.
+6. Watch p95 and errors with the fault window shaded. **Stop chaos** removes the fault and ends the test at any time.
+7. Read the verdict. **Copy results** copies it as Markdown.
+
+| Fault | What it does |
+|---|---|
+| Network delay | Adds a delay to the pod's network traffic |
+| Packet loss | Drops a share of the pod's network packets |
+| CPU load | Keeps one core busy in the containers you choose |
+| Pod failure | Makes the pod unavailable until the fault ends |
+| Pod kill | Kills the pod once. This cannot be undone |
+| Your own YAML file | Any `NetworkChaos`, `PodChaos`, `StressChaos`, `HTTPChaos`, `IOChaos`, `TimeChaos` or `DNSChaos` experiment |
+
+| Verdict | Meaning |
+|---|---|
+| **Passed** | Chaos Mesh confirmed the fault, and every name held the SLA during the fault and the recovery |
+| **Failed** | At least one request or transaction broke the SLA, or too many requests failed and the fault was removed early |
+| **Inconclusive** | The fault never landed, the run was cut short, or a name had fewer than 100 samples in a phase |
+
+- **No fault on a sick app:** if the baseline already breaks the SLA, nothing is injected.
+- **Overlapping requests:** a request that overlaps the fault counts as part of it, even if it finishes later.
+- **Lost load:** a fixed number of threads sends fewer requests when the app slows down, which hides part of the damage. Chaos Test warns you before the run and reports the drop after it. An Open Model Thread Group keeps the rate steady.
+- **Cleanup:** the fault is removed when the test ends, fails or is stopped, and when JMeter closes. If JMeter crashes, Chaos Mesh ends the fault by itself one minute after it was due. If removal cannot be confirmed, the window says so and offers **Retry cleanup**.
+- **Production:** cluster and namespace names that look like production are refused unless you set `jmeter.ai.chaos.allow.production=true`.
+- **Your own YAML:** the file must pick pods with one namespace and `labelSelectors`, and use `mode: one` or `mode: fixed`. Feather Wand sets the name and duration, so the same time limit and cleanup apply.
+- **Limits:** the load comes from this JMeter window. Remote and command-line runs are not covered.
 
 ### `@wrap` Details
 `@wrap` uses pattern matching (not AI) to group related HTTP samplers under Transaction Controllers, preserving child elements and hierarchy. Great for imported or recorded plans.
@@ -1384,7 +1433,7 @@ Starting with v3.8.6, Feather Wand sends one small, anonymous usage ping per day
 
 The same ping fields are also forwarded from our server to PostHog's US cloud for product analytics, without an IP address or location, and turning telemetry off stops both.
 
-Counted features: panel opens, chat messages, agent runs, recording runs, `@this`, `@optimize`, `@lint`, `@wrap`, `@usage`, `@testplan`, `@sla`, `@fix`, Correlation Studio opens, AI terminal toggles, JSR223 refactors, MCP server starts (`mcp_server_start`) and MCP tool calls (`mcp_tool_call`). Additional counts cover provider families used for Chat and Agent messages, provider setup opens/tests/saves, model-picker actions, reasoning changes, attachments, exports, undo and redo, `@` suggestion picks, JSR223 formatting and try/catch, Extract This, correlation runs and applies, CLI launches, MCP setup copies, Donate clicks, and Make it pass outcomes, guard rollbacks, and round buckets. Workload Designer counts completed checks, rechecks of a Thread Group with the same shape and generator mode in the same JMeter session, checks with no findings, finding selections and command copies. Only fixed counter names and counts are sent, never prompts, responses, plan content, hosts, or file paths.
+Counted features: panel opens, chat messages, agent runs, recording runs, `@this`, `@optimize`, `@lint`, `@wrap`, `@usage`, `@testplan`, `@sla`, `@chaos`, `@fix`, Correlation Studio opens, AI terminal toggles, JSR223 refactors, MCP server starts (`mcp_server_start`) and MCP tool calls (`mcp_tool_call`). Additional counts cover provider families used for Chat and Agent messages, provider setup opens/tests/saves, model-picker actions, reasoning changes, attachments, exports, undo and redo, `@` suggestion picks, JSR223 formatting and try/catch, Extract This, correlation runs and applies, CLI launches, MCP setup copies, Donate clicks, and Make it pass outcomes, guard rollbacks, and round buckets. Workload Designer counts completed checks, rechecks of a Thread Group with the same shape and generator mode in the same JMeter session, checks with no findings, finding selections and command copies. Only fixed counter names and counts are sent, never prompts, responses, plan content, hosts, or file paths.
 
 These counters are also sent, again as counts only:
 
@@ -1415,6 +1464,7 @@ These counters are also sent, again as counts only:
 | `picker_*` | Model picker opens, searches, pins, selections, and custom-id selections. |
 | `reasoning_set`, `attach_*`, `export_md`, `export_html`, `undo`, `redo`, `intellisense_pick`, `jsr223_trycatch`, `jsr223_format`, `extract_opened`, `correlation_run`, `correlation_apply` | UI action counts. |
 | `param_opened`, `param_applied`, `param_ai_used` | Parameterize dialog opens, successful applies and optional AI sample-row requests. No column names, values or generated rows are included. |
+| `chaos_run`, `chaos_passed`, `chaos_failed`, `chaos_inconclusive` | Chaos tests started and how they ended. No cluster, namespace, app or result data is included. |
 | `cli_claudecode`, `cli_codex`, `cli_opencode`, `cli_copilot`, `cli_antigravity`, `cli_grok`, `cli_other` | Successful AI CLI process starts grouped by adapter type. |
 | `mcp_setup_copy`, `donate_click` | MCP client setup snippet copies and Donate clicks. |
 | `tool_<name>` | Agent tool calls per built-in tool, for example `tool_add_element`. Tool arguments and results are never sent. |

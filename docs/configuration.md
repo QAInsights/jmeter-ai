@@ -380,6 +380,17 @@ The [Connectors](../README.md#-connectors) window writes these; `<id>` is the co
 | `jmeter.ai.connector.<id>.always` | Tools that change data and no longer ask before each call | empty |
 | `jmeter.ai.connector.<id>.env.<NAME>` | An environment variable of a local server, or a request header of a server reached by URL. Tokens are stored here in plain text | |
 
+## Chaos Test settings
+
+See [`@chaos` Details](../README.md#chaos-details).
+
+| Property | Description | Default |
+|----------|-------------|---------|
+| `jmeter.ai.chaos.enabled` | Allow Chaos Test to inject faults | `false` |
+| `jmeter.ai.chaos.namespaces` | Comma-separated Kubernetes namespaces where faults are allowed | empty |
+| `jmeter.ai.chaos.allow.production` | Also allow clusters and namespaces whose name looks like production | `false` |
+| `jmeter.ai.chaos.kubectl.executable` | Path to `kubectl` when it is not on the PATH | `kubectl` |
+
 ## Pet settings
 
 | Property | Description | Default |

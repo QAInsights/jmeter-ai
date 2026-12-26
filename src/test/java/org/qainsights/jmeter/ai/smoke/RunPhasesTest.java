@@ -40,6 +40,18 @@ class RunPhasesTest {
     }
 
     @Test
+    void timelineGroupsRequestsByWhenTheyFinished() {
+        var timed = new RunPhases(now::get, Duration.ofSeconds(1));
+        timed.begin();
+        timed.record("a", sample(1_100, 1_300), false, false);
+        timed.record("a", sample(1_500, 3_200), true, false);
+
+        assertEquals(java.util.List.of(new RunPhases.Interval(Duration.ZERO, 1, 0, 200),
+                new RunPhases.Interval(Duration.ofSeconds(2), 1, 1, 1_700)), timed.timeline());
+        assertTrue(phases.timeline().isEmpty());
+    }
+
+    @Test
     void onlyMovesForwardWhileTheRunIsActive() {
         assertFalse(phases.advance(RunPhase.BASELINE));
         phases.begin();

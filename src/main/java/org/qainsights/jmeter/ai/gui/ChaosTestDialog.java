@@ -1,0 +1,631 @@
+package org.qainsights.jmeter.ai.gui;
+
+import java.awt.BorderLayout;
+import java.awt.CardLayout;
+import java.awt.Component;
+import java.awt.Dimension;
+import java.awt.FlowLayout;
+import java.awt.Rectangle;
+import java.awt.Toolkit;
+import java.awt.Window;
+import java.awt.datatransfer.StringSelection;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.TreeSet;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
+import javax.swing.BorderFactory;
+import javax.swing.BoxLayout;
+import javax.swing.JComponent;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+import javax.swing.JTable;
+import javax.swing.JTextArea;
+import javax.swing.ScrollPaneConstants;
+import javax.swing.Scrollable;
+import javax.swing.SwingUtilities;
+import javax.swing.Timer;
+import javax.swing.table.DefaultTableCellRenderer;
+import javax.swing.table.DefaultTableModel;
+import org.apache.jmeter.gui.GuiPackage;
+import org.apache.jorphan.gui.JMeterUIDefaults;
+import org.qainsights.jmeter.ai.chaos.ChaosApp;
+import org.qainsights.jmeter.ai.chaos.ChaosException;
+import org.qainsights.jmeter.ai.chaos.ChaosExperiment;
+import org.qainsights.jmeter.ai.chaos.ChaosMesh;
+import org.qainsights.jmeter.ai.chaos.ChaosPlan;
+import org.qainsights.jmeter.ai.chaos.ChaosPolicy;
+import org.qainsights.jmeter.ai.chaos.ChaosRequest;
+import org.qainsights.jmeter.ai.chaos.ChaosSla;
+import org.qainsights.jmeter.ai.chaos.ChaosTest;
+import org.qainsights.jmeter.ai.chaos.ChaosVerdict;
+import org.qainsights.jmeter.ai.chaos.GuiLoadRun;
+import org.qainsights.jmeter.ai.chaos.LoadCheck;
+import org.qainsights.jmeter.ai.chaos.LoadRun;
+import org.qainsights.jmeter.ai.gui.ds.DsButton;
+import org.qainsights.jmeter.ai.gui.ds.DsCard;
+import org.qainsights.jmeter.ai.gui.ds.DsConfirm;
+import org.qainsights.jmeter.ai.gui.ds.DsDialog;
+import org.qainsights.jmeter.ai.gui.ds.DsPill;
+import org.qainsights.jmeter.ai.gui.ds.DsScrollPane;
+import org.qainsights.jmeter.ai.gui.ds.DsTable;
+import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
+import org.qainsights.jmeter.ai.gui.theme.UiTokens;
+import org.qainsights.jmeter.ai.telemetry.Telemetry;
+import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/** The Chaos Test window: set up, review, run and read the verdict. One is open at a time. */
+final class ChaosTestDialog extends DsDialog {
+
+    private static final Logger log = LoggerFactory.getLogger(ChaosTestDialog.class);
+    private static final int WIDTH = 760;
+    private static final int HEIGHT = 720;
+    private static final int NAME_COLUMN_WIDTH = 180;
+    private static final int REFRESH_MILLIS = 1000;
+    static final String TURN_ON = "jmeter.ai.chaos.enabled=true\njmeter.ai.chaos.namespaces=staging";
+
+    private static ChaosTestDialog open;
+
+    private enum View { OFF, SETUP, REVIEW, RUN }
+
+    /** Everything the user approves on the review page. */
+    private record Review(ChaosPlan plan, ChaosExperiment experiment, List<String> pods) {
+    }
+
+    private final ChaosPolicy policy;
+    private final ChaosMesh mesh;
+    private final ChaosStyles styles = new ChaosStyles();
+    private final ExecutorService cluster = Executors.newSingleThreadExecutor(runnable -> {
+        Thread thread = new Thread(runnable, "chaos-cluster");
+        thread.setDaemon(true);
+        return thread;
+    });
+    private final CardLayout pages = new CardLayout();
+    private final JPanel body = new JPanel(pages);
+    private final JLabel clusterLabel = styles.caption("Checking the cluster...");
+    private final JTextArea message = styles.text("", ThemeColors::error);
+    private final ChaosSetupPanel setup;
+    private final JPanel reviewPage = column();
+    private final JPanel resultPage = column();
+    private final ChaosChart chart = new ChaosChart();
+    private final DsPill phasePill = new DsPill("Starting", DsPill.Tone.ACCENT);
+    private final JLabel progress = styles.caption("");
+    private final Timer refresh = new Timer(REFRESH_MILLIS, event -> showProgress());
+
+    private final DsButton close = new DsButton("Close", DsButton.Kind.GHOST).compact();
+    private final DsButton recheck = new DsButton("Check cluster again", DsButton.Kind.OUTLINED).compact();
+    private final DsButton review = new DsButton("Review", DsButton.Kind.PRIMARY).compact();
+    private final DsButton back = new DsButton("Back", DsButton.Kind.OUTLINED).compact();
+    private final DsButton start = new DsButton("Start chaos test", DsButton.Kind.PRIMARY).compact();
+    private final DsButton stop = new DsButton("Stop chaos", DsButton.Kind.DANGER).compact();
+    private final DsButton again = new DsButton("New test", DsButton.Kind.OUTLINED).compact();
+    private final DsButton copy = new DsButton("Copy results", DsButton.Kind.OUTLINED).compact();
+    private final DsButton retry = new DsButton("Retry cleanup", DsButton.Kind.DANGER).compact();
+
+    private View view = View.SETUP;
+    private String context = "";
+    private int request;
+    private Review reviewed;
+    private ChaosTest test;
+    private ChaosVerdict verdict;
+
+    /** Opens the window, or brings the open one to the front with the request filled in. */
+    static void open(ChaosRequest request) {
+        if (open == null || !open.isDisplayable()) {
+            GuiPackage gui = GuiPackage.getInstance();
+            open = new ChaosTestDialog(gui == null ? null : gui.getMainFrame(), ChaosPolicy.fromProperties(),
+                    new ChaosMesh());
+        }
+        open.prefill(request);
+        open.setVisible(true);
+        open.toFront();
+    }
+
+    ChaosTestDialog(Window owner, ChaosPolicy policy, ChaosMesh mesh) {
+        super(owner, "Chaos Test", "Does the SLA hold when this breaks?", null, false, true);
+        this.policy = policy;
+        this.mesh = mesh;
+        setup = new ChaosSetupPanel(styles, policy.namespaces().stream().sorted().toList(), this::loadApps);
+
+        body.setOpaque(false);
+        body.add(scroll(offPage()), View.OFF.name());
+        body.add(scroll(setupPage()), View.SETUP.name());
+        body.add(scroll(reviewPage), View.REVIEW.name());
+        body.add(scroll(runPage()), View.RUN.name());
+
+        JPanel content = new JPanel(new BorderLayout(0, UiTokens.SPACE_3));
+        content.setOpaque(false);
+        content.setBorder(BorderFactory.createEmptyBorder(UiTokens.SPACE_4, UiTokens.SPACE_4, UiTokens.SPACE_3,
+                UiTokens.SPACE_4));
+        content.add(body, BorderLayout.CENTER);
+        content.add(footer(), BorderLayout.SOUTH);
+        bodyPanel().add(content, BorderLayout.CENTER);
+        wire();
+
+        show(policy.enabled() && !policy.namespaces().isEmpty() ? View.SETUP : View.OFF);
+        if (view == View.SETUP) {
+            checkCluster();
+        }
+        float scale = JMeterUIDefaults.INSTANCE.getScale();
+        Rectangle screen = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+        setMinimumSize(new Dimension(Math.min(560, screen.width), Math.min(420, screen.height)));
+        setSize(Math.min(Math.round(WIDTH * scale), screen.width), Math.min(Math.round(HEIGHT * scale), screen.height));
+        setLocationRelativeTo(owner);
+    }
+
+    private void wire() {
+        close.addActionListener(event -> handleCloseRequested());
+        recheck.addActionListener(event -> checkCluster());
+        review.addActionListener(event -> review());
+        back.addActionListener(event -> show(View.SETUP));
+        start.addActionListener(event -> start(new GuiLoadRun(reviewed.plan().total())));
+        stop.addActionListener(event -> stopTest());
+        again.addActionListener(event -> show(View.SETUP));
+        copy.addActionListener(event -> Toolkit.getDefaultToolkit().getSystemClipboard()
+                .setContents(new StringSelection(verdict.markdown(reviewed.plan())), null));
+        retry.addActionListener(event -> retryCleanup());
+    }
+
+    private JComponent footer() {
+        JPanel left = new JPanel(new FlowLayout(FlowLayout.LEFT, UiTokens.SPACE_2, 0));
+        left.setOpaque(false);
+        JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, UiTokens.SPACE_2, 0));
+        right.setOpaque(false);
+        left.add(recheck);
+        left.add(back);
+        left.add(again);
+        for (DsButton button : List.of(close, copy, retry, stop, review, start)) {
+            right.add(button);
+        }
+        JPanel footer = new JPanel(new BorderLayout());
+        footer.setOpaque(false);
+        footer.add(left, BorderLayout.WEST);
+        footer.add(right, BorderLayout.EAST);
+        return footer;
+    }
+
+    private JComponent offPage() {
+        JPanel page = column();
+        DsCard card = new DsCard(DsCard.Variant.SUBTLE, "Chaos testing is off", null);
+        card.setBodyLayout(new BorderLayout(0, UiTokens.SPACE_3));
+        card.body().add(styles.text("A chaos test breaks part of a running app on purpose. Add these lines to "
+                + "user.properties, list the namespaces where that is allowed, then restart JMeter.",
+                ThemeColors::foreground), BorderLayout.NORTH);
+        JTextArea lines = styles.style(ConnectorsDialog.wrappingText(TURN_ON), UiTokens::mono, ThemeColors::foreground);
+        lines.setFocusable(true);
+        card.body().add(lines, BorderLayout.CENTER);
+        page.add(card);
+        return page;
+    }
+
+    private JComponent setupPage() {
+        JPanel page = column();
+        page.add(clusterLabel);
+        page.add(gap());
+        page.add(message);
+        page.add(setup);
+        for (Component child : page.getComponents()) {
+            ((JComponent) child).setAlignmentX(LEFT_ALIGNMENT);
+        }
+        message.setVisible(false);
+        return page;
+    }
+
+    private JComponent runPage() {
+        JPanel head = new JPanel(new FlowLayout(FlowLayout.LEFT, UiTokens.SPACE_2, 0));
+        head.setOpaque(false);
+        head.add(phasePill);
+        head.add(progress);
+        head.setMaximumSize(new Dimension(Integer.MAX_VALUE, UiTokens.CONTROL_HEIGHT * 2));
+        JPanel page = column();
+        page.add(head);
+        page.add(gap());
+        page.add(resultPage);
+        page.add(chart);
+        for (Component child : page.getComponents()) {
+            ((JComponent) child).setAlignmentX(LEFT_ALIGNMENT);
+        }
+        return page;
+    }
+
+    private void prefill(ChaosRequest wanted) {
+        if (view == View.OFF || running()) {
+            return;
+        }
+        show(View.SETUP);
+        setup.prefill(wanted);
+        say(wanted.unread().isEmpty() ? "" : "Not understood: \"" + wanted.unread() + "\". Check the settings below.");
+        if (!context.isEmpty()) {
+            loadApps(setup.namespace());
+        }
+    }
+
+    private void checkCluster() {
+        clusterLabel.setText("Checking the cluster...");
+        ask(mesh::currentContext, name -> {
+            context = name;
+            clusterLabel.setText("Cluster: " + name);
+            loadApps(setup.namespace());
+        });
+    }
+
+    private void loadApps(String namespace) {
+        if (context.isEmpty()) {
+            return;
+        }
+        String asked = context;
+        ask(() -> mesh.apps(asked, namespace), (List<ChaosApp> apps) -> {
+            setup.showApps(apps);
+            if (apps.isEmpty()) {
+                say("No labelled pods are running in '" + namespace + "'.");
+            } else if (!setup.missingApp().isEmpty()) {
+                say("'" + setup.missingApp() + "' is not running in '" + namespace + "'. Choose an app below.");
+            }
+        });
+    }
+
+    /** Runs a cluster call in the background. Only the latest call's answer is used. */
+    private <T> void ask(Supplier<T> call, Consumer<T> onAnswer) {
+        int mine = ++request;
+        review.setEnabled(false);
+        cluster.execute(() -> {
+            T answer = null;
+            String problem = null;
+            try {
+                answer = call.get();
+            } catch (ChaosException | IllegalArgumentException e) {
+                problem = e.getMessage();
+            } catch (RuntimeException e) {
+                log.error("Cluster call failed", e);
+                problem = "Unexpected error: " + e.getMessage();
+            }
+            T result = answer;
+            String failure = problem;
+            SwingUtilities.invokeLater(() -> {
+                if (mine != request) {
+                    return;
+                }
+                review.setEnabled(true);
+                if (failure == null) {
+                    onAnswer.accept(result);
+                } else {
+                    if (context.isEmpty()) {
+                        clusterLabel.setText("No cluster connection");
+                    }
+                    say(failure);
+                }
+            });
+        });
+    }
+
+    private void say(String text) {
+        message.setText(text);
+        message.setVisible(!text.isEmpty());
+        message.getParent().revalidate();
+        message.getParent().repaint();
+    }
+
+    private void review() {
+        say("");
+        if (context.isEmpty()) {
+            checkCluster();
+            return;
+        }
+        ChaosPlan plan;
+        ChaosExperiment experiment;
+        try {
+            plan = setup.plan(context);
+            experiment = plan.experiment();
+        } catch (IllegalArgumentException e) {
+            say(e.getMessage() + ".");
+            return;
+        }
+        List<String> warnings = LoadCheck.openPlan(plan.total());
+        clusterLabel.setText("Checking permissions and matching pods...");
+        ask(() -> {
+            List<String> problems = mesh.problems(context, plan.target().namespace(), plan.kind());
+            if (!problems.isEmpty()) {
+                throw new ChaosException(String.join("\n", problems));
+            }
+            List<String> pods = mesh.matchingPods(context, plan.target());
+            if (pods.isEmpty()) {
+                throw new ChaosException("No running pod matches this target.");
+            }
+            mesh.validate(experiment);
+            return new Review(plan, experiment, pods);
+        }, ready -> {
+            reviewed = ready;
+            showReview(warnings);
+            clusterLabel.setText("Cluster: " + context);
+            show(View.REVIEW);
+        });
+    }
+
+    private void showReview(List<String> warnings) {
+        ChaosPlan plan = reviewed.plan();
+        List<String> pods = reviewed.pods();
+        reviewPage.removeAll();
+        List<String> facts = new ArrayList<>(List.of(
+                "Cluster: " + plan.context(),
+                "Namespace: " + plan.target().namespace(),
+                "Fault: " + plan.kind().describe(),
+                "Hits " + Math.min(plan.target().pods(), pods.size()) + " of these " + pods.size() + ": "
+                        + String.join(", ", pods),
+                "Timeline: " + plan.warmUp().toSeconds() + " s warm-up, " + plan.baseline().toSeconds()
+                        + " s baseline, " + plan.fault().toSeconds() + " s fault, " + plan.recovery().toSeconds()
+                        + " s recovery",
+                "SLA: p95 up to " + plan.sla().p95Millis() + " ms and errors up to "
+                        + ChaosVerdict.percent(plan.sla().maxErrorPercent()) + ", "
+                        + plan.sla().scope().toString().toLowerCase(java.util.Locale.ROOT)));
+        if (plan.timeLimit() != null) {
+            facts.add("If JMeter crashes, Chaos Mesh ends the fault by itself after " + plan.timeLimit().toSeconds()
+                    + " s.");
+        }
+        addCard(reviewPage, DsCard.Variant.SUBTLE, "What will happen",
+                styles.text(String.join("\n", facts), ThemeColors::foreground));
+        if (!plan.kind().reversible()) {
+            addCard(reviewPage, DsCard.Variant.ERROR, "This cannot be undone", styles.text(
+                    "The pods are killed once and at once. Stop chaos cannot bring them back: recovery depends on "
+                            + "Kubernetes starting new ones.", ThemeColors::foreground));
+        }
+        if (!warnings.isEmpty()) {
+            addCard(reviewPage, DsCard.Variant.WARNING, "Check the load", styles.text(String.join("\n", warnings),
+                    ThemeColors::foreground));
+        }
+        JTextArea yaml = styles.style(ConnectorsDialog.wrappingText(reviewed.experiment().yaml()), UiTokens::mono,
+                ThemeColors::foreground);
+        yaml.setFocusable(true);
+        yaml.getAccessibleContext().setAccessibleName("Experiment sent to the cluster");
+        addCard(reviewPage, DsCard.Variant.SUBTLE, "Sent to the cluster", yaml);
+    }
+
+    private static void addCard(JPanel page, DsCard.Variant variant, String title, JComponent content) {
+        DsCard card = new DsCard(variant, title, null);
+        card.setBodyLayout(new BorderLayout());
+        card.body().add(content, BorderLayout.CENTER);
+        card.setAlignmentX(LEFT_ALIGNMENT);
+        page.add(card);
+        page.add(gap());
+    }
+
+    void start(LoadRun load) {
+        ChaosPlan plan = reviewed.plan();
+        test = new ChaosTest(plan, reviewed.experiment(), mesh, load);
+        verdict = null;
+        resultPage.removeAll();
+        stop.setEnabled(true);
+        show(View.RUN);
+        showProgress();
+        refresh.start();
+        Telemetry.record(TelemetryFeature.CHAOS_RUN);
+        ChaosTest running = test;
+        Thread thread = new Thread(() -> {
+            ChaosVerdict result = running.run();
+            SwingUtilities.invokeLater(() -> finish(result));
+        }, "chaos-test");
+        thread.setDaemon(true);
+        thread.start();
+    }
+
+    private boolean running() {
+        return test != null && verdict == null;
+    }
+
+    private void showProgress() {
+        Duration left = test.remaining();
+        phasePill.setText(test.activity());
+        phasePill.setTone(test.faultMayBeActive() ? DsPill.Tone.ERROR : DsPill.Tone.ACCENT);
+        String pods = test.affectedPods().isEmpty() ? "" : "Hit: "
+                + String.join(", ", new TreeSet<>(test.affectedPods()));
+        String time = left.isZero() ? "" : ChaosChart.clock(left.toSeconds() + 1) + " left";
+        progress.setText(time.isEmpty() || pods.isEmpty() ? time + pods : time + "   " + pods);
+        chart.show(reviewed.plan(), test.load().timeline(), test.load().snapshot());
+    }
+
+    private void stopTest() {
+        stop.setEnabled(false);
+        test.cancel();
+    }
+
+    private void finish(ChaosVerdict result) {
+        refresh.stop();
+        verdict = result;
+        showProgress();
+        progress.setText("");
+        phasePill.setText("Finished");
+        phasePill.setTone(DsPill.Tone.NEUTRAL);
+        Telemetry.record(switch (result.outcome()) {
+            case PASSED -> TelemetryFeature.CHAOS_PASSED;
+            case FAILED -> TelemetryFeature.CHAOS_FAILED;
+            case INCONCLUSIVE -> TelemetryFeature.CHAOS_INCONCLUSIVE;
+        });
+        showResult(result);
+        show(View.RUN);
+        toFront();
+    }
+
+    private void showResult(ChaosVerdict result) {
+        resultPage.removeAll();
+        if (!result.cleanupProblem().isEmpty()) {
+            addCard(resultPage, DsCard.Variant.ERROR, "The fault may still be active",
+                    styles.text(result.cleanupProblem(), ThemeColors::foreground));
+        }
+        List<String> lines = new ArrayList<>(List.of(result.reason()));
+        result.recoveredAfter().ifPresent(time -> lines.add(ChaosVerdict.describeRecovery(time) + "."));
+        lines.addAll(result.notes());
+        addCard(resultPage, switch (result.outcome()) {
+            case PASSED -> DsCard.Variant.SUCCESS;
+            case FAILED -> DsCard.Variant.ERROR;
+            case INCONCLUSIVE -> DsCard.Variant.WARNING;
+        }, result.outcome().label(), styles.text(String.join("\n", lines), ThemeColors::foreground));
+        if (!result.rows().isEmpty()) {
+            JComponent table = table(result.rows());
+            table.setAlignmentX(LEFT_ALIGNMENT);
+            resultPage.add(table);
+            resultPage.add(gap());
+        }
+        resultPage.revalidate();
+        resultPage.repaint();
+    }
+
+    private static JComponent table(List<ChaosVerdict.Row> rows) {
+        DefaultTableModel model = new DefaultTableModel(new Object[]{"Name", "Baseline p95", "Fault p95",
+                "Recovery p95", "During fault", "After fault"}, 0) {
+            @Override
+            public boolean isCellEditable(int row, int column) {
+                return false;
+            }
+        };
+        rows.forEach(row -> model.addRow(new Object[]{row.name(), ChaosVerdict.describe(row.baseline()),
+                ChaosVerdict.describe(row.fault()), ChaosVerdict.describe(row.recovery()),
+                ChaosVerdict.describe(row.duringFault()), ChaosVerdict.describe(row.afterFault())}));
+        JTable table = DsTable.style(new JTable(model));
+        table.getAccessibleContext().setAccessibleName("Results by name");
+        table.setFillsViewportHeight(false);
+        table.getColumnModel().getColumn(0).setPreferredWidth(NAME_COLUMN_WIDTH);
+        DefaultTableCellRenderer verdicts = new DefaultTableCellRenderer() {
+            @Override
+            public Component getTableCellRendererComponent(JTable source, Object value, boolean selected,
+                                                           boolean focused, int row, int column) {
+                setForeground(ChaosVerdict.describe(ChaosSla.Result.BROKEN).equals(value) ? ThemeColors.error()
+                        : null);
+                return super.getTableCellRendererComponent(source, value, selected, focused, row, column);
+            }
+        };
+        table.getColumnModel().getColumn(4).setCellRenderer(verdicts);
+        table.getColumnModel().getColumn(5).setCellRenderer(verdicts);
+        JPanel panel = new JPanel(new BorderLayout());
+        panel.setOpaque(false);
+        panel.add(table.getTableHeader(), BorderLayout.NORTH);
+        panel.add(table, BorderLayout.CENTER);
+        return panel;
+    }
+
+    private void retryCleanup() {
+        retry.setEnabled(false);
+        cluster.execute(() -> {
+            String problem = test.retryCleanup();
+            SwingUtilities.invokeLater(() -> {
+                retry.setEnabled(true);
+                verdict = verdict.withCleanupProblem(problem);
+                showResult(verdict);
+                show(View.RUN);
+            });
+        });
+    }
+
+    private void show(View next) {
+        view = next;
+        boolean done = view == View.RUN && !running();
+        recheck.setVisible(view == View.SETUP);
+        review.setVisible(view == View.SETUP);
+        back.setVisible(view == View.REVIEW);
+        start.setVisible(view == View.REVIEW);
+        stop.setVisible(view == View.RUN && running());
+        close.setVisible(!stop.isVisible());
+        again.setVisible(done);
+        copy.setVisible(done);
+        retry.setVisible(done && verdict != null && !verdict.cleanupProblem().isEmpty());
+        pages.show(body, view.name());
+        body.revalidate();
+        body.repaint();
+        // Without this the focus jumps to the title bar when its button disappears.
+        switch (view) {
+            case REVIEW -> back.requestFocusInWindow();
+            case RUN -> (stop.isVisible() ? stop : close).requestFocusInWindow();
+            default -> { }
+        }
+    }
+
+    @Override
+    protected void handleCloseRequested() {
+        if (running()) {
+            if (DsConfirm.ask(this, "Stop the chaos test", "The fault is removed and the JMeter test stops. This "
+                    + "window stays open until removal is confirmed.", "Stop chaos", "Keep running", true)
+                    && running()) {
+                stopTest();
+            }
+            return;
+        }
+        dispose();
+    }
+
+    @Override
+    public void dispose() {
+        refresh.stop();
+        cluster.shutdown();
+        super.dispose();
+    }
+
+    @Override
+    public void refreshTheme() {
+        super.refreshTheme();
+        if (styles != null) {
+            styles.refresh();
+        }
+    }
+
+    private static JComponent gap() {
+        JPanel gap = new JPanel();
+        gap.setOpaque(false);
+        gap.setAlignmentX(LEFT_ALIGNMENT);
+        gap.setPreferredSize(new Dimension(1, UiTokens.SPACE_3));
+        gap.setMaximumSize(new Dimension(Integer.MAX_VALUE, UiTokens.SPACE_3));
+        return gap;
+    }
+
+    private static JPanel column() {
+        return new Column();
+    }
+
+    private static JScrollPane scroll(JComponent page) {
+        JPanel top = new Column();
+        top.setLayout(new BorderLayout());
+        top.add(page, BorderLayout.NORTH);
+        JScrollPane pane = DsScrollPane.style(new JScrollPane(top), false);
+        pane.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+        pane.setOpaque(false);
+        pane.getViewport().setOpaque(false);
+        return pane;
+    }
+
+    /** Stacks its content and follows the window's width, so text wraps instead of scrolling sideways. */
+    private static final class Column extends JPanel implements Scrollable {
+        Column() {
+            setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
+            setOpaque(false);
+        }
+
+        @Override
+        public Dimension getPreferredScrollableViewportSize() {
+            return getPreferredSize();
+        }
+
+        @Override
+        public int getScrollableUnitIncrement(Rectangle visible, int orientation, int direction) {
+            return UiTokens.CONTROL_HEIGHT;
+        }
+
+        @Override
+        public int getScrollableBlockIncrement(Rectangle visible, int orientation, int direction) {
+            return Math.max(UiTokens.CONTROL_HEIGHT, visible.height - UiTokens.CONTROL_HEIGHT);
+        }
+
+        @Override
+        public boolean getScrollableTracksViewportWidth() {
+            return true;
+        }
+
+        @Override
+        public boolean getScrollableTracksViewportHeight() {
+            return false;
+        }
+    }
+}

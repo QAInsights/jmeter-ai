@@ -12,6 +12,9 @@ public sealed interface ChaosFault {
     /** The part of the experiment's {@code spec} that is specific to this fault. */
     Map<String, Object> spec();
 
+    /** The fault in a few words, such as "300 ms network delay". */
+    String describe();
+
     /** False for one-shot faults, which cannot be timed, paused or undone. */
     default boolean reversible() {
         return true;
@@ -20,6 +23,11 @@ public sealed interface ChaosFault {
     record NetworkDelay(int millis) implements ChaosFault {
         public NetworkDelay {
             requireRange("Delay", millis, 1, 60_000, "ms");
+        }
+
+        @Override
+        public String describe() {
+            return millis + " ms network delay";
         }
 
         @Override
@@ -36,6 +44,11 @@ public sealed interface ChaosFault {
     record PacketLoss(int percent) implements ChaosFault {
         public PacketLoss {
             requireRange("Packet loss", percent, 1, 100, "%");
+        }
+
+        @Override
+        public String describe() {
+            return percent + "% packet loss";
         }
 
         @Override
@@ -64,6 +77,11 @@ public sealed interface ChaosFault {
         }
 
         @Override
+        public String describe() {
+            return percent + "% CPU load on " + workers + (workers == 1 ? " core" : " cores");
+        }
+
+        @Override
         public String kind() {
             return "StressChaos";
         }
@@ -78,6 +96,11 @@ public sealed interface ChaosFault {
     /** Makes pods unavailable until the experiment ends. */
     record PodFailure() implements ChaosFault {
         @Override
+        public String describe() {
+            return "Pod failure";
+        }
+
+        @Override
         public String kind() {
             return "PodChaos";
         }
@@ -89,6 +112,11 @@ public sealed interface ChaosFault {
     }
 
     record PodKill() implements ChaosFault {
+        @Override
+        public String describe() {
+            return "Pod kill";
+        }
+
         @Override
         public String kind() {
             return "PodChaos";
@@ -102,6 +130,24 @@ public sealed interface ChaosFault {
         @Override
         public boolean reversible() {
             return false;
+        }
+    }
+
+    /** Any other supported fault, taken from the user's own experiment by {@link ChaosYaml}. */
+    record FromYaml(String kind, Map<String, Object> spec) implements ChaosFault {
+        public FromYaml {
+            spec = Map.copyOf(spec);
+        }
+
+        @Override
+        public String describe() {
+            Object action = spec.get("action");
+            return kind + (action == null ? "" : " " + action) + " from a YAML file";
+        }
+
+        @Override
+        public boolean reversible() {
+            return !String.valueOf(spec.get("action")).endsWith("-kill");
         }
     }
 

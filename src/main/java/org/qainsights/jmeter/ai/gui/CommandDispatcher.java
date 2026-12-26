@@ -1,6 +1,7 @@
 package org.qainsights.jmeter.ai.gui;
 
 import org.qainsights.jmeter.ai.agent.JMeterAgent;
+import org.qainsights.jmeter.ai.chaos.ChaosRequest;
 import org.qainsights.jmeter.ai.lint.LintCommandHandler;
 import org.qainsights.jmeter.ai.load.CommandShell;
 import org.qainsights.jmeter.ai.load.LoadCommandHandler;
@@ -25,6 +26,7 @@ import java.util.List;
 import java.util.concurrent.ExecutionException;
 import java.util.function.Function;
 
+import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
 
 /**
@@ -155,6 +157,10 @@ public class CommandDispatcher {
             case "@load":
                 Telemetry.record(TelemetryFeature.CMD_LOAD);
                 handleLoadCommand(normalizeUnicodeSpaces(message));
+                return;
+            case "@chaos":
+                Telemetry.record(TelemetryFeature.CMD_CHAOS);
+                handleChaosCommand(normalizeUnicodeSpaces(message));
                 return;
             case "@testplan":
                 Telemetry.record(TelemetryFeature.CMD_TESTPLAN);
@@ -553,6 +559,20 @@ public class CommandDispatcher {
                         ProviderErrors.describe(e, "processing the @load command", false));
                 cb.setInputEnabled(true);
             }
+        });
+    }
+
+    private void handleChaosCommand(String message) {
+        cb.setLastCommandType("NONE");
+        SwingUtilities.invokeLater(() -> {
+            try {
+                ChaosTestDialog.open(ChaosRequest.parse(message));
+                cb.onWorkerSuccess("Opened Chaos Test. Nothing is broken until you review the fault and start it.");
+            } catch (RuntimeException e) {
+                cb.onWorkerError("Error processing @chaos command", e,
+                        ProviderErrors.describe(e, "processing the @chaos command", false));
+            }
+            cb.setInputEnabled(true);
         });
     }
 

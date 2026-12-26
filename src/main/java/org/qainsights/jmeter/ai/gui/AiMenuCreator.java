@@ -10,6 +10,7 @@ import org.qainsights.jmeter.ai.agent.dev.DeleteElementDevMenuItem;
 import org.qainsights.jmeter.ai.agent.dev.MoveElementDevMenuItem;
 import org.qainsights.jmeter.ai.agent.dev.ToggleElementDevMenuItem;
 import org.qainsights.jmeter.ai.agent.dev.UpdateElementPropertyDevMenuItem;
+import org.qainsights.jmeter.ai.chaos.ChaosRequest;
 import org.qainsights.jmeter.ai.claudecode.ClaudeCodeMenuItem;
 import org.qainsights.jmeter.ai.correlation.CorrelationMenuItem;
 import org.qainsights.jmeter.ai.pet.PetBootstrap;
@@ -70,6 +71,9 @@ public class AiMenuCreator implements MenuCreator {
                 items.add(new CorrelationMenuItem());
                 items.add(new ClaudeCodeMenuItem(parentMenu));
                 items.add(new WorkloadDesignerMenuItem());
+                JMenuItem chaosTest = new JMenuItem("Chaos Test...");
+                chaosTest.addActionListener(event -> ChaosTestDialog.open(ChaosRequest.parse("")));
+                items.add(chaosTest);
                 items.add(new McpServerMenuItem());
                 if (isDevMenuEnabled()) {
                     items.add(new AddElementDevMenuItem());

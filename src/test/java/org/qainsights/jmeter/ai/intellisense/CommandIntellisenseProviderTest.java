@@ -64,6 +64,7 @@ public class CommandIntellisenseProviderTest {
     void builtInCommandsHaveExpectedCategoriesAndIcons() {
         Map<String, Map.Entry<CommandIntellisenseProvider.Category, String>> expected = Map.ofEntries(
                 Map.entry("@fix", Map.entry(CommandIntellisenseProvider.Category.ACTION, "circlecheck")),
+                Map.entry("@chaos", Map.entry(CommandIntellisenseProvider.Category.ACTION, "testtubediagonal")),
                 Map.entry("@load", Map.entry(CommandIntellisenseProvider.Category.ACTION, "chartcolumn")),
                 Map.entry("@sla", Map.entry(CommandIntellisenseProvider.Category.ACTION, "timer")),
                 Map.entry("@param", Map.entry(CommandIntellisenseProvider.Category.ACTION, "sheet")),
@@ -85,7 +86,7 @@ public class CommandIntellisenseProviderTest {
     @Test
     void atSuggestionsListActionsBeforeContextCommands() {
         List<String> suggestions = new CommandIntellisenseProvider().getSuggestions("@");
-        List<String> actions = List.of("@fix", "@load", "@sla", "@param", "@lint", "@wrap", "@optimize", "@code");
+        List<String> actions = List.of("@fix", "@load", "@sla", "@chaos", "@param", "@lint", "@wrap", "@optimize", "@code");
         List<String> contexts = List.of("@this", "@testplan", "@prompts", "@usage");
         int lastAction = actions.stream()
                 .filter(suggestions::contains)

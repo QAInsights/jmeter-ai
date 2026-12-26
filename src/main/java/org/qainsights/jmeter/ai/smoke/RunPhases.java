@@ -4,8 +4,10 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.TreeMap;
 import java.util.function.LongSupplier;
 import java.util.stream.Collectors;
 import org.apache.jmeter.samplers.SampleResult;
@@ -26,6 +28,8 @@ public final class RunPhases {
     private final LongSupplier clock;
     private final Map<RunPhase, Long> startTimes = new EnumMap<>(RunPhase.class);
     private final Map<RunPhase, PhaseStats> stats = new EnumMap<>(RunPhase.class);
+    private final long intervalMillis;
+    private final TreeMap<Long, Tally> timeline = new TreeMap<>();
     private RunPhase current;
     private long endedAt = -1;
 
@@ -33,8 +37,18 @@ public final class RunPhases {
         this(System::currentTimeMillis);
     }
 
+    /** Also keeps a {@link #timeline} in steps of {@code interval}. */
+    public RunPhases(Duration interval) {
+        this(System::currentTimeMillis, interval);
+    }
+
     RunPhases(LongSupplier clock) {
+        this(clock, Duration.ZERO);
+    }
+
+    RunPhases(LongSupplier clock, Duration interval) {
         this.clock = clock;
+        this.intervalMillis = interval.toMillis();
     }
 
     synchronized void begin() {
@@ -66,6 +80,11 @@ public final class RunPhases {
     synchronized void record(String label, SampleResult result, boolean error, boolean soft) {
         if (endedAt >= 0) {
             return;
+        }
+        if (intervalMillis > 0) {
+            long offset = Math.max(0, result.getEndTime() - startTimes.get(RunPhase.WARM_UP));
+            timeline.computeIfAbsent(offset / intervalMillis, key -> new Tally())
+                    .record(result.getTime(), error, soft);
         }
         PhaseStats phase = stats.get(phaseOf(result));
         phase.requests.record(result.getTime(), error, soft);
@@ -110,6 +129,21 @@ public final class RunPhases {
             }
         }
         return new RunPhasesSnapshot(results, endedAt >= 0);
+    }
+
+    /** Requests grouped by when they finished. Intervals in which nothing finished are absent. */
+    public synchronized List<Interval> timeline() {
+        return timeline.entrySet().stream()
+                .map(entry -> new Interval(Duration.ofMillis(entry.getKey() * intervalMillis),
+                        entry.getValue().samples, entry.getValue().errors, entry.getValue().latency.percentile(95)))
+                .toList();
+    }
+
+    /** One step of the {@link #timeline}; {@code start} counts from the start of the run. */
+    public record Interval(Duration start, long samples, long errors, long p95Millis) {
+        public double errorRate() {
+            return samples == 0 ? 0 : (double) errors / samples;
+        }
     }
 
     private void enter(RunPhase phase) {
