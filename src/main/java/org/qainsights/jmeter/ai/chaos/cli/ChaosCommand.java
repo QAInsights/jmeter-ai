@@ -6,6 +6,7 @@ import java.io.PrintStream;
 import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.time.LocalTime;
 import java.time.temporal.ChronoUnit;
@@ -98,9 +99,9 @@ public final class ChaosCommand {
         }
 
         if (options.report() != null) {
-            // Fails before the run, not after it, and leaves no earlier run's report to be taken for this one's.
+            // Fails before the run, not after it. Keeps the contents, as the plan may read this file.
             try {
-                Files.writeString(options.report(), "");
+                Files.writeString(options.report(), "", StandardOpenOption.CREATE, StandardOpenOption.APPEND);
             } catch (IOException e) {
                 throw new ChaosException("The report file " + options.report() + " cannot be written.", e);
             }
