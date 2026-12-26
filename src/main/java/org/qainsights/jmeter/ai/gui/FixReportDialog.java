@@ -139,6 +139,9 @@ final class FixReportDialog extends DsDialog {
     public void refreshTheme() {
         super.refreshTheme();
         if (reportPane != null) {
+            // DsDialog refreshes its root before Swing visits its children.
+            // Darklaf's old text delegate is already detached at that point.
+            reportPane.updateUI();
             reportPane.setBackground(ThemeColors.canvas());
             reportPane.setForeground(ThemeColors.foreground());
             reportPane.setCaretColor(ThemeColors.canvas());
