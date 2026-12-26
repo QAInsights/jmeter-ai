@@ -671,7 +671,12 @@ java -jar $JMETER_HOME/lib/ext/jmeter-agent-<version>.jar chaos \
 - **Cleanup:** the fault is removed when the test ends, fails or is stopped, and when JMeter closes. If JMeter crashes, Chaos Mesh ends the fault by itself one minute after it was due. If removal cannot be confirmed, the window says so and offers **Retry cleanup**.
 - **Production:** cluster and namespace names that look like production are refused unless you set `jmeter.ai.chaos.allow.production=true`.
 - **Your own YAML:** the file must pick pods with one namespace and `labelSelectors`, and use `mode: one` or `mode: fixed`. Feather Wand sets the name and duration, so the same time limit and cleanup apply.
-- **Limits:** the load comes from this JMeter window. Remote and command-line runs are not covered.
+
+**Explain the result:** after a test in the Chaos Test window, click **Explain**. Feather Wand asks the AI model selected in chat for likely causes, what the result does not prove, and what to check next. The verdict never uses AI and does not change.
+
+- In Agent mode, the AI can also read Grafana through [Connectors](#-connectors). It gets the exact times of the baseline, fault and recovery, including for load from remote JMeter servers.
+- In Chat mode, it explains from the test's own numbers only.
+- Nothing is sent until you click **Explain**. The report then goes to your AI provider, including cluster, namespace, app, pod and request names.
 
 ### `@wrap` Details
 `@wrap` uses pattern matching (not AI) to group related HTTP samplers under Transaction Controllers, preserving child elements and hierarchy. Great for imported or recorded plans.
@@ -1503,6 +1508,7 @@ These counters are also sent, again as counts only:
 | `reasoning_set`, `attach_*`, `export_md`, `export_html`, `undo`, `redo`, `intellisense_pick`, `jsr223_trycatch`, `jsr223_format`, `extract_opened`, `correlation_run`, `correlation_apply` | UI action counts. |
 | `param_opened`, `param_applied`, `param_ai_used` | Parameterize dialog opens, successful applies and optional AI sample-row requests. No column names, values or generated rows are included. |
 | `chaos_run`, `chaos_search`, `chaos_passed`, `chaos_failed`, `chaos_inconclusive` | Chaos tests started, how many looked for a breaking point, and how they ended. No cluster, namespace, app or result data is included. |
+| `chaos_explain` | Clicks on **Explain** after a chaos test. The result and the answer are not included. |
 | `cli_claudecode`, `cli_codex`, `cli_opencode`, `cli_copilot`, `cli_antigravity`, `cli_grok`, `cli_other` | Successful AI CLI process starts grouped by adapter type. |
 | `mcp_setup_copy`, `donate_click` | MCP client setup snippet copies and Donate clicks. |
 | `tool_<name>` | Agent tool calls per built-in tool, for example `tool_add_element`. Tool arguments and results are never sent. |

@@ -4311,6 +4311,22 @@ public class AiChatPanel
         }
     }
 
+    /** Uses the agent in Agent mode, so the answer can draw on connectors. */
+    void explain(String title, String prompt) {
+        if (!smokeActionReady()) {
+            return;
+        }
+        if (!SpendGuard.getInstance().permit()) {
+            refreshContextStats();
+            return;
+        }
+        boolean agent = CommandDispatcher.shouldUseAgent(JMeterAgent.isEnabled(), isAgentModeSelected(),
+                getSelectedModel());
+        // Chat mode would take the prompt's wording for a request to change the plan.
+        submit(captureSubmission(title, prompt, List.of(),
+                agent ? null : () -> commandDispatcher.submitChat(title, prompt)));
+    }
+
     private void fixSmokeRun(SmokeRunSnapshot run) {
         if (!run.plan().matchesOpenPlan()) {
             appendRedMessage("Fix failures can only run on the plan that produced this card. "
