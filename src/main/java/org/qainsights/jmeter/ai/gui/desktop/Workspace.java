@@ -144,15 +144,14 @@ final class Workspace {
 
     private void plan(JTree tree) {
         var renderer = tree.getCellRenderer();
-        int height = tree.getRowHeight();
         var scroll = (JScrollPane) SwingUtilities.getAncestorOfClass(JScrollPane.class, tree);
         JViewport previous = scroll.getColumnHeader();
         restore.push(() -> {
             tree.setCellRenderer(renderer);
-            tree.setRowHeight(height);
             scroll.setColumnHeader(previous);
         });
-        tree.setRowHeight(style.rowHeight());
+        // Let the Tree.rowHeight UI default track the active look and feel.
+        // An explicit setRowHeight would permanently disable Swing's updates.
         tree.setCellRenderer((t, value, selected, expanded, leaf, row, focus) -> {
             Component component = renderer.getTreeCellRendererComponent(t, value, selected, expanded, leaf, row, focus);
             if (component instanceof JLabel label && value instanceof JMeterTreeNode node) {
