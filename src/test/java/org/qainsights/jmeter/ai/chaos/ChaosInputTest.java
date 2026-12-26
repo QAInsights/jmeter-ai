@@ -125,6 +125,17 @@ class ChaosInputTest {
         assertEquals(Optional.of(ChaosPreset.DELAY.searchRange()), request.search());
     }
 
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {"breaking point for 50 ms, delay on payment for 2 min|50|120",
+            "breaking point for 2 s delay on payment for 2 min|2000|120", "for 3 min delay of 300 ms on payment|300|180",
+            "for 30 s delay of 300 ms on payment|300|30", "for 300 ms delay on payment|300|"})
+    void request_tellsTheDelayFromHowLongItLasts(String text, int delay, Long seconds) {
+        ChaosRequest request = ChaosRequest.parse("@chaos " + text);
+        assertEquals(Optional.of(delay), request.amount());
+        assertEquals(Optional.ofNullable(seconds).map(Duration::ofSeconds), request.fault());
+        assertEquals("", request.unread());
+    }
+
     @Test
     void request_saysWhenASearchCannotStartWhereAsked() {
         ChaosRequest request = ChaosRequest.parse("@chaos breaking point for 100% cpu load on payment");

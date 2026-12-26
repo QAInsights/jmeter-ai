@@ -28,9 +28,9 @@ public record ChaosRequest(Optional<ChaosPreset> preset, Optional<Integer> amoun
     private static final Pattern UP_TO = Pattern.compile("\\bup\\s+to\\s+" + AMOUNT);
     private static final Pattern STEP = Pattern.compile("\\b(?:in\\s+)?(?:steps\\s+of|by)\\s+" + AMOUNT);
     private static final Pattern OF_APP = Pattern.compile("\\bof\\s+(?:the\\s+)?(?!\\d)(?<app>[a-z][a-z0-9._-]*)");
-    /** Not "for 50 ms delay", which is the size of the fault. */
-    private static final Pattern DURATION = Pattern.compile("\\bfor\\s+" + TIME
-            + "(?!\\s+(?:of\\s+)?(?:network\\s+)?(?:delay|latency)\\b)");
+    /** Not "for 50 ms", as faults last at least 1 s, and not "for 2 s delay", which is the size of the fault. */
+    private static final Pattern DURATION = Pattern.compile("\\bfor\\s+(?!\\d[\\d.]*\\s*(?:(?:ms|milliseconds?)\\b"
+            + "|(?:s|secs?|seconds?)\\s+(?:of\\s+)?(?:network\\s+)?(?:delay|latency)\\b(?!\\s+of\\s+\\d)))" + TIME);
     private static final Pattern APP = Pattern.compile("\\b(?:on|in|to|against)\\s+(?:the\\s+)?"
             + "(?!" + NUMBER + "%|" + TIME + "(?!-|\\.\\w))(?<app>[a-z0-9][a-z0-9._-]*)");
     private static final Pattern KILL = Pattern.compile("\\b(?:pod[ -]kill|kill(?:\\s+(?:a|one|the))?(?:\\s+pods?)?)\\b");
@@ -148,7 +148,7 @@ public record ChaosRequest(Optional<ChaosPreset> preset, Optional<Integer> amoun
         }
 
         String leftover() {
-            return rest.replaceAll("[,.;]", " ").replaceAll("\\b(?:and|with|a|an|add|inject|the|pods?)\\b", " ")
+            return rest.replaceAll("[,.;]", " ").replaceAll("\\b(?:and|with|for|a|an|add|inject|the|pods?)\\b", " ")
                     .replaceAll("\\s+", " ").trim();
         }
     }
