@@ -36,6 +36,14 @@ class ChaosExplanationTest {
         assertTrue(prompt.contains("- Fault at 200 ms: 2026-01-02T03:06:05Z"), prompt);
     }
 
+    @Test
+    void doesNotClaimAFaultWasInjectedWhenTheBaselineStoppedTheTest() {
+        String prompt = ChaosExplanation.prompt("No fault was injected.", List.of());
+
+        assertFalse(prompt.contains("a fault was injected into"), prompt);
+        assertTrue(prompt.contains("explain why it stopped"), prompt);
+    }
+
     private static Step step(int delay, long faultAfter) {
         ChaosPlan plan = new ChaosPlan("test", new ChaosTarget("shop", Map.of("app", "payment"), 1),
                 new ChaosFault.NetworkDelay(delay), new ChaosSla(800, 1, ChaosSla.Scope.REQUESTS), Duration.ZERO,
