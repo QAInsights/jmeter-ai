@@ -116,6 +116,15 @@ class ChaosInputTest {
         assertEquals(unread, request.unread());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"breaking point for 2 min on payment", "breaking point for 2 min for delay on payment",
+            "breaking point for delay on payment for 2 min"})
+    void request_readsHowLongEachLevelLasts(String text) {
+        ChaosRequest request = ChaosRequest.parse("@chaos " + text);
+        assertEquals(Optional.of(Duration.ofMinutes(2)), request.fault());
+        assertEquals(Optional.of(ChaosPreset.DELAY.searchRange()), request.search());
+    }
+
     @Test
     void request_saysWhenASearchCannotStartWhereAsked() {
         ChaosRequest request = ChaosRequest.parse("@chaos breaking point for 100% cpu load on payment");

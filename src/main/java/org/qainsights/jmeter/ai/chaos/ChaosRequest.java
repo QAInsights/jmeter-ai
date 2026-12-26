@@ -28,7 +28,9 @@ public record ChaosRequest(Optional<ChaosPreset> preset, Optional<Integer> amoun
     private static final Pattern UP_TO = Pattern.compile("\\bup\\s+to\\s+" + AMOUNT);
     private static final Pattern STEP = Pattern.compile("\\b(?:in\\s+)?(?:steps\\s+of|by)\\s+" + AMOUNT);
     private static final Pattern OF_APP = Pattern.compile("\\bof\\s+(?:the\\s+)?(?!\\d)(?<app>[a-z][a-z0-9._-]*)");
-    private static final Pattern DURATION = Pattern.compile("\\bfor\\s+" + TIME);
+    /** Not "for 50 ms delay", which is the size of the fault. */
+    private static final Pattern DURATION = Pattern.compile("\\bfor\\s+" + TIME
+            + "(?!\\s+(?:of\\s+)?(?:network\\s+)?(?:delay|latency)\\b)");
     private static final Pattern APP = Pattern.compile("\\b(?:on|in|to|against)\\s+(?:the\\s+)?"
             + "(?!" + NUMBER + "%|" + TIME + "(?!-|\\.\\w))(?<app>[a-z0-9][a-z0-9._-]*)");
     private static final Pattern KILL = Pattern.compile("\\b(?:pod[ -]kill|kill(?:\\s+(?:a|one|the))?(?:\\s+pods?)?)\\b");
@@ -43,9 +45,8 @@ public record ChaosRequest(Optional<ChaosPreset> preset, Optional<Integer> amoun
         Reader reader = new Reader(text.toLowerCase(Locale.ROOT).replaceFirst("^\\s*@chaos\\b", " "));
         Optional<Long> p95 = reader.take(P95).map(m -> millis(m.group(1), m.group(2))).filter(ms -> ms > 0);
         Optional<Double> errors = reader.take(ERRORS).map(m -> Double.parseDouble(m.group(1)));
-        // Before the duration, so that "breaking point for 50 ms delay" is not read as a 50 ms long fault.
-        boolean breakingPoint = reader.take(BREAKING_POINT).isPresent();
         Optional<Duration> fault = reader.take(DURATION).map(m -> Duration.ofMillis(millis(m.group(1), m.group(2))));
+        boolean breakingPoint = reader.take(BREAKING_POINT).isPresent();
         Optional<Matcher> upTo = breakingPoint ? reader.take(UP_TO) : Optional.empty();
         Optional<Matcher> step = breakingPoint ? reader.take(STEP) : Optional.empty();
         // Before the fault, so that an app called cpu-service does not ask for CPU load.
