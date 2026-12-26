@@ -1,0 +1,454 @@
+package org.qainsights.jmeter.ai.gui.desktop;
+
+import java.awt.*;
+import java.awt.event.*;
+import java.util.Collections;
+import java.util.WeakHashMap;
+import java.util.Set;
+import javax.swing.*;
+import javax.swing.event.ChangeListener;
+import javax.swing.text.JTextComponent;
+import javax.swing.text.SimpleAttributeSet;
+import javax.swing.text.StyleConstants;
+import javax.swing.text.StyledDocument;
+import javax.swing.tree.DefaultMutableTreeNode;
+import net.miginfocom.swing.MigLayout;
+import org.apache.jmeter.gui.MainFrame;
+import org.apache.jmeter.gui.util.FilePanel;
+import org.apache.jmeter.gui.util.JMeterToolBar;
+import org.apache.jmeter.assertions.AssertionResult;
+import org.apache.jmeter.samplers.SampleResult;
+import org.apache.jmeter.protocol.http.config.gui.UrlConfigGui;
+import org.apache.jmeter.threads.gui.ThreadGroupGui;
+import org.apache.jmeter.visualizers.SearchTreePanel;
+import org.apache.jmeter.visualizers.ViewResultsFullVisualizer;
+import org.fife.ui.rsyntaxtextarea.RSyntaxTextArea;
+import org.fife.ui.rsyntaxtextarea.Theme;
+import org.qainsights.jmeter.ai.gui.BrandLogo;
+import org.qainsights.jmeter.ai.gui.FeatherWandToolbar;
+import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
+
+import static org.qainsights.jmeter.ai.gui.theme.UiTokens.*;
+
+/** Update mounted editor subtrees and menu items once, without polling or scanning the sample model. */
+final class NativeEditors {
+    private static final int MIN_RESULTS_WIDTH = 300;
+    private static final int SIDE_BY_SIDE_WIDTH = 520;
+    private final Appearance style;
+    private final WorkspaceIcons icons;
+    private final Set<JComponent> changed = Collections.newSetFromMap(new WeakHashMap<>());
+    private final Object undo = new Object();
+    private final Set<Component> visited = Collections.newSetFromMap(new WeakHashMap<>());
+    private final AWTEventListener mounts = this::mounted;
+    private final ChangeListener menus = event -> menuChanged();
+    private boolean active;
+
+    NativeEditors(Appearance style, WorkspaceIcons icons) {
+        this.style = style;
+        this.icons = icons;
+    }
+
+    void install(MainFrame frame) {
+        active = true;
+        visit(frame);
+        Toolkit.getDefaultToolkit().addAWTEventListener(mounts, AWTEvent.CONTAINER_EVENT_MASK);
+        MenuSelectionManager.defaultManager().addChangeListener(menus);
+    }
+
+    private void mounted(AWTEvent event) {
+        if (event instanceof ContainerEvent added && added.getID() == ContainerEvent.COMPONENT_ADDED
+                && (added.getContainer() instanceof JViewport || added.getContainer() instanceof JTabbedPane
+                || added.getContainer() instanceof JMeterToolBar || added.getContainer() instanceof JSplitPane)) {
+            Component child = added.getChild();
+            SwingUtilities.invokeLater(() -> {
+                if (active && child.isDisplayable() && !visited.contains(child)) visit(child);
+            });
+        }
+    }
+
+    private void menuChanged() {
+        for (MenuElement element : MenuSelectionManager.defaultManager().getSelectedPath()) {
+            if (element instanceof JPopupMenu popup && popup.getClientProperty(undo) == null) {
+                remember(popup, () -> {});
+                for (Component child : popup.getComponents()) {
+                    if (child instanceof JMenuItem item && item.getIcon() == null) button(item);
+                }
+            }
+        }
+    }
+
+    private void remember(JComponent component, Runnable restore) {
+        // The closure lives with its component. Disposed dialogs and replaced result tabs can be collected.
+        component.putClientProperty(undo, restore);
+        changed.add(component);
+    }
+
+    void close() {
+        active = false;
+        Toolkit.getDefaultToolkit().removeAWTEventListener(mounts);
+        MenuSelectionManager.defaultManager().removeChangeListener(menus);
+        for (var component : changed) {
+            if (component.getClientProperty(undo) instanceof Runnable restore) {
+                component.putClientProperty(undo, null);
+                restore.run();
+            }
+        }
+        changed.clear();
+        visited.clear();
+    }
+
+    private void visit(Component component) {
+        if (!visited.add(component)) return;
+        if (component instanceof JComponent child && child.getClientProperty(undo) == null) {
+            if (child instanceof JButton button && button.getParent() instanceof JMeterToolBar) {
+                button(button);
+            } else if (child instanceof ThreadGroupGui group) {
+                preview(group);
+            } else if (child instanceof ViewResultsFullVisualizer results) {
+                fitResults(results);
+            } else if (child instanceof SearchTreePanel search) {
+                search(search);
+            } else if (child instanceof FilePanel files
+                    && SwingUtilities.getAncestorOfClass(ViewResultsFullVisualizer.class, files) != null) {
+                fileControls(files);
+            } else if (child instanceof RSyntaxTextArea area) {
+                code(area);
+            } else if (child instanceof JPanel panel && panel.getLayout() instanceof FlowLayout
+                    && SwingUtilities.getAncestorOfClass(UrlConfigGui.class, panel) != null
+                    && panel.getComponentCount() >= 4 && panel.getComponent(0) instanceof JCheckBox) {
+                layout(panel, new MigLayout("insets 0, wrap 3, hidemode 3"));
+            } else if (child instanceof JLabel label && isTitle(label)) {
+                Font font = label.getFont();
+                remember(label, () -> label.setFont(font));
+                label.setFont(title(style.font()));
+            } else if (SwingUtilities.getAncestorOfClass(ViewResultsFullVisualizer.class, child) != null) {
+                if (child instanceof JTabbedPane tabs) {
+                    tabs(tabs);
+                } else if (child instanceof JTree tree) {
+                    resultTree(tree);
+                } else if (child instanceof JTextField field && field.getColumns() > 0
+                        && field.getParent() instanceof JToolBar) {
+                    fitFindBar(field);
+                } else if (child instanceof JEditorPane text && !text.isEditable()) {
+                    resultText(text);
+                }
+            }
+        }
+        if (component instanceof Container parent && !(component instanceof CellRendererPane)) {
+            for (Component child : parent.getComponents()) visit(child);
+        }
+    }
+
+    private static boolean isTitle(JLabel label) {
+        Container parent = label.getParent();
+        return parent != null && parent.getLayout() instanceof MigLayout && parent.getComponentCount() == 5
+                && parent.getComponent(0) == label && parent.getComponent(2) instanceof JTextField
+                && parent.getComponent(4) instanceof JTextArea;
+    }
+
+    private void button(AbstractButton button) {
+        String name = WorkspaceIcons.action(button.getActionCommand());
+        Icon icon = name != null ? icons.get(name) : null;
+        boolean featherWand = button instanceof JButton b && FeatherWandToolbar.isFeatherWandButton(b);
+        if (featherWand) {
+            icon = BrandLogo.featherWand(style.scale(SPACE_6));
+        }
+        if (icon == null) return;
+        Icon classic = button.getIcon();
+        Icon pressed = button.getPressedIcon();
+        Icon disabled = button.getDisabledIcon();
+        Icon hover = button.getRolloverIcon();
+        String text = button.getText();
+        remember(button, () -> {
+            if (featherWand) button.setText(text);
+            button.setIcon(classic);
+            button.setPressedIcon(pressed);
+            button.setDisabledIcon(disabled);
+            button.setRolloverIcon(hover);
+        });
+        button.setIcon(icon);
+        if (featherWand) button.setText("Feather Wand");
+        button.setPressedIcon(null);
+        button.setRolloverIcon(null);
+        button.setDisabledIcon(null);
+    }
+
+    private void layout(JPanel panel, LayoutManager layout) {
+        var old = panel.getLayout();
+        remember(panel, () -> panel.setLayout(old));
+        panel.setLayout(layout);
+        for (Component child : panel.getComponents()) layout.addLayoutComponent(null, child);
+        panel.revalidate();
+    }
+
+    private void preview(ThreadGroupGui group) {
+        if (!(group.getLayout() instanceof BorderLayout layout) || layout.getLayoutComponent(BorderLayout.EAST) != null
+                || !(layout.getLayoutComponent(BorderLayout.CENTER) instanceof JPanel props)) return;
+        JTextComponent threads = null;
+        JTextComponent ramp = null;
+        for (Component child : props.getComponents()) {
+            if (child instanceof JTextComponent field) {
+                if ("Thread Field".equals(field.getName())) threads = field;
+                if ("Ramp Up Field".equals(field.getName())) ramp = field;
+            }
+        }
+        if (threads == null || ramp == null) return;
+        var chart = new RampPreview(threads, ramp, style);
+        group.add(chart, BorderLayout.EAST);
+        remember(group, () -> {
+            chart.detach();
+            group.remove(chart);
+        });
+    }
+
+    private void code(RSyntaxTextArea area) {
+        Theme original = new Theme(area);
+        String file = style.dark() ? "dark" : "default";
+        try (var stream = Theme.class.getResourceAsStream("/org/fife/ui/rsyntaxtextarea/themes/" + file + ".xml")) {
+            if (stream != null) Theme.load(stream, style.codeFont()).apply(area);
+        } catch (java.io.IOException ignored) {
+            // Older hosts may only supply the currently loaded syntax scheme.
+        }
+        remember(area, () -> original.apply(area));
+        area.setFont(style.codeFont());
+        area.setBackground(ThemeColors.codeBackground());
+        area.setForeground(ThemeColors.foreground());
+        area.setCaretColor(ThemeColors.foreground());
+        area.setCurrentLineHighlightColor(ThemeColors.subtleSurface());
+    }
+
+    private void search(SearchTreePanel search) {
+        if (search.getComponentCount() == 0 || !(search.getComponent(0) instanceof JPanel row)
+                || !(row.getLayout() instanceof FlowLayout) || row.getComponentCount() != 6) return;
+        for (Component child : row.getComponents()) {
+            if (child instanceof JComponent control) {
+                Font old = control.getFont();
+                remember(control, () -> control.setFont(old));
+                control.setFont(style.font());
+            }
+        }
+        wrapControls(row, 1, 2, 4);
+    }
+
+    private void fileControls(FilePanel files) {
+        // JMeter's Box cannot change layout. Temporarily move its native
+        // controls, keeping their listeners, models and original order.
+        if (files.getComponentCount() != 1 || !(files.getComponent(0) instanceof Box box)) return;
+        Component[] children = box.getComponents();
+        var row = new JPanel();
+        for (Component child : children) {
+            if (!(child instanceof Box.Filler)) row.add(child);
+        }
+        files.remove(box);
+        files.add(row, BorderLayout.CENTER);
+        remember(files, () -> {
+            files.remove(row);
+            box.removeAll();
+            for (Component child : children) box.add(child);
+            files.add(box, BorderLayout.CENTER);
+        });
+        // At the narrowest width, keep Successes and Configure together.
+        wrapControls(row, 1, 3, 5);
+    }
+
+    private void wrapControls(JComponent row, int fieldIndex, int secondLine, int thirdLine) {
+        if (row.getComponentCount() <= secondLine || !(row.getComponent(fieldIndex) instanceof JTextField field)) return;
+        var original = row.getLayout();
+        var layout = new MigLayout("fillx, nogrid, insets 0, gap " + SPACE_1);
+        row.setLayout(layout);
+        int required = style.scale(100);
+        int options = 0;
+        for (int i = 0; i < row.getComponentCount(); i++) {
+            Component child = row.getComponent(i);
+            layout.addLayoutComponent(child, child == field ? "growx, pushx, w 32:80:" : null);
+            int width = child.getPreferredSize().width + SPACE_1;
+            if (child != field) required += width;
+            if (i >= secondLine) options += width;
+        }
+        int fullWidth = required;
+        int optionsWidth = options;
+        var listener = new ComponentAdapter() {
+            private int lines = 1;
+
+            @Override public void componentResized(ComponentEvent event) {
+                int width = row.getWidth();
+                int needed = width >= fullWidth ? 1 : 2;
+                boolean canWrapOptions = thirdLine > secondLine && thirdLine < row.getComponentCount();
+                if (canWrapOptions && width < optionsWidth) needed = 3;
+                if (lines == needed) return;
+                lines = needed;
+                layout.setComponentConstraints(row.getComponent(secondLine), lines >= 2 ? "newline" : null);
+                if (canWrapOptions) {
+                    layout.setComponentConstraints(row.getComponent(thirdLine), lines == 3 ? "newline" : null);
+                }
+                row.revalidate();
+                if (!(row instanceof JToolBar)
+                        && SwingUtilities.getAncestorOfClass(JSplitPane.class, row) instanceof JSplitPane strip) {
+                    strip.setDividerLocation(-1);
+                }
+            }
+        };
+        row.addComponentListener(listener);
+        if (row.getWidth() > 0) listener.componentResized(null);
+        remember(row, () -> {
+            row.removeComponentListener(listener);
+            row.setLayout(original);
+        });
+    }
+
+    private void fitResults(ViewResultsFullVisualizer results) {
+        // The main JMeter viewport sizes editors to their preferred width. Nested
+        // response scroll panes otherwise contribute the width of the entire body.
+        Dimension original = results.isPreferredSizeSet() ? results.getPreferredSize() : null;
+        remember(results, () -> results.setPreferredSize(original));
+        results.setPreferredSize(new Dimension(MIN_RESULTS_WIDTH,
+                style.scale(PROMPT_DIALOG_MIN_HEIGHT + DIALOG_HEADER_HEIGHT)));
+        // Recompute the two fixed-height strips on a scale change.
+        if (results.getComponentCount() > 0 && results.getComponent(0) instanceof JSplitPane title
+                && title.getBottomComponent() instanceof JSplitPane search) {
+            fitStrip(title);
+            fitStrip(search);
+            if (search.getBottomComponent() instanceof JSplitPane details
+                    && details.getOrientation() == JSplitPane.HORIZONTAL_SPLIT) {
+                stackNarrowResults(details);
+            }
+        }
+    }
+
+    // Give the native sample tree and detail tabs the full width when the
+    // sessions sidebar leaves too little room for a side-by-side layout.
+    private void stackNarrowResults(JSplitPane details) {
+        var listener = new ComponentAdapter() {
+            private int horizontalLocation;
+
+            @Override public void componentResized(ComponentEvent event) {
+                if (details.getWidth() <= 0) return;
+                boolean stack = details.getWidth() < style.scale(SIDE_BY_SIDE_WIDTH);
+                if (stack == (details.getOrientation() == JSplitPane.VERTICAL_SPLIT)) return;
+                if (stack) {
+                    horizontalLocation = details.getDividerLocation();
+                    details.setOrientation(JSplitPane.VERTICAL_SPLIT);
+                    details.setDividerLocation(Math.min(details.getHeight() / 3, style.rowHeight() * 5));
+                } else {
+                    restore();
+                }
+            }
+
+            void restore() {
+                if (details.getOrientation() == JSplitPane.VERTICAL_SPLIT) {
+                    details.setOrientation(JSplitPane.HORIZONTAL_SPLIT);
+                    details.setDividerLocation(horizontalLocation);
+                }
+            }
+        };
+        details.addComponentListener(listener);
+        listener.componentResized(null);
+        remember(details, () -> {
+            details.removeComponentListener(listener);
+            listener.restore();
+        });
+    }
+
+    private void fitFindBar(JTextField field) {
+        int columns = field.getColumns();
+        remember(field, () -> field.setColumns(columns));
+        field.setColumns(10);
+        if (field.getParent() instanceof JToolBar toolbar && toolbar.getComponentCount() == 4) {
+            wrapControls(toolbar, 0, 2, -1);
+        }
+        // RequestViewRaw nests an 80-column syntax editor and a search bar in
+        // another scroll pane. Let the inner editor handle long lines.
+        Container parent = field.getParent().getParent();
+        if (parent instanceof JPanel panel && panel.getParent() instanceof JViewport) {
+            Dimension old = panel.isPreferredSizeSet() ? panel.getPreferredSize() : null;
+            remember(panel, () -> panel.setPreferredSize(old));
+            panel.setPreferredSize(new Dimension(0, style.rowHeight() * 2));
+        }
+    }
+
+    private void resultText(JEditorPane text) {
+        Font old = text.getFont();
+        text.setFont(style.codeFont());
+        if (!(text.getDocument() instanceof StyledDocument doc) || doc.getStyle("ClientError") == null) {
+            remember(text, () -> text.setFont(old));
+            return;
+        }
+        // SamplerResultTab uses fixed RGB blue for HTTP 4xx, even on dark surfaces.
+        var error = doc.getStyle("ClientError");
+        Color classic = StyleConstants.getForeground(error);
+        Color enhanced = ThemeColors.error();
+        statusColor(doc, classic, enhanced);
+        remember(text, () -> {
+            text.setFont(old);
+            statusColor(doc, enhanced, classic);
+        });
+    }
+
+    private static void statusColor(StyledDocument doc, Color from, Color to) {
+        StyleConstants.setForeground(doc.getStyle("ClientError"), to);
+        var attributes = new SimpleAttributeSet();
+        StyleConstants.setForeground(attributes, to);
+        // Swing copies attributes on insertion. Update the selected sample too.
+        for (int offset = 0; offset < doc.getLength();) {
+            var run = doc.getCharacterElement(offset);
+            int end = Math.min(run.getEndOffset(), doc.getLength());
+            if (from.equals(StyleConstants.getForeground(run.getAttributes()))) {
+                doc.setCharacterAttributes(offset, end - offset, attributes, false);
+            }
+            offset = end;
+        }
+    }
+
+    private void fitStrip(JSplitPane split) {
+        int old = split.getDividerLocation();
+        remember(split, () -> split.setDividerLocation(old));
+        split.setDividerLocation(-1);
+    }
+
+    private void tabs(JTabbedPane tabs) {
+        int previous = tabs.getTabLayoutPolicy();
+        remember(tabs, () -> tabs.setTabLayoutPolicy(previous));
+        tabs.setTabLayoutPolicy(JTabbedPane.SCROLL_TAB_LAYOUT);
+        // JMeter constructs response and request panels before the first sample, then
+        // attaches them lazily. Reconcile detached tabs even after returning to classic.
+        if (tabs.getClientProperty(TabRefresh.class) == null) {
+            var listener = new TabRefresh();
+            tabs.addContainerListener(listener);
+            tabs.putClientProperty(TabRefresh.class, listener);
+        }
+    }
+
+    private static final class TabRefresh extends ContainerAdapter {
+        @Override public void componentAdded(ContainerEvent event) {
+            if (!(event.getChild() instanceof JPanel panel)) return;
+            if (panel.getUI() != null && !panel.getUI().getClass().getName().equals(UIManager.get("PanelUI"))) {
+                SwingUtilities.updateComponentTreeUI(panel);
+            }
+        }
+    }
+
+    private void resultTree(JTree tree) {
+        var renderer = tree.getCellRenderer();
+        if (renderer == null) return;
+        if (SwingUtilities.getAncestorOfClass(JScrollPane.class, tree) instanceof JScrollPane pane) {
+            var original = pane.getBorder();
+            remember(pane, () -> pane.setBorder(original));
+            pane.setBorder(BorderFactory.createMatteBorder(0, 0, 0, 1, ThemeColors.separator()));
+        }
+        remember(tree, () -> tree.setCellRenderer(renderer));
+        tree.setCellRenderer((t, value, selected, expanded, leaf, row, focus) -> {
+            var cell = renderer.getTreeCellRendererComponent(t, value, selected, expanded, leaf, row, focus);
+            if (cell instanceof JLabel label && value instanceof DefaultMutableTreeNode node) {
+                Object result = node.getUserObject();
+                boolean failure = result instanceof SampleResult sample && !sample.isSuccessful()
+                        || result instanceof AssertionResult assertion && (assertion.isError() || assertion.isFailure());
+                label.setIcon(icons.get(failure ? "xcircle" : "checkcircle"));
+                // Swing caches row widths before selection. Keep the same font
+                // metrics and use the native selection fill to show focus.
+                label.setFont(tree.getFont());
+                if (failure) label.setForeground(ThemeColors.error());
+            }
+            return cell;
+        });
+    }
+}

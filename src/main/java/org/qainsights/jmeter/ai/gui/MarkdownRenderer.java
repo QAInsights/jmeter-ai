@@ -16,6 +16,7 @@ import javax.swing.text.SimpleAttributeSet;
 import javax.swing.text.StyleConstants;
 import javax.swing.text.StyledDocument;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
+import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -115,7 +116,9 @@ class MarkdownRenderer {
         String[] lines = text.split("\n");
 
         SimpleAttributeSet normal = new SimpleAttributeSet();
-        StyleConstants.setFontFamily(normal, Font.DIALOG);
+        Font ui = UiTokens.interfaceFont();
+        StyleConstants.setFontFamily(normal, ui == null ? Font.DIALOG : ui.getFamily());
+        if (ui != null) StyleConstants.setFontSize(normal, ui.getSize());
 
         SimpleAttributeSet bold = new SimpleAttributeSet(normal);
         StyleConstants.setBold(bold, true);
@@ -130,7 +133,9 @@ class MarkdownRenderer {
         SimpleAttributeSet heading3 = headingOf(bold, baseFontSize, 2);
 
         SimpleAttributeSet codeStyle = new SimpleAttributeSet();
-        StyleConstants.setFontFamily(codeStyle, "Monospaced");
+        Font editor = UiTokens.editorFont();
+        StyleConstants.setFontFamily(codeStyle, editor == null ? Font.MONOSPACED : editor.getFamily());
+        if (editor != null) StyleConstants.setFontSize(codeStyle, editor.getSize());
         StyleConstants.setBackground(codeStyle, ThemeColors.codeBackground());
 
         SimpleAttributeSet linkStyle = new SimpleAttributeSet(normal);

@@ -179,6 +179,12 @@ class Wave6SettingsUiTest {
                     dialog.setSize(380, 320);
                     dialog.validate();
                     java.awt.Container row = chime.getParent().getParent();
+                    var words = (java.awt.Container) row.getComponent(0);
+                    var description = (javax.swing.JTextArea) words.getComponent(1);
+                    javax.swing.SwingUtilities.updateComponentTreeUI(row);
+                    assertTrue(description.getBorder() instanceof javax.swing.border.EmptyBorder);
+                    assertFalse(description.isOpaque());
+                    dialog.validate();
                     javax.swing.JViewport viewport = (javax.swing.JViewport)
                             javax.swing.SwingUtilities.getAncestorOfClass(javax.swing.JViewport.class, row);
                     assertEquals(viewport.getWidth(), viewport.getView().getWidth(),

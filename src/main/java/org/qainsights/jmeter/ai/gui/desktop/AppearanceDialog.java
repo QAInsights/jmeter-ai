@@ -1,0 +1,134 @@
+package org.qainsights.jmeter.ai.gui.desktop;
+
+import java.awt.Color;
+import java.awt.Window;
+import java.util.List;
+import java.util.function.Consumer;
+import javax.swing.*;
+import net.miginfocom.swing.MigLayout;
+import org.qainsights.jmeter.ai.gui.BrandLogo;
+import org.qainsights.jmeter.ai.gui.ds.*;
+import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
+
+import static org.qainsights.jmeter.ai.gui.theme.UiTokens.*;
+
+final class AppearanceDialog extends DsDialog {
+    private final JComboBox<String> mode = new JComboBox<>(new String[]{"Light", "Dark"});
+    private final JComboBox<String> density = new JComboBox<>(new String[]{"Compact", "Comfortable"});
+    private final JComboBox<String> family = new JComboBox<>(Appearance.INTERFACE_FONTS.toArray(String[]::new));
+    private final JComboBox<String> editorFamily = new JComboBox<>(Appearance.EDITOR_FONTS.toArray(String[]::new));
+    private final JSpinner size = new JSpinner(new SpinnerNumberModel(14, 12, 18, 1));
+    private final JSpinner editorSize = new JSpinner(new SpinnerNumberModel(15, 11, 22, 1));
+    private final JSlider zoom = new JSlider(Appearance.MIN_ZOOM, Appearance.MAX_ZOOM);
+    private final JCheckBox methods = new DsCheckBox("Show HTTP methods", true);
+    private final JCheckBox guides = new DsCheckBox("Show tree guides", true);
+    private final JCheckBox results = new DsCheckBox("Show last run", true);
+    private final DsButton custom = new DsButton("Custom", DsButton.Kind.OUTLINED);
+    private Color accent;
+
+    AppearanceDialog(Window owner, Appearance current, Consumer<Appearance> apply) {
+        super(owner, "Appearance", "Feather Wand · Enhanced UI",
+                BrandLogo.workspaceIcon("gearsix", DIALOG_HEADER_ICON_SIZE, ThemeColors.accent()), true, false);
+
+        JPanel body = bodyPanel();
+        body.setLayout(new MigLayout("fillx, wrap 3, insets " + SPACE_4 + ", gap " + SPACE_3,
+                "[][grow,fill,180:220:][fill]"));
+        body.add(label("Mode", mode));
+        body.add(mode, "span 2");
+        body.add(label("Accent", custom));
+        body.add(palette(), "span 2");
+        body.add(label("Interface font", family));
+        body.add(family);
+        size.getAccessibleContext().setAccessibleName("Interface font size");
+        body.add(size);
+        body.add(label("Editor font", editorFamily));
+        body.add(editorFamily);
+        editorSize.getAccessibleContext().setAccessibleName("Editor font size");
+        body.add(editorSize);
+        body.add(label("Zoom", zoom));
+        zoom.setMajorTickSpacing(Appearance.ZOOM_STEP);
+        zoom.setSnapToTicks(true);
+        var percent = new DsButton("100%", DsButton.Kind.TONAL);
+        percent.setToolTipText("Reset zoom");
+        percent.addActionListener(event -> zoom.setValue(100));
+        zoom.addChangeListener(event -> percent.setText(zoom.getValue() + "%"));
+        body.add(zoom);
+        body.add(percent);
+        body.add(label("Spacing", density));
+        body.add(density, "span 2");
+        body.add(methods, "skip, span 2");
+        body.add(guides, "skip, span 2");
+        body.add(results, "skip, span 2");
+        body.add(new JSeparator(), "span, growx");
+        var defaults = new DsButton("Restore defaults", DsButton.Kind.GHOST);
+        defaults.addActionListener(event -> load(Appearance.defaults(current.dark())));
+        body.add(defaults);
+        var cancel = new DsButton("Cancel", DsButton.Kind.OUTLINED);
+        cancel.addActionListener(event -> dispose());
+        body.add(cancel, "alignx right, growx 0");
+        var save = new DsButton("Apply", DsButton.Kind.PRIMARY);
+        save.addActionListener(event -> {
+            var next = new Appearance(mode.getSelectedIndex() == 1, accent, (String) family.getSelectedItem(),
+                    (Integer) size.getValue(), (String) editorFamily.getSelectedItem(), (Integer) editorSize.getValue(),
+                    zoom.getValue(), density.getSelectedIndex() == 0, methods.isSelected(), guides.isSelected(),
+                    results.isSelected());
+            dispose();
+            apply.accept(next);
+        });
+        body.add(save);
+        getRootPane().setDefaultButton(save);
+        load(current);
+        pack();
+        setLocationRelativeTo(owner);
+    }
+
+    private static JLabel label(String text, JComponent target) {
+        var label = new JLabel(text);
+        label.setLabelFor(target);
+        return label;
+    }
+
+    private JPanel palette() {
+        JPanel row = new JPanel(new MigLayout("insets 0, gap " + SPACE_1));
+        row.setOpaque(false);
+        for (Color color : List.of(Appearance.INDIGO, ThemeColors.info(), ThemeColors.success(),
+                ThemeColors.warning(), ThemeColors.error())) {
+            var button = new DsButton(BrandLogo.workspaceIcon("squaresfour", SPACE_5, color), hex(color));
+            button.addActionListener(event -> select(color));
+            row.add(button);
+        }
+        custom.addActionListener(event -> {
+            Color chosen = JColorChooser.showDialog(this, "Choose accent", accent);
+            if (chosen != null) {
+                select(chosen);
+            }
+        });
+        row.add(custom, "pushx, growx");
+        return row;
+    }
+
+    private static String hex(Color color) {
+        return String.format("#%06X", color.getRGB() & 0xffffff);
+    }
+
+    private void select(Color color) {
+        accent = color;
+        custom.setIcon(BrandLogo.workspaceIcon("checkcircle", SPACE_4, color));
+        custom.setText(hex(color));
+        custom.setToolTipText("Choose custom accent");
+    }
+
+    private void load(Appearance value) {
+        mode.setSelectedIndex(value.dark() ? 1 : 0);
+        density.setSelectedIndex(value.compact() ? 0 : 1);
+        family.setSelectedItem(value.family());
+        editorFamily.setSelectedItem(value.editorFamily());
+        size.setValue(value.size());
+        editorSize.setValue(value.editorSize());
+        zoom.setValue(value.zoom());
+        methods.setSelected(value.methods());
+        guides.setSelected(value.guides());
+        results.setSelected(value.lastRun());
+        select(value.accent());
+    }
+}

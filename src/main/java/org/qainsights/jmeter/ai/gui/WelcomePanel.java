@@ -234,6 +234,12 @@ final class WelcomePanel extends JPanel {
     void applyFont(Font font) {
         if (font != null) {
             Font previousBase = (Font) content.getStyledDocument().getProperty("featherwand.baseFont");
+            // A detached welcome pane can still have Darklaf's old text delegate
+            // after a live switch. Refresh it before sending font changes.
+            if (content.getUI() != null && !content.getUI().getClass().getName().equals(
+                    javax.swing.UIManager.get(content.getUIClassID()))) {
+                content.updateUI();
+            }
             content.setFont(font);
             content.getStyledDocument().putProperty("featherwand.baseFont", font);
             if (heading != null) {

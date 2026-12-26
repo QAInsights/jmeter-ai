@@ -229,6 +229,12 @@ class SessionMenuButton extends QuietButton {
             java.util.List<SettingsDialog.Setting> rows = new java.util.ArrayList<>(SettingsDialog.fromMenu(
                     PreferencesMenuBuilder.build(dialogParent, dialog, UserPropertiesWriter.resolve()),
                     telemetryToggleItem(dialog)));
+            var desktop = org.qainsights.jmeter.ai.gui.desktop.EnhancedUi.current();
+            if (desktop != null) {
+                rows.add(0, new SettingsDialog.Setting("Enhanced UI",
+                        "Refresh JMeter’s workspace, editors and menus immediately.",
+                        "appearance theme font zoom dark light accent density", desktop.controls()));
+            }
             if (dialogParent instanceof AiChatPanel chat) {
                 QuietButton customize = new QuietButton("Customize…");
                 customize.addActionListener(e -> chat.editQuickReplies((java.awt.Window) dialog));

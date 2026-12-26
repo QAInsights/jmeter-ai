@@ -501,6 +501,9 @@ final class SessionSidebarPanel extends JPanel {
     }
 
     private Font scaledBaseFont() {
+        // Enhanced UI already applied the current zoom to the font.
+        Font enhanced = UiTokens.interfaceFont();
+        if (enhanced != null) return enhanced;
         Font ui = UIManager.getFont("Label.font");
         if (ui == null) {
             ui = new Font(Font.DIALOG, Font.PLAIN, 12);

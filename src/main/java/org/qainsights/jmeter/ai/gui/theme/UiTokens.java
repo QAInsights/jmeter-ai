@@ -2,6 +2,7 @@ package org.qainsights.jmeter.ai.gui.theme;
 
 import java.awt.Font;
 import javax.swing.UIManager;
+import org.apache.jorphan.gui.JMeterUIDefaults;
 
 public final class UiTokens {
 
@@ -58,6 +59,19 @@ public final class UiTokens {
     private UiTokens() {
     }
 
+    public static float zoom() {
+        int percent = UIManager.getInt("FeatherWand.zoom");
+        return percent > 0 ? percent / 100f : JMeterUIDefaults.INSTANCE.getScale();
+    }
+
+    public static Font interfaceFont() {
+        return UIManager.getFont("FeatherWand.interfaceFont");
+    }
+
+    public static Font editorFont() {
+        return UIManager.getFont("FeatherWand.editorFont");
+    }
+
     public static Font title(Font base) {
         return font(base, Font.BOLD, 3f);
     }
@@ -99,7 +113,8 @@ public final class UiTokens {
         float targetSize = reference != null
                 ? Math.max(10f, reference.getSize2D() + delta)
                 : Math.max(10f, 12f + delta);
-        Font editorFont = UIManager.getFont("TextArea.font");
+        Font editorFont = editorFont();
+        if (editorFont == null) editorFont = UIManager.getFont("TextArea.font");
         if (editorFont != null && isMonospacedFamily(editorFont.getFamily())) {
             return editorFont.deriveFont(Font.PLAIN, targetSize);
         }

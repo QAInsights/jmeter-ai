@@ -177,7 +177,7 @@ final class SmokeRunCapture {
                 hasTransactionFailures);
     }
 
-    private static String clean(String value) {
+    static String clean(String value) {
         if (value == null) {
             return "";
         }
@@ -225,7 +225,7 @@ final class SmokeRunCapture {
 
         Sampler snapshot(String label) {
             return new Sampler(label, timings.count, jmeterErrors, softFailures,
-                    timings.snapshot(false), responseCode, assertion);
+                    timings.snapshot(true), responseCode, assertion);
         }
     }
 

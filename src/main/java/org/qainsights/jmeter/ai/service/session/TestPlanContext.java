@@ -35,6 +35,17 @@ public record TestPlanContext(String key, String displayName) {
         return isPresent() && key.equals(currentForRun().key());
     }
 
+    /** True when this untitled plan's original root is still open after its first save. */
+    public boolean matchesFirstSave() {
+        if (!key.startsWith("unsaved:")) return false;
+        GuiPackage gui = GuiPackage.getInstance();
+        if (gui == null || gui.getTestPlanFile() == null || gui.getTestPlanFile().isBlank()) return false;
+        JMeterTreeNode root = resolveRootTestPlan(gui.getTreeModel());
+        synchronized (UNSAVED_PLAN_KEYS) {
+            return root != null && key.equals(UNSAVED_PLAN_KEYS.get(root));
+        }
+    }
+
     /**
      * Resolves the currently open JMeter test plan from {@link GuiPackage}.
      * Safe to call in headless tests (returns {@link #NONE} when no GUI is active).
