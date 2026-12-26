@@ -217,6 +217,18 @@ class ChaosTestTest {
     }
 
     @Test
+    void saysWhyTheLoadEnded_evenWhenTheSlaAlreadyBroke() {
+        load.phase(RunPhase.FAULT, Map.of("Pay", SLOW, "Login", FAST));
+        load.ended = true;
+        load.problem = "The JMeter server b stopped.";
+        assertEquals("The JMeter server b stopped.", run(plan(new ChaosFault.NetworkDelay(300))).reason());
+        ChaosVerdict broken = ChaosVerdict.judge(plan(new ChaosFault.NetworkDelay(300)), load.finished(), List.of(),
+                Map.of(), true, load.problem, false, Set.of(), "");
+        assertEquals(ChaosVerdict.Outcome.FAILED, broken.outcome());
+        assertTrue(broken.notes().contains(load.problem), broken.notes().toString());
+    }
+
+    @Test
     void givesUp_whenJMeterNeverStarts() {
         load.starts = false;
         assertTrue(run(plan(new ChaosFault.NetworkDelay(300))).reason().contains("did not start the test"));
@@ -363,6 +375,7 @@ class ChaosTestTest {
         private boolean starts = true;
         private boolean ended;
         private String stopped = "";
+        private String problem = "";
         private Runnable onRepeat = () -> { };
         private Runnable onUnanswered = () -> { };
 
@@ -384,6 +397,18 @@ class ChaosTestTest {
                 startedAt.put(phase, Instant.EPOCH.plusNanos(now));
             }
             return true;
+        }
+
+        @Override
+        public String problem() {
+            return problem;
+        }
+
+        RunPhasesSnapshot finished() {
+            for (RunPhase phase : RunPhase.values()) {
+                advance(phase);
+            }
+            return snapshot();
         }
 
         @Override

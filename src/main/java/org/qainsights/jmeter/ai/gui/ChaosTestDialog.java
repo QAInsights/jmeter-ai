@@ -52,6 +52,8 @@ import org.qainsights.jmeter.ai.chaos.ChaosVerdict;
 import org.qainsights.jmeter.ai.chaos.GuiLoadRun;
 import org.qainsights.jmeter.ai.chaos.LoadCheck;
 import org.qainsights.jmeter.ai.chaos.LoadRun;
+import org.qainsights.jmeter.ai.chaos.RemoteLoadRun;
+import org.qainsights.jmeter.ai.chaos.RemoteServers;
 import org.qainsights.jmeter.ai.gui.ds.DsButton;
 import org.qainsights.jmeter.ai.gui.ds.DsCard;
 import org.qainsights.jmeter.ai.gui.ds.DsConfirm;
@@ -82,7 +84,8 @@ final class ChaosTestDialog extends DsDialog {
     private enum View { OFF, SETUP, REVIEW, RUN }
 
     /** Everything the user approves on the review page. */
-    private record Review(ChaosLevels levels, List<ChaosExperiment> experiments, List<String> pods) {
+    private record Review(ChaosLevels levels, List<ChaosExperiment> experiments, List<String> pods,
+                          List<String> servers) {
         ChaosPlan plan() {
             return levels.first();
         }
@@ -185,13 +188,18 @@ final class ChaosTestDialog extends DsDialog {
         recheck.addActionListener(event -> checkCluster());
         review.addActionListener(event -> review());
         back.addActionListener(event -> show(View.SETUP));
-        start.addActionListener(event -> start(new GuiLoadRun(reviewed.levels().total(),
-                reviewed.plan().sla().p95Millis())));
+        start.addActionListener(event -> start(load()));
         stop.addActionListener(event -> stopTest());
         again.addActionListener(event -> show(View.SETUP));
         copy.addActionListener(event -> Toolkit.getDefaultToolkit().getSystemClipboard()
                 .setContents(new StringSelection(report()), null));
         retry.addActionListener(event -> retryCleanup());
+    }
+
+    private LoadRun load() {
+        long p95Limit = reviewed.plan().sla().p95Millis();
+        return reviewed.servers().isEmpty() ? new GuiLoadRun(reviewed.levels().total(), p95Limit)
+                : new RemoteLoadRun(reviewed.servers(), reviewed.levels().total(), p95Limit);
     }
 
     private JComponent footer() {
@@ -331,6 +339,10 @@ final class ChaosTestDialog extends DsDialog {
         message.setVisible(!text.isEmpty());
         message.getParent().revalidate();
         message.getParent().repaint();
+        if (!text.isEmpty()) {
+            SwingUtilities.invokeLater(() -> ((JComponent) message.getParent())
+                    .scrollRectToVisible(new Rectangle(0, 0, 1, 1)));
+        }
     }
 
     private void review() {
@@ -350,8 +362,12 @@ final class ChaosTestDialog extends DsDialog {
         }
         ChaosPlan plan = levels.first();
         List<String> warnings = LoadCheck.openPlan(levels.loadNeeded());
+        List<String> servers = setup.servers();
         clusterLabel.setText("Checking permissions and matching pods...");
         ask(() -> {
+            if (!servers.isEmpty()) {
+                RemoteServers.requireReachable(servers);
+            }
             List<String> problems = mesh.problems(context, plan.target().namespace(), plan.kind());
             if (!problems.isEmpty()) {
                 throw new ChaosException(String.join("\n", problems));
@@ -361,7 +377,7 @@ final class ChaosTestDialog extends DsDialog {
                 throw new ChaosException("No running pod matches this target.");
             }
             experiments.forEach(mesh::validate);
-            return new Review(levels, experiments, pods);
+            return new Review(levels, experiments, pods, servers);
         }, ready -> {
             reviewed = ready;
             showReview(warnings);
@@ -390,6 +406,12 @@ final class ChaosTestDialog extends DsDialog {
                 "SLA: p95 up to " + plan.sla().p95Millis() + " ms and errors up to "
                         + ChaosVerdict.percent(plan.sla().maxErrorPercent()) + ", "
                         + plan.sla().scope().toString().toLowerCase(java.util.Locale.ROOT)));
+        List<String> servers = reviewed.servers();
+        if (!servers.isEmpty()) {
+            facts.add("Load: JMeter " + (servers.size() == 1 ? "server " : "servers ") + String.join(", ", servers)
+                    + (servers.size() == 1 ? "" : ". Each runs the full plan, so the load is " + servers.size()
+                            + " times what the plan says"));
+        }
         if (plan.timeLimit() != null) {
             facts.add("If JMeter crashes, Chaos Mesh ends the fault by itself after " + plan.timeLimit().toSeconds()
                     + " s.");

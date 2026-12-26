@@ -621,6 +621,14 @@ jmeter.ai.chaos.namespaces=staging
 | Pod kill | Kills the pod once. This cannot be undone |
 | Your own YAML file | Any `NetworkChaos`, `PodChaos`, `StressChaos`, `HTTPChaos`, `IOChaos`, `TimeChaos` or `DNSChaos` experiment |
 
+**Run the load from JMeter servers:** list them in `remote_hosts`, start `jmeter-server` on each, then set **Run load from** to those servers. Your machine is the controller: it starts the load, applies the fault once and shows live results. The servers do not need Feather Wand, but they do need any other plugins and data files your plan uses.
+
+- Every server runs the full plan, so 100 users on 3 servers is 300 users.
+- Server clocks do not have to match. Feather Wand measures the difference and corrects for it.
+- If a server stops or restarts, the fault is removed and the test ends, because the load is no longer what you asked for.
+- Results are sent as they happen instead of in batches, during the chaos test only.
+- Use **Stop chaos** to end the test. **Run > Remote Stop** does not know about it.
+
 **Find the breaking point:** for network delay, packet loss and CPU load, set **Goal** to **Find the breaking point**, or type `@chaos find the breaking point for delay on payment, up to 500 ms`. Feather Wand measures one baseline, then raises the fault level by level in the same JMeter run. It removes the fault and checks recovery after each level, and stops at the first one that breaks the SLA. The result shows the last level that held, the level that broke, and p95 per request or transaction at each level. A search has 2 to 10 levels and always includes the highest one you set, unless a lower level breaks first.
 
 | Verdict | Meaning |

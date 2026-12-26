@@ -26,8 +26,11 @@ public final class GuiLoadRun implements LoadRun {
 
     GuiLoadRun(TestRunController controller, Duration expected, long p95Limit) {
         this.controller = controller;
-        this.phases = new RunPhases(Duration.ofSeconds(Math.max(1, expected.toSeconds() / INTERVALS)),
-                p95Limit);
+        this.phases = phases(expected, p95Limit);
+    }
+
+    static RunPhases phases(Duration expected, long p95Limit) {
+        return new RunPhases(Duration.ofSeconds(Math.max(1, expected.toSeconds() / INTERVALS)), p95Limit);
     }
 
     @Override
