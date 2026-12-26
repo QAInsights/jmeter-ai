@@ -260,7 +260,29 @@ class AiChatPanelTest {
     }
 
     @Test
-    void explainWaitsForTheModelListAndKeepsAttachmentsOut() throws Exception {
+    void explainWaitsForTheUsersModelAndKeepsAttachmentsOut() throws Exception {
+        onEdtWithPanelConfig(() -> {
+            AiChatPanel panel = queueTestPanel();
+            findComponent(panel, InteractionModeSelector.class).chatButton().doClick(0);
+            var models = findComponent(panel, ModelSelectorPanel.class);
+            var dispatcher = mock(CommandDispatcher.class);
+            var field = AiChatPanel.class.getDeclaredField("commandDispatcher");
+            field.setAccessible(true);
+            field.set(panel, dispatcher);
+
+            String free = org.qainsights.jmeter.ai.service.StarterAiService.MODEL_ID;
+            models.setModels(List.of(free), free);
+            panel.explain("Explain this result", "Broke: Pay [file:f1]");
+            verifyNoInteractions(dispatcher);
+
+            models.setModels(List.of("openai:gpt-4o"), "openai:gpt-4o");
+            finishModelDiscovery(panel);
+            verify(dispatcher).submitChat("Explain this result", "Broke: Pay (file:f1)");
+        });
+    }
+
+    @Test
+    void explainUsesTheShownModelWithoutWaitingForAReload() throws Exception {
         onEdtWithPanelConfig(() -> {
             AiChatPanel panel = queueTestPanel();
             findComponent(panel, InteractionModeSelector.class).chatButton().doClick(0);
@@ -269,16 +291,36 @@ class AiChatPanelTest {
             field.setAccessible(true);
             field.set(panel, dispatcher);
 
-            panel.explain("Explain this result", "Broke: Pay [file:f1]");
-            verifyNoInteractions(dispatcher);
-
-            setModelsDiscovered(panel);
-            var ready = AiChatPanel.class.getDeclaredMethod("runPendingExplanation");
-            ready.setAccessible(true);
-            ready.invoke(panel);
-            ready.invoke(panel);
-            verify(dispatcher).submitChat("Explain this result", "Broke: Pay (file:f1)");
+            panel.explain("Explain this result", "The report");
+            verify(dispatcher).submitChat("Explain this result", "The report");
         });
+    }
+
+    @Test
+    void explainIsDroppedWhenTheChatChangesWhileModelsLoad() throws Exception {
+        onEdtWithPanelConfig(() -> {
+            AiChatPanel panel = queueTestPanel();
+            var models = findComponent(panel, ModelSelectorPanel.class);
+            var dispatcher = mock(CommandDispatcher.class);
+            var field = AiChatPanel.class.getDeclaredField("commandDispatcher");
+            field.setAccessible(true);
+            field.set(panel, dispatcher);
+            models.setModels(List.of(), null);
+
+            panel.explain("Explain this result", "The report");
+            ((org.qainsights.jmeter.ai.service.session.ConversationTracker) panelField(panel, "conversationTracker"))
+                    .rotate(null, List.of());
+            models.setModels(List.of("openai:gpt-4o"), "openai:gpt-4o");
+            finishModelDiscovery(panel);
+            verifyNoInteractions(dispatcher);
+        });
+    }
+
+    private static void finishModelDiscovery(AiChatPanel panel) throws Exception {
+        setModelsDiscovered(panel);
+        var ready = AiChatPanel.class.getDeclaredMethod("runPendingExplanation");
+        ready.setAccessible(true);
+        ready.invoke(panel);
     }
 
     @Test

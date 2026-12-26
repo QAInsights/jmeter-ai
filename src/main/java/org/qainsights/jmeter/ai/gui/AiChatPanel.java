@@ -4320,16 +4320,25 @@ public class AiChatPanel
         if (!smokeActionReady()) {
             return;
         }
-        if (!modelsDiscovered) {
-            // Until then the picker does not hold the user's model, and the report would go to another provider.
+        String shown = getPickerModel();
+        if (!modelsDiscovered && (shown == null || StarterAiService.MODEL_ID.equals(shown))) {
+            // The picker does not hold the user's model yet, and the report would go to another provider.
             if (pendingExplanation == null) {
                 transcript.addSystemMessage("Loading models. The explanation starts when they are ready.",
                         ThemeColors.secondaryText());
             }
-            pendingExplanation = () -> explain(title, prompt);
+            String chat = conversationTracker.sessionId();
+            pendingExplanation = () -> {
+                if (chat.equals(conversationTracker.sessionId())) {
+                    explain(title, prompt);
+                } else {
+                    appendRedMessage("The chat changed while models were loading, so nothing was sent. "
+                            + "Click Explain again.");
+                }
+            };
             return;
         }
-        if (getPickerModel() == null) {
+        if (shown == null) {
             appendRedMessage("No AI model is available. Connect a provider, then click Explain again.");
             return;
         }
