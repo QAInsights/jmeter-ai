@@ -105,8 +105,8 @@ public final class RunPhases {
     }
 
     /** True for a sample of the dropped recovery that is only reported now; it is not part of the baseline. */
-    private boolean late(SampleResult result) {
-        return repeatedAt >= 0 && result.getEndTime() < repeatedAt;
+    private boolean late(SampleResult result, long shift) {
+        return repeatedAt >= 0 && result.getEndTime() + shift < repeatedAt;
     }
 
     synchronized void end() {
@@ -115,19 +115,24 @@ public final class RunPhases {
         }
     }
 
-    synchronized void record(String label, SampleResult result, boolean error, boolean soft) {
+    void record(String label, SampleResult result, boolean error, boolean soft) {
+        record(label, result, error, soft, 0);
+    }
+
+    /** @param shift added to the result's times, which come from another machine's clock */
+    synchronized void record(String label, SampleResult result, boolean error, boolean soft, long shift) {
         if (endedAt >= 0) {
             return;
         }
         if (intervalMillis > 0) {
-            long offset = Math.max(0, result.getEndTime() - startTimes.get(RunPhase.WARM_UP));
+            long offset = Math.max(0, result.getEndTime() + shift - startTimes.get(RunPhase.WARM_UP));
             timeline.computeIfAbsent(offset / intervalMillis, key -> new Tally(limitMillis))
                     .record(result.getTime(), error, soft);
         }
-        if (late(result)) {
+        if (late(result, shift)) {
             return;
         }
-        PhaseStats phase = stats.get(phaseOf(result));
+        PhaseStats phase = stats.get(phaseOf(result, shift));
         phase.requests.record(result.getTime(), error, soft);
         Tally tally = phase.tally(phase.samplers, label);
         if (tally != null) {
@@ -135,11 +140,15 @@ public final class RunPhases {
         }
     }
 
-    synchronized void recordTransaction(String label, SampleResult result, boolean failed) {
-        if (endedAt >= 0 || late(result)) {
+    void recordTransaction(String label, SampleResult result, boolean failed) {
+        recordTransaction(label, result, failed, 0);
+    }
+
+    synchronized void recordTransaction(String label, SampleResult result, boolean failed, long shift) {
+        if (endedAt >= 0 || late(result, shift)) {
             return;
         }
-        PhaseStats phase = stats.get(phaseOf(result));
+        PhaseStats phase = stats.get(phaseOf(result, shift));
         Tally tally = phase.tally(phase.transactions, label);
         if (tally != null) {
             tally.record(result.getTime(), failed, false);
@@ -148,10 +157,10 @@ public final class RunPhases {
 
     /** Adds a failure to a transaction whose own sample was reported as successful. */
     synchronized void failTransaction(String label, SampleResult result) {
-        if (endedAt >= 0 || late(result)) {
+        if (endedAt >= 0 || late(result, 0)) {
             return;
         }
-        PhaseStats phase = stats.get(phaseOf(result));
+        PhaseStats phase = stats.get(phaseOf(result, 0));
         if (phase.transactions.containsKey(label) || phase.transactions.size() < SmokeRunCapture.MAX_LABELS) {
             phase.transactions.computeIfAbsent(label, key -> new Tally(limitMillis)).errors++;
         }
@@ -226,9 +235,9 @@ public final class RunPhases {
         stats.put(phase, new PhaseStats(limitMillis));
     }
 
-    private RunPhase phaseOf(SampleResult result) {
-        RunPhase start = phaseAt(result.getStartTime());
-        RunPhase end = phaseAt(result.getEndTime());
+    private RunPhase phaseOf(SampleResult result, long shift) {
+        RunPhase start = phaseAt(result.getStartTime() + shift);
+        RunPhase end = phaseAt(result.getEndTime() + shift);
         for (RunPhase disturbed : new RunPhase[]{RunPhase.FAULT, RunPhase.INJECTING}) {
             if (startTimes.containsKey(disturbed) && start.compareTo(disturbed) <= 0 && end.compareTo(disturbed) >= 0) {
                 return disturbed;

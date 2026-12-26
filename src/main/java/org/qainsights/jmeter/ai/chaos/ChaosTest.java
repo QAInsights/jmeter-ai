@@ -141,7 +141,7 @@ public final class ChaosTest {
         long deadline = deadline(START_TIMEOUT);
         while (load.snapshot().phases().isEmpty()) {
             if (ticker.nanos() >= deadline) {
-                throw new CutShort("JMeter did not start the test. Check that the plan has an enabled Thread Group.");
+                throw new CutShort(!load.problem().isEmpty() ? load.problem() : "JMeter did not start the test. Check that the plan has an enabled Thread Group.");
             }
             ticker.sleep(TICK);
         }
@@ -310,7 +310,7 @@ public final class ChaosTest {
             throw new InterruptedException();
         }
         if (load.snapshot().ended()) {
-            throw new CutShort("The JMeter test ended before the chaos test did. It has to run for at least "
+            throw new CutShort(!load.problem().isEmpty() ? load.problem() : "The JMeter test ended before the chaos test did. It has to run for at least "
                     + levels.loadNeeded().toSeconds() + " seconds.");
         }
     }
