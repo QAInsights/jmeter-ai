@@ -1,18 +1,23 @@
 package org.qainsights.jmeter.ai.gui.desktop;
 
+import com.formdev.flatlaf.FlatClientProperties;
+import java.awt.Dimension;
 import java.awt.FlowLayout;
+import java.awt.Insets;
 import java.awt.Window;
 import java.awt.event.HierarchyEvent;
 import java.awt.event.ItemListener;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.io.IOException;
+import java.util.Map;
 import javax.swing.*;
 import org.apache.jmeter.gui.GuiPackage;
 import org.apache.jmeter.gui.MainFrame;
 import org.apache.jmeter.gui.action.ActionRouter;
 import org.apache.jmeter.gui.action.LookAndFeelCommand;
 import org.apache.jmeter.util.JMeterUtils;
+import org.qainsights.jmeter.ai.gui.BrandLogo;
 import org.qainsights.jmeter.ai.gui.ds.DsButton;
 import org.qainsights.jmeter.ai.gui.ds.DsCheckBox;
 import org.qainsights.jmeter.ai.gui.ds.DsToast;
@@ -27,8 +32,24 @@ public final class EnhancedUi {
     private static final Logger log = LoggerFactory.getLogger(EnhancedUi.class);
     private static final String KEY = EnhancedUi.class.getName();
     private final MainFrame frame;
-    private final JToggleButton toggle = new JToggleButton("Enhanced UI");
-    private final DsButton settings = new DsButton("Appearance", DsButton.Kind.GHOST).compact();
+    private final JToggleButton toggle = new JToggleButton() {
+        @Override public void updateUI() {
+            super.updateUI();
+            // Native look-and-feel changes also refresh the wand in classic mode.
+            int side = Math.round(UiTokens.HEADER_CONTROL_HEIGHT * UiTokens.zoom());
+            var bounds = new Dimension(side, side);
+            setMinimumSize(bounds);
+            setPreferredSize(bounds);
+            setMaximumSize(bounds);
+            setMargin(new Insets(0, 0, 0, 0));
+            int size = Math.round(UiTokens.DIALOG_HEADER_ICON_SIZE * UiTokens.zoom());
+            setIcon(BrandLogo.workspaceIcon("magicwand", size, ThemeColors.foreground()));
+            setSelectedIcon(BrandLogo.workspaceIcon("magicwand", size, ThemeColors.accent()));
+            putClientProperty(FlatClientProperties.STYLE, Map.of("toolbar.selectedBackground", ThemeColors.accentSoft()));
+        }
+    };
+    private final DsButton settings = new DsButton("", DsButton.Kind.GHOST);
+    private final DsButton mode = new DsButton("", DsButton.Kind.GHOST);
     private final LastRunPanel results;
     private Appearance appearance;
     private Workspace workspace;
@@ -58,12 +79,15 @@ public final class EnhancedUi {
         zoomTimer.setRepeats(false);
         appearance = Appearance.read(JMeterUtils::getProperty, ThemeColors.isDark());
         results = new LastRunPanel(frame.getTree());
-        toggle.setToolTipText("Feather Wand · Refresh JMeter’s interface");
+        toggle.putClientProperty(FlatClientProperties.BUTTON_TYPE, FlatClientProperties.BUTTON_TYPE_TOOLBAR_BUTTON);
+        toggle.getAccessibleContext().setAccessibleName("Enhanced UI");
         toggle.addActionListener(event -> change(toggle.isSelected(), appearance, true));
+        mode.addActionListener(event -> change(true, (zoomTimer.isRunning() ? pendingZoom : appearance).toggleMode(), true));
         settings.addActionListener(event -> edit(frame));
-        settings.setVisible(false);
+        updateMenu();
         var menu = frame.getJMenuBar();
         menu.add(Box.createHorizontalGlue());
+        menu.add(mode);
         menu.add(settings);
         menu.add(toggle);
         menu.add(Box.createHorizontalStrut(UiTokens.SPACE_2));
@@ -81,6 +105,27 @@ public final class EnhancedUi {
                 change(false, appearance, false);
             }
         });
+    }
+
+    private void updateMenu() {
+        boolean enabled = workspace != null;
+        toggle.setSelected(enabled);
+        toggle.setToolTipText(enabled ? "Turn off Enhanced UI" : "Turn on Enhanced UI");
+        mode.setVisible(enabled);
+        settings.setVisible(enabled);
+        if (enabled) {
+            menuIcon(mode, appearance.dark() ? "sun" : "moon",
+                    appearance.dark() ? "Switch to light mode" : "Switch to dark mode");
+            menuIcon(settings, "palette", "Appearance");
+        }
+    }
+
+    private void menuIcon(DsButton button, String icon, String label) {
+        button.iconOnly(appearance.scale(UiTokens.HEADER_CONTROL_HEIGHT));
+        button.setIcon(BrandLogo.workspaceIcon(icon, appearance.scale(UiTokens.DIALOG_HEADER_ICON_SIZE),
+                ThemeColors.foreground()));
+        button.getAccessibleContext().setAccessibleName(label);
+        button.setToolTipText(label);
     }
 
     public JComponent controls() {
@@ -141,8 +186,7 @@ public final class EnhancedUi {
             }
             DsToast.warning(frame, "Enhanced UI could not be applied. See the JMeter log.");
         }
-        toggle.setSelected(workspace != null);
-        settings.setVisible(workspace != null);
+        updateMenu();
         frame.revalidate();
         frame.repaint();
         if (save) {

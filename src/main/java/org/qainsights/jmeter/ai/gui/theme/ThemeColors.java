@@ -1,6 +1,7 @@
 package org.qainsights.jmeter.ai.gui.theme;
 
 import java.awt.Color;
+import java.util.List;
 import javax.swing.UIManager;
 
 /**
@@ -16,6 +17,13 @@ import javax.swing.UIManager;
  * should not cache the returned colors across look-and-feel changes.
  */
 public final class ThemeColors {
+    private static final Color BLUE = new Color(0x0B5CAD);
+    private static final Color GREEN = new Color(0x0F7B0F);
+    private static final Color AMBER = new Color(0x9D5D00);
+    private static final Color RED = new Color(0xB3261E);
+
+    // Preset identities stay fixed across modes. Workspace adjusts contrast for display.
+    public static final List<Color> ACCENT_PRESETS = List.of(new Color(0x485DD6), BLUE, GREEN, AMBER, RED);
 
     private ThemeColors() {
     }
@@ -31,22 +39,22 @@ public final class ThemeColors {
 
     /** Soft red on dark themes, deeper red on light themes. */
     public static Color error() {
-        return isDark() ? new Color(0xF6, 0x99, 0x91) : new Color(0xB3, 0x26, 0x1E);
+        return isDark() ? new Color(0xF6, 0x99, 0x91) : RED;
     }
 
     /** Muted green readable on both dark and light backgrounds. */
     public static Color success() {
-        return isDark() ? new Color(0x98, 0xC3, 0x79) : new Color(0x0F, 0x7B, 0x0F);
+        return isDark() ? new Color(0x98, 0xC3, 0x79) : GREEN;
     }
 
     /** Amber/gold suitable for "in progress" or caution states. */
     public static Color warning() {
-        return isDark() ? new Color(0xE5, 0xC0, 0x7B) : new Color(0x9D, 0x5D, 0x00);
+        return isDark() ? new Color(0xE5, 0xC0, 0x7B) : AMBER;
     }
 
     /** Informational blue with adequate contrast on both themes. */
     public static Color info() {
-        return isDark() ? new Color(0x78, 0xBD, 0xF5) : new Color(0x0B, 0x5C, 0xAD);
+        return isDark() ? new Color(0x78, 0xBD, 0xF5) : BLUE;
     }
 
     /** Brand accent (Gemini blue family), slightly lightened on dark themes. */

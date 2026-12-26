@@ -2,6 +2,7 @@ package org.qainsights.jmeter.ai.gui.desktop;
 
 import java.awt.*;
 import java.awt.event.*;
+import java.beans.PropertyChangeListener;
 import java.util.Collections;
 import java.util.WeakHashMap;
 import java.util.Set;
@@ -368,9 +369,25 @@ final class NativeEditors {
 
     private void resultText(JEditorPane text) {
         Font old = text.getFont();
-        text.setFont(style.codeFont());
+        Font editor = style.codeFont();
+        text.setFont(editor);
+        // JMeter can queue a kerning update from the previous UI font or refresh
+        // the delegate when docking chat. Keep kerning-only font changes intact.
+        PropertyChangeListener fonts = event -> {
+            if (event.getNewValue() instanceof Font font && (!font.getFamily().equals(editor.getFamily())
+                    || font.getSize2D() != editor.getSize2D())) {
+                SwingUtilities.invokeLater(() -> {
+                    if (active && text.getFont() == font) text.setFont(editor);
+                });
+            }
+        };
+        text.addPropertyChangeListener("font", fonts);
+        Runnable restoreFont = () -> {
+            text.removePropertyChangeListener("font", fonts);
+            text.setFont(old);
+        };
         if (!(text.getDocument() instanceof StyledDocument doc) || doc.getStyle("ClientError") == null) {
-            remember(text, () -> text.setFont(old));
+            remember(text, restoreFont);
             return;
         }
         // SamplerResultTab uses fixed RGB blue for HTTP 4xx, even on dark surfaces.
@@ -379,7 +396,7 @@ final class NativeEditors {
         Color enhanced = ThemeColors.error();
         statusColor(doc, classic, enhanced);
         remember(text, () -> {
-            text.setFont(old);
+            restoreFont.run();
             statusColor(doc, enhanced, classic);
         });
     }
