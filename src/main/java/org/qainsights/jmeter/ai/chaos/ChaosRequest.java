@@ -5,6 +5,8 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * What {@code @chaos 300 ms delay on payment for 2 min, p95 under 800 ms} asks for. Read without AI.
@@ -83,7 +85,11 @@ public record ChaosRequest(Optional<ChaosPreset> preset, Optional<Integer> amoun
                 search = Optional.of(ChaosLevels.Range.spread(preset, amount.orElse(0), level(preset, step),
                         level(preset, upTo)));
             } catch (IllegalArgumentException e) {
-                unread = (unread + " breaking point").trim();
+                String levels = Stream.of(step, upTo).flatMap(Optional::stream).map(m -> m.group().trim())
+                        .collect(Collectors.joining(" "));
+                unread = (unread + " " + (levels.isEmpty() ? "breaking point" : levels)).trim();
+                // Still a search, so the range can be corrected instead of one level being tested.
+                search = preset.hasAmount() ? Optional.of(preset.searchRange()) : Optional.empty();
             }
         }
         return new ChaosRequest(Optional.ofNullable(preset), amount, app, fault, p95, errors, search, unread);

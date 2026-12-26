@@ -106,6 +106,14 @@ class ChaosInputTest {
         assertThrows(IllegalArgumentException.class, () -> new ChaosLevels.Range(100, 100, 150));
     }
 
+    @ParameterizedTest
+    @CsvSource({"by 10 ms up to 105 ms,by 10 ms up to 105 ms", "up to 30%,up to 30%"})
+    void request_staysASearchWhenItsLevelsAreRefused(String levels, String unread) {
+        ChaosRequest request = ChaosRequest.parse("@chaos breaking point for 5 ms delay on payment " + levels);
+        assertEquals(Optional.of(ChaosPreset.DELAY.searchRange()), request.search());
+        assertEquals(unread, request.unread());
+    }
+
     @Test
     void request_reportsWhatItCouldNotRead() {
         assertEquals("disk", ChaosRequest.parse("@chaos fill disk on cart").unread().replace("fill ", ""));
