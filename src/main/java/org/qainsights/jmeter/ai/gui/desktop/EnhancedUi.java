@@ -8,6 +8,8 @@ import java.io.IOException;
 import javax.swing.*;
 import org.apache.jmeter.gui.GuiPackage;
 import org.apache.jmeter.gui.MainFrame;
+import org.apache.jmeter.gui.action.ActionRouter;
+import org.apache.jmeter.gui.action.LookAndFeelCommand;
 import org.apache.jmeter.util.JMeterUtils;
 import org.qainsights.jmeter.ai.gui.ds.DsButton;
 import org.qainsights.jmeter.ai.gui.ds.DsCheckBox;
@@ -64,8 +66,15 @@ public final class EnhancedUi {
         menu.add(toggle);
         menu.add(Box.createHorizontalStrut(UiTokens.SPACE_2));
         menu.revalidate();
+        // JMeter installs the selected native theme even if the user declines
+        // its restart prompt. Release our decorations before that happens.
+        java.awt.event.ActionListener nativeTheme = event -> {
+            if (workspace != null) change(false, appearance, true);
+        };
+        ActionRouter.getInstance().addPreActionListener(LookAndFeelCommand.class, nativeTheme);
         frame.addWindowListener(new WindowAdapter() {
             @Override public void windowClosed(WindowEvent event) {
+                ActionRouter.getInstance().removePreActionListener(LookAndFeelCommand.class, nativeTheme);
                 change(false, appearance, false);
             }
         });
