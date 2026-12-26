@@ -19,8 +19,8 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Opt-in test against a real, disposable Chaos Mesh cluster. It needs {@code kubectl} on the PATH,
- * and two {@code app=payment} pods in the namespace {@code shop}, served over HTTP at
- * {@code chaos.url}. It injects faults into them.
+ * and two {@code app=payment} pods, with a container named {@code web}, in the namespace
+ * {@code shop}, served over HTTP at {@code chaos.url}. It injects faults into them.
  * <pre>
  * mvn -Dtest=ChaosMeshIntegrationTest -Dchaos.integration=true -Dchaos.url=http://localhost:30080 test
  * </pre>
@@ -75,7 +75,7 @@ class ChaosMeshIntegrationTest {
 
     @Test
     void everyOtherFault_lands() throws Exception {
-        for (ChaosFault fault : List.of(new ChaosFault.PacketLoss(30), new ChaosFault.CpuStress(1, 50),
+        for (ChaosFault fault : List.of(new ChaosFault.PacketLoss(30), new ChaosFault.CpuStress(1, 50, List.of("web")),
                 new ChaosFault.PodFailure(), new ChaosFault.PodKill())) {
             assertEquals(List.of(), mesh.problems(context, "shop", fault));
             experiment = experiment("payment", 1, fault, 60);

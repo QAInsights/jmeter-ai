@@ -2,6 +2,7 @@ package org.qainsights.jmeter.ai.chaos;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
@@ -43,6 +44,14 @@ class ChaosModelTest {
                     podPhaseSelectors:
                     - Running
                 """, experiment.yaml());
+    }
+
+    @Test
+    void cpuStress_namesTheContainersItHits() {
+        assertThrows(IllegalArgumentException.class, () -> new ChaosFault.CpuStress(1, 50, List.of()));
+        String yaml = ChaosExperiment.create("c", TARGET, new ChaosFault.CpuStress(1, 50, List.of("app", "proxy")),
+                Duration.ofSeconds(5)).yaml();
+        assertTrue(yaml.contains("  containerNames:\n  - app\n  - proxy\n"), yaml);
     }
 
     @Test

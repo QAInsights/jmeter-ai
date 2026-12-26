@@ -1,5 +1,6 @@
 package org.qainsights.jmeter.ai.chaos;
 
+import java.util.List;
 import java.util.Map;
 
 /** A fault Chaos Mesh can inject into a set of pods. */
@@ -48,9 +49,16 @@ public sealed interface ChaosFault {
         }
     }
 
-    /** Keeps {@code workers} CPU cores busy at {@code percent} in every container of each pod. */
-    record CpuStress(int workers, int percent) implements ChaosFault {
+    /**
+     * Keeps {@code workers} CPU cores busy at {@code percent} in the named containers of each pod.
+     * Containers must be named: by default Chaos Mesh stresses only the first, which may be a sidecar.
+     */
+    record CpuStress(int workers, int percent, List<String> containers) implements ChaosFault {
         public CpuStress {
+            if (containers == null || containers.isEmpty()) {
+                throw new IllegalArgumentException("At least one container must be named for CPU stress");
+            }
+            containers = List.copyOf(containers);
             requireRange("CPU workers", workers, 1, 64, "");
             requireRange("CPU load", percent, 1, 100, "%");
         }
@@ -62,7 +70,8 @@ public sealed interface ChaosFault {
 
         @Override
         public Map<String, Object> spec() {
-            return Map.of("stressors", Map.of("cpu", Map.of("workers", workers, "load", percent)));
+            return Map.of("containerNames", containers,
+                    "stressors", Map.of("cpu", Map.of("workers", workers, "load", percent)));
         }
     }
 
