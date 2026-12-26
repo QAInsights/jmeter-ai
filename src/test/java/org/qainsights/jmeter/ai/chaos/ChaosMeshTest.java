@@ -58,10 +58,19 @@ class ChaosMeshTest {
 
     @Test
     void problems_reportsEachMissingPermission() {
-        List<String> problems = mesh(ALLOWED, c -> c.contains("can-i delete") || c.contains("can-i list")
+        List<String> problems = mesh(ALLOWED, c -> c.contains("can-i delete") || c.contains("can-i list pods")
                 ? fail("no\n", "") : healthy(c)).problems("staging", "shop", DELAY);
         assertEquals(List.of("Your cluster login cannot delete networkchaos.chaos-mesh.org in 'shop'.",
                 "Your cluster login cannot list pods in 'shop'."), problems);
+    }
+
+    @Test
+    void problems_reportsALoginThatCannotConfirmRecovery() {
+        List<String> problems = mesh(ALLOWED, c -> c.contains("can-i list networkchaos")
+                || c.contains("can-i watch networkchaos") ? fail("no\n", "") : healthy(c))
+                .problems("staging", "shop", DELAY);
+        assertEquals(List.of("Your cluster login cannot list networkchaos.chaos-mesh.org in 'shop'.",
+                "Your cluster login cannot watch networkchaos.chaos-mesh.org in 'shop'."), problems);
     }
 
     @Test

@@ -68,7 +68,8 @@ public final class ChaosMesh {
                 return List.of("Chaos Mesh is not installed in the cluster '" + context + "'.");
             }
             List<String> problems = new ArrayList<>();
-            for (String verb : List.of("create", "get", "delete")) {
+            // kubectl lists and watches the fault to see its deletion finish.
+            for (String verb : List.of("create", "get", "delete", "list", "watch")) {
                 requirePermission(context, namespace, verb, resource, problems);
             }
             requirePermission(context, namespace, "list", "pods", problems);
