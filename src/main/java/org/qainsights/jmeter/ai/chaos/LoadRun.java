@@ -1,6 +1,7 @@
 package org.qainsights.jmeter.ai.chaos;
 
 import java.util.List;
+import java.util.Map;
 import org.qainsights.jmeter.ai.smoke.RunPhase;
 import org.qainsights.jmeter.ai.smoke.RunPhases.Interval;
 import org.qainsights.jmeter.ai.smoke.RunPhasesSnapshot;
@@ -16,6 +17,9 @@ public interface LoadRun {
     RunPhasesSnapshot snapshot();
 
     List<Interval> timeline();
+
+    /** Requests per name that were sent before the fault was gone and are still waiting for an answer. */
+    Map<String, Long> unanswered();
 
     /** @param now true to abort requests in flight instead of letting them finish */
     void stop(boolean now);

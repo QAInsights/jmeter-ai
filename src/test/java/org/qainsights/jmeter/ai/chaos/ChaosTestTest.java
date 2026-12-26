@@ -93,6 +93,31 @@ class ChaosTestTest {
     }
 
     @Test
+    void fails_whenAStalledAppAnswersRarelyAndAlwaysTooLate() {
+        load.phase(RunPhase.FAULT, Map.of("Pay", stats(10, 0, 15_000)));
+        ChaosVerdict verdict = run(plan(new ChaosFault.PacketLoss(100)));
+
+        assertEquals(ChaosVerdict.Outcome.FAILED, verdict.outcome());
+        assertEquals("The SLA broke during the fault for Pay.", verdict.reason());
+        assertTrue(verdict.notes().get(0).contains("All 10 Pay answers"), verdict.notes().toString());
+    }
+
+    @Test
+    void staysInconclusive_whenOnlyAFewAnswersWereSlow() {
+        load.phase(RunPhase.FAULT, Map.of("Pay", stats(4, 0, 15_000), "Login", FAST));
+        assertEquals(ChaosVerdict.Outcome.INCONCLUSIVE, run(plan(new ChaosFault.PacketLoss(100))).outcome());
+    }
+
+    @Test
+    void isInconclusive_whenRequestsNeverGotAnAnswer() {
+        load.unanswered = Map.of("Pay", 4L);
+        ChaosVerdict verdict = run(plan(new ChaosFault.PacketLoss(100)));
+
+        assertEquals(ChaosVerdict.Outcome.INCONCLUSIVE, verdict.outcome());
+        assertTrue(verdict.notes().get(0).contains("4 Pay"), verdict.notes().toString());
+    }
+
+    @Test
     void stopsEarly_whenTooManyRequestsFail() {
         load.phase(RunPhase.FAULT, Map.of("Pay", stats(100, 80, 60)));
         ChaosVerdict verdict = run(plan(new ChaosFault.PacketLoss(90)));
@@ -213,7 +238,7 @@ class ChaosTestTest {
     }
 
     private static Stats stats(long samples, long errors, long p95) {
-        return new Stats(samples, errors, 0, p95,
+        return new Stats(samples, errors, 0, p95, p95,
                 samples < 100 ? Optional.empty() : Optional.of(new Percentiles(p95, p95, p95)));
     }
 
@@ -226,6 +251,7 @@ class ChaosTestTest {
         private final Map<RunPhase, Instant> startedAt = new EnumMap<>(RunPhase.class);
         private final Map<RunPhase, Map<String, Stats>> results = new EnumMap<>(RunPhase.class);
         private List<Interval> timeline = List.of();
+        private Map<String, Long> unanswered = Map.of();
         private boolean starts = true;
         private boolean ended;
         private String stopped = "";
@@ -266,6 +292,11 @@ class ChaosTestTest {
         @Override
         public List<Interval> timeline() {
             return timeline;
+        }
+
+        @Override
+        public Map<String, Long> unanswered() {
+            return unanswered;
         }
 
         @Override

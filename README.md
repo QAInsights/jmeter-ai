@@ -624,10 +624,11 @@ jmeter.ai.chaos.namespaces=staging
 | Verdict | Meaning |
 |---|---|
 | **Passed** | Chaos Mesh confirmed the fault, and every name held the SLA during the fault and the recovery |
-| **Failed** | At least one request or transaction broke the SLA, or too many requests failed and the fault was removed early |
-| **Inconclusive** | The fault never landed, the run was cut short, or a name had fewer than 100 samples in a phase |
+| **Failed** | At least one request or transaction name broke the SLA, or too many requests failed and the fault was removed early |
+| **Inconclusive** | The fault never landed, the run was cut short, a name had fewer than 100 samples in a phase, or requests sent during the fault never got an answer |
 
 - **No fault on a sick app:** if the baseline already breaks the SLA, nothing is injected.
+- **Stalled apps:** a name with fewer than 100 samples still fails if it has at least 5 and every one is over the p95 limit.
 - **Overlapping requests:** a request that overlaps the fault counts as part of it, even if it finishes later.
 - **Lost load:** a fixed number of threads sends fewer requests when the app slows down, which hides part of the damage. Chaos Test warns you before the run and reports the drop after it. An Open Model Thread Group keeps the rate steady.
 - **Cleanup:** the fault is removed when the test ends, fails or is stopped, and when JMeter closes. If JMeter crashes, Chaos Mesh ends the fault by itself one minute after it was due. If removal cannot be confirmed, the window says so and offers **Retry cleanup**.

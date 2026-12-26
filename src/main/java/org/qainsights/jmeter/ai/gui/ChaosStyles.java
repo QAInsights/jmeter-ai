@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import javax.swing.BorderFactory;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JTextArea;
@@ -34,7 +35,9 @@ final class ChaosStyles {
 
     /** Read-only text that wraps. */
     JTextArea text(String text, Supplier<Color> color) {
-        return style(ConnectorsDialog.wrappingText(text), UiTokens::body, color);
+        JTextArea area = ConnectorsDialog.wrappingText(text);
+        styles.add(() -> area.setBorder(BorderFactory.createEmptyBorder()));
+        return style(area, UiTokens::body, color);
     }
 
     void refresh() {

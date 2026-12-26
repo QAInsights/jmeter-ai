@@ -59,6 +59,18 @@ final class SmokeRunCapture {
         this.phases = phases;
     }
 
+    void requestStarted(String name) {
+        if (phases != null) {
+            phases.requestStarted(clean(name));
+        }
+    }
+
+    void requestEnded() {
+        if (phases != null) {
+            phases.requestEnded();
+        }
+    }
+
     synchronized void threadStarted() {
         usersStarted++;
         peakActiveThreads = Math.max(peakActiveThreads, ++activeThreads);

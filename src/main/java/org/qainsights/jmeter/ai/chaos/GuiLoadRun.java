@@ -2,6 +2,7 @@ package org.qainsights.jmeter.ai.chaos;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import org.apache.jmeter.gui.action.ActionNames;
 import org.qainsights.jmeter.ai.agent.jmeter.TestRunController;
 import org.qainsights.jmeter.ai.smoke.GuiSmokeRuns;
@@ -54,6 +55,11 @@ public final class GuiLoadRun implements LoadRun {
     @Override
     public List<RunPhases.Interval> timeline() {
         return phases.timeline();
+    }
+
+    @Override
+    public Map<String, Long> unanswered() {
+        return phases.unanswered();
     }
 
     @Override

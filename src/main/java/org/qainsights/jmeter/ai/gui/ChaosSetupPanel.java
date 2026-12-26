@@ -229,8 +229,12 @@ final class ChaosSetupPanel extends JPanel {
         fileName.setForeground(yaml == null ? ThemeColors.error() : ThemeColors.secondaryText(ThemeColors.canvas()));
     }
 
+    void usePreset(ChaosPreset fault) {
+        preset.setSelectedItem(fault);
+    }
+
     void prefill(ChaosRequest request) {
-        request.preset().ifPresent(preset::setSelectedItem);
+        request.preset().ifPresent(this::usePreset);
         request.amount().ifPresent(value -> amount.setText(Integer.toString(value)));
         request.fault().ifPresent(time -> fault.setText(Long.toString(time.toSeconds())));
         request.p95Millis().ifPresent(value -> p95.setText(Long.toString(value)));

@@ -568,7 +568,8 @@ final class ChaosTestDialog extends DsDialog {
     public void refreshTheme() {
         super.refreshTheme();
         if (styles != null) {
-            styles.refresh();
+            // Swing updates the window before its children, which would undo the styles.
+            SwingUtilities.invokeLater(styles::refresh);
         }
     }
 

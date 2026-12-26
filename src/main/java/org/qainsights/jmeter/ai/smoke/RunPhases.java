@@ -30,6 +30,7 @@ public final class RunPhases {
     private final Map<RunPhase, PhaseStats> stats = new EnumMap<>(RunPhase.class);
     private final long intervalMillis;
     private final TreeMap<Long, Tally> timeline = new TreeMap<>();
+    private final Map<Thread, Request> inFlight = new HashMap<>();
     private RunPhase current;
     private long endedAt = -1;
 
@@ -114,6 +115,29 @@ public final class RunPhases {
         if (phase.transactions.containsKey(label) || phase.transactions.size() < SmokeRunCapture.MAX_LABELS) {
             phase.transactions.computeIfAbsent(label, key -> new Tally()).errors++;
         }
+    }
+
+    private record Request(String name, long startedAt) {
+    }
+
+    /** Called on the thread that sends the request, as is {@link #requestEnded}. */
+    synchronized void requestStarted(String name) {
+        inFlight.put(Thread.currentThread(), new Request(name, clock.getAsLong()));
+    }
+
+    synchronized void requestEnded() {
+        inFlight.remove(Thread.currentThread());
+    }
+
+    /**
+     * How many requests per name were sent before the fault was gone and still have no result. They are missing
+     * from every other number here.
+     */
+    public synchronized Map<String, Long> unanswered() {
+        Long recovery = startTimes.get(RunPhase.RECOVERY);
+        return inFlight.values().stream()
+                .filter(request -> recovery == null || request.startedAt() < recovery)
+                .collect(Collectors.groupingBy(Request::name, TreeMap::new, Collectors.counting()));
     }
 
     public synchronized RunPhasesSnapshot snapshot() {
@@ -203,10 +227,12 @@ public final class RunPhases {
         private long samples;
         private long errors;
         private long softFailures;
+        private long fastest = Long.MAX_VALUE;
 
         void record(long millis, boolean error, boolean soft) {
             samples++;
             latency.record(millis);
+            fastest = Math.min(fastest, millis);
             if (error) {
                 errors++;
             } else if (soft) {
@@ -218,7 +244,7 @@ public final class RunPhases {
             Optional<Percentiles> percentiles = samples < SmokeRunCapture.MIN_PERCENTILE_SAMPLES ? Optional.empty()
                     : Optional.of(new Percentiles(latency.percentile(50), latency.percentile(95),
                             latency.percentile(99)));
-            return new Stats(samples, errors, softFailures, latency.max(), percentiles);
+            return new Stats(samples, errors, softFailures, samples == 0 ? 0 : fastest, latency.max(), percentiles);
         }
     }
 }

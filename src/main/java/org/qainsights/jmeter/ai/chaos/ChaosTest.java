@@ -2,6 +2,7 @@ package org.qainsights.jmeter.ai.chaos;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.qainsights.jmeter.ai.chaos.ChaosSla.Result;
 import org.qainsights.jmeter.ai.chaos.ChaosVerdict.Row;
@@ -103,8 +104,9 @@ public final class ChaosTest {
         activity = "Finished";
         RunPhasesSnapshot run = load.snapshot();
         List<Interval> timeline = load.timeline();
+        Map<String, Long> unanswered = cutShort.isEmpty() ? load.unanswered() : Map.of();
         load.stop(!cutShort.isEmpty());
-        return ChaosVerdict.judge(plan, run, timeline, landed, cutShort, autoStopped, pods, cleanupProblem);
+        return ChaosVerdict.judge(plan, run, timeline, unanswered, landed, cutShort, autoStopped, pods, cleanupProblem);
     }
 
     private void drive() throws CutShort, InterruptedException {

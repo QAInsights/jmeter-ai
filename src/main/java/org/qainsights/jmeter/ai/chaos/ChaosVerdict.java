@@ -56,10 +56,12 @@ public record ChaosVerdict(Outcome outcome, String reason, List<Row> rows, List<
     }
 
     /**
+     * @param unanswered  requests per name that were sent before the fault was gone and never answered
      * @param cutShort    why the run did not finish, or empty
      * @param autoStopped true when too many requests failed and the fault was removed early
      */
-    static ChaosVerdict judge(ChaosPlan plan, RunPhasesSnapshot run, List<Interval> timeline, boolean landed,
+    static ChaosVerdict judge(ChaosPlan plan, RunPhasesSnapshot run, List<Interval> timeline,
+                              Map<String, Long> unanswered, boolean landed,
                               String cutShort, boolean autoStopped, Set<String> pods, String cleanupProblem) {
         ChaosSla sla = plan.sla();
         List<Row> rows = rows(sla, run);
@@ -97,6 +99,9 @@ public record ChaosVerdict(Outcome outcome, String reason, List<Row> rows, List<
             outcome = Outcome.INCONCLUSIVE;
             reason = "Too few samples to judge " + (measured.isEmpty() ? "any name" : list(unproven))
                     + ". Each needs 100 per phase: use more load or longer phases.";
+        } else if (!unanswered.isEmpty()) {
+            outcome = Outcome.INCONCLUSIVE;
+            reason = "The SLA held for every answered request, but some never got an answer.";
         } else {
             outcome = Outcome.PASSED;
             reason = "The SLA held during the fault and the recovery.";
@@ -107,6 +112,15 @@ public record ChaosVerdict(Outcome outcome, String reason, List<Row> rows, List<
                     && row.duringFault() != Result.BROKEN && row.afterFault() != Result.BROKEN);
             if (!measured.isEmpty() && !skipped.isEmpty()) {
                 notes.add("Not judged, because the baseline has too few samples: " + list(skipped) + ".");
+            }
+            rows.stream().filter(row -> row.fault() != null && row.fault().percentiles().isEmpty()
+                    && sla.allTooSlow(row.fault())).forEach(row -> notes.add("All " + row.fault().samples() + " "
+                    + row.name() + " answers during the fault were over the limit. The fastest took "
+                    + row.fault().minMillis() + " ms."));
+            if (!unanswered.isEmpty()) {
+                notes.add("Sent before the fault was gone and still waiting when the test ended: "
+                        + list(unanswered.entrySet().stream().map(e -> e.getValue() + " " + e.getKey()).toList())
+                        + ". Set a response timeout on these requests to count them as errors.");
             }
             loadDrop(run).ifPresent(notes::add);
             if (run.phases().values().stream().anyMatch(phase -> phase.untracked() > 0)) {

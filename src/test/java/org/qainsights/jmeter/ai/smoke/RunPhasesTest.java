@@ -40,6 +40,21 @@ class RunPhasesTest {
     }
 
     @Test
+    void unansweredKeepsRequestsSentBeforeRecovery() throws InterruptedException {
+        phases.begin();
+        phases.requestStarted("answered");
+        phases.requestEnded();
+        phases.requestStarted("hung");
+        now.set(2_000);
+        phases.advance(RunPhase.RECOVERY);
+        Thread later = new Thread(() -> phases.requestStarted("sent after"));
+        later.start();
+        later.join();
+
+        assertEquals(java.util.Map.of("hung", 1L), phases.unanswered());
+    }
+
+    @Test
     void timelineGroupsRequestsByWhenTheyFinished() {
         var timed = new RunPhases(now::get, Duration.ofSeconds(1));
         timed.begin();

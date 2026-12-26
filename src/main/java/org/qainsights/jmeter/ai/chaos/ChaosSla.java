@@ -13,6 +13,8 @@ import org.qainsights.jmeter.ai.smoke.RunPhasesSnapshot.Stats;
 public record ChaosSla(long p95Millis, double maxErrorPercent, Scope scope) {
 
     static final int MIN_ERROR_SAMPLES = 20;
+    /** If the SLA held, five answers in a row over the p95 limit would be a 1 in 3 million chance. */
+    private static final int MIN_SLOW_SAMPLES = 5;
 
     public enum Scope {
         REQUESTS("Each request"),
@@ -51,11 +53,19 @@ public record ChaosSla(long p95Millis, double maxErrorPercent, Scope scope) {
                 .orElse(Map.of());
     }
 
+    /** Shows a break even when a stalled app answers too rarely for a p95. */
+    boolean allTooSlow(Stats stats) {
+        return stats.samples() >= MIN_SLOW_SAMPLES && stats.minMillis() > p95Millis;
+    }
+
     public Result check(Stats stats) {
         if (stats == null) {
             return Result.UNKNOWN;
         }
         if (stats.samples() >= MIN_ERROR_SAMPLES && stats.errorRate() * 100 > maxErrorPercent) {
+            return Result.BROKEN;
+        }
+        if (allTooSlow(stats)) {
             return Result.BROKEN;
         }
         return stats.percentiles()
