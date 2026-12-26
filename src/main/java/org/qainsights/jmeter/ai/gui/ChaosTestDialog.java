@@ -361,8 +361,12 @@ final class ChaosTestDialog extends DsDialog {
             return;
         }
         ChaosPlan plan = levels.first();
-        List<String> warnings = LoadCheck.openPlan(levels.loadNeeded());
+        List<String> warnings = new ArrayList<>(LoadCheck.openPlan(levels.loadNeeded()));
         List<String> servers = setup.servers();
+        if (!servers.isEmpty()) {
+            warnings.add("Set a response timeout on your requests. JMeter servers do not report requests that never "
+                    + "get an answer, and with an Open Model Thread Group they can go unnoticed.");
+        }
         clusterLabel.setText("Checking permissions and matching pods...");
         ask(() -> {
             if (!servers.isEmpty()) {

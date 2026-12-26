@@ -626,6 +626,7 @@ jmeter.ai.chaos.namespaces=staging
 - Every server runs the full plan, so 100 users on 3 servers is 300 users.
 - Server clocks do not have to match. Feather Wand measures the difference and corrects for it.
 - If a server stops or restarts, the fault is removed and the test ends, because the load is no longer what you asked for.
+- Set a response timeout on your requests. Servers do not report requests that never get an answer, and with an Open Model Thread Group they can go unnoticed.
 - Results are sent as they happen instead of in batches, during the chaos test only.
 - Use **Stop chaos** to end the test. **Run > Remote Stop** does not know about it.
 
