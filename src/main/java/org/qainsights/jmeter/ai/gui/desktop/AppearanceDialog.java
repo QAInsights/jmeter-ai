@@ -1,8 +1,13 @@
 package org.qainsights.jmeter.ai.gui.desktop;
 
 import java.awt.Color;
+import java.awt.Component;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
 import java.awt.Window;
-import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.function.Consumer;
 import javax.swing.*;
 import net.miginfocom.swing.MigLayout;
@@ -24,11 +29,12 @@ final class AppearanceDialog extends DsDialog {
     private final JCheckBox guides = new DsCheckBox("Show tree guides", true);
     private final JCheckBox results = new DsCheckBox("Show last run", true);
     private final DsButton custom = new DsButton("Custom", DsButton.Kind.OUTLINED);
+    private final Map<Color, DsButton> swatches = new LinkedHashMap<>();
     private Color accent;
 
     AppearanceDialog(Window owner, Appearance current, Consumer<Appearance> apply) {
         super(owner, "Appearance", "Feather Wand · Enhanced UI",
-                BrandLogo.workspaceIcon("gearsix", DIALOG_HEADER_ICON_SIZE, ThemeColors.accent()), true, false);
+                BrandLogo.workspaceIcon("palette", DIALOG_HEADER_ICON_SIZE, ThemeColors.accent()), true, false);
 
         JPanel body = bodyPanel();
         body.setLayout(new MigLayout("fillx, wrap 3, insets " + SPACE_4 + ", gap " + SPACE_3,
@@ -91,10 +97,14 @@ final class AppearanceDialog extends DsDialog {
     private JPanel palette() {
         JPanel row = new JPanel(new MigLayout("insets 0, gap " + SPACE_1));
         row.setOpaque(false);
-        for (Color color : List.of(Appearance.INDIGO, ThemeColors.info(), ThemeColors.success(),
-                ThemeColors.warning(), ThemeColors.error())) {
-            var button = new DsButton(BrandLogo.workspaceIcon("squaresfour", SPACE_5, color), hex(color));
+        for (Color color : ThemeColors.ACCENT_PRESETS) {
+            Color fill = ThemeColors.readable(color, ThemeColors.surface());
+            var button = new DsButton(new Swatch(fill, null), hex(color));
+            button.round();
+            var check = BrandLogo.actionIcon("check", SPACE_4, ThemeColors.readable(Color.WHITE, fill));
+            button.setSelectedIcon(new Swatch(fill, check));
             button.addActionListener(event -> select(color));
+            swatches.put(color, button);
             row.add(button);
         }
         custom.addActionListener(event -> {
@@ -107,13 +117,34 @@ final class AppearanceDialog extends DsDialog {
         return row;
     }
 
+    private record Swatch(Color color, Icon check) implements Icon {
+        @Override public int getIconWidth() { return SPACE_5; }
+        @Override public int getIconHeight() { return SPACE_5; }
+
+        @Override public void paintIcon(Component component, Graphics graphics, int x, int y) {
+            Graphics2D g = (Graphics2D) graphics.create();
+            try {
+                g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g.setColor(color);
+                g.fillOval(x, y, getIconWidth(), getIconHeight());
+                if (check != null) {
+                    check.paintIcon(component, g, x + (getIconWidth() - check.getIconWidth()) / 2,
+                            y + (getIconHeight() - check.getIconHeight()) / 2);
+                }
+            } finally {
+                g.dispose();
+            }
+        }
+    }
+
     private static String hex(Color color) {
         return String.format("#%06X", color.getRGB() & 0xffffff);
     }
 
     private void select(Color color) {
         accent = color;
-        custom.setIcon(BrandLogo.workspaceIcon("checkcircle", SPACE_4, color));
+        swatches.forEach((preset, button) -> button.setSelected(preset.equals(color)));
+        custom.setIcon(swatches.containsKey(color) ? null : new Swatch(color, null));
         custom.setText(hex(color));
         custom.setToolTipText("Choose custom accent");
     }

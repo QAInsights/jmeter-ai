@@ -8,7 +8,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+import java.util.stream.Stream;
 import javax.swing.text.StyleContext;
+import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 
 record Appearance(boolean dark, Color accent, String family, int size, String editorFamily, int editorSize,
@@ -17,12 +19,11 @@ record Appearance(boolean dark, Color accent, String family, int size, String ed
     static final int MIN_ZOOM = 80;
     static final int MAX_ZOOM = 130;
     static final int ZOOM_STEP = 10;
-    static final List<String> INTERFACE_FONTS = List.of("Inter", "Source Sans 3");
-    static final List<String> EDITOR_FONTS = List.of("IBM Plex Mono", "JetBrains Mono");
-    static final Color INDIGO = new Color(0x485DD6);
+    static final List<String> INTERFACE_FONTS = List.of("Inter", "Source Sans 3", "Google Sans", "Geist");
+    static final List<String> EDITOR_FONTS = List.of("IBM Plex Mono", "JetBrains Mono", "Geist Mono");
 
     static Appearance defaults(boolean dark) {
-        return new Appearance(dark, INDIGO, INTERFACE_FONTS.get(0), 14, EDITOR_FONTS.get(0), 15,
+        return new Appearance(dark, ThemeColors.ACCENT_PRESETS.get(0), INTERFACE_FONTS.get(0), 14, EDITOR_FONTS.get(0), 15,
                 100, true, true, true, true);
     }
 
@@ -65,6 +66,10 @@ record Appearance(boolean dark, Color accent, String family, int size, String ed
         } catch (NumberFormatException invalid) {
             return fallback;
         }
+    }
+
+    Appearance toggleMode() {
+        return new Appearance(!dark, accent, family, size, editorFamily, editorSize, zoom, compact, methods, guides, lastRun);
     }
 
     Appearance zoomed(int delta) {
@@ -116,8 +121,8 @@ record Appearance(boolean dark, Color accent, String family, int size, String ed
 
         static {
             var environment = GraphicsEnvironment.getLocalGraphicsEnvironment();
-            for (String file : List.of("Inter", "SourceSans3", "IBMPlexMono", "JetBrainsMono")) {
-                String path = "/org/qainsights/jmeter/ai/fonts/" + file + ".ttf";
+            for (String family : Stream.concat(INTERFACE_FONTS.stream(), EDITOR_FONTS.stream()).toList()) {
+                String path = "/org/qainsights/jmeter/ai/fonts/" + family.replace(" ", "") + ".ttf";
                 try (var stream = Appearance.class.getResourceAsStream(path)) {
                     if (stream != null) environment.registerFont(Font.createFont(Font.TRUETYPE_FONT, stream));
                 } catch (IOException | java.awt.FontFormatException ignored) {

@@ -2,10 +2,35 @@ package org.qainsights.jmeter.ai.gui.desktop;
 
 import java.awt.Color;
 import org.junit.jupiter.api.Test;
+import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class AppearanceTest {
+    @Test
+    void everyBundledFamilyLoadsAndSurvivesRestoringPreferences() {
+        var properties = Appearance.defaults(false).properties(true);
+        for (String family : Appearance.INTERFACE_FONTS) {
+            properties.put(Appearance.PREFIX + ".font", family);
+            assertEquals(family, Appearance.read(properties::get, false).font().getFamily());
+        }
+        for (String family : Appearance.EDITOR_FONTS) {
+            properties.put(Appearance.PREFIX + ".editor_font", family);
+            assertEquals(family, Appearance.read(properties::get, false).codeFont().getFamily());
+        }
+    }
+
+    @Test
+    void modeChangePersistsAndRetainsTheOtherPreferences() {
+        var light = new Appearance(false, ThemeColors.ACCENT_PRESETS.get(2), "Google Sans", 15, "Geist Mono", 16,
+                120, false, false, true, false);
+        var properties = light.toggleMode().properties(true);
+        assertEquals("true", properties.get(Appearance.PREFIX));
+        var restored = Appearance.read(properties::get, false);
+        assertTrue(restored.dark());
+        assertEquals(light, restored.toggleMode());
+    }
+
     @Test
     void disablingKeepsOverridesForTheNextSession() {
         var value = new Appearance(true, new Color(0x008272), "Source Sans 3", 13, "JetBrains Mono", 17,
