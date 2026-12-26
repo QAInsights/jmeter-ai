@@ -6,6 +6,7 @@ import java.lang.reflect.InvocationTargetException;
 import java.rmi.NotBoundException;
 import java.rmi.Remote;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -15,7 +16,8 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import javax.swing.SwingUtilities;
 import org.apache.jmeter.JMeter;
-import org.apache.jmeter.engine.DistributedRunner;
+import org.apache.jmeter.engine.ClientJMeterEngine;
+import org.apache.jmeter.engine.JMeterEngineException;
 import org.apache.jmeter.gui.GuiPackage;
 import org.apache.jmeter.gui.action.AbstractAction;
 import org.apache.jmeter.threads.JMeterContextService;
@@ -49,7 +51,8 @@ public final class RemoteLoadRun implements LoadRun {
         thread.setDaemon(true);
         return thread;
     });
-    private DistributedRunner runner;
+    /** Only these are stopped: a server that refused the plan may be busy with someone else's test. */
+    private final List<ClientJMeterEngine> started = new ArrayList<>();
 
     public RemoteLoadRun(List<String> servers, Duration expected, long p95Limit) {
         this.servers = List.copyOf(servers);
@@ -68,20 +71,9 @@ public final class RemoteLoadRun implements LoadRun {
         String mode = JMeterUtils.getProperty(SENDER_MODE);
         JMeterUtils.setProperty(SENDER_MODE, liveMode(mode));
         try {
-            DistributedRunner starting = new DistributedRunner();
-            starting.init(servers, plan);
-            if (starting.getEngines().size() < servers.size()) {
-                throw new ChaosException("Some JMeter servers could not be set up, so the test was not started.");
-            }
             for (String server : servers) {
-                engines.put(server, RemoteServers.engine(server));
+                start(server, plan);
             }
-            runner = starting;
-            starting.start();
-        } catch (ChaosException e) {
-            throw e;
-        } catch (IOException | NotBoundException | RuntimeException e) {
-            throw new ChaosException("The JMeter servers could not start the test: " + e.getMessage(), e);
         } finally {
             if (mode == null) {
                 JMeterUtils.getJMeterProperties().remove(SENDER_MODE);
@@ -90,6 +82,18 @@ public final class RemoteLoadRun implements LoadRun {
             }
         }
         watch.scheduleWithFixedDelay(this::checkServers, CHECK_MILLIS, CHECK_MILLIS, TimeUnit.MILLISECONDS);
+    }
+
+    private void start(String server, HashTree plan) {
+        try {
+            engines.put(server, RemoteServers.engine(server));
+            ClientJMeterEngine engine = new ClientJMeterEngine(server);
+            engine.configure(plan);
+            engine.runTest();
+            started.add(engine);
+        } catch (IOException | NotBoundException | JMeterEngineException | RuntimeException e) {
+            throw new ChaosException("The JMeter server " + server + " could not start the test: " + e.getMessage(), e);
+        }
     }
 
     /** The other modes hold results back, by default up to 100 of them or for a minute. */
@@ -209,14 +213,7 @@ public final class RemoteLoadRun implements LoadRun {
         boolean lost = !capture.problem().isEmpty();
         watch.shutdownNow();
         capture.end();
-        if (runner == null) {
-            return;
-        }
-        if (now) {
-            runner.stop();
-        } else {
-            runner.shutdown(servers);
-        }
+        started.forEach(engine -> engine.stopTest(now));
         if (lost) {
             // A lost server never reports its users as finished, which would block the next run. Only the start of a
             // new test sets the count to zero.
