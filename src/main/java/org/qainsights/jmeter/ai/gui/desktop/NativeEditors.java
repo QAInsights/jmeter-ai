@@ -547,7 +547,10 @@ final class NativeEditors {
     private static final class TabRefresh extends ContainerAdapter {
         @Override public void componentAdded(ContainerEvent event) {
             if (!(event.getChild() instanceof JPanel panel)) return;
-            if (panel.getUI() != null && !panel.getUI().getClass().getName().equals(UIManager.get("PanelUI"))) {
+            // FlatLightLaf and FlatDarkLaf use the same panel delegate class.
+            // A detached Response data tab can still have the previous palette.
+            if (panel.getUI() != null && (!panel.getUI().getClass().getName().equals(UIManager.get("PanelUI"))
+                    || !panel.getBackground().equals(UIManager.getColor("Panel.background")))) {
                 SwingUtilities.updateComponentTreeUI(panel);
             }
         }
