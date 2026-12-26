@@ -31,9 +31,12 @@ final class LastRunPanel extends JPanel {
     private boolean expanded = true;
     private final TestPlanListener plans = new TestPlanListener() {
         @Override public void beforeTestPlanCleared() { }
-        @Override public void afterTestPlanCleared() { checkPlan(); }
-        // JMeter also emits this event after Save As changes the path.
-        @Override public void testPlanLoaded() { checkPlan(); }
+        @Override public void afterTestPlanCleared() { }
+        @Override public void testPlanLoaded() {
+            // clearTestPlan emits this with a null path during a reload.
+            // Compare once JMeter has restored the path on the same EDT turn.
+            SwingUtilities.invokeLater(LastRunPanel.this::checkPlan);
+        }
     };
 
     LastRunPanel(JTree tree) {
