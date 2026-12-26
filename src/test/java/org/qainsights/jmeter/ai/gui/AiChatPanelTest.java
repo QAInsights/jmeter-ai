@@ -95,6 +95,7 @@ import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.clearInvocations;
@@ -229,6 +230,30 @@ class AiChatPanelTest {
                 } finally {
                     panel.removeNotify();
                 }
+            }
+        });
+    }
+
+    @Test
+    void explainRunsTheAgentWhileRecordModeIsArmed() throws Exception {
+        onEdtWithPanelConfig(() -> {
+            var recording = RecordingSessionController.getInstance();
+            try (var routing = mockStatic(CommandDispatcher.class, CALLS_REAL_METHODS);
+                 var routers = mockConstruction(RecordingPromptRouter.class,
+                         (router, context) -> when(router.route(anyString(), any())).thenReturn(true));
+                 var runners = mockConstruction(AgentCommandRunner.class)) {
+                routing.when(() -> CommandDispatcher.shouldUseAgent(anyBoolean(), anyBoolean(), any()))
+                        .thenReturn(true);
+                AiChatPanel panel = queueTestPanel();
+                recording.startSession(new org.qainsights.jmeter.ai.record.SessionConfig("", "https://example.test",
+                        "chromium"), "explain-recording");
+                panel.explain("Explain this result", "The report");
+                assertEquals(0, routers.constructed().size(), "Explain must not start Record Mode");
+                assertEquals(1, runners.constructed().size());
+                verify(runners.constructed().get(0)).run("The report");
+                assertEquals(RecordingSessionState.ARMED, recording.getSnapshot().state());
+            } finally {
+                recording.resetToOff();
             }
         });
     }

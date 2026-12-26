@@ -4322,9 +4322,10 @@ public class AiChatPanel
         }
         boolean agent = CommandDispatcher.shouldUseAgent(JMeterAgent.isEnabled(), isAgentModeSelected(),
                 getSelectedModel());
-        // Chat mode would take the prompt's wording for a request to change the plan.
-        submit(captureSubmission(title, prompt, List.of(),
-                agent ? null : () -> commandDispatcher.submitChat(title, prompt)));
+        // Normal routing could take the prompt for a recording brief or a request to change the plan.
+        submit(captureSubmission(title, prompt, List.of(), agent
+                ? () -> commandDispatcher.submitAgent(title, prompt)
+                : () -> commandDispatcher.submitChat(title, prompt)));
     }
 
     private void fixSmokeRun(SmokeRunSnapshot run) {
