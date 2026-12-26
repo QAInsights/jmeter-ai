@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.zip.ZipFile;
 
 /**
  * Starts Feather Wand commands with {@code java -jar}. This class must not use anything outside the JDK: JMeter's jars
@@ -72,17 +73,20 @@ public final class CommandLine {
 
     /** The same jars JMeter's own launcher uses, with JMeter told about them for its class scans. */
     private static JMeterClasses jmeterClasses(Path home) throws IOException, URISyntaxException {
+        Path self = Path.of(CommandLine.class.getProtectionDomain().getCodeSource().getLocation().toURI());
         List<Path> jars = new ArrayList<>(List.of(home.resolve("bin/ApacheJMeter.jar")));
         for (String folder : List.of("lib", "lib/ext", "lib/junit")) {
             if (Files.isDirectory(home.resolve(folder))) {
                 try (DirectoryStream<Path> found = Files.newDirectoryStream(home.resolve(folder), "*.jar")) {
-                    found.forEach(jars::add);
+                    for (Path jar : found) {
+                        // Another version there must not run instead of the one that was started.
+                        if (!isFeatherWand(jar)) {
+                            jars.add(jar);
+                        }
+                    }
                 }
             }
         }
-        Path self = Path.of(CommandLine.class.getProtectionDomain().getCodeSource().getLocation().toURI());
-        // Another version in lib/ext must not run instead of the one that was started.
-        jars.removeIf(jar -> jar.getFileName().toString().startsWith("jmeter-agent-"));
         jars.add(self);
         List<URL> urls = new ArrayList<>();
         for (Path jar : jars) {
@@ -90,6 +94,15 @@ public final class CommandLine {
         }
         System.setProperty("java.class.path", String.join(File.pathSeparator, jars.stream().map(Path::toString).toList()));
         return new JMeterClasses(urls.toArray(URL[]::new));
+    }
+
+    /** Looks inside, as the file may have been renamed. */
+    private static boolean isFeatherWand(Path jar) {
+        try (ZipFile file = new ZipFile(jar.toFile())) {
+            return file.getEntry("org/qainsights/jmeter/ai/gui/AiMenuItem.class") != null;
+        } catch (IOException e) {
+            return false;
+        }
     }
 
     /** Can take more jars later, as test plans and JMeter properties may name their own. */
