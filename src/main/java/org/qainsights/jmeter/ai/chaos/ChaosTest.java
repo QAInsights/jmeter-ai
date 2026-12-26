@@ -311,7 +311,7 @@ public final class ChaosTest {
         }
         if (load.snapshot().ended()) {
             throw new CutShort("The JMeter test ended before the chaos test did. It has to run for at least "
-                    + levels.total().toSeconds() + " seconds.");
+                    + levels.loadNeeded().toSeconds() + " seconds.");
         }
     }
 

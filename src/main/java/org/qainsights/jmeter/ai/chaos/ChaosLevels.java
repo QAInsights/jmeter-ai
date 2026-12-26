@@ -12,6 +12,7 @@ import java.util.stream.IntStream;
 public record ChaosLevels(List<ChaosPlan> plans) {
 
     public static final int MAX = 10;
+    private static final Duration CLUSTER_WAIT = Duration.ofSeconds(10);
 
     /** The amounts a search goes through, such as 100 to 500 ms in steps of 100 ms. */
     public record Range(int from, int step, int to) {
@@ -72,6 +73,11 @@ public record ChaosLevels(List<ChaosPlan> plans) {
     /** How long the test takes when every level is tried. */
     public Duration total() {
         return first().total().plus(first().fault().plus(first().recovery()).multipliedBy(plans.size() - 1L));
+    }
+
+    /** {@link #total} plus time for the cluster to add and remove each fault, which takes a few seconds. */
+    public Duration loadNeeded() {
+        return total().plus(CLUSTER_WAIT.multipliedBy(plans.size()));
     }
 
     public String describe() {

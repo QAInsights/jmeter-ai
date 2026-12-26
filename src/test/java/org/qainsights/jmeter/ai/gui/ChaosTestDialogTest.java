@@ -40,6 +40,7 @@ class ChaosTestDialogTest {
         ChaosLevels levels = setup.levels("staging");
         assertEquals("6%, 12%, 18%, 24%, 30%", levels.describe());
         assertEquals(Duration.ofSeconds(30 + 120 + 5 * (60 + 30)), levels.total());
+        assertEquals(levels.total().plusSeconds(5 * 10), levels.loadNeeded());
 
         setup.prefill(ChaosRequest.parse("@chaos 300 ms delay on payment"));
         assertFalse(setup.levels("staging").isSearch());

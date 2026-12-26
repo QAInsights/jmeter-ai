@@ -349,7 +349,7 @@ final class ChaosTestDialog extends DsDialog {
             return;
         }
         ChaosPlan plan = levels.first();
-        List<String> warnings = LoadCheck.openPlan(levels.total());
+        List<String> warnings = LoadCheck.openPlan(levels.loadNeeded());
         clusterLabel.setText("Checking permissions and matching pods...");
         ask(() -> {
             List<String> problems = mesh.problems(context, plan.target().namespace(), plan.kind());
