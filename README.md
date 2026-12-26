@@ -166,10 +166,10 @@ JMeter and the Feather Wand headless daemon can run at the same time. They only 
 If JMeter appears to be closed, check for a leftover Java process:
 
 ```powershell
-Get-CimInstance Win32_Process | Where-Object { $_.Name -in @('java.exe','javaw.exe') -and $_.CommandLine -match 'jmeter|FeatherWandDaemonMain' } | Select-Object ProcessId, Name, CommandLine
+Get-CimInstance Win32_Process | Where-Object { $_.Name -in @('java.exe','javaw.exe') -and $_.CommandLine -match 'jmeter|FeatherWandDaemonMain' } | Format-List ProcessId, Name, CommandLine
 ```
 
-Stop only PIDs whose command line references your JMeter installation or `FeatherWandDaemonMain`:
+Stop only PIDs whose command line references the JMeter installation you are upgrading. For daemon processes, confirm both that installation path and `FeatherWandDaemonMain`; do not stop a daemon for a different JMeter installation:
 
 ```powershell
 Stop-Process -Id <PID> -Force
