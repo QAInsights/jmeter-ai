@@ -2,6 +2,7 @@ package org.qainsights.jmeter.ai.smoke;
 
 import java.awt.event.ActionEvent;
 import java.lang.reflect.Field;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Supplier;
 import org.apache.jmeter.engine.StandardJMeterEngine;
@@ -23,18 +24,19 @@ public final class GuiSmokeRuns {
     private static final Set<String> START_ACTIONS = Set.of(ActionNames.ACTION_START,
             ActionNames.ACTION_START_NO_TIMERS, ActionNames.RUN_TG, ActionNames.RUN_TG_NO_TIMERS,
             ActionNames.VALIDATE_TG);
-    private static boolean initialized;
+    private static GuiSmokeRuns live;
 
     private final Supplier<HashTree> executionTree;
     private Hook armed;
     private Hook active;
+    private RunPhases requestedPhases;
 
     GuiSmokeRuns(Supplier<HashTree> executionTree) {
         this.executionTree = executionTree;
     }
 
     public static synchronized void initialize() throws ReflectiveOperationException {
-        if (initialized) {
+        if (live != null) {
             return;
         }
         Field engine = StandardJMeterEngine.class.getDeclaredField("engine");
@@ -61,7 +63,36 @@ public final class GuiSmokeRuns {
         });
         ActionRouter.getInstance().addPreActionListener(Start.class, capture::beforeAction);
         ActionRouter.getInstance().addPostActionListener(Save.class, capture::afterSave);
-        initialized = true;
+        live = capture;
+    }
+
+    /**
+     * Splits the next local run into {@code phases}. Close the subscription to withdraw a request
+     * that no run has picked up yet.
+     */
+    public static SmokeRunEvents.Subscription splitNextRun(RunPhases phases) {
+        GuiSmokeRuns runs;
+        synchronized (GuiSmokeRuns.class) {
+            runs = live;
+        }
+        if (runs == null) {
+            throw new IllegalStateException("Run capture is not available");
+        }
+        return runs.requestPhases(phases);
+    }
+
+    synchronized SmokeRunEvents.Subscription requestPhases(RunPhases phases) {
+        if (requestedPhases != null) {
+            throw new IllegalStateException("Another request to split the next run is pending");
+        }
+        requestedPhases = Objects.requireNonNull(phases);
+        return () -> withdrawPhases(phases);
+    }
+
+    private synchronized void withdrawPhases(RunPhases phases) {
+        if (requestedPhases == phases) {
+            requestedPhases = null;
+        }
     }
 
     synchronized void beforeAction(ActionEvent event) {
@@ -71,6 +102,9 @@ public final class GuiSmokeRuns {
         } else if (active != null && (ActionNames.ACTION_STOP.equals(event.getActionCommand())
                 || ActionNames.ACTION_SHUTDOWN.equals(event.getActionCommand()))) {
             active.stopped = true;
+            if (active.phases != null) {
+                active.phases.end();
+            }
         }
     }
 
@@ -97,6 +131,7 @@ public final class GuiSmokeRuns {
         private Source source;
         private Object eventSource;
         private SmokeRunProbe probe;
+        private RunPhases phases;
         private boolean stopped;
 
         private Hook(TestPlanContext plan, Source source, Object eventSource) {
@@ -114,13 +149,18 @@ public final class GuiSmokeRuns {
                 try {
                     HashTree tree = executionTree.get();
                     // JMeter 5.6.3 calls testStarted before collecting root-scoped elements for thread groups.
-                    probe = tree == null ? null : SmokeRunProbe.attach(tree, plan, source);
+                    probe = tree == null ? null : SmokeRunProbe.attach(tree, plan, source, requestedPhases);
                     if (probe == null) {
                         armed = new Hook(plan, source, eventSource);
                         StandardJMeterEngine.register(armed);
                         return;
                     }
                     active = this;
+                    if (requestedPhases != null) {
+                        phases = requestedPhases;
+                        requestedPhases = null;
+                        phases.begin();
+                    }
                 } catch (RuntimeException e) {
                     log.warn("Could not attach smoke capture to the JMeter execution tree", e);
                 }
@@ -134,6 +174,9 @@ public final class GuiSmokeRuns {
             synchronized (GuiSmokeRuns.this) {
                 if (probe == null) {
                     return;
+                }
+                if (phases != null) {
+                    phases.end();
                 }
                 snapshot = probe.stoppedSnapshot(stopped);
                 if (active == this) {
