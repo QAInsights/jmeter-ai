@@ -81,9 +81,9 @@ public final class CommandLine {
             }
         }
         Path self = Path.of(CommandLine.class.getProtectionDomain().getCodeSource().getLocation().toURI());
-        if (jars.stream().noneMatch(jar -> jar.getFileName().toString().startsWith("jmeter-agent-"))) {
-            jars.add(self);
-        }
+        // Another version in lib/ext must not run instead of the one that was started.
+        jars.removeIf(jar -> jar.getFileName().toString().startsWith("jmeter-agent-"));
+        jars.add(self);
         List<URL> urls = new ArrayList<>();
         for (Path jar : jars) {
             urls.add(jar.toUri().toURL());
