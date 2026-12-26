@@ -70,6 +70,16 @@ class RemoteRunCaptureTest {
     }
 
     @Test
+    void neverBeginsWhenAServerFinishedWhileOthersWereStarting() {
+        capture.testStarted("a:1099");
+        capture.testEnded("a:1099");
+        capture.testStarted("b:1099");
+        answer("b:1099", 0, 10);
+        assertTrue(phases.snapshot().phases().isEmpty());
+        assertEquals("The JMeter server a:1099 finished before the chaos test did.", capture.problem());
+    }
+
+    @Test
     void finishingAfterAPlannedEndIsNoProblem() {
         begin();
         capture.end();

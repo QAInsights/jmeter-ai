@@ -73,7 +73,7 @@ public final class RemoteRunCapture extends AbstractTestElement
     public synchronized void testStarted(String host) {
         if (waitingFor.remove(host)) {
             heardAt.put(host, clock.getAsLong());
-            if (waitingFor.isEmpty()) {
+            if (waitingFor.isEmpty() && problem.isEmpty()) {
                 phases.begin();
             }
         }
@@ -99,7 +99,7 @@ public final class RemoteRunCapture extends AbstractTestElement
         heardAt.put(server, now);
         long shift = clockShift.merge(server, now - result.getEndTime(), Math::min);
         answered.add(user);
-        if (waitingFor.isEmpty()) {
+        if (waitingFor.isEmpty() && problem.isEmpty()) {
             record(result, shift);
         }
     }
