@@ -191,6 +191,7 @@ public class AiMenuItem extends JMenuItem implements ActionListener {
         }
         FeatherWandToolbar.installToggleBinding(mainFrame.getRootPane(), this::toggleFromShortcut);
         FeatherWandToolbar.installViewBinding(mainFrame.getRootPane(), this::toggleViewFromShortcut);
+        org.qainsights.jmeter.ai.gui.desktop.EnhancedUi.install(mainFrame);
     }
 
     private void toggleFromShortcut() {

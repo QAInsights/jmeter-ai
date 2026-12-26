@@ -112,7 +112,8 @@ final class CodeBlockRenderer {
         Object baseProp = doc.getProperty("featherwand.baseFont");
         Font base = baseProp instanceof Font f ? f : UIManager.getFont("TextField.font");
         float size = base != null ? Math.max(10f, base.getSize2D() - (baseProp instanceof Font ? 1f : 0f)) : 12f;
-        codeArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, Math.round(size)));
+        Font editor = UiTokens.editorFont();
+        codeArea.setFont(editor != null ? editor : new Font(Font.MONOSPACED, Font.PLAIN, Math.round(size)));
         codeArea.setEditable(false);
         codeArea.setLineWrap(true);
         codeArea.setWrapStyleWord(false);

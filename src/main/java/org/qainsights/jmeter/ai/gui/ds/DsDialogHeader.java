@@ -23,7 +23,6 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
-import org.apache.jorphan.gui.JMeterUIDefaults;
 import org.qainsights.jmeter.ai.gui.BrandLogo;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
@@ -62,7 +61,7 @@ public class DsDialogHeader extends JPanel {
 
         Icon leadingIcon = icon == null
                 ? BrandLogo.featherWand(Math.round(
-                        UiTokens.DIALOG_HEADER_ICON_SIZE * JMeterUIDefaults.INSTANCE.getScale()))
+                        UiTokens.DIALOG_HEADER_ICON_SIZE * UiTokens.zoom()))
                 : icon;
         iconLabel.setVisible(leadingIcon != null);
         iconLabel.setIcon(leadingIcon);

@@ -97,6 +97,11 @@ public final class BrandLogo {
         return themedIcon(name, size, ACTION_RESOURCE_PREFIX);
     }
 
+    /** Phosphor glyphs for the native JMeter workspace. */
+    public static Icon workspaceIcon(String name, int size, Color color) {
+        return vectorIcon(name, size, ACTION_RESOURCE_PREFIX + "workspace/", color);
+    }
+
     /** Loads a vector action icon in an explicit foreground color. */
     public static Icon actionIcon(String name, int size, Color foreground) {
         if (foreground == null) {

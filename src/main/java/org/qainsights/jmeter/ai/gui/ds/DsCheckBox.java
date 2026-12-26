@@ -18,7 +18,6 @@ import javax.swing.Icon;
 import javax.swing.JCheckBox;
 import javax.swing.plaf.basic.BasicCheckBoxUI;
 import javax.swing.plaf.basic.BasicGraphicsUtils;
-import org.apache.jorphan.gui.JMeterUIDefaults;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 
@@ -120,7 +119,7 @@ public class DsCheckBox extends JCheckBox {
 
     private static final class BoxIcon implements Icon {
         private static int scaledSize() {
-            return Math.round(UiTokens.CHECKBOX_SIZE * JMeterUIDefaults.INSTANCE.getScale());
+            return Math.round(UiTokens.CHECKBOX_SIZE * UiTokens.zoom());
         }
 
         @Override
@@ -153,7 +152,7 @@ public class DsCheckBox extends JCheckBox {
                 }
 
                 if (selected) {
-                    float zoom = JMeterUIDefaults.INSTANCE.getScale();
+                    float zoom = UiTokens.zoom();
                     float checkScale = size / 14f;
                     Path2D check = new Path2D.Float();
                     check.moveTo(x + 2.5f * checkScale, y + 7.5f * checkScale);

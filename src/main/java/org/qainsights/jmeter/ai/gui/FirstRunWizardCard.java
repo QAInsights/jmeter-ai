@@ -42,6 +42,7 @@ import javax.swing.event.DocumentListener;
 
 import org.qainsights.jmeter.ai.gui.ds.DsButton;
 import org.qainsights.jmeter.ai.gui.ds.DsCard;
+import org.qainsights.jmeter.ai.gui.ds.DsDescription;
 import org.qainsights.jmeter.ai.gui.ds.DsField;
 import org.qainsights.jmeter.ai.gui.ds.DsPill;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
@@ -326,14 +327,7 @@ final class FirstRunWizardCard extends DsCard {
         urlField = new DsField(urlTextField, clearUrlButton);
         urlField.setAlignmentX(Component.LEFT_ALIGNMENT);
 
-        urlFeedbackArea = new JTextArea();
-        urlFeedbackArea.setEditable(false);
-        urlFeedbackArea.setFocusable(false);
-        urlFeedbackArea.setOpaque(false);
-        urlFeedbackArea.setLineWrap(true);
-        urlFeedbackArea.setWrapStyleWord(true);
-        urlFeedbackArea.setBorder(BorderFactory.createEmptyBorder());
-        urlFeedbackArea.putClientProperty("html.disable", Boolean.TRUE);
+        urlFeedbackArea = new DsDescription("");
         urlFeedbackArea.setAlignmentX(Component.LEFT_ALIGNMENT);
 
         urlTextField.getDocument().addDocumentListener(new DocumentListener() {
@@ -709,14 +703,7 @@ final class FirstRunWizardCard extends DsCard {
                 topRow.add(badgePill);
             }
 
-            descriptionArea = new JTextArea(description);
-            descriptionArea.putClientProperty("html.disable", Boolean.TRUE);
-            descriptionArea.setEditable(false);
-            descriptionArea.setFocusable(false);
-            descriptionArea.setOpaque(false);
-            descriptionArea.setLineWrap(true);
-            descriptionArea.setWrapStyleWord(true);
-            descriptionArea.setBorder(BorderFactory.createEmptyBorder(0, 20, 0, 0));
+            descriptionArea = new DsDescription(description, UiTokens.SPACE_5);
 
             add(topRow, BorderLayout.NORTH);
             add(descriptionArea, BorderLayout.CENTER);

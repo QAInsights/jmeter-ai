@@ -28,16 +28,15 @@ import javax.swing.JMenu;
 import javax.swing.JMenuItem;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
-import javax.swing.JTextArea;
 import javax.swing.Scrollable;
 import javax.swing.ScrollPaneConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
-import org.apache.jorphan.gui.JMeterUIDefaults;
 import org.qainsights.jmeter.ai.gui.ds.DsButton;
 import org.qainsights.jmeter.ai.gui.ds.DsCheckBox;
+import org.qainsights.jmeter.ai.gui.ds.DsDescription;
 import org.qainsights.jmeter.ai.gui.ds.DsDialog;
 import org.qainsights.jmeter.ai.gui.ds.DsField;
 import org.qainsights.jmeter.ai.gui.ds.DsScrollPane;
@@ -207,7 +206,7 @@ final class SettingsDialog extends DsDialog {
 
         setMinimumSize(new Dimension(380, 320));
         Rectangle usable = usableBounds(owner);
-        setSize(sizeFor(JMeterUIDefaults.INSTANCE.getScale(), usable));
+        setSize(sizeFor(UiTokens.zoom(), usable));
         growToFit(scroll, usable);
         setLocationRelativeTo(owner);
         setLocation(locationWithin(getBounds(), usable));
@@ -443,40 +442,35 @@ final class SettingsDialog extends DsDialog {
     }
 
     private static JComponent row(Setting setting) {
-        JLabel title = new JLabel(setting.title());
-        title.setFont(UiTokens.body(title.getFont()));
-        title.setForeground(ThemeColors.foreground());
+        JLabel title = new JLabel(setting.title()) {
+            @Override public void updateUI() {
+                super.updateUI();
+                setFont(UiTokens.body(UIManager.getFont("Label.font")));
+                setForeground(ThemeColors.foreground());
+            }
+        };
 
         JPanel words = new JPanel(new BorderLayout(0, UiTokens.SPACE_1));
         words.setOpaque(false);
         words.add(title, BorderLayout.NORTH);
         if (!setting.description().isEmpty()) {
-            JTextArea description = new JTextArea(setting.description());
-            description.setEditable(false);
-            description.setFocusable(false);
-            description.setOpaque(false);
-            description.setLineWrap(true);
-            description.setWrapStyleWord(true);
-            description.setBorder(null);
-            description.setMargin(new java.awt.Insets(0, 0, 0, 0));
-            // A moving caret would scroll the list to the last description when the dialog opens.
-            ((javax.swing.text.DefaultCaret) description.getCaret())
-                    .setUpdatePolicy(javax.swing.text.DefaultCaret.NEVER_UPDATE);
-            description.setFont(UiTokens.caption(UIManager.getFont("Label.font")));
-            description.setForeground(ThemeColors.secondaryText(ThemeColors.surface()));
-            words.add(description, BorderLayout.CENTER);
+            words.add(new DsDescription(setting.description()), BorderLayout.CENTER);
         }
 
         JPanel control = new JPanel(new BorderLayout());
         control.setOpaque(false);
         control.add(setting.control(), BorderLayout.NORTH);
 
-        JPanel row = new JPanel(new BorderLayout(UiTokens.SPACE_4, 0));
+        JPanel row = new JPanel(new BorderLayout(UiTokens.SPACE_4, 0)) {
+            @Override public void updateUI() {
+                super.updateUI();
+                setBorder(BorderFactory.createCompoundBorder(
+                        BorderFactory.createMatteBorder(0, 0, 1, 0, ThemeColors.separator()),
+                        BorderFactory.createEmptyBorder(UiTokens.SPACE_3, 0, UiTokens.SPACE_3, 0)));
+            }
+        };
         row.setOpaque(false);
         row.setAlignmentX(Component.LEFT_ALIGNMENT);
-        row.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(0, 0, 1, 0, ThemeColors.separator()),
-                BorderFactory.createEmptyBorder(UiTokens.SPACE_3, 0, UiTokens.SPACE_3, 0)));
         row.add(words, BorderLayout.CENTER);
         row.add(control, BorderLayout.EAST);
         return row;

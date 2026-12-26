@@ -3,6 +3,8 @@ package org.qainsights.jmeter.ai.gui;
 import org.junit.jupiter.api.Test;
 
 import javax.swing.JPanel;
+import javax.swing.UIManager;
+import java.awt.Font;
 import javax.swing.text.DefaultStyledDocument;
 import javax.swing.text.Element;
 import javax.swing.text.StyleConstants;
@@ -16,6 +18,26 @@ import static org.junit.jupiter.api.Assertions.*;
  * become newlines.
  */
 class MarkdownRendererTableTest {
+
+    @Test
+    void enhancedChatUsesWorkspaceBodyAndEditorFonts() throws Exception {
+        Font body = new Font(Font.SANS_SERIF, Font.PLAIN, 17);
+        Font editor = new Font(Font.MONOSPACED, Font.PLAIN, 19);
+        Object previousBody = UIManager.put("FeatherWand.interfaceFont", body);
+        Object previousEditor = UIManager.put("FeatherWand.editorFont", editor);
+        try {
+            StyledDocument doc = render("Send `GET`");
+            var prose = doc.getCharacterElement(0).getAttributes();
+            var code = doc.getCharacterElement(5).getAttributes();
+            assertEquals(body.getFamily(), StyleConstants.getFontFamily(prose));
+            assertEquals(body.getSize(), StyleConstants.getFontSize(prose));
+            assertEquals(editor.getFamily(), StyleConstants.getFontFamily(code));
+            assertEquals(editor.getSize(), StyleConstants.getFontSize(code));
+        } finally {
+            UIManager.put("FeatherWand.interfaceFont", previousBody);
+            UIManager.put("FeatherWand.editorFont", previousEditor);
+        }
+    }
 
     @Test
     void keepsInlineCodeWithinEmphasisAndLeavesUnmatchedStarsLiteral() throws Exception {

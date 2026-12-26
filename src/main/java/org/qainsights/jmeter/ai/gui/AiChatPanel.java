@@ -33,7 +33,6 @@ import org.apache.jmeter.control.TransactionController;
 import org.apache.jmeter.gui.GuiPackage;
 import org.apache.jmeter.gui.tree.JMeterTreeModel;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
-import org.apache.jorphan.gui.JMeterUIDefaults;
 import org.apache.jmeter.testelement.TestPlan;
 import org.qainsights.jmeter.ai.agent.AgentRequestRouter;
 import org.qainsights.jmeter.ai.agent.AgentReviewMode;
@@ -267,6 +266,7 @@ public class AiChatPanel
     private JPanel headerActions;
     private JPanel bottomPanel;
     private JPanel titleStack;
+    private JLabel titleLabel;
     private JLabel versionLabel;
     private Component updateBadgeGap;
     private DsPill updateBadge;
@@ -334,10 +334,6 @@ public class AiChatPanel
     // service; the label renders in the input options row.
     private final UsageStats usageStats = new UsageStats(SpendLedger.getInstance());
     private final ContextStatsLabel contextStatsLabel = new ContextStatsLabel();
-
-    // Store the base font sizes for scaling
-    private float baseChatFontSize;
-    private float baseMessageFontSize;
 
     // Component managers
     private final ElementInfoProvider elementInfoProvider;
@@ -429,11 +425,7 @@ public class AiChatPanel
         // Font object from a physical family name (e.g. "Segoe UI") produces a
         // non-composite font that cannot render Chinese / Japanese / Korean glyphs
         // and instead shows empty boxes on Windows.
-        Font defaultFont = UIManager.getFont("TextField.font");
-        if (defaultFont == null) {
-            defaultFont = new Font(Font.DIALOG, Font.PLAIN, 12);
-        }
-        Font largerFont = defaultFont.deriveFont(defaultFont.getSize2D() + 2f);
+        Font contentFont = chatFont();
 
         reasoningControls = new ReasoningControls(reasoningSettings);
         modelSelectorPanel = new ModelSelectorPanel(
@@ -445,8 +437,8 @@ public class AiChatPanel
         sessionSidebar = createSessionSidebar();
         mainContentPanel = new JPanel(new BorderLayout());
         mainContentPanel.setOpaque(false);
-        mainContentPanel.add(createChatPanel(largerFont), BorderLayout.CENTER);
-        mainContentPanel.add(createBottomPanel(largerFont), BorderLayout.SOUTH);
+        mainContentPanel.add(createChatPanel(contentFont), BorderLayout.CENTER);
+        mainContentPanel.add(createBottomPanel(contentFont), BorderLayout.SOUTH);
         add(sessionSidebar, BorderLayout.WEST);
         add(mainContentPanel, BorderLayout.CENTER);
         applyInitialSidebarVisibility();
@@ -1129,7 +1121,6 @@ public class AiChatPanel
         });
         transcript.setEditPromptHandler(this::loadPromptIntoComposer);
         transcript.setAssistantMetadataSupplier(this::currentAssistantMetadata);
-        baseChatFontSize = font.getSize2D();
         transcript.setBackground(ThemeColors.canvas());
         transcript.setOpaque(true);
 
@@ -1314,7 +1305,6 @@ public class AiChatPanel
         input.putClientProperty(javax.accessibility.AccessibleContext.ACCESSIBLE_NAME_PROPERTY, "Message Feather Wand");
         messageField = input;
         messageField.setFont(font);
-        baseMessageFontSize = font.getSize2D();
         
         // Remove line border and set empty border for messageField
         messageField.setBorder(BorderFactory.createEmptyBorder(
@@ -1333,7 +1323,7 @@ public class AiChatPanel
         });
         
         intellisense = new InputBoxIntellisense(messageField);
-        intellisense.applyZoom(font, JMeterUIDefaults.INSTANCE.getScale());
+        intellisense.applyZoom(font, UiTokens.zoom());
         intellisense.setPromptLibrary(promptLibrary());
         intellisense.setSubmitAction(this::sendMessage);
         JMeterElementIntellisenseProvider elementProvider = JMeterElementIntellisenseProvider.live();
@@ -1553,7 +1543,7 @@ public class AiChatPanel
         titleStack = new JPanel();
         titleStack.setLayout(new BoxLayout(titleStack, BoxLayout.Y_AXIS));
         titleStack.setOpaque(false);
-        JLabel titleLabel = new JLabel("Feather Wand");
+        titleLabel = new JLabel("Feather Wand");
         titleLabel.setFont(UiTokens.title(titleLabel.getFont()));
         titleLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
         versionLabel = new JLabel("JMeter Agent · v" + VersionUtils.getVersion());
@@ -4194,22 +4184,21 @@ public class AiChatPanel
         UIManager.removePropertyChangeListener(this);
     }
 
-    /**
-     * Updates the font sizes of chat components based on JMeter's current scale
-     * factor
-     */
+    private static Font chatFont() {
+        Font enhanced = UiTokens.interfaceFont();
+        if (enhanced != null) return UiTokens.body(enhanced);
+        Font base = UIManager.getFont("TextField.font");
+        if (base == null) base = new Font(Font.DIALOG, Font.PLAIN, 12);
+        return base.deriveFont(base.getSize2D() + 2f);
+    }
+
     private void updateFontSizes() {
-        float scale = JMeterUIDefaults.INSTANCE.getScale();
-
-        // Update transcript font (propagated to every message card)
-        Font currentChatFont = transcript.getFont();
-        float newChatSize = baseChatFontSize * scale;
-        transcript.applyFont(currentChatFont.deriveFont(newChatSize));
-
-        // Update message field font
-        Font currentMessageFont = messageField.getFont();
-        float newMessageSize = baseMessageFontSize * scale;
-        Font newMessageFont = currentMessageFont.deriveFont(newMessageSize);
+        float scale = UiTokens.zoom();
+        Font base = UIManager.getFont("Label.font");
+        titleLabel.setFont(UiTokens.title(base));
+        versionLabel.setFont(UiTokens.caption(base));
+        Font newMessageFont = chatFont();
+        transcript.applyFont(newMessageFont);
         messageField.setFont(newMessageFont);
         queueStrip.applyFont(newMessageFont);
         contextStatsLabel.setFont(UiTokens.caption(newMessageFont));
@@ -4231,6 +4220,8 @@ public class AiChatPanel
         // Check if this is a UI refresh event
         if ("lookAndFeel".equals(evt.getPropertyName())) {
             SwingUtilities.invokeLater(() -> {
+                // A hidden dock is outside the frame's Swing UI refresh.
+                if (!isDisplayable()) SwingUtilities.updateComponentTreeUI(this);
                 updateFontSizes();
                 refreshChatColors();
                 refreshPanelMinimum();

@@ -51,6 +51,10 @@ public final class ThemeColors {
 
     /** Brand accent (Gemini blue family), slightly lightened on dark themes. */
     public static Color accent() {
+        Color custom = UIManager.getColor("FeatherWand.accent");
+        if (custom != null) {
+            return custom;
+        }
         return isDark() ? new Color(0x8A, 0xB4, 0xF8) : new Color(0x1A, 0x73, 0xE8);
     }
 
