@@ -21,6 +21,7 @@ import org.apache.jmeter.gui.action.ActionNames;
 import org.apache.jmeter.gui.action.ActionRouter;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.apache.jmeter.protocol.http.sampler.HTTPSamplerBase;
+import org.apache.jorphan.gui.JFactory;
 import org.apache.jorphan.gui.JMeterUIDefaults;
 import org.qainsights.jmeter.ai.gui.ds.DsButton;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
@@ -82,11 +83,15 @@ final class Workspace {
         }
     }
 
-    private static void refresh() {
+    private void refresh() {
         // JMeter's epoch will also update editors currently detached from the viewport.
         GuiPackage.getInstance().updateUIForHiddenComponents();
         for (Window window : Window.getWindows()) {
-            if (window.isDisplayable() || window instanceof MainFrame) {
+            if (window == frame && UIManager.getLookAndFeel() == classic) {
+                // Swing alone skips JMeter's dynamic title fonts, syntax themes
+                // and scaled control sizes, especially for newly created editors.
+                JFactory.updateUi(frame.getRootPane());
+            } else if (window.isDisplayable() || window instanceof MainFrame) {
                 SwingUtilities.updateComponentTreeUI(window);
             }
         }
@@ -100,8 +105,8 @@ final class Workspace {
     }
 
     void close() {
-        detach();
         setLookAndFeel(classic);
+        detach();
         refresh();
     }
 
@@ -152,11 +157,16 @@ final class Workspace {
 
     private void plan(JTree tree) {
         var renderer = tree.getCellRenderer();
+        int gap = renderer instanceof JLabel label ? label.getIconTextGap() : 0;
         var scroll = (JScrollPane) SwingUtilities.getAncestorOfClass(JScrollPane.class, tree);
         JViewport previous = scroll.getColumnHeader();
+        var border = scroll.getBorder();
+        scroll.setBorder(BorderFactory.createEmptyBorder());
         restore.push(() -> {
+            if (renderer instanceof JLabel label) label.setIconTextGap(gap);
             tree.setCellRenderer(renderer);
             scroll.setColumnHeader(previous);
+            scroll.setBorder(border);
         });
         // Let the Tree.rowHeight UI default track the active look and feel.
         // An explicit setRowHeight would permanently disable Swing's updates.

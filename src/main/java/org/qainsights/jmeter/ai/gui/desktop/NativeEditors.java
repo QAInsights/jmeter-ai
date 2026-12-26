@@ -17,12 +17,15 @@ import net.miginfocom.swing.MigLayout;
 import org.apache.jmeter.gui.MainFrame;
 import org.apache.jmeter.gui.util.FilePanel;
 import org.apache.jmeter.gui.util.JMeterToolBar;
+import org.apache.jmeter.gui.util.TextAreaCellRenderer;
+import org.apache.jmeter.gui.util.TextAreaTableCellEditor;
 import org.apache.jmeter.assertions.AssertionResult;
 import org.apache.jmeter.samplers.SampleResult;
 import org.apache.jmeter.protocol.http.config.gui.UrlConfigGui;
 import org.apache.jmeter.threads.gui.ThreadGroupGui;
 import org.apache.jmeter.visualizers.SearchTreePanel;
 import org.apache.jmeter.visualizers.ViewResultsFullVisualizer;
+import org.apache.jorphan.gui.ui.TextComponentUI;
 import org.fife.ui.rsyntaxtextarea.RSyntaxTextArea;
 import org.fife.ui.rsyntaxtextarea.Theme;
 import org.qainsights.jmeter.ai.gui.BrandLogo;
@@ -114,14 +117,25 @@ final class NativeEditors {
                 fileControls(files);
             } else if (child instanceof RSyntaxTextArea area) {
                 code(area);
+            } else if (child instanceof JTable table
+                    && table.getDefaultRenderer(String.class) instanceof TextAreaCellRenderer renderer
+                    && table.getDefaultEditor(String.class) instanceof TextAreaTableCellEditor editor) {
+                assertionPatterns(table, renderer, editor);
             } else if (child instanceof JPanel panel && panel.getLayout() instanceof FlowLayout
                     && SwingUtilities.getAncestorOfClass(UrlConfigGui.class, panel) != null
                     && panel.getComponentCount() >= 4 && panel.getComponent(0) instanceof JCheckBox) {
                 layout(panel, new MigLayout("insets 0, wrap 3, hidemode 3"));
             } else if (child instanceof JLabel label && isTitle(label)) {
                 Font font = label.getFont();
-                remember(label, () -> label.setFont(font));
+                // JMeter can derive a non-UIResource font for Comments when
+                // kerning changes. Swing then keeps it across look-and-feel switches.
+                var comments = (JTextArea) label.getParent().getComponent(4);
+                remember(label, () -> {
+                    label.setFont(font);
+                    comments.setFont(UIManager.getFont("TextArea.font"));
+                });
                 label.setFont(title(style.font()));
+                comments.setFont(style.font());
             } else if (SwingUtilities.getAncestorOfClass(ViewResultsFullVisualizer.class, child) != null) {
                 if (child instanceof JTabbedPane tabs) {
                     tabs(tabs);
@@ -216,6 +230,36 @@ final class NativeEditors {
         area.setForeground(ThemeColors.foreground());
         area.setCaretColor(ThemeColors.foreground());
         area.setCurrentLineHighlightColor(ThemeColors.subtleSurface());
+    }
+
+    private void assertionPatterns(JTable table, TextAreaCellRenderer renderer, TextAreaTableCellEditor editor) {
+        // JMeter creates a new syntax pane at native zoom on every paint. Reuse a
+        // wrapping renderer and keep the native multiline editor and table model.
+        var cell = new JTextArea();
+        TextComponentUI.uninstallUndo(cell);
+        cell.setLineWrap(true);
+        cell.setBorder(BorderFactory.createEmptyBorder(SPACE_1, SPACE_2, SPACE_1, SPACE_2));
+        cell.setFont(style.codeFont());
+        var input = editor.getComponent();
+        input.setFont(cell.getFont());
+        int height = Math.max(style.rowHeight(), cell.getPreferredSize().height + table.getRowMargin());
+        table.setRowHeight(height);
+        table.setDefaultRenderer(String.class, (source, value, selected, focus, row, column) -> {
+            cell.setText(value == null ? "" : value.toString());
+            cell.setBackground(selected ? source.getSelectionBackground() : source.getBackground());
+            cell.setForeground(selected ? source.getSelectionForeground() : source.getForeground());
+            cell.setSize(source.getCellRect(row, column, false).width, height);
+            int required = Math.max(height, cell.getPreferredSize().height + source.getRowMargin());
+            if (source.getRowHeight(row) != required) source.setRowHeight(row, required);
+            return cell;
+        });
+        remember(table, () -> {
+            table.setDefaultRenderer(String.class, renderer);
+            // This table can be created for the first time while Enhanced UI is on.
+            // Let the native renderer size each row again with the restored font.
+            table.setRowHeight(new TextAreaCellRenderer().getPreferredHeight());
+            input.setFont(UIManager.getFont("TextArea.font"));
+        });
     }
 
     private void search(SearchTreePanel search) {
