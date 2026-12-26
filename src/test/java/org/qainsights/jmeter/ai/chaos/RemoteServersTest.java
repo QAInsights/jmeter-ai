@@ -3,9 +3,11 @@ package org.qainsights.jmeter.ai.chaos;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.io.IOException;
 import java.net.ServerSocket;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
@@ -26,6 +28,14 @@ class RemoteServersTest {
         String server = "127.0.0.1:" + port;
         assertEquals(true, assertThrows(ChaosException.class, () -> RemoteServers.requireReachable(List.of(server)))
                 .getMessage().contains(server));
+    }
+
+    @Test
+    @Timeout(20)
+    void givesUpOnAServerThatAcceptsButNeverAnswers() throws Exception {
+        try (ServerSocket frozen = new ServerSocket(0)) {
+            assertThrows(IOException.class, () -> RemoteServers.engine("127.0.0.1:" + frozen.getLocalPort()));
+        }
     }
 
     @ParameterizedTest

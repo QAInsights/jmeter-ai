@@ -39,6 +39,7 @@ public final class RemoteLoadRun implements LoadRun {
     /** JMeter does not notice a server that died, so one that is quiet this long is contacted. */
     private static final long QUIET_MILLIS = 5000;
     private static final long CHECK_MILLIS = 2000;
+    private static final long STOP_MILLIS = 3000;
     private static final int LOST_AFTER = 2;
 
     private final List<String> servers;
@@ -157,7 +158,7 @@ public final class RemoteLoadRun implements LoadRun {
             boolean same;
             try {
                 same = RemoteServers.engine(server).equals(engines.get(server));
-            } catch (IOException | NotBoundException e) {
+            } catch (IOException e) {
                 log.warn("The JMeter server {} did not answer: {}", server, e.getMessage());
                 if (missedChecks.merge(server, 1, Integer::sum) < LOST_AFTER) {
                     continue;
@@ -213,7 +214,17 @@ public final class RemoteLoadRun implements LoadRun {
         boolean lost = !capture.problem().isEmpty();
         watch.shutdownNow();
         capture.end();
-        started.forEach(engine -> engine.stopTest(now));
+        List<Thread> stopping = started.stream()
+                .map(engine -> RemoteServers.inBackground(() -> engine.stopTest(now))).toList();
+        for (Thread thread : stopping) {
+            try {
+                // A frozen server never answers; the others have been told by now.
+                thread.join(STOP_MILLIS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
         if (lost) {
             // A lost server never reports its users as finished, which would block the next run. Only the start of a
             // new test sets the count to zero.

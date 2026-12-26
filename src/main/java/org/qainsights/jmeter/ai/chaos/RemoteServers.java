@@ -1,14 +1,17 @@
 package org.qainsights.jmeter.ai.chaos;
 
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.net.InetSocketAddress;
 import java.net.Socket;
-import java.rmi.NotBoundException;
 import java.rmi.Remote;
-import java.rmi.RemoteException;
 import java.rmi.registry.LocateRegistry;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.apache.jmeter.rmi.RmiUtils;
 import org.apache.jmeter.util.JMeterUtils;
 
@@ -34,7 +37,7 @@ public final class RemoteServers {
             try {
                 engine(server);
                 return false;
-            } catch (IOException | NotBoundException | IllegalArgumentException e) {
+            } catch (IOException | IllegalArgumentException e) {
                 return true;
             }
         }).toList();
@@ -45,18 +48,33 @@ public final class RemoteServers {
         }
     }
 
+    static Thread inBackground(Runnable call) {
+        Thread thread = new Thread(call, "chaos-server-call");
+        thread.setDaemon(true);
+        thread.start();
+        return thread;
+    }
+
     /** @return a reference that differs after the server restarts */
-    static Remote engine(String server) throws IOException, NotBoundException {
+    static Remote engine(String server) throws IOException {
         InetSocketAddress address = address(server);
         try (Socket socket = new Socket()) {
             // RMI itself has no connect timeout.
             socket.connect(new InetSocketAddress(address.getHostString(), address.getPort()), TIMEOUT_MILLIS);
         }
+        // A frozen server still accepts connections, and then RMI waits for its answer without a limit.
+        FutureTask<Remote> lookup = new FutureTask<>(() -> LocateRegistry.getRegistry(address.getHostString(),
+                address.getPort(), RmiUtils.createClientSocketFactory()).lookup(ENGINE));
+        inBackground(lookup);
         try {
-            return LocateRegistry.getRegistry(address.getHostString(), address.getPort(),
-                    RmiUtils.createClientSocketFactory()).lookup(ENGINE);
-        } catch (RemoteException e) {
-            throw new IOException(e);
+            return lookup.get(TIMEOUT_MILLIS, TimeUnit.MILLISECONDS);
+        } catch (ExecutionException e) {
+            throw new IOException(e.getCause());
+        } catch (TimeoutException e) {
+            throw new IOException("No answer within " + TIMEOUT_MILLIS + " ms", e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new InterruptedIOException();
         }
     }
 
