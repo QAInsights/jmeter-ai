@@ -21,6 +21,7 @@ import org.apache.jmeter.gui.action.ActionNames;
 import org.apache.jmeter.gui.action.ActionRouter;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.apache.jmeter.protocol.http.sampler.HTTPSamplerBase;
+import org.apache.jorphan.gui.JMeterUIDefaults;
 import org.qainsights.jmeter.ai.gui.ds.DsButton;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 
@@ -48,7 +49,15 @@ final class Workspace {
     void apply(IntConsumer zoom, Runnable settings) {
         FlatLaf laf = style.dark() ? new FlatDarkLaf() : new FlatLightLaf();
         laf.setExtraDefaults(style.palette());
-        setLookAndFeel(laf);
+        // JMeter eagerly resolves and scales FlatLaf's lazy fonts during
+        // installation when classic zoom differs from 100%.
+        float classicScale = JMeterUIDefaults.INSTANCE.getScale();
+        try {
+            JMeterUIDefaults.INSTANCE.setScale(1f);
+            setLookAndFeel(laf);
+        } finally {
+            JMeterUIDefaults.INSTANCE.setScale(classicScale);
+        }
         defaults();
         refresh();
         plan(frame.getTree());
