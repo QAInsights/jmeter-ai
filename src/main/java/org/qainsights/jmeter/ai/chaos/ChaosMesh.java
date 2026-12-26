@@ -153,7 +153,8 @@ public final class ChaosMesh {
                 "--namespace=" + experiment.target().namespace(),
                 "--field-selector=type=Warning,involvedObject.name=" + experiment.name(),
                 "--output=jsonpath={.items[-1:].message}");
-        return result.isSuccess() ? result.getStdout().strip() : "";
+        return result.isSuccess() ? result.getStdout().strip()
+                : failure("The fault has not landed yet, and the reason could not be read", result).getMessage();
     }
 
     /**

@@ -176,6 +176,14 @@ class ChaosMeshTest {
     }
 
     @Test
+    void status_saysWhenTheReasonCannotBeRead() {
+        ChaosMesh mesh = mesh(ALLOWED, c -> c.contains(" events ") ? fail("", "events is forbidden")
+                : ok("{\"status\":{\"experiment\":{\"desiredPhase\":\"Run\"}}}"));
+        assertEquals("The fault has not landed yet, and the reason could not be read: events is forbidden",
+                mesh.status(EXPERIMENT).problem());
+    }
+
+    @Test
     void status_isGoneWhenTheExperimentWasDeleted() {
         assertEquals(ChaosStatus.State.GONE, mesh(ALLOWED, c -> ok("")).status(EXPERIMENT).state());
     }
