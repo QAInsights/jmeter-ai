@@ -36,9 +36,11 @@ final class Workspace {
     private final LookAndFeel classic;
     private final Deque<Runnable> restore = new ArrayDeque<>();
     private final NativeEditors editors;
+    private final JTextField search = new JTextField();
 
     Workspace(MainFrame frame, Appearance style, LastRunPanel results, Workspace previous) {
         classic = previous == null ? UIManager.getLookAndFeel() : previous.classic;
+        if (previous != null) search.setText(previous.search.getText());
         this.frame = frame;
         this.style = style;
         this.results = results;
@@ -176,7 +178,7 @@ final class Workspace {
         });
         JPanel tools = new JPanel(new BorderLayout(SPACE_1, 0));
         tools.setBorder(BorderFactory.createEmptyBorder(SPACE_2, SPACE_2, SPACE_2, SPACE_2));
-        JTextField search = new JTextField();
+        search.updateUI();
         search.putClientProperty("JTextField.placeholderText", "Find element");
         search.putClientProperty("JTextField.leadingIcon", icons.get("magnifyingglass"));
         search.putClientProperty("JTextField.showClearButton", true);
