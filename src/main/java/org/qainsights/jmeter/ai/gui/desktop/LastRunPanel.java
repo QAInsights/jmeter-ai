@@ -32,8 +32,8 @@ final class LastRunPanel extends JPanel {
     private final TreeModelListener plans = new TreeModelListener() {
         @Override public void treeNodesChanged(TreeModelEvent e) { }
         @Override public void treeNodesInserted(TreeModelEvent e) { }
-        @Override public void treeNodesRemoved(TreeModelEvent e) { checkPlan(); }
-        @Override public void treeStructureChanged(TreeModelEvent e) { checkPlan(); }
+        @Override public void treeNodesRemoved(TreeModelEvent e) { checkAfterReset(); }
+        @Override public void treeStructureChanged(TreeModelEvent e) { checkAfterReset(); }
     };
 
     LastRunPanel(JTree tree) {
@@ -78,6 +78,11 @@ final class LastRunPanel extends JPanel {
         tree.getModel().removeTreeModelListener(plans);
         if (events != null) events.close();
         events = null;
+    }
+
+    private void checkAfterReset() {
+        // File > New clears the saved path after the tree mutation returns.
+        if (run != null) SwingUtilities.invokeLater(this::checkPlan);
     }
 
     private void checkPlan() {
