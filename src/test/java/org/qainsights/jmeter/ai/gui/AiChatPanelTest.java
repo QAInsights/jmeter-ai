@@ -247,6 +247,7 @@ class AiChatPanelTest {
                 AiChatPanel panel = queueTestPanel();
                 recording.startSession(new org.qainsights.jmeter.ai.record.SessionConfig("", "https://example.test",
                         "chromium"), "explain-recording");
+                setModelsDiscovered(panel);
                 panel.explain("Explain this result", "The report");
                 assertEquals(0, routers.constructed().size(), "Explain must not start Record Mode");
                 assertEquals(1, runners.constructed().size());
@@ -256,6 +257,50 @@ class AiChatPanelTest {
                 recording.resetToOff();
             }
         });
+    }
+
+    @Test
+    void explainWaitsForTheModelListAndKeepsAttachmentsOut() throws Exception {
+        onEdtWithPanelConfig(() -> {
+            AiChatPanel panel = queueTestPanel();
+            findComponent(panel, InteractionModeSelector.class).chatButton().doClick(0);
+            var dispatcher = mock(CommandDispatcher.class);
+            var field = AiChatPanel.class.getDeclaredField("commandDispatcher");
+            field.setAccessible(true);
+            field.set(panel, dispatcher);
+
+            panel.explain("Explain this result", "Broke: Pay [file:f1]");
+            verifyNoInteractions(dispatcher);
+
+            setModelsDiscovered(panel);
+            var ready = AiChatPanel.class.getDeclaredMethod("runPendingExplanation");
+            ready.setAccessible(true);
+            ready.invoke(panel);
+            ready.invoke(panel);
+            verify(dispatcher).submitChat("Explain this result", "Broke: Pay (file:f1)");
+        });
+    }
+
+    @Test
+    void explainSendsNothingWithoutAModel() throws Exception {
+        onEdtWithPanelConfig(() -> {
+            AiChatPanel panel = queueTestPanel();
+            findComponent(panel, ModelSelectorPanel.class).setModels(List.of(), null);
+            var dispatcher = mock(CommandDispatcher.class);
+            var field = AiChatPanel.class.getDeclaredField("commandDispatcher");
+            field.setAccessible(true);
+            field.set(panel, dispatcher);
+            setModelsDiscovered(panel);
+
+            panel.explain("Explain this result", "The report");
+            verifyNoInteractions(dispatcher);
+        });
+    }
+
+    private static void setModelsDiscovered(AiChatPanel panel) throws Exception {
+        var field = AiChatPanel.class.getDeclaredField("modelsDiscovered");
+        field.setAccessible(true);
+        field.set(panel, true);
     }
 
     @Test

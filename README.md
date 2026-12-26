@@ -675,8 +675,8 @@ java -jar $JMETER_HOME/lib/ext/jmeter-agent-<version>.jar chaos \
 **Explain the result:** after a test in the Chaos Test window, click **Explain**. Feather Wand asks the AI model selected in chat for likely causes, what the result does not prove, and what to check next. The verdict never uses AI and does not change.
 
 - In Agent mode, the AI can also read Grafana through [Connectors](#-connectors). It gets the exact times of the baseline, fault and recovery, including for load from remote JMeter servers.
-- In Chat mode, it explains from the test's own numbers only.
-- Nothing is sent until you click **Explain**. The report then goes to your AI provider, including cluster, namespace, app, pod and request names.
+- In Chat mode, it cannot read Grafana. It explains from the test's numbers, the outline of the open test plan and earlier messages in the chat.
+- Nothing is sent until you click **Explain**. The report then goes to the provider of the selected model, including cluster, namespace, app, pod and request names. As with any chat message, earlier messages in the chat go with it. Chat mode adds the plan outline unless `jmeter.ai.chat.plan_outline=false`, and in Agent mode the AI can read the open plan.
 
 ### `@wrap` Details
 `@wrap` uses pattern matching (not AI) to group related HTTP samplers under Transaction Controllers, preserving child elements and hierarchy. Great for imported or recorded plans.

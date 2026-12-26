@@ -36,6 +36,11 @@ public final class AttachmentMarkerParser {
         return text != null && MARKER_PATTERN.matcher(text).find();
     }
 
+    /** Rewrites markers so text that did not come from the user cannot pull in an attachment. */
+    public static String neutralizeMarkers(String text) {
+        return MARKER_PATTERN.matcher(text).replaceAll("(file:$1)");
+    }
+
     /**
      * Removes all markers from the message for display, collapsing the
      * whitespace they leave behind (the UI renders chips for them separately).

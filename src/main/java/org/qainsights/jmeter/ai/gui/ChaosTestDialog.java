@@ -481,7 +481,8 @@ final class ChaosTestDialog extends DsDialog {
             resultPage.add(gap());
         }
         JComponent disclosure = styles.text("Explain sends these results, including cluster, app and pod names, to the AI model "
-                + "selected in chat. In Agent mode it can also read Grafana through Connectors.",
+                + "selected in chat, with your plan's outline and earlier messages in that chat. In Agent mode it can also "
+                + "read your plan, and Grafana through Connectors.",
                 () -> ThemeColors.secondaryText(ThemeColors.canvas()));
         disclosure.setAlignmentX(LEFT_ALIGNMENT);
         resultPage.add(disclosure);
