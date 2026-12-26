@@ -106,7 +106,7 @@ public final class RunPhases {
 
     /** True for a sample of the dropped recovery that is only reported now; it is not part of the baseline. */
     private boolean late(SampleResult result, long shift) {
-        return repeatedAt >= 0 && result.getEndTime() + shift < repeatedAt;
+        return repeatedAt >= 0 && endOf(result, shift) < repeatedAt;
     }
 
     synchronized void end() {
@@ -125,7 +125,7 @@ public final class RunPhases {
             return;
         }
         if (intervalMillis > 0) {
-            long offset = Math.max(0, result.getEndTime() + shift - startTimes.get(RunPhase.WARM_UP));
+            long offset = Math.max(0, endOf(result, shift) - startTimes.get(RunPhase.WARM_UP));
             timeline.computeIfAbsent(offset / intervalMillis, key -> new Tally(limitMillis))
                     .record(result.getTime(), error, soft);
         }
@@ -236,14 +236,23 @@ public final class RunPhases {
     }
 
     private RunPhase phaseOf(SampleResult result, long shift) {
-        RunPhase start = phaseAt(result.getStartTime() + shift);
-        RunPhase end = phaseAt(result.getEndTime() + shift);
+        RunPhase start = phaseAt(startOf(result, shift));
+        RunPhase end = phaseAt(endOf(result, shift));
         for (RunPhase disturbed : new RunPhase[]{RunPhase.FAULT, RunPhase.INJECTING}) {
             if (startTimes.containsKey(disturbed) && start.compareTo(disturbed) <= 0 && end.compareTo(disturbed) >= 0) {
                 return disturbed;
             }
         }
         return start;
+    }
+
+    private long startOf(SampleResult result, long shift) {
+        return result.getStartTime() == 0 ? endOf(result, shift) : result.getStartTime() + shift;
+    }
+
+    /** Now for a result without times, such as JMeter's own for a Java Request whose class is missing. */
+    private long endOf(SampleResult result, long shift) {
+        return result.getEndTime() == 0 ? clock.getAsLong() : result.getEndTime() + shift;
     }
 
     private RunPhase phaseAt(long time) {
