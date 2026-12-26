@@ -42,7 +42,6 @@ public final class EnhancedUi {
             setPreferredSize(bounds);
             setMaximumSize(bounds);
             setMargin(new Insets(0, 0, 0, 0));
-            setBorder(BorderFactory.createEmptyBorder());
             int size = Math.round(UiTokens.DIALOG_HEADER_ICON_SIZE * UiTokens.zoom());
             setIcon(BrandLogo.workspaceIcon("magicwand", size, ThemeColors.foreground()));
             setSelectedIcon(BrandLogo.workspaceIcon("magicwand", size, ThemeColors.accent()));
