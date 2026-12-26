@@ -159,6 +159,22 @@ On Windows, run `bin\PluginsManagerCMD.bat install feather-wand-jmeter-ai-agent`
 2. Drop it into JMeter's `lib/ext` directory.
 3. Start or restart JMeter, open Feather Wand from the toolbar, and send a message with [Feather Wand Free](#feather-wand-free). No API key required.
 
+### Windows upgrades and the headless daemon
+
+JMeter and the Feather Wand headless daemon can run at the same time. They only need to be stopped while an installer replaces the plugin JAR, because Windows locks JAR files loaded by running Java processes. Close JMeter and stop the daemon, which is usually owned by your editor extension. Then re-run the installer and start both again.
+
+If JMeter appears to be closed, check for a leftover Java process:
+
+```powershell
+Get-CimInstance Win32_Process | Where-Object { $_.Name -in @('java.exe','javaw.exe') -and $_.CommandLine -match 'jmeter|FeatherWandDaemonMain' } | Select-Object ProcessId, Name, CommandLine
+```
+
+Stop only PIDs whose command line references your JMeter installation or `FeatherWandDaemonMain`:
+
+```powershell
+Stop-Process -Id <PID> -Force
+```
+
 ### Feather Wand Free
 
 With no other chat provider configured, **Feather Wand Free** is selected automatically:
