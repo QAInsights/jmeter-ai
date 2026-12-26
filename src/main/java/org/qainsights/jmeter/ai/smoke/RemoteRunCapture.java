@@ -1,11 +1,14 @@
 package org.qainsights.jmeter.ai.smoke;
 
+import java.time.Duration;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.function.IntSupplier;
 import java.util.function.LongSupplier;
 import org.apache.jmeter.control.TransactionController;
@@ -35,6 +38,7 @@ public final class RemoteRunCapture extends AbstractTestElement
     private final Map<String, Long> clockShift = new HashMap<>();
     private final Map<String, Long> heardAt = new HashMap<>();
     private final Set<String> answered = new HashSet<>();
+    private final CountDownLatch running;
     private boolean stopping;
     private String problem = "";
 
@@ -50,6 +54,7 @@ public final class RemoteRunCapture extends AbstractTestElement
         this.clock = clock;
         this.activeUsers = activeUsers;
         this.waitingFor = new HashSet<>(servers);
+        this.running = new CountDownLatch(servers.size());
     }
 
     /** JMeter copies the plan for every server; all copies report here. */
@@ -80,10 +85,13 @@ public final class RemoteRunCapture extends AbstractTestElement
     }
 
     @Override
-    public synchronized void testEnded(String host) {
-        if (!stopping) {
-            fail("The JMeter server " + host + " finished before the chaos test did.");
+    public void testEnded(String host) {
+        synchronized (this) {
+            if (!stopping) {
+                fail("The JMeter server " + host + " finished before the chaos test did.");
+            }
         }
+        running.countDown();
     }
 
     @Override
@@ -116,6 +124,11 @@ public final class RemoteRunCapture extends AbstractTestElement
         }
         phases.recordTransaction(label, result, failed, shift);
         return failed;
+    }
+
+    /** Waits until every server has finished and sent its last results. */
+    public void awaitEnd(Duration limit) throws InterruptedException {
+        running.await(limit.toMillis(), TimeUnit.MILLISECONDS);
     }
 
     /** Users who have had no answer since {@link #expectAnswers}. */

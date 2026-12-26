@@ -10,10 +10,12 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Properties;
 import java.util.Set;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 import javax.swing.SwingUtilities;
 import org.apache.jmeter.JMeter;
 import org.apache.jmeter.engine.ClientJMeterEngine;
@@ -32,7 +34,7 @@ import org.qainsights.jmeter.ai.smoke.RunPhasesSnapshot;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/** Runs the plan that is open in the JMeter window on remote JMeter servers, as Remote Start All would. */
+/** Runs a plan on remote JMeter servers, as Remote Start All would. */
 public final class RemoteLoadRun implements LoadRun {
     private static final Logger log = LoggerFactory.getLogger(RemoteLoadRun.class);
     private static final String SENDER_MODE = "mode";
@@ -43,6 +45,8 @@ public final class RemoteLoadRun implements LoadRun {
     private static final int LOST_AFTER = 2;
 
     private final List<String> servers;
+    private final Supplier<HashTree> plan;
+    private final Properties serverProperties;
     private final RunPhases phases;
     private final RemoteRunCapture capture;
     private final Map<String, Remote> engines = new HashMap<>();
@@ -55,7 +59,16 @@ public final class RemoteLoadRun implements LoadRun {
     /** Only these are stopped: a server that refused the plan may be busy with someone else's test. */
     private final List<ClientJMeterEngine> started = new ArrayList<>();
 
+    /** Runs the plan that is open in the JMeter window. */
     public RemoteLoadRun(List<String> servers, Duration expected, long p95Limit) {
+        this(servers, RemoteLoadRun::openPlan, new Properties(), expected, p95Limit);
+    }
+
+    /** @param serverProperties set on the servers for this run, as {@code -G} does */
+    public RemoteLoadRun(List<String> servers, Supplier<HashTree> plan, Properties serverProperties,
+                         Duration expected, long p95Limit) {
+        this.plan = plan;
+        this.serverProperties = serverProperties;
         this.servers = List.copyOf(servers);
         this.phases = GuiLoadRun.phases(expected, p95Limit);
         this.capture = new RemoteRunCapture(servers, phases);
@@ -66,14 +79,14 @@ public final class RemoteLoadRun implements LoadRun {
         if (TestRunController.live().isRunning()) {
             throw new ChaosException("A test is already running. Stop it first.");
         }
-        HashTree plan = openPlan();
-        plan.add(plan.getArray()[0], capture);
+        HashTree tree = plan.get();
+        tree.add(tree.getArray()[0], capture);
         RemoteServers.requireReachable(servers);
         String mode = JMeterUtils.getProperty(SENDER_MODE);
         JMeterUtils.setProperty(SENDER_MODE, liveMode(mode));
         try {
             for (String server : servers) {
-                start(server, plan);
+                start(server, tree);
             }
         } finally {
             if (mode == null) {
@@ -85,11 +98,14 @@ public final class RemoteLoadRun implements LoadRun {
         watch.scheduleWithFixedDelay(this::checkServers, CHECK_MILLIS, CHECK_MILLIS, TimeUnit.MILLISECONDS);
     }
 
-    private void start(String server, HashTree plan) {
+    private void start(String server, HashTree tree) {
         try {
             engines.put(server, RemoteServers.engine(server));
             ClientJMeterEngine engine = new ClientJMeterEngine(server);
-            engine.configure(plan);
+            engine.configure(tree);
+            if (!serverProperties.isEmpty()) {
+                engine.setProperties(serverProperties);
+            }
             engine.runTest();
             started.add(engine);
         } catch (IOException | NotBoundException | JMeterEngineException | RuntimeException e) {
@@ -207,6 +223,13 @@ public final class RemoteLoadRun implements LoadRun {
     @Override
     public String problem() {
         return capture.problem();
+    }
+
+    @Override
+    public void awaitEnd(Duration limit) throws InterruptedException {
+        if (!started.isEmpty()) {
+            capture.awaitEnd(limit);
+        }
     }
 
     @Override

@@ -1,5 +1,6 @@
 package org.qainsights.jmeter.ai.chaos;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import org.qainsights.jmeter.ai.smoke.RunPhase;
@@ -27,6 +28,10 @@ public interface LoadRun {
     /** @return why the run ended by itself or did not start, or empty when unknown */
     default String problem() {
         return "";
+    }
+
+    /** Waits until JMeter has written the last results; call after {@link #stop}. Gives up after {@code limit}. */
+    default void awaitEnd(Duration limit) throws InterruptedException {
     }
 
     /** @param now true to abort requests in flight instead of letting them finish */

@@ -29,7 +29,7 @@ public final class GuiLoadRun implements LoadRun {
         this.phases = phases(expected, p95Limit);
     }
 
-    static RunPhases phases(Duration expected, long p95Limit) {
+    public static RunPhases phases(Duration expected, long p95Limit) {
         return new RunPhases(Duration.ofSeconds(Math.max(1, expected.toSeconds() / INTERVALS)), p95Limit);
     }
 
