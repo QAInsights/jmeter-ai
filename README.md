@@ -630,6 +630,31 @@ jmeter.ai.chaos.namespaces=staging
 - Results are sent as they happen instead of in batches, during the chaos test only.
 - Use **Stop chaos** to end the test. **Run > Remote Stop** does not know about it.
 
+**Run it from the command line or CI:** the same test without the JMeter window, with an exit code. `--fault` takes the same text as `@chaos`.
+
+```bash
+java -jar $JMETER_HOME/lib/ext/jmeter-agent-<version>.jar chaos \
+  -t checkout.jmx -r -l results.jtl \
+  --context staging-cluster --namespace staging \
+  --fault "300 ms delay on payment for 2 min, p95 under 800 ms" \
+  --report chaos.md
+```
+
+| Exit code | Meaning |
+|---|---|
+| 0 | Passed, or a breaking point search held at every level |
+| 1 | The SLA broke, or a search found the breaking point |
+| 2 | Inconclusive, for example when the fault never landed or a server was lost |
+| 3 | Not started: wrong settings, no permission, or a server cannot be reached |
+
+- Leave out `-r` to run the load on that machine, or name servers with `-R`.
+- `jmeter.ai.chaos.enabled` and `jmeter.ai.chaos.namespaces` apply here too. Set them in `user.properties`, or with `-J`.
+- `--context` must match the cluster `kubectl` points to. Anything in `--fault` that is not understood stops the command.
+- `--dry-run` checks everything and prints the target pods, timeline and YAML without breaking anything.
+- With the default `--pods 1`, few requests may reach the broken pod, and p95 may not move. Use `--pods` to hit every pod when the app runs several.
+- Stopping the command removes the fault, writes the report and exits with 130 (Ctrl+C) or 143 (`SIGTERM`). If it is killed outright, Chaos Mesh ends the fault at its time limit.
+- `chaos --help` lists every option. Your own YAML file works only in the Chaos Test window.
+
 **Find the breaking point:** for network delay, packet loss and CPU load, set **Goal** to **Find the breaking point**, or type `@chaos find the breaking point for delay on payment, up to 500 ms`. Feather Wand measures one baseline, then raises the fault level by level in the same JMeter run. It removes the fault and checks recovery after each level, and stops at the first one that breaks the SLA. The result shows the last level that held, the level that broke, and p95 per request or transaction at each level. A search has 2 to 10 levels and always includes the highest one you set, unless a lower level breaks first.
 
 | Verdict | Meaning |

@@ -40,6 +40,16 @@ class RunPhasesTest {
     }
 
     @Test
+    void countsAResultWithoutTimesWhereItArrives() {
+        phases.begin();
+        now.set(2_000);
+        phases.advance(RunPhase.BASELINE);
+        phases.record("no times", new SampleResult(), true, false);
+
+        assertEquals(1, samples(phases.snapshot(), RunPhase.BASELINE));
+    }
+
+    @Test
     void unansweredKeepsRequestsSentBeforeRecovery() throws InterruptedException {
         phases.begin();
         phases.requestStarted("answered");

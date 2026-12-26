@@ -19,6 +19,7 @@ import java.util.Optional;
 import javax.swing.JPanel;
 import javax.swing.UIManager;
 import org.qainsights.jmeter.ai.chaos.ChaosLevels;
+import org.qainsights.jmeter.ai.chaos.ChaosReview;
 import org.qainsights.jmeter.ai.chaos.ChaosPlan;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
@@ -98,7 +99,7 @@ final class ChaosChart extends JPanel {
         drawRight(g, metrics, "0%", left - UiTokens.SPACE_1, bottom);
         drawRight(g, metrics, "100%", left - UiTokens.SPACE_1, (float) (bottom - errorHeight) + metrics.getAscent());
         for (int i = 0; i <= 4; i++) {
-            String label = clock(Math.round(seconds * i / 4));
+            String label = ChaosReview.clock(Math.round(seconds * i / 4));
             float x = (float) (left + width * i / 4);
             x -= i == 0 ? 0 : i == 4 ? metrics.stringWidth(label) : metrics.stringWidth(label) / 2f;
             g.drawString(label, x, bottom + UiTokens.SPACE_1 + metrics.getAscent());
@@ -205,9 +206,5 @@ final class ChaosChart extends JPanel {
 
     private static String millis(long value) {
         return value + " ms";
-    }
-
-    static String clock(long seconds) {
-        return seconds / 60 + ":" + (seconds % 60 < 10 ? "0" : "") + seconds % 60;
     }
 }

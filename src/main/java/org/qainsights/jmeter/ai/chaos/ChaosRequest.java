@@ -1,5 +1,6 @@
 package org.qainsights.jmeter.ai.chaos;
 
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.Locale;
 import java.util.Optional;
@@ -69,15 +70,17 @@ public record ChaosRequest(Optional<ChaosPreset> preset, Optional<Integer> amoun
             preset = ChaosPreset.POD_KILL;
         }
         Optional<Integer> amount = Optional.empty();
+        String unusable = "";
         if (preset != null && preset.hasAmount()) {
-            Optional<Long> value = preset == ChaosPreset.DELAY
-                    ? reader.take(MILLIS).map(m -> millis(m.group(1), m.group(2)))
-                    : reader.take(PERCENT).map(m -> (long) Double.parseDouble(m.group(1)));
-            int max = preset.maxAmount();
-            amount = value.map(v -> (int) Math.max(1, Math.min(max, v)));
+            Optional<Matcher> given = reader.take(preset == ChaosPreset.DELAY ? MILLIS : PERCENT);
+            if (given.isPresent()) {
+                double value = value(given.get());
+                amount = Optional.of(allowed(preset, value));
+                unusable = amount.get() == value ? "" : given.get().group().trim();
+            }
         }
         Optional<ChaosLevels.Range> search = Optional.empty();
-        String unread = reader.leftover();
+        String unread = (reader.leftover() + " " + unusable).trim();
         if (breakingPoint) {
             preset = preset == null ? ChaosPreset.DELAY : preset;
             try {
@@ -114,21 +117,38 @@ public record ChaosRequest(Optional<ChaosPreset> preset, Optional<Integer> amoun
         if (percent == (preset == ChaosPreset.DELAY)) {
             throw new IllegalArgumentException("Wrong unit");
         }
-        long value = percent ? (long) Double.parseDouble(given.get().group(1))
-                : millis(given.get().group(1), given.get().group(2));
+        double value = value(given.get());
+        if (allowed(preset, value) != value) {
+            throw new IllegalArgumentException("Not a level " + preset + " can have");
+        }
+        return (int) value;
+    }
+
+    /** The nearest whole amount the fault can have. */
+    private static int allowed(ChaosPreset preset, double value) {
         return (int) Math.max(1, Math.min(preset.maxAmount(), value));
     }
 
+    /** Milliseconds, or percent when there is no unit of time. */
+    private static double value(Matcher given) {
+        boolean percent = given.groupCount() < 2 || given.group(2).equals("%");
+        return percent ? Double.parseDouble(given.group(1)) : exactMillis(given.group(1), given.group(2));
+    }
+
     private static long millis(String amount, String unit) {
-        double value = Double.parseDouble(amount);
+        return (long) exactMillis(amount, unit);
+    }
+
+    private static double exactMillis(String amount, String unit) {
+        BigDecimal value = new BigDecimal(amount);
         if (unit.startsWith("ms") || unit.startsWith("milli")) {
-            return (long) value;
+            return value.doubleValue();
         }
-        return (long) (value * switch (unit.charAt(0)) {
+        return value.multiply(BigDecimal.valueOf(switch (unit.charAt(0)) {
             case 's' -> 1000;
             case 'm' -> 60_000;
             default -> 3_600_000;
-        });
+        })).doubleValue();
     }
 
     private static final class Reader {

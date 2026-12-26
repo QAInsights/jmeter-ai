@@ -20,7 +20,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
-import java.util.stream.Collectors;
 import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
 import javax.swing.JComponent;
@@ -40,12 +39,12 @@ import org.apache.jorphan.gui.JMeterUIDefaults;
 import org.qainsights.jmeter.ai.chaos.BreakingPoint;
 import org.qainsights.jmeter.ai.chaos.ChaosApp;
 import org.qainsights.jmeter.ai.chaos.ChaosException;
-import org.qainsights.jmeter.ai.chaos.ChaosExperiment;
 import org.qainsights.jmeter.ai.chaos.ChaosLevels;
 import org.qainsights.jmeter.ai.chaos.ChaosMesh;
 import org.qainsights.jmeter.ai.chaos.ChaosPlan;
 import org.qainsights.jmeter.ai.chaos.ChaosPolicy;
 import org.qainsights.jmeter.ai.chaos.ChaosRequest;
+import org.qainsights.jmeter.ai.chaos.ChaosReview;
 import org.qainsights.jmeter.ai.chaos.ChaosSla;
 import org.qainsights.jmeter.ai.chaos.ChaosTest;
 import org.qainsights.jmeter.ai.chaos.ChaosVerdict;
@@ -53,7 +52,6 @@ import org.qainsights.jmeter.ai.chaos.GuiLoadRun;
 import org.qainsights.jmeter.ai.chaos.LoadCheck;
 import org.qainsights.jmeter.ai.chaos.LoadRun;
 import org.qainsights.jmeter.ai.chaos.RemoteLoadRun;
-import org.qainsights.jmeter.ai.chaos.RemoteServers;
 import org.qainsights.jmeter.ai.gui.ds.DsButton;
 import org.qainsights.jmeter.ai.gui.ds.DsCard;
 import org.qainsights.jmeter.ai.gui.ds.DsConfirm;
@@ -82,18 +80,6 @@ final class ChaosTestDialog extends DsDialog {
     private static ChaosTestDialog open;
 
     private enum View { OFF, SETUP, REVIEW, RUN }
-
-    /** Everything the user approves on the review page. */
-    private record Review(ChaosLevels levels, List<ChaosExperiment> experiments, List<String> pods,
-                          List<String> servers) {
-        ChaosPlan plan() {
-            return levels.first();
-        }
-
-        String yaml() {
-            return experiments.stream().map(ChaosExperiment::yaml).collect(Collectors.joining("---\n"));
-        }
-    }
 
     private final ChaosPolicy policy;
     private final ChaosMesh mesh;
@@ -128,7 +114,7 @@ final class ChaosTestDialog extends DsDialog {
     private View view = View.SETUP;
     private String context = "";
     private int request;
-    private Review reviewed;
+    private ChaosReview reviewed;
     private ChaosTest test;
     private ChaosVerdict verdict;
 
@@ -352,37 +338,19 @@ final class ChaosTestDialog extends DsDialog {
             return;
         }
         ChaosLevels levels;
-        List<ChaosExperiment> experiments;
         try {
             levels = setup.levels(context);
-            experiments = levels.plans().stream().map(ChaosPlan::experiment).toList();
         } catch (IllegalArgumentException e) {
             say(e.getMessage() + ".");
             return;
         }
-        ChaosPlan plan = levels.first();
         List<String> warnings = new ArrayList<>(LoadCheck.openPlan(levels.loadNeeded()));
         List<String> servers = setup.servers();
         if (!servers.isEmpty()) {
-            warnings.add("Set a response timeout on your requests. JMeter servers do not report requests that never "
-                    + "get an answer, and with an Open Model Thread Group they can go unnoticed.");
+            warnings.add(LoadCheck.ON_SERVERS);
         }
         clusterLabel.setText("Checking permissions and matching pods...");
-        ask(() -> {
-            if (!servers.isEmpty()) {
-                RemoteServers.requireReachable(servers);
-            }
-            List<String> problems = mesh.problems(context, plan.target().namespace(), plan.kind());
-            if (!problems.isEmpty()) {
-                throw new ChaosException(String.join("\n", problems));
-            }
-            List<String> pods = mesh.matchingPods(context, plan.target());
-            if (pods.isEmpty()) {
-                throw new ChaosException("No running pod matches this target.");
-            }
-            experiments.forEach(mesh::validate);
-            return new Review(levels, experiments, pods, servers);
-        }, ready -> {
+        ask(() -> ChaosReview.check(mesh, levels, servers), ready -> {
             reviewed = ready;
             showReview(warnings);
             clusterLabel.setText("Cluster: " + context);
@@ -392,36 +360,10 @@ final class ChaosTestDialog extends DsDialog {
 
     private void showReview(List<String> warnings) {
         ChaosPlan plan = reviewed.plan();
-        List<String> pods = reviewed.pods();
         reviewPage.removeAll();
-        List<String> facts = new ArrayList<>(List.of(
-                "Cluster: " + plan.context(),
-                "Namespace: " + plan.target().namespace(),
-                reviewed.levels().isSearch() ? setup.faultName() + ": " + reviewed.levels().describe()
-                        + ", one at a time until the SLA breaks"
-                        : "Fault: " + plan.kind().describe(),
-                "Hits " + Math.min(plan.target().pods(), pods.size()) + " of these " + pods.size() + ": "
-                        + String.join(", ", pods),
-                "Timeline: " + plan.warmUp().toSeconds() + " s warm-up, " + plan.baseline().toSeconds()
-                        + " s baseline, " + (reviewed.levels().isSearch() ? "then per level " : "")
-                        + plan.fault().toSeconds() + " s fault, " + plan.recovery().toSeconds() + " s recovery"
-                        + (reviewed.levels().isSearch() ? ". Up to " + ChaosChart.clock(
-                                reviewed.levels().total().toSeconds()) + " minutes in all" : ""),
-                "SLA: p95 up to " + plan.sla().p95Millis() + " ms and errors up to "
-                        + ChaosVerdict.percent(plan.sla().maxErrorPercent()) + ", "
-                        + plan.sla().scope().toString().toLowerCase(java.util.Locale.ROOT)));
-        List<String> servers = reviewed.servers();
-        if (!servers.isEmpty()) {
-            facts.add("Load: JMeter " + (servers.size() == 1 ? "server " : "servers ") + String.join(", ", servers)
-                    + (servers.size() == 1 ? "" : ". Each runs the full plan, so the load is " + servers.size()
-                            + " times what the plan says"));
-        }
-        if (plan.timeLimit() != null) {
-            facts.add("If JMeter crashes, Chaos Mesh ends the fault by itself after " + plan.timeLimit().toSeconds()
-                    + " s.");
-        }
         addCard(reviewPage, DsCard.Variant.SUBTLE, "What will happen",
-                styles.text(String.join("\n", facts), ThemeColors::foreground));
+                styles.text(String.join("\n", reviewed.facts(setup.faultName())),
+                        ThemeColors::foreground));
         if (!plan.kind().reversible()) {
             addCard(reviewPage, DsCard.Variant.ERROR, "This cannot be undone", styles.text(
                     "The pods are killed once and at once. Stop chaos cannot bring them back: recovery depends on "
@@ -478,7 +420,7 @@ final class ChaosTestDialog extends DsDialog {
         phasePill.setTone(test.faultMayBeActive() ? DsPill.Tone.ERROR : DsPill.Tone.ACCENT);
         String pods = test.affectedPods().isEmpty() ? "" : "Hit: "
                 + String.join(", ", new TreeSet<>(test.affectedPods()));
-        String time = left.isZero() ? "" : ChaosChart.clock(left.toSeconds() + 1) + " left";
+        String time = left.isZero() ? "" : ChaosReview.clock(left.toSeconds() + 1) + " left";
         progress.setText(time.isEmpty() || pods.isEmpty() ? time + pods : time + "   " + pods);
         List<RunPhasesSnapshot> runs = new ArrayList<>(test.steps().stream().map(ChaosTest.Step::run).toList());
         if (running()) {

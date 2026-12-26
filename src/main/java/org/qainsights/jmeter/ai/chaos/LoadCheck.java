@@ -7,12 +7,30 @@ import org.apache.jmeter.control.LoopController;
 import org.apache.jmeter.gui.GuiPackage;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.apache.jmeter.threads.AbstractThreadGroup;
+import org.apache.jmeter.threads.PostThreadGroup;
+import org.apache.jmeter.threads.SetupThreadGroup;
 import org.apache.jmeter.threads.ThreadGroup;
+import org.apache.jorphan.collections.HashTree;
+import org.apache.jorphan.collections.SearchByClass;
 
 /** Points out load settings that would spoil a chaos test before it runs. */
 public final class LoadCheck {
 
+    public static final String ON_SERVERS = "Set a response timeout on your requests. JMeter servers do not report "
+            + "requests that never get an answer, and with an Open Model Thread Group they can go unnoticed.";
+
     private LoadCheck() {
+    }
+
+    /** @param plan as JMeter runs it, without disabled elements */
+    public static List<String> plan(HashTree plan, Duration needed) {
+        SearchByClass<AbstractThreadGroup> groups = new SearchByClass<>(AbstractThreadGroup.class);
+        plan.traverse(groups);
+        return warnings(groups.getSearchResults().stream().filter(group -> !isSetUpOrTearDown(group)).toList(), needed);
+    }
+
+    private static boolean isSetUpOrTearDown(Object group) {
+        return group instanceof SetupThreadGroup || group instanceof PostThreadGroup;
     }
 
     /** Reads the plan open in JMeter; call on the Swing thread. */
@@ -23,9 +41,7 @@ public final class LoadCheck {
         }
         List<AbstractThreadGroup> groups = new ArrayList<>();
         for (JMeterTreeNode node : gui.getTreeModel().getNodesOfType(AbstractThreadGroup.class)) {
-            boolean setUpOrTearDown = node.getTestElement() instanceof org.apache.jmeter.threads.SetupThreadGroup
-                    || node.getTestElement() instanceof org.apache.jmeter.threads.PostThreadGroup;
-            if (node.isEnabled() && !setUpOrTearDown) {
+            if (node.isEnabled() && !isSetUpOrTearDown(node.getTestElement())) {
                 groups.add((AbstractThreadGroup) node.getTestElement());
             }
         }

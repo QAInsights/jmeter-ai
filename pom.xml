@@ -474,6 +474,7 @@
                                 <transformer implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
                                     <manifestEntries>
                                         <JMeter-Skip-Class-Scanning>true</JMeter-Skip-Class-Scanning>
+                                        <Main-Class>org.qainsights.jmeter.ai.CommandLine</Main-Class>
                                     </manifestEntries>
                                 </transformer>
                             </transformers>
