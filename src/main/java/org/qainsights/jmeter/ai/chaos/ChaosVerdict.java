@@ -150,6 +150,8 @@ public record ChaosVerdict(Outcome outcome, String reason, List<Row> rows, List<
         Set<String> names = new TreeSet<>(baseline.keySet());
         names.addAll(fault.keySet());
         names.addAll(recovery.keySet());
+        names.addAll(sla.named(run.phase(RunPhase.INJECTING)).keySet());
+        names.addAll(sla.named(run.phase(RunPhase.RECOVERING)).keySet());
         return names.stream()
                 .map(name -> new Row(name, baseline.get(name), fault.get(name), recovery.get(name),
                         duringFault(sla, run, name), sla.check(recovery.get(name))))

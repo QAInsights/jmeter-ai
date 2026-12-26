@@ -127,6 +127,14 @@ class ChaosTestTest {
     }
 
     @Test
+    void fails_whenANameSeenOnlyWhileTheFaultStartsBreaks() {
+        load.phase(RunPhase.INJECTING, Map.of("Refund", stats(20, 20, 60)));
+        ChaosVerdict verdict = run(plan(new ChaosFault.PodKill()));
+
+        assertEquals("The SLA broke during the fault for Refund.", verdict.reason());
+    }
+
+    @Test
     void sla_allowsExactlyItsErrorLimit() {
         ChaosSla sla = new ChaosSla(800, 7, ChaosSla.Scope.REQUESTS);
         assertEquals(ChaosSla.Result.MET, sla.check(stats(100, 7, 60)));
