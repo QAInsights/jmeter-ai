@@ -127,6 +127,32 @@ class SmokeRunCaptureTest {
     }
 
     @Test
+    void laterPhasesKeepTransactionFailuresTheWholeRunHasNoRoomFor() {
+        var phases = new RunPhases();
+        phases.begin();
+        var capture = new SmokeRunCapture(TestPlanContext.NONE, Source.MANUAL, phases);
+        var early = new SampleResult(System.currentTimeMillis() - 60_000, 1);
+        for (int i = 0; i < SmokeRunCapture.MAX_LABELS; i++) {
+            early.setSampleLabel("early-" + i);
+            early.setSuccessful(true);
+            capture.recordTransaction(early, null);
+        }
+        phases.advance(RunPhase.FAULT);
+        var wrapper = SampleResult.createTestSample(System.currentTimeMillis(), System.currentTimeMillis() + 5);
+        wrapper.setSampleLabel("late");
+        wrapper.setSuccessful(true);
+        var failure = SmokeRunCapture.failingRequest(sample("Pay", 5, false, "503"));
+        capture.recordTransactionFailure(wrapper, failure);
+        capture.recordTransactionFailure(wrapper, failure);
+        capture.recordTransaction(wrapper, null);
+
+        var late = phases.snapshot().phase(RunPhase.FAULT).orElseThrow().transactions().get("late");
+        assertEquals(1, late.samples());
+        assertEquals(1, late.jmeterErrors());
+        assertEquals(1, capture.snapshot(false).untrackedTransactionSamples());
+    }
+
+    @Test
     void subscriptionsCanBeClosedIndependently() {
         var snapshot = new SmokeRunCapture(TestPlanContext.NONE, Source.MANUAL).snapshot(false);
         var received = new ArrayList<SmokeRunSnapshot>();

@@ -118,19 +118,21 @@ final class SmokeRunCapture {
     synchronized void recordTransactionFailure(SampleResult result, FailingRequest failure) {
         hasTransactionFailures = true;
         TransactionStats transaction = transactionStats(result);
-        if (transaction != null) {
-            // In mixed nesting JMeter can emit a successful default wrapper around a failed request.
-            // More than one scoped listener may see the same wrapper for controllers with the same label.
-            if (result.isSuccessful()) {
-                var previous = correctedDefaultTransaction.get();
-                if (previous == null || previous.get() != result) {
+        // In mixed nesting JMeter can emit a successful default wrapper around a failed request.
+        // More than one scoped listener may see the same wrapper for controllers with the same label.
+        if (result.isSuccessful()) {
+            var previous = correctedDefaultTransaction.get();
+            if (previous == null || previous.get() != result) {
+                if (transaction != null) {
                     transaction.errors++;
-                    if (phases != null) {
-                        phases.failTransaction(clean(result.getSampleLabel()), result);
-                    }
-                    correctedDefaultTransaction.set(new WeakReference<>(result));
                 }
+                if (phases != null) {
+                    phases.failTransaction(clean(result.getSampleLabel()), result);
+                }
+                correctedDefaultTransaction.set(new WeakReference<>(result));
             }
+        }
+        if (transaction != null) {
             transaction.recordFailure(failure);
         }
     }
