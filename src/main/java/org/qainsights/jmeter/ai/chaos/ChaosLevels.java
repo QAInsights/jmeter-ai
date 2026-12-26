@@ -25,15 +25,16 @@ public record ChaosLevels(List<ChaosPlan> plans) {
                 throw new IllegalArgumentException("A search needs at least 2 levels: raise the highest level or "
                         + "lower the step");
             }
-            if ((to - from) / step + 1 > MAX) {
+            if ((to - from - 1) / step + 2 > MAX) {
                 throw new IllegalArgumentException("A search has at most " + MAX + " levels: use a larger step or a "
                         + "smaller range");
             }
         }
 
+        /** The highest level is always tried, even when the last step to it is smaller. */
         public List<Integer> amounts() {
-            return IntStream.iterate(from, amount -> amount <= to, amount -> amount + step).boxed()
-                    .toList();
+            return IntStream.concat(IntStream.iterate(from, amount -> amount < to, amount -> amount + step),
+                    IntStream.of(to)).boxed().toList();
         }
 
         /** Fills in what was not asked for. Missing values are 0. */

@@ -621,7 +621,7 @@ jmeter.ai.chaos.namespaces=staging
 | Pod kill | Kills the pod once. This cannot be undone |
 | Your own YAML file | Any `NetworkChaos`, `PodChaos`, `StressChaos`, `HTTPChaos`, `IOChaos`, `TimeChaos` or `DNSChaos` experiment |
 
-**Find the breaking point:** for network delay, packet loss and CPU load, set **Goal** to **Find the breaking point**, or type `@chaos find the breaking point for delay on payment, up to 500 ms`. Feather Wand measures one baseline, then raises the fault level by level in the same JMeter run. It removes the fault and checks recovery after each level, and stops at the first one that breaks the SLA. The result shows the last level that held, the level that broke, and p95 per request or transaction at each level. A search has 2 to 10 levels.
+**Find the breaking point:** for network delay, packet loss and CPU load, set **Goal** to **Find the breaking point**, or type `@chaos find the breaking point for delay on payment, up to 500 ms`. Feather Wand measures one baseline, then raises the fault level by level in the same JMeter run. It removes the fault and checks recovery after each level, and stops at the first one that breaks the SLA. The result shows the last level that held, the level that broke, and p95 per request or transaction at each level. A search has 2 to 10 levels and always includes the highest one you set, unless a lower level breaks first.
 
 | Verdict | Meaning |
 |---|---|

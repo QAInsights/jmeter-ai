@@ -91,6 +91,13 @@ class ChaosInputTest {
     }
 
     @Test
+    void search_alwaysTriesTheHighestLevel() {
+        assertEquals(List.of(20, 40, 60, 80, 97), ChaosLevels.Range.spread(ChaosPreset.CPU, 0, 0, 97).amounts());
+        assertEquals(List.of(100, 200, 300), new ChaosLevels.Range(100, 100, 300).amounts());
+        assertThrows(IllegalArgumentException.class, () -> new ChaosLevels.Range(1, 10, 92));
+    }
+
+    @Test
     void request_refusesASearchWithoutLevels() {
         ChaosRequest request = ChaosRequest.parse("@chaos find the breaking point for pod failure on payment");
         assertEquals(Optional.empty(), request.search());
