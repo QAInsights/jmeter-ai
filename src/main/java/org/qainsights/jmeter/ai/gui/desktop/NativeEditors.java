@@ -29,6 +29,7 @@ import org.apache.jmeter.visualizers.SearchTreePanel;
 import org.apache.jmeter.visualizers.ViewResultsFullVisualizer;
 import org.apache.jorphan.gui.ui.TextComponentUI;
 import org.fife.ui.rsyntaxtextarea.RSyntaxTextArea;
+import org.fife.ui.rsyntaxtextarea.SyntaxScheme;
 import org.fife.ui.rsyntaxtextarea.Theme;
 import org.qainsights.jmeter.ai.gui.BrandLogo;
 import org.qainsights.jmeter.ai.gui.FeatherWandToolbar;
@@ -235,16 +236,14 @@ final class NativeEditors {
         enhanced.bgColor = ThemeColors.codeBackground();
         enhanced.caretColor = ThemeColors.foreground();
         enhanced.currentLineHighlight = ThemeColors.subtleSurface();
-        enhanced.apply(area);
-        area.setForeground(ThemeColors.foreground());
+        applyCodeTheme(area, enhanced);
         // JMeter reapplies the native syntax theme when docking refreshes the
         // editor. Wait for that update (including native zoom) to finish.
         PropertyChangeListener fonts = event -> {
             if (!enhanced.baseFont.equals(event.getNewValue())) {
                 SwingUtilities.invokeLater(() -> {
                     if (active && !enhanced.baseFont.equals(area.getFont())) {
-                        enhanced.apply(area);
-                        area.setForeground(ThemeColors.foreground());
+                        applyCodeTheme(area, enhanced);
                     }
                 });
             }
@@ -255,6 +254,15 @@ final class NativeEditors {
             original.apply(area);
             area.setForeground(foreground);
         });
+    }
+
+    private static void applyCodeTheme(RSyntaxTextArea area, Theme enhanced) {
+        // Theme.apply changes the font (mutating the installed token styles)
+        // then installs its own scheme by reference. Isolate both snapshots.
+        area.setSyntaxScheme((SyntaxScheme) area.getSyntaxScheme().clone());
+        enhanced.apply(area);
+        enhanced.scheme = (SyntaxScheme) enhanced.scheme.clone();
+        area.setForeground(ThemeColors.foreground());
     }
 
     private Theme codeTheme(RSyntaxTextArea area) {
