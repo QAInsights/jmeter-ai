@@ -54,6 +54,15 @@ final class LastRunPanel extends JPanel {
         });
         table.getAccessibleContext().setAccessibleName("Last run, select a request to locate it in the test plan");
         add(scroll);
+        // The panel belongs to the frame. Keep its snapshot current even
+        // when the user hides the table or switches to classic for a run.
+        events = SmokeRunEvents.subscribe(snapshot -> SwingUtilities.invokeLater(() -> {
+            if (events != null && snapshot.plan().matchesOpenPlan()) {
+                run = snapshot;
+                if (getParent() != null) render();
+            }
+        }));
+        tree.getModel().addTreeModelListener(plans);
     }
 
     void attach(Appearance style) {
@@ -63,18 +72,11 @@ final class LastRunPanel extends JPanel {
         DsScrollPane.style(scroll);
         table.setRowHeight(style.rowHeight());
         table.getColumnModel().getColumn(0).setPreferredWidth(WELCOME_MIN_WIDTH);
-        events = SmokeRunEvents.subscribe(snapshot -> SwingUtilities.invokeLater(() -> {
-            if (events != null && snapshot.plan().matchesOpenPlan()) {
-                run = snapshot;
-                render();
-            }
-        }));
-        tree.getModel().addTreeModelListener(plans);
         checkPlan();
         render();
     }
 
-    void detach() {
+    void close() {
         tree.getModel().removeTreeModelListener(plans);
         if (events != null) events.close();
         events = null;

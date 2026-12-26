@@ -75,6 +75,7 @@ public final class EnhancedUi {
         frame.addWindowListener(new WindowAdapter() {
             @Override public void windowClosed(WindowEvent event) {
                 ActionRouter.getInstance().removePreActionListener(LookAndFeelCommand.class, nativeTheme);
+                results.close();
                 change(false, appearance, false);
             }
         });

@@ -65,10 +65,7 @@ final class Workspace {
         if (style.lastRun() && bar.getParent() instanceof JPanel panel
                 && panel.getLayout() instanceof BorderLayout layout && layout.getLayoutComponent(BorderLayout.SOUTH) == null) {
             panel.add(results, BorderLayout.SOUTH);
-            restore.push(() -> {
-                results.detach();
-                panel.remove(results);
-            });
+            restore.push(() -> panel.remove(results));
             results.attach(style);
         }
         shortcuts(zoom, settings);
