@@ -19,6 +19,7 @@ import org.qainsights.jmeter.ai.chaos.BreakingPoint;
 import org.qainsights.jmeter.ai.chaos.ChaosException;
 import org.qainsights.jmeter.ai.chaos.ChaosLevels;
 import org.qainsights.jmeter.ai.chaos.ChaosMesh;
+import org.qainsights.jmeter.ai.chaos.ChaosPlan;
 import org.qainsights.jmeter.ai.chaos.ChaosPolicy;
 import org.qainsights.jmeter.ai.chaos.ChaosReview;
 import org.qainsights.jmeter.ai.chaos.ChaosTest;
@@ -38,8 +39,8 @@ public final class ChaosCommand {
     static final int NOT_STARTED = 3;
 
     private static final Duration LAST_RESULTS = Duration.ofSeconds(20);
-    /** Longer than removing a fault may take. */
-    private static final Duration CLEANUP = Duration.ofSeconds(60);
+    /** Longer than removing a fault, collecting the last results and writing the report may take. */
+    private static final Duration FINISH = Duration.ofSeconds(60).plus(LAST_RESULTS);
 
     private final PrintStream out;
     private final ExtraClasspath classpath;
@@ -97,10 +98,26 @@ public final class ChaosCommand {
         LoadRun load = servers.isEmpty() ? new LocalLoadRun(plan, GuiLoadRun.phases(levels.total(), p95Limit))
                 : new RemoteLoadRun(servers, () -> plan, options.serverProperties(), levels.total(), p95Limit);
         ChaosTest test = new ChaosTest(levels, review.experiments(), mesh, load);
-        ChaosVerdict verdict = runUntilDone(test, load);
+        CountDownLatch finished = new CountDownLatch(1);
+        Thread onKill = new Thread(() -> stop(test, finished), "chaos-stop");
+        Runtime.getRuntime().addShutdownHook(onKill);
+        try {
+            ChaosVerdict verdict = runUntilDone(test, load);
+            report(options, levels, test, verdict, review.plan());
+            return load.snapshot().phases().isEmpty() ? NOT_STARTED : exitCode(verdict.outcome());
+        } finally {
+            finished.countDown();
+            try {
+                Runtime.getRuntime().removeShutdownHook(onKill);
+            } catch (IllegalStateException e) {
+                // Being killed; Java then exits with the signal's code.
+            }
+        }
+    }
 
+    private void report(ChaosOptions options, ChaosLevels levels, ChaosTest test, ChaosVerdict verdict, ChaosPlan plan) {
         String report = levels.isSearch() && !test.steps().isEmpty() ? new BreakingPoint(levels, test.steps()).markdown()
-                : verdict.markdown(review.plan());
+                : verdict.markdown(plan);
         out.println("\n" + report);
         if (!verdict.cleanupProblem().isEmpty()) {
             System.err.println("THE FAULT MAY STILL BE ACTIVE: " + verdict.cleanupProblem());
@@ -112,7 +129,17 @@ public final class ChaosCommand {
                 System.err.println("The report could not be written: " + e);
             }
         }
-        return load.snapshot().phases().isEmpty() ? NOT_STARTED : exitCode(verdict.outcome());
+    }
+
+    /** Keeps Java alive after a signal until the run has removed the fault and written its report. */
+    private static void stop(ChaosTest test, CountDownLatch finished) {
+        System.err.println("Stopping: removing the fault first.");
+        test.cancel();
+        try {
+            finished.await(FINISH.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     static int exitCode(ChaosVerdict.Outcome outcome) {
@@ -124,35 +151,20 @@ public final class ChaosCommand {
     }
 
     private ChaosVerdict runUntilDone(ChaosTest test, LoadRun load) {
-        CountDownLatch done = new CountDownLatch(1);
         Thread progress = new Thread(() -> showProgress(test), "chaos-progress");
         progress.setDaemon(true);
         progress.start();
-        Thread onKill = new Thread(() -> {
-            System.err.println("Stopping: removing the fault first.");
-            test.cancel();
-            try {
-                done.await(CLEANUP.toMillis(), TimeUnit.MILLISECONDS);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
-        }, "chaos-stop");
-        Runtime.getRuntime().addShutdownHook(onKill);
         try {
             ChaosVerdict verdict = test.run();
             if (!verdict.cleanupProblem().isEmpty()) {
                 verdict = verdict.withCleanupProblem(test.retryCleanup());
             }
             progress.interrupt();
-            done.countDown();
             load.awaitEnd(LAST_RESULTS);
-            Runtime.getRuntime().removeShutdownHook(onKill);
             return verdict;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new ChaosException("The chaos test was interrupted.", e);
-        } finally {
-            done.countDown();
         }
     }
 
