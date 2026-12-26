@@ -50,7 +50,15 @@ public record SmokeRunSnapshot(UUID runId, TestPlanContext plan, Source source, 
     }
 
     public SmokeRunSnapshot asFinalFixCheck() {
-        return new SmokeRunSnapshot(runId, plan, Source.FIX_FINAL, startedAt, samples, usersStarted,
+        return copy(plan, Source.FIX_FINAL);
+    }
+
+    public SmokeRunSnapshot afterFirstSave() {
+        return plan.matchesFirstSave() ? copy(TestPlanContext.currentForRun(), source) : this;
+    }
+
+    private SmokeRunSnapshot copy(TestPlanContext context, Source runSource) {
+        return new SmokeRunSnapshot(runId, context, runSource, startedAt, samples, usersStarted,
                 peakActiveThreads, jmeterErrors, softFailures, timedOut, stopped, latency, samplers, topFailures,
                 untrackedSamplerSamples, transactions, untrackedTransactionSamples, hasTransactionFailures);
     }

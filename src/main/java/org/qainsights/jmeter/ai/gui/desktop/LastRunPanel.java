@@ -60,8 +60,9 @@ final class LastRunPanel extends JPanel {
         // The panel belongs to the frame. Keep its snapshot current even
         // when the user hides the table or switches to classic for a run.
         events = SmokeRunEvents.subscribe(snapshot -> SwingUtilities.invokeLater(() -> {
-            if (events != null && snapshot.plan().matchesOpenPlan()) {
-                run = snapshot;
+            var completed = snapshot.afterFirstSave();
+            if (events != null && completed.plan().matchesOpenPlan()) {
+                run = completed;
                 if (getParent() != null) render();
             }
         }));
@@ -86,7 +87,9 @@ final class LastRunPanel extends JPanel {
     }
 
     private void checkPlan() {
-        if (run != null && !run.plan().matchesOpenPlan()) {
+        if (run == null) return;
+        run = run.afterFirstSave();
+        if (!run.plan().matchesOpenPlan()) {
             run = null;
             setVisible(false);
         }

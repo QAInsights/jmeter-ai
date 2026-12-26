@@ -25,8 +25,14 @@ class TestPlanContextTest {
             assertEquals("Renamed plan", renamed.displayName());
             assertEquals(original.key(), renamed.key());
             assertEquals(renamed, TestPlanContext.current());
+            assertFalse(original.matchesFirstSave());
+            when(gui.getTestPlanFile()).thenReturn("saved.jmx");
+            assertTrue(original.matchesFirstSave());
+            assertFalse(TestPlanContext.currentForRun().matchesFirstSave());
 
             when(gui.getTreeModel()).thenReturn(new JMeterTreeModel());
+            assertFalse(original.matchesFirstSave());
+            when(gui.getTestPlanFile()).thenReturn(null);
             assertNotEquals(original.key(), TestPlanContext.currentForRun().key());
         }
     }
