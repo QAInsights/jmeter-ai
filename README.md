@@ -55,7 +55,9 @@ Check your plan locally with [Workload Preflight](#workload-preflight), extract 
 - [Claude Code subscriptions](#-using-feather-wand-with-claude-code)
 - [OpenCode subscriptions](#-using-feather-wand-with-opencode)
 - [Modern Chat UI & Model Picker](#-modern-chat-ui--model-picker)
+- [Enhanced UI](#-enhanced-ui)
 - [Special Commands](#-special-commands)
+- [Chaos Test](#chaos-details)
 - [Agent Mode](#-agent-mode)
 - [Connectors](#-connectors)
 - [MCP Server](#-feather-wand-as-an-mcp-server)
@@ -87,7 +89,8 @@ Check your plan locally with [Workload Preflight](#workload-preflight), extract 
 | 🧹 **Smart Refactoring** | Right-click in the [JSR223 editor](./images/Feather-Wand-JSR223-Menu.png) to refactor, format, or inject functions with AI. |
 | 🔍 **Context-Aware Commands** | `@this`, `@testplan`, `@optimize`, `@lint`, `@wrap`, `@load`, `@chaos`, `@fix`, `@code`, `@usage`, each tailored to your test plan. |
 | 📈 **Workload Designer** | Describe sample or message rates, iterations, users and generator hosts. Preview the sampler mix and closed-model load shape, apply JMeter properties and copy a ready CLI command without an AI call. |
-| 🧪 **Chaos Test** | Break an app in Kubernetes with Chaos Mesh while your JMeter test runs, and find out whether the SLA held, or how much the app can take before it breaks. Off by default. See [`@chaos` Details](#chaos-details). |
+| 🧪 **Chaos Test** | Break an app in Kubernetes with Chaos Mesh while your JMeter test runs, and find out whether the SLA held, or how much the app can take before it breaks. Run the load from this machine, JMeter servers or CI, and ask AI to explain the result. Off by default. See [`@chaos` Details](#chaos-details). |
+| 🎨 **Enhanced UI** | Give JMeter light and dark modes, an accent color, bundled fonts, zoom, tree search and a **Last run** table. Off by default, and it switches on without a restart. See [Enhanced UI](#-enhanced-ui). |
 | 🔔 **Audio Chime** | Optional sound notification when AI finishes responding. |
 | 🐾 **Companion Pet** | A draggable animated pet that reacts to your test runs: cheers on success, frowns on failures. Pick from quill, glim, peacock, or monkey. |
 | 🤖 **Agent Mode** | AI autonomously edits your test plan through 26 tools with API-backed Claude, OpenAI, Gemini, DeepSeek, Grok, OpenRouter, Meta Muse, or the ChatGPT/Codex, Claude Code, and OpenCode CLI providers. |
@@ -202,7 +205,7 @@ Free entirely. `jmeter.ai.starter.url` overrides the OpenAI-compatible base URL
 
 ### Run your test plans headless in CI
 
-Feather Wand works in the JMeter GUI. To run the plans it builds in CI or on a load generator, use the [qainsights/jmeter](https://hub.docker.com/r/qainsights/jmeter) Docker image (multi-arch, Java 21, plugins installed at startup with `JMETER_PLUGINS`) or the [PerfAction](https://github.com/marketplace/actions/perfaction-for-jmeter) GitHub Action:
+Feather Wand works in the JMeter GUI. [Chaos Test](#chaos-details) also has its own command for CI. To run the plans it builds in CI or on a load generator, use the [qainsights/jmeter](https://hub.docker.com/r/qainsights/jmeter) Docker image (multi-arch, Java 21, plugins installed at startup with `JMETER_PLUGINS`) or the [PerfAction](https://github.com/marketplace/actions/perfaction-for-jmeter) GitHub Action:
 
 ```bash
 docker run --rm -v "$PWD:/jmeter" qainsights/jmeter:5.6.3 -n -t test-plan.jmx -l results.jtl -e -o report
@@ -500,6 +503,37 @@ The redesigned chat panel and dialogs share a unified design system (`ThemeColor
 - Open **More actions → Settings → Quick replies → Customize** to edit, reorder or restore up to seven shortcuts. The defaults are Yes, No, Continue, More detail, JMeter steps, Analyze metrics and Check load model. Each shortcut has a Lucide icon, a label of up to 20 characters and a message of up to 280 characters. **Save** stores them locally in `~/.jmeter-ai/quick-replies.json`.
 - Zooming scales user bubbles, assistant Markdown/headings/code blocks, thinking streams, tool activity, and route/triage cards together; live Darcula ↔ Light theme switches preserve active code and chat selections.
 
+## 🎨 Enhanced UI
+
+Enhanced UI restyles JMeter itself, not only the Feather Wand panel. It is off by default, does not need a restart, and does not change your test plans.
+
+<img src="./images/feather-wand-enhanced-ui.png" alt="JMeter with Enhanced UI in dark mode, showing tree search, the ramp-up preview and the Last run table" width="800">
+
+**Turn it on:** click the wand icon at the right end of the JMeter menu bar, or use **Enhanced UI** in Feather Wand Settings. Two more icons then appear beside it: the palette opens **Appearance**, and the moon or sun switches between light and dark. Click the wand again to go back to your JMeter theme.
+
+**What you can change:**
+
+- Light or dark mode, and the accent color
+- Interface font: Inter, Source Sans 3, Google Sans or Geist
+- Editor font: IBM Plex Mono, JetBrains Mono or Geist Mono
+- Font sizes, zoom from 80% to 130%, and compact or comfortable spacing
+
+**What it adds:**
+
+- **Find element** searches the test plan tree.
+- **Last run** lists samples, latency and errors for each request. Select one to find it in the tree.
+- A ramp-up preview in the Thread Group.
+
+| Shortcut | Action |
+|---|---|
+| **Ctrl** and **+** or **-** | Zoom in or out |
+| **Ctrl+0** | Reset zoom |
+| **Ctrl+,** | Open **Appearance** |
+
+Use **Cmd** instead of **Ctrl** on macOS. Your choices are saved in `user.properties`. See [Enhanced UI settings](docs/configuration.md#enhanced-ui-settings).
+
+---
+
 ## 🔍 Special Commands
 
 Type any of these directly in the chat box. All commands are context-aware and work with the currently selected test-plan element.
@@ -592,6 +626,8 @@ After editing, reopen Workload Designer for the same Thread Group, restore the w
 ### `@chaos` Details
 
 A chaos test breaks part of your app on purpose while JMeter sends load, then tells you whether the SLA held. Use it to check that one slow or missing service does not take a whole user journey down, or that pods come back quickly enough.
+
+<img src="./images/feather-wand-chaos-test.png" alt="A Chaos Test that failed because Pay went from a p95 of 3 ms to 306 ms during a 300 ms network delay, with the AI explanation beside it" width="800">
 
 **You need:** [Chaos Mesh](https://chaos-mesh.org/) in a Kubernetes test cluster, `kubectl` on your PATH with that cluster selected, and permission to create, read and delete Chaos Mesh experiments. Feather Wand never installs anything in the cluster.
 
@@ -1462,7 +1498,7 @@ Starting with v3.8.6, Feather Wand sends one small, anonymous usage ping per day
 | Field | Example | Notes |
 | --- | --- | --- |
 | Install ID | `3f1c9a2e-7b4d-4e8a-9c1f-2d5e6a7b8c9d` | Random UUID created once and stored in `~/.jmeter-ai/telemetry.json`. It is not derived from your machine, user name, or account. |
-| Plugin version | `4.1.1` | |
+| Plugin version | `4.2.0` | |
 | JMeter version | `5.6.3` | |
 | Java version | `17.0.12` | |
 | OS and CPU architecture | `Mac OS X`, `aarch64` | |
@@ -1525,7 +1561,7 @@ A complete ping looks like this:
 {
   "installId": "3f1c9a2e-7b4d-4e8a-9c1f-2d5e6a7b8c9d",
   "event": "daily",
-  "pluginVersion": "4.1.1",
+  "pluginVersion": "4.2.0",
   "jmeterVersion": "5.6.3",
   "javaVersion": "17.0.12",
   "os": "Mac OS X",

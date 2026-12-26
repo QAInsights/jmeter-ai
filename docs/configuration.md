@@ -391,6 +391,25 @@ See [`@chaos` Details](../README.md#chaos-details).
 | `jmeter.ai.chaos.allow.production` | Also allow clusters and namespaces whose name looks like production | `false` |
 | `jmeter.ai.chaos.kubectl.executable` | Path to `kubectl` when it is not on the PATH | `kubectl` |
 
+## Enhanced UI settings
+
+See [Enhanced UI](../README.md#-enhanced-ui). The **Appearance** window saves these for you.
+
+| Property | Description | Default |
+|---|---|---|
+| `jmeter.ai.ui.enhanced` | Turn on Enhanced UI | `false` |
+| `jmeter.ai.ui.enhanced.dark` | Dark mode | follows the JMeter theme |
+| `jmeter.ai.ui.enhanced.accent` | Accent color, as `#RRGGBB` | first preset |
+| `jmeter.ai.ui.enhanced.font` | `Inter`, `Source Sans 3`, `Google Sans` or `Geist` | `Inter` |
+| `jmeter.ai.ui.enhanced.size` | Interface font size, 12 to 18 | `14` |
+| `jmeter.ai.ui.enhanced.editor_font` | `IBM Plex Mono`, `JetBrains Mono` or `Geist Mono` | `IBM Plex Mono` |
+| `jmeter.ai.ui.enhanced.editor_size` | Editor font size, 11 to 22 | `15` |
+| `jmeter.ai.ui.enhanced.zoom` | Zoom percentage, 80 to 130 | `100` |
+| `jmeter.ai.ui.enhanced.compact` | Compact spacing | `true` |
+| `jmeter.ai.ui.enhanced.methods` | Show HTTP methods in the tree | `true` |
+| `jmeter.ai.ui.enhanced.guides` | Show tree guides | `true` |
+| `jmeter.ai.ui.enhanced.last_run` | Show the **Last run** table | `true` |
+
 ## Pet settings
 
 | Property | Description | Default |
