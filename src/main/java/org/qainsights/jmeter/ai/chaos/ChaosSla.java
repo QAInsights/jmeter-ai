@@ -1,5 +1,6 @@
 package org.qainsights.jmeter.ai.chaos;
 
+import java.math.BigDecimal;
 import java.util.Map;
 import java.util.Optional;
 import org.qainsights.jmeter.ai.smoke.RunPhasesSnapshot.PhaseResult;
@@ -53,6 +54,12 @@ public record ChaosSla(long p95Millis, double maxErrorPercent, Scope scope) {
                 .orElse(Map.of());
     }
 
+    /** Compared exactly: as doubles, 7 errors in 100 are more than 7%. */
+    static boolean exceeds(long errors, long samples, double percent) {
+        return BigDecimal.valueOf(errors).scaleByPowerOfTen(2)
+                .compareTo(BigDecimal.valueOf(percent).multiply(BigDecimal.valueOf(samples))) > 0;
+    }
+
     /** Shows a break even when a stalled app answers too rarely for a p95. */
     boolean allTooSlow(Stats stats) {
         return stats.samples() >= MIN_SLOW_SAMPLES && stats.minMillis() > p95Millis;
@@ -62,7 +69,7 @@ public record ChaosSla(long p95Millis, double maxErrorPercent, Scope scope) {
         if (stats == null) {
             return Result.UNKNOWN;
         }
-        if (stats.samples() >= MIN_ERROR_SAMPLES && stats.errorRate() * 100 > maxErrorPercent) {
+        if (stats.samples() >= MIN_ERROR_SAMPLES && exceeds(stats.jmeterErrors(), stats.samples(), maxErrorPercent)) {
             return Result.BROKEN;
         }
         if (allTooSlow(stats)) {

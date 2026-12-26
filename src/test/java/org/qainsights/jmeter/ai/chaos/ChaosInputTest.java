@@ -54,6 +54,20 @@ class ChaosInputTest {
     }
 
     @Test
+    void request_doesNotReadTheFaultFromTheAppName() {
+        ChaosRequest request = ChaosRequest.parse("@chaos pod failure on cpu-service");
+        assertEquals(Optional.of(ChaosPreset.POD_FAILURE), request.preset());
+        assertEquals(Optional.of("cpu-service"), request.app());
+        assertEquals(Optional.of(300), ChaosRequest.parse("@chaos raise latency to 300 ms on cart").amount());
+    }
+
+    @Test
+    void yaml_refusesPodsThatAreNotRunning() {
+        String pending = YAML.replace("  selector:\n", "  selector:\n    podPhaseSelectors: [Pending]\n");
+        assertThrows(IllegalArgumentException.class, () -> ChaosYaml.parse(pending));
+    }
+
+    @Test
     void request_reportsWhatItCouldNotRead() {
         assertEquals("disk", ChaosRequest.parse("@chaos fill disk on cart").unread().replace("fill ", ""));
         assertEquals("", ChaosRequest.parse("@chaos").unread());

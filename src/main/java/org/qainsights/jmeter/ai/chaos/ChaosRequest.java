@@ -20,7 +20,8 @@ public record ChaosRequest(Optional<ChaosPreset> preset, Optional<Integer> amoun
     private static final Pattern P95 = Pattern.compile("\\bp95\\s*(?:is\\s+)?" + LIMIT + TIME);
     private static final Pattern ERRORS = Pattern.compile("\\berrors?(?:\\s+rate)?\\s*" + LIMIT + NUMBER + "%");
     private static final Pattern DURATION = Pattern.compile("\\bfor\\s+" + TIME);
-    private static final Pattern APP = Pattern.compile("\\b(?:on|in|to|against)\\s+(?:the\\s+)?([a-z0-9][a-z0-9._-]*)");
+    private static final Pattern APP = Pattern.compile("\\b(?:on|in|to|against)\\s+(?:the\\s+)?"
+            + "(?!\\d+(?:\\.\\d+)?\\s*(?:%|(?:ms|s|m|h|secs?|mins?|milli|seconds?|minutes?|hours?)))([a-z0-9][a-z0-9._-]*)");
     private static final Pattern KILL = Pattern.compile("\\b(?:pod[ -]kill|kill(?:\\s+(?:a|one|the))?(?:\\s+pods?)?)\\b");
     private static final Pattern FAILURE = Pattern.compile("\\bpod[ -]?(?:failures?|down|outage)\\b");
     private static final Pattern DELAY = Pattern.compile("\\b(?:network\\s+)?(?:delay|latency)\\b(?:\\s+of)?");
@@ -34,6 +35,8 @@ public record ChaosRequest(Optional<ChaosPreset> preset, Optional<Integer> amoun
         Optional<Long> p95 = reader.take(P95).map(m -> millis(m.group(1), m.group(2))).filter(ms -> ms > 0);
         Optional<Double> errors = reader.take(ERRORS).map(m -> Double.parseDouble(m.group(1)));
         Optional<Duration> fault = reader.take(DURATION).map(m -> Duration.ofMillis(millis(m.group(1), m.group(2))));
+        // Before the fault, so that an app called cpu-service does not ask for CPU load.
+        Optional<String> app = reader.take(APP).map(m -> m.group(1));
 
         ChaosPreset preset = null;
         if (reader.take(LOSS).isPresent()) {
@@ -55,7 +58,6 @@ public record ChaosRequest(Optional<ChaosPreset> preset, Optional<Integer> amoun
             int max = preset.maxAmount();
             amount = value.map(v -> (int) Math.max(1, Math.min(max, v)));
         }
-        Optional<String> app = reader.take(APP).map(m -> m.group(1));
         return new ChaosRequest(Optional.ofNullable(preset), amount, app, fault, p95, errors, reader.leftover());
     }
 

@@ -20,13 +20,14 @@ public final class GuiLoadRun implements LoadRun {
     private final RunPhases phases;
     private SmokeRunEvents.Subscription request;
 
-    public GuiLoadRun(Duration expected) {
-        this(TestRunController.live(), expected);
+    public GuiLoadRun(Duration expected, long p95Limit) {
+        this(TestRunController.live(), expected, p95Limit);
     }
 
-    GuiLoadRun(TestRunController controller, Duration expected) {
+    GuiLoadRun(TestRunController controller, Duration expected, long p95Limit) {
         this.controller = controller;
-        this.phases = new RunPhases(Duration.ofSeconds(Math.max(1, expected.toSeconds() / INTERVALS)));
+        this.phases = new RunPhases(Duration.ofSeconds(Math.max(1, expected.toSeconds() / INTERVALS)),
+                p95Limit);
     }
 
     @Override

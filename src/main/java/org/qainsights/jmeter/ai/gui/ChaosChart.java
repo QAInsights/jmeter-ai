@@ -32,9 +32,6 @@ final class ChaosChart extends JPanel {
     private static final Map<RunPhase, String> LABELS = Map.of(RunPhase.WARM_UP, "Warm-up",
             RunPhase.BASELINE, "Baseline", RunPhase.FAULT, "Fault", RunPhase.RECOVERY, "Recovery");
 
-    /** With no answers for longer than this, the line breaks instead of suggesting that all was well. */
-    private static final Duration MAX_GAP = Duration.ofSeconds(3);
-
     private ChaosPlan plan;
     private List<Interval> timeline = List.of();
     private RunPhasesSnapshot run = new RunPhasesSnapshot(Map.of(), false);
@@ -111,15 +108,16 @@ final class ChaosChart extends JPanel {
 
         Path2D path = new Path2D.Double();
         double barWidth = Math.max(1.5, width / Math.max(60, seconds) * 0.8);
-        Duration previous = null;
+        // The line breaks where nothing finished, instead of suggesting that all was well.
+        Interval previous = null;
         for (Interval interval : timeline) {
             double x = left + width * interval.start().toMillis() / 1000.0 / seconds;
             double y = latencyBottom - latencyHeight * interval.p95Millis() / maxMillis;
-            if (previous == null || interval.start().minus(previous).compareTo(MAX_GAP) > 0) {
+            if (previous == null || !interval.continues(previous)) {
                 path.moveTo(x, y);
             }
             path.lineTo(x, y);
-            previous = interval.start();
+            previous = interval;
             if (interval.errors() > 0) {
                 double height = Math.max(2, errorHeight * interval.errorRate());
                 g.setColor(ThemeColors.error());

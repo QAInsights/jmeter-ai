@@ -55,14 +55,24 @@ class RunPhasesTest {
     }
 
     @Test
+    void percentilesNeverRoundAcrossTheLimit() {
+        var histogram = new LatencyHistogram(2_000);
+        histogram.record(2_000);
+        histogram.record(9_000);
+        assertEquals(2_000, histogram.percentile(50));
+        histogram.record(2_001);
+        assertTrue(histogram.percentile(60) > 2_000);
+    }
+
+    @Test
     void timelineGroupsRequestsByWhenTheyFinished() {
-        var timed = new RunPhases(now::get, Duration.ofSeconds(1));
+        var timed = new RunPhases(now::get, Duration.ofSeconds(1), 0);
         timed.begin();
         timed.record("a", sample(1_100, 1_300), false, false);
         timed.record("a", sample(1_500, 3_200), true, false);
 
-        assertEquals(java.util.List.of(new RunPhases.Interval(Duration.ZERO, 1, 0, 200),
-                new RunPhases.Interval(Duration.ofSeconds(2), 1, 1, 1_700)), timed.timeline());
+        assertEquals(java.util.List.of(new RunPhases.Interval(Duration.ZERO, Duration.ofSeconds(1), 1, 0, 200),
+                new RunPhases.Interval(Duration.ofSeconds(2), Duration.ofSeconds(1), 1, 1, 1_700)), timed.timeline());
         assertTrue(phases.timeline().isEmpty());
     }
 

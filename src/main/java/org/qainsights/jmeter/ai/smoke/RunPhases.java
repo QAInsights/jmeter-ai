@@ -29,6 +29,7 @@ public final class RunPhases {
     private final Map<RunPhase, Long> startTimes = new EnumMap<>(RunPhase.class);
     private final Map<RunPhase, PhaseStats> stats = new EnumMap<>(RunPhase.class);
     private final long intervalMillis;
+    private final long limitMillis;
     private final TreeMap<Long, Tally> timeline = new TreeMap<>();
     private final Map<Thread, Request> inFlight = new HashMap<>();
     private RunPhase current;
@@ -38,17 +39,22 @@ public final class RunPhases {
         this(System::currentTimeMillis);
     }
 
-    /** Also keeps a {@link #timeline} in steps of {@code interval}. */
-    public RunPhases(Duration interval) {
-        this(System::currentTimeMillis, interval);
+    /**
+     * Also keeps a {@link #timeline} in steps of {@code interval}.
+     *
+     * @param limitMillis percentiles are rounded without crossing this limit, so they can be judged against it
+     */
+    public RunPhases(Duration interval, long limitMillis) {
+        this(System::currentTimeMillis, interval, limitMillis);
     }
 
     RunPhases(LongSupplier clock) {
-        this(clock, Duration.ZERO);
+        this(clock, Duration.ZERO, 0);
     }
 
-    RunPhases(LongSupplier clock, Duration interval) {
+    RunPhases(LongSupplier clock, Duration interval, long limitMillis) {
         this.clock = clock;
+        this.limitMillis = limitMillis;
         this.intervalMillis = interval.toMillis();
     }
 
@@ -84,7 +90,7 @@ public final class RunPhases {
         }
         if (intervalMillis > 0) {
             long offset = Math.max(0, result.getEndTime() - startTimes.get(RunPhase.WARM_UP));
-            timeline.computeIfAbsent(offset / intervalMillis, key -> new Tally())
+            timeline.computeIfAbsent(offset / intervalMillis, key -> new Tally(limitMillis))
                     .record(result.getTime(), error, soft);
         }
         PhaseStats phase = stats.get(phaseOf(result));
@@ -113,7 +119,7 @@ public final class RunPhases {
         }
         PhaseStats phase = stats.get(phaseOf(result));
         if (phase.transactions.containsKey(label) || phase.transactions.size() < SmokeRunCapture.MAX_LABELS) {
-            phase.transactions.computeIfAbsent(label, key -> new Tally()).errors++;
+            phase.transactions.computeIfAbsent(label, key -> new Tally(limitMillis)).errors++;
         }
     }
 
@@ -159,12 +165,21 @@ public final class RunPhases {
     public synchronized List<Interval> timeline() {
         return timeline.entrySet().stream()
                 .map(entry -> new Interval(Duration.ofMillis(entry.getKey() * intervalMillis),
+                        Duration.ofMillis(intervalMillis),
                         entry.getValue().samples, entry.getValue().errors, entry.getValue().latency.percentile(95)))
                 .toList();
     }
 
     /** One step of the {@link #timeline}; {@code start} counts from the start of the run. */
-    public record Interval(Duration start, long samples, long errors, long p95Millis) {
+    public record Interval(Duration start, Duration length, long samples, long errors, long p95Millis) {
+        private static final Duration MIN_SILENCE = Duration.ofSeconds(3);
+
+        /** @return false when nothing finished for too long between the two to call them one stretch */
+        public boolean continues(Interval previous) {
+            Duration silence = length.multipliedBy(2);
+            return start.minus(previous.start).compareTo(silence.compareTo(MIN_SILENCE) > 0 ? silence : MIN_SILENCE) <= 0;
+        }
+
         public double errorRate() {
             return samples == 0 ? 0 : (double) errors / samples;
         }
@@ -173,7 +188,7 @@ public final class RunPhases {
     private void enter(RunPhase phase) {
         current = phase;
         startTimes.put(phase, clock.getAsLong());
-        stats.put(phase, new PhaseStats());
+        stats.put(phase, new PhaseStats(limitMillis));
     }
 
     private RunPhase phaseOf(SampleResult result) {
@@ -198,17 +213,23 @@ public final class RunPhases {
     }
 
     private static final class PhaseStats {
-        private final Tally requests = new Tally();
+        private final long limitMillis;
+        private final Tally requests;
         private final Map<String, Tally> samplers = new HashMap<>();
         private final Map<String, Tally> transactions = new HashMap<>();
         private long untracked;
+
+        PhaseStats(long limitMillis) {
+            this.limitMillis = limitMillis;
+            this.requests = new Tally(limitMillis);
+        }
 
         Tally tally(Map<String, Tally> tallies, String label) {
             if (!tallies.containsKey(label) && tallies.size() == SmokeRunCapture.MAX_LABELS) {
                 untracked++;
                 return null;
             }
-            return tallies.computeIfAbsent(label, key -> new Tally());
+            return tallies.computeIfAbsent(label, key -> new Tally(limitMillis));
         }
 
         PhaseResult snapshot(long start, long end) {
@@ -223,11 +244,15 @@ public final class RunPhases {
     }
 
     private static final class Tally {
-        private final LatencyHistogram latency = new LatencyHistogram();
+        private final LatencyHistogram latency;
         private long samples;
         private long errors;
         private long softFailures;
         private long fastest = Long.MAX_VALUE;
+
+        Tally(long limitMillis) {
+            latency = new LatencyHistogram(limitMillis);
+        }
 
         void record(long millis, boolean error, boolean soft) {
             samples++;

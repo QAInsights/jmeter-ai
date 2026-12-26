@@ -187,7 +187,7 @@ public final class ChaosTest {
         hold("Fault active", plan.fault(), () -> {
             Stats requests = load.snapshot().phase(RunPhase.FAULT).orElseThrow().requests();
             if (requests.samples() >= ChaosSla.MIN_ERROR_SAMPLES
-                    && requests.errorRate() * 100 > plan.stopErrorPercent()) {
+                    && ChaosSla.exceeds(requests.jmeterErrors(), requests.samples(), plan.stopErrorPercent())) {
                 autoStopped = true;
                 return false;
             }

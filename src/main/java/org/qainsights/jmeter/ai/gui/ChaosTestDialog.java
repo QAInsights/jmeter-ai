@@ -9,6 +9,8 @@ import java.awt.Rectangle;
 import java.awt.Toolkit;
 import java.awt.Window;
 import java.awt.datatransfer.StringSelection;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -130,6 +132,13 @@ final class ChaosTestDialog extends DsDialog {
 
     ChaosTestDialog(Window owner, ChaosPolicy policy, ChaosMesh mesh) {
         super(owner, "Chaos Test", "Does the SLA hold when this breaks?", null, false, true);
+        setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
+        addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowClosing(WindowEvent event) {
+                handleCloseRequested();
+            }
+        });
         this.policy = policy;
         this.mesh = mesh;
         setup = new ChaosSetupPanel(styles, policy.namespaces().stream().sorted().toList(), this::loadApps);
@@ -165,7 +174,8 @@ final class ChaosTestDialog extends DsDialog {
         recheck.addActionListener(event -> checkCluster());
         review.addActionListener(event -> review());
         back.addActionListener(event -> show(View.SETUP));
-        start.addActionListener(event -> start(new GuiLoadRun(reviewed.plan().total())));
+        start.addActionListener(event -> start(new GuiLoadRun(reviewed.plan().total(),
+                reviewed.plan().sla().p95Millis())));
         stop.addActionListener(event -> stopTest());
         again.addActionListener(event -> show(View.SETUP));
         copy.addActionListener(event -> Toolkit.getDefaultToolkit().getSystemClipboard()

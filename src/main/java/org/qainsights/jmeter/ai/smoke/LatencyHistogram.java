@@ -8,13 +8,24 @@ final class LatencyHistogram {
     private static final int EXACT_BITS = 10;
     private static final int PRECISION_BITS = 8;
 
+    private final long limit;
     private final TreeMap<Long, Long> counts = new TreeMap<>();
     private long count;
     private long max;
 
+    LatencyHistogram() {
+        this(0);
+    }
+
+    /** @param limit rounding never moves a latency from within this limit to above it; 0 for none */
+    LatencyHistogram(long limit) {
+        this.limit = limit;
+    }
+
     void record(long millis) {
         long value = Math.max(0, millis);
-        counts.merge(bucketCeiling(value), 1L, Long::sum);
+        long ceiling = bucketCeiling(value);
+        counts.merge(value <= limit ? Math.min(ceiling, limit) : ceiling, 1L, Long::sum);
         max = Math.max(max, value);
         count++;
     }

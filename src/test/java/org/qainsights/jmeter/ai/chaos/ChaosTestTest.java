@@ -118,6 +118,22 @@ class ChaosTestTest {
     }
 
     @Test
+    void fails_whenRequestsBreakWhileTheFaultStarts() {
+        load.phase(RunPhase.INJECTING, Map.of("Pay", stats(15, 15, 60)));
+        ChaosVerdict verdict = run(plan(new ChaosFault.PodKill()));
+
+        assertEquals(ChaosVerdict.Outcome.FAILED, verdict.outcome());
+        assertTrue(verdict.notes().get(0).contains("starting or being removed"), verdict.notes().toString());
+    }
+
+    @Test
+    void sla_allowsExactlyItsErrorLimit() {
+        ChaosSla sla = new ChaosSla(800, 7, ChaosSla.Scope.REQUESTS);
+        assertEquals(ChaosSla.Result.MET, sla.check(stats(100, 7, 60)));
+        assertEquals(ChaosSla.Result.BROKEN, sla.check(stats(100, 8, 60)));
+    }
+
+    @Test
     void stopsEarly_whenTooManyRequestsFail() {
         load.phase(RunPhase.FAULT, Map.of("Pay", stats(100, 80, 60)));
         ChaosVerdict verdict = run(plan(new ChaosFault.PacketLoss(90)));
@@ -187,6 +203,13 @@ class ChaosTestTest {
     }
 
     @Test
+    void recoveryStartsAfterTheLastSilence() {
+        load.timeline = List.of(at(0, 60), at(21, 60), at(22, 60), at(32, 60), at(33, 60), at(34, 60));
+        assertEquals(Optional.of(Duration.ofSeconds(12)),
+                run(plan(new ChaosFault.PacketLoss(100))).recoveredAfter());
+    }
+
+    @Test
     void reportsRecoveryTimeAndLostLoad() {
         load.phase(RunPhase.FAULT, Map.of("Pay", stats(150, 0, 900), "Login", FAST));
         load.timeline = List.of(at(0, 60), at(21, 900), at(22, 60), at(23, 900), at(24, 60), at(25, 60), at(26, 60));
@@ -243,7 +266,7 @@ class ChaosTestTest {
     }
 
     private static Interval at(int second, long p95) {
-        return new Interval(Duration.ofSeconds(second), 10, 0, p95);
+        return new Interval(Duration.ofSeconds(second), Duration.ofSeconds(1), 10, 0, p95);
     }
 
     private final class FakeLoad implements LoadRun {

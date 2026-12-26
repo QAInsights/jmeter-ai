@@ -113,6 +113,12 @@ public record ChaosVerdict(Outcome outcome, String reason, List<Row> rows, List<
             if (!measured.isEmpty() && !skipped.isEmpty()) {
                 notes.add("Not judged, because the baseline has too few samples: " + list(skipped) + ".");
             }
+            List<String> edges = names(rows, row -> row.duringFault() == Result.BROKEN
+                    && sla.check(row.fault()) != Result.BROKEN);
+            if (!edges.isEmpty()) {
+                notes.add("Broke while the fault was starting or being removed, which the fault column leaves out: "
+                        + list(edges) + ".");
+            }
             rows.stream().filter(row -> row.fault() != null && row.fault().percentiles().isEmpty()
                     && sla.allTooSlow(row.fault())).forEach(row -> notes.add("All " + row.fault().samples() + " "
                     + row.name() + " answers during the fault were over the limit. The fastest took "
@@ -146,8 +152,24 @@ public record ChaosVerdict(Outcome outcome, String reason, List<Row> rows, List<
         names.addAll(recovery.keySet());
         return names.stream()
                 .map(name -> new Row(name, baseline.get(name), fault.get(name), recovery.get(name),
-                        sla.check(fault.get(name)), sla.check(recovery.get(name))))
+                        duringFault(sla, run, name), sla.check(recovery.get(name))))
                 .toList();
+    }
+
+    /** The fault may already work before Chaos Mesh confirms it, and still work while it is being removed. */
+    private static Result duringFault(ChaosSla sla, RunPhasesSnapshot run, String name) {
+        long samples = 0;
+        long errors = 0;
+        for (RunPhase phase : new RunPhase[]{RunPhase.INJECTING, RunPhase.FAULT, RunPhase.RECOVERING}) {
+            Stats stats = sla.named(run.phase(phase)).get(name);
+            if (sla.check(stats) == Result.BROKEN) {
+                return Result.BROKEN;
+            }
+            samples += stats == null ? 0 : stats.samples();
+            errors += stats == null ? 0 : stats.jmeterErrors();
+        }
+        return samples >= ChaosSla.MIN_ERROR_SAMPLES && ChaosSla.exceeds(errors, samples, sla.maxErrorPercent())
+                ? Result.BROKEN : sla.check(sla.named(run.phase(RunPhase.FAULT)).get(name));
     }
 
     /** Measured on all requests together, because single names have too few samples per interval. */
@@ -163,7 +185,10 @@ public record ChaosVerdict(Outcome outcome, String reason, List<Row> rows, List<
         for (int i = 0; i < after.size(); i++) {
             Interval interval = after.get(i);
             boolean within = interval.p95Millis() <= sla.p95Millis()
-                    && interval.errorRate() * 100 <= sla.maxErrorPercent();
+                    && !ChaosSla.exceeds(interval.errors(), interval.samples(), sla.maxErrorPercent());
+            if (i > 0 && !interval.continues(after.get(i - 1))) {
+                steady = 0;
+            }
             steady = within ? steady + 1 : 0;
             if (steady == STEADY_INTERVALS) {
                 return Optional.of(after.get(i - STEADY_INTERVALS + 1).start().minus(removedAt));

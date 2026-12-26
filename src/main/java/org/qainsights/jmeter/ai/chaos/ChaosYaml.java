@@ -66,6 +66,10 @@ public record ChaosYaml(ChaosTarget target, ChaosFault fault) {
         if (!(selector.get("namespaces") instanceof List<?> namespaces) || namespaces.size() != 1) {
             throw new IllegalArgumentException("selector.namespaces must name exactly one namespace");
         }
+        if (!List.of("Running").equals(selector.getOrDefault("podPhaseSelectors", List.of("Running")))) {
+            throw new IllegalArgumentException("selector.podPhaseSelectors must be Running: only running pods can be "
+                    + "tested");
+        }
         Map<String, String> labels = new LinkedHashMap<>();
         map(selector.get("labelSelectors"), "selector.labelSelectors")
                 .forEach((key, value) -> labels.put(key, String.valueOf(value)));
