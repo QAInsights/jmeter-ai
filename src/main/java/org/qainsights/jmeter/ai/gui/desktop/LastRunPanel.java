@@ -48,8 +48,8 @@ final class LastRunPanel extends JPanel {
         add(header, BorderLayout.NORTH);
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         table.getSelectionModel().addListSelectionListener(event -> {
-            if (!event.getValueIsAdjusting() && table.getSelectedRow() >= 0) {
-                navigate((String) table.getValueAt(table.getSelectedRow(), 0));
+            if (!event.getValueIsAdjusting() && run != null && table.getSelectedRow() >= 0) {
+                navigate(run.samplers().get(table.convertRowIndexToModel(table.getSelectedRow())));
             }
         });
         table.getAccessibleContext().setAccessibleName("Last run, select a request to locate it in the test plan");
@@ -126,18 +126,26 @@ final class LastRunPanel extends JPanel {
         revalidate();
     }
 
-    private void navigate(String label) {
+    private void navigate(SmokeRunSnapshot.Sampler sampler) {
         if (run == null || !run.plan().matchesOpenPlan()) return;
         var root = (DefaultMutableTreeNode) tree.getModel().getRoot();
         Enumeration<?> nodes = root.preorderEnumeration();
+        TreePath match = null;
         while (nodes.hasMoreElements()) {
             if (nodes.nextElement() instanceof JMeterTreeNode node && node.getTestElement() instanceof Sampler
-                    && label.equals(node.getName())) {
-                var path = new TreePath(node.getPath());
-                tree.setSelectionPath(path);
-                tree.scrollPathToVisible(path);
-                return;
+                    && sampler.matchesName(node.getName())) {
+                if (match != null) {
+                    DsToast.info(this, "Multiple requests match this sample. Select one in the test plan.");
+                    return;
+                }
+                match = new TreePath(node.getPath());
             }
         }
+        if (match == null) {
+            DsToast.info(this, "No request in this plan matches the sample label.");
+            return;
+        }
+        tree.setSelectionPath(match);
+        tree.scrollPathToVisible(match);
     }
 }

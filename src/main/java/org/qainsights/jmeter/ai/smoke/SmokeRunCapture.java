@@ -159,7 +159,7 @@ final class SmokeRunCapture {
                 hasTransactionFailures);
     }
 
-    private static String clean(String value) {
+    static String clean(String value) {
         if (value == null) {
             return "";
         }

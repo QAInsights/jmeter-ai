@@ -30,6 +30,10 @@ public record SmokeRunSnapshot(UUID runId, TestPlanContext plan, Source source, 
 
     public record Sampler(String label, long samples, long jmeterErrors, long softFailures,
                           Latency latency, String responseCode, String firstAssertionMessage) {
+        public boolean matchesName(String name) {
+            return label.equals(SmokeRunCapture.clean(name));
+        }
+
         public long failures() {
             return jmeterErrors + softFailures;
         }
