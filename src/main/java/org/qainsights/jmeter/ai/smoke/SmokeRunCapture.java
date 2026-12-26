@@ -27,11 +27,12 @@ final class SmokeRunCapture {
     static final int MAX_RUN_TIMINGS = 2048;
     static final int MAX_SAMPLER_TIMINGS = 256;
     private static final int MAX_TEXT = 512;
-    private static final int MIN_PERCENTILE_SAMPLES = 100;
+    static final int MIN_PERCENTILE_SAMPLES = 100;
     private static final String RESPONSE_EQUALS_DIFF = "/\n\n****** received  :";
 
     private final TestPlanContext plan;
     private final Source source;
+    private final RunPhases phases;
     private final UUID id = UUID.randomUUID();
     private final Instant startedAt = Instant.now();
     private final Timings overall = new Timings(MAX_RUN_TIMINGS);
@@ -48,8 +49,14 @@ final class SmokeRunCapture {
     private boolean hasTransactionFailures;
 
     SmokeRunCapture(TestPlanContext plan, Source source) {
+        this(plan, source, null);
+    }
+
+    /** @param phases also receives every sample when the run is split into phases; otherwise null */
+    SmokeRunCapture(TestPlanContext plan, Source source, RunPhases phases) {
         this.plan = plan;
         this.source = source;
+        this.phases = phases;
     }
 
     synchronized void threadStarted() {
@@ -71,6 +78,9 @@ final class SmokeRunCapture {
         }
         overall.record(result.getTime());
         String label = clean(result.getSampleLabel());
+        if (phases != null) {
+            phases.record(label, result, error, soft);
+        }
         SamplerStats sampler = labels.get(label);
         if (sampler == null) {
             if (labels.size() == MAX_LABELS) {
@@ -90,6 +100,9 @@ final class SmokeRunCapture {
     synchronized void recordTransaction(SampleResult result, FailingRequest failure) {
         boolean failed = !result.isSuccessful() || failure != null;
         hasTransactionFailures |= failed;
+        if (phases != null) {
+            phases.recordTransaction(clean(result.getSampleLabel()), result, failed);
+        }
         TransactionStats transaction = transactionStats(result);
         if (transaction == null) {
             untrackedTransactions++;
@@ -112,6 +125,9 @@ final class SmokeRunCapture {
                 var previous = correctedDefaultTransaction.get();
                 if (previous == null || previous.get() != result) {
                     transaction.errors++;
+                    if (phases != null) {
+                        phases.failTransaction(clean(result.getSampleLabel()), result);
+                    }
                     correctedDefaultTransaction.set(new WeakReference<>(result));
                 }
             }

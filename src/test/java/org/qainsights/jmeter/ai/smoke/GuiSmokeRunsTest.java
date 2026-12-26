@@ -206,12 +206,15 @@ class GuiSmokeRunsTest {
         try (var ignored = SmokeRunEvents.subscribe(snapshots::add)) {
             BlockingSampler.entered = new CountDownLatch(1);
             BlockingSampler.release = new CountDownLatch(1);
+            var phases = new RunPhases();
+            monitor.requestPhases(phases);
             monitor.beforeAction(new ActionEvent(this, ActionEvent.ACTION_PERFORMED, ActionNames.ACTION_START));
             var firstEngine = runClonedPlan(plan(1000, new BlockingSampler(), false), executionTree);
             SmokeRunSnapshot first;
             try {
                 assertTrue(BlockingSampler.entered.await(5, TimeUnit.SECONDS));
                 monitor.beforeAction(new ActionEvent(this, ActionEvent.ACTION_PERFORMED, ActionNames.ACTION_STOP));
+                assertTrue(phases.snapshot().ended());
                 firstEngine.stopTest(true);
                 first = snapshots.poll(5, TimeUnit.SECONDS);
             } finally {
@@ -232,6 +235,41 @@ class GuiSmokeRunsTest {
             assertEquals(2, second.samples());
             assertFalse(second.stopped());
         }
+    }
+
+    @Test
+    @Timeout(25)
+    void splitsOnlyTheRequestedRunIntoPhases() throws Exception {
+        var executionTree = new AtomicReference<HashTree>();
+        var monitor = new GuiSmokeRuns(executionTree::get);
+        var snapshots = new LinkedBlockingQueue<SmokeRunSnapshot>();
+        var withdrawn = new RunPhases();
+        monitor.requestPhases(withdrawn).close();
+        var phases = new RunPhases();
+        try (var ignored = SmokeRunEvents.subscribe(snapshots::add); var request = monitor.requestPhases(phases)) {
+            assertThrows(IllegalStateException.class, () -> monitor.requestPhases(new RunPhases()));
+            HashTree source = plan(2, new DebugSampler(), false);
+            var body = source.getTree(source.getArray()[0]);
+            var checkout = body.getTree(body.getArray()[0]).add(transaction("Checkout", false));
+            checkout.add(transaction("Payment", true)).add(new FailingSampler());
+            for (int run = 0; run < 2; run++) {
+                monitor.arm(TestPlanContext.NONE, Source.MANUAL, this);
+                runClonedPlan(source, executionTree);
+                assertEquals(4, snapshots.poll(5, TimeUnit.SECONDS).samples());
+            }
+        }
+
+        var result = phases.snapshot();
+        assertTrue(result.ended());
+        assertEquals(java.util.Set.of(RunPhase.WARM_UP), result.phases().keySet());
+        var warmUp = result.phase(RunPhase.WARM_UP).orElseThrow();
+        assertEquals(4, warmUp.requests().samples());
+        assertEquals(2, warmUp.requests().jmeterErrors());
+        for (String name : java.util.List.of("Checkout", "Payment")) {
+            assertEquals(2, warmUp.transactions().get(name).samples(), name);
+            assertEquals(2, warmUp.transactions().get(name).jmeterErrors(), name);
+        }
+        assertTrue(withdrawn.snapshot().phases().isEmpty());
     }
 
     private static StandardJMeterEngine runClonedPlan(HashTree source, AtomicReference<HashTree> executionTree)

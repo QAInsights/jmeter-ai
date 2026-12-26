@@ -19,22 +19,22 @@ import org.qainsights.jmeter.ai.smoke.SmokeRunSnapshot.Source;
 public final class SmokeRunProbe extends AbstractTestElement implements SampleListener, ThreadListener, NoThreadClone {
     private final SmokeRunCapture capture;
 
-    private SmokeRunProbe(TestPlanContext plan, Source source) {
-        this(new SmokeRunCapture(plan, source));
-    }
-
     private SmokeRunProbe(SmokeRunCapture capture) {
         this.capture = capture;
     }
 
     public static SmokeRunProbe attach(HashTree executionTree, TestPlanContext plan, Source source) {
+        return attach(executionTree, plan, source, null);
+    }
+
+    static SmokeRunProbe attach(HashTree executionTree, TestPlanContext plan, Source source, RunPhases phases) {
         for (Object key : executionTree.list()) {
             if (key instanceof TestPlan) {
                 HashTree subtree = executionTree.getTree(key);
                 if (subtree.list().stream().anyMatch(SmokeRunProbe.class::isInstance)) {
                     return null;
                 }
-                SmokeRunProbe probe = new SmokeRunProbe(plan, source);
+                SmokeRunProbe probe = new SmokeRunProbe(new SmokeRunCapture(plan, source, phases));
                 subtree.add(probe);
                 attachDefaultTransactionListeners(subtree, probe.capture);
                 return probe;
