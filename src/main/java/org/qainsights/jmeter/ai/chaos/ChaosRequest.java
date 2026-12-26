@@ -43,8 +43,9 @@ public record ChaosRequest(Optional<ChaosPreset> preset, Optional<Integer> amoun
         Reader reader = new Reader(text.toLowerCase(Locale.ROOT).replaceFirst("^\\s*@chaos\\b", " "));
         Optional<Long> p95 = reader.take(P95).map(m -> millis(m.group(1), m.group(2))).filter(ms -> ms > 0);
         Optional<Double> errors = reader.take(ERRORS).map(m -> Double.parseDouble(m.group(1)));
-        Optional<Duration> fault = reader.take(DURATION).map(m -> Duration.ofMillis(millis(m.group(1), m.group(2))));
+        // Before the duration, so that "breaking point for 50 ms delay" is not read as a 50 ms long fault.
         boolean breakingPoint = reader.take(BREAKING_POINT).isPresent();
+        Optional<Duration> fault = reader.take(DURATION).map(m -> Duration.ofMillis(millis(m.group(1), m.group(2))));
         Optional<Matcher> upTo = breakingPoint ? reader.take(UP_TO) : Optional.empty();
         Optional<Matcher> step = breakingPoint ? reader.take(STEP) : Optional.empty();
         // Before the fault, so that an app called cpu-service does not ask for CPU load.
@@ -89,10 +90,18 @@ public record ChaosRequest(Optional<ChaosPreset> preset, Optional<Integer> amoun
                         .collect(Collectors.joining(" "));
                 unread = (unread + " " + (levels.isEmpty() ? "breaking point" : levels)).trim();
                 // Still a search, so the range can be corrected instead of one level being tested.
-                search = preset.hasAmount() ? Optional.of(preset.searchRange()) : Optional.empty();
+                search = preset.hasAmount() ? Optional.of(searchFrom(preset, amount.orElse(0))) : Optional.empty();
+                if (amount.isPresent() && search.isPresent() && search.get().from() != amount.get()) {
+                    unread += " from " + amount.get() + " " + preset.unit();
+                }
             }
         }
         return new ChaosRequest(Optional.ofNullable(preset), amount, app, fault, p95, errors, search, unread);
+    }
+
+    /** The usual levels from there, or from the usual start when nothing higher is allowed. */
+    private static ChaosLevels.Range searchFrom(ChaosPreset preset, int from) {
+        return from < preset.maxAmount() ? ChaosLevels.Range.spread(preset, from, 0, 0) : preset.searchRange();
     }
 
     /** @return 0 when it was not given */

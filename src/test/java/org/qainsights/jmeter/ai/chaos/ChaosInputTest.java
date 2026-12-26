@@ -79,6 +79,7 @@ class ChaosInputTest {
     @CsvSource({"find the breaking point of payment,DELAY,100,100,500",
             "find breaking point for delay on payment up to 1 s,DELAY,200,200,1000",
             "breaking point for 50 ms delay on payment by 50 ms up to 200 ms,DELAY,50,50,200",
+            "breaking point for 50 ms delay on payment,DELAY,50,50,250",
             "find the breaking point for packet loss on payment in steps of 5% up to 30%,LOSS,5,5,30",
             "find the breaking point for cpu load on payment,CPU,20,20,100"})
     void request_readsASearch(String text, ChaosPreset preset, int from, int step, int to) {
@@ -86,6 +87,7 @@ class ChaosInputTest {
         assertEquals(Optional.of(preset), request.preset());
         assertEquals(Optional.of("payment"), request.app());
         assertEquals(Optional.of(new ChaosLevels.Range(from, step, to)), request.search());
+        assertEquals(Optional.empty(), request.fault());
         assertEquals(Optional.of(800L), request.p95Millis());
         assertEquals("", request.unread());
     }
@@ -110,8 +112,20 @@ class ChaosInputTest {
     @CsvSource({"by 10 ms up to 105 ms,by 10 ms up to 105 ms", "up to 30%,up to 30%"})
     void request_staysASearchWhenItsLevelsAreRefused(String levels, String unread) {
         ChaosRequest request = ChaosRequest.parse("@chaos breaking point for 5 ms delay on payment " + levels);
-        assertEquals(Optional.of(ChaosPreset.DELAY.searchRange()), request.search());
+        assertEquals(Optional.of(new ChaosLevels.Range(5, 5, 25)), request.search());
         assertEquals(unread, request.unread());
+    }
+
+    @Test
+    void request_saysWhenASearchCannotStartWhereAsked() {
+        ChaosRequest request = ChaosRequest.parse("@chaos breaking point for 100% cpu load on payment");
+        assertEquals(Optional.of(ChaosPreset.CPU.searchRange()), request.search());
+        assertEquals("breaking point from 100 %", request.unread());
+        for (ChaosPreset preset : List.of(ChaosPreset.DELAY, ChaosPreset.LOSS, ChaosPreset.CPU)) {
+            for (int from = 1; from < preset.maxAmount(); from++) {
+                assertEquals(from, ChaosLevels.Range.spread(preset, from, 0, 0).from());
+            }
+        }
     }
 
     @Test
