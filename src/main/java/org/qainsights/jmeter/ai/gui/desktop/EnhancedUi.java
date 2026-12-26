@@ -2,6 +2,8 @@ package org.qainsights.jmeter.ai.gui.desktop;
 
 import java.awt.FlowLayout;
 import java.awt.Window;
+import java.awt.event.HierarchyEvent;
+import java.awt.event.ItemListener;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.io.IOException;
@@ -89,10 +91,20 @@ public final class EnhancedUi {
         var edit = new DsButton("Appearance…", DsButton.Kind.OUTLINED).compact();
         edit.setEnabled(check.isSelected());
         edit.addActionListener(event -> edit(SwingUtilities.getWindowAncestor(edit)));
-        check.addActionListener(event -> {
-            change(check.isSelected(), appearance, true);
-            check.setSelected(workspace != null);
-            edit.setEnabled(check.isSelected());
+        check.addActionListener(event -> change(check.isSelected(), appearance, true));
+        ItemListener sync = event -> {
+            check.setSelected(toggle.isSelected());
+            edit.setEnabled(toggle.isSelected());
+        };
+        panel.addHierarchyListener(event -> {
+            if ((event.getChangeFlags() & HierarchyEvent.DISPLAYABILITY_CHANGED) == 0) return;
+            if (panel.isDisplayable()) {
+                toggle.addItemListener(sync);
+                check.setSelected(toggle.isSelected());
+                edit.setEnabled(toggle.isSelected());
+            } else {
+                toggle.removeItemListener(sync);
+            }
         });
         panel.add(edit);
         panel.add(check);

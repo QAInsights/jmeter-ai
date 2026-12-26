@@ -4,11 +4,11 @@ import java.awt.BorderLayout;
 import java.awt.Dimension;
 import java.util.Enumeration;
 import javax.swing.*;
-import javax.swing.event.TreeModelEvent;
-import javax.swing.event.TreeModelListener;
 import javax.swing.table.DefaultTableModel;
 import javax.swing.tree.DefaultMutableTreeNode;
 import javax.swing.tree.TreePath;
+import org.apache.jmeter.gui.GuiPackage;
+import org.apache.jmeter.gui.TestPlanListener;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.apache.jmeter.samplers.Sampler;
 import org.qainsights.jmeter.ai.gui.ds.*;
@@ -29,11 +29,11 @@ final class LastRunPanel extends JPanel {
     private SmokeRunEvents.Subscription events;
     private SmokeRunSnapshot run;
     private boolean expanded = true;
-    private final TreeModelListener plans = new TreeModelListener() {
-        @Override public void treeNodesChanged(TreeModelEvent e) { }
-        @Override public void treeNodesInserted(TreeModelEvent e) { }
-        @Override public void treeNodesRemoved(TreeModelEvent e) { checkAfterReset(); }
-        @Override public void treeStructureChanged(TreeModelEvent e) { checkAfterReset(); }
+    private final TestPlanListener plans = new TestPlanListener() {
+        @Override public void beforeTestPlanCleared() { }
+        @Override public void afterTestPlanCleared() { checkPlan(); }
+        // JMeter also emits this event after Save As changes the path.
+        @Override public void testPlanLoaded() { checkPlan(); }
     };
 
     LastRunPanel(JTree tree) {
@@ -62,7 +62,7 @@ final class LastRunPanel extends JPanel {
                 if (getParent() != null) render();
             }
         }));
-        tree.getModel().addTreeModelListener(plans);
+        GuiPackage.getInstance().addTestPlanListener(plans);
     }
 
     void attach(Appearance style) {
@@ -77,14 +77,9 @@ final class LastRunPanel extends JPanel {
     }
 
     void close() {
-        tree.getModel().removeTreeModelListener(plans);
+        GuiPackage.getInstance().removeTestPlanListener(plans);
         if (events != null) events.close();
         events = null;
-    }
-
-    private void checkAfterReset() {
-        // File > New clears the saved path after the tree mutation returns.
-        if (run != null) SwingUtilities.invokeLater(this::checkPlan);
     }
 
     private void checkPlan() {

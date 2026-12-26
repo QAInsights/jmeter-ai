@@ -44,9 +44,11 @@ class SmokeRunCaptureTest {
         }
         assertEquals(50, capture.snapshot(false).latency().medianMillis().orElseThrow());
         assertTrue(capture.snapshot(false).latency().percentiles().isEmpty());
+        assertTrue(capture.snapshot(false).samplers().get(0).latency().percentiles().isEmpty());
         capture.record(sample("Login", 100, true, "200"), false);
         SmokeRunSnapshot summary = capture.snapshot(false);
         assertEquals(new Percentiles(50, 95, 99), summary.latency().percentiles().orElseThrow());
+        assertEquals(new Percentiles(50, 95, 99), summary.samplers().get(0).latency().percentiles().orElseThrow());
         assertEquals(100, summary.latency().maxMillis().orElseThrow());
         assertFalse(summary.latency().estimated());
         assertEquals(100, summary.samplers().get(0).samples());
