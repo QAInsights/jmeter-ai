@@ -98,9 +98,10 @@ public final class ChaosTest {
     /** @return the verdict on the last level tried; {@link #steps} has all of them */
     public ChaosVerdict run() {
         String cutShort = "";
+        Step last = null;
         try {
             interruptible(true);
-            drive();
+            last = drive();
         } catch (CutShort e) {
             cutShort = e.getMessage();
         } catch (InterruptedException e) {
@@ -114,11 +115,13 @@ public final class ChaosTest {
             interruptible(false);
             removeFault();
         }
-        if (isCancelled()) {
+        if (last == null && isCancelled()) {
             cutShort = "You stopped the test before it finished.";
         }
         activity = "Finished";
-        Step last = judge(cutShort);
+        if (last == null) {
+            last = judge(cutShort);
+        }
         steps.add(last);
         load.stop(!cutShort.isEmpty());
         return last.verdict();
@@ -132,7 +135,8 @@ public final class ChaosTest {
                 pods, cleanupProblem));
     }
 
-    private void drive() throws CutShort, InterruptedException {
+    /** @return the last level tried, judged once: later samples must not change why the search stopped */
+    private Step drive() throws CutShort, InterruptedException {
         load.start();
         long deadline = deadline(START_TIMEOUT);
         while (load.snapshot().phases().isEmpty()) {
@@ -150,12 +154,9 @@ public final class ChaosTest {
         load.advance(RunPhase.INJECTING);
         for (int level = 0; ; level++) {
             tryLevel();
-            if (level == levels.plans().size() - 1) {
-                return;
-            }
             Step step = judge("");
-            if (step.verdict().outcome() != ChaosVerdict.Outcome.PASSED) {
-                return;
+            if (level == levels.plans().size() - 1 || step.verdict().outcome() != ChaosVerdict.Outcome.PASSED) {
+                return step;
             }
             steps.add(step);
             plan = levels.plans().get(level + 1);

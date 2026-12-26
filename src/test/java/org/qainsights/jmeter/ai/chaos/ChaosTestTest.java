@@ -295,6 +295,16 @@ class ChaosTestTest {
     }
 
     @Test
+    void search_keepsTheVerdictThatStoppedItWhenAnAnswerArrivesLater() {
+        load.unanswered = Map.of("Pay", 1L);
+        load.onUnanswered = () -> load.unanswered = Map.of();
+        ChaosLevels levels = search(plan(new ChaosFault.NetworkDelay(100)));
+        ChaosTest test = test(levels);
+        assertEquals(ChaosVerdict.Outcome.INCONCLUSIVE, test.run().outcome());
+        assertEquals("Inconclusive", new BreakingPoint(levels, test.steps()).title());
+    }
+
+    @Test
     void search_triesNoLevelOnASickApp() {
         load.phase(RunPhase.BASELINE, Map.of("Pay", SLOW));
         ChaosLevels levels = search(plan(new ChaosFault.NetworkDelay(100)));
@@ -354,6 +364,7 @@ class ChaosTestTest {
         private boolean ended;
         private String stopped = "";
         private Runnable onRepeat = () -> { };
+        private Runnable onUnanswered = () -> { };
 
         void phase(RunPhase phase, Map<String, Stats> samplers) {
             results.put(phase, samplers);
@@ -402,7 +413,9 @@ class ChaosTestTest {
 
         @Override
         public Map<String, Long> unanswered() {
-            return unanswered;
+            Map<String, Long> now = unanswered;
+            onUnanswered.run();
+            return now;
         }
 
         @Override
