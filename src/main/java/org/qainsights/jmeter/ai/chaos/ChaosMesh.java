@@ -31,6 +31,8 @@ public final class ChaosMesh {
     private static final int REQUEST_SECONDS = 10;
     private static final Duration PROCESS_TIMEOUT = Duration.ofSeconds(20);
     private static final int RECOVERY_SECONDS = 30;
+    /** The longest that {@link #stop} waits for Chaos Mesh to undo a fault. */
+    public static final Duration STOP_TIMEOUT = PROCESS_TIMEOUT.plusSeconds(RECOVERY_SECONDS);
 
     private final CliProcessRunner runner;
     private final String kubectl;
@@ -193,7 +195,7 @@ public final class ChaosMesh {
         if (waitForRecovery) {
             // Chaos Mesh holds the deletion back with a finalizer until the fault is undone.
             args.add("--timeout=" + RECOVERY_SECONDS + "s");
-            timeout = timeout.plusSeconds(RECOVERY_SECONDS);
+            timeout = STOP_TIMEOUT;
         }
         // --request-timeout would also cut the wait short.
         List<String> command = new ArrayList<>(List.of(kubectl, "--context=" + experiment.context()));

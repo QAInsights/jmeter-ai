@@ -39,8 +39,11 @@ public final class ChaosCommand {
     static final int NOT_STARTED = 3;
 
     private static final Duration LAST_RESULTS = Duration.ofSeconds(20);
-    /** Longer than removing a fault, collecting the last results and writing the report may take. */
-    private static final Duration FINISH = Duration.ofSeconds(60).plus(LAST_RESULTS);
+    /**
+     * The longest a stopped run may take: up to three tries to remove the fault (a failed start or level, the end of
+     * the run, the retry), the last results, then stopping the load and writing the report.
+     */
+    private static final Duration FINISH = ChaosMesh.STOP_TIMEOUT.multipliedBy(3).plus(LAST_RESULTS).plusSeconds(60);
 
     private final PrintStream out;
     private final ExtraClasspath classpath;
@@ -94,6 +97,14 @@ public final class ChaosCommand {
             return PASSED;
         }
 
+        if (options.report() != null) {
+            // Fails before the run, not after it, and leaves no earlier run's report to be taken for this one's.
+            try {
+                Files.writeString(options.report(), "");
+            } catch (IOException e) {
+                throw new ChaosException("The report file " + options.report() + " cannot be written.", e);
+            }
+        }
         long p95Limit = review.plan().sla().p95Millis();
         LoadRun load = servers.isEmpty() ? new LocalLoadRun(plan, GuiLoadRun.phases(levels.total(), p95Limit))
                 : new RemoteLoadRun(servers, () -> plan, options.serverProperties(), levels.total(), p95Limit);
