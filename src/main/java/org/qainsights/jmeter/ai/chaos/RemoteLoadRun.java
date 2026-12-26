@@ -211,7 +211,7 @@ public final class RemoteLoadRun implements LoadRun {
 
     @Override
     public void stop(boolean now) {
-        boolean lost = !capture.problem().isEmpty();
+        boolean lost = !started.isEmpty() && !capture.problem().isEmpty();
         watch.shutdownNow();
         capture.end();
         List<Thread> stopping = started.stream()
