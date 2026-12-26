@@ -15,6 +15,7 @@ import javax.swing.text.StyledDocument;
 import javax.swing.tree.DefaultMutableTreeNode;
 import net.miginfocom.swing.MigLayout;
 import org.apache.jmeter.gui.MainFrame;
+import org.apache.jmeter.assertions.gui.AssertionGui;
 import org.apache.jmeter.gui.util.FilePanel;
 import org.apache.jmeter.gui.util.JMeterToolBar;
 import org.apache.jmeter.gui.util.TextAreaCellRenderer;
@@ -23,6 +24,7 @@ import org.apache.jmeter.assertions.AssertionResult;
 import org.apache.jmeter.samplers.SampleResult;
 import org.apache.jmeter.protocol.http.config.gui.UrlConfigGui;
 import org.apache.jmeter.threads.gui.ThreadGroupGui;
+import org.apache.jmeter.util.ScopePanel;
 import org.apache.jmeter.visualizers.SearchTreePanel;
 import org.apache.jmeter.visualizers.ViewResultsFullVisualizer;
 import org.apache.jorphan.gui.ui.TextComponentUI;
@@ -30,6 +32,7 @@ import org.fife.ui.rsyntaxtextarea.RSyntaxTextArea;
 import org.fife.ui.rsyntaxtextarea.Theme;
 import org.qainsights.jmeter.ai.gui.BrandLogo;
 import org.qainsights.jmeter.ai.gui.FeatherWandToolbar;
+import org.qainsights.jmeter.ai.gui.WrapLayout;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 
 import static org.qainsights.jmeter.ai.gui.theme.UiTokens.*;
@@ -108,6 +111,9 @@ final class NativeEditors {
                 button(button);
             } else if (child instanceof ThreadGroupGui group) {
                 preview(group);
+            } else if (child instanceof JPanel panel
+                    && SwingUtilities.getAncestorOfClass(AssertionGui.class, panel) != null) {
+                assertionPanel(panel);
             } else if (child instanceof ViewResultsFullVisualizer results) {
                 fitResults(results);
             } else if (child instanceof SearchTreePanel search) {
@@ -126,16 +132,7 @@ final class NativeEditors {
                     && panel.getComponentCount() >= 4 && panel.getComponent(0) instanceof JCheckBox) {
                 layout(panel, new MigLayout("insets 0, wrap 3, hidemode 3"));
             } else if (child instanceof JLabel label && isTitle(label)) {
-                Font font = label.getFont();
-                // JMeter can derive a non-UIResource font for Comments when
-                // kerning changes. Swing then keeps it across look-and-feel switches.
-                var comments = (JTextArea) label.getParent().getComponent(4);
-                remember(label, () -> {
-                    label.setFont(font);
-                    comments.setFont(UIManager.getFont("TextArea.font"));
-                });
-                label.setFont(title(style.font()));
-                comments.setFont(style.font());
+                titlePanel(label);
             } else if (SwingUtilities.getAncestorOfClass(ViewResultsFullVisualizer.class, child) != null) {
                 if (child instanceof JTabbedPane tabs) {
                     tabs(tabs);
@@ -161,11 +158,28 @@ final class NativeEditors {
                 && parent.getComponent(4) instanceof JTextArea;
     }
 
+    private void titlePanel(JLabel label) {
+        Font font = label.getFont();
+        var layout = (MigLayout) label.getParent().getLayout();
+        var comments = (JTextArea) label.getParent().getComponent(4);
+        var constraints = layout.getComponentConstraints(comments);
+        // A wrapping JTextArea reports its last allocated width as preferred.
+        // Let the Name column determine the width, including after a zoom change.
+        layout.setComponentConstraints(comments, "w 0:0:, growx");
+        label.setFont(title(style.font()));
+        comments.setFont(style.font());
+        remember(label, () -> {
+            label.setFont(font);
+            layout.setComponentConstraints(comments, constraints);
+            comments.setSize(0, 0);
+            comments.setFont(UIManager.getFont("TextArea.font"));
+        });
+    }
+
     private void button(AbstractButton button) {
         String name = WorkspaceIcons.action(button.getActionCommand());
         Icon icon = name != null ? icons.get(name) : null;
-        boolean featherWand = button instanceof JButton b && FeatherWandToolbar.isFeatherWandButton(b);
-        if (featherWand) {
+        if (button instanceof JButton b && FeatherWandToolbar.isFeatherWandButton(b)) {
             icon = BrandLogo.featherWand(style.scale(SPACE_6));
         }
         if (icon == null) return;
@@ -173,16 +187,13 @@ final class NativeEditors {
         Icon pressed = button.getPressedIcon();
         Icon disabled = button.getDisabledIcon();
         Icon hover = button.getRolloverIcon();
-        String text = button.getText();
         remember(button, () -> {
-            if (featherWand) button.setText(text);
             button.setIcon(classic);
             button.setPressedIcon(pressed);
             button.setDisabledIcon(disabled);
             button.setRolloverIcon(hover);
         });
         button.setIcon(icon);
-        if (featherWand) button.setText("Feather Wand");
         button.setPressedIcon(null);
         button.setRolloverIcon(null);
         button.setDisabledIcon(null);
@@ -218,18 +229,68 @@ final class NativeEditors {
 
     private void code(RSyntaxTextArea area) {
         Theme original = new Theme(area);
+        Color foreground = area.getForeground();
+        Theme enhanced = codeTheme(area);
+        enhanced.baseFont = style.codeFont();
+        enhanced.bgColor = ThemeColors.codeBackground();
+        enhanced.caretColor = ThemeColors.foreground();
+        enhanced.currentLineHighlight = ThemeColors.subtleSurface();
+        enhanced.apply(area);
+        area.setForeground(ThemeColors.foreground());
+        // JMeter reapplies the native syntax theme when docking refreshes the
+        // editor. Wait for that update (including native zoom) to finish.
+        PropertyChangeListener fonts = event -> {
+            if (!enhanced.baseFont.equals(event.getNewValue())) {
+                SwingUtilities.invokeLater(() -> {
+                    if (active && !enhanced.baseFont.equals(area.getFont())) {
+                        enhanced.apply(area);
+                        area.setForeground(ThemeColors.foreground());
+                    }
+                });
+            }
+        };
+        area.addPropertyChangeListener("font", fonts);
+        remember(area, () -> {
+            area.removePropertyChangeListener("font", fonts);
+            original.apply(area);
+            area.setForeground(foreground);
+        });
+    }
+
+    private Theme codeTheme(RSyntaxTextArea area) {
         String file = style.dark() ? "dark" : "default";
         try (var stream = Theme.class.getResourceAsStream("/org/fife/ui/rsyntaxtextarea/themes/" + file + ".xml")) {
-            if (stream != null) Theme.load(stream, style.codeFont()).apply(area);
+            if (stream != null) return Theme.load(stream, style.codeFont());
         } catch (java.io.IOException ignored) {
             // Older hosts may only supply the currently loaded syntax scheme.
         }
-        remember(area, () -> original.apply(area));
-        area.setFont(style.codeFont());
-        area.setBackground(ThemeColors.codeBackground());
-        area.setForeground(ThemeColors.foreground());
-        area.setCaretColor(ThemeColors.foreground());
-        area.setCurrentLineHighlightColor(ThemeColors.subtleSurface());
+        return new Theme(area);
+    }
+
+    private void assertionPanel(JPanel panel) {
+        // Apply to, Field to Test and Pattern Matching Rules must fit beside
+        // docked chat. Reuse the original radio groups and their listeners.
+        if (panel.getComponentCount() == 0) return;
+        if (panel.getParent() instanceof ScopePanel && panel.getComponent(0) instanceof Box box) {
+            unbox(panel, box);
+        } else if (panel.getComponent(0) instanceof JRadioButton) {
+            var original = panel.getLayout();
+            panel.setLayout(WrapLayout.forViewport());
+            var resize = new ComponentAdapter() {
+                @Override public void componentResized(ComponentEvent event) {
+                    panel.revalidate();
+                }
+            };
+            panel.addComponentListener(resize);
+            remember(panel, () -> {
+                panel.removeComponentListener(resize);
+                panel.setLayout(original);
+            });
+        } else if (panel.getParent() instanceof AssertionGui
+                && panel.getLayout() instanceof FlowLayout && panel.getComponent(0) instanceof JScrollPane) {
+            // The native failure message requests 80 columns, even when empty.
+            layout(panel, new MigLayout("insets 0, fillx", "[0:0:,grow,fill]"));
+        }
     }
 
     private void assertionPatterns(JTable table, TextAreaCellRenderer renderer, TextAreaTableCellEditor editor) {
@@ -276,24 +337,28 @@ final class NativeEditors {
     }
 
     private void fileControls(FilePanel files) {
+        if (files.getComponentCount() != 1 || !(files.getComponent(0) instanceof Box box)) return;
+        // At the narrowest width, keep Successes and Configure together.
+        wrapControls(unbox(files, box), 1, 3, 5);
+    }
+
+    private JPanel unbox(JPanel panel, Box box) {
         // JMeter's Box cannot change layout. Temporarily move its native
         // controls, keeping their listeners, models and original order.
-        if (files.getComponentCount() != 1 || !(files.getComponent(0) instanceof Box box)) return;
         Component[] children = box.getComponents();
         var row = new JPanel();
         for (Component child : children) {
             if (!(child instanceof Box.Filler)) row.add(child);
         }
-        files.remove(box);
-        files.add(row, BorderLayout.CENTER);
-        remember(files, () -> {
-            files.remove(row);
+        panel.remove(box);
+        panel.add(row, BorderLayout.CENTER);
+        remember(panel, () -> {
+            panel.remove(row);
             box.removeAll();
             for (Component child : children) box.add(child);
-            files.add(box, BorderLayout.CENTER);
+            panel.add(box, BorderLayout.CENTER);
         });
-        // At the narrowest width, keep Successes and Configure together.
-        wrapControls(row, 1, 3, 5);
+        return row;
     }
 
     private void wrapControls(JComponent row, int fieldIndex, int secondLine, int thirdLine) {

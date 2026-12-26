@@ -8,8 +8,16 @@ import java.awt.Insets;
 
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 
-final class WrapLayout extends FlowLayout {
+public final class WrapLayout extends FlowLayout {
     private boolean centerVertically;
+    private boolean fitViewport;
+
+    /** Let a scrollable editor shrink to the widest control and wrap the rest. */
+    public static WrapLayout forViewport() {
+        var layout = new WrapLayout().centerVertically();
+        layout.fitViewport = true;
+        return layout;
+    }
 
     WrapLayout centerVertically() {
         centerVertically = true;
@@ -31,7 +39,9 @@ final class WrapLayout extends FlowLayout {
             if (width <= 0) {
                 width = preferredContentWidth(parent);
             }
-            return preferredLayoutSizeForWidth(parent, width);
+            Dimension size = preferredLayoutSizeForWidth(parent, width);
+            if (fitViewport) size.width = minimumLayoutSize(parent).width;
+            return size;
         }
     }
 
