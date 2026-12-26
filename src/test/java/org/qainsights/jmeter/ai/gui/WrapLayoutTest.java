@@ -8,9 +8,34 @@ import javax.swing.JPanel;
 
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class WrapLayoutTest {
+
+    @Test
+    void viewportCanShrinkAfterWideLayoutAndExpandAfterWrapping() {
+        JPanel row = new JPanel(WrapLayout.forViewport());
+        for (int i = 0; i < 3; i++) {
+            JPanel option = new JPanel();
+            option.setMinimumSize(new Dimension(90, 24));
+            option.setPreferredSize(option.getMinimumSize());
+            row.add(option);
+        }
+        row.setSize(300, 24);
+        row.doLayout();
+        assertEquals(90, row.getPreferredSize().width);
+
+        row.setSize(200, 60);
+        row.doLayout();
+        assertTrue(row.getComponent(2).getY() >= 24);
+        assertTrue(row.getPreferredSize().height >= 48);
+
+        row.setSize(300, 24);
+        row.doLayout();
+        assertEquals(24, row.getPreferredSize().height);
+        assertEquals(0, row.getComponent(2).getY());
+    }
 
     @Test
     void capsOversizedComponentAtContainerContentWidth() {

@@ -172,6 +172,7 @@ public class AiMenuItem extends JMenuItem implements ActionListener {
 
     private JButton getToolbarButton() {
         JButton button = new JButton(getButtonIcon(22));
+        button.getAccessibleContext().setAccessibleName("Feather Wand");
         button.setToolTipText(FeatherWandToolbar.toggleTooltip());
         button.addActionListener(this);
         button.setActionCommand(FeatherWandToolbar.TOGGLE_ACTION);
