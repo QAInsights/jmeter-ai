@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.qainsights.jmeter.ai.chaos.ChaosApp;
 import org.qainsights.jmeter.ai.chaos.ChaosFault;
+import org.qainsights.jmeter.ai.chaos.ChaosLevels;
 import org.qainsights.jmeter.ai.chaos.ChaosPlan;
 import org.qainsights.jmeter.ai.chaos.ChaosRequest;
 import static org.junit.jupiter.api.Assertions.*;
@@ -29,6 +30,20 @@ class ChaosTestDialogTest {
         assertEquals(1000, plan.sla().p95Millis());
         assertEquals(2, plan.sla().maxErrorPercent());
         assertEquals("", setup.missingApp());
+    }
+
+    @Test
+    void setup_buildsTheLevelsOfASearch() {
+        setup.prefill(ChaosRequest.parse("@chaos find the breaking point for packet loss on payment up to 30%"));
+        setup.showApps(List.of(new ChaosApp("app", "payment", 2, List.of("web"))));
+
+        ChaosLevels levels = setup.levels("staging");
+        assertEquals("6%, 12%, 18%, 24%, 30%", levels.describe());
+        assertEquals(Duration.ofSeconds(30 + 120 + 5 * (60 + 30)), levels.total());
+
+        setup.prefill(ChaosRequest.parse("@chaos 300 ms delay on payment"));
+        assertFalse(setup.levels("staging").isSearch());
+        assertEquals(Duration.ofSeconds(120), setup.plan("staging").fault());
     }
 
     @Test

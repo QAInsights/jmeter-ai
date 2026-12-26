@@ -18,6 +18,7 @@ import javax.swing.JPanel;
 import javax.swing.JTextField;
 import org.qainsights.jmeter.ai.chaos.ChaosApp;
 import org.qainsights.jmeter.ai.chaos.ChaosFault;
+import org.qainsights.jmeter.ai.chaos.ChaosLevels;
 import org.qainsights.jmeter.ai.chaos.ChaosPlan;
 import org.qainsights.jmeter.ai.chaos.ChaosPreset;
 import org.qainsights.jmeter.ai.chaos.ChaosRequest;
@@ -36,6 +37,26 @@ final class ChaosSetupPanel extends JPanel {
     static final String ALL_CONTAINERS = "All containers";
     private static final long MAX_YAML_BYTES = 256 * 1024;
 
+    private static final String FAULT_SECONDS = "120";
+    private static final String LEVEL_FAULT_SECONDS = "60";
+    private static final String LEVEL_RECOVERY_SECONDS = "30";
+
+    private enum Goal {
+        ONE_LEVEL("Test one level"),
+        BREAKING_POINT("Find the breaking point");
+
+        private final String label;
+
+        Goal(String label) {
+            this.label = label;
+        }
+
+        @Override
+        public String toString() {
+            return label;
+        }
+    }
+
     private final ChaosStyles styles;
     private final FieldComboBox<String> namespace;
     private final FieldComboBox<ChaosApp> app = new FieldComboBox<>(ChaosApp::toString);
@@ -45,20 +66,28 @@ final class ChaosSetupPanel extends JPanel {
     private final FieldComboBox<ChaosSla.Scope> scope =
             new FieldComboBox<>(ChaosSla.Scope.values(), ChaosSla.Scope::toString);
     private final JTextField amount = number("300");
+    private final JTextField step = number("100");
+    private final JTextField highest = number("500");
+    private final FieldComboBox<Goal> goal = new FieldComboBox<>(Goal.values(), Goal::toString);
     private final JTextField pods = number("1");
     private final JTextField p95 = number("800");
     private final JTextField errors = decimal("1");
     private final JTextField stopErrors = decimal("50");
     private final JTextField warmUp = number("30");
     private final JTextField baseline = number("120");
-    private final JTextField fault = number("120");
-    private final JTextField recovery = number("120");
+    private final JTextField fault = number(FAULT_SECONDS);
+    private final JTextField recovery = number(FAULT_SECONDS);
     private final JLabel amountUnit;
+    private final JLabel stepUnit;
+    private final JLabel highestUnit;
     private final JLabel amountLabel;
     private final DsButton chooseFile = new DsButton("Choose file...", DsButton.Kind.OUTLINED).compact();
     private final JLabel fileName;
     private final JPanel faultCard;
+    private final JComponent goalCell;
     private final JComponent amountCell;
+    private final JComponent stepCell;
+    private final JComponent highestCell;
     private final JComponent containerCell;
     private final JComponent fileCell;
     private ChaosYaml yaml;
@@ -72,12 +101,20 @@ final class ChaosSetupPanel extends JPanel {
         namespace.addActionListener(event -> onNamespace.accept(namespace()));
         app.addActionListener(event -> showContainers());
         preset.addActionListener(event -> showPreset(true));
+        goal.addActionListener(event -> showGoal());
         chooseFile.addActionListener(event -> chooseFile());
 
         amountUnit = styles.caption("ms");
+        stepUnit = styles.caption("ms");
+        highestUnit = styles.caption("ms");
         amountLabel = styles.caption("Delay");
         fileName = styles.caption("No file chosen");
         amountCell = cell(amountLabel, new DsField(amount, amountUnit));
+        goalCell = field("Goal", goal, null);
+        stepCell = cell(styles.caption("Raise it by"), new DsField(step, stepUnit));
+        step.getAccessibleContext().setAccessibleName("Raise it by");
+        highestCell = cell(styles.caption("Up to"), new DsField(highest, highestUnit));
+        highest.getAccessibleContext().setAccessibleName("Up to");
         containerCell = cell(styles.caption("Container"), new DsField(container));
         JPanel file = new JPanel(new BorderLayout(UiTokens.SPACE_2, 0));
         file.setOpaque(false);
@@ -143,6 +180,10 @@ final class ChaosSetupPanel extends JPanel {
         return field;
     }
 
+    String faultName() {
+        return preset.getSelectedItem().toString();
+    }
+
     String namespace() {
         return (String) namespace.getSelectedItem();
     }
@@ -175,9 +216,14 @@ final class ChaosSetupPanel extends JPanel {
         ChaosPreset selected = (ChaosPreset) preset.getSelectedItem();
         boolean file = selected == ChaosPreset.YAML;
         // A grid keeps the space of hidden cells, so only the ones this fault needs are added.
-        List.of(amountCell, containerCell, fileCell).forEach(faultCard::remove);
+        List.of(goalCell, amountCell, stepCell, highestCell, containerCell, fileCell).forEach(faultCard::remove);
         if (selected.hasAmount()) {
+            faultCard.add(goalCell);
             faultCard.add(amountCell);
+            if (searching()) {
+                faultCard.add(stepCell);
+                faultCard.add(highestCell);
+            }
         }
         if (selected == ChaosPreset.CPU) {
             faultCard.add(containerCell);
@@ -186,12 +232,13 @@ final class ChaosSetupPanel extends JPanel {
             faultCard.add(fileCell);
         }
         if (selected.hasAmount()) {
-            amountLabel.setText(selected == ChaosPreset.DELAY ? "Delay" : selected == ChaosPreset.LOSS
-                    ? "Packets lost" : "Load on one core");
+            String name = selected == ChaosPreset.DELAY ? "Delay" : selected == ChaosPreset.LOSS
+                    ? "Packets lost" : "Load on one core";
+            amountLabel.setText(searching() ? name + ", first level" : name);
             amount.getAccessibleContext().setAccessibleName(amountLabel.getText());
-            amountUnit.setText(selected.unit());
+            List.of(amountUnit, stepUnit, highestUnit).forEach(unit -> unit.setText(selected.unit()));
             if (resetAmount) {
-                amount.setText(Integer.toString(selected.defaultAmount()));
+                resetAmounts(selected);
             }
         }
         for (JComponent control : List.of(namespace, app, pods)) {
@@ -200,6 +247,40 @@ final class ChaosSetupPanel extends JPanel {
         }
         revalidate();
         repaint();
+    }
+
+    private boolean searching() {
+        return goal.getSelectedItem() == Goal.BREAKING_POINT
+                && ((ChaosPreset) preset.getSelectedItem()).hasAmount();
+    }
+
+    private void showGoal() {
+        boolean search = goal.getSelectedItem() == Goal.BREAKING_POINT;
+        // A search repeats these per level, so its usual lengths are shorter. Lengths the user typed are kept.
+        swap(fault, search ? FAULT_SECONDS : LEVEL_FAULT_SECONDS, search ? LEVEL_FAULT_SECONDS : FAULT_SECONDS);
+        swap(recovery, search ? FAULT_SECONDS : LEVEL_RECOVERY_SECONDS,
+                search ? LEVEL_RECOVERY_SECONDS : FAULT_SECONDS);
+        showPreset(true);
+    }
+
+    private static void swap(JTextField field, String usual, String next) {
+        if (field.getText().equals(usual)) {
+            field.setText(next);
+        }
+    }
+
+    private void resetAmounts(ChaosPreset selected) {
+        if (searching()) {
+            showRange(selected.searchRange());
+        } else {
+            amount.setText(Integer.toString(selected.defaultAmount()));
+        }
+    }
+
+    private void showRange(ChaosLevels.Range range) {
+        amount.setText(Integer.toString(range.from()));
+        step.setText(Integer.toString(range.step()));
+        highest.setText(Integer.toString(range.to()));
     }
 
     private void chooseFile() {
@@ -235,7 +316,9 @@ final class ChaosSetupPanel extends JPanel {
 
     void prefill(ChaosRequest request) {
         request.preset().ifPresent(this::usePreset);
+        goal.setSelectedItem(request.search().isPresent() ? Goal.BREAKING_POINT : Goal.ONE_LEVEL);
         request.amount().ifPresent(value -> amount.setText(Integer.toString(value)));
+        request.search().ifPresent(this::showRange);
         request.fault().ifPresent(time -> fault.setText(Long.toString(time.toSeconds())));
         request.p95Millis().ifPresent(value -> p95.setText(Long.toString(value)));
         request.maxErrorPercent().ifPresent(value -> errors.setText(
@@ -244,6 +327,25 @@ final class ChaosSetupPanel extends JPanel {
     }
 
     /** @throws IllegalArgumentException with a message for the user when a setting is missing or out of range */
+    ChaosLevels levels(String context) {
+        ChaosPlan first = plan(context);
+        if (!searching()) {
+            return new ChaosLevels(List.of(first));
+        }
+        ChaosPreset selected = (ChaosPreset) preset.getSelectedItem();
+        return ChaosLevels.search(first, selected, containers(), new ChaosLevels.Range(
+                (int) value(amount, amountLabel.getText(), 1, selected.maxAmount()),
+                (int) value(step, "The step", 1, selected.maxAmount()),
+                (int) value(highest, "The highest level", 1, selected.maxAmount())));
+    }
+
+    private List<String> containers() {
+        Object only = container.getSelectedItem();
+        return ALL_CONTAINERS.equals(only) ? ((ChaosApp) app.getSelectedItem()).containers()
+                : List.of(String.valueOf(only));
+    }
+
+    /** The settings with the first level's fault. */
     ChaosPlan plan(String context) {
         ChaosPreset selected = (ChaosPreset) preset.getSelectedItem();
         ChaosTarget target;
@@ -259,10 +361,9 @@ final class ChaosSetupPanel extends JPanel {
                 throw new IllegalArgumentException("Choose the app to break");
             }
             target = new ChaosTarget(namespace(), chosen.labels(), (int) value(pods, "Pods to hit", 1, 1000));
-            Object only = container.getSelectedItem();
             kind = selected.fault(selected.hasAmount()
                             ? (int) value(amount, amountLabel.getText(), 1, selected.maxAmount()) : 0,
-                    ALL_CONTAINERS.equals(only) ? chosen.containers() : List.of(String.valueOf(only)));
+                    containers());
         }
         ChaosSla sla = new ChaosSla((long) value(p95, "The p95 limit", 1, 600_000),
                 value(errors, "The error limit", 0, 99.9), (ChaosSla.Scope) scope.getSelectedItem());

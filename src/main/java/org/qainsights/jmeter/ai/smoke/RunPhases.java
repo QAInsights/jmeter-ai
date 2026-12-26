@@ -34,6 +34,8 @@ public final class RunPhases {
     private final Map<Thread, Request> inFlight = new HashMap<>();
     private RunPhase current;
     private long endedAt = -1;
+    private long baselineEndedAt = -1;
+    private long repeatedAt = -1;
 
     public RunPhases() {
         this(System::currentTimeMillis);
@@ -78,6 +80,35 @@ public final class RunPhases {
         return true;
     }
 
+    /**
+     * Starts another fault after a recovery: drops the results from {@link RunPhase#INJECTING} on and enters it again.
+     * The baseline and the {@link #timeline} are kept. Take a {@link #snapshot} first.
+     *
+     * @return false when the run is not in {@link RunPhase#RECOVERY}
+     */
+    public synchronized boolean repeatFault() {
+        if (current != RunPhase.RECOVERY || endedAt >= 0) {
+            return false;
+        }
+        if (baselineEndedAt < 0) {
+            baselineEndedAt = startTimes.get(RunPhase.INJECTING);
+        }
+        for (RunPhase phase : RunPhase.values()) {
+            if (phase.compareTo(RunPhase.INJECTING) >= 0) {
+                startTimes.remove(phase);
+                stats.remove(phase);
+            }
+        }
+        enter(RunPhase.INJECTING);
+        repeatedAt = startTimes.get(RunPhase.INJECTING);
+        return true;
+    }
+
+    /** True for a sample of the dropped recovery that is only reported now; it is not part of the baseline. */
+    private boolean late(SampleResult result) {
+        return repeatedAt >= 0 && result.getEndTime() < repeatedAt;
+    }
+
     synchronized void end() {
         if (current != null && endedAt < 0) {
             endedAt = clock.getAsLong();
@@ -93,6 +124,9 @@ public final class RunPhases {
             timeline.computeIfAbsent(offset / intervalMillis, key -> new Tally(limitMillis))
                     .record(result.getTime(), error, soft);
         }
+        if (late(result)) {
+            return;
+        }
         PhaseStats phase = stats.get(phaseOf(result));
         phase.requests.record(result.getTime(), error, soft);
         Tally tally = phase.tally(phase.samplers, label);
@@ -102,7 +136,7 @@ public final class RunPhases {
     }
 
     synchronized void recordTransaction(String label, SampleResult result, boolean failed) {
-        if (endedAt >= 0) {
+        if (endedAt >= 0 || late(result)) {
             return;
         }
         PhaseStats phase = stats.get(phaseOf(result));
@@ -114,7 +148,7 @@ public final class RunPhases {
 
     /** Adds a failure to a transaction whose own sample was reported as successful. */
     synchronized void failTransaction(String label, SampleResult result) {
-        if (endedAt >= 0) {
+        if (endedAt >= 0 || late(result)) {
             return;
         }
         PhaseStats phase = stats.get(phaseOf(result));
@@ -154,7 +188,8 @@ public final class RunPhases {
         for (int i = phases.length - 1; i >= 0; i--) {
             Long start = startTimes.get(phases[i]);
             if (start != null) {
-                results.put(phases[i], stats.get(phases[i]).snapshot(start, end));
+                boolean repeated = phases[i] == RunPhase.BASELINE && baselineEndedAt >= 0;
+                results.put(phases[i], stats.get(phases[i]).snapshot(start, repeated ? baselineEndedAt : end));
                 end = start;
             }
         }

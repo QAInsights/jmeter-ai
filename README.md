@@ -87,7 +87,7 @@ Check your plan locally with [Workload Preflight](#workload-preflight), extract 
 | 🧹 **Smart Refactoring** | Right-click in the [JSR223 editor](./images/Feather-Wand-JSR223-Menu.png) to refactor, format, or inject functions with AI. |
 | 🔍 **Context-Aware Commands** | `@this`, `@testplan`, `@optimize`, `@lint`, `@wrap`, `@load`, `@chaos`, `@fix`, `@code`, `@usage`, each tailored to your test plan. |
 | 📈 **Workload Designer** | Describe sample or message rates, iterations, users and generator hosts. Preview the sampler mix and closed-model load shape, apply JMeter properties and copy a ready CLI command without an AI call. |
-| 🧪 **Chaos Test** | Break an app in Kubernetes with Chaos Mesh while your JMeter test runs, and find out whether the SLA held. Off by default. See [`@chaos` Details](#chaos-details). |
+| 🧪 **Chaos Test** | Break an app in Kubernetes with Chaos Mesh while your JMeter test runs, and find out whether the SLA held, or how much the app can take before it breaks. Off by default. See [`@chaos` Details](#chaos-details). |
 | 🔔 **Audio Chime** | Optional sound notification when AI finishes responding. |
 | 🐾 **Companion Pet** | A draggable animated pet that reacts to your test runs: cheers on success, frowns on failures. Pick from quill, glim, peacock, or monkey. |
 | 🤖 **Agent Mode** | AI autonomously edits your test plan through 26 tools with API-backed Claude, OpenAI, Gemini, DeepSeek, Grok, OpenRouter, Meta Muse, or the ChatGPT/Codex, Claude Code, and OpenCode CLI providers. |
@@ -621,6 +621,8 @@ jmeter.ai.chaos.namespaces=staging
 | Pod kill | Kills the pod once. This cannot be undone |
 | Your own YAML file | Any `NetworkChaos`, `PodChaos`, `StressChaos`, `HTTPChaos`, `IOChaos`, `TimeChaos` or `DNSChaos` experiment |
 
+**Find the breaking point:** for network delay, packet loss and CPU load, set **Goal** to **Find the breaking point**, or type `@chaos find the breaking point for delay on payment, up to 500 ms`. Feather Wand measures one baseline, then raises the fault level by level in the same JMeter run. It removes the fault and checks recovery after each level, and stops at the first one that breaks the SLA. The result shows the last level that held, the level that broke, and p95 per request or transaction at each level. A search has 2 to 10 levels.
+
 | Verdict | Meaning |
 |---|---|
 | **Passed** | Chaos Mesh confirmed the fault, and every name held the SLA during the fault and the recovery |
@@ -630,6 +632,7 @@ jmeter.ai.chaos.namespaces=staging
 - **No fault on a sick app:** if the baseline already breaks the SLA, nothing is injected.
 - **Stalled apps:** a name with fewer than 100 samples still fails if it has at least 5 and every one is over the p95 limit.
 - **Overlapping requests:** a request that overlaps the fault counts as part of it, even if it finishes later.
+- **Removing the fault:** errors while the fault is being removed count, but slow responses do not. Removing a network fault drops the packets it held back, which slows requests in flight even when the app is healthy.
 - **Lost load:** a fixed number of threads sends fewer requests when the app slows down, which hides part of the damage. Chaos Test warns you before the run and reports the drop after it. An Open Model Thread Group keeps the rate steady.
 - **Cleanup:** the fault is removed when the test ends, fails or is stopped, and when JMeter closes. If JMeter crashes, Chaos Mesh ends the fault by itself one minute after it was due. If removal cannot be confirmed, the window says so and offers **Retry cleanup**.
 - **Production:** cluster and namespace names that look like production are refused unless you set `jmeter.ai.chaos.allow.production=true`.
@@ -1465,7 +1468,7 @@ These counters are also sent, again as counts only:
 | `picker_*` | Model picker opens, searches, pins, selections, and custom-id selections. |
 | `reasoning_set`, `attach_*`, `export_md`, `export_html`, `undo`, `redo`, `intellisense_pick`, `jsr223_trycatch`, `jsr223_format`, `extract_opened`, `correlation_run`, `correlation_apply` | UI action counts. |
 | `param_opened`, `param_applied`, `param_ai_used` | Parameterize dialog opens, successful applies and optional AI sample-row requests. No column names, values or generated rows are included. |
-| `chaos_run`, `chaos_passed`, `chaos_failed`, `chaos_inconclusive` | Chaos tests started and how they ended. No cluster, namespace, app or result data is included. |
+| `chaos_run`, `chaos_search`, `chaos_passed`, `chaos_failed`, `chaos_inconclusive` | Chaos tests started, how many looked for a breaking point, and how they ended. No cluster, namespace, app or result data is included. |
 | `cli_claudecode`, `cli_codex`, `cli_opencode`, `cli_copilot`, `cli_antigravity`, `cli_grok`, `cli_other` | Successful AI CLI process starts grouped by adapter type. |
 | `mcp_setup_copy`, `donate_click` | MCP client setup snippet copies and Donate clicks. |
 | `tool_<name>` | Agent tool calls per built-in tool, for example `tool_add_element`. Tool arguments and results are never sent. |

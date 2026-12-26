@@ -39,7 +39,7 @@ class ChaosInputTest {
         ChaosRequest request = ChaosRequest.parse(
                 "@chaos 300 ms delay on payment for 2 min, p95 under 1.5 s and errors under 2%");
         assertEquals(new ChaosRequest(Optional.of(ChaosPreset.DELAY), Optional.of(300), Optional.of("payment"),
-                Optional.of(Duration.ofMinutes(2)), Optional.of(1500L), Optional.of(2.0), ""), request);
+                Optional.of(Duration.ofMinutes(2)), Optional.of(1500L), Optional.of(2.0), Optional.empty(), ""), request);
     }
 
     @ParameterizedTest
@@ -73,6 +73,30 @@ class ChaosInputTest {
     void yaml_refusesPodsThatAreNotRunning() {
         String pending = YAML.replace("  selector:\n", "  selector:\n    podPhaseSelectors: [Pending]\n");
         assertThrows(IllegalArgumentException.class, () -> ChaosYaml.parse(pending));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"find the breaking point of payment,DELAY,100,100,500",
+            "find breaking point for delay on payment up to 1 s,DELAY,200,200,1000",
+            "breaking point for 50 ms delay on payment by 50 ms up to 200 ms,DELAY,50,50,200",
+            "find the breaking point for packet loss on payment in steps of 5% up to 30%,LOSS,5,5,30",
+            "find the breaking point for cpu load on payment,CPU,20,20,100"})
+    void request_readsASearch(String text, ChaosPreset preset, int from, int step, int to) {
+        ChaosRequest request = ChaosRequest.parse("@chaos " + text + ", p95 up to 800 ms");
+        assertEquals(Optional.of(preset), request.preset());
+        assertEquals(Optional.of("payment"), request.app());
+        assertEquals(Optional.of(new ChaosLevels.Range(from, step, to)), request.search());
+        assertEquals(Optional.of(800L), request.p95Millis());
+        assertEquals("", request.unread());
+    }
+
+    @Test
+    void request_refusesASearchWithoutLevels() {
+        ChaosRequest request = ChaosRequest.parse("@chaos find the breaking point for pod failure on payment");
+        assertEquals(Optional.empty(), request.search());
+        assertEquals("breaking point", request.unread());
+        assertThrows(IllegalArgumentException.class, () -> new ChaosLevels.Range(1, 1, 100));
+        assertThrows(IllegalArgumentException.class, () -> new ChaosLevels.Range(100, 100, 150));
     }
 
     @Test

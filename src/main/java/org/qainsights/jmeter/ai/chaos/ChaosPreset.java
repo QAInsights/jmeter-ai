@@ -4,23 +4,25 @@ import java.util.List;
 
 /** Faults the user can pick without writing YAML. */
 public enum ChaosPreset {
-    DELAY("Network delay", "ms", 300, 60_000),
-    LOSS("Packet loss", "%", 10, 100),
-    CPU("CPU load", "%", 80, 100),
-    POD_FAILURE("Pod failure", "", 0, 0),
-    POD_KILL("Pod kill", "", 0, 0),
-    YAML("Your own YAML file", "", 0, 0);
+    DELAY("Network delay", "ms", 300, 60_000, 500),
+    LOSS("Packet loss", "%", 10, 100, 50),
+    CPU("CPU load", "%", 80, 100, 100),
+    POD_FAILURE("Pod failure", "", 0, 0, 0),
+    POD_KILL("Pod kill", "", 0, 0, 0),
+    YAML("Your own YAML file", "", 0, 0, 0);
 
     private final String label;
     private final String unit;
     private final int defaultAmount;
     private final int maxAmount;
+    private final int searchTo;
 
-    ChaosPreset(String label, String unit, int defaultAmount, int maxAmount) {
+    ChaosPreset(String label, String unit, int defaultAmount, int maxAmount, int searchTo) {
         this.label = label;
         this.unit = unit;
         this.defaultAmount = defaultAmount;
         this.maxAmount = maxAmount;
+        this.searchTo = searchTo;
     }
 
     public String unit() {
@@ -33,6 +35,15 @@ public enum ChaosPreset {
 
     public int maxAmount() {
         return maxAmount;
+    }
+
+    /** Highest level of a search for the breaking point, unless the user picks one. */
+    int searchTo() {
+        return searchTo;
+    }
+
+    public ChaosLevels.Range searchRange() {
+        return ChaosLevels.Range.spread(this, 0, 0, 0);
     }
 
     public boolean hasAmount() {

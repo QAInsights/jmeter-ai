@@ -15,6 +15,11 @@ public sealed interface ChaosFault {
     /** The fault in a few words, such as "300 ms network delay". */
     String describe();
 
+    /** How strong the fault is, such as "300 ms"; the whole description when it has no strength. */
+    default String level() {
+        return describe();
+    }
+
     /** False for one-shot faults, which cannot be timed, paused or undone. */
     default boolean reversible() {
         return true;
@@ -27,7 +32,12 @@ public sealed interface ChaosFault {
 
         @Override
         public String describe() {
-            return millis + " ms network delay";
+            return level() + " network delay";
+        }
+
+        @Override
+        public String level() {
+            return millis + " ms";
         }
 
         @Override
@@ -48,7 +58,12 @@ public sealed interface ChaosFault {
 
         @Override
         public String describe() {
-            return percent + "% packet loss";
+            return level() + " packet loss";
+        }
+
+        @Override
+        public String level() {
+            return percent + "%";
         }
 
         @Override
@@ -78,7 +93,12 @@ public sealed interface ChaosFault {
 
         @Override
         public String describe() {
-            return percent + "% CPU load on " + workers + (workers == 1 ? " core" : " cores");
+            return level() + " CPU load on " + workers + (workers == 1 ? " core" : " cores");
+        }
+
+        @Override
+        public String level() {
+            return percent + "%";
         }
 
         @Override

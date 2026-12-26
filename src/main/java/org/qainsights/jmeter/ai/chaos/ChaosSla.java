@@ -60,6 +60,11 @@ public record ChaosSla(long p95Millis, double maxErrorPercent, Scope scope) {
                 .compareTo(BigDecimal.valueOf(percent).multiply(BigDecimal.valueOf(samples))) > 0;
     }
 
+    boolean tooManyErrors(Stats stats) {
+        return stats != null && stats.samples() >= MIN_ERROR_SAMPLES
+                && exceeds(stats.jmeterErrors(), stats.samples(), maxErrorPercent);
+    }
+
     /** Shows a break even when a stalled app answers too rarely for a p95. */
     boolean allTooSlow(Stats stats) {
         return stats.samples() >= MIN_SLOW_SAMPLES && stats.minMillis() > p95Millis;
@@ -69,7 +74,7 @@ public record ChaosSla(long p95Millis, double maxErrorPercent, Scope scope) {
         if (stats == null) {
             return Result.UNKNOWN;
         }
-        if (stats.samples() >= MIN_ERROR_SAMPLES && exceeds(stats.jmeterErrors(), stats.samples(), maxErrorPercent)) {
+        if (tooManyErrors(stats)) {
             return Result.BROKEN;
         }
         if (allTooSlow(stats)) {

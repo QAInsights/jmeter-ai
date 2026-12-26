@@ -119,6 +119,13 @@ public record ChaosVerdict(Outcome outcome, String reason, List<Row> rows, List<
                 notes.add("Broke while the fault was starting or being removed, which the fault column leaves out: "
                         + list(edges) + ".");
             }
+            Map<String, Stats> removal = sla.named(run.phase(RunPhase.RECOVERING));
+            List<String> slowRemoval = names(rows, row -> row.duringFault() != Result.BROKEN
+                    && sla.check(removal.get(row.name())) == Result.BROKEN);
+            if (!slowRemoval.isEmpty()) {
+                notes.add("Over the p95 limit only while the fault was being removed: " + list(slowRemoval)
+                        + ". This is not counted, because removing a network fault slows requests by itself.");
+            }
             rows.stream().filter(row -> row.fault() != null && row.fault().percentiles().isEmpty()
                     && sla.allTooSlow(row.fault())).forEach(row -> notes.add("All " + row.fault().samples() + " "
                     + row.name() + " answers during the fault were over the limit. The fastest took "
@@ -158,13 +165,17 @@ public record ChaosVerdict(Outcome outcome, String reason, List<Row> rows, List<
                 .toList();
     }
 
-    /** The fault may already work before Chaos Mesh confirms it, and still work while it is being removed. */
+    /**
+     * The fault may already work before Chaos Mesh confirms it, and still work while it is being removed. Only errors
+     * count during removal: taking away a network fault drops the packets it held back, and resending them slows
+     * the requests in flight however healthy the app is.
+     */
     private static Result duringFault(ChaosSla sla, RunPhasesSnapshot run, String name) {
         long samples = 0;
         long errors = 0;
         for (RunPhase phase : new RunPhase[]{RunPhase.INJECTING, RunPhase.FAULT, RunPhase.RECOVERING}) {
             Stats stats = sla.named(run.phase(phase)).get(name);
-            if (sla.check(stats) == Result.BROKEN) {
+            if (phase == RunPhase.RECOVERING ? sla.tooManyErrors(stats) : sla.check(stats) == Result.BROKEN) {
                 return Result.BROKEN;
             }
             samples += stats == null ? 0 : stats.samples();
@@ -232,19 +243,8 @@ public record ChaosVerdict(Outcome outcome, String reason, List<Row> rows, List<
     /** Plain-text report for tickets and chat. */
     public String markdown(ChaosPlan plan) {
         StringBuilder text = new StringBuilder("**Chaos test: ").append(outcome.label()).append("**\n\n")
-                .append(reason).append("\n\n")
-                .append("- Fault: ").append(plan.kind().describe()).append(" on ").append(plan.target().selector())
-                .append(" in ").append(plan.target().namespace()).append(" (").append(plan.context()).append(")\n")
-                .append("- SLA: p95 up to ").append(plan.sla().p95Millis()).append(" ms, errors up to ")
-                .append(percent(plan.sla().maxErrorPercent())).append(", ")
-                .append(plan.sla().scope().toString().toLowerCase(Locale.ROOT)).append("\n");
-        if (!affectedPods.isEmpty()) {
-            text.append("- Pods hit: ").append(String.join(", ", new TreeSet<>(affectedPods))).append("\n");
-        }
+                .append(reason).append("\n\n- Fault: ").append(settings(plan));
         recoveredAfter.ifPresent(time -> text.append("- ").append(describeRecovery(time)).append("\n"));
-        if (!cleanupProblem.isEmpty()) {
-            text.append("- **").append(cleanupProblem).append("**\n");
-        }
         notes.forEach(note -> text.append("- ").append(note).append("\n"));
         if (!rows.isEmpty()) {
             text.append("\n| Name | Baseline | Fault | Recovery | During fault | After fault |\n")
@@ -255,6 +255,22 @@ public record ChaosVerdict(Outcome outcome, String reason, List<Row> rows, List<
                         .append(" | ").append(describe(row.duringFault())).append(" | ")
                         .append(describe(row.afterFault())).append(" |\n");
             }
+        }
+        return text.toString();
+    }
+
+    /** Fault, target, SLA, pods hit and any cleanup problem, as Markdown list items after "Fault: ". */
+    String settings(ChaosPlan plan) {
+        StringBuilder text = new StringBuilder(plan.kind().describe()).append(" on ").append(plan.target().selector())
+                .append(" in ").append(plan.target().namespace()).append(" (").append(plan.context()).append(")\n")
+                .append("- SLA: p95 up to ").append(plan.sla().p95Millis()).append(" ms, errors up to ")
+                .append(percent(plan.sla().maxErrorPercent())).append(", ")
+                .append(plan.sla().scope().toString().toLowerCase(Locale.ROOT)).append("\n");
+        if (!affectedPods.isEmpty()) {
+            text.append("- Pods hit: ").append(String.join(", ", new TreeSet<>(affectedPods))).append("\n");
+        }
+        if (!cleanupProblem.isEmpty()) {
+            text.append("- **").append(cleanupProblem).append("**\n");
         }
         return text.toString();
     }

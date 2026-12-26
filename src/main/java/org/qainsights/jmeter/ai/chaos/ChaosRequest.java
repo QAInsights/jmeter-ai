@@ -8,17 +8,24 @@ import java.util.regex.Pattern;
 
 /**
  * What {@code @chaos 300 ms delay on payment for 2 min, p95 under 800 ms} asks for. Read without AI.
+ * {@code search} is set when it asks for the breaking point, with levels that were not given filled in.
  * Values that were not given are empty; {@code unread} is the part that was not understood.
  */
 public record ChaosRequest(Optional<ChaosPreset> preset, Optional<Integer> amount, Optional<String> app,
                            Optional<Duration> fault, Optional<Long> p95Millis, Optional<Double> maxErrorPercent,
-                           String unread) {
+                           Optional<ChaosLevels.Range> search, String unread) {
 
     private static final String NUMBER = "(\\d+(?:\\.\\d+)?)\\s*";
     private static final String TIME = NUMBER + "(ms|milliseconds?|s|secs?|seconds?|m|mins?|minutes?|h|hours?)\\b";
     private static final String LIMIT = "(?:<=?|under|below|less than|at most|up to|within|max)\\s*";
     private static final Pattern P95 = Pattern.compile("\\bp95\\s*(?:is\\s+)?" + LIMIT + TIME);
     private static final Pattern ERRORS = Pattern.compile("\\berrors?(?:\\s+rate)?\\s*" + LIMIT + NUMBER + "%");
+    private static final Pattern BREAKING_POINT =
+            Pattern.compile("\\b(?:find\\s+)?(?:the\\s+)?breaking[ -]point\\b(?:\\s+(?:for|with))?");
+    private static final String AMOUNT = NUMBER + "(%|(?:ms|milliseconds?|s|secs?|seconds?)\\b)";
+    private static final Pattern UP_TO = Pattern.compile("\\bup\\s+to\\s+" + AMOUNT);
+    private static final Pattern STEP = Pattern.compile("\\b(?:in\\s+)?(?:steps\\s+of|by)\\s+" + AMOUNT);
+    private static final Pattern OF_APP = Pattern.compile("\\bof\\s+(?:the\\s+)?(?!\\d)(?<app>[a-z][a-z0-9._-]*)");
     private static final Pattern DURATION = Pattern.compile("\\bfor\\s+" + TIME);
     private static final Pattern APP = Pattern.compile("\\b(?:on|in|to|against)\\s+(?:the\\s+)?"
             + "(?!" + NUMBER + "%|" + TIME + "(?!-|\\.\\w))(?<app>[a-z0-9][a-z0-9._-]*)");
@@ -35,8 +42,15 @@ public record ChaosRequest(Optional<ChaosPreset> preset, Optional<Integer> amoun
         Optional<Long> p95 = reader.take(P95).map(m -> millis(m.group(1), m.group(2))).filter(ms -> ms > 0);
         Optional<Double> errors = reader.take(ERRORS).map(m -> Double.parseDouble(m.group(1)));
         Optional<Duration> fault = reader.take(DURATION).map(m -> Duration.ofMillis(millis(m.group(1), m.group(2))));
+        boolean breakingPoint = reader.take(BREAKING_POINT).isPresent();
+        Optional<Matcher> upTo = breakingPoint ? reader.take(UP_TO) : Optional.empty();
+        Optional<Matcher> step = breakingPoint ? reader.take(STEP) : Optional.empty();
         // Before the fault, so that an app called cpu-service does not ask for CPU load.
         Optional<String> app = reader.take(APP).map(m -> m.group("app"));
+
+        if (breakingPoint && app.isEmpty()) {
+            app = reader.take(OF_APP).map(m -> m.group("app"));
+        }
 
         ChaosPreset preset = null;
         if (reader.take(LOSS).isPresent()) {
@@ -58,7 +72,35 @@ public record ChaosRequest(Optional<ChaosPreset> preset, Optional<Integer> amoun
             int max = preset.maxAmount();
             amount = value.map(v -> (int) Math.max(1, Math.min(max, v)));
         }
-        return new ChaosRequest(Optional.ofNullable(preset), amount, app, fault, p95, errors, reader.leftover());
+        Optional<ChaosLevels.Range> search = Optional.empty();
+        String unread = reader.leftover();
+        if (breakingPoint) {
+            preset = preset == null ? ChaosPreset.DELAY : preset;
+            try {
+                if (!preset.hasAmount()) {
+                    throw new IllegalArgumentException(preset + " has no levels");
+                }
+                search = Optional.of(ChaosLevels.Range.spread(preset, amount.orElse(0), level(preset, step),
+                        level(preset, upTo)));
+            } catch (IllegalArgumentException e) {
+                unread = (unread + " breaking point").trim();
+            }
+        }
+        return new ChaosRequest(Optional.ofNullable(preset), amount, app, fault, p95, errors, search, unread);
+    }
+
+    /** @return 0 when it was not given */
+    private static int level(ChaosPreset preset, Optional<Matcher> given) {
+        if (given.isEmpty()) {
+            return 0;
+        }
+        boolean percent = given.get().group(2).equals("%");
+        if (percent == (preset == ChaosPreset.DELAY)) {
+            throw new IllegalArgumentException("Wrong unit");
+        }
+        long value = percent ? (long) Double.parseDouble(given.get().group(1))
+                : millis(given.get().group(1), given.get().group(2));
+        return (int) Math.max(1, Math.min(preset.maxAmount(), value));
     }
 
     private static long millis(String amount, String unit) {

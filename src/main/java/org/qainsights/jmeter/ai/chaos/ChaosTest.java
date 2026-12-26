@@ -4,6 +4,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
 import org.qainsights.jmeter.ai.chaos.ChaosSla.Result;
 import org.qainsights.jmeter.ai.chaos.ChaosVerdict.Row;
 import org.qainsights.jmeter.ai.smoke.RunPhase;
@@ -14,8 +15,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Runs one {@link ChaosPlan}: baseline, fault, recovery, verdict. {@link #run} blocks for the whole test,
- * so give it its own thread. However it ends, removal of the fault is requested before it returns.
+ * Runs {@link ChaosLevels}: one baseline, then fault, recovery and verdict per level until one does not pass.
+ * {@link #run} blocks for the whole test, so give it its own thread. However it ends, removal of the fault is
+ * requested before it returns.
  */
 public final class ChaosTest {
 
@@ -51,8 +53,13 @@ public final class ChaosTest {
         }
     }
 
-    private final ChaosPlan plan;
-    private final ChaosExperiment experiment;
+    /** One level that was judged. */
+    public record Step(ChaosPlan plan, RunPhasesSnapshot run, ChaosVerdict verdict) {
+    }
+
+    private final ChaosLevels levels;
+    private final List<ChaosExperiment> experiments;
+    private final List<Step> steps = new CopyOnWriteArrayList<>();
     private final ChaosMesh mesh;
     private final LoadRun load;
     private final Ticker ticker;
@@ -61,6 +68,8 @@ public final class ChaosTest {
     private volatile long phaseEndsAt;
     private volatile boolean faultRequested;
     private volatile Set<String> pods = Set.of();
+    private ChaosPlan plan;
+    private ChaosExperiment experiment;
     private boolean landed;
     private boolean autoStopped;
     private String cleanupProblem = "";
@@ -68,18 +77,25 @@ public final class ChaosTest {
     private Thread worker;
     private boolean cancelled;
 
-    public ChaosTest(ChaosPlan plan, ChaosExperiment experiment, ChaosMesh mesh, LoadRun load) {
-        this(plan, experiment, mesh, load, Ticker.SYSTEM);
+    /** @param experiments one per level, in the same order */
+    public ChaosTest(ChaosLevels levels, List<ChaosExperiment> experiments, ChaosMesh mesh, LoadRun load) {
+        this(levels, experiments, mesh, load, Ticker.SYSTEM);
     }
 
-    ChaosTest(ChaosPlan plan, ChaosExperiment experiment, ChaosMesh mesh, LoadRun load, Ticker ticker) {
-        this.plan = plan;
-        this.experiment = experiment;
+    ChaosTest(ChaosLevels levels, List<ChaosExperiment> experiments, ChaosMesh mesh, LoadRun load, Ticker ticker) {
+        if (experiments.size() != levels.plans().size()) {
+            throw new IllegalArgumentException("Each level needs its own experiment");
+        }
+        this.levels = levels;
+        this.experiments = List.copyOf(experiments);
+        this.plan = levels.first();
+        this.experiment = experiments.get(0);
         this.mesh = mesh;
         this.load = load;
         this.ticker = ticker;
     }
 
+    /** @return the verdict on the last level tried; {@link #steps} has all of them */
     public ChaosVerdict run() {
         String cutShort = "";
         try {
@@ -102,11 +118,18 @@ public final class ChaosTest {
             cutShort = "You stopped the test before it finished.";
         }
         activity = "Finished";
+        Step last = judge(cutShort);
+        steps.add(last);
+        load.stop(!cutShort.isEmpty());
+        return last.verdict();
+    }
+
+    private Step judge(String cutShort) {
         RunPhasesSnapshot run = load.snapshot();
         List<Interval> timeline = load.timeline();
         Map<String, Long> unanswered = cutShort.isEmpty() ? load.unanswered() : Map.of();
-        load.stop(!cutShort.isEmpty());
-        return ChaosVerdict.judge(plan, run, timeline, unanswered, landed, cutShort, autoStopped, pods, cleanupProblem);
+        return new Step(plan, run, ChaosVerdict.judge(plan, run, timeline, unanswered, landed, cutShort, autoStopped,
+                pods, cleanupProblem));
     }
 
     private void drive() throws CutShort, InterruptedException {
@@ -124,6 +147,29 @@ public final class ChaosTest {
         hold("Measuring the baseline", plan.baseline(), () -> true);
         requireHealthyBaseline();
 
+        load.advance(RunPhase.INJECTING);
+        for (int level = 0; ; level++) {
+            tryLevel();
+            if (level == levels.plans().size() - 1) {
+                return;
+            }
+            Step step = judge("");
+            if (step.verdict().outcome() != ChaosVerdict.Outcome.PASSED) {
+                return;
+            }
+            steps.add(step);
+            plan = levels.plans().get(level + 1);
+            experiment = experiments.get(level + 1);
+            landed = false;
+            pods = Set.of();
+            if (!load.repeatFault()) {
+                requireRunning();
+                throw new IllegalStateException("The next level could not start");
+            }
+        }
+    }
+
+    private void tryLevel() throws CutShort, InterruptedException {
         inject();
         holdFault();
         removeFault();
@@ -154,7 +200,6 @@ public final class ChaosTest {
     private void inject() throws CutShort, InterruptedException {
         activity = "Injecting the fault";
         phaseEndsAt = 0;
-        load.advance(RunPhase.INJECTING);
         faultRequested = true;
         mesh.start(experiment);
         long deadline = deadline(LANDING_TIMEOUT);
@@ -184,7 +229,7 @@ public final class ChaosTest {
     private void holdFault() throws CutShort, InterruptedException {
         long[] nextCheck = {deadline(STATUS_CHECK)};
         String[] ended = {""};
-        hold("Fault active", plan.fault(), () -> {
+        hold(levels.isSearch() ? "Fault active: " + plan.kind().level() : "Fault active", plan.fault(), () -> {
             Stats requests = load.snapshot().phase(RunPhase.FAULT).orElseThrow().requests();
             if (requests.samples() >= ChaosSla.MIN_ERROR_SAMPLES
                     && ChaosSla.exceeds(requests.jmeterErrors(), requests.samples(), plan.stopErrorPercent())) {
@@ -235,6 +280,9 @@ public final class ChaosTest {
     /** Tries again to remove a fault whose removal was not confirmed. Blocks on the cluster. */
     public String retryCleanup() {
         removeFault();
+        int last = steps.size() - 1;
+        Step step = steps.get(last);
+        steps.set(last, new Step(step.plan(), step.run(), step.verdict().withCleanupProblem(cleanupProblem)));
         return cleanupProblem;
     }
 
@@ -262,7 +310,7 @@ public final class ChaosTest {
         }
         if (load.snapshot().ended()) {
             throw new CutShort("The JMeter test ended before the chaos test did. It has to run for at least "
-                    + plan.total().toSeconds() + " seconds.");
+                    + levels.total().toSeconds() + " seconds.");
         }
     }
 
@@ -312,6 +360,11 @@ public final class ChaosTest {
 
     public Set<String> affectedPods() {
         return pods;
+    }
+
+    /** Levels judged so far, weakest first. */
+    public List<Step> steps() {
+        return List.copyOf(steps);
     }
 
     public LoadRun load() {
