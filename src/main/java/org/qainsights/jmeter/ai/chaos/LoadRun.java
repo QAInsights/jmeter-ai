@@ -14,6 +14,9 @@ public interface LoadRun {
 
     boolean advance(RunPhase phase);
 
+    /** Drops the last fault's results and starts injecting the next one, against the same baseline. */
+    boolean repeatFault();
+
     RunPhasesSnapshot snapshot();
 
     List<Interval> timeline();

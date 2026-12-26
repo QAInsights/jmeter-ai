@@ -39,7 +39,7 @@ class ChaosInputTest {
         ChaosRequest request = ChaosRequest.parse(
                 "@chaos 300 ms delay on payment for 2 min, p95 under 1.5 s and errors under 2%");
         assertEquals(new ChaosRequest(Optional.of(ChaosPreset.DELAY), Optional.of(300), Optional.of("payment"),
-                Optional.of(Duration.ofMinutes(2)), Optional.of(1500L), Optional.of(2.0), ""), request);
+                Optional.of(Duration.ofMinutes(2)), Optional.of(1500L), Optional.of(2.0), Optional.empty(), ""), request);
     }
 
     @ParameterizedTest
@@ -73,6 +73,79 @@ class ChaosInputTest {
     void yaml_refusesPodsThatAreNotRunning() {
         String pending = YAML.replace("  selector:\n", "  selector:\n    podPhaseSelectors: [Pending]\n");
         assertThrows(IllegalArgumentException.class, () -> ChaosYaml.parse(pending));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"find the breaking point of payment,DELAY,100,100,500",
+            "find breaking point for delay on payment up to 1 s,DELAY,200,200,1000",
+            "breaking point for 50 ms delay on payment by 50 ms up to 200 ms,DELAY,50,50,200",
+            "breaking point for 50 ms delay on payment,DELAY,50,50,250",
+            "find the breaking point for packet loss on payment in steps of 5% up to 30%,LOSS,5,5,30",
+            "find the breaking point for cpu load on payment,CPU,20,20,100"})
+    void request_readsASearch(String text, ChaosPreset preset, int from, int step, int to) {
+        ChaosRequest request = ChaosRequest.parse("@chaos " + text + ", p95 up to 800 ms");
+        assertEquals(Optional.of(preset), request.preset());
+        assertEquals(Optional.of("payment"), request.app());
+        assertEquals(Optional.of(new ChaosLevels.Range(from, step, to)), request.search());
+        assertEquals(Optional.empty(), request.fault());
+        assertEquals(Optional.of(800L), request.p95Millis());
+        assertEquals("", request.unread());
+    }
+
+    @Test
+    void search_alwaysTriesTheHighestLevel() {
+        assertEquals(List.of(20, 40, 60, 80, 97), ChaosLevels.Range.spread(ChaosPreset.CPU, 0, 0, 97).amounts());
+        assertEquals(List.of(100, 200, 300), new ChaosLevels.Range(100, 100, 300).amounts());
+        assertThrows(IllegalArgumentException.class, () -> new ChaosLevels.Range(1, 10, 92));
+    }
+
+    @Test
+    void request_refusesASearchWithoutLevels() {
+        ChaosRequest request = ChaosRequest.parse("@chaos find the breaking point for pod failure on payment");
+        assertEquals(Optional.empty(), request.search());
+        assertEquals("breaking point", request.unread());
+        assertThrows(IllegalArgumentException.class, () -> new ChaosLevels.Range(1, 1, 100));
+        assertThrows(IllegalArgumentException.class, () -> new ChaosLevels.Range(100, 100, 150));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"by 10 ms up to 105 ms,by 10 ms up to 105 ms", "up to 30%,up to 30%"})
+    void request_staysASearchWhenItsLevelsAreRefused(String levels, String unread) {
+        ChaosRequest request = ChaosRequest.parse("@chaos breaking point for 5 ms delay on payment " + levels);
+        assertEquals(Optional.of(new ChaosLevels.Range(5, 5, 25)), request.search());
+        assertEquals(unread, request.unread());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"breaking point for 2 min on payment", "breaking point for 2 min for delay on payment",
+            "breaking point for delay on payment for 2 min"})
+    void request_readsHowLongEachLevelLasts(String text) {
+        ChaosRequest request = ChaosRequest.parse("@chaos " + text);
+        assertEquals(Optional.of(Duration.ofMinutes(2)), request.fault());
+        assertEquals(Optional.of(ChaosPreset.DELAY.searchRange()), request.search());
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {"breaking point for 50 ms, delay on payment for 2 min|50|120",
+            "breaking point for 2 s delay on payment for 2 min|2000|120", "for 3 min delay of 300 ms on payment|300|180",
+            "for 30 s delay of 300 ms on payment|300|30", "for 300 ms delay on payment|300|"})
+    void request_tellsTheDelayFromHowLongItLasts(String text, int delay, Long seconds) {
+        ChaosRequest request = ChaosRequest.parse("@chaos " + text);
+        assertEquals(Optional.of(delay), request.amount());
+        assertEquals(Optional.ofNullable(seconds).map(Duration::ofSeconds), request.fault());
+        assertEquals("", request.unread());
+    }
+
+    @Test
+    void request_saysWhenASearchCannotStartWhereAsked() {
+        ChaosRequest request = ChaosRequest.parse("@chaos breaking point for 100% cpu load on payment");
+        assertEquals(Optional.of(ChaosPreset.CPU.searchRange()), request.search());
+        assertEquals("breaking point from 100 %", request.unread());
+        for (ChaosPreset preset : List.of(ChaosPreset.DELAY, ChaosPreset.LOSS, ChaosPreset.CPU)) {
+            for (int from = 1; from < preset.maxAmount(); from++) {
+                assertEquals(from, ChaosLevels.Range.spread(preset, from, 0, 0).from());
+            }
+        }
     }
 
     @Test

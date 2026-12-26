@@ -127,6 +127,19 @@ class ChaosTestTest {
     }
 
     @Test
+    void ignoresSlowRequestsButNotErrorsWhileTheFaultIsRemoved() {
+        load.phase(RunPhase.RECOVERING, Map.of("Pay", stats(10, 0, 900)));
+        ChaosVerdict slow = run(plan(new ChaosFault.NetworkDelay(300)));
+        assertEquals(ChaosVerdict.Outcome.PASSED, slow.outcome(), slow.reason());
+        assertTrue(slow.notes().get(0).startsWith("Over the p95 limit only while the fault was being removed: Pay"),
+                slow.notes().toString());
+
+        load.phase(RunPhase.RECOVERING, Map.of("Refund", stats(20, 20, 60)));
+        assertEquals("The SLA broke during the fault for Refund.",
+                run(plan(new ChaosFault.NetworkDelay(300))).reason());
+    }
+
+    @Test
     void fails_whenANameSeenOnlyWhileTheFaultStartsBreaks() {
         load.phase(RunPhase.INJECTING, Map.of("Refund", stats(20, 20, 60)));
         ChaosVerdict verdict = run(plan(new ChaosFault.PodKill()));
@@ -241,7 +254,71 @@ class ChaosTestTest {
         return test(plan).run();
     }
 
+    private static ChaosLevels search(ChaosPlan plan) {
+        return ChaosLevels.search(plan, ChaosPreset.DELAY, List.of(), new ChaosLevels.Range(100, 100, 300));
+    }
+
+    @Test
+    void search_stopsAtTheFirstLevelThatBreaks() {
+        load.onRepeat = () -> load.phase(RunPhase.FAULT, Map.of("Pay", SLOW, "Login", FAST));
+        ChaosLevels levels = search(plan(new ChaosFault.NetworkDelay(100)));
+        ChaosTest test = test(levels);
+        test.run();
+
+        BreakingPoint found = new BreakingPoint(levels, test.steps());
+        assertEquals("Breaks at 200 ms", found.title());
+        assertEquals("The SLA held at 100 ms and broke at 200 ms. The SLA broke during the fault for Pay.",
+                found.summary());
+        assertEquals(List.of("Held", "200 ms"), found.lines().stream().map(BreakingPoint.Line::breaksAt).toList());
+        assertTrue(found.markdown().contains("| Pay | 200 ms | 60 ms | 60 ms | **900 ms** |"), found.markdown());
+        assertEquals(2, kubectl.stream().filter(c -> c.contains(" delete networkchaos")).count());
+    }
+
+    @Test
+    void search_reportsWhenEveryLevelHeld() {
+        ChaosLevels levels = search(plan(new ChaosFault.NetworkDelay(100)));
+        ChaosTest test = test(levels);
+        test.run();
+        assertEquals(3, test.steps().size());
+        assertEquals("Held up to 300 ms", new BreakingPoint(levels, test.steps()).title());
+    }
+
+    @Test
+    void search_keepsWhatHeldWhenALaterLevelIsInconclusive() {
+        load.onRepeat = () -> status = PENDING;
+        ChaosLevels levels = search(plan(new ChaosFault.NetworkDelay(100)));
+        ChaosTest test = test(levels);
+        test.run();
+        String summary = new BreakingPoint(levels, test.steps()).summary();
+        assertTrue(summary.startsWith("The SLA held up to 100 ms. No answer for 200 ms. The fault did not land"),
+                summary);
+    }
+
+    @Test
+    void search_keepsTheVerdictThatStoppedItWhenAnAnswerArrivesLater() {
+        load.unanswered = Map.of("Pay", 1L);
+        load.onUnanswered = () -> load.unanswered = Map.of();
+        ChaosLevels levels = search(plan(new ChaosFault.NetworkDelay(100)));
+        ChaosTest test = test(levels);
+        assertEquals(ChaosVerdict.Outcome.INCONCLUSIVE, test.run().outcome());
+        assertEquals("Inconclusive", new BreakingPoint(levels, test.steps()).title());
+    }
+
+    @Test
+    void search_triesNoLevelOnASickApp() {
+        load.phase(RunPhase.BASELINE, Map.of("Pay", SLOW));
+        ChaosLevels levels = search(plan(new ChaosFault.NetworkDelay(100)));
+        ChaosTest test = test(levels);
+        test.run();
+        assertTrue(new BreakingPoint(levels, test.steps()).summary().startsWith("No level was tried."));
+        assertEquals(List.of(), kubectl);
+    }
+
     private ChaosTest test(ChaosPlan plan) {
+        return test(new ChaosLevels(List.of(plan)));
+    }
+
+    private ChaosTest test(ChaosLevels levels) {
         ChaosMesh mesh = new ChaosMesh((command, stdin, timeout) -> {
             String line = String.join(" ", command);
             kubectl.add(line);
@@ -251,7 +328,7 @@ class ChaosTestTest {
             return new CliProcessResult(0, line.contains("get events") ? "no pod is selected"
                     : line.contains(" get ") ? status : "", "", false, 1);
         }, "kubectl", new ChaosPolicy(true, Set.of("shop"), false));
-        return new ChaosTest(plan, plan.experiment(), mesh, load, new ChaosTest.Ticker() {
+        return new ChaosTest(levels, levels.plans().stream().map(ChaosPlan::experiment).toList(), mesh, load, new ChaosTest.Ticker() {
             @Override
             public long nanos() {
                 return now;
@@ -286,6 +363,8 @@ class ChaosTestTest {
         private boolean starts = true;
         private boolean ended;
         private String stopped = "";
+        private Runnable onRepeat = () -> { };
+        private Runnable onUnanswered = () -> { };
 
         void phase(RunPhase phase, Map<String, Stats> samplers) {
             results.put(phase, samplers);
@@ -308,6 +387,13 @@ class ChaosTestTest {
         }
 
         @Override
+        public boolean repeatFault() {
+            entered.removeIf(phase -> phase.compareTo(RunPhase.INJECTING) >= 0);
+            onRepeat.run();
+            return advance(RunPhase.INJECTING);
+        }
+
+        @Override
         public RunPhasesSnapshot snapshot() {
             Map<RunPhase, PhaseResult> phases = new EnumMap<>(RunPhase.class);
             for (RunPhase phase : entered) {
@@ -327,7 +413,9 @@ class ChaosTestTest {
 
         @Override
         public Map<String, Long> unanswered() {
-            return unanswered;
+            Map<String, Long> now = unanswered;
+            onUnanswered.run();
+            return now;
         }
 
         @Override

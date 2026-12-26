@@ -20,6 +20,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
 import javax.swing.JComponent;
@@ -36,9 +37,11 @@ import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
 import org.apache.jmeter.gui.GuiPackage;
 import org.apache.jorphan.gui.JMeterUIDefaults;
+import org.qainsights.jmeter.ai.chaos.BreakingPoint;
 import org.qainsights.jmeter.ai.chaos.ChaosApp;
 import org.qainsights.jmeter.ai.chaos.ChaosException;
 import org.qainsights.jmeter.ai.chaos.ChaosExperiment;
+import org.qainsights.jmeter.ai.chaos.ChaosLevels;
 import org.qainsights.jmeter.ai.chaos.ChaosMesh;
 import org.qainsights.jmeter.ai.chaos.ChaosPlan;
 import org.qainsights.jmeter.ai.chaos.ChaosPolicy;
@@ -58,6 +61,7 @@ import org.qainsights.jmeter.ai.gui.ds.DsScrollPane;
 import org.qainsights.jmeter.ai.gui.ds.DsTable;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
+import org.qainsights.jmeter.ai.smoke.RunPhasesSnapshot;
 import org.qainsights.jmeter.ai.telemetry.Telemetry;
 import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
 import org.slf4j.Logger;
@@ -78,7 +82,14 @@ final class ChaosTestDialog extends DsDialog {
     private enum View { OFF, SETUP, REVIEW, RUN }
 
     /** Everything the user approves on the review page. */
-    private record Review(ChaosPlan plan, ChaosExperiment experiment, List<String> pods) {
+    private record Review(ChaosLevels levels, List<ChaosExperiment> experiments, List<String> pods) {
+        ChaosPlan plan() {
+            return levels.first();
+        }
+
+        String yaml() {
+            return experiments.stream().map(ChaosExperiment::yaml).collect(Collectors.joining("---\n"));
+        }
     }
 
     private final ChaosPolicy policy;
@@ -174,12 +185,12 @@ final class ChaosTestDialog extends DsDialog {
         recheck.addActionListener(event -> checkCluster());
         review.addActionListener(event -> review());
         back.addActionListener(event -> show(View.SETUP));
-        start.addActionListener(event -> start(new GuiLoadRun(reviewed.plan().total(),
+        start.addActionListener(event -> start(new GuiLoadRun(reviewed.levels().total(),
                 reviewed.plan().sla().p95Millis())));
         stop.addActionListener(event -> stopTest());
         again.addActionListener(event -> show(View.SETUP));
         copy.addActionListener(event -> Toolkit.getDefaultToolkit().getSystemClipboard()
-                .setContents(new StringSelection(verdict.markdown(reviewed.plan())), null));
+                .setContents(new StringSelection(report()), null));
         retry.addActionListener(event -> retryCleanup());
     }
 
@@ -328,16 +339,17 @@ final class ChaosTestDialog extends DsDialog {
             checkCluster();
             return;
         }
-        ChaosPlan plan;
-        ChaosExperiment experiment;
+        ChaosLevels levels;
+        List<ChaosExperiment> experiments;
         try {
-            plan = setup.plan(context);
-            experiment = plan.experiment();
+            levels = setup.levels(context);
+            experiments = levels.plans().stream().map(ChaosPlan::experiment).toList();
         } catch (IllegalArgumentException e) {
             say(e.getMessage() + ".");
             return;
         }
-        List<String> warnings = LoadCheck.openPlan(plan.total());
+        ChaosPlan plan = levels.first();
+        List<String> warnings = LoadCheck.openPlan(levels.loadNeeded());
         clusterLabel.setText("Checking permissions and matching pods...");
         ask(() -> {
             List<String> problems = mesh.problems(context, plan.target().namespace(), plan.kind());
@@ -348,8 +360,8 @@ final class ChaosTestDialog extends DsDialog {
             if (pods.isEmpty()) {
                 throw new ChaosException("No running pod matches this target.");
             }
-            mesh.validate(experiment);
-            return new Review(plan, experiment, pods);
+            experiments.forEach(mesh::validate);
+            return new Review(levels, experiments, pods);
         }, ready -> {
             reviewed = ready;
             showReview(warnings);
@@ -365,12 +377,16 @@ final class ChaosTestDialog extends DsDialog {
         List<String> facts = new ArrayList<>(List.of(
                 "Cluster: " + plan.context(),
                 "Namespace: " + plan.target().namespace(),
-                "Fault: " + plan.kind().describe(),
+                reviewed.levels().isSearch() ? setup.faultName() + ": " + reviewed.levels().describe()
+                        + ", one at a time until the SLA breaks"
+                        : "Fault: " + plan.kind().describe(),
                 "Hits " + Math.min(plan.target().pods(), pods.size()) + " of these " + pods.size() + ": "
                         + String.join(", ", pods),
                 "Timeline: " + plan.warmUp().toSeconds() + " s warm-up, " + plan.baseline().toSeconds()
-                        + " s baseline, " + plan.fault().toSeconds() + " s fault, " + plan.recovery().toSeconds()
-                        + " s recovery",
+                        + " s baseline, " + (reviewed.levels().isSearch() ? "then per level " : "")
+                        + plan.fault().toSeconds() + " s fault, " + plan.recovery().toSeconds() + " s recovery"
+                        + (reviewed.levels().isSearch() ? ". Up to " + ChaosChart.clock(
+                                reviewed.levels().total().toSeconds()) + " minutes in all" : ""),
                 "SLA: p95 up to " + plan.sla().p95Millis() + " ms and errors up to "
                         + ChaosVerdict.percent(plan.sla().maxErrorPercent()) + ", "
                         + plan.sla().scope().toString().toLowerCase(java.util.Locale.ROOT)));
@@ -389,7 +405,7 @@ final class ChaosTestDialog extends DsDialog {
             addCard(reviewPage, DsCard.Variant.WARNING, "Check the load", styles.text(String.join("\n", warnings),
                     ThemeColors::foreground));
         }
-        JTextArea yaml = styles.style(ConnectorsDialog.wrappingText(reviewed.experiment().yaml()), UiTokens::mono,
+        JTextArea yaml = styles.style(ConnectorsDialog.wrappingText(reviewed.yaml()), UiTokens::mono,
                 ThemeColors::foreground);
         yaml.setFocusable(true);
         yaml.getAccessibleContext().setAccessibleName("Experiment sent to the cluster");
@@ -406,8 +422,7 @@ final class ChaosTestDialog extends DsDialog {
     }
 
     void start(LoadRun load) {
-        ChaosPlan plan = reviewed.plan();
-        test = new ChaosTest(plan, reviewed.experiment(), mesh, load);
+        test = new ChaosTest(reviewed.levels(), reviewed.experiments(), mesh, load);
         verdict = null;
         resultPage.removeAll();
         stop.setEnabled(true);
@@ -415,6 +430,9 @@ final class ChaosTestDialog extends DsDialog {
         showProgress();
         refresh.start();
         Telemetry.record(TelemetryFeature.CHAOS_RUN);
+        if (reviewed.levels().isSearch()) {
+            Telemetry.record(TelemetryFeature.CHAOS_SEARCH);
+        }
         ChaosTest running = test;
         Thread thread = new Thread(() -> {
             ChaosVerdict result = running.run();
@@ -436,7 +454,11 @@ final class ChaosTestDialog extends DsDialog {
                 + String.join(", ", new TreeSet<>(test.affectedPods()));
         String time = left.isZero() ? "" : ChaosChart.clock(left.toSeconds() + 1) + " left";
         progress.setText(time.isEmpty() || pods.isEmpty() ? time + pods : time + "   " + pods);
-        chart.show(reviewed.plan(), test.load().timeline(), test.load().snapshot());
+        List<RunPhasesSnapshot> runs = new ArrayList<>(test.steps().stream().map(ChaosTest.Step::run).toList());
+        if (running()) {
+            runs.add(test.load().snapshot());
+        }
+        chart.show(reviewed.levels(), test.load().timeline(), runs, !running());
     }
 
     private void stopTest() {
@@ -467,16 +489,22 @@ final class ChaosTestDialog extends DsDialog {
             addCard(resultPage, DsCard.Variant.ERROR, "The fault may still be active",
                     styles.text(result.cleanupProblem(), ThemeColors::foreground));
         }
-        List<String> lines = new ArrayList<>(List.of(result.reason()));
+        BreakingPoint search = reviewed.levels().isSearch() ? new BreakingPoint(reviewed.levels(), test.steps())
+                : null;
+        List<String> lines = new ArrayList<>(List.of(search == null ? result.reason() : search.summary()));
         result.recoveredAfter().ifPresent(time -> lines.add(ChaosVerdict.describeRecovery(time) + "."));
         lines.addAll(result.notes());
         addCard(resultPage, switch (result.outcome()) {
             case PASSED -> DsCard.Variant.SUCCESS;
             case FAILED -> DsCard.Variant.ERROR;
             case INCONCLUSIVE -> DsCard.Variant.WARNING;
-        }, result.outcome().label(), styles.text(String.join("\n", lines), ThemeColors::foreground));
+        }, search == null ? result.outcome().label() : search.title(),
+                styles.text(String.join("\n", lines), ThemeColors::foreground));
         if (!result.rows().isEmpty()) {
-            JComponent table = table(result.rows());
+            JComponent table = search == null ? table(result.rows()) : table(search);
+            if (search != null) {
+                resultPage.add(styles.caption("p95 in the baseline and at each fault level"));
+            }
             table.setAlignmentX(LEFT_ALIGNMENT);
             resultPage.add(table);
             resultPage.add(gap());
@@ -516,6 +544,52 @@ final class ChaosTestDialog extends DsDialog {
         panel.add(table.getTableHeader(), BorderLayout.NORTH);
         panel.add(table, BorderLayout.CENTER);
         return panel;
+    }
+
+    private static JComponent table(BreakingPoint search) {
+        List<String> columns = new ArrayList<>(List.of("Name", "Breaks at", "Baseline"));
+        search.steps().forEach(step -> columns.add(step.plan().kind().level()));
+        DefaultTableModel model = new DefaultTableModel(columns.toArray(), 0) {
+            @Override
+            public boolean isCellEditable(int row, int column) {
+                return false;
+            }
+        };
+        List<BreakingPoint.Line> lines = search.lines();
+        lines.forEach(line -> {
+            List<Object> cells = new ArrayList<>(List.of(line.name(), line.breaksAt(), line.baseline()));
+            line.cells().forEach(cell -> cells.add(cell.text()));
+            model.addRow(cells.toArray());
+        });
+        JTable table = DsTable.style(new JTable(model));
+        table.getAccessibleContext().setAccessibleName("p95 by name and fault level");
+        table.setFillsViewportHeight(false);
+        table.getColumnModel().getColumn(0).setPreferredWidth(NAME_COLUMN_WIDTH);
+        DefaultTableCellRenderer cells = new DefaultTableCellRenderer() {
+            @Override
+            public Component getTableCellRendererComponent(JTable source, Object value, boolean selected,
+                                                           boolean focused, int row, int column) {
+                BreakingPoint.Line line = lines.get(source.convertRowIndexToModel(row));
+                int shown = source.convertColumnIndexToModel(column);
+                boolean broke = shown == 1 ? line.broke() : shown > 2 && line.cells().get(shown - 3).broke();
+                setForeground(broke ? ThemeColors.error() : null);
+                setToolTipText(String.valueOf(value));
+                return super.getTableCellRendererComponent(source, value, selected, focused, row, column);
+            }
+        };
+        for (int i = 1; i < columns.size(); i++) {
+            table.getColumnModel().getColumn(i).setCellRenderer(cells);
+        }
+        JPanel panel = new JPanel(new BorderLayout());
+        panel.setOpaque(false);
+        panel.add(table.getTableHeader(), BorderLayout.NORTH);
+        panel.add(table, BorderLayout.CENTER);
+        return panel;
+    }
+
+    private String report() {
+        return reviewed.levels().isSearch() ? new BreakingPoint(reviewed.levels(), test.steps()).markdown()
+                : verdict.markdown(reviewed.plan());
     }
 
     private void retryCleanup() {

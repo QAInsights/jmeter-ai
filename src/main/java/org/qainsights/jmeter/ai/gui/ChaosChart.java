@@ -18,6 +18,7 @@ import java.util.Map;
 import java.util.Optional;
 import javax.swing.JPanel;
 import javax.swing.UIManager;
+import org.qainsights.jmeter.ai.chaos.ChaosLevels;
 import org.qainsights.jmeter.ai.chaos.ChaosPlan;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
@@ -32,9 +33,11 @@ final class ChaosChart extends JPanel {
     private static final Map<RunPhase, String> LABELS = Map.of(RunPhase.WARM_UP, "Warm-up",
             RunPhase.BASELINE, "Baseline", RunPhase.FAULT, "Fault", RunPhase.RECOVERY, "Recovery");
 
-    private ChaosPlan plan;
+    private ChaosLevels levels;
+    private boolean finished;
     private List<Interval> timeline = List.of();
-    private RunPhasesSnapshot run = new RunPhasesSnapshot(Map.of(), false);
+    /** One per fault, sharing the warm-up and the baseline. */
+    private List<RunPhasesSnapshot> runs = List.of();
 
     ChaosChart() {
         setOpaque(false);
@@ -47,10 +50,11 @@ final class ChaosChart extends JPanel {
         return new Dimension(640, Math.round(240 * UiTokens.zoom()));
     }
 
-    void show(ChaosPlan newPlan, List<Interval> newTimeline, RunPhasesSnapshot newRun) {
-        plan = newPlan;
+    void show(ChaosLevels newLevels, List<Interval> newTimeline, List<RunPhasesSnapshot> newRuns, boolean done) {
+        levels = newLevels;
+        finished = done;
         timeline = newTimeline;
-        run = newRun;
+        runs = newRuns;
         timeline.stream().reduce((first, second) -> second).ifPresent(last ->
                 getAccessibleContext().setAccessibleDescription("Latest p95 " + last.p95Millis() + " ms, "
                         + last.errors() + " of " + last.samples() + " requests failed"));
@@ -59,9 +63,10 @@ final class ChaosChart extends JPanel {
 
     @Override
     protected void paintComponent(Graphics graphics) {
-        if (plan == null) {
+        if (levels == null) {
             return;
         }
+        ChaosPlan plan = levels.first();
         Graphics2D g = (Graphics2D) graphics.create();
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
         g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
@@ -72,7 +77,8 @@ final class ChaosChart extends JPanel {
 
         long slowest = timeline.stream().mapToLong(Interval::p95Millis).max().orElse(0);
         double maxMillis = Math.max(slowest, plan.sla().p95Millis()) * 1.15;
-        double seconds = Math.max(plan.total().toMillis() / 1000.0, elapsed());
+        double seconds = finished && elapsed() > 0 ? elapsed()
+                : Math.max(levels.total().toMillis() / 1000.0, elapsed());
         int left = metrics.stringWidth(millis((long) maxMillis)) + UiTokens.SPACE_3;
         double width = Math.max(1, getWidth() - left - UiTokens.SPACE_2);
         int top = line * 2 + UiTokens.SPACE_2;
@@ -151,33 +157,46 @@ final class ChaosChart extends JPanel {
         if (origin == null) {
             return;
         }
-        for (Map.Entry<RunPhase, PhaseResult> entry : run.phases().entrySet()) {
-            double from = Duration.between(origin, entry.getValue().startedAt()).toMillis() / 1000.0;
-            double to = from + entry.getValue().duration().toMillis() / 1000.0;
-            double x = left + width * from / seconds;
-            double phaseWidth = width * (to - from) / seconds;
-            if (entry.getKey() == RunPhase.FAULT) {
-                g.setColor(ThemeColors.errorSoft());
-                g.fill(new Rectangle2D.Double(x, top, phaseWidth, bottom - top));
-            } else if (from > 0) {
-                g.setColor(ThemeColors.separator());
-                g.draw(new Line2D.Double(x, top, x, bottom));
-            }
-            String label = LABELS.get(entry.getKey());
-            if (label != null && metrics.stringWidth(label) < phaseWidth) {
-                g.setColor(entry.getKey() == RunPhase.FAULT ? ThemeColors.error()
-                        : ThemeColors.secondaryText(ThemeColors.canvas()));
-                g.drawString(label, (float) x + 2, labelY);
+        for (int level = 0; level < runs.size(); level++) {
+            for (Map.Entry<RunPhase, PhaseResult> entry : runs.get(level).phases().entrySet()) {
+                if (level == 0 || entry.getKey().compareTo(RunPhase.INJECTING) >= 0) {
+                    paintPhase(g, metrics, entry, origin, level, left, width, seconds, labelY, top, bottom);
+                }
             }
         }
     }
 
+    private void paintPhase(Graphics2D g, FontMetrics metrics, Map.Entry<RunPhase, PhaseResult> entry,
+                            Instant origin, int level, int left, double width, double seconds, int labelY, int top,
+                            int bottom) {
+        double from = Duration.between(origin, entry.getValue().startedAt()).toMillis() / 1000.0;
+        double to = from + entry.getValue().duration().toMillis() / 1000.0;
+        double x = left + width * from / seconds;
+        double phaseWidth = width * (to - from) / seconds;
+        if (entry.getKey() == RunPhase.FAULT) {
+            g.setColor(ThemeColors.errorSoft());
+            g.fill(new Rectangle2D.Double(x, top, phaseWidth, bottom - top));
+        } else if (from > 0) {
+            g.setColor(ThemeColors.separator());
+            g.draw(new Line2D.Double(x, top, x, bottom));
+        }
+        String label = entry.getKey() == RunPhase.FAULT && levels.isSearch()
+                ? levels.plans().get(level).kind().level() : LABELS.get(entry.getKey());
+        if (label != null && metrics.stringWidth(label) < phaseWidth) {
+            g.setColor(entry.getKey() == RunPhase.FAULT ? ThemeColors.error()
+                    : ThemeColors.secondaryText(ThemeColors.canvas()));
+            g.drawString(label, (float) x + 2, labelY);
+        }
+    }
+
     private Optional<Instant> origin() {
-        return run.phases().values().stream().findFirst().map(PhaseResult::startedAt);
+        return runs.stream().flatMap(run -> run.phases().values().stream()).findFirst().map(PhaseResult::startedAt);
     }
 
     private double elapsed() {
-        return run.phases().values().stream().mapToLong(phase -> phase.duration().toMillis()).sum() / 1000.0;
+        return runs.stream().flatMap(run -> run.phases().values().stream()).mapToLong(phase ->
+                Duration.between(origin().orElseThrow(), phase.startedAt()).plus(phase.duration()).toMillis())
+                .max().orElse(0) / 1000.0;
     }
 
     private static void drawRight(Graphics2D g, FontMetrics metrics, String text, float right, float y) {

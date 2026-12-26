@@ -72,6 +72,7 @@ public enum TelemetryFeature {
     CMD_LOAD("cmd_load"),
     CMD_CHAOS("cmd_chaos"),
     CHAOS_RUN("chaos_run"),
+    CHAOS_SEARCH("chaos_search"),
     CHAOS_PASSED("chaos_passed"),
     CHAOS_FAILED("chaos_failed"),
     CHAOS_INCONCLUSIVE("chaos_inconclusive"),

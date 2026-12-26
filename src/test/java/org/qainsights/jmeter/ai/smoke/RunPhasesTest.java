@@ -97,6 +97,27 @@ class RunPhasesTest {
     }
 
     @Test
+    void repeatsTheFaultAgainstTheSameBaseline() {
+        startAllPhases();
+        now.set(8_000);
+        Duration baseline = phases.snapshot().phase(RunPhase.BASELINE).orElseThrow().duration();
+        assertTrue(phases.repeatFault());
+        assertFalse(phases.repeatFault());
+        record("late", 6_500, 7_900);
+        record("overlaps", 7_500, 8_100);
+        now.set(9_000);
+        assertTrue(phases.advance(RunPhase.FAULT));
+        now.set(10_000);
+
+        var result = phases.snapshot();
+        assertEquals(baseline, result.phase(RunPhase.BASELINE).orElseThrow().duration());
+        assertEquals(0, result.phase(RunPhase.BASELINE).orElseThrow().requests().samples());
+        assertEquals(1, result.phase(RunPhase.INJECTING).orElseThrow().requests().samples());
+        assertEquals(9_000, result.phase(RunPhase.FAULT).orElseThrow().startedAt().toEpochMilli());
+        assertTrue(result.phase(RunPhase.RECOVERY).isEmpty());
+    }
+
+    @Test
     void ignoresRequestsAbortedByStoppingTheTest() {
         phases.begin();
         record("done", 1_000, 1_100);

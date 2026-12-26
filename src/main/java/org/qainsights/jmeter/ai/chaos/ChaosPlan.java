@@ -40,6 +40,10 @@ public record ChaosPlan(String context, ChaosTarget target, ChaosFault kind, Cha
         return MAX_WINDOW.toSeconds();
     }
 
+    ChaosPlan withKind(ChaosFault other) {
+        return new ChaosPlan(context, target, other, sla, warmUp, baseline, fault, recovery, stopErrorPercent);
+    }
+
     public Duration total() {
         return warmUp.plus(baseline).plus(fault).plus(recovery);
     }

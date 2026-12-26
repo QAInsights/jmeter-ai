@@ -49,6 +49,11 @@ public final class GuiLoadRun implements LoadRun {
     }
 
     @Override
+    public boolean repeatFault() {
+        return phases.repeatFault();
+    }
+
+    @Override
     public RunPhasesSnapshot snapshot() {
         return phases.snapshot();
     }
