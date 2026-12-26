@@ -98,6 +98,17 @@ public final class ChaosMesh {
         return Arrays.stream(names.strip().split("\\s+")).filter(name -> !name.isEmpty()).toList();
     }
 
+    /** The apps running in a namespace, told apart by their usual name label. */
+    public List<ChaosApp> apps(String context, String namespace) {
+        String body = require(kubectl(context, null, "get", "pods", "--namespace=" + namespace,
+                "--field-selector=status.phase=Running", "--output=json"), "Could not list the pods");
+        try {
+            return ChaosApp.group(JSON.readTree(body).path("items"));
+        } catch (JsonProcessingException e) {
+            throw new ChaosException("Could not list the pods: unexpected output from kubectl", e);
+        }
+    }
+
     /** Has the cluster and Chaos Mesh check the experiment without running it. */
     public void validate(ChaosExperiment experiment) {
         require(kubectl(experiment.context(), experiment.yaml(), "create", "--dry-run=server", "--output=name",

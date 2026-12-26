@@ -41,6 +41,8 @@ public class CommandIntellisenseProvider {
                 "Design samples, messages, threads and generator setup, e.g. @load 200 rps for 1 hour");
         register("@sla", Category.ACTION, "timer",
                 "Add SLA assertions, e.g. @sla under 800 ms and no 5xx");
+        register("@chaos", Category.ACTION, "testtubediagonal",
+                "Break an app under load and check the SLA, e.g. @chaos 300 ms delay on payment for 2 min");
         register("@param", Category.ACTION, "sheet",
                 "Parameterize selected scope with CSV variables");
         register("@lint", Category.ACTION, "clipboardlist",

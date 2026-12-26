@@ -1,0 +1,161 @@
+package org.qainsights.jmeter.ai.chaos;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import org.apache.jmeter.control.LoopController;
+import org.apache.jmeter.threads.ThreadGroup;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import static org.junit.jupiter.api.Assertions.*;
+
+class ChaosInputTest {
+
+    private static final String YAML = """
+            apiVersion: chaos-mesh.org/v1alpha1
+            kind: NetworkChaos
+            metadata:
+              name: mine
+              namespace: elsewhere
+            spec:
+              action: corrupt
+              mode: fixed
+              value: "2"
+              duration: 24h
+              selector:
+                namespaces: [shop]
+                labelSelectors:
+                  app: payment
+              corrupt:
+                corrupt: "40"
+            """;
+
+    @Test
+    void request_readsEveryPart() {
+        ChaosRequest request = ChaosRequest.parse(
+                "@chaos 300 ms delay on payment for 2 min, p95 under 1.5 s and errors under 2%");
+        assertEquals(new ChaosRequest(Optional.of(ChaosPreset.DELAY), Optional.of(300), Optional.of("payment"),
+                Optional.of(Duration.ofMinutes(2)), Optional.of(1500L), Optional.of(2.0), ""), request);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"20% packet loss on cart,LOSS,20", "packet loss of 5% on cart,LOSS,5", "2 s latency on cart,DELAY,2000",
+            "cpu load at 80% on cart,CPU,80", "kill a pod on cart,POD_KILL,", "pod failure on cart,POD_FAILURE,"})
+    void request_readsEachFault(String text, ChaosPreset preset, Integer amount) {
+        ChaosRequest request = ChaosRequest.parse("@chaos " + text);
+        assertEquals(Optional.of(preset), request.preset());
+        assertEquals(Optional.ofNullable(amount), request.amount());
+        assertEquals(Optional.of("cart"), request.app());
+        assertEquals("", request.unread());
+    }
+
+    @Test
+    void request_doesNotReadTheFaultFromTheAppName() {
+        ChaosRequest request = ChaosRequest.parse("@chaos pod failure on cpu-service");
+        assertEquals(Optional.of(ChaosPreset.POD_FAILURE), request.preset());
+        assertEquals(Optional.of("cpu-service"), request.app());
+        assertEquals(Optional.of(300), ChaosRequest.parse("@chaos raise latency to 300 ms on cart").amount());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"3scale", "3s-api", "5m.api", "2048"})
+    void request_readsAppsThatStartLikeADuration(String app) {
+        ChaosRequest request = ChaosRequest.parse("@chaos 300 ms delay on " + app + " for 2 min");
+        assertEquals(Optional.of(app), request.app());
+        assertEquals(Optional.of(300), request.amount());
+    }
+
+    @Test
+    void yaml_refusesPodsThatAreNotRunning() {
+        String pending = YAML.replace("  selector:\n", "  selector:\n    podPhaseSelectors: [Pending]\n");
+        assertThrows(IllegalArgumentException.class, () -> ChaosYaml.parse(pending));
+    }
+
+    @Test
+    void request_reportsWhatItCouldNotRead() {
+        assertEquals("disk", ChaosRequest.parse("@chaos fill disk on cart").unread().replace("fill ", ""));
+        assertEquals("", ChaosRequest.parse("@chaos").unread());
+    }
+
+    @Test
+    void yaml_keepsTheFaultButNotItsNameOrDuration() {
+        ChaosYaml mine = ChaosYaml.parse(YAML);
+        assertEquals(new ChaosTarget("shop", Map.of("app", "payment"), 2), mine.target());
+        String sent = ChaosExperiment.create("staging", mine.target(), mine.fault(), Duration.ofSeconds(60)).yaml();
+        assertTrue(sent.contains("corrupt: \"40\""), sent);
+        assertTrue(sent.contains("duration: \"60s\"") || sent.contains("duration: 60s"), sent);
+        assertTrue(sent.contains("namespace: shop"), sent);
+        assertFalse(sent.contains("24h") || sent.contains("mine") || sent.contains("elsewhere"), sent);
+    }
+
+    @Test
+    void yaml_treatsContainerKillAsOneShot() {
+        String kill = YAML.replace("NetworkChaos", "PodChaos").replace("corrupt\n  mode", "container-kill\n  mode");
+        assertFalse(ChaosYaml.parse(kill).fault().reversible());
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "namespaces: [shop]|namespaces: [shop, prod]|exactly one namespace",
+            "namespaces: [shop]|{}|",
+            "app: payment|{}|",
+            "mode: fixed|mode: all|mode must be",
+            "kind: NetworkChaos|kind: AWSChaos|Not a supported",
+            "kind: NetworkChaos|kind: Schedule|Not a supported",
+            "action: corrupt|remoteCluster: other|remoteCluster",
+            "action: corrupt|direction: both\\n  target: {mode: all}|direction",
+            "labelSelectors:|expressionSelectors: []\\n    labelSelectors:|expressionSelectors",
+            "apiVersion:|a: [|not valid YAML",
+            "spec:|---\\nspec:|exactly one"})
+    void yaml_refusesWhatTheChecksCannotCover(String from, String to, String message) {
+        String text = YAML.replace(from, to.replace("\\n", "\n"));
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> ChaosYaml.parse(text));
+        assertTrue(message == null || e.getMessage().contains(message), e.getMessage());
+    }
+
+    @Test
+    void plan_limitsWindowsAndAddsASafetyMargin() {
+        ChaosPlan plan = plan(120, 1, 50);
+        assertEquals(Duration.ofSeconds(180), plan.experiment().duration());
+        assertThrows(IllegalArgumentException.class, () -> plan(5, 1, 50));
+        assertThrows(IllegalArgumentException.class, () -> plan(3600, 1, 50));
+        assertThrows(IllegalArgumentException.class, () -> plan(120, 10, 5));
+    }
+
+    private static ChaosPlan plan(int fault, double errors, double stop) {
+        return new ChaosPlan("staging", new ChaosTarget("shop", Map.of("app", "payment"), 1),
+                new ChaosFault.PodFailure(), new ChaosSla(800, errors, ChaosSla.Scope.REQUESTS), Duration.ZERO,
+                Duration.ofSeconds(60), Duration.ofSeconds(fault), Duration.ofSeconds(60), stop);
+    }
+
+    @Test
+    void apps_groupPodsByNameLabelAndCollectContainers() throws Exception {
+        String pods = """
+                [{"metadata":{"labels":{"app":"payment"}},"spec":{"containers":[{"name":"web"}]}},
+                 {"metadata":{"labels":{"app":"payment"}},"spec":{"containers":[{"name":"web"},{"name":"proxy"}]}},
+                 {"metadata":{"labels":{"app":"x","app.kubernetes.io/name":"cart"}},"spec":{"containers":[]}},
+                 {"metadata":{},"spec":{}}]""";
+        assertEquals(List.of(new ChaosApp("app.kubernetes.io/name", "cart", 1, List.of()),
+                        new ChaosApp("app", "payment", 2, List.of("web", "proxy"))),
+                ChaosApp.group(new ObjectMapper().readTree(pods)));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {-1, 10})
+    void loadCheck_warnsWhenThreadsStopTooSoon(int loops) {
+        ThreadGroup group = new ThreadGroup();
+        group.setName("Users");
+        LoopController loop = new LoopController();
+        loop.setLoops(loops);
+        group.setSamplerController(loop);
+        assertEquals(loops > 0, LoadCheck.warnings(List.of(group), Duration.ofSeconds(60)).stream()
+                .anyMatch(warning -> warning.contains("fixed number of loops")));
+        group.setScheduler(true);
+        group.setDuration(30);
+        assertTrue(LoadCheck.warnings(List.of(group), Duration.ofSeconds(60)).get(0).contains("stops after 30 s"));
+    }
+}

@@ -4,7 +4,9 @@ import org.apache.jmeter.control.TransactionController;
 import org.apache.jmeter.engine.util.NoThreadClone;
 import org.apache.jmeter.samplers.SampleEvent;
 import org.apache.jmeter.samplers.SampleListener;
+import org.apache.jmeter.samplers.SampleMonitor;
 import org.apache.jmeter.samplers.SampleResult;
+import org.apache.jmeter.samplers.Sampler;
 import org.apache.jmeter.testelement.AbstractTestElement;
 import org.apache.jmeter.testelement.TestPlan;
 import org.apache.jmeter.testelement.ThreadListener;
@@ -16,7 +18,7 @@ import org.qainsights.jmeter.ai.smoke.SmokeRunSnapshot.FailingRequest;
 import org.qainsights.jmeter.ai.smoke.SmokeRunSnapshot.Source;
 
 /** One execution-tree-only listener, shared by all of that run's JMeter threads. */
-public final class SmokeRunProbe extends AbstractTestElement implements SampleListener, ThreadListener, NoThreadClone {
+public final class SmokeRunProbe extends AbstractTestElement implements SampleListener, ThreadListener, NoThreadClone, SampleMonitor {
     private final SmokeRunCapture capture;
 
     private SmokeRunProbe(SmokeRunCapture capture) {
@@ -157,6 +159,16 @@ public final class SmokeRunProbe extends AbstractTestElement implements SampleLi
 
     @Override
     public void sampleStopped(SampleEvent event) { }
+
+    @Override
+    public void sampleStarting(Sampler sampler) {
+        capture.requestStarted(sampler.getName());
+    }
+
+    @Override
+    public void sampleEnded(Sampler sampler) {
+        capture.requestEnded();
+    }
 
     @Override
     public void threadStarted() {

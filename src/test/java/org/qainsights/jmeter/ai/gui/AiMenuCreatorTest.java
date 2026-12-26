@@ -66,12 +66,13 @@ class AiMenuCreatorTest {
         JMenuItem[] items = creator.getMenuItemsAtLocation(MENU_LOCATION.RUN);
 
         assertNotNull(items);
-        assertEquals(5, items.length);
+        assertEquals(6, items.length);
         assertTrue(items[0] instanceof AiMenuItem);
         assertTrue(items[1] instanceof org.qainsights.jmeter.ai.correlation.CorrelationMenuItem);
         assertTrue(items[2] instanceof org.qainsights.jmeter.ai.claudecode.ClaudeCodeMenuItem);
         assertTrue(items[3] instanceof WorkloadDesignerMenuItem);
-        assertTrue(items[4] instanceof McpServerMenuItem);
+        assertEquals("Chaos Test...", items[4].getText());
+        assertTrue(items[5] instanceof McpServerMenuItem);
     }
 
     @Test
@@ -90,17 +91,18 @@ class AiMenuCreatorTest {
         JMenuItem[] items = creator.getMenuItemsAtLocation(MENU_LOCATION.RUN);
 
         assertNotNull(items);
-        assertEquals(10, items.length);
+        assertEquals(11, items.length);
         assertTrue(items[0] instanceof AiMenuItem);
         assertTrue(items[1] instanceof org.qainsights.jmeter.ai.correlation.CorrelationMenuItem);
         assertTrue(items[2] instanceof org.qainsights.jmeter.ai.claudecode.ClaudeCodeMenuItem);
         assertTrue(items[3] instanceof WorkloadDesignerMenuItem);
-        assertTrue(items[4] instanceof McpServerMenuItem);
-        assertTrue(items[5] instanceof org.qainsights.jmeter.ai.agent.dev.AddElementDevMenuItem);
-        assertTrue(items[6] instanceof org.qainsights.jmeter.ai.agent.dev.UpdateElementPropertyDevMenuItem);
-        assertTrue(items[7] instanceof org.qainsights.jmeter.ai.agent.dev.DeleteElementDevMenuItem);
-        assertTrue(items[8] instanceof org.qainsights.jmeter.ai.agent.dev.ToggleElementDevMenuItem);
-        assertTrue(items[9] instanceof org.qainsights.jmeter.ai.agent.dev.MoveElementDevMenuItem);
+        assertEquals("Chaos Test...", items[4].getText());
+        assertTrue(items[5] instanceof McpServerMenuItem);
+        assertTrue(items[6] instanceof org.qainsights.jmeter.ai.agent.dev.AddElementDevMenuItem);
+        assertTrue(items[7] instanceof org.qainsights.jmeter.ai.agent.dev.UpdateElementPropertyDevMenuItem);
+        assertTrue(items[8] instanceof org.qainsights.jmeter.ai.agent.dev.DeleteElementDevMenuItem);
+        assertTrue(items[9] instanceof org.qainsights.jmeter.ai.agent.dev.ToggleElementDevMenuItem);
+        assertTrue(items[10] instanceof org.qainsights.jmeter.ai.agent.dev.MoveElementDevMenuItem);
     }
 
     @Test

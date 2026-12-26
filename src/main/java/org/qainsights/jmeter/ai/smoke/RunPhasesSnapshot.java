@@ -30,7 +30,7 @@ public record RunPhasesSnapshot(Map<RunPhase, PhaseResult> phases, boolean ended
     }
 
     /** Percentiles are absent until there are enough samples for them to mean something. */
-    public record Stats(long samples, long jmeterErrors, long softFailures, long maxMillis,
+    public record Stats(long samples, long jmeterErrors, long softFailures, long minMillis, long maxMillis,
                         Optional<Percentiles> percentiles) {
         /** Fraction of samples JMeter marked unsuccessful, excluding Feather Wand soft failures. */
         public double errorRate() {
