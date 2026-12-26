@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.Consumer;
 
 /**
  * Starts Feather Wand commands with {@code java -jar}. This class must not use anything outside the JDK: JMeter's jars
@@ -35,16 +36,18 @@ public final class CommandLine {
         }
         List<String> options = Arrays.asList(args).subList(1, args.length);
         System.setProperty("java.awt.headless", "true");
+        System.setProperty("jmeter.home", home.toString());
         int log = options.indexOf("-j");
         System.setProperty("jmeter.logfile", log >= 0 && log + 1 < options.size() ? options.get(log + 1) : "jmeter.log");
         if (System.getProperty("log4j2.configurationFile") == null) {
             System.setProperty("log4j2.configurationFile", home.resolve("bin/log4j2.xml").toUri().toString());
         }
-        ClassLoader loader = jmeterClasses(home);
+        JMeterClasses loader = jmeterClasses(home);
         Thread.currentThread().setContextClassLoader(loader);
         try {
             Object code = loader.loadClass("org.qainsights.jmeter.ai.chaos.cli.ChaosCommand")
-                    .getMethod("run", Path.class, List.class).invoke(null, home, List.copyOf(options));
+                    .getMethod("run", Path.class, List.class, Consumer.class)
+                    .invoke(null, home, List.copyOf(options), (Consumer<URL>) loader::addURL);
             System.exit((Integer) code);
         } catch (InvocationTargetException e) {
             e.getCause().printStackTrace();
@@ -68,7 +71,7 @@ public final class CommandLine {
     }
 
     /** The same jars JMeter's own launcher uses, with JMeter told about them for its class scans. */
-    private static ClassLoader jmeterClasses(Path home) throws IOException, URISyntaxException {
+    private static JMeterClasses jmeterClasses(Path home) throws IOException, URISyntaxException {
         List<Path> jars = new ArrayList<>(List.of(home.resolve("bin/ApacheJMeter.jar")));
         for (String folder : List.of("lib", "lib/ext", "lib/junit")) {
             if (Files.isDirectory(home.resolve(folder))) {
@@ -86,6 +89,18 @@ public final class CommandLine {
             urls.add(jar.toUri().toURL());
         }
         System.setProperty("java.class.path", String.join(File.pathSeparator, jars.stream().map(Path::toString).toList()));
-        return new URLClassLoader(urls.toArray(URL[]::new), ClassLoader.getPlatformClassLoader());
+        return new JMeterClasses(urls.toArray(URL[]::new));
+    }
+
+    /** Can take more jars later, as test plans and JMeter properties may name their own. */
+    private static final class JMeterClasses extends URLClassLoader {
+        JMeterClasses(URL[] urls) {
+            super(urls, ClassLoader.getPlatformClassLoader());
+        }
+
+        @Override
+        protected void addURL(URL url) {
+            super.addURL(url);
+        }
     }
 }

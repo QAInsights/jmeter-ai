@@ -1,5 +1,7 @@
 package org.qainsights.jmeter.ai.chaos.cli;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -65,6 +67,7 @@ final class ChaosOptions {
     private Path results;
     private Path report;
     private Path moreProperties;
+    private Path log;
     private String context;
     private String namespace;
     private ChaosRequest request;
@@ -94,7 +97,27 @@ final class ChaosOptions {
         if (!Files.isRegularFile(options.plan)) {
             throw new IllegalArgumentException("The test plan " + options.plan + " does not exist");
         }
+        options.checkFiles();
         return options;
+    }
+
+    private void checkFiles() {
+        if (report != null) {
+            for (Path used : Arrays.asList(plan, results, moreProperties, log)) {
+                if (used != null && isSameFile(report, used)) {
+                    throw new IllegalArgumentException("--report would overwrite " + used + ". Use another file.");
+                }
+            }
+        }
+    }
+
+    private static boolean isSameFile(Path first, Path second) {
+        try {
+            return first.toAbsolutePath().normalize().equals(second.toAbsolutePath().normalize())
+                    || Files.exists(first) && Files.exists(second) && Files.isSameFile(first, second);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     private void read(String name, List<String> left) {
@@ -115,10 +138,9 @@ final class ChaosOptions {
             case "-l" -> results = Path.of(value(name, left)).toAbsolutePath();
             case "-q" -> moreProperties = Path.of(value(name, left));
             // Read by CommandLine, because logging starts before this class is loaded.
-            case "-j" -> value(name, left);
+            case "-j" -> log = Path.of(value(name, left));
             case "-r" -> configuredServers = true;
-            case "-R" -> servers = Arrays.stream(value(name, left).split(",")).map(String::trim)
-                    .filter(server -> !server.isEmpty()).distinct().toList();
+            case "-R" -> servers = servers(value(name, left));
             case "--context" -> context = value(name, left);
             case "--namespace" -> namespace = value(name, left);
             case "--fault" -> request = fault(value(name, left));
@@ -140,6 +162,15 @@ final class ChaosOptions {
             throw new IllegalArgumentException(name + " needs a value");
         }
         return left.remove(0);
+    }
+
+    private static List<String> servers(String hosts) {
+        List<String> servers = Arrays.stream(hosts.split(",")).map(String::trim)
+                .filter(server -> !server.isEmpty()).distinct().toList();
+        if (servers.isEmpty()) {
+            throw new IllegalArgumentException("-R names no JMeter servers");
+        }
+        return servers;
     }
 
     private static void require(Object value, String name) {
@@ -192,10 +223,18 @@ final class ChaosOptions {
     /** @param apps the apps running in the namespace */
     ChaosLevels levels(List<ChaosApp> apps) {
         String wanted = request.app().orElseThrow();
-        ChaosApp app = apps.stream().filter(running -> running.value().equalsIgnoreCase(wanted)).findFirst()
-                .orElseThrow(() -> new IllegalArgumentException("'" + wanted + "' is not running in '" + namespace
-                        + "'. Running there: " + (apps.isEmpty() ? "nothing with an app label"
-                        : String.join(", ", apps.stream().map(ChaosApp::value).toList()))));
+        List<ChaosApp> named = apps.stream().filter(running -> running.value().equalsIgnoreCase(wanted)).toList();
+        if (named.isEmpty()) {
+            throw new IllegalArgumentException("'" + wanted + "' is not running in '" + namespace
+                    + "'. Running there: " + (apps.isEmpty() ? "nothing with an app label"
+                    : String.join(", ", apps.stream().map(ChaosApp::value).toList())));
+        }
+        if (named.size() > 1) {
+            throw new IllegalArgumentException("'" + wanted + "' matches more than one app in '" + namespace + "': "
+                    + String.join(", ", named.stream().map(app -> app.key() + "=" + app.value()).toList())
+                    + ". Pick one in the Chaos Test window instead.");
+        }
+        ChaosApp app = named.get(0);
         ChaosPreset preset = request.preset().orElseThrow();
         List<String> containers = preset == ChaosPreset.CPU ? List.of(containerOf(app)) : List.of();
         int amount = request.search().map(ChaosLevels.Range::from).orElse(request.amount().orElse(0));
@@ -250,9 +289,9 @@ final class ChaosOptions {
         return dryRun;
     }
 
-    /** True for {@code -r}: the servers come from the JMeter properties. */
+    /** True for {@code -r} without {@code -R}: the servers come from the JMeter properties. */
     boolean configuredServers() {
-        return configuredServers;
+        return configuredServers && servers.isEmpty();
     }
 
     List<String> servers() {

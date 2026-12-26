@@ -1,14 +1,18 @@
 package org.qainsights.jmeter.ai.chaos.cli;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import org.apache.jmeter.testelement.TestPlan;
+import org.apache.jorphan.collections.ListedHashTree;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -74,6 +78,10 @@ class ChaosOptionsTest {
             "slow on payment, p95 under 800 ms|Not understood in --fault: \"slow\"",
             "delay on payment, p95 under 800 ms|does not say how much",
             "300 ms delay, p95 under 800 ms|does not name the app",
+            "150% packet loss on payment, p95 under 800 ms|Not understood in --fault: \"150%\"",
+            "0.5% packet loss on payment, p95 under 800 ms|Not understood in --fault: \"0.5%\"",
+            "2 min delay on payment, p95 under 800 ms|Not understood in --fault: \"2 min\"",
+            "breaking point for packet loss on payment up to 150%, p95 under 800 ms|Not understood in --fault: \"up to 150%\"",
             "300 ms delay on payment|has no p95 limit",
             "300 ms delay on cart, p95 under 800 ms|'cart' is not running in 'shop'. Running there: payment",
             "80% cpu load on payment, p95 under 800 ms|--container must be one of: nginx, proxy",
@@ -91,6 +99,44 @@ class ChaosOptionsTest {
         assertTrue(problem(fault, "--baseline", "soon").startsWith("--baseline needs a time"));
         assertEquals("-t is missing", assertThrows(IllegalArgumentException.class,
                 () -> ChaosOptions.parse(List.of("--context", "a"))).getMessage());
+    }
+
+    @Test
+    void refusesANameThatFitsSeveralApps() {
+        List<ChaosApp> apps = List.of(new ChaosApp("app", "payment", 1, List.of("a")),
+                new ChaosApp("k8s-app", "payment", 1, List.of("b")));
+        ChaosOptions options = options("300 ms delay on payment, p95 under 800 ms");
+        String problem = assertThrows(IllegalArgumentException.class, () -> options.levels(apps)).getMessage();
+        assertTrue(problem.contains("app=payment, k8s-app=payment"), problem);
+    }
+
+    @Test
+    void refusesAReportThatWouldReplaceAnInputOrTheResults() {
+        String fault = "300 ms delay on payment, p95 under 800 ms";
+        String results = folder.resolve("a.jtl").toString();
+        assertTrue(problem(fault, "--report", plan.toString()).startsWith("--report would overwrite"));
+        assertTrue(problem(fault, "-l", results, "--report", folder.resolve("x/../a.jtl").toString())
+                .startsWith("--report would overwrite"));
+        options(fault, "-l", results, "--report", folder.resolve("a.md").toString());
+    }
+
+    @Test
+    void namedServersComeBeforeConfiguredOnes() {
+        String fault = "300 ms delay on payment, p95 under 800 ms";
+        assertEquals("-R names no JMeter servers", problem(fault, "-R", " , "));
+        ChaosOptions options = options(fault, "-r", "-R", "a, b");
+        assertEquals(List.of("a", "b"), options.servers());
+        assertFalse(options.configuredServers());
+    }
+
+    @Test
+    void addsTheJarsATestPlanNames() throws Exception {
+        Path jar = Files.createFile(folder.resolve("client.jar"));
+        TestPlan testPlan = new TestPlan();
+        testPlan.setTestPlanClasspath(folder.toString());
+        List<URL> added = new ArrayList<>();
+        new ExtraClasspath(added::add).addFrom(new ListedHashTree(testPlan));
+        assertEquals(List.of(folder.toUri().toURL(), jar.toUri().toURL()), added);
     }
 
     @Test

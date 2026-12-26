@@ -3,6 +3,7 @@ package org.qainsights.jmeter.ai.chaos.cli;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.PrintStream;
+import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -11,6 +12,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 import org.apache.jmeter.util.JMeterUtils;
 import org.apache.jorphan.collections.HashTree;
 import org.qainsights.jmeter.ai.chaos.BreakingPoint;
@@ -40,19 +42,24 @@ public final class ChaosCommand {
     private static final Duration CLEANUP = Duration.ofSeconds(60);
 
     private final PrintStream out;
+    private final ExtraClasspath classpath;
 
-    private ChaosCommand(PrintStream out) {
+    private ChaosCommand(PrintStream out, ExtraClasspath classpath) {
         this.out = out;
+        this.classpath = classpath;
     }
 
-    /** @return the exit code */
-    public static int run(Path jmeterHome, List<String> args) {
+    /**
+     * @param classLoader takes the jars that the properties and the test plan name
+     * @return the exit code
+     */
+    public static int run(Path jmeterHome, List<String> args, Consumer<URL> classLoader) {
         if (args.isEmpty() || args.contains("--help") || args.contains("-h")) {
             System.out.println(ChaosOptions.USAGE);
             return args.isEmpty() ? NOT_STARTED : PASSED;
         }
         try {
-            return new ChaosCommand(System.out).run(jmeterHome, ChaosOptions.parse(args));
+            return new ChaosCommand(System.out, new ExtraClasspath(classLoader)).run(jmeterHome, ChaosOptions.parse(args));
         } catch (ChaosException | IllegalArgumentException | IOException e) {
             System.err.println("Not started: " + e.getMessage());
             return NOT_STARTED;
@@ -61,7 +68,11 @@ public final class ChaosCommand {
 
     private int run(Path jmeterHome, ChaosOptions options) throws IOException {
         loadProperties(jmeterHome, options);
+        classpath.addConfigured();
         List<String> servers = options.configuredServers() ? RemoteServers.configured() : options.servers();
+        if (options.configuredServers() && servers.isEmpty()) {
+            throw new ChaosException("-r is set, but remote_hosts lists no JMeter servers.");
+        }
         ChaosPolicy.fromProperties().check(options.context(), options.namespace());
         ChaosMesh mesh = new ChaosMesh();
         String selected = mesh.currentContext();
@@ -70,6 +81,7 @@ public final class ChaosCommand {
         }
         ChaosLevels levels = options.levels(mesh.apps(options.context(), options.namespace()));
         HashTree plan = PlanFile.load(options.plan(), options.results());
+        classpath.addFrom(plan);
         ChaosReview review = ChaosReview.check(mesh, levels, servers);
         review.facts(options.faultName()).forEach(out::println);
         LoadCheck.plan(plan, levels.loadNeeded()).forEach(warning -> out.println("Warning: " + warning));
