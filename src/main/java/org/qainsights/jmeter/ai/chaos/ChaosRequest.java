@@ -21,7 +21,7 @@ public record ChaosRequest(Optional<ChaosPreset> preset, Optional<Integer> amoun
     private static final Pattern ERRORS = Pattern.compile("\\berrors?(?:\\s+rate)?\\s*" + LIMIT + NUMBER + "%");
     private static final Pattern DURATION = Pattern.compile("\\bfor\\s+" + TIME);
     private static final Pattern APP = Pattern.compile("\\b(?:on|in|to|against)\\s+(?:the\\s+)?"
-            + "(?!\\d+(?:\\.\\d+)?\\s*(?:%|(?:ms|s|m|h|secs?|mins?|milli|seconds?|minutes?|hours?)))([a-z0-9][a-z0-9._-]*)");
+            + "(?!" + NUMBER + "%|" + TIME + "(?!-|\\.\\w))(?<app>[a-z0-9][a-z0-9._-]*)");
     private static final Pattern KILL = Pattern.compile("\\b(?:pod[ -]kill|kill(?:\\s+(?:a|one|the))?(?:\\s+pods?)?)\\b");
     private static final Pattern FAILURE = Pattern.compile("\\bpod[ -]?(?:failures?|down|outage)\\b");
     private static final Pattern DELAY = Pattern.compile("\\b(?:network\\s+)?(?:delay|latency)\\b(?:\\s+of)?");
@@ -36,7 +36,7 @@ public record ChaosRequest(Optional<ChaosPreset> preset, Optional<Integer> amoun
         Optional<Double> errors = reader.take(ERRORS).map(m -> Double.parseDouble(m.group(1)));
         Optional<Duration> fault = reader.take(DURATION).map(m -> Duration.ofMillis(millis(m.group(1), m.group(2))));
         // Before the fault, so that an app called cpu-service does not ask for CPU load.
-        Optional<String> app = reader.take(APP).map(m -> m.group(1));
+        Optional<String> app = reader.take(APP).map(m -> m.group("app"));
 
         ChaosPreset preset = null;
         if (reader.take(LOSS).isPresent()) {

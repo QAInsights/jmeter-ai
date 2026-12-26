@@ -61,6 +61,14 @@ class ChaosInputTest {
         assertEquals(Optional.of(300), ChaosRequest.parse("@chaos raise latency to 300 ms on cart").amount());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"3scale", "3s-api", "5m.api", "2048"})
+    void request_readsAppsThatStartLikeADuration(String app) {
+        ChaosRequest request = ChaosRequest.parse("@chaos 300 ms delay on " + app + " for 2 min");
+        assertEquals(Optional.of(app), request.app());
+        assertEquals(Optional.of(300), request.amount());
+    }
+
     @Test
     void yaml_refusesPodsThatAreNotRunning() {
         String pending = YAML.replace("  selector:\n", "  selector:\n    podPhaseSelectors: [Pending]\n");
