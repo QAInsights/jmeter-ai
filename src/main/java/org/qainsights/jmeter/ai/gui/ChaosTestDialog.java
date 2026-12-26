@@ -39,6 +39,7 @@ import org.apache.jorphan.gui.JMeterUIDefaults;
 import org.qainsights.jmeter.ai.chaos.BreakingPoint;
 import org.qainsights.jmeter.ai.chaos.ChaosApp;
 import org.qainsights.jmeter.ai.chaos.ChaosException;
+import org.qainsights.jmeter.ai.chaos.ChaosExplanation;
 import org.qainsights.jmeter.ai.chaos.ChaosLevels;
 import org.qainsights.jmeter.ai.chaos.ChaosMesh;
 import org.qainsights.jmeter.ai.chaos.ChaosPlan;
@@ -109,6 +110,7 @@ final class ChaosTestDialog extends DsDialog {
     private final DsButton stop = new DsButton("Stop chaos", DsButton.Kind.DANGER).compact();
     private final DsButton again = new DsButton("New test", DsButton.Kind.OUTLINED).compact();
     private final DsButton copy = new DsButton("Copy results", DsButton.Kind.OUTLINED).compact();
+    private final DsButton explain = new DsButton("Explain", DsButton.Kind.OUTLINED).compact();
     private final DsButton retry = new DsButton("Retry cleanup", DsButton.Kind.DANGER).compact();
 
     private View view = View.SETUP;
@@ -179,6 +181,7 @@ final class ChaosTestDialog extends DsDialog {
         again.addActionListener(event -> show(View.SETUP));
         copy.addActionListener(event -> Toolkit.getDefaultToolkit().getSystemClipboard()
                 .setContents(new StringSelection(report()), null));
+        explain.addActionListener(event -> explain());
         retry.addActionListener(event -> retryCleanup());
     }
 
@@ -196,7 +199,7 @@ final class ChaosTestDialog extends DsDialog {
         left.add(recheck);
         left.add(back);
         left.add(again);
-        for (DsButton button : List.of(close, copy, retry, stop, review, start)) {
+        for (DsButton button : List.of(close, copy, explain, retry, stop, review, start)) {
             right.add(button);
         }
         JPanel footer = new JPanel(new BorderLayout());
@@ -477,6 +480,13 @@ final class ChaosTestDialog extends DsDialog {
             resultPage.add(table);
             resultPage.add(gap());
         }
+        JComponent disclosure = styles.text("Explain sends these results, including cluster, app and pod names, to the AI model "
+                + "selected in chat, with your plan's outline and earlier messages in that chat. In Agent mode it can also "
+                + "read your plan, and Grafana through Connectors.",
+                () -> ThemeColors.secondaryText(ThemeColors.canvas()));
+        disclosure.setAlignmentX(LEFT_ALIGNMENT);
+        resultPage.add(disclosure);
+        resultPage.add(gap());
         resultPage.revalidate();
         resultPage.repaint();
     }
@@ -560,6 +570,15 @@ final class ChaosTestDialog extends DsDialog {
                 : verdict.markdown(reviewed.plan());
     }
 
+    private void explain() {
+        Telemetry.record(TelemetryFeature.CHAOS_EXPLAIN);
+        AiMenuItem.explainInChat("Explain this chaos test's result", ChaosExplanation.prompt(report(), test.steps()));
+        if (getOwner() != null) {
+            // Off the chat, which is docked on the right and gets the answer.
+            setLocation(getOwner().getX(), getY());
+        }
+    }
+
     private void retryCleanup() {
         retry.setEnabled(false);
         cluster.execute(() -> {
@@ -584,6 +603,7 @@ final class ChaosTestDialog extends DsDialog {
         close.setVisible(!stop.isVisible());
         again.setVisible(done);
         copy.setVisible(done);
+        explain.setVisible(done);
         retry.setVisible(done && verdict != null && !verdict.cleanupProblem().isEmpty());
         pages.show(body, view.name());
         body.revalidate();

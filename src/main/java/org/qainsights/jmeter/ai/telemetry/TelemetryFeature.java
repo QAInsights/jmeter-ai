@@ -76,6 +76,7 @@ public enum TelemetryFeature {
     CHAOS_PASSED("chaos_passed"),
     CHAOS_FAILED("chaos_failed"),
     CHAOS_INCONCLUSIVE("chaos_inconclusive"),
+    CHAOS_EXPLAIN("chaos_explain"),
     LOAD_APPLIED("load_applied"),
     LOAD_CANCELLED("load_cancelled"),
     LOAD_PREFLIGHT_CHECKED("load_preflight_checked"),

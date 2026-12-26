@@ -246,6 +246,14 @@ public class AiMenuItem extends JMenuItem implements ActionListener {
         }
     }
 
+    /** Opens the chat and asks {@code prompt}, shown there as {@code title}. */
+    static void explainInChat(String title, String prompt) {
+        AiMenuItem item = liveInstance;
+        if (item != null && item.ensureAiChatPanelOpen()) {
+            item.currentChatPanel.explain(title, prompt);
+        }
+    }
+
     static void parameterizationApplied() {
         AiMenuItem item = liveInstance;
         if (item != null && item.currentChatPanel != null) {

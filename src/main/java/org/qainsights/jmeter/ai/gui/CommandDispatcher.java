@@ -175,10 +175,7 @@ public class CommandDispatcher {
 
         // Tier 2: agentic tool-calling loop (feature-flagged; Claude, OpenAI, Google Gemini, DeepSeek, Grok, OpenRouter and Meta Muse).
         if (shouldUseAgent(JMeterAgent.isEnabled(), cb.isAgentModeSelected(), cb.getSelectedModel())) {
-            Telemetry.noteModel(cb.getSelectedModel());
-            Telemetry.record(TelemetryFeature.AGENT_RUN);
-            Telemetry.recordAgentProvider(cb.getSelectedModel());
-            new AgentCommandRunner(cb, glowController, agentFactory).run(message);
+            runAgent(message);
             return;
         }
 
@@ -222,6 +219,20 @@ public class CommandDispatcher {
     private void runFix(TestPlanContext plan) {
         Telemetry.record(TelemetryFeature.CMD_FIX);
         new FixCommandRunner(cb, agentFactory, glowController).run(plan);
+    }
+
+    /** Runs the agent whatever else is armed or selected, so the message is never a recording brief. */
+    void submitAgent(String displayMessage, String modelMessage) {
+        appendSubmission(displayMessage, modelMessage);
+        cb.setInputEnabled(false);
+        runAgent(modelMessage);
+    }
+
+    private void runAgent(String message) {
+        Telemetry.noteModel(cb.getSelectedModel());
+        Telemetry.record(TelemetryFeature.AGENT_RUN);
+        Telemetry.recordAgentProvider(cb.getSelectedModel());
+        new AgentCommandRunner(cb, glowController, agentFactory).run(message);
     }
 
     void submitChat(String displayMessage, String modelMessage) {

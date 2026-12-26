@@ -84,6 +84,7 @@ import org.qainsights.jmeter.ai.opencode.OpenCodeCliProvider;
 import org.qainsights.jmeter.ai.service.AppleFoundationAiService;
 import org.qainsights.jmeter.ai.service.StarterAiService;
 import org.qainsights.jmeter.ai.service.attach.Attachment;
+import org.qainsights.jmeter.ai.service.attach.AttachmentMarkerParser;
 import org.qainsights.jmeter.ai.service.attach.AttachmentRegistry;
 import org.qainsights.jmeter.ai.service.attach.FileContentPreparer;
 import org.qainsights.jmeter.ai.service.firstrun.FirstRunState;
@@ -319,6 +320,8 @@ public class AiChatPanel
     private boolean ollamaDetected;
     private volatile boolean cliProviderReady;
     private volatile boolean modelsDiscovered;
+    /** An Explain click waiting for the model list, or null. EDT only. */
+    private Runnable pendingExplanation;
     private boolean ollamaProbeStarted;
     private ProviderSetupOption pendingProviderSelection;
     private boolean pendingProviderVerified = true;
@@ -2541,6 +2544,7 @@ public class AiChatPanel
                     if (generation == modelLoadGeneration.get()) {
                         modelsDiscovered = true;
                         maybeAutoOpenProviderSetup();
+                        runPendingExplanation();
                     }
                 }
             }
@@ -4308,6 +4312,54 @@ public class AiChatPanel
         if (smokeActionReady()) {
             startDirectSubmission(() -> commandDispatcher.submitChat(
                     "Explain this smoke run's failures", SmokeRunActions.explainPrompt(run)));
+        }
+    }
+
+    /** Uses the agent in Agent mode, so the answer can draw on connectors. */
+    void explain(String title, String prompt) {
+        if (!smokeActionReady()) {
+            return;
+        }
+        String shown = getPickerModel();
+        if (!modelsDiscovered && (shown == null || StarterAiService.MODEL_ID.equals(shown))) {
+            // The picker does not hold the user's model yet, and the report would go to another provider.
+            if (pendingExplanation == null) {
+                transcript.addSystemMessage("Loading models. The explanation starts when they are ready.",
+                        ThemeColors.secondaryText());
+            }
+            String chat = conversationTracker.sessionId();
+            pendingExplanation = () -> {
+                if (chat.equals(conversationTracker.sessionId())) {
+                    explain(title, prompt);
+                } else {
+                    appendRedMessage("The chat changed while models were loading, so nothing was sent. "
+                            + "Click Explain again.");
+                }
+            };
+            return;
+        }
+        if (shown == null) {
+            appendRedMessage("No AI model is available. Connect a provider, then click Explain again.");
+            return;
+        }
+        if (!SpendGuard.getInstance().permit()) {
+            refreshContextStats();
+            return;
+        }
+        boolean agent = CommandDispatcher.shouldUseAgent(JMeterAgent.isEnabled(), isAgentModeSelected(),
+                getSelectedModel());
+        // Normal routing could take the prompt for a recording brief or a request to change the plan.
+        String safePrompt = AttachmentMarkerParser.neutralizeMarkers(prompt);
+        submit(captureSubmission(title, safePrompt, List.of(), agent
+                ? () -> commandDispatcher.submitAgent(title, safePrompt)
+                : () -> commandDispatcher.submitChat(title, safePrompt)));
+    }
+
+    private void runPendingExplanation() {
+        Runnable pending = pendingExplanation;
+        pendingExplanation = null;
+        if (pending != null) {
+            pending.run();
         }
     }
 
