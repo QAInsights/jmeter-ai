@@ -107,6 +107,9 @@ public record ChaosVerdict(Outcome outcome, String reason, List<Row> rows, List<
             reason = "The SLA held during the fault and the recovery.";
         }
 
+        if (outcome == Outcome.FAILED && !cutShort.isEmpty()) {
+            notes.add(cutShort);
+        }
         if (landed) {
             List<String> skipped = names(rows, row -> !measured.contains(row.name())
                     && row.duringFault() != Result.BROKEN && row.afterFault() != Result.BROKEN);

@@ -24,6 +24,11 @@ public interface LoadRun {
     /** Requests per name that were sent before the fault was gone and are still waiting for an answer. */
     Map<String, Long> unanswered();
 
+    /** @return why the run ended by itself or did not start, or empty when unknown */
+    default String problem() {
+        return "";
+    }
+
     /** @param now true to abort requests in flight instead of letting them finish */
     void stop(boolean now);
 }

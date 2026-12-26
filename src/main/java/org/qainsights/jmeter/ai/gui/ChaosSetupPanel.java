@@ -25,6 +25,7 @@ import org.qainsights.jmeter.ai.chaos.ChaosRequest;
 import org.qainsights.jmeter.ai.chaos.ChaosSla;
 import org.qainsights.jmeter.ai.chaos.ChaosTarget;
 import org.qainsights.jmeter.ai.chaos.ChaosYaml;
+import org.qainsights.jmeter.ai.chaos.RemoteServers;
 import org.qainsights.jmeter.ai.gui.ds.DsButton;
 import org.qainsights.jmeter.ai.gui.ds.DsCard;
 import org.qainsights.jmeter.ai.gui.ds.DsField;
@@ -77,6 +78,8 @@ final class ChaosSetupPanel extends JPanel {
     private final JTextField baseline = number("120");
     private final JTextField fault = number(FAULT_SECONDS);
     private final JTextField recovery = number(FAULT_SECONDS);
+    /** Each choice is a list of JMeter servers; the empty one is this machine. */
+    private final FieldComboBox<List<String>> loadFrom;
     private final JLabel amountUnit;
     private final JLabel stepUnit;
     private final JLabel highestUnit;
@@ -104,6 +107,11 @@ final class ChaosSetupPanel extends JPanel {
         goal.addActionListener(event -> showGoal());
         chooseFile.addActionListener(event -> chooseFile());
 
+        List<String> servers = RemoteServers.configured();
+        List<List<String>> places = servers.isEmpty() ? List.of(List.of()) : List.of(List.of(), servers);
+        loadFrom = new FieldComboBox<>(places.toArray(List[]::new), ChaosSetupPanel::placeName);
+        loadFrom.setToolTipText("JMeter servers come from remote_hosts in the JMeter properties");
+
         amountUnit = styles.caption("ms");
         stepUnit = styles.caption("ms");
         highestUnit = styles.caption("ms");
@@ -128,11 +136,12 @@ final class ChaosSetupPanel extends JPanel {
         addCard(1, "SLA to hold", "Judged in the baseline, during the fault and after it",
                 field("p95 response time up to", p95, "ms"), field("Errors up to", errors, "%"),
                 field("Applies to", scope, null), field("Remove the fault early above", stopErrors, "% errors"));
-        addCard(2, "Timeline", "The JMeter test starts and stops with the chaos test",
+        addCard(2, "Load", "The plan open in JMeter", field("Run load from", loadFrom, null));
+        addCard(3, "Timeline", "The JMeter test starts and stops with the chaos test",
                 field("Warm-up", warmUp, "s"), field("Baseline", baseline, "s"),
                 field("Fault", fault, "s"), field("Recovery", recovery, "s"));
         GridBagConstraints filler = new GridBagConstraints();
-        filler.gridy = 3;
+        filler.gridy = 4;
         filler.weighty = 1;
         add(new JLabel(), filler);
         showPreset(true);
@@ -178,6 +187,18 @@ final class ChaosSetupPanel extends JPanel {
         JTextField field = new JTextField(value);
         NumericDocumentFilter.install(field, mode);
         return field;
+    }
+
+    private static String placeName(List<String> servers) {
+        return servers.isEmpty() ? "This machine"
+                : (servers.size() == 1 ? "JMeter server: " : servers.size() + " JMeter servers: ")
+                        + String.join(", ", servers);
+    }
+
+    /** @return the JMeter servers to run the load on, or empty for this machine */
+    List<String> servers() {
+        return loadFrom.getSelectedItem() instanceof List<?> servers
+                ? servers.stream().map(String.class::cast).toList() : List.of();
     }
 
     String faultName() {
