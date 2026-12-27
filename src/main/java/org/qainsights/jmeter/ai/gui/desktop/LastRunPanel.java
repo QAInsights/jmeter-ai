@@ -4,6 +4,7 @@ import java.awt.BasicStroke;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
+import java.awt.Container;
 import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
@@ -12,12 +13,15 @@ import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Insets;
+import java.awt.LayoutManager;
 import java.awt.Rectangle;
 import java.awt.RenderingHints;
 import java.awt.Toolkit;
 import java.awt.datatransfer.StringSelection;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
@@ -111,9 +115,9 @@ final class LastRunPanel extends JPanel {
     private final Consumer<Boolean> onModeChanged;
     private final LastRunAccumulator accumulator;
 
-    private final JPanel headerBar = new JPanel(new BorderLayout(UiTokens.SPACE_2, 0));
-    private final JPanel headerLeft = new JPanel(new FlowLayout(FlowLayout.LEFT, UiTokens.SPACE_2, 0));
-    private final JPanel headerRight = new JPanel(new FlowLayout(FlowLayout.RIGHT, UiTokens.SPACE_1, 0));
+    private final JPanel headerLeft = new JPanel(new WrapFlowLayout(FlowLayout.LEFT, UiTokens.SPACE_2, UiTokens.SPACE_1));
+    private final JPanel headerRight = new JPanel(new WrapFlowLayout(FlowLayout.LEFT, UiTokens.SPACE_1, UiTokens.SPACE_1));
+    private final JPanel headerBar = new JPanel(new ResponsiveHeaderLayout(headerLeft, headerRight, UiTokens.SPACE_2, UiTokens.SPACE_1));
 
     private final DsButton toggleExpand = new DsButton("Last run", DsButton.Kind.GHOST).compact();
     private final DsPill runPill = new DsPill("Run #1", DsPill.Tone.NEUTRAL).monoFont();
@@ -262,8 +266,20 @@ final class LastRunPanel extends JPanel {
         headerRight.add(trendToggle);
         headerRight.add(clearButton);
 
-        headerBar.add(headerLeft, BorderLayout.WEST);
-        headerBar.add(headerRight, BorderLayout.EAST);
+        headerBar.add(headerLeft);
+        headerBar.add(headerRight);
+        headerBar.addComponentListener(new ComponentAdapter() {
+            private int lastPrefHeight = -1;
+
+            @Override
+            public void componentResized(ComponentEvent e) {
+                int prefHeight = headerBar.getPreferredSize().height;
+                if (prefHeight != lastPrefHeight) {
+                    lastPrefHeight = prefHeight;
+                    revalidate();
+                }
+            }
+        });
     }
 
     private void buildBody() {
@@ -271,15 +287,15 @@ final class LastRunPanel extends JPanel {
         table.setAutoResizeMode(JTable.AUTO_RESIZE_SUBSEQUENT_COLUMNS);
         table.getTableHeader().setReorderingAllowed(false);
 
-        table.getSelectionModel().addListSelectionListener(e -> {
-            if (!e.getValueIsAdjusting()) {
+        AbstractAction locateRowAction = new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
                 int row = table.getSelectedRow();
                 if (row >= 0 && tableModel.entryAt(row) instanceof DataEntry data) {
                     navigate(data.row());
                 }
             }
-        });
-
+        };
         AbstractAction openMenuAction = new AbstractAction() {
             @Override
             public void actionPerformed(ActionEvent e) {
@@ -291,8 +307,10 @@ final class LastRunPanel extends JPanel {
             }
         };
         var inputMap = table.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT);
+        inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), "locateSelectedRow");
         inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_F10, InputEvent.SHIFT_DOWN_MASK), "openRowContextMenu");
         inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_CONTEXT_MENU, 0), "openRowContextMenu");
+        table.getActionMap().put("locateSelectedRow", locateRowAction);
         table.getActionMap().put("openRowContextMenu", openMenuAction);
 
         table.addMouseListener(new MouseAdapter() {
@@ -304,6 +322,16 @@ final class LastRunPanel extends JPanel {
             @Override
             public void mouseReleased(MouseEvent e) {
                 maybeShowPopup(e);
+            }
+
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                if (SwingUtilities.isLeftMouseButton(e) && !e.isPopupTrigger() && e.getClickCount() == 1) {
+                    int row = table.rowAtPoint(e.getPoint());
+                    if (row >= 0 && tableModel.entryAt(row) instanceof DataEntry data) {
+                        navigate(data.row());
+                    }
+                }
             }
         });
 
@@ -325,6 +353,7 @@ final class LastRunPanel extends JPanel {
         if (!(entry instanceof DataEntry data)) {
             return;
         }
+        table.requestFocusInWindow();
         table.setRowSelectionInterval(row, row);
         showContextMenu(data.row(), e.getX(), e.getY());
     }
@@ -1211,6 +1240,177 @@ final class LastRunPanel extends JPanel {
             } finally {
                 g2.dispose();
             }
+        }
+    }
+
+    /**
+     * Places the left summary group and right controls on a single row when both fit,
+     * and stacks them cleanly into two non-overlapping rows when the footer narrows
+     * (e.g., when the Feather Wand sidebar is open).
+     */
+    private static final class ResponsiveHeaderLayout implements LayoutManager {
+        private final Component left;
+        private final Component right;
+        private final int hgap;
+        private final int vgap;
+
+        private ResponsiveHeaderLayout(Component left, Component right, int hgap, int vgap) {
+            this.left = left;
+            this.right = right;
+            this.hgap = hgap;
+            this.vgap = vgap;
+        }
+
+        @Override
+        public void addLayoutComponent(String name, Component comp) {
+        }
+
+        @Override
+        public void removeLayoutComponent(Component comp) {
+        }
+
+        @Override
+        public Dimension preferredLayoutSize(Container parent) {
+            Insets in = parent.getInsets();
+            int availWidth = parent.getWidth() - in.left - in.right;
+            Dimension leftSingle = singleRowPreferred(left);
+            Dimension rightSingle = singleRowPreferred(right);
+
+            if (availWidth <= 0 || availWidth >= leftSingle.width + hgap + rightSingle.width) {
+                int width = leftSingle.width + hgap + rightSingle.width + in.left + in.right;
+                int height = Math.max(leftSingle.height, rightSingle.height) + in.top + in.bottom;
+                return new Dimension(width, height);
+            }
+
+            int leftH = wrappedHeight(left, availWidth);
+            int rightH = wrappedHeight(right, availWidth);
+            int totalHeight = leftH + vgap + rightH + in.top + in.bottom;
+            return new Dimension(availWidth + in.left + in.right, totalHeight);
+        }
+
+        @Override
+        public Dimension minimumLayoutSize(Container parent) {
+            Insets in = parent.getInsets();
+            return new Dimension(in.left + in.right + 120, in.top + in.bottom + 28);
+        }
+
+        @Override
+        public void layoutContainer(Container parent) {
+            Insets in = parent.getInsets();
+            int x = in.left;
+            int y = in.top;
+            int availWidth = Math.max(0, parent.getWidth() - in.left - in.right);
+            int availHeight = Math.max(0, parent.getHeight() - in.top - in.bottom);
+
+            Dimension leftSingle = singleRowPreferred(left);
+            Dimension rightSingle = singleRowPreferred(right);
+
+            if (availWidth >= leftSingle.width + hgap + rightSingle.width) {
+                int leftY = y + Math.max(0, (availHeight - leftSingle.height) / 2);
+                int rightY = y + Math.max(0, (availHeight - rightSingle.height) / 2);
+                left.setBounds(x, leftY, leftSingle.width, leftSingle.height);
+                right.setBounds(x + availWidth - rightSingle.width, rightY, rightSingle.width, rightSingle.height);
+            } else {
+                int leftH = wrappedHeight(left, availWidth);
+                int rightH = wrappedHeight(right, availWidth);
+                left.setBounds(x, y, availWidth, leftH);
+                right.setBounds(x, y + leftH + vgap, availWidth, rightH);
+            }
+        }
+
+        private static Dimension singleRowPreferred(Component comp) {
+            if (comp instanceof Container c && c.getLayout() instanceof WrapFlowLayout wrap) {
+                return wrap.singleRowSize(c);
+            }
+            return comp.getPreferredSize();
+        }
+
+        private static int wrappedHeight(Component comp, int width) {
+            if (comp instanceof Container c && c.getLayout() instanceof WrapFlowLayout wrap) {
+                return wrap.layoutSizeForWidth(c, width).height;
+            }
+            return comp.getPreferredSize().height;
+        }
+    }
+
+    /**
+     * FlowLayout that computes its wrapped preferred height for a given container width
+     * so header pills and buttons never overlap or clip on narrow viewports.
+     */
+    private static final class WrapFlowLayout extends FlowLayout {
+        private WrapFlowLayout(int align, int hgap, int vgap) {
+            super(align, hgap, vgap);
+        }
+
+        Dimension singleRowSize(Container target) {
+            synchronized (target.getTreeLock()) {
+                Insets in = target.getInsets();
+                int hgap = getHgap();
+                int vgap = getVgap();
+                int width = 0;
+                int height = 0;
+                int visibleCount = 0;
+                for (int i = 0; i < target.getComponentCount(); i++) {
+                    Component c = target.getComponent(i);
+                    if (!c.isVisible()) {
+                        continue;
+                    }
+                    Dimension d = c.getPreferredSize();
+                    if (visibleCount > 0) {
+                        width += hgap;
+                    }
+                    width += d.width;
+                    height = Math.max(height, d.height);
+                    visibleCount++;
+                }
+                return new Dimension(width + in.left + in.right + hgap * 2,
+                        height + in.top + in.bottom + vgap * 2);
+            }
+        }
+
+        Dimension layoutSizeForWidth(Container target, int targetWidth) {
+            synchronized (target.getTreeLock()) {
+                Insets in = target.getInsets();
+                int hgap = getHgap();
+                int vgap = getVgap();
+                int maxWidth = Math.max(1, targetWidth - in.left - in.right - hgap * 2);
+                int rowWidth = 0;
+                int rowHeight = 0;
+                int totalWidth = 0;
+                int totalHeight = in.top + in.bottom + vgap * 2;
+
+                for (int i = 0; i < target.getComponentCount(); i++) {
+                    Component c = target.getComponent(i);
+                    if (!c.isVisible()) {
+                        continue;
+                    }
+                    Dimension d = c.getPreferredSize();
+                    if (rowWidth > 0 && rowWidth + hgap + d.width > maxWidth) {
+                        totalWidth = Math.max(totalWidth, rowWidth);
+                        totalHeight += rowHeight + vgap;
+                        rowWidth = d.width;
+                        rowHeight = d.height;
+                    } else {
+                        if (rowWidth > 0) {
+                            rowWidth += hgap;
+                        }
+                        rowWidth += d.width;
+                        rowHeight = Math.max(rowHeight, d.height);
+                    }
+                }
+                totalWidth = Math.max(totalWidth, rowWidth);
+                totalHeight += rowHeight;
+                return new Dimension(totalWidth + in.left + in.right + hgap * 2, totalHeight);
+            }
+        }
+
+        @Override
+        public Dimension preferredLayoutSize(Container target) {
+            int width = target.getWidth();
+            if (width <= 0) {
+                return singleRowSize(target);
+            }
+            return layoutSizeForWidth(target, width);
         }
     }
 }
