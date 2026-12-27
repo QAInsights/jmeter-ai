@@ -26,7 +26,17 @@ public record SmokeRunSnapshot(UUID runId, TestPlanContext plan, Source source, 
     public record Percentiles(long p50Millis, long p95Millis, long p99Millis) { }
 
     public record Latency(OptionalLong medianMillis, OptionalLong maxMillis,
-                          Optional<Percentiles> percentiles, boolean estimated) { }
+                          Optional<Percentiles> percentiles, boolean estimated,
+                          LatencyDistribution distribution) {
+        public Latency {
+            distribution = distribution == null ? LatencyDistribution.EMPTY : distribution;
+        }
+
+        public Latency(OptionalLong medianMillis, OptionalLong maxMillis,
+                       Optional<Percentiles> percentiles, boolean estimated) {
+            this(medianMillis, maxMillis, percentiles, estimated, LatencyDistribution.EMPTY);
+        }
+    }
 
     public record Sampler(String label, long samples, long jmeterErrors, long softFailures,
                           Latency latency, String responseCode, String firstAssertionMessage) {
