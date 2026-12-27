@@ -14,6 +14,8 @@ import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
 import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
 import javax.swing.Icon;
@@ -165,6 +167,16 @@ public class DsDialog extends JDialog {
     /** Returns the inner content panel beneath {@link DsDialogHeader}. */
     public JPanel bodyPanel() {
         return bodyContainer;
+    }
+
+    /** Call after packing. Native placement can override the initial position on first show. */
+    public void centerOnOwnerWhenOpened() {
+        setLocationRelativeTo(getOwner());
+        addWindowListener(new WindowAdapter() {
+            @Override public void windowOpened(WindowEvent event) {
+                setLocationRelativeTo(getOwner());
+            }
+        });
     }
 
     @Override

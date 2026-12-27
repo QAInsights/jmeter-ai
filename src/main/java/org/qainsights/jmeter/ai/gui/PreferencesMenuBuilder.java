@@ -50,23 +50,23 @@ final class PreferencesMenuBuilder {
     static JMenu build(Component owner, Component dialogParent, Path propertiesPath) {
         JMenu menu = new JMenu("Preferences");
         menu.add(toggle(dialogParent, propertiesPath,
-                "Stream responses",
+                "Stream responses", SettingsIcon.STREAM,
                 STREAMING_KEY, true,
                 TelemetryFeature.PREF_STREAMING_ON, TelemetryFeature.PREF_STREAMING_OFF,
                 "Show tokens as they arrive (disable behind proxies that buffer SSE streams)"));
         menu.add(defaultAgentMode(dialogParent, propertiesPath));
         menu.add(toggle(dialogParent, propertiesPath,
-                "Restore last chat on open",
+                "Restore last chat on open", SettingsIcon.RESTORE,
                 SESSION_RESTORE_KEY, false,
                 TelemetryFeature.PREF_SESSION_RESTORE_ON, TelemetryFeature.PREF_SESSION_RESTORE_OFF,
                 "Automatically restore your previous chat when JMeter opens"));
         menu.add(toggle(dialogParent, propertiesPath,
-                "Response chime",
+                "Response chime", SettingsIcon.CHIME,
                 RESPONSE_CHIME_KEY, false,
                 TelemetryFeature.PREF_RESPONSE_CHIME_ON, TelemetryFeature.PREF_RESPONSE_CHIME_OFF,
                 "Play a subtle chime when a response finishes"));
         JCheckBoxMenuItem nextStep = toggle(dialogParent, propertiesPath,
-                "Suggest next message",
+                "Suggest next message", SettingsIcon.SUGGEST,
                 org.qainsights.jmeter.ai.service.prompts.NextStep.ENABLED_KEY, true,
                 TelemetryFeature.PREF_NEXT_STEP_ON, TelemetryFeature.PREF_NEXT_STEP_OFF,
                 "After a reply, offer a likely next message in the chat input (press Tab to use it)");
@@ -77,7 +77,7 @@ final class PreferencesMenuBuilder {
         });
         menu.add(nextStep);
         menu.add(toggle(dialogParent, propertiesPath,
-                "Reduce motion",
+                "Reduce motion", SettingsIcon.MOTION,
                 MotionPreference.REDUCE_MOTION_KEY, false,
                 TelemetryFeature.PREF_REDUCE_MOTION_ON, TelemetryFeature.PREF_REDUCE_MOTION_OFF,
                 "Replace rotating borders and tree glow animations with static indicators"));
@@ -87,6 +87,7 @@ final class PreferencesMenuBuilder {
 
     private static JMenu messageDelivery(Component owner, Component dialogParent, Path propertiesPath) {
         JMenu menu = new JMenu("Message delivery");
+        menu.setIcon(SettingsIcon.SEND);
         menu.setToolTipText("What happens to a message you send while a response is still running");
         ButtonGroup group = new ButtonGroup();
         for (MessageDelivery mode : MessageDelivery.values()) {
@@ -122,6 +123,7 @@ final class PreferencesMenuBuilder {
 
     private static JMenu defaultAgentMode(Component dialogParent, Path propertiesPath) {
         JMenu menu = new JMenu("Default agent mode");
+        menu.setIcon(SettingsIcon.AGENT);
         menu.setToolTipText("How agent edits to the test plan are applied in new chats");
         ButtonGroup group = new ButtonGroup();
         for (AgentReviewMode mode : AgentReviewMode.values()) {
@@ -161,11 +163,11 @@ final class PreferencesMenuBuilder {
 
     private static JCheckBoxMenuItem toggle(
             Component dialogParent, Path propertiesPath,
-            String label, String propertyKey, boolean defaultValue,
+            String label, SettingsIcon icon, String propertyKey, boolean defaultValue,
             TelemetryFeature enabledCounter, TelemetryFeature disabledCounter, String tooltip) {
         boolean current = Boolean.parseBoolean(
                 AiConfig.getProperty(propertyKey, Boolean.toString(defaultValue)));
-        JCheckBoxMenuItem item = new JCheckBoxMenuItem(label, current);
+        JCheckBoxMenuItem item = new JCheckBoxMenuItem(label, icon, current);
         item.setToolTipText(tooltip);
         item.addActionListener(e -> {
             boolean enabled = item.isSelected();

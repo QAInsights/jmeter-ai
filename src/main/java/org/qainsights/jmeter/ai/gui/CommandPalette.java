@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Locale;
 import javax.swing.BorderFactory;
 import javax.swing.DefaultListModel;
+import javax.swing.Icon;
 import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JDialog;
 import javax.swing.JLabel;
@@ -48,7 +49,7 @@ import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 final class CommandPalette extends JDialog {
 
     /** One runnable entry. {@code shortcut} is display text and may be empty. */
-    record Command(String title, String shortcut, Runnable action) {
+    record Command(String title, String shortcut, Icon icon, Runnable action) {
         Command {
             title = title == null ? "" : title.strip();
             shortcut = shortcut == null ? "" : shortcut;
@@ -79,11 +80,16 @@ final class CommandPalette extends JDialog {
         search = field;
         search.getAccessibleContext().setAccessibleName("Search commands");
         search.setFont(UiTokens.body(search.getFont()));
-        search.setBorder(BorderFactory.createCompoundBorder(
+        search.setBorder(BorderFactory.createEmptyBorder());
+        JPanel searchBar = new JPanel(new BorderLayout(UiTokens.SPACE_3, 0));
+        searchBar.setOpaque(false);
+        searchBar.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createMatteBorder(0, 0, 1, 0, ThemeColors.separator()),
                 BorderFactory.createEmptyBorder(
                         UiTokens.SPACE_3, UiTokens.SPACE_3, UiTokens.SPACE_3, UiTokens.SPACE_3)));
         search.setBackground(ThemeColors.popupBackground());
+        searchBar.add(new JLabel(SettingsIcon.SEARCH), BorderLayout.WEST);
+        searchBar.add(search, BorderLayout.CENTER);
         search.getDocument().addDocumentListener(new DocumentListener() {
             @Override
             public void insertUpdate(DocumentEvent e) {
@@ -143,7 +149,7 @@ final class CommandPalette extends JDialog {
         JPanel content = new JPanel(new BorderLayout());
         content.setBackground(ThemeColors.popupBackground());
         content.setBorder(BorderFactory.createLineBorder(ThemeColors.border()));
-        content.add(search, BorderLayout.NORTH);
+        content.add(searchBar, BorderLayout.NORTH);
         javax.swing.JScrollPane scroll = DsScrollPane.style(new javax.swing.JScrollPane(list), false);
         scroll.setHorizontalScrollBarPolicy(javax.swing.ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
         scroll.setBorder(BorderFactory.createEmptyBorder(UiTokens.SPACE_1, 0, UiTokens.SPACE_1, 0));
@@ -257,27 +263,30 @@ final class CommandPalette extends JDialog {
      */
     static List<Command> fromMenu(JPopupMenu menu) {
         List<Command> out = new ArrayList<>();
-        collect(menu, "", out);
+        collect(menu, "", null, out);
         return out;
     }
 
-    private static void collect(MenuElement parent, String prefix, List<Command> out) {
+    private static void collect(MenuElement parent, String prefix, Icon parentIcon, List<Command> out) {
         for (MenuElement element : parent.getSubElements()) {
-            if (element instanceof JMenu submenu) {
-                if (submenu.isEnabled()) {
-                    collect(submenu.getPopupMenu(), prefix + clean(submenu.getText()) + ": ", out);
-                }
-            } else if (element instanceof JMenuItem item && item.isEnabled()
-                    && item.getText() != null && !item.getText().isBlank()) {
+            if (element instanceof JPopupMenu nested) {
+                collect(nested, prefix, parentIcon, out);
+            }
+            if (!(element instanceof JMenuItem item) || !item.isEnabled()) {
+                continue;
+            }
+            // Choices such as agent mode use their submenu's icon.
+            Icon icon = item.getIcon() != null ? item.getIcon() : parentIcon;
+            if (item instanceof JMenu submenu) {
+                collect(submenu.getPopupMenu(), prefix + clean(submenu.getText()) + ": ", icon, out);
+            } else if (item.getText() != null && !item.getText().isBlank()) {
                 String title = prefix + clean(item.getText());
                 if (item instanceof JCheckBoxMenuItem) {
                     title += item.isSelected() ? " (on)" : " (off)";
                 } else if (item instanceof JRadioButtonMenuItem && item.isSelected()) {
                     title += " (current)";
                 }
-                out.add(new Command(title, "", () -> item.doClick(0)));
-            } else if (element instanceof JPopupMenu nested) {
-                collect(nested, prefix, out);
+                out.add(new Command(title, "", icon, () -> item.doClick(0)));
             }
         }
     }
@@ -351,6 +360,7 @@ final class CommandPalette extends JDialog {
             super(new BorderLayout(UiTokens.SPACE_3, 0));
             setBorder(BorderFactory.createEmptyBorder(0, UiTokens.SPACE_3, 0, UiTokens.SPACE_3));
             title.setFont(UiTokens.body(title.getFont()));
+            title.setIconTextGap(UiTokens.SPACE_3);
             add(title, BorderLayout.CENTER);
             JPanel trailing = new JPanel(new java.awt.GridBagLayout());
             trailing.setOpaque(false);
@@ -362,10 +372,16 @@ final class CommandPalette extends JDialog {
         public Component getListCellRendererComponent(
                 JList<? extends Match> list, Match match, int index, boolean selected, boolean focused) {
             Command value = match.command();
+            title.setIcon(value.icon());
             title.setText(match.displayTitle());
             title.setForeground(ThemeColors.foreground());
             keycap.setText(value.shortcut());
             keycap.setVisible(!value.shortcut().isEmpty());
+            // HTML highlights can wrap in a narrow, fixed-height row. Let Swing
+            // ellipsize the plain title when the highlighted version won't fit.
+            if (!match.positions().isEmpty() && list.getWidth() > 0 && getPreferredSize().width > list.getWidth()) {
+                title.setText(value.title());
+            }
             getAccessibleContext().setAccessibleName(
                     value.shortcut().isEmpty() ? value.title() : value.title() + ", " + value.shortcut());
             setBackground(selected ? ThemeColors.selectedBackground() : ThemeColors.popupBackground());

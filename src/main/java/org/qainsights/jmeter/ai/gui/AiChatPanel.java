@@ -2181,15 +2181,17 @@ public class AiChatPanel
     /** Panel actions first, then everything in the More menu, collected fresh so toggles show their state. */
     List<CommandPalette.Command> paletteCommands() {
         List<CommandPalette.Command> commands = new ArrayList<>();
-        commands.add(new CommandPalette.Command("New conversation", shortcutHint("N"), this::requestNewConversation));
         commands.add(new CommandPalette.Command(
-                "Toggle sessions sidebar", shortcutHint("B"), this::toggleSessionsSidebar));
+                "New conversation", shortcutHint("N"), SettingsIcon.NEW_CHAT, this::requestNewConversation));
+        commands.add(new CommandPalette.Command(
+                "Toggle sessions sidebar", shortcutHint("B"), SettingsIcon.SIDEBAR, this::toggleSessionsSidebar));
         if (modelSelectorPanel != null) {
-            commands.add(new CommandPalette.Command("Switch model", shortcutHint("M"), modelSelectorPanel::openPopup));
+            commands.add(new CommandPalette.Command(
+                    "Switch model", shortcutHint("M"), SettingsIcon.MODEL, modelSelectorPanel::openPopup));
         }
         if (togglePanelPlacement != null && !agentView) {
             commands.add(new CommandPalette.Command(
-                    "Pop out / dock Feather Wand", shortcutHint("D"), togglePanelPlacement));
+                    "Pop out / dock Feather Wand", shortcutHint("D"), SettingsIcon.POP_OUT, togglePanelPlacement));
         }
         if (sessionMenu != null) {
             commands.addAll(sessionMenu.commands());

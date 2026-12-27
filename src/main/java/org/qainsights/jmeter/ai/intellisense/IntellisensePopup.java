@@ -4,6 +4,8 @@ import javax.swing.*;
 import java.awt.*;
 import java.awt.event.*;
 import java.util.List;
+import org.qainsights.jmeter.ai.gui.BrandLogo;
+import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 
 /**
@@ -109,22 +111,16 @@ public class IntellisensePopup {
     }
 
     void applyTheme() {
-        suggestionList.setSelectionBackground(
-                org.qainsights.jmeter.ai.gui.theme.ThemeColors.selectedBackground());
-        suggestionList.setSelectionForeground(
-                org.qainsights.jmeter.ai.gui.theme.ThemeColors.foreground());
-        suggestionList.setBackground(
-                org.qainsights.jmeter.ai.gui.theme.ThemeColors.elevatedSurface());
-        popupMenu.setBackground(
-                org.qainsights.jmeter.ai.gui.theme.ThemeColors.elevatedSurface());
+        suggestionList.setSelectionBackground(ThemeColors.selectedBackground());
+        suggestionList.setSelectionForeground(ThemeColors.foreground());
+        suggestionList.setBackground(ThemeColors.elevatedSurface());
+        popupMenu.setBackground(ThemeColors.elevatedSurface());
         popupMenu.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(
-                        org.qainsights.jmeter.ai.gui.theme.ThemeColors.separator()),
+                BorderFactory.createLineBorder(ThemeColors.separator()),
                 BorderFactory.createEmptyBorder(4, 4, 4, 4)));
-        footerLabel.setForeground(org.qainsights.jmeter.ai.gui.theme.ThemeColors.secondaryText());
+        footerLabel.setForeground(ThemeColors.secondaryText());
         footerLabel.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(1, 0, 0, 0,
-                        org.qainsights.jmeter.ai.gui.theme.ThemeColors.separator()),
+                BorderFactory.createMatteBorder(1, 0, 0, 0, ThemeColors.separator()),
                 BorderFactory.createEmptyBorder(4, 10, 2, 10)));
         popupMenu.repaint();
     }
@@ -281,15 +277,15 @@ public class IntellisensePopup {
             JLabel label = (JLabel) super.getListCellRendererComponent(
                     list, "", index, isSelected, cellHasFocus);
 
-            Color primary = org.qainsights.jmeter.ai.gui.theme.ThemeColors.foreground();
+            Color background = isSelected ? ThemeColors.selectedBackground() : ThemeColors.elevatedSurface();
+            Color primary = ThemeColors.foreground();
             String primaryCss = "rgb(" + primary.getRed() + "," + primary.getGreen() + "," + primary.getBlue() + ")";
             boolean builtInCommand = builtInCommandMode && index >= 0 && index < builtInCommandCount;
             CommandIntellisenseProvider.Category category = builtInCommand
                     ? CommandIntellisenseProvider.categoryOf(command) : null;
             String iconName = builtInCommand ? CommandIntellisenseProvider.iconNameFor(command) : null;
             if (iconName != null) {
-                label.setIcon(org.qainsights.jmeter.ai.gui.BrandLogo.actionIcon(
-                        iconName, 14, org.qainsights.jmeter.ai.gui.theme.ThemeColors.foreground()));
+                label.setIcon(BrandLogo.actionIcon(iconName, 14, ThemeColors.readable(ThemeColors.accent(), background)));
                 label.setIconTextGap(8);
             } else {
                 label.setIcon(null);
@@ -309,7 +305,7 @@ public class IntellisensePopup {
                         : command);
                 innerPadding = BorderFactory.createEmptyBorder(6, 12, 6, 12);
             } else {
-                Color secondary = org.qainsights.jmeter.ai.gui.theme.ThemeColors.secondaryText();
+                Color secondary = ThemeColors.secondaryText(background);
                 String secondaryCss = "rgb(" + secondary.getRed() + ","
                         + secondary.getGreen() + "," + secondary.getBlue() + ")";
                 String badge = category == null ? ""
@@ -324,14 +320,12 @@ public class IntellisensePopup {
             label.setBorder(startsNewGroup
                     ? BorderFactory.createCompoundBorder(
                             BorderFactory.createMatteBorder(1, 0, 0, 0,
-                                    org.qainsights.jmeter.ai.gui.theme.ThemeColors.separator()),
+                                    ThemeColors.separator()),
                             innerPadding)
                     : innerPadding);
             label.setOpaque(true);
-            label.setForeground(org.qainsights.jmeter.ai.gui.theme.ThemeColors.foreground());
-            label.setBackground(isSelected
-                    ? org.qainsights.jmeter.ai.gui.theme.ThemeColors.selectedBackground()
-                    : org.qainsights.jmeter.ai.gui.theme.ThemeColors.elevatedSurface());
+            label.setForeground(primary);
+            label.setBackground(background);
             return label;
         }
 

@@ -80,8 +80,8 @@ final class WelcomeLinkCard extends JPanel {
         setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createMatteBorder(1, 0, 0, 0, ThemeColors.separator()),
                 BorderFactory.createEmptyBorder(UiTokens.SPACE_3, 0, 0, 0)));
-        icon.setForeground(ThemeColors.info());
-        link.setForeground(ThemeColors.info());
+        icon.setForeground(ThemeColors.readable(ThemeColors.accent(), ThemeColors.accentSoft()));
+        link.setForeground(ThemeColors.readable(ThemeColors.accent(), ThemeColors.canvas()));
         link.setBorder(BorderFactory.createEmptyBorder(0, 1, 0, UiTokens.SPACE_1));
         sizeLink();
         repaint();

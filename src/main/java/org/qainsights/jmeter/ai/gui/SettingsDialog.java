@@ -1,9 +1,11 @@
 package org.qainsights.jmeter.ai.gui;
 
 import java.awt.BorderLayout;
+import java.awt.Color;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
+import java.awt.Graphics;
 import java.awt.GraphicsConfiguration;
 import java.awt.GraphicsEnvironment;
 import java.awt.Insets;
@@ -11,6 +13,8 @@ import java.awt.Point;
 import java.awt.Rectangle;
 import java.awt.Toolkit;
 import java.awt.Window;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.util.ArrayList;
@@ -20,6 +24,7 @@ import java.util.function.Function;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
+import javax.swing.Icon;
 import javax.swing.JCheckBox;
 import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JComponent;
@@ -35,6 +40,7 @@ import javax.swing.UIManager;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import org.qainsights.jmeter.ai.gui.ds.DsButton;
+import org.qainsights.jmeter.ai.gui.ds.DsCard;
 import org.qainsights.jmeter.ai.gui.ds.DsCheckBox;
 import org.qainsights.jmeter.ai.gui.ds.DsDescription;
 import org.qainsights.jmeter.ai.gui.ds.DsDialog;
@@ -55,9 +61,10 @@ final class SettingsDialog extends DsDialog {
      * One preference row. {@code keywords} adds searchable text that is not shown, such as choice labels.
      * Rows with a {@code group} sit under a collapsed heading at the end of the list.
      */
-    record Setting(String title, String description, String keywords, JComponent control, String group) {
-        Setting(String title, String description, String keywords, JComponent control) {
-            this(title, description, keywords, control, null);
+    record Setting(String title, String description, String keywords, JComponent control,
+                   Icon icon, String group, JComponent footer) {
+        Setting(String title, String description, String keywords, JComponent control, Icon icon) {
+            this(title, description, keywords, control, icon, null, null);
         }
 
         boolean matches(String query) {
@@ -81,14 +88,23 @@ final class SettingsDialog extends DsDialog {
         final QuietButton header;
         final JPanel body = new JPanel();
         final List<Integer> rowIndexes = new ArrayList<>();
-        final String name;
         boolean expanded;
         /** Closed by the user while a search had opened it; reset when the search is cleared. */
         boolean closedInSearch;
 
         Group(String name) {
-            this.name = name;
-            header = new QuietButton(name, QuietButton.Kind.GHOST);
+            // Darklaf skips the button's own icon and text if it has child components.
+            header = new QuietButton(name, QuietButton.Kind.GHOST) {
+                @Override protected void paintComponent(Graphics graphics) {
+                    super.paintComponent(graphics);
+                    Icon chevron = isSelected() ? SettingsIcon.EXPANDED : SettingsIcon.COLLAPSED;
+                    chevron.paintIcon(this, graphics, getWidth() - getInsets().right - chevron.getIconWidth(),
+                            (getHeight() - chevron.getIconHeight()) / 2);
+                }
+            };
+            header.setIcon(PRIVACY_GROUP.equals(name) ? SettingsIcon.PRIVACY : SettingsIcon.WALLET);
+            header.setIconTextGap(UiTokens.SPACE_3);
+            header.setHorizontalAlignment(JLabel.LEADING);
             body.setLayout(new BoxLayout(body, BoxLayout.Y_AXIS));
             body.setOpaque(false);
             body.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -145,8 +161,6 @@ final class SettingsDialog extends DsDialog {
         }
         groups.forEach((name, group) -> {
             group.rowIndexes.forEach(index -> group.body.add(rows.get(index)));
-            group.header.setText(groupLabel(name, false));
-            group.header.setForeground(ThemeColors.foreground());
             group.header.setAlignmentX(Component.LEFT_ALIGNMENT);
             group.header.getAccessibleContext().setAccessibleName(name);
             group.header.addActionListener(e -> {
@@ -159,10 +173,10 @@ final class SettingsDialog extends DsDialog {
                             new Rectangle(0, 0, group.body.getWidth(), group.body.getHeight())));
                 }
             });
-            JPanel heading = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+            JPanel heading = new JPanel(new BorderLayout());
             heading.setOpaque(false);
             heading.setAlignmentX(Component.LEFT_ALIGNMENT);
-            heading.setBorder(BorderFactory.createEmptyBorder(UiTokens.SPACE_2, 0, 0, 0));
+            heading.setBorder(BorderFactory.createEmptyBorder(UiTokens.SPACE_1, 0, UiTokens.SPACE_1, 0));
             heading.add(group.header);
             list.add(heading);
             list.add(group.body);
@@ -199,7 +213,9 @@ final class SettingsDialog extends DsDialog {
         content.setOpaque(false);
         content.setBorder(BorderFactory.createEmptyBorder(
                 UiTokens.SPACE_4, UiTokens.SPACE_4, UiTokens.SPACE_3, UiTokens.SPACE_4));
-        content.add(new DsField(search), BorderLayout.NORTH);
+        DsField searchBox = new DsField(search);
+        searchBox.add(new JLabel(SettingsIcon.SEARCH), BorderLayout.WEST);
+        content.add(searchBox, BorderLayout.NORTH);
         content.add(scroll, BorderLayout.CENTER);
         content.add(footer, BorderLayout.SOUTH);
         bodyPanel().add(content, BorderLayout.CENTER);
@@ -233,10 +249,6 @@ final class SettingsDialog extends DsDialog {
             setSize(getWidth(), usable == null ? height : Math.min(height, usable.height));
         }
         validate();
-    }
-
-    private static String groupLabel(String name, boolean expanded) {
-        return (expanded ? "\u25BE " : "\u25B8 ") + name;
     }
 
     static Dimension sizeFor(float scale, Rectangle usable) {
@@ -319,9 +331,51 @@ final class SettingsDialog extends DsDialog {
         }
         if (telemetry != null) {
             Setting row = toggle(telemetry);
-            out.add(new Setting(row.title(), row.description(), row.keywords(), row.control(), PRIVACY_GROUP));
+            out.add(new Setting(row.title(), row.description(), row.keywords(), row.control(),
+                    SettingsIcon.PRIVACY, PRIVACY_GROUP, null));
         }
         return out;
+    }
+
+    private static final String PROMPTICON_URL =
+            "https://chromewebstore.google.com/detail/prompticon/niofgdlmoogjllonnpdhmajdginmcnke";
+
+    static Setting quickReplies(Runnable edit) {
+        DsButton customize = accentButton("Customize…", SettingsIcon.EDIT);
+        customize.addActionListener(event -> edit.run());
+
+        DsCard card = new DsCard().setRadius(UiTokens.RADIUS_SMALL);
+        card.setBorder(BorderFactory.createEmptyBorder(
+                UiTokens.SPACE_2, UiTokens.SPACE_3, UiTokens.SPACE_1, UiTokens.SPACE_3));
+        card.setBodyLayout(new BorderLayout(UiTokens.SPACE_2, 0));
+        card.body().add(new JLabel(BrandLogo.icon("prompticon",
+                Math.round(UiTokens.COMPACT_CONTROL_HEIGHT * UiTokens.zoom()))), BorderLayout.WEST);
+
+        JPanel details = new JPanel(new BorderLayout());
+        details.setOpaque(false);
+        details.add(description("Want quick replies in your favorite AI chat?"), BorderLayout.CENTER);
+        DsButton install = accentButton("Install Prompticon", SettingsIcon.EXTERNAL).compact();
+        install.setHorizontalTextPosition(JLabel.LEADING);
+        install.setToolTipText(PROMPTICON_URL);
+        install.addActionListener(event -> MarkdownLinkSupport.openUrl(PROMPTICON_URL));
+        JPanel links = new JPanel(new FlowLayout(FlowLayout.LEADING, 0, 0));
+        links.setOpaque(false);
+        links.add(install);
+        details.add(links, BorderLayout.SOUTH);
+        card.body().add(details, BorderLayout.CENTER);
+        return new Setting("Quick replies", "Choose up to seven shortcuts and whether to send immediately.",
+                "message prompt icon hover shortcuts draft edit send immediately install prompticon favorite AI chat",
+                customize, SettingsIcon.REPLIES, null, card);
+    }
+
+    private static DsButton accentButton(String text, Icon icon) {
+        DsButton button = new DsButton(text, DsButton.Kind.GHOST) {
+            @Override public Color getForeground() {
+                return ThemeColors.readable(ThemeColors.accent(), ThemeColors.surface());
+            }
+        };
+        button.setIcon(icon);
+        return button;
     }
 
     static final String SPEND_GROUP = "Spend limits";
@@ -384,7 +438,7 @@ final class SettingsDialog extends DsDialog {
             }
         });
         return new Setting(title, description, "spend budget cost limit cap dollars", new DsField(field),
-                SPEND_GROUP);
+                SettingsIcon.WALLET, SPEND_GROUP, null);
     }
 
     private static Setting toggle(JCheckBoxMenuItem item) {
@@ -399,7 +453,7 @@ final class SettingsDialog extends DsDialog {
             // A failed save reverts the item, so read the result back.
             box.setSelected(item.isSelected());
         });
-        return new Setting(item.getText(), text(item.getToolTipText()), "", box);
+        return new Setting(item.getText(), text(item.getToolTipText()), "", box, item.getIcon());
     }
 
     private static Setting choice(JMenu choices) {
@@ -430,7 +484,7 @@ final class SettingsDialog extends DsDialog {
         StringBuilder keywords = new StringBuilder();
         options.forEach(option -> keywords.append(option.getText()).append(' '));
         return new Setting(choices.getText(), text(choices.getToolTipText()), keywords.toString(),
-                new DsField(combo));
+                new DsField(combo), choices.getIcon());
     }
 
     private static void selectCurrent(FieldComboBox<JMenuItem> combo, List<JMenuItem> options) {
@@ -441,11 +495,22 @@ final class SettingsDialog extends DsDialog {
         return value == null ? "" : value.strip();
     }
 
+    private static DsDescription description(String text) {
+        DsDescription description = new DsDescription(text);
+        // BoxLayout caches row heights. Recalculate after the text wraps at a new width.
+        description.addComponentListener(new ComponentAdapter() {
+            @Override public void componentResized(ComponentEvent event) {
+                description.revalidate();
+            }
+        });
+        return description;
+    }
+
     private static JComponent row(Setting setting) {
         JLabel title = new JLabel(setting.title()) {
             @Override public void updateUI() {
                 super.updateUI();
-                setFont(UiTokens.body(UIManager.getFont("Label.font")));
+                setFont(UiTokens.button(UIManager.getFont("Label.font")));
                 setForeground(ThemeColors.foreground());
             }
         };
@@ -454,14 +519,14 @@ final class SettingsDialog extends DsDialog {
         words.setOpaque(false);
         words.add(title, BorderLayout.NORTH);
         if (!setting.description().isEmpty()) {
-            words.add(new DsDescription(setting.description()), BorderLayout.CENTER);
+            words.add(description(setting.description()), BorderLayout.CENTER);
         }
 
         JPanel control = new JPanel(new BorderLayout());
         control.setOpaque(false);
         control.add(setting.control(), BorderLayout.NORTH);
 
-        JPanel row = new JPanel(new BorderLayout(UiTokens.SPACE_4, 0)) {
+        JPanel row = new JPanel(new BorderLayout(UiTokens.SPACE_3, 0)) {
             @Override public void updateUI() {
                 super.updateUI();
                 setBorder(BorderFactory.createCompoundBorder(
@@ -471,8 +536,34 @@ final class SettingsDialog extends DsDialog {
         };
         row.setOpaque(false);
         row.setAlignmentX(Component.LEFT_ALIGNMENT);
-        row.add(words, BorderLayout.CENTER);
-        row.add(control, BorderLayout.EAST);
+        JLabel symbol = new JLabel(setting.icon());
+        symbol.setVerticalAlignment(JLabel.TOP);
+        row.add(symbol, BorderLayout.WEST);
+        JPanel content = new JPanel(new BorderLayout(UiTokens.SPACE_3, UiTokens.SPACE_2));
+        content.setOpaque(false);
+        // Stack the control below the description when zoom or a narrow window would clip the title.
+        BorderLayout preferenceLayout = new BorderLayout(UiTokens.SPACE_3, UiTokens.SPACE_2);
+        JPanel preference = new JPanel(preferenceLayout) {
+            @Override public void doLayout() {
+                int required = title.getPreferredSize().width + preferenceLayout.getHgap()
+                        + control.getPreferredSize().width;
+                String position = getWidth() < required ? BorderLayout.SOUTH : BorderLayout.EAST;
+                if (!position.equals(preferenceLayout.getConstraints(control))) {
+                    preferenceLayout.removeLayoutComponent(control);
+                    preferenceLayout.addLayoutComponent(control, position);
+                    revalidate();
+                }
+                super.doLayout();
+            }
+        };
+        preference.setOpaque(false);
+        preference.add(words, BorderLayout.CENTER);
+        preference.add(control, BorderLayout.EAST);
+        content.add(preference, BorderLayout.CENTER);
+        if (setting.footer() != null) {
+            content.add(setting.footer(), BorderLayout.SOUTH);
+        }
+        row.add(content, BorderLayout.CENTER);
         return row;
     }
 
@@ -494,7 +585,8 @@ final class SettingsDialog extends DsDialog {
             // A search opens the group so its matches show; clearing the search restores the user's choice.
             boolean open = searching ? match && !group.closedInSearch : group.expanded;
             group.body.setVisible(open);
-            group.header.setText(groupLabel(group.name, open));
+            group.header.setSelected(open);
+            group.header.getAccessibleContext().setAccessibleDescription(open ? "Expanded" : "Collapsed");
             any |= searching && match;
         }
         empty.setVisible(!any);

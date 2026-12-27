@@ -132,9 +132,7 @@ final class WelcomeUseCaseGrid extends JPanel {
             setBorder(BorderFactory.createEmptyBorder(
                     UiTokens.SPACE_3, UiTokens.SPACE_3, UiTokens.SPACE_3, UiTokens.SPACE_3));
 
-            iconLabel = new JLabel(
-                    BrandLogo.actionIcon(useCase.iconName(), 16, ThemeColors.foreground()),
-                    SwingConstants.CENTER);
+            iconLabel = new JLabel("", SwingConstants.CENTER);
             iconLabel.setPreferredSize(new Dimension(28, 28));
             JPanel iconSlot = new JPanel(new BorderLayout());
             iconSlot.setOpaque(false);
@@ -217,24 +215,26 @@ final class WelcomeUseCaseGrid extends JPanel {
         }
 
         void applyTheme() {
-            iconLabel.setIcon(BrandLogo.actionIcon(useCase.iconName(), 16, ThemeColors.foreground()));
             titleLabel.setForeground(ThemeColors.foreground());
-            updateDescriptionColor();
+            updateCardColors();
             repaint();
         }
 
-        private void updateDescriptionColor() {
-            descLabel.setForeground(ThemeColors.secondaryText(cardBg()));
+        private void updateCardColors() {
+            Color background = cardBg();
+            iconLabel.setIcon(BrandLogo.actionIcon(useCase.iconName(), 16,
+                    ThemeColors.readable(ThemeColors.accent(), background)));
+            descLabel.setForeground(ThemeColors.secondaryText(background));
         }
 
         private Color cardBg() {
-            return hovered ? ThemeColors.hoverBackground() : ThemeColors.surface();
+            return hovered ? ThemeColors.accentSoft() : ThemeColors.surface();
         }
 
         private void setHovered(boolean next) {
             if (hovered != next) {
                 hovered = next;
-                updateDescriptionColor();
+                updateCardColors();
                 repaint();
             }
         }

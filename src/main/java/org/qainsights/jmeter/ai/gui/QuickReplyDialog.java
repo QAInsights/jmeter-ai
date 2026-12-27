@@ -74,6 +74,9 @@ final class QuickReplyDialog extends DsDialog {
 
         JPanel footer = panel();
         JPanel order = row();
+        earlier.setIcon(SettingsIcon.EARLIER);
+        later.setIcon(SettingsIcon.LATER);
+        remove.setIcon(SettingsIcon.REMOVE);
         earlier.addActionListener(e -> moveBy(-1));
         later.addActionListener(e -> moveBy(1));
         remove.addActionListener(e -> {
@@ -106,6 +109,7 @@ final class QuickReplyDialog extends DsDialog {
 
         JPanel actions = panel();
         QuietButton reset = new QuietButton("Restore defaults");
+        reset.setIcon(SettingsIcon.RESTORE);
         reset.addActionListener(e -> {
             replies.clear();
             replies.addAll(QuickReply.DEFAULTS);
@@ -117,6 +121,7 @@ final class QuickReplyDialog extends DsDialog {
         QuietButton cancel = new QuietButton("Cancel");
         cancel.addActionListener(e -> dispose());
         QuietButton save = new QuietButton("Save", QuietButton.Kind.PRIMARY);
+        save.setIcon(ActionIcons.check(Math.round(UiTokens.COMPOSER_TOOL_ICON * UiTokens.zoom())));
         save.addActionListener(e -> {
             if (!commitEditor()) {
                 return;
@@ -188,6 +193,7 @@ final class QuickReplyDialog extends DsDialog {
             choices.add(option);
         }
         QuietButton add = new QuietButton("Add");
+        add.setIcon(ActionIcons.plus(Math.round(UiTokens.COMPOSER_TOOL_ICON * UiTokens.zoom())));
         add.setEnabled(replies.size() < QuickReply.LIMIT);
         add.addActionListener(e -> {
             if (commitEditor()) {

@@ -112,7 +112,7 @@ final class AppearanceDialog extends DsDialog {
             spinner.addChangeListener(event -> schedulePreview());
         }
         pack();
-        setLocationRelativeTo(owner);
+        centerOnOwnerWhenOpened();
     }
 
     /** Modal return covers Cancel, Escape and the window close button alike. */

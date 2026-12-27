@@ -31,6 +31,7 @@ import javax.swing.filechooser.FileNameExtensionFilter;
 import org.qainsights.jmeter.ai.gui.ds.DsButton;
 import org.qainsights.jmeter.ai.gui.ds.DsConfirm;
 import org.qainsights.jmeter.ai.gui.ds.DsDialog;
+import org.qainsights.jmeter.ai.gui.ds.DsPopup;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 import org.qainsights.jmeter.ai.service.session.ConversationExporter;
@@ -109,7 +110,8 @@ class SessionMenuButton extends QuietButton {
         getAccessibleContext().setAccessibleName("More actions");
 
         menu = new JPopupMenu();
-        JMenuItem connect = new JMenuItem("Connect a provider…");
+        menu.putClientProperty(DsPopup.ACCENT_SELECTION, true);
+        JMenuItem connect = new JMenuItem("Connect a provider…", SettingsIcon.PROVIDER);
         connect.addActionListener(e -> {
             if (connectProvider != null) {
                 connectProvider.run();
@@ -120,15 +122,15 @@ class SessionMenuButton extends QuietButton {
         menu.add(exportItem("Export chat as Markdown…", ConversationExporter.Format.MARKDOWN));
         menu.add(exportItem("Export chat as HTML…", ConversationExporter.Format.HTML));
         menu.addSeparator();
-        JMenuItem connectors = new JMenuItem("Connectors…");
+        JMenuItem connectors = new JMenuItem("Connectors…", SettingsIcon.CONNECTORS);
         connectors.addActionListener(e -> new ConnectorsDialog(resolveOwnerWindow()).setVisible(true));
         menu.add(connectors);
-        JMenuItem settings = new JMenuItem("Settings…");
+        JMenuItem settings = new JMenuItem("Settings…", SettingsIcon.SETTINGS);
         settings.addActionListener(e -> showSettingsDialog());
         menu.add(settings);
         addExtraActions(extraActions == null ? ExtraActions.NONE : extraActions);
         addActionListener(e -> {
-            org.qainsights.jmeter.ai.gui.ds.DsPopup.styleMenu(menu);
+            DsPopup.styleMenu(menu);
             menu.show(this, menuX(getWidth(), menu.getPreferredSize().width, leftRoom()), getHeight());
         });
     }
@@ -159,11 +161,11 @@ class SessionMenuButton extends QuietButton {
                 menu.remove(updateSeparator);
                 updateSeparator = null;
             }
-            org.qainsights.jmeter.ai.gui.ds.DsPopup.styleMenu(menu);
+            DsPopup.styleMenu(menu);
             return;
         }
         if (updateItem == null) {
-            updateItem = new JMenuItem();
+            updateItem = new JMenuItem("", SettingsIcon.UPDATE);
             updateSeparator = new JPopupMenu.Separator();
             menu.insert(updateItem, 0);
             menu.insert(updateSeparator, 1);
@@ -175,14 +177,14 @@ class SessionMenuButton extends QuietButton {
         updateItem.setText("Update available (v" + version.trim() + ")…");
         updateItem.setMnemonic(0);
         updateItem.setDisplayedMnemonicIndex(-1);
-        org.qainsights.jmeter.ai.gui.ds.DsPopup.styleMenu(menu);
+        DsPopup.styleMenu(menu);
     }
 
     private JCheckBoxMenuItem telemetryToggleItem(Component noticeParent) {
         TelemetryConfig config = new TelemetryConfig();
         boolean environmentOptOut = config.isEnvironmentOptOut();
         JCheckBoxMenuItem item = new JCheckBoxMenuItem(
-                "Send anonymous usage telemetry", config.isEnabled());
+                "Send anonymous usage telemetry", SettingsIcon.PRIVACY, config.isEnabled());
         item.setEnabled(!environmentOptOut);
         item.setToolTipText(environmentOptOut
                 ? "Disabled by DO_NOT_TRACK or FEATHER_WAND_TELEMETRY."
@@ -233,14 +235,10 @@ class SessionMenuButton extends QuietButton {
             if (desktop != null) {
                 rows.add(0, new SettingsDialog.Setting("Enhanced UI",
                         "Refresh JMeter’s workspace, editors and menus immediately.",
-                        "appearance theme font zoom dark light accent density", desktop.controls()));
+                        "appearance theme font zoom dark light accent density", desktop.controls(), SettingsIcon.SCREEN));
             }
             if (dialogParent instanceof AiChatPanel chat) {
-                QuietButton customize = new QuietButton("Customize…");
-                customize.addActionListener(e -> chat.editQuickReplies((java.awt.Window) dialog));
-                rows.add(new SettingsDialog.Setting("Quick replies",
-                        "Choose up to seven shortcuts and whether to send immediately.",
-                        "message prompt icon hover shortcuts draft edit send immediately", customize));
+                rows.add(SettingsDialog.quickReplies(() -> chat.editQuickReplies((java.awt.Window) dialog)));
             }
             rows.addAll(SettingsDialog.spendLimits(dialog, UserPropertiesWriter.resolve()));
             return rows;
@@ -250,50 +248,53 @@ class SessionMenuButton extends QuietButton {
     private void addExtraActions(ExtraActions actions) {
         menu.addSeparator();
         if (actions.guidedFirstRun() != null) {
-            JMenuItem guided = new JMenuItem("Guided first run (60s demo)");
+            JMenuItem guided = new JMenuItem("Guided first run", SettingsIcon.RUN);
             guided.addActionListener(e -> actions.guidedFirstRun().run());
             menu.add(guided);
         }
         if (actions.mcpServer() != null) {
-            JMenuItem mcp = new JMenuItem("MCP Server…");
+            JMenuItem mcp = new JMenuItem("MCP Server…", SettingsIcon.SERVER);
             mcp.addActionListener(e -> actions.mcpServer().run());
             menu.add(mcp);
         }
         if (actions.help() != null) {
-            JMenuItem help = new JMenuItem("Help & docs");
+            JMenuItem help = new JMenuItem("Help & docs", SettingsIcon.BOOK);
             help.addActionListener(e -> actions.help().run());
             menu.add(help);
         }
-        JMenuItem shortcuts = new JMenuItem("Keyboard shortcuts");
+        JMenuItem shortcuts = new JMenuItem("Keyboard shortcuts", SettingsIcon.KEYBOARD);
         shortcuts.addActionListener(e -> showShortcutsDialog());
         menu.add(shortcuts);
         if (actions.whatsNew() != null) {
-            JMenuItem whatsNew = new JMenuItem("What's new");
+            JMenuItem whatsNew = new JMenuItem("What's new", SettingsIcon.NEWS);
             whatsNew.addActionListener(e -> actions.whatsNew().run());
             menu.add(whatsNew);
         }
+        if (actions.testimonial() != null || actions.donate() != null) {
+            menu.addSeparator();
+        }
         if (actions.testimonial() != null) {
-            JMenuItem testimonial = new JMenuItem("Share a testimonial");
+            JMenuItem testimonial = new JMenuItem("Share a testimonial", SettingsIcon.QUOTE);
             testimonial.setToolTipText(
                     "Submit a testimonial to enter a raffle for a free 1-year JetBrains license.");
             testimonial.addActionListener(e -> actions.testimonial().run());
             menu.add(testimonial);
         }
         if (actions.donate() != null) {
-            JMenuItem donate = new JMenuItem("Support Feather Wand");
+            JMenuItem donate = new JMenuItem("Support Feather Wand", SettingsIcon.HEART);
             donate.addActionListener(e -> actions.donate().run());
             menu.add(donate);
         }
-        JMenuItem about = new JMenuItem("About Feather Wand");
+        JMenuItem about = new JMenuItem("About Feather Wand", SettingsIcon.INFO);
         about.addActionListener(e -> showAboutDialog());
         menu.add(about);
         menu.add(shareWithTeamItem(dialogParent == null ? this : dialogParent,
                 text -> Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(text), null)));
-        org.qainsights.jmeter.ai.gui.ds.DsPopup.styleMenu(menu);
+        DsPopup.styleMenu(menu);
     }
 
     static JMenuItem shareWithTeamItem(Component parent, Consumer<String> copyText) {
-        JMenuItem share = new JMenuItem("Share with team");
+        JMenuItem share = new JMenuItem("Share with team", SettingsIcon.TEAM);
         share.addActionListener(event -> {
             try {
                 copyText.accept(TEAM_INSTALL_SNIPPET);
@@ -396,7 +397,7 @@ class SessionMenuButton extends QuietButton {
                         .setContents(new StringSelection(text), null), close), BorderLayout.CENTER);
         dialog.getRootPane().setDefaultButton(close);
         dialog.pack();
-        dialog.setLocationRelativeTo(owner);
+        dialog.centerOnOwnerWhenOpened();
         dialog.setVisible(true);
     }
 
@@ -536,7 +537,8 @@ class SessionMenuButton extends QuietButton {
     }
 
     private JMenuItem exportItem(String label, ConversationExporter.Format format) {
-        JMenuItem item = new JMenuItem(label);
+        JMenuItem item = new JMenuItem(label, format == ConversationExporter.Format.MARKDOWN
+                ? SettingsIcon.MARKDOWN : SettingsIcon.HTML);
         item.addActionListener(e -> exportWithDialog(format));
         return item;
     }

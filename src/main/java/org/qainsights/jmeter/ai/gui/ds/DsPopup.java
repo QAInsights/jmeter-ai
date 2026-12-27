@@ -116,6 +116,14 @@ public class DsPopup extends JPanel {
                 UiTokens.SPACE_1 + 2, UiTokens.SPACE_2, UiTokens.SPACE_1 + 2, UiTokens.SPACE_3));
     }
 
+    /** Opt in to an accent-tinted selection for the entire popup. */
+    public static final String ACCENT_SELECTION = "FeatherWand.accentSelection";
+
+    private static boolean accentSelection(JMenuItem item) {
+        return item.getParent() instanceof JPopupMenu popup
+                && Boolean.TRUE.equals(popup.getClientProperty(ACCENT_SELECTION));
+    }
+
     private static void paintRow(Graphics graphics, JMenuItem item) {
         ButtonModel model = item.getModel();
         boolean active = item.isEnabled()
@@ -126,7 +134,7 @@ public class DsPopup extends JPanel {
         Graphics2D g2 = (Graphics2D) graphics.create();
         try {
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            g2.setColor(ThemeColors.hoverBackground());
+            g2.setColor(accentSelection(item) ? ThemeColors.accentSoft() : ThemeColors.hoverBackground());
             g2.fillRoundRect(0, 0, item.getWidth(), item.getHeight(),
                     UiTokens.RADIUS_SMALL, UiTokens.RADIUS_SMALL);
         } finally {
@@ -138,7 +146,12 @@ public class DsPopup extends JPanel {
         @Override
         protected void installDefaults() {
             super.installDefaults();
-            selectionForeground = ThemeColors.foreground();
+            if (accentSelection(menuItem)) {
+                selectionForeground = ThemeColors.readable(ThemeColors.accent(), ThemeColors.accentSoft());
+                defaultTextIconGap = UiTokens.SPACE_2;
+            } else {
+                selectionForeground = ThemeColors.foreground();
+            }
             disabledForeground = ThemeColors.secondaryText(ThemeColors.popupBackground());
         }
 
