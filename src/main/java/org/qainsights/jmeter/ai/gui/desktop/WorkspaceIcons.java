@@ -10,16 +10,34 @@ import javax.swing.ImageIcon;
 import org.apache.jmeter.config.ConfigElement;
 import org.apache.jmeter.assertions.Assertion;
 import org.apache.jmeter.control.Controller;
+import org.apache.jmeter.gui.action.ActionNames;
+import org.apache.jmeter.gui.util.MenuFactory;
+import org.apache.jmeter.processor.PostProcessor;
+import org.apache.jmeter.processor.PreProcessor;
 import org.apache.jmeter.protocol.http.sampler.HTTPSamplerBase;
+import org.apache.jmeter.samplers.SampleListener;
 import org.apache.jmeter.samplers.Sampler;
 import org.apache.jmeter.testelement.TestElement;
 import org.apache.jmeter.testelement.TestPlan;
 import org.apache.jmeter.threads.AbstractThreadGroup;
 import org.apache.jmeter.timers.Timer;
+import org.apache.jmeter.util.JMeterUtils;
 import org.qainsights.jmeter.ai.gui.BrandLogo;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 
 final class WorkspaceIcons {
+    private static final Map<String, String> CATEGORIES = Map.ofEntries(
+            Map.entry(MenuFactory.THREADS, "usersthree"),
+            Map.entry(MenuFactory.FRAGMENTS, "gitbranch"),
+            Map.entry(MenuFactory.CONTROLLERS, "treestructure"),
+            Map.entry(MenuFactory.SAMPLERS, "paperplanetilt"),
+            Map.entry(MenuFactory.CONFIG_ELEMENTS, "slidershorizontal"),
+            Map.entry(MenuFactory.TIMERS, "timer"),
+            Map.entry(MenuFactory.ASSERTIONS, "shieldcheck"),
+            Map.entry(MenuFactory.PRE_PROCESSORS, "arrowlineup"),
+            Map.entry(MenuFactory.POST_PROCESSORS, "arrowlinedown"),
+            Map.entry(MenuFactory.LISTENERS, "chartlineup"),
+            Map.entry(MenuFactory.NON_TEST_ELEMENTS, "gearsix"));
     private final Map<String, Icon> cache = new HashMap<>();
     private final int size;
 
@@ -52,7 +70,8 @@ final class WorkspaceIcons {
         return switch (name) {
             case "play", "eye", "checkcircle", "shieldcheck", "globehemispherewest", "table", "filecsv" ->
                     ThemeColors.success();
-            case "folderopen", "lightning", "timer", "warning", "clipboardtext", "clock" -> ThemeColors.warning();
+            case "folderopen", "lightning", "timer", "warning", "clipboardtext", "clock", "cookie", "key" ->
+                    ThemeColors.warning();
             case "xcircle", "eyeslash", "trash", "stop", "stopcircle" -> ThemeColors.danger();
             case "listbullets", "listmagnifyingglass", "paperplanetilt", "database", "arrowsleftright" ->
                     ThemeColors.info();
@@ -63,6 +82,10 @@ final class WorkspaceIcons {
     }
 
     static String element(TestElement element) {
+        String gui = element.getPropertyAsString(TestElement.GUI_CLASS);
+        String icon = elementIcon(gui);
+        if (icon == null) icon = elementIcon(element.getClass().getName());
+        if (icon != null) return icon;
         if (element instanceof TestPlan) return "flask";
         if (element instanceof AbstractThreadGroup) return "usersthree";
         if (element instanceof HTTPSamplerBase) return "globehemispherewest";
@@ -71,11 +94,78 @@ final class WorkspaceIcons {
         if (element instanceof Timer) return "timer";
         if (element instanceof Sampler) return "paperplanetilt";
         if (element instanceof ConfigElement) return "slidershorizontal";
-        return switch (element.getPropertyAsString(TestElement.GUI_CLASS)) {
-            case "org.apache.jmeter.visualizers.ViewResultsFullVisualizer" -> "listmagnifyingglass";
-            case "org.apache.jmeter.visualizers.StatVisualizer" -> "chartbar";
-            case "org.apache.jmeter.visualizers.SummaryReport" -> "table";
-            default -> "bracketscurly";
+        if (element instanceof PreProcessor) return "arrowlineup";
+        if (element instanceof PostProcessor) return "arrowlinedown";
+        if (element instanceof SampleListener) return "chartlineup";
+        return "gearsix";
+    }
+
+    // MenuFactory only labels category submenus with their localized title.
+    static String category(String title) {
+        for (var entry : CATEGORIES.entrySet()) {
+            if (JMeterUtils.getResString(entry.getKey()).equals(title)) return entry.getValue();
+        }
+        return null;
+    }
+
+    static String menuItem(String command, String className, String category) {
+        if (className != null && (ActionNames.ADD.equals(command) || ActionNames.ADD_PARENT.equals(command)
+                || ActionNames.CHANGE_PARENT.equals(command))) {
+            String icon = elementIcon(className);
+            if (icon != null) return icon;
+            if (category != null) return category;
+        }
+        return action(command);
+    }
+
+    // MenuInfo stores the GUI class for native editors and the model class for TestBeans.
+    // Resolve both without constructing an editor or loading plugin classes on the EDT.
+    private static String elementIcon(String type) {
+        if (type == null) return null;
+        return switch (type.substring(type.lastIndexOf('.') + 1)) {
+            case "CSVDataSet", "RandomCSVDataSetConfig", "RandomCSVDataSetConfigGui" -> "filecsv";
+            case "HeaderPanel", "HeaderManager" -> "listbullets";
+            case "CookiePanel", "CookieManager" -> "cookie";
+            case "CacheManagerGui", "CacheManager" -> "harddrives";
+            case "HttpDefaultsGui" -> "globehemispherewest";
+            case "BoltConnectionElement", "BoltSampler" -> "lightning";
+            case "CounterConfigGui", "CounterConfig" -> "hash";
+            case "DNSCachePanel", "DNSCacheManager" -> "network";
+            case "FtpConfigGui", "FtpTestSamplerGui", "IncludeControllerGui" -> "folderopen";
+            case "AuthPanel", "AuthManager" -> "key";
+            case "DataSourceElement", "JDBCSampler", "JDBCPostProcessor", "JDBCPreProcessor" -> "database";
+            case "JavaConfigGui", "JavaTestSamplerGui" -> "filecode";
+            case "KeystoreConfig" -> "lockkey";
+            case "LdapExtConfigGui", "LdapExtTestSamplerGui" -> "gitbranch";
+            case "LdapConfigGui" -> "treestructure";
+            case "LoginConfigGui", "LoginConfig" -> "signin";
+            case "RandomVariableConfig", "RandomControlGui", "RandomOrderControllerGui",
+                    "UniformRandomTimerGui", "GaussianRandomTimerGui", "PoissonRandomTimerGui" -> "shuffle";
+            case "TCPConfigGui", "TCPSamplerGui" -> "plugsconnected";
+            case "ArgumentsPanel", "Arguments", "JSONPostProcessorGui", "JSONPathAssertionGui",
+                    "JMESPathAssertionGui", "JMESPathExtractorGui" -> "bracketscurly";
+            case "HttpTestSampleGui", "GraphQLHTTPSamplerGui", "AjpSamplerGui" -> "globehemispherewest";
+            case "JSR223Sampler", "BeanShellSamplerGui", "JSR223PreProcessor", "JSR223PostProcessor",
+                    "JSR223Timer", "JSR223Assertion", "JSR223Listener", "BeanShellAssertionGui",
+                    "BeanShellTimer", "BeanShellPreProcessor", "BeanShellPostProcessor", "BeanShellListener" -> "code";
+            case "HTMLAssertionGui", "XMLAssertionGui", "XPathAssertionGui", "XPath2AssertionGui",
+                    "HtmlExtractorGui", "XPathExtractorGui", "XPath2ExtractorGui" -> "filecode";
+            case "SystemSamplerGui" -> "terminalwindow";
+            case "IfControllerPanel", "SwitchControllerGui", "TestFragmentControllerGui" -> "gitbranch";
+            case "WhileControllerGui", "LoopControlPanel", "ForeachControlPanel" -> "repeat";
+            case "TransactionControllerGui", "DurationAssertionGui", "RunTimeGui" -> "clock";
+            case "ConstantThroughputTimer", "ThroughputControllerGui" -> "pulse";
+            case "SyncTimer", "InterleaveControlGui" -> "arrowsleftright";
+            case "CriticalSectionControllerGui" -> "lockkey";
+            case "SizeAssertionGui" -> "hash";
+            case "ResultSaverGui" -> "floppydisk";
+            case "BackendListenerGui" -> "database";
+            case "RegexExtractorGui", "BoundaryExtractorGui" -> "magnifyingglass";
+            case "ViewResultsFullVisualizer" -> "listmagnifyingglass";
+            case "StatVisualizer", "StatGraphVisualizer" -> "chartbar";
+            case "SummaryReport", "TableVisualizer" -> "table";
+            case "GraphVisualizer", "RespTimeGraphVisualizer" -> "pulse";
+            default -> null;
         };
     }
 
