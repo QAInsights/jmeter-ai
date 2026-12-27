@@ -139,10 +139,27 @@ class CorrelationInjectorTest {
 
         TestElement extractor = ((JMeterTreeNode) nodeOf(auth).getChildAt(0)).getTestElement();
         assertInstanceOf(JSONPostProcessor.class, extractor);
-        assertEquals("Correlation - access_token", extractor.getName());
-        assertEquals("access_token", extractor.getPropertyAsString("JSONPostProcessor.refnames"));
-        assertEquals("$.access_token", extractor.getPropertyAsString("JSONPostProcessor.jsonPathExprs"));
-        assertEquals("NOT_FOUND", extractor.getPropertyAsString("JSONPostProcessor.defaultValues"));
+        JSONPostProcessor json = (JSONPostProcessor) extractor;
+        assertEquals("Correlation - access_token", json.getName());
+        assertEquals("access_token", json.getRefNames());
+        assertEquals("access_token", json.getPropertyAsString("JSONPostProcessor.referenceNames"));
+        assertEquals("$.access_token", json.getJsonPathExpressions());
+        assertEquals("1", json.getMatchNumbers());
+        assertEquals("NOT_FOUND", json.getDefaultValues());
+    }
+
+    @Test
+    void headerRegexCandidateConfiguresHeaderFieldScope() {
+        HTTPSamplerProxy login = addHttp("Login", "/login");
+        addHttp("Next", "/next", "jsessionid", "OLD");
+        CorrelationCandidate c = approved("JSESSIONID", "LIVE_SID_1", "Login", "jsessionid",
+                "(?i)Set-Cookie:\\s*_*JSESSIONID=([^;]+)", "regex", "Next");
+        c.setSourceLocation("Response Header: Set-Cookie");
+
+        assertEquals(1, injector.apply(Collections.singletonList(c), model));
+
+        RegexExtractor re = (RegexExtractor) ((JMeterTreeNode) nodeOf(login).getChildAt(0)).getTestElement();
+        assertTrue(re.useHeaders(), "header candidates must configure RegexExtractor to search response headers");
     }
 
     @Test
@@ -276,5 +293,52 @@ class CorrelationInjectorTest {
         assertInstanceOf(JSONPostProcessor.class, injector.createExtractor(approved("p", "v", "s", "var", "$.p", "json")));
         assertInstanceOf(RegexExtractor.class, injector.createExtractor(approved("p", "v", "s", "var", "x=(.*)", null)),
                 "unknown type falls back to regex");
+    }
+
+    @Test
+    void replaceInTargetRewritesRawJsonStringAndNumericFields() {
+        HTTPSamplerProxy s = addHttp("Redeem", "/redeem");
+        s.setPostBodyRaw(true);
+        HTTPArgument body = new HTTPArgument("", "{\"cartId\": 999, \"code\": \"OLD_CODE\"}", "=", false);
+        body.setAlwaysEncoded(false);
+        s.getArguments().addArgument(body);
+
+        injector.replaceInTarget((JMeterTreeNode) model.getRoot(), "Redeem", "cartId", "123", "cartid");
+        injector.replaceInTarget((JMeterTreeNode) model.getRoot(), "Redeem", "code", "NEW_CODE", "code");
+
+        assertEquals("{\"cartId\": ${cartid}, \"code\": \"${code}\"}", s.getArguments().getArgument(0).getValue());
+    }
+
+    @Test
+    void replaceInTargetRewritesExactShortNumericPathSegmentOnly() {
+        assertEquals("/api/v1/carts/${id}/items?limit=42",
+                CorrelationInjector.replaceInPath("/api/v1/carts/42/items?limit=42", "42", "${id}"));
+
+        HTTPSamplerProxy cart = addHttp("Cart", "/api/v1/carts/42/items", "limit", "42");
+        injector.replaceInTarget((JMeterTreeNode) model.getRoot(), "Cart", "id", "42", "id");
+        assertEquals("/api/v1/carts/${id}/items", cart.getPath());
+        assertEquals("42", argValue(cart, "limit"), "unrelated short numeric arg must not be replaced");
+
+        HTTPSamplerProxy versioned = addHttp("Versioned", "/api/v1/items");
+        injector.replaceInTarget((JMeterTreeNode) model.getRoot(), "Versioned", "id", "1", "id");
+        assertEquals("/api/v1/items", versioned.getPath());
+    }
+
+    @Test
+    void replaceInTargetRewritesChildHeaderManagerBearerAndNamedHeaders() {
+        HTTPSamplerProxy api = addHttp("Orders", "/orders");
+        JMeterTreeNode apiNode = nodeOf(api);
+        org.apache.jmeter.protocol.http.control.HeaderManager hm =
+                new org.apache.jmeter.protocol.http.control.HeaderManager();
+        hm.setName("Headers");
+        hm.add(new org.apache.jmeter.protocol.http.control.Header("Authorization", "Bearer OLD_JWT"));
+        hm.add(new org.apache.jmeter.protocol.http.control.Header("X-Checkout-Ticket", "OLD_TKT"));
+        addNode(hm, apiNode);
+
+        injector.replaceInTarget((JMeterTreeNode) model.getRoot(), "Orders", "access_token", "NEW_JWT", "access_token");
+        injector.replaceInTarget((JMeterTreeNode) model.getRoot(), "Orders", "X-Checkout-Ticket", "NEW_TKT", "x_checkout_ticket");
+
+        assertEquals("Bearer ${access_token}", hm.get(0).getValue());
+        assertEquals("${x_checkout_ticket}", hm.get(1).getValue());
     }
 }

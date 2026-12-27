@@ -303,10 +303,11 @@ The terminal uses the font family you configure. If `jmeter.ai.terminal.font.cjk
 
 | Property | Description | Default |
 |----------|-------------|---------|
-| `jmeter.ai.correlation.known_tokens` | Token names to detect in cookies, JSON keys, form fields, and URL parameters (comma-separated, case-insensitive) | `JSESSIONID,jsessionid,sessionId,_sourcePage,__fp,_token,csrf,access_token,id_token,code,state,nonce` |
-| `jmeter.ai.correlation.custom.<n>` | Custom pattern as `name::regex`, numbered `1` to `50` | `uuid`, `jwt`, `hex` in the sample file |
+| `jmeter.ai.correlation.known_tokens` | Token names to detect in cookies, response headers, JSON keys, form fields, and URL parameters (comma-separated, case-insensitive). Dynamic naming conventions (`id`, `*Id`/`*_id`, `*token*`, `*csrf*`, `*xsrf*`, `*nonce*`, `*session*`, `*code`, `*ticket`, excluding static status/error/locale codes) are also matched automatically | Common session, CSRF/anti-forgery, OAuth/JWT, dynamic ID (`id`, `cartId`, `orderId`, `userId`, etc.), and offer/promo code names |
+| `jmeter.ai.correlation.builtin_patterns` | Enable built-in `uuid`, `jwt`, and `hex` value patterns automatically without needing `custom.<n>` entries | `true` |
+| `jmeter.ai.correlation.custom.<n>` | Additional custom pattern as `name::regex`, numbered `1` to `50` (overrides a built-in pattern when using the same name) | `uuid`, `jwt`, `hex` built in by default |
 | `jmeter.ai.correlation.exclude_values` | Static values that are never correlated (comma-separated) | `true,false,null,undefined,application/json,text/html,utf-8,en-us` |
-| `jmeter.ai.correlation.min_value_length` | Minimum length for a value to count as dynamic | `3` |
+| `jmeter.ai.correlation.min_value_length` | Minimum length for non-ID values to count as dynamic (numeric ID keys such as `id`/`cartId` allow any positive integer) | `3` |
 | `jmeter.ai.correlation.min_entropy` | Minimum entropy (0.0-8.0) for auto-detected values; `0` disables entropy detection | `2.8` |
 
 ## JVM system properties
