@@ -324,6 +324,46 @@ class CorrelationEngineTest {
         }
 
         @Test
+        void rejectsNegativeNumericIdsAndHandlesEdgeCasesFromReview() {
+            List<AbstractSampler> samplers = Collections.singletonList(http("Edge", "/edge"));
+            String jwtEndingInDash = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1c2VyMSJ9.abcDEF12345-";
+            StringBuilder arr = new StringBuilder("[");
+            for (int i = 0; i < 25; i++) {
+                if (i > 0) arr.append(',');
+                arr.append(i == 24 ? "{\"orderId\": 99924}" : "{\"name\": \"item" + i + "\"}");
+            }
+            arr.append("]");
+            String jsonBody = "{\"id\": -123, \"redirect\": \"/cart;jsessionid=PATHVAL9?state=FORMVAL9\", "
+                    + "\"note\": \"tok=" + jwtEndingInDash + "\", \"items\": " + arr + "}";
+
+            List<CorrelationCandidate> found = engine.detectCandidates(samplers,
+                    Collections.singletonList(result("Edge", jsonBody, null)));
+
+            assertFalse(found.stream().anyMatch(c -> "id".equals(c.getParameterName())),
+                    "negative numeric id must be rejected");
+            assertTrue(found.stream().anyMatch(c -> "orderId".equals(c.getParameterName())
+                    && "99924".equals(c.getSampleValue())
+                    && "$.items[24].orderId".equals(c.getExtractionPattern())),
+                    "array items beyond index 20 must be detected");
+            assertTrue(found.stream().anyMatch(c -> "jsessionid".equals(c.getParameterName())
+                    && "PATHVAL9".equals(c.getSampleValue())),
+                    "URL path token inside JSON string must be detected");
+            assertTrue(found.stream().anyMatch(c -> "jwt".equals(c.getParameterName())
+                    && jwtEndingInDash.equals(c.getSampleValue())),
+                    "JWT ending in '-' must be matched intact");
+
+            // Value-before-name hidden input must generate a working extractor pattern
+            String html = "<input type=\"hidden\" value=\"VAL_FIRST_99\" name=\"_token\" />";
+            List<CorrelationCandidate> htmlFound = engine.detectCandidates(samplers,
+                    Collections.singletonList(result("Edge", html, null)));
+            CorrelationCandidate hidden = single(htmlFound);
+            engine.generatePattern(hidden);
+            Matcher m = Pattern.compile(hidden.getExtractionPattern()).matcher(html);
+            assertTrue(m.find(), "value-first hidden input pattern must match its source HTML");
+            assertEquals("VAL_FIRST_99", m.group(1));
+        }
+
+        @Test
         void resultMatchedToSamplerByLabelNotPosition() {
             List<AbstractSampler> samplers = Arrays.asList(http("First", "/1"), http("Second", "/2"));
             SampleResult r = result("Second", "{\"csrf\": \"abcdef\"}", null);
@@ -541,6 +581,83 @@ class CorrelationEngineTest {
         assertEquals(Collections.singletonList("Get Cart"), cartId.getTargetSamplerNames());
         assertTrue(oneId.getTargetSamplerNames().isEmpty(),
                 "numeric id '1' must not falsely match versioned path '/api/v1/items'");
+    }
+
+    @Test
+    void crossReferenceHandlesPartiallyCorrelatedJsonAndLongNumericPathBoundaries() {
+        assertTrue(CorrelationEngine.jsonBodyHasField("{\"cartId\": ${cartid}, \"code\": \"OLD_CODE\"}", "code"),
+                "partially correlated JSON template with unquoted ${var} must still expose remaining fields");
+        assertFalse(CorrelationEngine.jsonBodyHasField("{\"cartId\": ${cartid}, \"code\": \"OLD_CODE\"}", "cartId"));
+
+        assertFalse(CorrelationEngine.matchesValueInPath("/orders/91234567", "123456"),
+                "long numeric value must not match as a substring of another numeric path segment");
+        assertTrue(CorrelationEngine.matchesValueInPath("/users/${userId}/orders/123456", "123456"),
+                "exact numeric path segment after an already-correlated variable segment must still match");
+    }
+
+    @Test
+    void bearerHeaderDisambiguatesAccessTokenOverIdToken() throws Exception {
+        com.sun.net.httpserver.HttpServer server = com.sun.net.httpserver.HttpServer.create(
+                new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        int port = server.getAddress().getPort();
+        server.createContext("/oauth", ex -> {
+            byte[] bytes = "{\"access_token\": \"ACC_LIVE_1\", \"id_token\": \"ID_LIVE_1\"}".getBytes(StandardCharsets.UTF_8);
+            ex.getResponseHeaders().add("Content-Type", "application/json");
+            ex.sendResponseHeaders(200, bytes.length);
+            try (java.io.OutputStream os = ex.getResponseBody()) { os.write(bytes); }
+        });
+        server.createContext("/me", ex -> {
+            byte[] bytes = "{\"ok\":true}".getBytes(StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(200, bytes.length);
+            try (java.io.OutputStream os = ex.getResponseBody()) { os.write(bytes); }
+        });
+        server.start();
+        try {
+            org.apache.jmeter.gui.tree.JMeterTreeModel model = new org.apache.jmeter.gui.tree.JMeterTreeModel();
+            org.apache.jmeter.gui.tree.JMeterTreeNode root = (org.apache.jmeter.gui.tree.JMeterTreeNode) model.getRoot();
+            org.apache.jmeter.gui.tree.JMeterTreeNode tpNode = (org.apache.jmeter.gui.tree.JMeterTreeNode) root.getChildAt(0);
+            ((org.apache.jmeter.testelement.TestPlan) tpNode.getTestElement())
+                    .setUserDefinedVariables(new org.apache.jmeter.config.Arguments());
+            org.apache.jmeter.control.LoopController loop = new org.apache.jmeter.control.LoopController();
+            loop.setLoops(1); loop.setFirst(true); loop.initialize();
+            org.apache.jmeter.threads.ThreadGroup tg = new org.apache.jmeter.threads.ThreadGroup();
+            tg.setName("TG"); tg.setNumThreads(1); tg.setRampUp(0); tg.setSamplerController(loop);
+            org.apache.jmeter.gui.tree.JMeterTreeNode tgNode = new org.apache.jmeter.gui.tree.JMeterTreeNode(tg, model);
+            model.insertNodeInto(tgNode, tpNode, tpNode.getChildCount());
+
+            HTTPSamplerProxy s1 = new HTTPSamplerProxy();
+            s1.setName("Auth");
+            s1.setProperty(org.apache.jmeter.testelement.TestElement.TEST_CLASS, HTTPSamplerProxy.class.getName());
+            s1.setProperty(org.apache.jmeter.testelement.TestElement.GUI_CLASS,
+                    org.apache.jmeter.protocol.http.control.gui.HttpTestSampleGui.class.getName());
+            s1.setDomain("127.0.0.1"); s1.setPort(port); s1.setProtocol("http"); s1.setMethod("GET"); s1.setPath("/oauth");
+            model.insertNodeInto(new org.apache.jmeter.gui.tree.JMeterTreeNode(s1, model), tgNode, tgNode.getChildCount());
+
+            HTTPSamplerProxy s2 = new HTTPSamplerProxy();
+            s2.setName("Me");
+            s2.setProperty(org.apache.jmeter.testelement.TestElement.TEST_CLASS, HTTPSamplerProxy.class.getName());
+            s2.setProperty(org.apache.jmeter.testelement.TestElement.GUI_CLASS,
+                    org.apache.jmeter.protocol.http.control.gui.HttpTestSampleGui.class.getName());
+            s2.setDomain("127.0.0.1"); s2.setPort(port); s2.setProtocol("http"); s2.setMethod("GET"); s2.setPath("/me");
+            org.apache.jmeter.gui.tree.JMeterTreeNode s2Node = new org.apache.jmeter.gui.tree.JMeterTreeNode(s2, model);
+            model.insertNodeInto(s2Node, tgNode, tgNode.getChildCount());
+
+            org.apache.jmeter.protocol.http.control.HeaderManager hm = new org.apache.jmeter.protocol.http.control.HeaderManager();
+            hm.setName("Headers");
+            hm.setProperty(org.apache.jmeter.testelement.TestElement.TEST_CLASS,
+                    org.apache.jmeter.protocol.http.control.HeaderManager.class.getName());
+            hm.setProperty(org.apache.jmeter.testelement.TestElement.GUI_CLASS,
+                    org.apache.jmeter.protocol.http.gui.HeaderPanel.class.getName());
+            hm.add(new org.apache.jmeter.protocol.http.control.Header("Authorization", "Bearer STALE_TOK"));
+            model.insertNodeInto(new org.apache.jmeter.gui.tree.JMeterTreeNode(hm, model), s2Node, s2Node.getChildCount());
+
+            List<CorrelationCandidate> reused = new CorrelationEngine().runAndCorrelate(model);
+            CorrelationCandidate winner = single(reused);
+            assertEquals("access_token", winner.getParameterName(),
+                    "access_token should win over id_token for a single Authorization: Bearer header");
+        } finally {
+            server.stop(0);
+        }
     }
 
     @Nested

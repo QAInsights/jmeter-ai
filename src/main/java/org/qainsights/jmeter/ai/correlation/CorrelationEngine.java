@@ -19,6 +19,7 @@ import org.apache.jmeter.threads.ThreadGroup;
 import org.apache.jorphan.collections.HashTree;
 import org.apache.jorphan.collections.ListedHashTree;
 import org.qainsights.jmeter.ai.agent.jmeter.TestPlanRunner;
+import org.qainsights.jmeter.ai.extract.ReplacementExpressions;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -44,7 +45,7 @@ public class CorrelationEngine {
     private static final ReentrantLock REPLAY_LOCK = new ReentrantLock();
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final Pattern JSON_IDENTIFIER = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
-    private static final int MAX_JSON_ARRAY_ELEMENTS = 20;
+    private static final Pattern UNQUOTED_JMETER_VAR = Pattern.compile("(?<=[:\\[,\\s])\\$\\{[^}]+\\}");
 
     private final CorrelationConfig config = new CorrelationConfig();
     private final Map<AbstractSampler, List<HeaderManager>> samplerHeaders = new IdentityHashMap<>();
@@ -350,30 +351,37 @@ public class CorrelationEngine {
             }
             if (body != null) {
                 boolean parsedJson = detectJsonCandidates(body, sampler, idx, candidates, seen, seenValues);
-                if (!parsedJson) {
-                    for (String token : config.getKnownTokens()) {
-                        String qt = Pattern.quote(token);
-                        String[][] patterns = {
-                            {"\"" + qt + "\"\\s*:\\s*(?:\"([^\"]+)\"|(-?\\d+))", "Response Body (JSON)"},
-                            {";" + qt + "=([^;/?#\"'<>\\s]+)", "Response Body (URL path)"},
-                            {"(?<![A-Za-z0-9_.-])" + qt + "=([^&;\\s\"'<>]+)", "Response Body (form)"},
-                            {"<input[^>]*name=[\"']" + qt + "[\"'][^>]*value=[\"']([^\"']+)[\"']", "Response Body (hidden input)"},
-                            {"<input[^>]*value=[\"']([^\"']+)[\"'][^>]*name=[\"']" + qt + "[\"']", "Response Body (hidden input)"}
-                        };
-                        for (String[] pp : patterns) {
+                for (String token : config.getKnownTokens()) {
+                    String qt = Pattern.quote(token);
+                    String[][] patterns = {
+                        {"\"" + qt + "\"\\s*:\\s*(?:\"([^\"]+)\"|(-?\\d+))", "Response Body (JSON)"},
+                        {";" + qt + "=([^;/?#\"'<>\\s]+)", "Response Body (URL path)"},
+                        {"(?<![A-Za-z0-9_.-])" + qt + "=([^&;\\s\"'<>]+)", "Response Body (form)"},
+                        {"<input[^>]*name=[\"']" + qt + "[\"'][^>]*value=[\"']([^\"']+)[\"']", "Response Body (hidden input)"},
+                        {"<input[^>]*value=[\"']([^\"']+)[\"'][^>]*name=[\"']" + qt + "[\"']", "Response Body (hidden input)"}
+                    };
+                    for (int pIdx = 0; pIdx < patterns.length; pIdx++) {
+                        if (parsedJson && pIdx == 0) continue;
+                        String[] pp = patterns[pIdx];
+                        checkCancelled();
+                        Matcher m = Pattern.compile(pp[0], Pattern.CASE_INSENSITIVE).matcher(body);
+                        while (m.find()) {
                             checkCancelled();
-                            Matcher m = Pattern.compile(pp[0], Pattern.CASE_INSENSITIVE).matcher(body);
-                            while (m.find()) {
-                                checkCancelled();
-                                String v = m.group(1);
-                                if (v == null && m.groupCount() >= 2) {
-                                    v = m.group(2);
+                            String v = m.group(1);
+                            if (v == null && m.groupCount() >= 2) {
+                                v = m.group(2);
+                            }
+                            String key = idx + "|" + token + "|" + pp[1];
+                            if (okForKey(token, v) && seen.add(key)) {
+                                seenValues.add(idx + "|" + v);
+                                CorrelationCandidate c = mk(token, v, sampler, idx, pp[1]);
+                                if (pIdx == 4) {
+                                    String cleanName = token.replaceAll("^_+", "");
+                                    c.setExtractorType("regex");
+                                    c.setExtractionPattern("(?is)<input[^>]*?value=[\"']([^\"']+)[\"'][^>]*?name=[\"']_*"
+                                            + escapeRegex(cleanName) + "[\"']");
                                 }
-                                String key = idx + "|" + token + "|" + pp[1];
-                                if (okForKey(token, v) && seen.add(key)) {
-                                    seenValues.add(idx + "|" + v);
-                                    candidates.add(mk(token, v, sampler, idx, pp[1]));
-                                }
+                                candidates.add(c);
                             }
                         }
                     }
@@ -436,8 +444,7 @@ public class CorrelationEngine {
                 }
             }
         } else if (node.isArray()) {
-            int limit = Math.min(node.size(), MAX_JSON_ARRAY_ELEMENTS);
-            for (int i = 0; i < limit; i++) {
+            for (int i = 0; i < node.size(); i++) {
                 walkJson(node.get(i), path + "[" + i + "]", key, sampler, idx, candidates, seen, seenValues);
             }
         } else if (node.isObject()) {
@@ -473,7 +480,10 @@ public class CorrelationEngine {
         if (config.getExcludeValues().contains(v.toLowerCase(Locale.ROOT))) {
             return false;
         }
-        if (v.matches("\\d+")) {
+        if (v.matches("-?\\d+")) {
+            if (v.startsWith("-")) {
+                return false;
+            }
             if (config.isIdKey(key)) {
                 return v.matches("[1-9]\\d*");
             }
@@ -524,7 +534,7 @@ public class CorrelationEngine {
                     if (!found && matchesValueInPath(http.getPath(), c.getSampleValue())) {
                         found = true;
                     }
-                    if (!found && matchesInHeaderManagers(s, c)) {
+                    if (!found && matchesInHeaderManagers(s, i, c, candidates)) {
                         found = true;
                     }
                 }
@@ -533,7 +543,8 @@ public class CorrelationEngine {
         }
     }
 
-    private boolean matchesInHeaderManagers(AbstractSampler sampler, CorrelationCandidate c) {
+    private boolean matchesInHeaderManagers(AbstractSampler sampler, int samplerIndex,
+                                            CorrelationCandidate c, List<CorrelationCandidate> allCandidates) {
         List<HeaderManager> managers = samplerHeaders.get(sampler);
         if (managers == null || managers.isEmpty()) {
             return false;
@@ -544,8 +555,8 @@ public class CorrelationEngine {
                 if (h == null) continue;
                 String name = h.getName();
                 String val = h.getValue();
-                if (val == null || val.isEmpty() || val.contains("${")) continue;
-                if (name != null && name.equalsIgnoreCase(c.getParameterName())) {
+                if (val == null || val.isEmpty()) continue;
+                if (name != null && name.equalsIgnoreCase(c.getParameterName()) && !val.contains("${")) {
                     return true;
                 }
                 if (matchesValueInText(val, c.getSampleValue(), true)) {
@@ -553,7 +564,9 @@ public class CorrelationEngine {
                 }
                 if (name != null && "Authorization".equalsIgnoreCase(name)
                         && val.regionMatches(true, 0, "Bearer ", 0, 7)
-                        && isBearerTokenKey(c.getParameterName())) {
+                        && !val.contains("${")
+                        && isBearerTokenKey(c.getParameterName())
+                        && isPreferredBearerCandidate(c, samplerIndex, val, allCandidates)) {
                     return true;
                 }
             }
@@ -561,33 +574,76 @@ public class CorrelationEngine {
         return false;
     }
 
-    static boolean isBearerTokenKey(String paramName) {
-        if (paramName == null) return false;
+    private boolean isPreferredBearerCandidate(CorrelationCandidate candidate, int samplerIndex,
+                                               String headerValue, List<CorrelationCandidate> allCandidates) {
+        int myPriority = bearerPriority(candidate.getParameterName());
+        for (CorrelationCandidate other : allCandidates) {
+            if (other == candidate || other.getSourceSamplerIndex() >= samplerIndex) continue;
+            if (!isBearerTokenKey(other.getParameterName())) continue;
+            // If another candidate literally matches the header value, let that one win.
+            if (matchesValueInText(headerValue, other.getSampleValue(), true)) {
+                return false;
+            }
+            int otherPriority = bearerPriority(other.getParameterName());
+            if (otherPriority < myPriority) {
+                return false;
+            }
+            if (otherPriority == myPriority && other.getSourceSamplerIndex() > candidate.getSourceSamplerIndex()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static int bearerPriority(String paramName) {
+        if (paramName == null) return 99;
         String lower = paramName.toLowerCase(Locale.ROOT);
-        return "access_token".equals(lower) || "accesstoken".equals(lower)
-                || "id_token".equals(lower) || "idtoken".equals(lower)
-                || "jwt".equals(lower) || "bearer".equals(lower)
-                || "auth_token".equals(lower) || "authtoken".equals(lower);
+        if ("access_token".equals(lower) || "accesstoken".equals(lower)) return 1;
+        if ("auth_token".equals(lower) || "authtoken".equals(lower)) return 2;
+        if ("bearer".equals(lower)) return 3;
+        if ("jwt".equals(lower)) return 4;
+        if ("id_token".equals(lower) || "idtoken".equals(lower)) return 5;
+        return 99;
+    }
+
+    static boolean isBearerTokenKey(String paramName) {
+        return bearerPriority(paramName) < 99;
     }
 
     private boolean matchesValueInText(String text, String sampleValue, boolean allowExactWholeMatch) {
-        if (text == null || sampleValue == null || sampleValue.isEmpty() || text.contains("${")) {
+        if (text == null || sampleValue == null || sampleValue.isEmpty()) {
             return false;
         }
         if (allowExactWholeMatch && text.equals(sampleValue)) {
-            return !sampleValue.matches("\\d+") && sampleValue.length() >= config.getMinValueLength();
+            return (!sampleValue.matches("\\d+") && sampleValue.length() >= config.getMinValueLength())
+                    || sampleValue.length() > 5;
         }
-        if (sampleValue.length() > 5 && text.contains(sampleValue)) {
+        if (sampleValue.length() > 5 && containsOutsideVariables(text, sampleValue)) {
             return true;
         }
         return false;
     }
 
+    static boolean containsOutsideVariables(String text, String needle) {
+        if (text == null || needle == null || needle.isEmpty()) return false;
+        BitSet protectedSpans = ReplacementExpressions.protectedCharacters(text);
+        int idx = text.indexOf(needle);
+        while (idx >= 0) {
+            int nextProtected = protectedSpans.nextSetBit(idx);
+            if (nextProtected < 0 || nextProtected >= idx + needle.length()) {
+                return true;
+            }
+            idx = text.indexOf(needle, idx + 1);
+        }
+        return false;
+    }
+
     static boolean matchesValueInPath(String path, String sampleValue) {
-        if (path == null || sampleValue == null || sampleValue.isEmpty() || path.contains("${")) {
+        if (path == null || sampleValue == null || sampleValue.isEmpty()) {
             return false;
         }
-        if (sampleValue.length() > 5 && path.contains(sampleValue)) {
+        boolean numeric = sampleValue.matches("\\d+");
+        if (!numeric && sampleValue.length() > 5 && containsOutsideVariables(path, sampleValue)) {
             return true;
         }
         String pathOnly = path;
@@ -596,7 +652,7 @@ public class CorrelationEngine {
         int semi = pathOnly.indexOf(';');
         if (semi >= 0) pathOnly = pathOnly.substring(0, semi);
         for (String seg : pathOnly.split("/")) {
-            if (seg.equals(sampleValue)) {
+            if (!seg.contains("${") && seg.equals(sampleValue)) {
                 return true;
             }
         }
@@ -612,7 +668,9 @@ public class CorrelationEngine {
             return false;
         }
         try {
-            return jsonNodeHasField(JSON.readTree(trimmed), paramName);
+            // Quote unquoted JMeter ${var} placeholders so partially correlated JSON templates still parse.
+            String parseable = UNQUOTED_JMETER_VAR.matcher(trimmed).replaceAll("\"__JMETER_VAR__\"");
+            return jsonNodeHasField(JSON.readTree(parseable), paramName);
         } catch (Exception e) {
             return false;
         }
@@ -626,7 +684,8 @@ public class CorrelationEngine {
                 Map.Entry<String, JsonNode> entry = it.next();
                 JsonNode val = entry.getValue();
                 if (entry.getKey().equalsIgnoreCase(paramName) && (val.isTextual() || val.isIntegralNumber())) {
-                    if (!val.asText().contains("${")) {
+                    String textVal = val.asText();
+                    if (!textVal.contains("${") && !"__JMETER_VAR__".equals(textVal)) {
                         return true;
                     }
                 }
@@ -653,8 +712,8 @@ public class CorrelationEngine {
                 && c.getExtractionPattern() != null && !c.getExtractionPattern().isEmpty()) {
             return;
         }
-        if (loc != null && loc.contains("custom")
-                && c.getExtractionPattern() != null && !c.getExtractionPattern().isEmpty()) {
+        if (c.getExtractionPattern() != null && !c.getExtractionPattern().isEmpty()
+                && loc != null && (loc.contains("custom") || loc.contains("hidden input"))) {
             c.setExtractorType("regex");
             return;
         }

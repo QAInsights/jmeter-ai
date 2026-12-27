@@ -341,4 +341,38 @@ class CorrelationInjectorTest {
         assertEquals("Bearer ${access_token}", hm.get(0).getValue());
         assertEquals("${x_checkout_ticket}", hm.get(1).getValue());
     }
+
+    @Test
+    void replaceInRawBodyHandlesEscapedQuotesDecimalsAndNestedSameNamedFields() {
+        assertEquals("{\"code\":\"${code}\"}",
+                CorrelationInjector.replaceInRawBody("{\"code\":\"OLD\\\"CODE\"}", "code", "NEW", "${code}"));
+        assertEquals("{\"id\":12.5}",
+                CorrelationInjector.replaceInRawBody("{\"id\":12.5}", "id", "12", "${id}"));
+        assertEquals("{\"id\":1e3}",
+                CorrelationInjector.replaceInRawBody("{\"id\":1e3}", "id", "1", "${id}"));
+        assertEquals("{\"id\":${id},\"items\":[{\"id\":7}]}",
+                CorrelationInjector.replaceInRawBody("{\"id\":42,\"items\":[{\"id\":7}]}", "id", "42", "${id}"));
+    }
+
+    @Test
+    void replaceInPathAndHeadersProtectExistingVariablesAndNumericBoundaries() {
+        assertEquals("/users/${userId}/carts/${id}",
+                CorrelationInjector.replaceInPath("/users/${userId}/carts/42", "42", "${id}"));
+        assertEquals("/orders/91234567",
+                CorrelationInjector.replaceInPath("/orders/91234567", "123456", "${id}"));
+        assertEquals("/orders/${id}",
+                CorrelationInjector.replaceInPath("/orders/123456", "123456", "${id}"));
+
+        HTTPSamplerProxy api = addHttp("Api", "/carts/42");
+        JMeterTreeNode apiNode = nodeOf(api);
+        org.apache.jmeter.protocol.http.control.HeaderManager hm =
+                new org.apache.jmeter.protocol.http.control.HeaderManager();
+        hm.setName("Headers");
+        hm.add(new org.apache.jmeter.protocol.http.control.Header("X-Retry-Count", "42"));
+        addNode(hm, apiNode);
+
+        injector.replaceInTarget((JMeterTreeNode) model.getRoot(), "Api", "id", "42", "id");
+        assertEquals("/carts/${id}", api.getPath());
+        assertEquals("42", hm.get(0).getValue(), "unrelated short numeric header must not be overwritten");
+    }
 }

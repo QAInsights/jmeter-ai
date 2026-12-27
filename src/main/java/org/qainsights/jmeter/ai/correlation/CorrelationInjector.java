@@ -10,6 +10,7 @@ import org.apache.jmeter.protocol.http.control.Header;
 import org.apache.jmeter.protocol.http.control.HeaderManager;
 import org.apache.jmeter.protocol.http.sampler.HTTPSamplerBase;
 import org.apache.jmeter.testelement.TestElement;
+import org.qainsights.jmeter.ai.extract.ReplacementExpressions;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -201,15 +202,19 @@ public class CorrelationInjector {
                     }
 
                     // Otherwise, check if the argument value equals or contains the extracted value
-                    if (argVal != null && value != null && !value.isEmpty() && !argVal.contains("${")) {
-                        if (argVal.equals(value) && (!value.matches("\\d+") || value.length() > 5)) {
+                    if (argVal != null && value != null && !value.isEmpty()) {
+                        if (!argVal.contains("${") && argVal.equals(value)
+                                && (!value.matches("\\d+") || value.length() > 5)) {
                             arg.setValue(replacement);
                             log.info("Replaced argument '{}' exact value in '{}'", argName, targetName);
                             replaced = true;
-                        } else if (value.length() > 5 && argVal.contains(value)) {
-                            arg.setValue(argVal.replace(value, replacement));
-                            log.info("Replaced value in argument '{}' of '{}'", argName, targetName);
-                            replaced = true;
+                        } else if (value.length() > 5) {
+                            String updated = replaceOutsideVariables(argVal, value, replacement);
+                            if (!updated.equals(argVal)) {
+                                arg.setValue(updated);
+                                log.info("Replaced value in argument '{}' of '{}'", argName, targetName);
+                                replaced = true;
+                            }
                         }
                     }
                 }
@@ -226,13 +231,17 @@ public class CorrelationInjector {
                     org.apache.jmeter.testelement.property.JMeterProperty prop = it.next();
                     if (SKIPPED_PROPERTIES.contains(prop.getName())) continue;
                     String strVal = prop.getStringValue();
-                    if (strVal != null && !strVal.contains("${")
-                            && (strVal.equals(value) || (value.length() > 5 && strVal.contains(value)))) {
-                        try {
-                            prop.setObjectValue(strVal.replace(value, replacement));
-                            log.info("Replaced value in property '{}' of '{}'", prop.getName(), targetName);
-                            replaced = true;
-                        } catch (Exception ignored) {}
+                    if (strVal != null && (strVal.equals(value) || value.length() > 5)) {
+                        String updated = strVal.equals(value) && !strVal.contains("${")
+                                ? replacement
+                                : replaceOutsideVariables(strVal, value, replacement);
+                        if (!updated.equals(strVal)) {
+                            try {
+                                prop.setObjectValue(updated);
+                                log.info("Replaced value in property '{}' of '{}'", prop.getName(), targetName);
+                                replaced = true;
+                            } catch (Exception ignored) {}
+                        }
                     }
                 }
             }
@@ -258,22 +267,34 @@ public class CorrelationInjector {
                 if (h == null) continue;
                 String hName = h.getName();
                 String hVal = h.getValue();
-                if (hVal == null || hVal.contains("${")) continue;
+                if (hVal == null) continue;
                 if (hName != null && hName.equalsIgnoreCase(paramName)) {
-                    h.setValue(replacement);
-                    log.info("Replaced header '{}' value in '{}'", hName, targetName);
-                    replaced = true;
+                    if (!hVal.contains("${")) {
+                        h.setValue(replacement);
+                        log.info("Replaced header '{}' value in '{}'", hName, targetName);
+                        replaced = true;
+                    }
                 } else if (hName != null && "Authorization".equalsIgnoreCase(hName)
                         && hVal.regionMatches(true, 0, "Bearer ", 0, 7)
+                        && !hVal.contains("${")
                         && CorrelationEngine.isBearerTokenKey(paramName)) {
                     h.setValue("Bearer " + replacement);
                     log.info("Replaced Bearer token in Authorization header of '{}'", targetName);
                     replaced = true;
-                } else if (value != null && !value.isEmpty()
-                        && (hVal.equals(value) || (value.length() > 5 && hVal.contains(value)))) {
-                    h.setValue(hVal.replace(value, replacement));
-                    log.info("Replaced value in header '{}' of '{}'", hName, targetName);
-                    replaced = true;
+                } else if (value != null && !value.isEmpty()) {
+                    if (!hVal.contains("${") && hVal.equals(value)
+                            && (!value.matches("\\d+") || value.length() > 5)) {
+                        h.setValue(replacement);
+                        log.info("Replaced exact value in header '{}' of '{}'", hName, targetName);
+                        replaced = true;
+                    } else if (value.length() > 5) {
+                        String updated = replaceOutsideVariables(hVal, value, replacement);
+                        if (!updated.equals(hVal)) {
+                            h.setValue(updated);
+                            log.info("Replaced value in header '{}' of '{}'", hName, targetName);
+                            replaced = true;
+                        }
+                    }
                 }
             }
         }
@@ -281,13 +302,17 @@ public class CorrelationInjector {
     }
 
     static String replaceInPath(String path, String value, String replacement) {
-        if (path == null || value == null || value.isEmpty() || path.contains("${")) {
+        if (path == null || value == null || value.isEmpty()) {
             return path;
         }
-        if (value.length() > 5 && path.contains(value)) {
-            return path.replace(value, replacement);
+        boolean numeric = value.matches("\\d+");
+        if (!numeric && value.length() > 5) {
+            String updated = replaceOutsideVariables(path, value, replacement);
+            if (!updated.equals(path)) {
+                return updated;
+            }
         }
-        // Replace only exact path segments (e.g., /carts/42 -> /carts/${id}) without matching /v42/
+        // Replace only exact path segments (e.g., /carts/42 -> /carts/${id}) without matching /v42/ or /orders/91234567
         int splitIdx = path.length();
         int q = path.indexOf('?');
         if (q >= 0) splitIdx = Math.min(splitIdx, q);
@@ -298,7 +323,7 @@ public class CorrelationInjector {
         String[] segments = pathPart.split("/", -1);
         boolean changed = false;
         for (int i = 0; i < segments.length; i++) {
-            if (segments[i].equals(value)) {
+            if (!segments[i].contains("${") && segments[i].equals(value)) {
                 segments[i] = replacement;
                 changed = true;
             }
@@ -313,30 +338,72 @@ public class CorrelationInjector {
         String trimmed = body.trim();
         if ((trimmed.startsWith("{") || trimmed.startsWith("["))
                 && paramName != null && !paramName.isEmpty()) {
-            // Replace JSON string value ("key": "oldVal" -> "key": "${var}") or unquoted integer ("key": 123 -> "key": ${var})
+            // Escape-aware JSON string ("((?:[^"\\]|\\.)*)") or complete integer token ((-?\d+)(?=[\s,}\]]|$))
             Pattern fieldPattern = Pattern.compile(
-                    "(?i)(\"" + Pattern.quote(paramName) + "\"\\s*:\\s*)(?:\"([^\"]*)\"|(-?\\d+))");
-            Matcher m = fieldPattern.matcher(body);
-            StringBuilder sb = new StringBuilder();
-            boolean changed = false;
-            while (m.find()) {
-                String strVal = m.group(2);
-                String numVal = m.group(3);
+                    "(?i)(\"" + Pattern.quote(paramName) + "\"\\s*:\\s*)(?:\"((?:[^\"\\\\]|\\\\.)*)\"|(-?\\d+)(?=[\\s,}\\]]|$))");
+            Matcher probe = fieldPattern.matcher(body);
+            int eligibleCount = 0;
+            int exactValueCount = 0;
+            while (probe.find()) {
+                String strVal = probe.group(2);
+                String numVal = probe.group(3);
                 String current = strVal != null ? strVal : numVal;
                 if (current != null && !current.contains("${")) {
-                    String newVal = strVal != null ? "\"" + replacement + "\"" : replacement;
-                    m.appendReplacement(sb, Matcher.quoteReplacement(m.group(1) + newVal));
-                    changed = true;
+                    eligibleCount++;
+                    if (value != null && value.equals(current)) {
+                        exactValueCount++;
+                    }
                 }
             }
-            if (changed) {
-                m.appendTail(sb);
-                return sb.toString();
+            if (exactValueCount > 0 || eligibleCount == 1) {
+                boolean exactOnly = exactValueCount > 0;
+                Matcher m = fieldPattern.matcher(body);
+                StringBuilder sb = new StringBuilder();
+                boolean changed = false;
+                while (m.find()) {
+                    String strVal = m.group(2);
+                    String numVal = m.group(3);
+                    String current = strVal != null ? strVal : numVal;
+                    if (current != null && !current.contains("${")
+                            && (!exactOnly || value.equals(current))) {
+                        String newVal = strVal != null ? "\"" + replacement + "\"" : replacement;
+                        m.appendReplacement(sb, Matcher.quoteReplacement(m.group(1) + newVal));
+                        changed = true;
+                    }
+                }
+                if (changed) {
+                    m.appendTail(sb);
+                    return sb.toString();
+                }
             }
         }
-        if (value != null && value.length() > 5 && body.contains(value) && !body.contains("${")) {
-            return body.replace(value, replacement);
+        if (value != null && value.length() > 5) {
+            return replaceOutsideVariables(body, value, replacement);
         }
         return body;
+    }
+
+    static String replaceOutsideVariables(String text, String value, String replacement) {
+        if (text == null || value == null || value.isEmpty() || !text.contains(value)) {
+            return text;
+        }
+        StringBuilder result = new StringBuilder();
+        int start = 0;
+        while (start < text.length()) {
+            int variable = text.indexOf("${", start);
+            if (variable < 0) {
+                result.append(text.substring(start).replace(value, replacement));
+                break;
+            }
+            result.append(text.substring(start, variable).replace(value, replacement));
+            int end = ReplacementExpressions.end(text, variable);
+            if (end < 0) {
+                result.append(text.substring(variable));
+                break;
+            }
+            result.append(text, variable, end);
+            start = end;
+        }
+        return result.toString();
     }
 }

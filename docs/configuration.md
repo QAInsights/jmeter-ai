@@ -303,7 +303,7 @@ The terminal uses the font family you configure. If `jmeter.ai.terminal.font.cjk
 
 | Property | Description | Default |
 |----------|-------------|---------|
-| `jmeter.ai.correlation.known_tokens` | Token names to detect in cookies, response headers, JSON keys, form fields, and URL parameters (comma-separated, case-insensitive). Dynamic naming conventions (`id`, `*Id`/`*_id`, `*token*`, `*csrf*`, `*xsrf*`, `*nonce*`, `*session*`, `*code`, `*ticket`, excluding static status/error/locale codes) are also matched automatically | Common session, CSRF/anti-forgery, OAuth/JWT, dynamic ID (`id`, `cartId`, `orderId`, `userId`, etc.), and offer/promo code names |
+| `jmeter.ai.correlation.known_tokens` | Token names to detect in cookies, response headers, JSON keys, form fields, hidden inputs, and URL parameters (comma-separated, case-insensitive). JSON keys and response headers/cookies also match common dynamic naming conventions automatically (`id`, `*Id`/`*_id`, `*token*`, `*csrf*`, `*xsrf*`, `*nonce*`, `*session*`, `*code`, `*ticket`, excluding static status/error/locale codes) | Common session, CSRF/anti-forgery, OAuth/JWT, dynamic ID (`id`, `cartId`, `orderId`, `userId`, etc.), and offer/promo code names |
 | `jmeter.ai.correlation.builtin_patterns` | Enable built-in `uuid`, `jwt`, and `hex` value patterns automatically without needing `custom.<n>` entries | `true` |
 | `jmeter.ai.correlation.custom.<n>` | Additional custom pattern as `name::regex`, numbered `1` to `50` (overrides a built-in pattern when using the same name) | `uuid`, `jwt`, `hex` built in by default |
 | `jmeter.ai.correlation.exclude_values` | Static values that are never correlated (comma-separated) | `true,false,null,undefined,application/json,text/html,utf-8,en-us` |
