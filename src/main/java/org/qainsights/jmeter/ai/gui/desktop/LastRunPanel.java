@@ -52,6 +52,8 @@ import org.apache.jmeter.control.TransactionController;
 import org.apache.jmeter.gui.action.ActionNames;
 import org.apache.jmeter.gui.action.ActionRouter;
 import org.apache.jmeter.gui.action.Clear;
+import org.apache.jmeter.gui.action.Close;
+import org.apache.jmeter.gui.action.Load;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.apache.jmeter.samplers.Sampler;
 import org.qainsights.jmeter.ai.gui.AiMenuItem;
@@ -132,6 +134,7 @@ final class LastRunPanel extends JPanel {
 
     private SmokeRunEvents.Subscription events;
     private ActionListener clearAllListener;
+    private ActionListener planChangeListener;
     private Appearance currentStyle;
     private Summary currentSummary = Summary.EMPTY;
     private Scope scope = Scope.ALL;
@@ -173,6 +176,10 @@ final class LastRunPanel extends JPanel {
             }
         };
         ActionRouter.getInstance().addPostActionListener(Clear.class, clearAllListener);
+
+        planChangeListener = event -> SwingUtilities.invokeLater(this::clearIfPlanChanged);
+        ActionRouter.getInstance().addPostActionListener(Load.class, planChangeListener);
+        ActionRouter.getInstance().addPostActionListener(Close.class, planChangeListener);
     }
 
     private void buildHeader() {
@@ -276,6 +283,10 @@ final class LastRunPanel extends JPanel {
     }
 
     private void showContextMenu(RowView row, int x, int y) {
+        if (!isPlanCurrent()) {
+            clearResults();
+            return;
+        }
         JPopupMenu menu = new JPopupMenu();
 
         String askTitle = row.errors() > 0
@@ -359,6 +370,22 @@ final class LastRunPanel extends JPanel {
         if (clearAllListener != null) {
             ActionRouter.getInstance().removePostActionListener(Clear.class, clearAllListener);
             clearAllListener = null;
+        }
+        if (planChangeListener != null) {
+            ActionRouter.getInstance().removePostActionListener(Load.class, planChangeListener);
+            ActionRouter.getInstance().removePostActionListener(Close.class, planChangeListener);
+            planChangeListener = null;
+        }
+    }
+
+    private boolean isPlanCurrent() {
+        var plan = accumulator.activePlan();
+        return plan != null && (plan.matchesOpenPlan() || plan.matchesFirstSave());
+    }
+
+    private void clearIfPlanChanged() {
+        if (!currentSummary.isEmpty() && !isPlanCurrent()) {
+            clearResults();
         }
     }
 
@@ -581,8 +608,8 @@ final class LastRunPanel extends JPanel {
     }
 
     private void navigate(RowView row) {
-        var plan = accumulator.activePlan();
-        if (plan == null || !plan.matchesOpenPlan()) {
+        if (!isPlanCurrent()) {
+            clearResults();
             return;
         }
         var root = (DefaultMutableTreeNode) tree.getModel().getRoot();
