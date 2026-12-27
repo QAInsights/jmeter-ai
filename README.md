@@ -525,7 +525,7 @@ The moon or sun switches between light and dark. The palette opens **Appearance*
 **What it adds:**
 
 - **Find element** searches the test plan tree.
-- **Last run** lists samples, latency and errors for each request. Select one to find it in the tree.
+- **Last run** lists samples, latency (median, p95, p99, max, range bars, p95 sparklines, run-over-run deltas, and an overall p95 trend strip) and errors for each request and Transaction Controller. Switch between **Clear each run** and **Aggregate** (saved in `user.properties`), filter **All / Requests / Transactions**, clear results (synced with JMeter's **Clear All** / `Ctrl+E`), click or press `Enter` on a row to locate it in the tree, or right-click (`Shift+F10`) to ask Feather Wand or copy metrics.
 - A ramp-up preview in the Thread Group.
 
 | Shortcut | Action |

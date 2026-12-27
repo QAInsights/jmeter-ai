@@ -79,7 +79,7 @@ public final class EnhancedUi {
         this.frame = frame;
         zoomTimer.setRepeats(false);
         appearance = Appearance.read(JMeterUtils::getProperty, ThemeColors.isDark());
-        results = new LastRunPanel(frame.getTree());
+        results = new LastRunPanel(frame.getTree(), appearance.lastRunAggregate(), this::setLastRunAggregate);
         toggle.putClientProperty(FlatClientProperties.BUTTON_TYPE, FlatClientProperties.BUTTON_TYPE_TOOLBAR_BUTTON);
         toggle.getAccessibleContext().setAccessibleName("Enhanced UI");
         toggle.addActionListener(event -> change(toggle.isSelected(), appearance, true));
@@ -175,6 +175,14 @@ public final class EnhancedUi {
     private void zoom(int step) {
         pendingZoom = (zoomTimer.isRunning() ? pendingZoom : appearance).zoomed(step);
         zoomTimer.restart();
+    }
+
+    private void setLastRunAggregate(boolean aggregate) {
+        if (appearance.lastRunAggregate() == aggregate) {
+            return;
+        }
+        appearance = appearance.withLastRunAggregate(aggregate);
+        saveAppearance();
     }
 
     private void change(boolean enabled, Appearance next, boolean save) {

@@ -14,7 +14,8 @@ import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 
 record Appearance(boolean dark, Color accent, String family, int size, String editorFamily, int editorSize,
-                  int zoom, boolean compact, boolean methods, boolean guides, boolean lastRun) {
+                  int zoom, boolean compact, boolean methods, boolean guides, boolean lastRun,
+                  boolean lastRunAggregate) {
     static final String PREFIX = "jmeter.ai.ui.enhanced";
     static final int MIN_ZOOM = 80;
     static final int MAX_ZOOM = 130;
@@ -24,7 +25,7 @@ record Appearance(boolean dark, Color accent, String family, int size, String ed
 
     static Appearance defaults(boolean dark) {
         return new Appearance(dark, ThemeColors.ACCENT_PRESETS.get(0), INTERFACE_FONTS.get(0), 14, EDITOR_FONTS.get(0), 15,
-                100, true, true, true, true);
+                100, true, true, true, true, false);
     }
 
     // Base colors for Swing delegates. Feather Wand's semantic roles derive from these surfaces.
@@ -48,7 +49,8 @@ record Appearance(boolean dark, Color accent, String family, int size, String ed
                 family(get.apply("font"), INTERFACE_FONTS), number(get, "size", base.size, 12, 18),
                 family(get.apply("editor_font"), EDITOR_FONTS), number(get, "editor_size", base.editorSize, 11, 22),
                 number(get, "zoom", 100, MIN_ZOOM, MAX_ZOOM), flag(get, "compact", true),
-                flag(get, "methods", true), flag(get, "guides", true), flag(get, "last_run", true));
+                flag(get, "methods", true), flag(get, "guides", true), flag(get, "last_run", true),
+                flag(get, "last_run.aggregate", false));
     }
 
     private static boolean flag(Function<String, String> get, String key, boolean fallback) {
@@ -69,12 +71,19 @@ record Appearance(boolean dark, Color accent, String family, int size, String ed
     }
 
     Appearance toggleMode() {
-        return new Appearance(!dark, accent, family, size, editorFamily, editorSize, zoom, compact, methods, guides, lastRun);
+        return new Appearance(!dark, accent, family, size, editorFamily, editorSize, zoom, compact, methods, guides,
+                lastRun, lastRunAggregate);
     }
 
     Appearance zoomed(int delta) {
         int next = delta == 0 ? 100 : Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoom + delta));
-        return new Appearance(dark, accent, family, size, editorFamily, editorSize, next, compact, methods, guides, lastRun);
+        return new Appearance(dark, accent, family, size, editorFamily, editorSize, next, compact, methods, guides,
+                lastRun, lastRunAggregate);
+    }
+
+    Appearance withLastRunAggregate(boolean aggregate) {
+        return new Appearance(dark, accent, family, size, editorFamily, editorSize, zoom, compact, methods, guides,
+                lastRun, aggregate);
     }
 
     LinkedHashMap<String, String> properties(boolean enabled) {
@@ -91,6 +100,7 @@ record Appearance(boolean dark, Color accent, String family, int size, String ed
         values.put(PREFIX + ".methods", Boolean.toString(methods));
         values.put(PREFIX + ".guides", Boolean.toString(guides));
         values.put(PREFIX + ".last_run", Boolean.toString(lastRun));
+        values.put(PREFIX + ".last_run.aggregate", Boolean.toString(lastRunAggregate));
         return values;
     }
 

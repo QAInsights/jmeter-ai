@@ -260,6 +260,7 @@ final class SmokeRunCapture {
 
     private static final class Timings {
         private final long[] reservoir;
+        private final LatencyHistogram histogram = new LatencyHistogram();
         private long count;
         private long max;
 
@@ -268,11 +269,13 @@ final class SmokeRunCapture {
         }
 
         void record(long millis) {
-            max = Math.max(max, millis);
+            long value = Math.max(0, millis);
+            histogram.record(value);
+            max = Math.max(max, value);
             count++;
             long slot = count <= reservoir.length ? count - 1 : ThreadLocalRandom.current().nextLong(count);
             if (slot < reservoir.length) {
-                reservoir[(int) slot] = millis;
+                reservoir[(int) slot] = value;
             }
         }
 
@@ -287,7 +290,8 @@ final class SmokeRunCapture {
             Optional<Percentiles> percentiles = includePercentiles && count >= MIN_PERCENTILE_SAMPLES
                     ? Optional.of(new Percentiles(median, percentile(sorted, 95), percentile(sorted, 99)))
                     : Optional.empty();
-            return new Latency(OptionalLong.of(median), OptionalLong.of(max), percentiles, count > size);
+            return new Latency(OptionalLong.of(median), OptionalLong.of(max), percentiles, count > size,
+                    histogram.snapshot());
         }
 
         private static long percentile(long[] sorted, int pct) {

@@ -410,6 +410,7 @@ See [Enhanced UI](../README.md#-enhanced-ui). The **Appearance** window saves th
 | `jmeter.ai.ui.enhanced.methods` | Show HTTP methods in the tree | `true` |
 | `jmeter.ai.ui.enhanced.guides` | Show tree guides | `true` |
 | `jmeter.ai.ui.enhanced.last_run` | Show the **Last run** table | `true` |
+| `jmeter.ai.ui.enhanced.last_run.aggregate` | Aggregate **Last run** results across runs instead of clearing before each run | `false` |
 
 ## Pet settings
 

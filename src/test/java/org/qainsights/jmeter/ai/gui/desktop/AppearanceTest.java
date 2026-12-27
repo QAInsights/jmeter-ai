@@ -23,7 +23,7 @@ class AppearanceTest {
     @Test
     void modeChangePersistsAndRetainsTheOtherPreferences() {
         var light = new Appearance(false, ThemeColors.ACCENT_PRESETS.get(2), "Google Sans", 15, "Geist Mono", 16,
-                120, false, false, true, false);
+                120, false, false, true, false, true);
         var properties = light.toggleMode().properties(true);
         assertEquals("true", properties.get(Appearance.PREFIX));
         var restored = Appearance.read(properties::get, false);
@@ -34,7 +34,7 @@ class AppearanceTest {
     @Test
     void disablingKeepsOverridesForTheNextSession() {
         var value = new Appearance(true, new Color(0x008272), "Source Sans 3", 13, "JetBrains Mono", 17,
-                120, false, false, true, false);
+                120, false, false, true, false, true);
         var properties = value.properties(false);
         assertEquals("false", properties.get(Appearance.PREFIX));
         assertEquals(value, Appearance.read(properties::get, false));

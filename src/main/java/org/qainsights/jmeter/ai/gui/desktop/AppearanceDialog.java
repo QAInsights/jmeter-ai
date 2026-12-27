@@ -28,6 +28,7 @@ final class AppearanceDialog extends DsDialog {
     private final JCheckBox methods = new DsCheckBox("Show HTTP methods", true);
     private final JCheckBox guides = new DsCheckBox("Show tree guides", true);
     private final JCheckBox results = new DsCheckBox("Show last run", true);
+    private final JCheckBox aggregate = new DsCheckBox("Aggregate results across runs", false);
     private final DsButton custom = new DsButton("Custom", DsButton.Kind.OUTLINED);
     private final Map<Color, DsButton> swatches = new LinkedHashMap<>();
     private Color accent;
@@ -83,6 +84,7 @@ final class AppearanceDialog extends DsDialog {
         body.add(methods, "skip, span 2");
         body.add(guides, "skip, span 2");
         body.add(results, "skip, span 2");
+        body.add(aggregate, "skip, span 2");
         body.add(new JSeparator(), "span, growx");
         var defaults = new DsButton("Restore defaults", DsButton.Kind.GHOST);
         defaults.addActionListener(event -> load(Appearance.defaults(current.dark())));
@@ -102,8 +104,11 @@ final class AppearanceDialog extends DsDialog {
         for (var combo : java.util.List.of(mode, family, editorFamily, density)) {
             combo.addActionListener(event -> schedulePreview());
         }
-        for (var check : java.util.List.of(methods, guides, results)) {
-            check.addItemListener(event -> schedulePreview());
+        for (var check : java.util.List.of(methods, guides, results, aggregate)) {
+            check.addItemListener(event -> {
+                aggregate.setEnabled(results.isSelected());
+                schedulePreview();
+            });
         }
         for (var spinner : java.util.List.of(size, editorSize)) {
             var editor = (JSpinner.NumberEditor) spinner.getEditor();
@@ -133,7 +138,7 @@ final class AppearanceDialog extends DsDialog {
         return new Appearance(mode.getSelectedIndex() == 1, accent, (String) family.getSelectedItem(),
                 (Integer) size.getValue(), (String) editorFamily.getSelectedItem(), (Integer) editorSize.getValue(),
                 zoom.getValue(), density.getSelectedIndex() == 0, methods.isSelected(), guides.isSelected(),
-                results.isSelected());
+                results.isSelected(), aggregate.isSelected());
     }
 
     private static JLabel label(String text, JComponent target) {
@@ -215,6 +220,8 @@ final class AppearanceDialog extends DsDialog {
         methods.setSelected(value.methods());
         guides.setSelected(value.guides());
         results.setSelected(value.lastRun());
+        aggregate.setSelected(value.lastRunAggregate());
+        aggregate.setEnabled(value.lastRun());
         select(value.accent());
     }
 }

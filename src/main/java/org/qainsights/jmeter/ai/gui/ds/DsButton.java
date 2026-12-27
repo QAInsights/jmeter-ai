@@ -38,7 +38,7 @@ public class DsButton extends JButton {
         DANGER
     }
 
-    private final Kind kind;
+    private Kind kind;
     private boolean compact;
     private boolean bodyFont;
     private boolean iconOnly;
@@ -114,6 +114,16 @@ public class DsButton extends JButton {
 
     public Kind kind() {
         return kind;
+    }
+
+    public DsButton setKind(Kind kind) {
+        Kind next = kind == null ? Kind.GHOST : kind;
+        if (this.kind != next) {
+            this.kind = next;
+            configure();
+            repaint();
+        }
+        return this;
     }
 
     public boolean isCompact() {

@@ -2222,6 +2222,10 @@ public class AiChatPanel
         loadPromptIntoComposer(useCase.prompt());
     }
 
+    public void prefillPrompt(String text) {
+        runOnEdt(() -> loadPromptIntoComposer(text));
+    }
+
     private void loadPromptIntoComposer(String text) {
         if (text == null || !messageField.isEnabled()) {
             return;
