@@ -204,8 +204,14 @@ final class LastRunPanel extends JPanel {
         ActionRouter.getInstance().addPostActionListener(Load.class, planChangeListener);
         ActionRouter.getInstance().addPostActionListener(Close.class, planChangeListener);
 
-        saveListener = event -> SwingUtilities.invokeLater(
-                () -> accumulator.updateActivePlan(TestPlanContext.currentForRun()));
+        saveListener = event -> {
+            TestPlanContext saved = TestPlanContext.currentForRun();
+            if (SwingUtilities.isEventDispatchThread()) {
+                accumulator.updateActivePlan(saved);
+            } else {
+                SwingUtilities.invokeLater(() -> accumulator.updateActivePlan(saved));
+            }
+        };
         ActionRouter.getInstance().addPostActionListener(Save.class, saveListener);
     }
 
