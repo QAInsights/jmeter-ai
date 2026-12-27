@@ -41,9 +41,13 @@ final class AppearanceDialog extends DsDialog {
         // finished dispatching the event, since the refresh replaces UI delegates.
         previewTimer = new Timer(60, event -> {
             if (!isShowing() || zoom.getValueIsAdjusting()) return;
+            // Updating the spinner UI temporarily removes its editor, which
+            // otherwise transfers keyboard focus on the first arrow press.
+            Component focus = getFocusOwner();
             preview.accept(selection());
             refreshSwatches();
             pack();
+            if (focus != null && focus.isShowing()) focus.requestFocusInWindow();
         });
         previewTimer.setRepeats(false);
 
