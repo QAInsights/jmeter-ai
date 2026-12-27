@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.OptionalLong;
+import java.util.function.Predicate;
 import org.qainsights.jmeter.ai.service.session.TestPlanContext;
 import org.qainsights.jmeter.ai.smoke.LatencyDistribution;
 import org.qainsights.jmeter.ai.smoke.LatencyHistogram;
@@ -110,6 +111,7 @@ final class LastRunAccumulator {
         }
     }
 
+    private final Predicate<TestPlanContext> firstSaveMatcher;
     private boolean aggregate;
     private TestPlanContext activePlan;
     private int runCounter;
@@ -125,7 +127,12 @@ final class LastRunAccumulator {
     private final Map<String, Deque<TrendPoint>> requestTrends = new LinkedHashMap<>();
 
     LastRunAccumulator(boolean aggregate) {
+        this(aggregate, TestPlanContext::matchesFirstSave);
+    }
+
+    LastRunAccumulator(boolean aggregate, Predicate<TestPlanContext> firstSaveMatcher) {
         this.aggregate = aggregate;
+        this.firstSaveMatcher = firstSaveMatcher == null ? TestPlanContext::matchesFirstSave : firstSaveMatcher;
     }
 
     boolean isAggregate() {
@@ -154,7 +161,9 @@ final class LastRunAccumulator {
         if (snapshot == null) {
             return;
         }
-        if (activePlan != null && snapshot.plan() != null && !activePlan.equals(snapshot.plan())) {
+        if (activePlan != null && snapshot.plan() != null
+                && !activePlan.equals(snapshot.plan())
+                && !firstSaveMatcher.test(activePlan)) {
             clear();
         }
         activePlan = snapshot.plan();

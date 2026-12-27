@@ -208,6 +208,22 @@ class LastRunAccumulatorTest {
     }
 
     @Test
+    void firstSaveOfUntitledPlanPreservesAggregateHistory() {
+        var untitled = new TestPlanContext("unsaved:abc-123", "Test Plan");
+        var saved = new TestPlanContext("/tmp/plan-a.jmx", "plan-a.jmx");
+        var acc = new LastRunAccumulator(true, plan -> plan.equals(untitled));
+
+        acc.record(snapshot(untitled, List.of(sampler("GET /a", 10, 0, constantHistogram(50, 10))), List.of()));
+        acc.record(snapshot(saved, List.of(sampler("GET /a", 15, 0, constantHistogram(75, 15))), List.of()));
+
+        Summary s = acc.summary();
+        assertEquals(2, s.displayedRunCount());
+        assertEquals(25, s.totalSamples());
+        assertEquals(2, s.runHistory().size());
+        assertEquals(saved, acc.activePlan());
+    }
+
+    @Test
     void switchingTestPlanResetsHistoryAutomatically() {
         var acc = new LastRunAccumulator(true);
         acc.record(snapshot(PLAN_A, List.of(sampler("GET /a", 10, 0, constantHistogram(50, 10))), List.of()));
