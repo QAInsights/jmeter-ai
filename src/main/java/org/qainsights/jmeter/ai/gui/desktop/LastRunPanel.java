@@ -563,6 +563,20 @@ final class LastRunPanel extends JPanel {
         col.setCellRenderer(renderer);
     }
 
+    @Override
+    public Dimension getPreferredSize() {
+        Dimension pref = super.getPreferredSize();
+        Container parent = getParent();
+        if (parent != null && parent.getHeight() > 0 && expanded) {
+            int headerHeight = headerBar.getPreferredSize().height + getInsets().top + getInsets().bottom;
+            int maxHeight = Math.max(headerHeight, (int) (parent.getHeight() * 0.55));
+            if (pref.height > maxHeight) {
+                return new Dimension(pref.width, maxHeight);
+            }
+        }
+        return pref;
+    }
+
     private void render() {
         currentSummary = accumulator.summary();
         if (!hasEverShown && currentSummary.isEmpty()) {
