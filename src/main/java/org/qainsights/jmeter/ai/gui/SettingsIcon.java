@@ -22,6 +22,14 @@ import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 
 /** Two stroke layers on a 20-unit grid. Share the geometry, resolve colors and scale at paint time. */
 enum SettingsIcon implements Icon {
+    NEW_CHAT(path(17.5, 10, 17.5, 13, QUAD_TO, 17.5, 15, 15.5, 15, 6.5, 15, 2.5, 18, 2.5, 5,
+            QUAD_TO, 2.5, 3, 4.5, 3, 10, 3), path(15, 1.5, 15, 7.5, MOVE_TO, 12, 4.5, 18, 4.5)),
+    SIDEBAR(rect(1.5, 3, 17, 14), path(7, 3, 7, 17)),
+    MODEL(path(2, 10, 10, 14, 18, 10, MOVE_TO, 2, 14, 10, 18, 18, 14),
+            path(2, 6, 10, 2, 18, 6, 10, 10, CLOSE_PATH)),
+    POP_OUT(path(9, 3, 3, 3, 3, 17, 17, 17, 17, 11),
+            path(9, 11, 17.5, 2.5, MOVE_TO, 12, 2.5, 17.5, 2.5, 17.5, 8)),
+
     PROVIDER(path(2.5, 17.5, 6.5, 13.5, MOVE_TO, 10, 5, 4.5, 10.5, 9.5, 15.5, 15, 10),
             path(9.5, 5.5, 14.5, 10.5, MOVE_TO, 11, 7, 15, 3, MOVE_TO, 13, 9, 17, 5)),
     MARKDOWN(join(rect(1, 3.5, 18, 13), path(4, 12.5, 4, 7.5, 7, 10.5, 10, 7.5, 10, 12.5)),

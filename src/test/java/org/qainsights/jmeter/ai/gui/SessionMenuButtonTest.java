@@ -252,6 +252,7 @@ class SessionMenuButtonTest {
                         () -> { }, mcp::incrementAndGet));
 
         assertTrue(button.commands().stream().anyMatch(cmd -> "MCP Server".equals(cmd.title())));
+        button.commands().forEach(command -> assertNotNull(command.icon(), command.title()));
         activateByLabel(button, "MCP Server…");
         assertEquals(1, mcp.get());
 
@@ -367,6 +368,37 @@ class SessionMenuButtonTest {
             toast.verifyNoMoreInteractions();
             telemetry.verifyNoInteractions();
         }
+    }
+
+    @Test
+    void aboutRecentersOnItsOwnerAfterInitialWindowPlacement() throws Exception {
+        assumeFalse(java.awt.GraphicsEnvironment.isHeadless());
+        var frame = new javax.swing.JFrame();
+        try {
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                frame.setBounds(100, 90, 720, 540);
+                frame.setVisible(true);
+                var button = new SessionMenuButton(frame, () -> null, () -> { });
+                activateByLabel(button, "About Feather Wand");
+                var about = aboutWindow(frame);
+                // Simulate a window manager resetting the location before WINDOW_OPENED.
+                about.setLocation(0, 0);
+            });
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                var about = aboutWindow(frame);
+                assertEquals(frame.getBounds().getCenterX(), about.getBounds().getCenterX(), 1);
+                assertEquals(frame.getBounds().getCenterY(), about.getBounds().getCenterY(), 1);
+            });
+        } finally {
+            javax.swing.SwingUtilities.invokeAndWait(frame::dispose);
+        }
+    }
+
+    private static java.awt.Window aboutWindow(javax.swing.JFrame owner) {
+        return java.util.Arrays.stream(owner.getOwnedWindows())
+                .filter(window -> window instanceof javax.swing.JDialog dialog
+                        && "About Feather Wand".equals(dialog.getTitle()) && dialog.isShowing())
+                .findFirst().orElseThrow();
     }
 
     private static void activateByLabel(SessionMenuButton button, String label) {
