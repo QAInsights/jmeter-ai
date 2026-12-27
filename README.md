@@ -509,7 +509,9 @@ Enhanced UI restyles JMeter itself, not only the Feather Wand panel. It is off b
 
 <img src="./images/feather-wand-enhanced-ui.png" alt="JMeter with Enhanced UI in dark mode, showing tree search, the ramp-up preview and the Last run table" width="800">
 
-**Turn it on:** click the wand icon at the right end of the JMeter menu bar, or use **Enhanced UI** in Feather Wand Settings. Two more icons then appear beside it: the palette opens **Appearance**, and the moon or sun switches between light and dark. Click the wand again to go back to your JMeter theme.
+Click the wand at the top right of the JMeter window or enable **Enhanced UI** in Feather Wand Settings. On macOS, the wand sits at the right end of the toolbar above docked chat. You can also use **Options > Feather Wand > Enhanced UI** on macOS. Click the wand again to go back to your JMeter theme.
+
+The moon or sun switches between light and dark. The palette opens **Appearance**, also available under **Options > Feather Wand** on macOS. Changes preview immediately in JMeter and Feather Wand. **Apply** saves them for future sessions. **Cancel**, Escape or closing the dialog restores your previous choices.
 
 **What you can change:**
 
@@ -594,7 +596,7 @@ A new core CSV Data Set Config is placed first in the enclosing Thread Group. De
 
 ### `@load` Details
 `@load` opens a local workload designer. It parses the command without an AI call or server connection, previews the thread ramp and steady hold, and applies reviewed values to an enabled Thread Group.
-Open it from the toolbar button or Run > Workload Designer..., or type `@load` in chat.
+Open it from **Run > Workload Designer...** or type `@load` in chat.
 
 <a id="workload-preflight"></a>
 

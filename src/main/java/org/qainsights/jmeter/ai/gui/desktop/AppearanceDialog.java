@@ -31,10 +31,25 @@ final class AppearanceDialog extends DsDialog {
     private final DsButton custom = new DsButton("Custom", DsButton.Kind.OUTLINED);
     private final Map<Color, DsButton> swatches = new LinkedHashMap<>();
     private Color accent;
+    private final Timer previewTimer;
+    private Appearance accepted;
 
-    AppearanceDialog(Window owner, Appearance current, Consumer<Appearance> apply) {
+    AppearanceDialog(Window owner, Appearance current, Consumer<Appearance> preview) {
         super(owner, "Appearance", "Feather Wand · Enhanced UI",
                 BrandLogo.workspaceIcon("palette", DIALOG_HEADER_ICON_SIZE, ThemeColors.accent()), true, false);
+        // Coalesce spinner clicks and Restore defaults. Refresh after Swing has
+        // finished dispatching the event, since the refresh replaces UI delegates.
+        previewTimer = new Timer(60, event -> {
+            if (!isShowing() || zoom.getValueIsAdjusting()) return;
+            // Updating the spinner UI temporarily removes its editor, which
+            // otherwise transfers keyboard focus on the first arrow press.
+            Component focus = getFocusOwner();
+            preview.accept(selection());
+            refreshSwatches();
+            pack();
+            if (focus != null && focus.isShowing()) focus.requestFocusInWindow();
+        });
+        previewTimer.setRepeats(false);
 
         JPanel body = bodyPanel();
         body.setLayout(new MigLayout("fillx, wrap 3, insets " + SPACE_4 + ", gap " + SPACE_3,
@@ -57,7 +72,10 @@ final class AppearanceDialog extends DsDialog {
         var percent = new DsButton("100%", DsButton.Kind.TONAL);
         percent.setToolTipText("Reset zoom");
         percent.addActionListener(event -> zoom.setValue(100));
-        zoom.addChangeListener(event -> percent.setText(zoom.getValue() + "%"));
+        zoom.addChangeListener(event -> {
+            percent.setText(zoom.getValue() + "%");
+            if (!zoom.getValueIsAdjusting()) schedulePreview();
+        });
         body.add(zoom);
         body.add(percent);
         body.add(label("Spacing", density));
@@ -74,18 +92,48 @@ final class AppearanceDialog extends DsDialog {
         body.add(cancel, "alignx right, growx 0");
         var save = new DsButton("Apply", DsButton.Kind.PRIMARY);
         save.addActionListener(event -> {
-            var next = new Appearance(mode.getSelectedIndex() == 1, accent, (String) family.getSelectedItem(),
-                    (Integer) size.getValue(), (String) editorFamily.getSelectedItem(), (Integer) editorSize.getValue(),
-                    zoom.getValue(), density.getSelectedIndex() == 0, methods.isSelected(), guides.isSelected(),
-                    results.isSelected());
+            accepted = selection();
             dispose();
-            apply.accept(next);
         });
         body.add(save);
         getRootPane().setDefaultButton(save);
         load(current);
+        refreshSwatches();
+        for (var combo : java.util.List.of(mode, family, editorFamily, density)) {
+            combo.addActionListener(event -> schedulePreview());
+        }
+        for (var check : java.util.List.of(methods, guides, results)) {
+            check.addItemListener(event -> schedulePreview());
+        }
+        for (var spinner : java.util.List.of(size, editorSize)) {
+            var editor = (JSpinner.NumberEditor) spinner.getEditor();
+            var formatter = (javax.swing.text.DefaultFormatter) editor.getTextField().getFormatter();
+            formatter.setCommitsOnValidEdit(true);
+            spinner.addChangeListener(event -> schedulePreview());
+        }
         pack();
         setLocationRelativeTo(owner);
+    }
+
+    /** Modal return covers Cancel, Escape and the window close button alike. */
+    Appearance showPreview() {
+        try {
+            setVisible(true);
+            return accepted;
+        } finally {
+            previewTimer.stop();
+        }
+    }
+
+    private void schedulePreview() {
+        if (isShowing()) previewTimer.restart();
+    }
+
+    private Appearance selection() {
+        return new Appearance(mode.getSelectedIndex() == 1, accent, (String) family.getSelectedItem(),
+                (Integer) size.getValue(), (String) editorFamily.getSelectedItem(), (Integer) editorSize.getValue(),
+                zoom.getValue(), density.getSelectedIndex() == 0, methods.isSelected(), guides.isSelected(),
+                results.isSelected());
     }
 
     private static JLabel label(String text, JComponent target) {
@@ -98,11 +146,8 @@ final class AppearanceDialog extends DsDialog {
         JPanel row = new JPanel(new MigLayout("insets 0, gap " + SPACE_1));
         row.setOpaque(false);
         for (Color color : ThemeColors.ACCENT_PRESETS) {
-            Color fill = ThemeColors.readable(color, ThemeColors.surface());
-            var button = new DsButton(new Swatch(fill, null), hex(color));
+            var button = new DsButton(new Swatch(color, null), hex(color));
             button.round();
-            var check = BrandLogo.actionIcon("check", SPACE_4, ThemeColors.readable(Color.WHITE, fill));
-            button.setSelectedIcon(new Swatch(fill, check));
             button.addActionListener(event -> select(color));
             swatches.put(color, button);
             row.add(button);
@@ -115,6 +160,15 @@ final class AppearanceDialog extends DsDialog {
         });
         row.add(custom, "pushx, growx");
         return row;
+    }
+
+    private void refreshSwatches() {
+        swatches.forEach((color, button) -> {
+            Color fill = ThemeColors.readable(color, ThemeColors.surface());
+            var check = BrandLogo.actionIcon("check", SPACE_4, ThemeColors.readable(Color.WHITE, fill));
+            button.setIcon(new Swatch(fill, null));
+            button.setSelectedIcon(new Swatch(fill, check));
+        });
     }
 
     private record Swatch(Color color, Icon check) implements Icon {
@@ -147,6 +201,7 @@ final class AppearanceDialog extends DsDialog {
         custom.setIcon(swatches.containsKey(color) ? null : new Swatch(color, null));
         custom.setText(hex(color));
         custom.setToolTipText("Choose custom accent");
+        schedulePreview();
     }
 
     private void load(Appearance value) {

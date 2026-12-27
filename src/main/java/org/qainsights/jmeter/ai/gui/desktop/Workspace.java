@@ -65,7 +65,7 @@ final class Workspace {
         refresh();
         plan(frame.getTree());
         JToolBar bar = GuiPackage.getInstance().getMainToolbar();
-        if (style.lastRun() && bar.getParent() instanceof JPanel panel
+        if (style.lastRun() && MacAppearanceControls.workspaceOf(bar) instanceof JPanel panel
                 && panel.getLayout() instanceof BorderLayout layout && layout.getLayoutComponent(BorderLayout.SOUTH) == null) {
             panel.add(results, BorderLayout.SOUTH);
             restore.push(() -> panel.remove(results));

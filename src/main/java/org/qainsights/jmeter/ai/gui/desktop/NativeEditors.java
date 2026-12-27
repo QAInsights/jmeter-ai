@@ -76,12 +76,24 @@ final class NativeEditors {
 
     private void menuChanged() {
         for (MenuElement element : MenuSelectionManager.defaultManager().getSelectedPath()) {
-            if (element instanceof JPopupMenu popup && popup.getClientProperty(undo) == null) {
-                remember(popup, () -> {});
-                for (Component child : popup.getComponents()) {
-                    if (child instanceof JMenuItem item && item.getIcon() == null) button(item);
-                }
+            if (element instanceof JMenu menu) {
+                // Style the selected submenu before JMeter's MenuScroller hides off-screen rows.
+                decorateMenu(menu.getPopupMenu());
+            } else if (element instanceof JPopupMenu popup) {
+                decorateMenu(popup);
             }
+        }
+    }
+
+    void decorateMenu(JPopupMenu popup) {
+        if (popup.getClientProperty(undo) != null) return;
+        remember(popup, () -> {});
+        String category = popup.getInvoker() instanceof JMenu parent ? WorkspaceIcons.category(parent.getText()) : null;
+        for (Component child : popup.getComponents()) {
+            if (!(child instanceof JMenuItem item) || item.getIcon() != null) continue;
+            String name = item instanceof JMenu ? WorkspaceIcons.category(item.getText()) : null;
+            if (name == null) name = WorkspaceIcons.menuItem(item.getActionCommand(), item.getName(), category);
+            button(item, name);
         }
     }
 
@@ -109,7 +121,7 @@ final class NativeEditors {
         if (!visited.add(component)) return;
         if (component instanceof JComponent child && child.getClientProperty(undo) == null) {
             if (child instanceof JButton button && button.getParent() instanceof JMeterToolBar) {
-                button(button);
+                button(button, WorkspaceIcons.action(button.getActionCommand()));
             } else if (child instanceof ThreadGroupGui group) {
                 preview(group);
             } else if (child instanceof JPanel panel
@@ -177,8 +189,7 @@ final class NativeEditors {
         });
     }
 
-    private void button(AbstractButton button) {
-        String name = WorkspaceIcons.action(button.getActionCommand());
+    private void button(AbstractButton button, String name) {
         Icon icon = name != null ? icons.get(name) : null;
         if (button instanceof JButton b && FeatherWandToolbar.isFeatherWandButton(b)) {
             icon = BrandLogo.featherWand(style.scale(SPACE_6));

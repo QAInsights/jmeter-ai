@@ -1,0 +1,70 @@
+package org.qainsights.jmeter.ai.gui.desktop;
+
+import java.awt.BorderLayout;
+import java.awt.Container;
+import java.awt.event.HierarchyEvent;
+import javax.swing.*;
+import org.qainsights.jmeter.ai.gui.theme.UiTokens;
+
+/** The macOS screen menu bar exports menus, but drops arbitrary Swing buttons. */
+public final class MacAppearanceControls extends JPanel {
+    private final Container workspace;
+
+    private MacAppearanceControls(JToolBar toolbar, JButton mode, JButton settings, JToggleButton toggle) {
+        super(new BorderLayout());
+        workspace = toolbar.getParent();
+        add(toolbar, BorderLayout.CENTER);
+        var group = Box.createHorizontalBox();
+        group.add(Box.createHorizontalStrut(UiTokens.SPACE_2));
+        group.add(mode);
+        group.add(settings);
+        group.add(toggle);
+        group.add(Box.createHorizontalStrut(UiTokens.SPACE_2));
+        add(group, BorderLayout.EAST);
+    }
+
+    /** Agent View and Last run belong to the editor pane even when the toolbar spans the frame. */
+    public static Container workspaceOf(JToolBar toolbar) {
+        return toolbar.getParent() instanceof MacAppearanceControls header ? header.workspace : toolbar.getParent();
+    }
+
+    static void install(Container content, JMenuBar menuBar, JToolBar toolbar,
+                        JButton mode, JButton settings, JToggleButton toggle) {
+        for (var component : menuBar.getComponents()) {
+            // JMeter names the Options menu by resource key in every locale.
+            if (component instanceof JMenu options && "option".equals(options.getName())) {
+                var menu = new JMenu("Feather Wand");
+                var enabled = new JCheckBoxMenuItem("Enhanced UI", toggle.isSelected());
+                var appearance = new JMenuItem("Appearance…");
+                appearance.setEnabled(toggle.isSelected());
+                toggle.addItemListener(event -> {
+                    enabled.setSelected(toggle.isSelected());
+                    appearance.setEnabled(toggle.isSelected());
+                });
+                enabled.addActionListener(event -> toggle.doClick(0));
+                appearance.addActionListener(event -> settings.doClick(0));
+                menu.add(enabled);
+                menu.add(appearance);
+                options.addSeparator();
+                options.add(menu);
+                break;
+            }
+        }
+        // SidePanelDock splits only the centre. Keep the right edge above the dock,
+        // outside both the split and the toolbar contents JMeter rebuilds on locale changes.
+        if (toolbar != null && content.getLayout() instanceof BorderLayout layout
+                && layout.getLayoutComponent(content, BorderLayout.NORTH) == null) {
+            var header = new MacAppearanceControls(toolbar, mode, settings, toggle);
+            content.add(header, BorderLayout.NORTH);
+            // Agent View detaches the editor and log pane. Their native actions
+            // must disappear with them, including the clickable warning count.
+            header.workspace.addHierarchyListener(event -> {
+                if ((event.getChangeFlags() & HierarchyEvent.PARENT_CHANGED) != 0) {
+                    header.setVisible(SwingUtilities.isDescendingFrom(header.workspace, content));
+                }
+            });
+            content.revalidate();
+            content.repaint();
+        }
+    }
+}

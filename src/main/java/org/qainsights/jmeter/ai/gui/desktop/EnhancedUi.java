@@ -1,6 +1,7 @@
 package org.qainsights.jmeter.ai.gui.desktop;
 
 import com.formdev.flatlaf.FlatClientProperties;
+import com.formdev.flatlaf.util.SystemInfo;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Insets;
@@ -86,12 +87,17 @@ public final class EnhancedUi {
         settings.addActionListener(event -> edit(frame));
         updateMenu();
         var menu = frame.getJMenuBar();
-        menu.add(Box.createHorizontalGlue());
-        menu.add(mode);
-        menu.add(settings);
-        menu.add(toggle);
-        menu.add(Box.createHorizontalStrut(UiTokens.SPACE_2));
-        menu.revalidate();
+        if (SystemInfo.isMacOS || Boolean.getBoolean("apple.laf.useScreenMenuBar")) {
+            MacAppearanceControls.install(frame.getContentPane(), menu, GuiPackage.getInstance().getMainToolbar(),
+                    mode, settings, toggle);
+        } else {
+            menu.add(Box.createHorizontalGlue());
+            menu.add(mode);
+            menu.add(settings);
+            menu.add(toggle);
+            menu.add(Box.createHorizontalStrut(UiTokens.SPACE_2));
+            menu.revalidate();
+        }
         // JMeter installs the selected native theme even if the user declines
         // its restart prompt. Release our decorations before that happens.
         java.awt.event.ActionListener nativeTheme = event -> {
@@ -157,7 +163,13 @@ public final class EnhancedUi {
     }
 
     private void edit(Window owner) {
-        new AppearanceDialog(owner, appearance, next -> change(true, next, true)).setVisible(true);
+        if (zoomTimer.isRunning()) change(true, pendingZoom, true);
+        Appearance original = appearance;
+        var dialog = new AppearanceDialog(owner, original, next -> change(true, next, false));
+        Appearance selected = dialog.showPreview();
+        if (frame.isDisplayable()) {
+            change(true, selected == null ? original : selected, selected != null);
+        }
     }
 
     private void zoom(int step) {
@@ -167,7 +179,11 @@ public final class EnhancedUi {
 
     private void change(boolean enabled, Appearance next, boolean save) {
         zoomTimer.stop();
-        if (enabled && workspace != null && appearance.equals(next)) return;
+        if (enabled && workspace != null && appearance.equals(next)) {
+            // Apply can commit the already displayed preview without repainting it.
+            if (save) saveAppearance();
+            return;
+        }
         try {
             if (enabled) {
                 if (workspace != null) workspace.detach();
@@ -189,13 +205,15 @@ public final class EnhancedUi {
         updateMenu();
         frame.revalidate();
         frame.repaint();
-        if (save) {
-            try {
-                UserPropertiesWriter.apply(UserPropertiesWriter.resolve(), appearance.properties(workspace != null));
-            } catch (IOException | RuntimeException failure) {
-                log.warn("Could not save JMeter appearance", failure);
-                DsToast.warning(frame, "Appearance applies to this session. Could not save user.properties.");
-            }
+        if (save) saveAppearance();
+    }
+
+    private void saveAppearance() {
+        try {
+            UserPropertiesWriter.apply(UserPropertiesWriter.resolve(), appearance.properties(workspace != null));
+        } catch (IOException | RuntimeException failure) {
+            log.warn("Could not save JMeter appearance", failure);
+            DsToast.warning(frame, "Appearance applies to this session. Could not save user.properties.");
         }
     }
 }
