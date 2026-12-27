@@ -431,6 +431,7 @@ final class LastRunPanel extends JPanel {
     void attach(Appearance style) {
         this.currentStyle = style;
         accumulator.setAggregate(style.lastRunAggregate());
+        SwingUtilities.updateComponentTreeUI(this);
         applyTheme(style);
         if (hasEverShown || !accumulator.summary().isEmpty()) {
             render();
