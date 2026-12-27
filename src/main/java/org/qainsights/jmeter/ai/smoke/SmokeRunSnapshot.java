@@ -38,10 +38,14 @@ public record SmokeRunSnapshot(UUID runId, TestPlanContext plan, Source source, 
         }
     }
 
+    public static boolean matchesLabel(String capturedLabel, String elementName) {
+        return capturedLabel != null && capturedLabel.equals(SmokeRunCapture.clean(elementName));
+    }
+
     public record Sampler(String label, long samples, long jmeterErrors, long softFailures,
                           Latency latency, String responseCode, String firstAssertionMessage) {
         public boolean matchesName(String name) {
-            return label.equals(SmokeRunCapture.clean(name));
+            return matchesLabel(label, name);
         }
 
         public long failures() {
@@ -52,7 +56,11 @@ public record SmokeRunSnapshot(UUID runId, TestPlanContext plan, Source source, 
     public record FailingRequest(String label, String responseCode, String firstAssertionMessage) { }
 
     public record Transaction(String label, long samples, long failed, Latency latency,
-                              Optional<FailingRequest> failingRequest) { }
+                              Optional<FailingRequest> failingRequest) {
+        public boolean matchesName(String name) {
+            return matchesLabel(label, name);
+        }
+    }
 
     /** Fraction of samples JMeter marked unsuccessful, excluding Feather Wand soft failures. */
     public double errorRate() {

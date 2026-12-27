@@ -67,6 +67,7 @@ import org.qainsights.jmeter.ai.gui.ds.DsTable;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 import org.qainsights.jmeter.ai.smoke.SmokeRunEvents;
+import org.qainsights.jmeter.ai.smoke.SmokeRunSnapshot;
 
 /**
  * Enhanced UI footer showing results from the last run or aggregated across runs,
@@ -607,7 +608,7 @@ final class LastRunPanel extends JPanel {
     }
 
     private static boolean matchesLabel(String rowLabel, String nodeName) {
-        return nodeName != null && rowLabel.equals(nodeName.trim());
+        return SmokeRunSnapshot.matchesLabel(rowLabel, nodeName);
     }
 
     private final class ResultsTableModel extends AbstractTableModel {
