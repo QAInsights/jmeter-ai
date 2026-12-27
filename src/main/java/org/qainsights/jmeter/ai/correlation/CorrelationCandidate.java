@@ -19,6 +19,7 @@ public class CorrelationCandidate {
     private String sourceLocation;
     private final List<String> targetSamplerNames = new ArrayList<>();
     private final List<Integer> targetSamplerIndices = new ArrayList<>();
+    private final java.util.Set<String> bearerTargetSamplerNames = new java.util.HashSet<>();
     private Status status = Status.PENDING;
 
     public String getParameterName() { return parameterName; }
@@ -50,6 +51,14 @@ public class CorrelationCandidate {
 
     public List<Integer> getTargetSamplerIndices() { return targetSamplerIndices; }
     public void addTargetSamplerIndex(int v) { this.targetSamplerIndices.add(v); }
+
+    public void addBearerTargetSamplerName(String v) {
+        if (v != null) this.bearerTargetSamplerNames.add(v);
+    }
+
+    public boolean isBearerTargetSampler(String targetSamplerName) {
+        return targetSamplerName != null && this.bearerTargetSamplerNames.contains(targetSamplerName);
+    }
 
     public int getUsageCount() { return targetSamplerNames.size(); }
 

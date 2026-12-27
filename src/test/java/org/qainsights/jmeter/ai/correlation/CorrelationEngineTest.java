@@ -274,14 +274,93 @@ class CorrelationEngineTest {
         }
 
         @Test
-        void rejectsPureNumericShortAndExcludedValues() {
+        void acceptsNumericDynamicIdsAndCodesWhileRejectingShortExcludedAndStaticNumbers() {
             List<AbstractSampler> samplers = Collections.singletonList(http("Api", "/api"));
-            String body = "{\"code\": \"123456\", \"state\": \"ab\", \"nonce\": \"null\", \"csrf\": \"ok-value\"}";
+            String body = "{\"id\": 42, \"cartId\": 987654, \"code\": \"123456\", "
+                    + "\"statusCode\": 200, \"price\": 19.99, \"count\": 5, \"zeroId\": 0, "
+                    + "\"state\": \"ab\", \"nonce\": \"null\", \"csrf\": \"ok-value\"}";
             SampleResult r = result("Api", body, null);
 
-            CorrelationCandidate c = single(engine.detectCandidates(samplers, Collections.singletonList(r)));
-            assertEquals("csrf", c.getParameterName());
-            assertEquals("ok-value", c.getSampleValue());
+            List<CorrelationCandidate> found = engine.detectCandidates(samplers, Collections.singletonList(r));
+            assertEquals(4, found.size(), "expected id, cartId, code, and csrf");
+            assertEquals("id", found.get(0).getParameterName());
+            assertEquals("42", found.get(0).getSampleValue());
+            assertEquals("json", found.get(0).getExtractorType());
+            assertEquals("$.id", found.get(0).getExtractionPattern());
+
+            assertEquals("cartId", found.get(1).getParameterName());
+            assertEquals("987654", found.get(1).getSampleValue());
+            assertEquals("$.cartId", found.get(1).getExtractionPattern());
+
+            assertEquals("code", found.get(2).getParameterName());
+            assertEquals("123456", found.get(2).getSampleValue());
+            assertEquals("$.code", found.get(2).getExtractionPattern());
+
+            assertEquals("csrf", found.get(3).getParameterName());
+            assertEquals("ok-value", found.get(3).getSampleValue());
+            assertEquals("$.csrf", found.get(3).getExtractionPattern());
+        }
+
+        @Test
+        void detectsBuiltInUuidJwtHexPatternsAndDynamicResponseHeadersWithoutConfig() {
+            List<AbstractSampler> samplers = Collections.singletonList(http("Checkout", "/checkout"));
+            String uuid = "550e8400-e29b-41d4-a716-446655440000";
+            String jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1c2VyMSJ9.abcDEF123456";
+            String hex = "a1b2c3d4e5f60718293a";
+            String body = "order=" + uuid + " payload=" + jwt + " digest=" + hex;
+            String headers = "HTTP/1.1 200 OK\nX-Checkout-Ticket: tkt_live_987\nContent-Type: text/plain";
+            SampleResult r = result("Checkout", body, headers);
+
+            List<CorrelationCandidate> found = engine.detectCandidates(samplers, Collections.singletonList(r));
+            assertTrue(found.stream().anyMatch(c -> "X-Checkout-Ticket".equals(c.getParameterName())
+                    && "tkt_live_987".equals(c.getSampleValue())
+                    && "Response Header: X-Checkout-Ticket".equals(c.getSourceLocation())));
+            assertTrue(found.stream().anyMatch(c -> "uuid".equals(c.getParameterName())
+                    && uuid.equals(c.getSampleValue())));
+            assertTrue(found.stream().anyMatch(c -> "jwt".equals(c.getParameterName())
+                    && jwt.equals(c.getSampleValue())));
+            assertTrue(found.stream().anyMatch(c -> "hex".equals(c.getParameterName())
+                    && hex.equals(c.getSampleValue())));
+        }
+
+        @Test
+        void rejectsNegativeNumericIdsAndHandlesEdgeCasesFromReview() {
+            List<AbstractSampler> samplers = Collections.singletonList(http("Edge", "/edge"));
+            String jwtEndingInDash = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1c2VyMSJ9.abcDEF12345-";
+            StringBuilder arr = new StringBuilder("[");
+            for (int i = 0; i < 25; i++) {
+                if (i > 0) arr.append(',');
+                arr.append(i == 24 ? "{\"orderId\": 99924}" : "{\"name\": \"item" + i + "\"}");
+            }
+            arr.append("]");
+            String jsonBody = "{\"id\": -123, \"redirect\": \"/cart;jsessionid=PATHVAL9?state=FORMVAL9\", "
+                    + "\"note\": \"tok=" + jwtEndingInDash + "\", \"items\": " + arr + "}";
+
+            List<CorrelationCandidate> found = engine.detectCandidates(samplers,
+                    Collections.singletonList(result("Edge", jsonBody, null)));
+
+            assertFalse(found.stream().anyMatch(c -> "id".equals(c.getParameterName())),
+                    "negative numeric id must be rejected");
+            assertTrue(found.stream().anyMatch(c -> "orderId".equals(c.getParameterName())
+                    && "99924".equals(c.getSampleValue())
+                    && "$.items[24].orderId".equals(c.getExtractionPattern())),
+                    "array items beyond index 20 must be detected");
+            assertTrue(found.stream().anyMatch(c -> "jsessionid".equals(c.getParameterName())
+                    && "PATHVAL9".equals(c.getSampleValue())),
+                    "URL path token inside JSON string must be detected");
+            assertTrue(found.stream().anyMatch(c -> "jwt".equals(c.getParameterName())
+                    && jwtEndingInDash.equals(c.getSampleValue())),
+                    "JWT ending in '-' must be matched intact");
+
+            // Value-before-name hidden input must generate a working extractor pattern
+            String html = "<input type=\"hidden\" value=\"VAL_FIRST_99\" name=\"_token\" />";
+            List<CorrelationCandidate> htmlFound = engine.detectCandidates(samplers,
+                    Collections.singletonList(result("Edge", html, null)));
+            CorrelationCandidate hidden = single(htmlFound);
+            engine.generatePattern(hidden);
+            Matcher m = Pattern.compile(hidden.getExtractionPattern()).matcher(html);
+            assertTrue(m.find(), "value-first hidden input pattern must match its source HTML");
+            assertEquals("VAL_FIRST_99", m.group(1));
         }
 
         @Test
@@ -388,8 +467,9 @@ class CorrelationEngineTest {
         @Test
         void setCookiePattern() {
             String p = patternFor("JSESSIONID", "Response Header: Set-Cookie");
-            assertEquals("(?i)Set-Cookie:\\s*_*JSESSIONID=([^;]+)", p);
+            assertEquals("(?i)Set-Cookie:\\s*_*JSESSIONID=([^;\\r\\n]+)", p);
             assertEquals("A1B2", firstGroup(p, "HTTP/1.1 200\nSet-Cookie: jsessionid=A1B2; Path=/"));
+            assertEquals("A1B2", firstGroup(p, "HTTP/1.1 200\nSet-Cookie: jsessionid=A1B2\nContent-Type: text/html"));
         }
 
         @Test
@@ -475,8 +555,288 @@ class CorrelationEngineTest {
         assertEquals("csrf", c.getParameterName());
         assertEquals("fresh-token-1", c.getSampleValue());
         assertEquals("csrf", c.getVariableName());
-        assertEquals("regex", c.getExtractorType());
-        assertEquals("(?i)\"_*csrf\"\\s*:\\s*\"([^\"]+)\"", c.getExtractionPattern());
+        assertEquals("json", c.getExtractorType());
+        assertEquals("$.csrf", c.getExtractionPattern());
         assertEquals(Collections.singletonList("Dashboard"), c.getTargetSamplerNames());
+    }
+
+    @Test
+    void crossReferenceMatchesRawJsonBodyByFieldNameAndExactPathSegments() {
+        HTTPSamplerProxy src = http("Create Cart", "/carts");
+        HTTPSamplerProxy rawJson = http("Redeem", "/redeem");
+        rawJson.setPostBodyRaw(true);
+        HTTPArgument bodyArg = new HTTPArgument("", "{\"code\": \"OLD_RECORDED\"}", "=", false);
+        bodyArg.setAlwaysEncoded(false);
+        rawJson.getArguments().addArgument(bodyArg);
+        HTTPSamplerProxy cartById = http("Get Cart", "/carts/42/items");
+        HTTPSamplerProxy versionedApi = http("Versioned", "/api/v1/items");
+
+        List<AbstractSampler> samplers = Arrays.asList(src, rawJson, cartById, versionedApi);
+        CorrelationCandidate offerCode = candidate("code", "NEW_DYNAMIC_99", 0, "Response Body (JSON)");
+        CorrelationCandidate cartId = candidate("id", "42", 0, "Response Body (JSON)");
+        CorrelationCandidate oneId = candidate("id", "1", 0, "Response Body (JSON)");
+
+        engine.crossReference(Arrays.asList(offerCode, cartId, oneId), samplers);
+
+        assertEquals(Collections.singletonList("Redeem"), offerCode.getTargetSamplerNames());
+        assertEquals(Collections.singletonList("Get Cart"), cartId.getTargetSamplerNames());
+        assertTrue(oneId.getTargetSamplerNames().isEmpty(),
+                "numeric id '1' must not falsely match versioned path '/api/v1/items'");
+    }
+
+    @Test
+    void crossReferenceHandlesPartiallyCorrelatedJsonAndLongNumericPathBoundaries() {
+        assertTrue(CorrelationEngine.jsonBodyHasField("{\"cartId\": ${cartid}, \"code\": \"OLD_CODE\"}", "code"),
+                "partially correlated JSON template with unquoted ${var} must still expose remaining fields");
+        assertTrue(CorrelationEngine.jsonBodyHasField("{\"msg\": \"hello ${user}\", \"code\": \"OLD_CODE\"}", "code"),
+                "valid JSON containing ${var} inside a string value must remain parseable");
+        assertFalse(CorrelationEngine.jsonBodyHasField("{\"cartId\": ${cartid}, \"code\": \"OLD_CODE\"}", "cartId"));
+
+        assertFalse(CorrelationEngine.matchesValueInPath("/orders/91234567", "123456"),
+                "long numeric value must not match as a substring of another numeric path segment");
+        assertTrue(CorrelationEngine.matchesValueInPath("/users/${userId}/orders/123456", "123456"),
+                "exact numeric path segment after an already-correlated variable segment must still match");
+        assertFalse(CorrelationEngine.matchesValueInPath("/users/${__V(a/42/b)}/orders", "42"),
+                "slashes inside ${...} expressions must not be treated as path segment boundaries");
+    }
+
+    @Test
+    void correlatesLaterJsonArrayIdsDisambiguatesDuplicateVarNamesAndBlocksCrossOriginBearer() {
+        // Later JSON array item ID must survive detection until crossReference
+        List<AbstractSampler> listPlan = Arrays.asList(
+                http("List Carts", "/carts"),
+                http("Get Cart", "/carts/42"));
+        SampleResult listResult = result("List Carts", "[{\"id\": 41}, {\"id\": 42}]", null);
+        CorrelationCandidate picked = single(engine.correlate(listPlan, Collections.singletonList(listResult)));
+        assertEquals("42", picked.getSampleValue());
+        assertEquals("$[1].id", picked.getExtractionPattern());
+
+        // Independent IDs from two create requests must get distinct variable names
+        List<AbstractSampler> twoCreates = Arrays.asList(
+                http("Create A", "/carts"),
+                http("Create B", "/carts"),
+                http("Get A", "/carts/41"),
+                http("Get B", "/carts/42"));
+        List<SampleResult> twoResults = Arrays.asList(
+                result("Create A", "{\"id\": 41}", null),
+                result("Create B", "{\"id\": 42}", null));
+        List<CorrelationCandidate> both = engine.correlate(twoCreates, twoResults);
+        assertEquals(2, both.size());
+        assertEquals("id", both.get(0).getVariableName());
+        assertEquals("id_2", both.get(1).getVariableName());
+
+        // Cross-origin check
+        HTTPSamplerProxy trusted = http("Auth", "/login");
+        trusted.setProtocol("https"); trusted.setDomain("auth.example.com"); trusted.setPort(443);
+        HTTPSamplerProxy same = http("Api", "/api");
+        same.setProtocol("https"); same.setDomain("auth.example.com"); same.setPort(443);
+        HTTPSamplerProxy other = http("ThirdParty", "/ext");
+        other.setProtocol("https"); other.setDomain("evil.other.com"); other.setPort(443);
+        assertTrue(CorrelationEngine.sameOrigin(trusted, same));
+        assertFalse(CorrelationEngine.sameOrigin(trusted, other));
+    }
+
+    @Test
+    void bearerHeaderDisambiguatesAccessTokenOverIdToken() throws Exception {
+        com.sun.net.httpserver.HttpServer server = com.sun.net.httpserver.HttpServer.create(
+                new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        int port = server.getAddress().getPort();
+        server.createContext("/oauth", ex -> {
+            byte[] bytes = "{\"access_token\": \"ACC_LIVE_1\", \"id_token\": \"ID_LIVE_1\"}".getBytes(StandardCharsets.UTF_8);
+            ex.getResponseHeaders().add("Content-Type", "application/json");
+            ex.sendResponseHeaders(200, bytes.length);
+            try (java.io.OutputStream os = ex.getResponseBody()) { os.write(bytes); }
+        });
+        server.createContext("/me", ex -> {
+            byte[] bytes = "{\"ok\":true}".getBytes(StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(200, bytes.length);
+            try (java.io.OutputStream os = ex.getResponseBody()) { os.write(bytes); }
+        });
+        server.start();
+        try {
+            org.apache.jmeter.gui.tree.JMeterTreeModel model = new org.apache.jmeter.gui.tree.JMeterTreeModel();
+            org.apache.jmeter.gui.tree.JMeterTreeNode root = (org.apache.jmeter.gui.tree.JMeterTreeNode) model.getRoot();
+            org.apache.jmeter.gui.tree.JMeterTreeNode tpNode = (org.apache.jmeter.gui.tree.JMeterTreeNode) root.getChildAt(0);
+            ((org.apache.jmeter.testelement.TestPlan) tpNode.getTestElement())
+                    .setUserDefinedVariables(new org.apache.jmeter.config.Arguments());
+            org.apache.jmeter.control.LoopController loop = new org.apache.jmeter.control.LoopController();
+            loop.setLoops(1); loop.setFirst(true); loop.initialize();
+            org.apache.jmeter.threads.ThreadGroup tg = new org.apache.jmeter.threads.ThreadGroup();
+            tg.setName("TG"); tg.setNumThreads(1); tg.setRampUp(0); tg.setSamplerController(loop);
+            org.apache.jmeter.gui.tree.JMeterTreeNode tgNode = new org.apache.jmeter.gui.tree.JMeterTreeNode(tg, model);
+            model.insertNodeInto(tgNode, tpNode, tpNode.getChildCount());
+
+            HTTPSamplerProxy s1 = new HTTPSamplerProxy();
+            s1.setName("Auth");
+            s1.setProperty(org.apache.jmeter.testelement.TestElement.TEST_CLASS, HTTPSamplerProxy.class.getName());
+            s1.setProperty(org.apache.jmeter.testelement.TestElement.GUI_CLASS,
+                    org.apache.jmeter.protocol.http.control.gui.HttpTestSampleGui.class.getName());
+            s1.setDomain("127.0.0.1"); s1.setPort(port); s1.setProtocol("http"); s1.setMethod("GET"); s1.setPath("/oauth");
+            model.insertNodeInto(new org.apache.jmeter.gui.tree.JMeterTreeNode(s1, model), tgNode, tgNode.getChildCount());
+
+            HTTPSamplerProxy s2 = new HTTPSamplerProxy();
+            s2.setName("Me");
+            s2.setProperty(org.apache.jmeter.testelement.TestElement.TEST_CLASS, HTTPSamplerProxy.class.getName());
+            s2.setProperty(org.apache.jmeter.testelement.TestElement.GUI_CLASS,
+                    org.apache.jmeter.protocol.http.control.gui.HttpTestSampleGui.class.getName());
+            s2.setDomain("127.0.0.1"); s2.setPort(port); s2.setProtocol("http"); s2.setMethod("GET"); s2.setPath("/me");
+            org.apache.jmeter.gui.tree.JMeterTreeNode s2Node = new org.apache.jmeter.gui.tree.JMeterTreeNode(s2, model);
+            model.insertNodeInto(s2Node, tgNode, tgNode.getChildCount());
+
+            org.apache.jmeter.protocol.http.control.HeaderManager hm = new org.apache.jmeter.protocol.http.control.HeaderManager();
+            hm.setName("Headers");
+            hm.setProperty(org.apache.jmeter.testelement.TestElement.TEST_CLASS,
+                    org.apache.jmeter.protocol.http.control.HeaderManager.class.getName());
+            hm.setProperty(org.apache.jmeter.testelement.TestElement.GUI_CLASS,
+                    org.apache.jmeter.protocol.http.gui.HeaderPanel.class.getName());
+            hm.add(new org.apache.jmeter.protocol.http.control.Header("Authorization", "Bearer STALE_TOK"));
+            model.insertNodeInto(new org.apache.jmeter.gui.tree.JMeterTreeNode(hm, model), s2Node, s2Node.getChildCount());
+
+            List<CorrelationCandidate> reused = new CorrelationEngine().runAndCorrelate(model);
+            CorrelationCandidate winner = single(reused);
+            assertEquals("access_token", winner.getParameterName(),
+                    "access_token should win over id_token for a single Authorization: Bearer header");
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Nested
+    class LiveEndToEndReplay {
+
+        @Test
+        void correlatesNumericJsonIdDynamicRawJsonCodeSetCookieAndBearerHeader() throws Exception {
+            java.util.concurrent.atomic.AtomicInteger seq = new java.util.concurrent.atomic.AtomicInteger(1000);
+            java.util.concurrent.atomic.AtomicReference<String> lastCartPath = new java.util.concurrent.atomic.AtomicReference<>("");
+            java.util.concurrent.atomic.AtomicReference<String> lastRedeemBody = new java.util.concurrent.atomic.AtomicReference<>("");
+            java.util.concurrent.atomic.AtomicReference<String> lastCookieQuery = new java.util.concurrent.atomic.AtomicReference<>("");
+            java.util.concurrent.atomic.AtomicReference<String> lastAuthHeader = new java.util.concurrent.atomic.AtomicReference<>("");
+
+            com.sun.net.httpserver.HttpServer server = com.sun.net.httpserver.HttpServer.create(
+                    new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+            int port = server.getAddress().getPort();
+            server.createContext("/step1", ex -> {
+                int n = seq.incrementAndGet();
+                String json = "{\"id\": " + n + ", \"code\": \"OFFER_" + n + "\", \"access_token\": \"TOK_" + n + "\"}";
+                byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
+                ex.getResponseHeaders().add("Content-Type", "application/json");
+                ex.getResponseHeaders().add("Set-Cookie", "JSESSIONID=SESS_" + n + "; Path=/");
+                ex.sendResponseHeaders(200, bytes.length);
+                try (java.io.OutputStream os = ex.getResponseBody()) {
+                    os.write(bytes);
+                }
+            });
+            server.createContext("/carts/", ex -> {
+                lastCartPath.set(ex.getRequestURI().getPath());
+                byte[] bytes = "{\"ok\":true}".getBytes(StandardCharsets.UTF_8);
+                ex.sendResponseHeaders(200, bytes.length);
+                try (java.io.OutputStream os = ex.getResponseBody()) { os.write(bytes); }
+            });
+            server.createContext("/redeem", ex -> {
+                lastRedeemBody.set(new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+                byte[] bytes = "{\"ok\":true}".getBytes(StandardCharsets.UTF_8);
+                ex.sendResponseHeaders(200, bytes.length);
+                try (java.io.OutputStream os = ex.getResponseBody()) { os.write(bytes); }
+            });
+            server.createContext("/next", ex -> {
+                lastCookieQuery.set(String.valueOf(ex.getRequestURI().getQuery()));
+                lastAuthHeader.set(String.valueOf(ex.getRequestHeaders().getFirst("Authorization")));
+                byte[] bytes = "{\"ok\":true}".getBytes(StandardCharsets.UTF_8);
+                ex.sendResponseHeaders(200, bytes.length);
+                try (java.io.OutputStream os = ex.getResponseBody()) { os.write(bytes); }
+            });
+            server.start();
+
+            try {
+                org.apache.jmeter.gui.tree.JMeterTreeModel model = new org.apache.jmeter.gui.tree.JMeterTreeModel();
+                org.apache.jmeter.gui.tree.JMeterTreeNode root = (org.apache.jmeter.gui.tree.JMeterTreeNode) model.getRoot();
+                org.apache.jmeter.gui.tree.JMeterTreeNode tpNode = (org.apache.jmeter.gui.tree.JMeterTreeNode) root.getChildAt(0);
+                ((org.apache.jmeter.testelement.TestPlan) tpNode.getTestElement())
+                        .setUserDefinedVariables(new org.apache.jmeter.config.Arguments());
+
+                org.apache.jmeter.control.LoopController loop = new org.apache.jmeter.control.LoopController();
+                loop.setLoops(1);
+                loop.setFirst(true);
+                loop.initialize();
+
+                org.apache.jmeter.threads.ThreadGroup tg = new org.apache.jmeter.threads.ThreadGroup();
+                tg.setName("Users");
+                tg.setNumThreads(1);
+                tg.setRampUp(0);
+                tg.setSamplerController(loop);
+                org.apache.jmeter.gui.tree.JMeterTreeNode tgNode = new org.apache.jmeter.gui.tree.JMeterTreeNode(tg, model);
+                model.insertNodeInto(tgNode, tpNode, tpNode.getChildCount());
+
+                HTTPSamplerProxy s1 = liveHttp("Create Cart", port, "GET", "/step1");
+                model.insertNodeInto(new org.apache.jmeter.gui.tree.JMeterTreeNode(s1, model), tgNode, tgNode.getChildCount());
+
+                // Recorded with the first probe's numeric ID (1001) in path
+                HTTPSamplerProxy s2 = liveHttp("Fetch Cart", port, "GET", "/carts/1001");
+                model.insertNodeInto(new org.apache.jmeter.gui.tree.JMeterTreeNode(s2, model), tgNode, tgNode.getChildCount());
+
+                // Recorded with stale offer code in raw JSON body
+                HTTPSamplerProxy s3 = liveHttp("Redeem Offer", port, "POST", "/redeem");
+                s3.setPostBodyRaw(true);
+                HTTPArgument bodyArg = new HTTPArgument("", "{\"code\": \"OFFER_RECORDED\"}", "=", false);
+                bodyArg.setAlwaysEncoded(false);
+                s3.getArguments().addArgument(bodyArg);
+                model.insertNodeInto(new org.apache.jmeter.gui.tree.JMeterTreeNode(s3, model), tgNode, tgNode.getChildCount());
+
+                // Recorded with stale JSESSIONID query param and stale Bearer token in child HeaderManager
+                HTTPSamplerProxy s4 = liveHttp("Checkout", port, "GET", "/next");
+                s4.getArguments().addArgument(new HTTPArgument("jsessionid", "SESS_RECORDED"));
+                org.apache.jmeter.gui.tree.JMeterTreeNode s4Node = new org.apache.jmeter.gui.tree.JMeterTreeNode(s4, model);
+                model.insertNodeInto(s4Node, tgNode, tgNode.getChildCount());
+
+                org.apache.jmeter.protocol.http.control.HeaderManager hm = new org.apache.jmeter.protocol.http.control.HeaderManager();
+                hm.setName("Auth Headers");
+                hm.setProperty(org.apache.jmeter.testelement.TestElement.TEST_CLASS,
+                        org.apache.jmeter.protocol.http.control.HeaderManager.class.getName());
+                hm.setProperty(org.apache.jmeter.testelement.TestElement.GUI_CLASS,
+                        org.apache.jmeter.protocol.http.gui.HeaderPanel.class.getName());
+                hm.add(new org.apache.jmeter.protocol.http.control.Header("Authorization", "Bearer TOK_RECORDED"));
+                model.insertNodeInto(new org.apache.jmeter.gui.tree.JMeterTreeNode(hm, model), s4Node, s4Node.getChildCount());
+
+                CorrelationEngine liveEngine = new CorrelationEngine();
+                List<CorrelationCandidate> candidates = liveEngine.runAndCorrelate(model);
+                assertEquals(4, candidates.size(), "expected id, code, access_token, and JSESSIONID candidates");
+
+                for (CorrelationCandidate c : candidates) {
+                    c.setStatus(CorrelationCandidate.Status.APPROVED);
+                }
+                int applied = new CorrelationInjector().apply(candidates, model);
+                assertEquals(4, applied);
+
+                // Replay the correlated plan: /step1 now returns 1002 / OFFER_1002 / TOK_1002 / SESS_1002
+                org.apache.jorphan.collections.ListedHashTree cloned =
+                        (org.apache.jorphan.collections.ListedHashTree) model.getTestPlan().clone();
+                org.apache.jorphan.collections.HashTree execTree = org.apache.jmeter.JMeter.convertSubTree(cloned, true);
+                org.apache.jmeter.engine.StandardJMeterEngine runner = new org.apache.jmeter.engine.StandardJMeterEngine();
+                runner.configure(execTree);
+                runner.runTest();
+                runner.awaitTermination(java.time.Duration.ofSeconds(10));
+
+                assertEquals("/carts/1002", lastCartPath.get());
+                assertEquals("{\"code\": \"OFFER_1002\"}", lastRedeemBody.get());
+                assertEquals("jsessionid=SESS_1002", lastCookieQuery.get());
+                assertEquals("Bearer TOK_1002", lastAuthHeader.get());
+            } finally {
+                server.stop(0);
+            }
+        }
+
+        private HTTPSamplerProxy liveHttp(String name, int port, String method, String path) {
+            HTTPSamplerProxy s = new HTTPSamplerProxy();
+            s.setName(name);
+            s.setProperty(org.apache.jmeter.testelement.TestElement.TEST_CLASS, HTTPSamplerProxy.class.getName());
+            s.setProperty(org.apache.jmeter.testelement.TestElement.GUI_CLASS,
+                    org.apache.jmeter.protocol.http.control.gui.HttpTestSampleGui.class.getName());
+            s.setDomain("127.0.0.1");
+            s.setPort(port);
+            s.setProtocol("http");
+            s.setMethod(method);
+            s.setPath(path);
+            return s;
+        }
     }
 }
