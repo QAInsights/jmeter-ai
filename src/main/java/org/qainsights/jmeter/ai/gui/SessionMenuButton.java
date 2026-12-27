@@ -8,8 +8,6 @@ import java.awt.GridLayout;
 import java.awt.HeadlessException;
 import java.awt.Toolkit;
 import java.awt.datatransfer.StringSelection;
-import java.awt.event.WindowAdapter;
-import java.awt.event.WindowEvent;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Year;
@@ -399,13 +397,7 @@ class SessionMenuButton extends QuietButton {
                         .setContents(new StringSelection(text), null), close), BorderLayout.CENTER);
         dialog.getRootPane().setDefaultButton(close);
         dialog.pack();
-        dialog.setLocationRelativeTo(owner);
-        // Native placement can override the initial position when the window first opens.
-        dialog.addWindowListener(new WindowAdapter() {
-            @Override public void windowOpened(WindowEvent event) {
-                dialog.setLocationRelativeTo(owner);
-            }
-        });
+        dialog.centerOnOwnerWhenOpened();
         dialog.setVisible(true);
     }
 

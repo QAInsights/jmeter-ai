@@ -491,6 +491,7 @@ The redesigned chat panel and dialogs share a unified design system (`ThemeColor
 ### Header and transcript
 
 - The responsive header keeps the new-conversation and overflow/export actions available on narrow panels while de-emphasizing optional identity or recording controls.
+- With focus in Feather Wand, press **Ctrl+Shift+P** (**Cmd+Shift+P** on macOS) to open the command palette. Type to filter, use the arrow keys to select a command, then press **Enter** to run it or **Esc** to close. Commands from **More actions** use the same icons in both places.
 - The welcome screen pairs quick-start use-case cards with **P95 Bench** model comparisons and a **Share feedback** card.
 - Right-aligned user message bubbles hug their content (up to 85% width) alongside flat assistant responses with rounded Markdown code blocks, tables, attachment chips, and collapsible thinking/tool-activity cards.
 - Every message bubble shows a live relative timestamp (`just now`, `1m ago`, `2h ago`, ...) with the full date and timestamp on hover.
@@ -501,6 +502,7 @@ The redesigned chat panel and dialogs share a unified design system (`ThemeColor
 - Hover over a completed answer or tab to its actions to show **Quick replies**. Hover over a shortcut to preview its message. By default, click or press **Space** on a focused shortcut to send immediately. **Shift-click** or press **Shift+Space** to append a reply to your draft for editing. **Shift+Space** uses the keyboard-focused shortcut first, then the shortcut under the pointer while focus is in Feather Wand. Replies to earlier answers include a short quote. Thumbs up and down only rate the answer.
 - To review every reply before sending, open **More actions → Settings → Quick replies → Customize**, clear **Send immediately** and click **Save**. Clicking a shortcut or pressing **Space** now adds its text to the composer. Use **Send** when ready.
 - Open **More actions → Settings → Quick replies → Customize** to edit, reorder or restore up to seven shortcuts. The defaults are Yes, No, Continue, More detail, JMeter steps, Analyze metrics and Check load model. Each shortcut has a Lucide icon, a label of up to 20 characters and a message of up to 280 characters. **Save** stores them locally in `~/.jmeter-ai/quick-replies.json`.
+- For quick replies in browser-based AI chats, open **More actions → Settings** and select **Install Prompticon** below **Quick replies**. This opens the [Prompticon listing in the Chrome Web Store](https://chromewebstore.google.com/detail/prompticon/niofgdlmoogjllonnpdhmajdginmcnke).
 - Zooming scales user bubbles, assistant Markdown/headings/code blocks, thinking streams, tool activity, and route/triage cards together; live Darcula ↔ Light theme switches preserve active code and chat selections.
 
 ## 🎨 Enhanced UI
@@ -515,7 +517,7 @@ The moon or sun switches between light and dark. The palette opens **Appearance*
 
 **What you can change:**
 
-- Light or dark mode, and the accent color
+- Light or dark mode and a preset or custom accent color. The accent appears on Welcome cards and links, `@` suggestions, the command palette, **More actions**, **Settings**, and the **Record** button outline.
 - Interface font: Inter, Source Sans 3, Google Sans or Geist
 - Editor font: IBM Plex Mono, JetBrains Mono or Geist Mono
 - Font sizes, zoom from 80% to 130%, and compact or comfortable spacing
