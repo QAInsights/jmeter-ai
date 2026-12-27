@@ -147,6 +147,12 @@ final class LastRunAccumulator {
         return activePlan;
     }
 
+    void updateActivePlan(TestPlanContext next) {
+        if (activePlan != null && next != null && next.isPresent()) {
+            activePlan = next;
+        }
+    }
+
     void clear() {
         runCounter = 0;
         aggregatedRuns = 0;

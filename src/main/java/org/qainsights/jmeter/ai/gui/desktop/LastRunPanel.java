@@ -60,6 +60,7 @@ import org.apache.jmeter.gui.action.ActionRouter;
 import org.apache.jmeter.gui.action.Clear;
 import org.apache.jmeter.gui.action.Close;
 import org.apache.jmeter.gui.action.Load;
+import org.apache.jmeter.gui.action.Save;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.apache.jmeter.samplers.Sampler;
 import org.qainsights.jmeter.ai.gui.AiMenuItem;
@@ -74,6 +75,7 @@ import org.qainsights.jmeter.ai.gui.ds.DsPill;
 import org.qainsights.jmeter.ai.gui.ds.DsTable;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
+import org.qainsights.jmeter.ai.service.session.TestPlanContext;
 import org.qainsights.jmeter.ai.smoke.SmokeRunEvents;
 import org.qainsights.jmeter.ai.smoke.SmokeRunSnapshot;
 
@@ -155,6 +157,7 @@ final class LastRunPanel extends JPanel {
     private SmokeRunEvents.Subscription events;
     private ActionListener clearAllListener;
     private ActionListener planChangeListener;
+    private ActionListener saveListener;
     private Appearance currentStyle;
     private Summary currentSummary = Summary.EMPTY;
     private Scope scope = Scope.ALL;
@@ -200,6 +203,10 @@ final class LastRunPanel extends JPanel {
         planChangeListener = event -> SwingUtilities.invokeLater(this::clearIfPlanChanged);
         ActionRouter.getInstance().addPostActionListener(Load.class, planChangeListener);
         ActionRouter.getInstance().addPostActionListener(Close.class, planChangeListener);
+
+        saveListener = event -> SwingUtilities.invokeLater(
+                () -> accumulator.updateActivePlan(TestPlanContext.currentForRun()));
+        ActionRouter.getInstance().addPostActionListener(Save.class, saveListener);
     }
 
     private void buildHeader() {
@@ -317,22 +324,21 @@ final class LastRunPanel extends JPanel {
     }
 
     private void showContextMenu(RowView row, int x, int y) {
-        if (!isPlanCurrent()) {
-            clearResults();
-            return;
-        }
         JPopupMenu menu = new JPopupMenu();
+        boolean currentPlan = isPlanCurrent();
 
         String askTitle = row.errors() > 0
                 ? String.format(Locale.US, "Diagnose %,d %s with Feather Wand",
                         row.errors(), row.errors() == 1 ? "failure" : "failures")
                 : "Analyze latency with Feather Wand";
         JMenuItem askItem = new JMenuItem(askTitle);
+        askItem.setEnabled(currentPlan);
         askItem.addActionListener(e -> AiMenuItem.prefillInChat(
                 LastRunAccumulator.buildAskPrompt(row, currentSummary, accumulator.isAggregate())));
         menu.add(askItem);
 
         JMenuItem locateItem = new JMenuItem("Locate in Test Plan");
+        locateItem.setEnabled(currentPlan);
         locateItem.addActionListener(e -> navigate(row));
         menu.add(locateItem);
 
@@ -409,6 +415,10 @@ final class LastRunPanel extends JPanel {
             ActionRouter.getInstance().removePostActionListener(Load.class, planChangeListener);
             ActionRouter.getInstance().removePostActionListener(Close.class, planChangeListener);
             planChangeListener = null;
+        }
+        if (saveListener != null) {
+            ActionRouter.getInstance().removePostActionListener(Save.class, saveListener);
+            saveListener = null;
         }
     }
 
@@ -643,7 +653,6 @@ final class LastRunPanel extends JPanel {
 
     private void navigate(RowView row) {
         if (!isPlanCurrent()) {
-            clearResults();
             return;
         }
         var root = (DefaultMutableTreeNode) tree.getModel().getRoot();
