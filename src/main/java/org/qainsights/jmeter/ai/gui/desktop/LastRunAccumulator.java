@@ -363,7 +363,8 @@ final class LastRunAccumulator {
         if (sampler.firstAssertionMessage() != null && !sampler.firstAssertionMessage().isBlank()) {
             return sampler.firstAssertionMessage();
         }
-        if (sampler.jmeterErrors() > 0 && sampler.responseCode() != null && !sampler.responseCode().isBlank()) {
+        if (sampler.jmeterErrors() > 0 && sampler.softFailures() == 0
+                && sampler.responseCode() != null && !sampler.responseCode().isBlank()) {
             return "HTTP " + sampler.responseCode();
         }
         return null;

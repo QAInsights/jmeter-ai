@@ -237,6 +237,22 @@ class LastRunAccumulatorTest {
     }
 
     @Test
+    void samplerFailureHintDoesNotCiteSoftFailureResponseCodeForJmeterError() {
+        LatencyHistogram h = constantHistogram(100, 2);
+        LatencyDistribution d = h.snapshot();
+        Latency lat = new Latency(OptionalLong.of(100), OptionalLong.of(100), Optional.empty(), false, d);
+        Sampler mixed = new Sampler("POST /pay", 2, 1, 1, lat, "200", "");
+        Sampler pureError = new Sampler("POST /checkout", 2, 1, 0, lat, "500", "");
+
+        var acc = new LastRunAccumulator(false);
+        acc.record(snapshot(PLAN_A, List.of(mixed, pureError), List.of()));
+
+        Summary s = acc.summary();
+        assertNull(s.requests().get(0).failureHint());
+        assertEquals("HTTP 500", s.requests().get(1).failureHint());
+    }
+
+    @Test
     void formattingAndPromptHelpersProduceCleanOutput() {
         var row = new RowView(RowKind.TRANSACTION, "Checkout | v2", 10,
                 OptionalLong.of(420), OptionalLong.of(880), OptionalLong.of(950), OptionalLong.of(1250),
