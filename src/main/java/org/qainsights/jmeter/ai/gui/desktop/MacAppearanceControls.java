@@ -2,6 +2,7 @@ package org.qainsights.jmeter.ai.gui.desktop;
 
 import java.awt.BorderLayout;
 import java.awt.Container;
+import java.awt.event.HierarchyEvent;
 import javax.swing.*;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 
@@ -53,7 +54,15 @@ public final class MacAppearanceControls extends JPanel {
         // outside both the split and the toolbar contents JMeter rebuilds on locale changes.
         if (toolbar != null && content.getLayout() instanceof BorderLayout layout
                 && layout.getLayoutComponent(content, BorderLayout.NORTH) == null) {
-            content.add(new MacAppearanceControls(toolbar, mode, settings, toggle), BorderLayout.NORTH);
+            var header = new MacAppearanceControls(toolbar, mode, settings, toggle);
+            content.add(header, BorderLayout.NORTH);
+            // Agent View detaches the editor and log pane. Their native actions
+            // must disappear with them, including the clickable warning count.
+            header.workspace.addHierarchyListener(event -> {
+                if ((event.getChangeFlags() & HierarchyEvent.PARENT_CHANGED) != 0) {
+                    header.setVisible(SwingUtilities.isDescendingFrom(header.workspace, content));
+                }
+            });
             content.revalidate();
             content.repaint();
         }

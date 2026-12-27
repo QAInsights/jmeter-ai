@@ -53,6 +53,12 @@ class MacAppearanceControlsTest {
             SidePanelDock.undock(dock);
             assertTrue(SwingUtilities.isDescendingFrom(toggle, content));
             assertSame(content, workspace.getParent());
+            var header = toolbar.getParent();
+            assertTrue(header.isVisible());
+            content.remove(workspace);
+            assertFalse(header.isVisible());
+            content.add(workspace, BorderLayout.CENTER);
+            assertTrue(header.isVisible());
         });
     }
 }
