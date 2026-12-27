@@ -155,7 +155,10 @@ class Wave6SettingsUiTest {
                 assertEquals(java.util.List.of("Stream responses", "Default agent mode", "Restore last chat on open",
                                 "Response chime", "Suggest next message", "Reduce motion", "Message delivery"),
                         settings.stream().map(SettingsDialog.Setting::title).toList());
-                settings.forEach(setting -> assertFalse(setting.description().isEmpty(), setting.title()));
+                settings.forEach(setting -> {
+                    assertFalse(setting.description().isEmpty(), setting.title());
+                    assertTrue(setting.icon() instanceof SettingsIcon, setting.title());
+                });
 
                 javax.swing.JCheckBox chime = (javax.swing.JCheckBox) settings.get(3).control();
                 assertFalse(chime.isSelected());
@@ -237,10 +240,12 @@ class Wave6SettingsUiTest {
                 assertEquals(java.util.List.of("Send anonymous usage telemetry"), dialog.visibleTitles());
                 assertFalse(dialog.isEmptyStateVisible());
                 DsButton privacy = dialog.groupHeader(SettingsDialog.PRIVACY_GROUP);
-                assertEquals("\u25BE Privacy", privacy.getText(), "the heading shows the group is open");
+                assertEquals("Privacy", privacy.getText());
+                assertSame(SettingsIcon.PRIVACY, privacy.getIcon());
+                assertTrue(privacy.isSelected(), "the heading shows the group is open");
                 privacy.doClick(0);
                 assertEquals(java.util.List.of(), dialog.visibleTitles(), "clicking closes it during a search");
-                assertEquals("\u25B8 Privacy", privacy.getText());
+                assertFalse(privacy.isSelected());
                 privacy.doClick(0);
                 assertEquals(java.util.List.of("Send anonymous usage telemetry"), dialog.visibleTitles());
                 privacy.doClick(0);

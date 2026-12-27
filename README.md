@@ -188,7 +188,7 @@ replace that provider as the default. You can also select it as the first option
 **Connect a provider**, then click **Use Feather Wand Free**.
 
 - **Chat** includes 25 messages per starter ID each month. The allowance resets on the first day of the month (UTC). Each reply shows how many messages remain.
-- **Guided First Run** includes one Agent demo with up to 10 turns, separate from your chat allowance. Choose **Guided first run (60s demo)** in the session menu, review the demo target and click **Build & Run**. Connect a supported provider for ongoing Agent Mode.
+- **Guided First Run** includes one Agent demo with up to 10 turns, separate from your chat allowance. Choose **Guided first run** in the session menu, review the demo target and click **Build & Run**. Connect a supported provider for ongoing Agent Mode.
 - **Shared networks** have a monthly limit of 250 requests per public IP across chat and guided runs. Burst limits and the service-wide budget also apply.
 
 Messages are sent through jmeter.ai to DeepInfra's paid NVIDIA Nemotron model.

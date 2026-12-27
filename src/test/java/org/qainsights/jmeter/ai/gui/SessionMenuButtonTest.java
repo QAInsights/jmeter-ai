@@ -115,13 +115,13 @@ class SessionMenuButtonTest {
                 new DsButton("Close"));
 
         for (String label : List.of("jmeter.ai", "QAInsights.com", "GitHub", "Donate", "MIT")) {
-            aboutButton(content, label).doClick();
+            findButton(content, label).doClick();
         }
         assertEquals(List.of("https://jmeter.ai", "https://qainsights.com",
                 "https://github.com/QAInsights/jmeter-ai", "https://www.buymeacoffee.com/qainsights",
                 "https://github.com/QAInsights/jmeter-ai/blob/main/LICENSE"), visited);
         assertTrue(labels(content).contains("Version 1.2.3"));
-        aboutButton(content, "Copy version info").doClick();
+        findButton(content, "Copy version info").doClick();
         assertEquals(List.of("Feather Wand 1.2.3"), clipboard);
         assertTrue(labels(content).contains("Copied"));
     }
@@ -132,8 +132,30 @@ class SessionMenuButtonTest {
             throw new IllegalStateException();
         }, new DsButton("Close"));
 
-        aboutButton(content, "Copy version info").doClick();
+        findButton(content, "Copy version info").doClick();
         assertTrue(labels(content).contains("Copy failed"));
+    }
+
+    @Test
+    void quickRepliesHasSeparateCustomizeAndPrompticonActionsInSettings() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            AtomicInteger edits = new AtomicInteger();
+            var row = SettingsDialog.quickReplies(edits::incrementAndGet);
+            assertTrue(row.matches("prompticon"));
+            assertSame(SettingsIcon.REPLIES, row.icon());
+            DsButton customize = assertInstanceOf(DsButton.class, row.control());
+            assertSame(SettingsIcon.EDIT, customize.getIcon());
+            DsButton install = findButton(row.footer(), "Install Prompticon");
+            assertSame(SettingsIcon.EXTERNAL, install.getIcon());
+            try (var links = mockStatic(MarkdownLinkSupport.class)) {
+                customize.doClick(0);
+                links.verifyNoInteractions();
+                install.doClick(0);
+                links.verify(() -> MarkdownLinkSupport.openUrl(
+                        "https://chromewebstore.google.com/detail/prompticon/niofgdlmoogjllonnpdhmajdginmcnke"));
+                assertEquals(1, edits.get());
+            }
+        });
     }
 
     private static List<String> labels(Container content) {
@@ -141,7 +163,7 @@ class SessionMenuButtonTest {
                 .map(JLabel::getText).toList();
     }
 
-    private static DsButton aboutButton(Container content, String text) {
+    private static DsButton findButton(Container content, String text) {
         return descendants(content).filter(DsButton.class::isInstance).map(DsButton.class::cast)
                 .filter(button -> text.equals(button.getText())).findFirst().orElseThrow();
     }
@@ -167,13 +189,13 @@ class SessionMenuButtonTest {
                 null, () -> null, () -> { },
                 new SessionMenuButton.ExtraActions(() -> { }, () -> { }, () -> { }, () -> { }));
 
-        assertEquals(15, button.menuItemCount());
+        assertEquals(16, button.menuItemCount());
         assertEquals("Help & docs", button.menuItemLabel(8));
         assertEquals("Keyboard shortcuts", button.menuItemLabel(9));
         assertEquals("What's new", button.menuItemLabel(10));
-        assertEquals("Share a testimonial", button.menuItemLabel(11));
-        assertEquals("Support Feather Wand", button.menuItemLabel(12));
-        assertEquals("About Feather Wand", button.menuItemLabel(13));
+        assertEquals("Share a testimonial", button.menuItemLabel(12));
+        assertEquals("Support Feather Wand", button.menuItemLabel(13));
+        assertEquals("About Feather Wand", button.menuItemLabel(14));
         for (int i = 0; i < button.menuItemCount(); i++) {
             assertNotEquals("Recent chats", button.menuItemLabel(i));
         }
@@ -215,7 +237,7 @@ class SessionMenuButtonTest {
                         () -> { }, () -> { }, () -> { }, () -> { },
                         replay::incrementAndGet));
 
-        activateByLabel(button, "Guided first run (60s demo)");
+        activateByLabel(button, "Guided first run");
         assertEquals(1, replay.get());
     }
 
@@ -241,6 +263,7 @@ class SessionMenuButtonTest {
                 .filter(JMenuItem.class::isInstance)
                 .map(JMenuItem.class::cast)
                 .toList();
+        items.forEach(item -> assertInstanceOf(SettingsIcon.class, item.getIcon(), item.getText()));
         if (mnemonicsEnabled()) {
             assertTrue(items.stream().allMatch(item -> item.getMnemonic() != 0));
             assertEquals(items.size(), items.stream().map(JMenuItem::getMnemonic).distinct().count());
@@ -272,6 +295,7 @@ class SessionMenuButtonTest {
                 .filter(JMenuItem.class::isInstance)
                 .map(JMenuItem.class::cast)
                 .toList();
+        items.forEach(item -> assertInstanceOf(SettingsIcon.class, item.getIcon(), item.getText()));
         if (mnemonicsEnabled()) {
             assertTrue(items.stream().allMatch(item -> item.getMnemonic() != 0));
             assertEquals(items.size(), items.stream().map(JMenuItem::getMnemonic).distinct().count());

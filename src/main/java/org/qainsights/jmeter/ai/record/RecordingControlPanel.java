@@ -6,7 +6,6 @@ import javax.swing.*;
 import org.apache.jmeter.gui.GuiPackage;
 import org.qainsights.jmeter.ai.gui.ActionIcons;
 import org.qainsights.jmeter.ai.gui.ds.DsToast;
-import org.qainsights.jmeter.ai.gui.theme.HeaderButtonSizing;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 import org.qainsights.jmeter.ai.utils.AiConfig;
@@ -19,8 +18,7 @@ public final class RecordingControlPanel extends JPanel {
     private static final int STATUS_ICON_WIDTH = 8;
     private final RecordingSessionController controller;
     private final RecordingArtifactStore artifactStore;
-    private final JToggleButton toggleBtn =
-            new JToggleButton("Record", ActionIcons.recordIcon());
+    private final RecordButton toggleBtn = new RecordButton();
     private final JLabel statusLabel = new JLabel();
     private boolean compact;
 
@@ -40,10 +38,6 @@ public final class RecordingControlPanel extends JPanel {
     }
 
     private void setupToggleBtn() {
-        toggleBtn.setIconTextGap(6);
-        toggleBtn.setMargin(new Insets(2, 8, 2, 8));
-        toggleBtn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        HeaderButtonSizing.apply(toggleBtn);
         toggleBtn.addActionListener(e -> {
             if (toggleBtn.isSelected()) {
                 handleStartSession();

@@ -1,13 +1,7 @@
 package org.qainsights.jmeter.ai.record;
 
-import java.awt.Cursor;
-import java.awt.Insets;
 import javax.swing.JComponent;
-import javax.swing.JToggleButton;
-import org.qainsights.jmeter.ai.gui.ActionIcons;
 import org.qainsights.jmeter.ai.gui.ds.DsToast;
-import org.qainsights.jmeter.ai.gui.theme.HeaderButtonSizing;
-import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 
 /**
  * Discovery Record control shown when {@code jmeter.ai.record.enabled} is false,
@@ -25,13 +19,7 @@ public final class DisabledRecordChip {
 
     /** A discovery Record toggle styled with normal contrast. */
     public static JComponent create() {
-        JToggleButton button = new JToggleButton("Record", ActionIcons.recordIcon());
-        button.setSelected(false);
-        button.setIconTextGap(6);
-        button.setForeground(ThemeColors.foreground());
-        button.setMargin(new Insets(2, 8, 2, 8));
-        button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        HeaderButtonSizing.apply(button);
+        RecordButton button = new RecordButton();
         button.setToolTipText(TOOLTIP);
         button.getAccessibleContext().setAccessibleName("Record browser flow");
         button.addActionListener(e -> {
