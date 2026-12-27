@@ -88,7 +88,8 @@ public final class EnhancedUi {
         updateMenu();
         var menu = frame.getJMenuBar();
         if (SystemInfo.isMacOS || Boolean.getBoolean("apple.laf.useScreenMenuBar")) {
-            MacAppearanceControls.install(menu, GuiPackage.getInstance().getMainToolbar(), mode, settings, toggle);
+            MacAppearanceControls.install(frame.getContentPane(), menu, GuiPackage.getInstance().getMainToolbar(),
+                    mode, settings, toggle);
         } else {
             menu.add(Box.createHorizontalGlue());
             menu.add(mode);

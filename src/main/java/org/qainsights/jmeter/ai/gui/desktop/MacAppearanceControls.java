@@ -1,14 +1,34 @@
 package org.qainsights.jmeter.ai.gui.desktop;
 
-import java.awt.event.ContainerAdapter;
-import java.awt.event.ContainerEvent;
+import java.awt.BorderLayout;
+import java.awt.Container;
 import javax.swing.*;
+import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 
 /** The macOS screen menu bar exports menus, but drops arbitrary Swing buttons. */
-final class MacAppearanceControls {
-    private MacAppearanceControls() {}
+public final class MacAppearanceControls extends JPanel {
+    private final Container workspace;
 
-    static void install(JMenuBar menuBar, JToolBar toolbar, JButton mode, JButton settings, JToggleButton toggle) {
+    private MacAppearanceControls(JToolBar toolbar, JButton mode, JButton settings, JToggleButton toggle) {
+        super(new BorderLayout());
+        workspace = toolbar.getParent();
+        add(toolbar, BorderLayout.CENTER);
+        var group = Box.createHorizontalBox();
+        group.add(Box.createHorizontalStrut(UiTokens.SPACE_2));
+        group.add(mode);
+        group.add(settings);
+        group.add(toggle);
+        group.add(Box.createHorizontalStrut(UiTokens.SPACE_2));
+        add(group, BorderLayout.EAST);
+    }
+
+    /** Agent View and Last run belong to the editor pane even when the toolbar spans the frame. */
+    public static Container workspaceOf(JToolBar toolbar) {
+        return toolbar.getParent() instanceof MacAppearanceControls header ? header.workspace : toolbar.getParent();
+    }
+
+    static void install(Container content, JMenuBar menuBar, JToolBar toolbar,
+                        JButton mode, JButton settings, JToggleButton toggle) {
         for (var component : menuBar.getComponents()) {
             // JMeter names the Options menu by resource key in every locale.
             if (component instanceof JMenu options && "option".equals(options.getName())) {
@@ -29,35 +49,13 @@ final class MacAppearanceControls {
                 break;
             }
         }
-        if (toolbar == null) return;
-        var group = Box.createHorizontalBox();
-        group.add(mode);
-        group.add(settings);
-        group.add(toggle);
-        insert(toolbar, group);
-        // JMeter rebuilds the toolbar in place when the language changes.
-        toolbar.addContainerListener(new ContainerAdapter() {
-            @Override public void componentRemoved(ContainerEvent event) {
-                if (event.getChild() == group) {
-                    SwingUtilities.invokeLater(() -> {
-                        if (group.getParent() == null) insert(toolbar, group);
-                    });
-                }
-            }
-        });
-    }
-
-    private static void insert(JToolBar toolbar, Box group) {
-        // Keep the icons near the file actions even when chat narrows the window.
-        int index = 0;
-        for (var component : toolbar.getComponents()) {
-            if (component instanceof JToolBar.Separator) {
-                index = toolbar.getComponentIndex(component) + 1;
-                break;
-            }
+        // SidePanelDock splits only the centre. Keep the right edge above the dock,
+        // outside both the split and the toolbar contents JMeter rebuilds on locale changes.
+        if (toolbar != null && content.getLayout() instanceof BorderLayout layout
+                && layout.getLayoutComponent(content, BorderLayout.NORTH) == null) {
+            content.add(new MacAppearanceControls(toolbar, mode, settings, toggle), BorderLayout.NORTH);
+            content.revalidate();
+            content.repaint();
         }
-        toolbar.add(group, index);
-        toolbar.revalidate();
-        toolbar.repaint();
     }
 }

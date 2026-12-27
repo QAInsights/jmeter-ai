@@ -4,6 +4,7 @@ import org.apache.jmeter.gui.GuiPackage;
 import org.apache.jmeter.gui.MainFrame;
 import org.apache.jmeter.gui.tree.JMeterTreeModel;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
+import org.qainsights.jmeter.ai.gui.desktop.MacAppearanceControls;
 import org.qainsights.jmeter.ai.telemetry.Telemetry;
 import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
 import org.qainsights.jmeter.ai.utils.AiConfig;
@@ -91,7 +92,7 @@ final class FeatherWandWindow {
             if (gui == null || gui.getMainToolbar() == null) {
                 return null;
             }
-            return gui.getMainToolbar().getParent();
+            return MacAppearanceControls.workspaceOf(gui.getMainToolbar());
         });
         saveTimer.setRepeats(false);
         panel.addPropertyChangeListener("minimumSize",
