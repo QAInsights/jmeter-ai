@@ -346,33 +346,51 @@ class CorrelationInjectorTest {
     void replaceInRawBodyHandlesEscapedQuotesDecimalsAndNestedSameNamedFields() {
         assertEquals("{\"code\":\"${code}\"}",
                 CorrelationInjector.replaceInRawBody("{\"code\":\"OLD\\\"CODE\"}", "code", "NEW", "${code}"));
+        assertEquals("{\"code\":\"${code}\",\"other\":{\"code\":\"KEEP\"}}",
+                CorrelationInjector.replaceInRawBody("{\"code\":\"OLD\\\"CODE\",\"other\":{\"code\":\"KEEP\"}}",
+                        "code", "OLD\"CODE", "${code}"));
         assertEquals("{\"id\":12.5}",
                 CorrelationInjector.replaceInRawBody("{\"id\":12.5}", "id", "12", "${id}"));
         assertEquals("{\"id\":1e3}",
                 CorrelationInjector.replaceInRawBody("{\"id\":1e3}", "id", "1", "${id}"));
         assertEquals("{\"id\":${id},\"items\":[{\"id\":7}]}",
                 CorrelationInjector.replaceInRawBody("{\"id\":42,\"items\":[{\"id\":7}]}", "id", "42", "${id}"));
+        assertEquals("amount=123456.5 exp=123456e3 exact=${id}",
+                CorrelationInjector.replaceInRawBody("amount=123456.5 exp=123456e3 exact=123456",
+                        "other", "123456", "${id}"));
     }
 
     @Test
     void replaceInPathAndHeadersProtectExistingVariablesAndNumericBoundaries() {
         assertEquals("/users/${userId}/carts/${id}",
                 CorrelationInjector.replaceInPath("/users/${userId}/carts/42", "42", "${id}"));
+        assertEquals("/users/${__V(a/42/b)}/carts/${id}",
+                CorrelationInjector.replaceInPath("/users/${__V(a/42/b)}/carts/42", "42", "${id}"));
         assertEquals("/orders/91234567",
                 CorrelationInjector.replaceInPath("/orders/91234567", "123456", "${id}"));
         assertEquals("/orders/${id}",
                 CorrelationInjector.replaceInPath("/orders/123456", "123456", "${id}"));
 
-        HTTPSamplerProxy api = addHttp("Api", "/carts/42");
+        HTTPSamplerProxy auth = addHttp("Auth", "/auth");
+        HTTPSamplerProxy api = addHttp("Api", "/carts/42", "id_token", "OLD_ID_TOK");
         JMeterTreeNode apiNode = nodeOf(api);
         org.apache.jmeter.protocol.http.control.HeaderManager hm =
                 new org.apache.jmeter.protocol.http.control.HeaderManager();
         hm.setName("Headers");
         hm.add(new org.apache.jmeter.protocol.http.control.Header("X-Retry-Count", "42"));
+        hm.add(new org.apache.jmeter.protocol.http.control.Header("Authorization", "Bearer KEEP_ACCESS_TOKEN"));
         addNode(hm, apiNode);
 
         injector.replaceInTarget((JMeterTreeNode) model.getRoot(), "Api", "id", "42", "id");
         assertEquals("/carts/${id}", api.getPath());
         assertEquals("42", hm.get(0).getValue(), "unrelated short numeric header must not be overwritten");
+
+        // Candidate targeting Api via form arg (NOT via Bearer mapping) must not overwrite Authorization: Bearer
+        CorrelationCandidate idTok = approved("id_token", "LIVE_ID_TOK", auth.getName(), "id_token",
+                "$.id_token", "json", "Api");
+        assertEquals(1, injector.apply(Collections.singletonList(idTok), model));
+        assertEquals("${id_token}", argValue(api, "id_token"));
+        assertEquals("Bearer KEEP_ACCESS_TOKEN", hm.get(1).getValue(),
+                "Bearer header must not be overwritten unless candidate was mapped to that Bearer header");
     }
 }

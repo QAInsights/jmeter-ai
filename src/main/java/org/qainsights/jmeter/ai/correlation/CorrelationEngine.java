@@ -45,7 +45,6 @@ public class CorrelationEngine {
     private static final ReentrantLock REPLAY_LOCK = new ReentrantLock();
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final Pattern JSON_IDENTIFIER = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
-    private static final Pattern UNQUOTED_JMETER_VAR = Pattern.compile("(?<=[:\\[,\\s])\\$\\{[^}]+\\}");
 
     private final CorrelationConfig config = new CorrelationConfig();
     private final Map<AbstractSampler, List<HeaderManager>> samplerHeaders = new IdentityHashMap<>();
@@ -99,9 +98,20 @@ public class CorrelationEngine {
         candidatesFound = candidates.size();
         crossReference(candidates, samplers);
         List<CorrelationCandidate> reused = new ArrayList<>();
+        Set<String> usedVarNames = new HashSet<>();
         for (CorrelationCandidate c : candidates) {
             checkCancelled();
-            if (c.getUsageCount() > 0) { generatePattern(c); reused.add(c); }
+            if (c.getUsageCount() > 0) {
+                generatePattern(c);
+                String base = c.getVariableName();
+                String unique = base;
+                int suffix = 2;
+                while (!usedVarNames.add(unique)) {
+                    unique = base + "_" + suffix++;
+                }
+                c.setVariableName(unique);
+                reused.add(c);
+            }
         }
         reusedFound = reused.size();
         return reused;
@@ -434,7 +444,7 @@ public class CorrelationEngine {
         if (node.isTextual() || node.isIntegralNumber()) {
             if (key != null && config.isDynamicKeyName(key)) {
                 String v = node.asText();
-                String dedupKey = idx + "|" + key.toLowerCase(Locale.ROOT) + "|Response Body (JSON)";
+                String dedupKey = idx + "|" + path + "|Response Body (JSON)";
                 if (okForKey(key, v) && seen.add(dedupKey)) {
                     seenValues.add(idx + "|" + v);
                     CorrelationCandidate c = mk(key, v, sampler, idx, "Response Body (JSON)");
@@ -534,7 +544,7 @@ public class CorrelationEngine {
                     if (!found && matchesValueInPath(http.getPath(), c.getSampleValue())) {
                         found = true;
                     }
-                    if (!found && matchesInHeaderManagers(s, i, c, candidates)) {
+                    if (!found && matchesInHeaderManagers(samplers, s, i, c, candidates)) {
                         found = true;
                     }
                 }
@@ -543,12 +553,15 @@ public class CorrelationEngine {
         }
     }
 
-    private boolean matchesInHeaderManagers(AbstractSampler sampler, int samplerIndex,
+    private boolean matchesInHeaderManagers(List<AbstractSampler> samplers, AbstractSampler sampler, int samplerIndex,
                                             CorrelationCandidate c, List<CorrelationCandidate> allCandidates) {
         List<HeaderManager> managers = samplerHeaders.get(sampler);
         if (managers == null || managers.isEmpty()) {
             return false;
         }
+        AbstractSampler sourceSampler = c.getSourceSamplerIndex() >= 0 && c.getSourceSamplerIndex() < samplers.size()
+                ? samplers.get(c.getSourceSamplerIndex())
+                : null;
         for (HeaderManager hm : managers) {
             for (int i = 0; i < hm.size(); i++) {
                 Header h = hm.get(i);
@@ -566,12 +579,36 @@ public class CorrelationEngine {
                         && val.regionMatches(true, 0, "Bearer ", 0, 7)
                         && !val.contains("${")
                         && isBearerTokenKey(c.getParameterName())
+                        && sameOrigin(sourceSampler, sampler)
                         && isPreferredBearerCandidate(c, samplerIndex, val, allCandidates)) {
+                    c.addBearerTargetSamplerName(sampler.getName());
                     return true;
                 }
             }
         }
         return false;
+    }
+
+    static boolean sameOrigin(AbstractSampler source, AbstractSampler target) {
+        if (!(source instanceof HTTPSamplerBase) || !(target instanceof HTTPSamplerBase)) {
+            return true;
+        }
+        HTTPSamplerBase s = (HTTPSamplerBase) source;
+        HTTPSamplerBase t = (HTTPSamplerBase) target;
+        String sDomain = s.getDomain() == null ? "" : s.getDomain().trim();
+        String tDomain = t.getDomain() == null ? "" : t.getDomain().trim();
+        if (sDomain.isEmpty() || tDomain.isEmpty()) {
+            return true;
+        }
+        if (!sDomain.equalsIgnoreCase(tDomain)) {
+            return false;
+        }
+        String sProto = s.getProtocol() == null || s.getProtocol().isBlank() ? "http" : s.getProtocol().trim();
+        String tProto = t.getProtocol() == null || t.getProtocol().isBlank() ? "http" : t.getProtocol().trim();
+        if (!sProto.equalsIgnoreCase(tProto)) {
+            return false;
+        }
+        return s.getPort() == t.getPort();
     }
 
     private boolean isPreferredBearerCandidate(CorrelationCandidate candidate, int samplerIndex,
@@ -651,9 +688,16 @@ public class CorrelationEngine {
         if (q >= 0) pathOnly = pathOnly.substring(0, q);
         int semi = pathOnly.indexOf(';');
         if (semi >= 0) pathOnly = pathOnly.substring(0, semi);
-        for (String seg : pathOnly.split("/")) {
-            if (!seg.contains("${") && seg.equals(sampleValue)) {
-                return true;
+        BitSet protectedSpans = ReplacementExpressions.protectedCharacters(pathOnly);
+        int segStart = 0;
+        for (int i = 0; i <= pathOnly.length(); i++) {
+            if (i == pathOnly.length() || (pathOnly.charAt(i) == '/' && !protectedSpans.get(i))) {
+                int nextProtected = protectedSpans.nextSetBit(segStart);
+                if ((nextProtected < 0 || nextProtected >= i)
+                        && pathOnly.substring(segStart, i).equals(sampleValue)) {
+                    return true;
+                }
+                segStart = i + 1;
             }
         }
         return false;
@@ -668,12 +712,50 @@ public class CorrelationEngine {
             return false;
         }
         try {
-            // Quote unquoted JMeter ${var} placeholders so partially correlated JSON templates still parse.
-            String parseable = UNQUOTED_JMETER_VAR.matcher(trimmed).replaceAll("\"__JMETER_VAR__\"");
+            // Quote unquoted JMeter ${var} placeholders outside JSON strings so partially correlated templates parse.
+            String parseable = quoteUnquotedJsonVariables(trimmed);
             return jsonNodeHasField(JSON.readTree(parseable), paramName);
         } catch (Exception e) {
             return false;
         }
+    }
+
+    static String quoteUnquotedJsonVariables(String json) {
+        StringBuilder out = new StringBuilder(json.length());
+        boolean inString = false;
+        boolean escaped = false;
+        int i = 0;
+        while (i < json.length()) {
+            char c = json.charAt(i);
+            if (inString) {
+                out.append(c);
+                if (escaped) {
+                    escaped = false;
+                } else if (c == '\\') {
+                    escaped = true;
+                } else if (c == '"') {
+                    inString = false;
+                }
+                i++;
+            } else if (c == '"') {
+                inString = true;
+                out.append(c);
+                i++;
+            } else if (c == '$' && i + 1 < json.length() && json.charAt(i + 1) == '{') {
+                int end = ReplacementExpressions.end(json, i);
+                if (end > i) {
+                    out.append("\"__JMETER_VAR__\"");
+                    i = end;
+                } else {
+                    out.append(c);
+                    i++;
+                }
+            } else {
+                out.append(c);
+                i++;
+            }
+        }
+        return out.toString();
     }
 
     private static boolean jsonNodeHasField(JsonNode node, String paramName) {
@@ -731,7 +813,7 @@ public class CorrelationEngine {
 
         // Use (?i) for case-insensitive matching and (?s) for DOTALL mode
         if (loc != null && loc.contains("Set-Cookie"))
-            c.setExtractionPattern("(?i)Set-Cookie:\\s*" + flexibleEsc + "=([^;]+)");
+            c.setExtractionPattern("(?i)Set-Cookie:\\s*" + flexibleEsc + "=([^;\\r\\n]+)");
         else if (loc != null && loc.startsWith("Response Header:"))
             c.setExtractionPattern("(?im)^" + escapeRegex(paramName) + ":\\s*([^\\r\\n]+)");
         else if (loc != null && loc.contains("hidden input"))

@@ -1,5 +1,6 @@
 package org.qainsights.jmeter.ai.correlation;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.jmeter.config.Arguments;
 import org.apache.jmeter.extractor.RegexExtractor;
 import org.apache.jmeter.extractor.json.jsonpath.JSONPostProcessor;
@@ -22,6 +23,7 @@ import java.util.regex.Pattern;
 public class CorrelationInjector {
 
     private static final Logger log = LoggerFactory.getLogger(CorrelationInjector.class);
+    private static final ObjectMapper JSON = new ObjectMapper();
     private static final Set<String> SKIPPED_PROPERTIES = Set.of(
             TestElement.NAME, TestElement.GUI_CLASS, TestElement.TEST_CLASS,
             TestElement.ENABLED, TestElement.COMMENTS);
@@ -70,7 +72,8 @@ public class CorrelationInjector {
             }
 
             for (String targetName : c.getTargetSamplerNames()) {
-                replaceInTarget(root, targetName, c.getParameterName(), c.getSampleValue(), c.getVariableName());
+                replaceInTarget(root, targetName, c.getParameterName(), c.getSampleValue(), c.getVariableName(),
+                        c.isBearerTargetSampler(targetName));
             }
 
             applied++;
@@ -150,6 +153,11 @@ public class CorrelationInjector {
     }
 
     void replaceInTarget(JMeterTreeNode root, String targetName, String paramName, String value, String varName) {
+        replaceInTarget(root, targetName, paramName, value, varName, true);
+    }
+
+    void replaceInTarget(JMeterTreeNode root, String targetName, String paramName, String value, String varName,
+                         boolean allowBearerHeader) {
         JMeterTreeNode node = findNode(root, targetName);
         if (node == null) {
             log.warn("Target sampler '{}' not found for replacement", targetName);
@@ -221,7 +229,7 @@ public class CorrelationInjector {
             }
 
             // Replace in child HeaderManager elements
-            if (replaceInChildHeaders(node, paramName, value, replacement, targetName)) {
+            if (replaceInChildHeaders(node, paramName, value, replacement, targetName, allowBearerHeader)) {
                 replaced = true;
             }
         } else {
@@ -254,7 +262,7 @@ public class CorrelationInjector {
     }
 
     private boolean replaceInChildHeaders(JMeterTreeNode samplerNode, String paramName, String value,
-                                          String replacement, String targetName) {
+                                          String replacement, String targetName, boolean allowBearerHeader) {
         boolean replaced = false;
         for (int i = 0; i < samplerNode.getChildCount(); i++) {
             TreeNode child = samplerNode.getChildAt(i);
@@ -274,7 +282,7 @@ public class CorrelationInjector {
                         log.info("Replaced header '{}' value in '{}'", hName, targetName);
                         replaced = true;
                     }
-                } else if (hName != null && "Authorization".equalsIgnoreCase(hName)
+                } else if (allowBearerHeader && hName != null && "Authorization".equalsIgnoreCase(hName)
                         && hVal.regionMatches(true, 0, "Bearer ", 0, 7)
                         && !hVal.contains("${")
                         && CorrelationEngine.isBearerTokenKey(paramName)) {
@@ -312,7 +320,7 @@ public class CorrelationInjector {
                 return updated;
             }
         }
-        // Replace only exact path segments (e.g., /carts/42 -> /carts/${id}) without matching /v42/ or /orders/91234567
+        // Replace only exact path segments outside ${...} spans without matching /v42/ or /orders/91234567
         int splitIdx = path.length();
         int q = path.indexOf('?');
         if (q >= 0) splitIdx = Math.min(splitIdx, q);
@@ -320,15 +328,27 @@ public class CorrelationInjector {
         if (semi >= 0) splitIdx = Math.min(splitIdx, semi);
         String pathPart = path.substring(0, splitIdx);
         String suffix = path.substring(splitIdx);
-        String[] segments = pathPart.split("/", -1);
+        BitSet protectedSpans = ReplacementExpressions.protectedCharacters(pathPart);
+        StringBuilder out = new StringBuilder(pathPart.length());
         boolean changed = false;
-        for (int i = 0; i < segments.length; i++) {
-            if (!segments[i].contains("${") && segments[i].equals(value)) {
-                segments[i] = replacement;
-                changed = true;
+        int segStart = 0;
+        for (int i = 0; i <= pathPart.length(); i++) {
+            if (i == pathPart.length() || (pathPart.charAt(i) == '/' && !protectedSpans.get(i))) {
+                String seg = pathPart.substring(segStart, i);
+                int nextProtected = protectedSpans.nextSetBit(segStart);
+                if ((nextProtected < 0 || nextProtected >= i) && seg.equals(value)) {
+                    out.append(replacement);
+                    changed = true;
+                } else {
+                    out.append(seg);
+                }
+                if (i < pathPart.length()) {
+                    out.append('/');
+                }
+                segStart = i + 1;
             }
         }
-        return changed ? String.join("/", segments) + suffix : path;
+        return changed ? out.append(suffix).toString() : path;
     }
 
     static String replaceInRawBody(String body, String paramName, String value, String replacement) {
@@ -347,7 +367,7 @@ public class CorrelationInjector {
             while (probe.find()) {
                 String strVal = probe.group(2);
                 String numVal = probe.group(3);
-                String current = strVal != null ? strVal : numVal;
+                String current = strVal != null ? decodeJsonString(strVal) : numVal;
                 if (current != null && !current.contains("${")) {
                     eligibleCount++;
                     if (value != null && value.equals(current)) {
@@ -363,7 +383,7 @@ public class CorrelationInjector {
                 while (m.find()) {
                     String strVal = m.group(2);
                     String numVal = m.group(3);
-                    String current = strVal != null ? strVal : numVal;
+                    String current = strVal != null ? decodeJsonString(strVal) : numVal;
                     if (current != null && !current.contains("${")
                             && (!exactOnly || value.equals(current))) {
                         String newVal = strVal != null ? "\"" + replacement + "\"" : replacement;
@@ -378,9 +398,55 @@ public class CorrelationInjector {
             }
         }
         if (value != null && value.length() > 5) {
-            return replaceOutsideVariables(body, value, replacement);
+            return value.matches("\\d+")
+                    ? replaceNumericOutsideVariables(body, value, replacement)
+                    : replaceOutsideVariables(body, value, replacement);
         }
         return body;
+    }
+
+    private static String decodeJsonString(String rawInner) {
+        if (rawInner == null || rawInner.indexOf('\\') < 0) {
+            return rawInner;
+        }
+        try {
+            return JSON.readValue("\"" + rawInner + "\"", String.class);
+        } catch (Exception e) {
+            return rawInner;
+        }
+    }
+
+    static String replaceNumericOutsideVariables(String text, String value, String replacement) {
+        if (text == null || value == null || value.isEmpty() || !text.contains(value)) {
+            return text;
+        }
+        BitSet protectedSpans = ReplacementExpressions.protectedCharacters(text);
+        StringBuilder result = new StringBuilder(text.length());
+        int pos = 0;
+        while (pos < text.length()) {
+            int idx = text.indexOf(value, pos);
+            if (idx < 0) {
+                result.append(text, pos, text.length());
+                break;
+            }
+            int end = idx + value.length();
+            int nextProtected = protectedSpans.nextSetBit(idx);
+            boolean insideVar = nextProtected >= 0 && nextProtected < end;
+            boolean badLeft = idx > 0 && isNumericTokenNeighbor(text.charAt(idx - 1));
+            boolean badRight = end < text.length() && isNumericTokenNeighbor(text.charAt(end));
+            if (!insideVar && !badLeft && !badRight) {
+                result.append(text, pos, idx).append(replacement);
+                pos = end;
+            } else {
+                result.append(text, pos, idx + 1);
+                pos = idx + 1;
+            }
+        }
+        return result.toString();
+    }
+
+    private static boolean isNumericTokenNeighbor(char c) {
+        return (c >= '0' && c <= '9') || c == '.' || c == 'e' || c == 'E';
     }
 
     static String replaceOutsideVariables(String text, String value, String replacement) {

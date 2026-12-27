@@ -467,8 +467,9 @@ class CorrelationEngineTest {
         @Test
         void setCookiePattern() {
             String p = patternFor("JSESSIONID", "Response Header: Set-Cookie");
-            assertEquals("(?i)Set-Cookie:\\s*_*JSESSIONID=([^;]+)", p);
+            assertEquals("(?i)Set-Cookie:\\s*_*JSESSIONID=([^;\\r\\n]+)", p);
             assertEquals("A1B2", firstGroup(p, "HTTP/1.1 200\nSet-Cookie: jsessionid=A1B2; Path=/"));
+            assertEquals("A1B2", firstGroup(p, "HTTP/1.1 200\nSet-Cookie: jsessionid=A1B2\nContent-Type: text/html"));
         }
 
         @Test
@@ -587,12 +588,52 @@ class CorrelationEngineTest {
     void crossReferenceHandlesPartiallyCorrelatedJsonAndLongNumericPathBoundaries() {
         assertTrue(CorrelationEngine.jsonBodyHasField("{\"cartId\": ${cartid}, \"code\": \"OLD_CODE\"}", "code"),
                 "partially correlated JSON template with unquoted ${var} must still expose remaining fields");
+        assertTrue(CorrelationEngine.jsonBodyHasField("{\"msg\": \"hello ${user}\", \"code\": \"OLD_CODE\"}", "code"),
+                "valid JSON containing ${var} inside a string value must remain parseable");
         assertFalse(CorrelationEngine.jsonBodyHasField("{\"cartId\": ${cartid}, \"code\": \"OLD_CODE\"}", "cartId"));
 
         assertFalse(CorrelationEngine.matchesValueInPath("/orders/91234567", "123456"),
                 "long numeric value must not match as a substring of another numeric path segment");
         assertTrue(CorrelationEngine.matchesValueInPath("/users/${userId}/orders/123456", "123456"),
                 "exact numeric path segment after an already-correlated variable segment must still match");
+        assertFalse(CorrelationEngine.matchesValueInPath("/users/${__V(a/42/b)}/orders", "42"),
+                "slashes inside ${...} expressions must not be treated as path segment boundaries");
+    }
+
+    @Test
+    void correlatesLaterJsonArrayIdsDisambiguatesDuplicateVarNamesAndBlocksCrossOriginBearer() {
+        // Later JSON array item ID must survive detection until crossReference
+        List<AbstractSampler> listPlan = Arrays.asList(
+                http("List Carts", "/carts"),
+                http("Get Cart", "/carts/42"));
+        SampleResult listResult = result("List Carts", "[{\"id\": 41}, {\"id\": 42}]", null);
+        CorrelationCandidate picked = single(engine.correlate(listPlan, Collections.singletonList(listResult)));
+        assertEquals("42", picked.getSampleValue());
+        assertEquals("$[1].id", picked.getExtractionPattern());
+
+        // Independent IDs from two create requests must get distinct variable names
+        List<AbstractSampler> twoCreates = Arrays.asList(
+                http("Create A", "/carts"),
+                http("Create B", "/carts"),
+                http("Get A", "/carts/41"),
+                http("Get B", "/carts/42"));
+        List<SampleResult> twoResults = Arrays.asList(
+                result("Create A", "{\"id\": 41}", null),
+                result("Create B", "{\"id\": 42}", null));
+        List<CorrelationCandidate> both = engine.correlate(twoCreates, twoResults);
+        assertEquals(2, both.size());
+        assertEquals("id", both.get(0).getVariableName());
+        assertEquals("id_2", both.get(1).getVariableName());
+
+        // Cross-origin check
+        HTTPSamplerProxy trusted = http("Auth", "/login");
+        trusted.setProtocol("https"); trusted.setDomain("auth.example.com"); trusted.setPort(443);
+        HTTPSamplerProxy same = http("Api", "/api");
+        same.setProtocol("https"); same.setDomain("auth.example.com"); same.setPort(443);
+        HTTPSamplerProxy other = http("ThirdParty", "/ext");
+        other.setProtocol("https"); other.setDomain("evil.other.com"); other.setPort(443);
+        assertTrue(CorrelationEngine.sameOrigin(trusted, same));
+        assertFalse(CorrelationEngine.sameOrigin(trusted, other));
     }
 
     @Test
