@@ -93,7 +93,6 @@ final class WorkspaceIcons {
             case "collapse all" -> "arrowsinlinevertical";
             case "toggle" -> "toggleleft";
             case "toggle_claude_code_panel", "logger_panel_enable_disable" -> "terminalwindow";
-            case "open_workload_designer" -> "chartlineup";
             case "start", "run_threadgroup" -> "play";
             case "start_no_timers" -> "lightning";
             case "stop" -> "stop";

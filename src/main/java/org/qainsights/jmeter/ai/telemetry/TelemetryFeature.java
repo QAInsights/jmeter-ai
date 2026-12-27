@@ -97,7 +97,6 @@ public enum TelemetryFeature {
     LOAD_SPEC_SET("load_spec_set"),
     LOAD_MEASURED_SET("load_measured_set"),
     LOAD_HOSTS_FROM_PROPS("load_hosts_from_props"),
-    LOAD_TOOLBAR_OPEN("load_toolbar_open"),
     LOAD_SHAPE_ENDURANCE("load_shape_endurance"),
     LOAD_SHAPE_STEP("load_shape_step"),
     LOAD_SHAPE_SPIKE("load_shape_spike"),
