@@ -128,8 +128,22 @@ final class LastRunPanel extends JPanel {
 
     private final TrendStripPanel trendStrip = new TrendStripPanel();
     private final ResultsTableModel tableModel = new ResultsTableModel();
-    private final JTable table = new JTable(tableModel);
-    private final JScrollPane scroll = new JScrollPane(table);
+    private final JTable table = new JTable(tableModel) {
+        @Override
+        public boolean getScrollableTracksViewportWidth() {
+            if (getParent() == null) {
+                return true;
+            }
+            int minTotal = 0;
+            for (int i = 0; i < getColumnModel().getColumnCount(); i++) {
+                minTotal += getColumnModel().getColumn(i).getMinWidth();
+            }
+            return getParent().getWidth() >= minTotal;
+        }
+    };
+    private final JScrollPane scroll = new JScrollPane(table,
+            JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
+            JScrollPane.HORIZONTAL_SCROLLBAR_AS_NEEDED);
     private final JPanel bodyPanel = new JPanel(new BorderLayout());
 
     private SmokeRunEvents.Subscription events;
