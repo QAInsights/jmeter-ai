@@ -949,6 +949,7 @@ The agent has 26 tools at its disposal. Jev Smart Routing can advertise a focuse
 |------|--------------|
 | `get_tree_state` | Returns the full test-plan tree with element names, types, and enabled state. |
 | `get_element_config` | Returns all properties of a specific element. |
+| `get_variable_dependencies` | Given an element ID, lists literal variable references and candidate source labels. Read-only: no values or file reads; verifies declarations, not runtime availability. |
 | `get_element_children` | Returns the children of a specific element. |
 | `get_element_schema` | Returns the property schema and allowed values for an element type. |
 | `list_java_sampler_clients` | Lists loadable Java Request clients, including clients on the current Test Plan's classpath. |

@@ -1,6 +1,8 @@
 package org.qainsights.jmeter.ai.agent.tool.handlers;
 
 import java.io.IOException;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -22,6 +24,7 @@ import org.qainsights.jmeter.ai.agent.tool.Tool;
 import org.qainsights.jmeter.ai.agent.tool.ToolParameter;
 import org.qainsights.jmeter.ai.agent.tool.ToolResult;
 import org.qainsights.jmeter.ai.agent.tool.ToolSpec;
+import org.qainsights.jmeter.ai.gui.PlanPeekDetails;
 
 /**
  * Read-only agent tools: {@code get_tree_state}, {@code get_element_config},
@@ -36,6 +39,7 @@ public final class ReadToolHandlers {
     public static final String GET_ELEMENT_CHILDREN = "get_element_children";
     public static final String GET_ELEMENT_SCHEMA = "get_element_schema";
     public static final String LIST_JAVA_SAMPLER_CLIENTS = "list_java_sampler_clients";
+    public static final String GET_VARIABLE_DEPENDENCIES = "get_variable_dependencies";
 
     public static final String ERR_NO_TEST_PLAN = "no_test_plan";
     public static final String ERR_ELEMENT_NOT_FOUND = "element_not_found";
@@ -86,7 +90,49 @@ public final class ReadToolHandlers {
     /** All read tools, ready to register in a {@code ToolRegistry}. */
     public List<Tool> tools() {
         return Arrays.asList(treeStateTool(), elementConfigTool(), elementChildrenTool(), elementSchemaTool(),
-                javaSamplerClientsTool());
+                javaSamplerClientsTool(), variableDependenciesTool());
+    }
+
+    private Tool variableDependenciesTool() {
+        ToolSpec spec = ToolSpec.builder(GET_VARIABLE_DEPENDENCIES)
+                .description("Inspect literal variable references on one plan element and their candidate "
+                        + "sources using Plan Peek's scoping rules. No variable values, CSV contents, "
+                        + "execution or writes. Candidate declarations are not proof of runtime availability.")
+                .addParameter(idParam())
+                .build();
+        return tool(spec, args -> {
+            JMeterTreeNode root = treeProvider.getRoot();
+            if (root == null) {
+                return ToolResult.error(ERR_NO_TEST_PLAN, "No test plan is currently open.");
+            }
+            JMeterTreeNode node = resolver.resolve(root, string(args.get("element_id")));
+            if (node == null) {
+                return ToolResult.error(ERR_ELEMENT_NOT_FOUND, "Element not found. Call get_tree_state for current ids.");
+            }
+            List<PlanPeekDetails.VariableUse> uses = PlanPeekDetails.variables(node, root);
+            var result = new ObjectMapper().createObjectNode();
+            result.put("analysis", "Static candidates only; runtime control flow, functions, scripts and CSV headers require verification.");
+            result.put("count", uses.size());
+            result.put("truncated", uses.size() > 100);
+            var rows = result.putArray("references");
+            for (PlanPeekDetails.VariableUse use : uses.stream().limit(100).toList()) {
+                var row = rows.addObject();
+                row.put("name", limitLabel(use.name()));
+                row.put("status", switch (use.confidence()) {
+                    case CONFIRMED -> "declared_candidate";
+                    case POSSIBLE -> "possible_csv_header";
+                    case UNDEFINED -> "no_static_source_found";
+                });
+                if (use.source() != null) {
+                    row.put("source_label", limitLabel(use.source()));
+                }
+            }
+            return ToolResult.ok(result.toString());
+        });
+    }
+
+    private static String limitLabel(String label) {
+        return label.length() > MAX_VALUE_CHARS ? label.substring(0, MAX_VALUE_CHARS) + "..." : label;
     }
 
     private Tool javaSamplerClientsTool() {

@@ -564,7 +564,12 @@ public final class PlanPeekDetails {
         return List.copyOf(names);
     }
 
-    private static List<VariableUse> variables(JMeterTreeNode node, JMeterTreeNode root) {
+    /**
+     * Statically identifies literal variable references and candidate sources for one element.
+     * A confirmed declaration is not proof that it executes or produces a value during replay.
+     * CSV header candidates are inferred without opening the file.
+     */
+    public static List<VariableUse> variables(JMeterTreeNode node, JMeterTreeNode root) {
         LinkedHashSet<String> references = new LinkedHashSet<>();
         TestElement element = node.getTestElement();
         if (element != null) {
@@ -751,7 +756,7 @@ public final class PlanPeekDetails {
     private static boolean isEnabledInTree(JMeterTreeNode node) {
         for (JMeterTreeNode current = node; current != null;
                 current = current.getParent() instanceof JMeterTreeNode parent ? parent : null) {
-            if (!current.isEnabled()) {
+            if (current.getTestElement() != null && !current.isEnabled()) {
                 return false;
             }
         }

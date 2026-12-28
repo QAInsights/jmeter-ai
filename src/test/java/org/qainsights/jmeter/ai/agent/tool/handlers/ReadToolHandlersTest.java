@@ -62,7 +62,73 @@ class ReadToolHandlersTest {
     @Test
     void tools_exposesReadTools() {
         List<Tool> tools = handlers.tools();
-        assertEquals(5, tools.size());
+        assertEquals(6, tools.size());
+    }
+
+    @Test
+    void variableDependenciesReportsDeclarationsAndMissingReferencesWithoutValues() throws Exception {
+        var wrapper = new JMeterTreeNode();
+        var plan = new TestPlan();
+        plan.setName("Test Plan");
+        var variables = new org.apache.jmeter.config.Arguments();
+        variables.addArgument("account", "secret-value-not-for-output");
+        plan.setUserDefinedVariables(variables);
+        var planNode = new JMeterTreeNode(plan, null);
+        wrapper.add(planNode);
+        var group = new org.apache.jmeter.threads.ThreadGroup();
+        group.setName("Users");
+        var groupNode = new JMeterTreeNode(group, null);
+        planNode.add(groupNode);
+        var csv = new org.apache.jmeter.config.CSVDataSet();
+        csv.setName("Header CSV");
+        csv.setProperty("variableNames", "");
+        csv.setProperty("filename", "never-read-this.csv");
+        groupNode.add(new JMeterTreeNode(csv, null));
+        var sampler = new org.apache.jmeter.protocol.http.sampler.HTTPSamplerProxy();
+        sampler.setName("Request");
+        sampler.setPath("/${account}/${unknown}/${__time()}");
+        groupNode.add(new JMeterTreeNode(sampler, null));
+        handlers = new ReadToolHandlers(() -> wrapper, new ElementIdResolver(), new SchemaGrounding());
+
+        ToolResult result = toolNamed(ReadToolHandlers.GET_VARIABLE_DEPENDENCIES)
+                .execute(args("element_id", "Test Plan/Users/Request"));
+        assertTrue(result.isSuccess(), result.getMessage());
+        assertFalse(result.getData().contains("secret-value-not-for-output"));
+        assertFalse(result.getData().contains("never-read-this.csv"));
+        var rows = new com.fasterxml.jackson.databind.ObjectMapper().readTree(result.getData()).path("references");
+        assertEquals(2, rows.size());
+        assertEquals("account", rows.get(0).path("name").asText());
+        assertEquals("declared_candidate", rows.get(0).path("status").asText());
+        assertEquals("possible_csv_header", rows.get(1).path("status").asText());
+        assertEquals("Header CSV", rows.get(1).path("source_label").asText());
+
+        csv.setProperty("variableNames", "different");
+        var after = new com.fasterxml.jackson.databind.ObjectMapper().readTree(
+                toolNamed(ReadToolHandlers.GET_VARIABLE_DEPENDENCIES)
+                        .execute(args("element_id", "Test Plan/Users/Request")).getData()).path("references");
+        assertEquals("no_static_source_found", after.get(1).path("status").asText());
+        assertEquals("/${account}/${unknown}/${__time()}", sampler.getPath());
+        // Exercise the same read tool through the MCP dispatch entry point.
+        var registry = new org.qainsights.jmeter.ai.agent.tool.ToolRegistry();
+        handlers.tools().forEach(registry::register);
+        var protocol = new org.qainsights.jmeter.ai.mcpserver.McpServerProtocol(
+                registry, java.util.Set.of(), (name, arguments) -> false, "test");
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        var reply = protocol.handle(json.readTree("""
+                {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{
+                  "name":"get_variable_dependencies","arguments":{"element_id":"Test Plan/Users/Request"}}}
+                """));
+        assertFalse(reply.path("result").path("isError").asBoolean(true), reply.toString());
+        assertTrue(reply.path("result").path("content").get(0).path("text").asText()
+                .contains("no_static_source_found"));
+    }
+
+    @Test
+    void variableDependenciesRejectsUnknownElement() {
+        var result = toolNamed(ReadToolHandlers.GET_VARIABLE_DEPENDENCIES)
+                .execute(args("element_id", "Test Plan/Nope"));
+        assertFalse(result.isSuccess());
+        assertEquals(ReadToolHandlers.ERR_ELEMENT_NOT_FOUND, result.getErrorCode());
     }
 
     @Test
