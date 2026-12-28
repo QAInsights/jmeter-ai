@@ -124,6 +124,75 @@ class ReadToolHandlersTest {
     }
 
     @Test
+    void variableDependenciesBoundsReferencesAt100And101() throws Exception {
+        var sampler = (JMeterTreeNode) ((JMeterTreeNode) root.getChildAt(0)).getChildAt(0);
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        for (int count : new int[]{100, 101}) {
+            String references = java.util.stream.IntStream.range(0, count)
+                    .mapToObj(i -> "${var" + i + "}").collect(java.util.stream.Collectors.joining("/"));
+            sampler.getTestElement().setProperty("HTTPSampler.path", references);
+            ToolResult result = toolNamed(ReadToolHandlers.GET_VARIABLE_DEPENDENCIES)
+                    .execute(args("element_id", "Test Plan/Thread Group/HTTP Request"));
+            assertTrue(result.isSuccess(), result.getMessage());
+            var report = json.readTree(result.getData());
+            assertEquals(count, report.path("count").asInt());
+            assertEquals(count > 100, report.path("references_truncated").asBoolean());
+            assertEquals(count > 100, report.path("truncated").asBoolean());
+            assertEquals(100, report.path("references").size());
+            assertEquals("var99", report.path("references").get(99).path("name").asText());
+        }
+    }
+
+    @Test
+    void variableDependenciesLongIdentifiersHaveDistinctDigestsNotMisleadingNames() throws Exception {
+        var sampler = (JMeterTreeNode) ((JMeterTreeNode) root.getChildAt(0)).getChildAt(0);
+        String prefix = "x".repeat(300);
+        sampler.getTestElement().setProperty("HTTPSampler.path",
+                "${" + prefix + "}/${" + prefix + "A}/${" + prefix + "B}");
+        var result = toolNamed(ReadToolHandlers.GET_VARIABLE_DEPENDENCIES)
+                .execute(args("element_id", "Test Plan/Thread Group/HTTP Request"));
+        assertTrue(result.isSuccess(), result.getMessage());
+        var report = new com.fasterxml.jackson.databind.ObjectMapper().readTree(result.getData());
+        var rows = report.path("references");
+        assertEquals(3, report.path("count").asInt());
+        assertEquals(3, rows.size());
+        assertFalse(report.path("references_truncated").asBoolean());
+        assertTrue(report.path("truncated").asBoolean());
+        assertEquals(prefix, rows.get(0).path("name").asText());
+        assertFalse(rows.get(0).has("name_preview"));
+        for (int i = 1; i <= 2; i++) {
+            var row = rows.get(i);
+            assertFalse(row.has("name"), "Clipped preview must not become the literal identifier");
+            assertEquals(prefix + "...", row.path("name_preview").asText());
+            assertTrue(row.path("name_truncated").asBoolean());
+            assertEquals(64, row.path("name_sha256").asText().length());
+        }
+        assertNotEquals(rows.get(1).path("name_sha256").asText(), rows.get(2).path("name_sha256").asText());
+    }
+
+    @Test
+    void variableDependenciesMarksClippedSourceLabelsWithoutSplittingUnicode() throws Exception {
+        var group = (JMeterTreeNode) root.getChildAt(0);
+        var sampler = (JMeterTreeNode) group.getChildAt(0);
+        sampler.getTestElement().setProperty("HTTPSampler.path", "/${account}");
+        var csv = new org.apache.jmeter.config.CSVDataSet();
+        String prefix = "𐐷".repeat(300);
+        csv.setName(prefix + "X");
+        csv.setProperty("variableNames", "account");
+        group.add(new JMeterTreeNode(csv, null));
+        var result = toolNamed(ReadToolHandlers.GET_VARIABLE_DEPENDENCIES)
+                .execute(args("element_id", "Test Plan/Thread Group/HTTP Request"));
+        assertTrue(result.isSuccess(), result.getMessage());
+        var report = new com.fasterxml.jackson.databind.ObjectMapper().readTree(result.getData());
+        var row = report.path("references").get(0);
+        assertEquals("account", row.path("name").asText());
+        assertEquals(prefix + "...", row.path("source_label").asText());
+        assertTrue(row.path("source_label_truncated").asBoolean());
+        assertTrue(report.path("truncated").asBoolean());
+        assertFalse(report.path("references_truncated").asBoolean());
+    }
+
+    @Test
     void variableDependenciesRejectsUnknownElement() {
         var result = toolNamed(ReadToolHandlers.GET_VARIABLE_DEPENDENCIES)
                 .execute(args("element_id", "Test Plan/Nope"));

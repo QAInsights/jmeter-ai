@@ -93,7 +93,7 @@ Check your plan locally with [Workload Preflight](#workload-preflight), extract 
 | 🎨 **Enhanced UI** | Give JMeter light and dark modes, an accent color, bundled fonts, zoom, tree search and a **Last run** table. Off by default, and it switches on without a restart. See [Enhanced UI](#-enhanced-ui). |
 | 🔔 **Audio Chime** | Optional sound notification when AI finishes responding. |
 | 🐾 **Companion Pet** | A draggable animated pet that reacts to your test runs: cheers on success, frowns on failures. Pick from quill, glim, peacock, or monkey. |
-| 🤖 **Agent Mode** | AI autonomously edits your test plan through 26 tools with API-backed Claude, OpenAI, Gemini, DeepSeek, Grok, OpenRouter, Meta Muse, or the ChatGPT/Codex, Claude Code, and OpenCode CLI providers. |
+| 🤖 **Agent Mode** | AI autonomously edits your test plan through 27 tools with API-backed Claude, OpenAI, Gemini, DeepSeek, Grok, OpenRouter, Meta Muse, or the ChatGPT/Codex, Claude Code, and OpenCode CLI providers. |
 | 💬 **Agent questions** | When the agent needs information it cannot read from the plan, it shows a question card with option buttons, checkboxes, and a text field, then continues the same run with your answer. |
 | 📥 **API spec and HAR import** | Attach an OpenAPI 3 or Swagger 2 description or a browser `.har` recording in Agent Mode, and the agent adds its requests as HTTP Request samplers through Plan review. See [Import an API spec or HAR](#import-an-api-spec-or-har). |
 | 🔗 **Connectors** | Let the agent read Grafana metrics for the exact time a load test ran, and work with GitHub, Slack, Jira or any MCP server, with a confirmation before anything is changed. See [Connectors](#-connectors). |
@@ -941,7 +941,7 @@ See [Agent settings](docs/configuration.md#agent-settings) for approval defaults
 
 ### Available Tools
 
-The agent has 26 tools at its disposal. Jev Smart Routing can advertise a focused subset for one request, but all tools remain available through the standard fallback:
+The agent has 27 tools at its disposal. Jev Smart Routing can advertise a focused subset for one request, but all tools remain available through the standard fallback:
 
 **Read**
 
@@ -949,7 +949,7 @@ The agent has 26 tools at its disposal. Jev Smart Routing can advertise a focuse
 |------|--------------|
 | `get_tree_state` | Returns the full test-plan tree with element names, types, and enabled state. |
 | `get_element_config` | Returns all properties of a specific element. |
-| `get_variable_dependencies` | Given an element ID, lists literal variable references and candidate source labels. Read-only: no values or file reads; verifies declarations, not runtime availability. |
+| `get_variable_dependencies` | Given an element ID, lists literal variable references and candidate source labels. Read-only: no values or file reads; identifies candidate declarations, not runtime availability. Returns up to 100 references. |
 | `get_element_children` | Returns the children of a specific element. |
 | `get_element_schema` | Returns the property schema and allowed values for an element type. |
 | `list_java_sampler_clients` | Lists loadable Java Request clients, including clients on the current Test Plan's classpath. |
@@ -1001,6 +1001,16 @@ Before a plugin-initiated run, `run_test`, `get_test_results`, Make it pass, and
 |------|--------------|
 | `ask_user` | Shows up to four questions in a [question card](#questions-from-the-agent), each with up to six options, optional multiple choice, and a text field, then returns your answers. Chat panel only. |
 | `import_requests` | Adds the requests of an attached OpenAPI/Swagger document or HAR recording as HTTP Request samplers in one step: a new Thread Group with HTTP Request Defaults, or under a parent you name. Takes an optional selection and target host. Chat panel only. |
+
+#### Inspect variable dependencies through Agent Mode or MCP
+
+Call `get_variable_dependencies` with an `element_id` from `get_tree_state`.
+The result counts distinct literal references and returns at most 100 candidate sources.
+`references_truncated` means additional references were omitted. `truncated` also
+covers shortened labels. Names up to 300 Unicode code points are exact; longer
+names appear as `name_preview` and `name_sha256` with `name_truncated: true`,
+never as a misleading literal `name`. A shortened source label is marked with
+`source_label_truncated: true`. These are static findings, not a replay guarantee.
 
 #### Parameterize values through Agent Mode or MCP
 

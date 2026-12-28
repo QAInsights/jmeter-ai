@@ -147,6 +147,48 @@ class HeadlessPlanSessionTest {
     }
 
     @Test
+    void mcpVariableDependenciesDoesNotChangeNativePlan() throws Exception {
+        HeadlessPlanSession session = new HeadlessPlanSession();
+        JMeterTreeNode plan = (JMeterTreeNode) session.root().getChildAt(0);
+        JMeterTreeNode group = insert(session, new ThreadGroup(), "Users", plan);
+        Arguments variables = new Arguments();
+        variables.addArgument("account", "private-test-value");
+        insert(session, variables, "Shared variables", plan);
+        HTTPSamplerProxy request = new HTTPSamplerProxy();
+        request.setMethod("GET");
+        request.setDomain("example.test");
+        request.setPath("/${account}/${missing}");
+        var requestNode = insert(session, request, "Get account", group);
+        HeaderManager headers = new HeaderManager();
+        headers.add(new Header("Authorization", "secret-header"));
+        insert(session, headers, "Headers", requestNode);
+        String beforeJmx = session.serializeJmx();
+        JsonNode beforeTree = session.snapshotJson(null).path("root");
+        boolean beforeDirty = session.isDirty();
+
+        var protocol = new org.qainsights.jmeter.ai.mcpserver.McpServerProtocol(
+                session.createToolRegistry(null, null, null), Set.of(),
+                (name, arguments) -> { throw new AssertionError("Read tool must not prompt"); }, "test");
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        JsonNode response = protocol.handle(json.readTree("""
+                {"jsonrpc":"2.0","id":42,"method":"tools/call","params":{
+                  "name":"get_variable_dependencies","arguments":{"element_id":"Test Plan/Users/Get account"}}}
+                """));
+        JsonNode payload = response.path("result");
+        assertFalse(payload.path("isError").asBoolean(true), response.toString());
+        String resultText = payload.path("content").get(0).path("text").asText();
+        assertFalse(resultText.contains("private-test-value"));
+        assertFalse(resultText.contains("secret-header"));
+        JsonNode rows = json.readTree(resultText).path("references");
+        assertEquals("account", rows.get(0).path("name").asText());
+        assertEquals("declared_candidate", rows.get(0).path("status").asText());
+        assertEquals("no_static_source_found", rows.get(1).path("status").asText());
+        assertEquals(beforeJmx, session.serializeJmx(), "MCP lookup must preserve all serialized properties and structure");
+        assertEquals(beforeTree, session.snapshotJson(null).path("root"));
+        assertEquals(beforeDirty, session.isDirty());
+    }
+
+    @Test
     void snapshotShowsPendingChangesInTheirProposedPosition() {
         HeadlessPlanSession session = new HeadlessPlanSession();
         JMeterTreeNode plan = (JMeterTreeNode) session.root().getChildAt(0);
