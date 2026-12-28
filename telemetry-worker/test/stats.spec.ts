@@ -174,6 +174,8 @@ describe("extended stats", () => {
 		expect(html).toContain('class="line s0"');
 		expect(html).toContain('class="line s1"');
 		expect(html).toContain('class="line s2"');
+		expect(html).toContain('pointer-events="none"');
+		expect(html.indexOf('class="line-hit"')).toBeLessThan(html.indexOf('class="line s0"'));
 		expect(html).toContain(`<td>${day(0)}</td><td>1,300</td><td>250</td><td>1,550</td>`);
 		expect(html).toContain("Token usage reported by plugins (30d)");
 		expect(html).toContain("<td>Input tokens</td><td>1,800</td>");

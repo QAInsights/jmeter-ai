@@ -799,7 +799,7 @@ function lineChart(days: string[], series: Series[], label: string): string {
 	).join("");
 	const lines = series.map((s, k) => {
 		const points = s.values.map((v, i) => `${x(i)},${y(v)}`).join(" ");
-		return `<polyline class="line s${s.cls ?? k}" points="${points}" vector-effect="non-scaling-stroke"/>`;
+		return `<polyline class="line s${s.cls ?? k}" points="${points}" vector-effect="non-scaling-stroke" pointer-events="none"/>`;
 	}).join("");
 	const hits = days.map((d, i) => {
 		const detail = series.map(s => `\n${s.name}: ${fmt(s.values[i])}`).join("");
@@ -810,7 +810,7 @@ function lineChart(days: string[], series: Series[], label: string): string {
 	const yLabels = ticks.map(v => `<span style="bottom:${(v / top) * 100}%">${compact(v)}</span>`).join("");
 	const xLabels = [0, Math.floor((n - 1) / 2), n - 1].map(i => `<span>${esc(shortDay(days[i]))}</span>`).join("");
 	return `<div class="chart" role="img" aria-label="${esc(label)}"><div class="y-axis">${yLabels}</div>`
-		+ `<svg viewBox="0 0 ${n * 10} 100" preserveAspectRatio="none" aria-hidden="true">${grid}${lines}${hits}</svg>`
+		+ `<svg viewBox="0 0 ${n * 10} 100" preserveAspectRatio="none" aria-hidden="true">${grid}${hits}${lines}</svg>`
 		+ `<div class="x-axis">${xLabels}</div></div>`;
 }
 
