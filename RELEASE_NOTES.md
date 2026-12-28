@@ -1,22 +1,19 @@
-## Feather Wand - JMeter AI Agent v4.2.0
+## Feather Wand - JMeter AI Agent v4.2.1
 
 ### What's new
 
-- **Chaos Test.** Break an app in Kubernetes with Chaos Mesh while your JMeter test runs, and find out whether the SLA held. You get p95 and errors before, during and after the fault, and a verdict of Passed, Failed or Inconclusive that never uses AI. Open it from **Run > Chaos Test...** or type `@chaos 300 ms delay on payment for 2 min`.
-- **Find the breaking point.** Raise a network delay, packet loss or CPU load level by level and see the last level that held for each request.
-- **Load from JMeter servers.** Send the load from your `remote_hosts` while your machine controls the fault. The servers do not need Feather Wand.
-- **Chaos tests in CI.** Run the same test with `java -jar jmeter-agent-4.2.0.jar chaos` and get an exit code your pipeline can act on.
-- **Explain.** Ask the AI model you selected for likely causes and what to check next. In Agent mode it can also read Grafana through Connectors.
-- **Enhanced UI.** Give JMeter itself light and dark modes, an accent color, bundled fonts, zoom, tree search, a ramp-up preview and a **Last run** table. Turn it on from the wand icon in the menu bar, without a restart.
-
-Chaos Test and Enhanced UI are both off by default. For Chaos Test, set `jmeter.ai.chaos.enabled=true` and list the allowed namespaces in `jmeter.ai.chaos.namespaces`. You need Chaos Mesh in a test cluster and `kubectl` on your PATH. Clusters and namespaces that look like production are refused.
+- **A better Last run table.** The Enhanced UI footer now clears or aggregates results, shows richer visuals, and lists Transaction Controllers alongside samplers.
+- **Mac appearance, tuned.** Appearance controls preview the JMeter theme live and stay at the top right above a docked chat. The full-width Mac toolbar hides while Agent View detaches the workspace, and native Add menu entries match the Enhanced UI tree icons.
+- **Accent-aware icons.** Settings and quick replies pick up your accent color, with a new Record pill.
+- **Stronger auto-correlation.** Correlation now handles numeric IDs, built-in patterns, JSON extractors, and reuse across headers or the raw body.
 
 ### Improvements and fixes
 
-- **Icon-only toolbar button.** The Feather Wand button in the JMeter toolbar shows its shortcut in a tooltip.
-- **Exact times for connectors.** The agent queries the times you give it, instead of always using the last run.
-- **Windows upgrades.** The README explains how to update while the headless daemon is in use.
+- **Footer layout.** The expanded footer is capped relative to the workspace so its header stays visible, never overlaps the results header on narrow widths, and scrolls horizontally when the table columns are wider.
+- **Keyboard navigation.** Row navigation and the Shift+F10 context menu shortcut work in the Last run table again, and row actions keep table focus.
+- **Fresh results.** Stale footer results clear when you switch or close test plans, redacted sampler and transaction labels locate correctly in the tree, and aggregate history survives the first save of an untitled plan.
+- **Save handling.** The saved TestPlanContext is captured synchronously, the active plan rebinds on Save As, and the context menu no longer erases results.
+- **Theme refresh.** Last run components pick up light or dark switches immediately, Appearance opens centered over Settings, and About recenters on opening.
+- **Error detail.** A soft-failure response code is no longer cited as the JMeter error detail.
 
-[Setup and full guide](https://github.com/QAInsights/jmeter-ai#chaos-details)
-
-[Full comparison with v4.1.1](https://github.com/QAInsights/jmeter-ai/compare/v4.1.1...v4.2.0)
+[Full comparison with v4.2.0](https://github.com/QAInsights/jmeter-ai/compare/v4.2.0...v4.2.1)
