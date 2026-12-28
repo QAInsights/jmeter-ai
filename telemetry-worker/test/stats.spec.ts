@@ -150,21 +150,36 @@ describe("extended stats", () => {
 	it("sums plugin-reported token usage in the 30 day window", async () => {
 		await insertPing("a", day(0));
 		await insertPing("b", day(5));
+		await insertPing("c", day(0));
 		await insertPing("old", day(40));
 		await insertPing("none", day(1));
 		await env.DB.prepare("UPDATE pings SET input_tokens = 1000, output_tokens = 200 WHERE install_id = 'a'").run();
 		await env.DB.prepare("UPDATE pings SET input_tokens = 500, output_tokens = 100 WHERE install_id = 'b'").run();
+		await env.DB.prepare("UPDATE pings SET input_tokens = 300, output_tokens = 50 WHERE install_id = 'c'").run();
 		await env.DB.prepare("UPDATE pings SET input_tokens = 9000, output_tokens = 900 WHERE install_id = 'old'").run();
 
 		const s = await (await stats(`/v1/stats?token=${TOKEN}`)).json() as any;
 
-		expect(s.tokenUsage).toEqual({ inputTokens: 1500, outputTokens: 300, totalTokens: 1800, installs: 2 });
+		expect(s.tokenUsage).toEqual({ inputTokens: 1800, outputTokens: 350, totalTokens: 2150, installs: 3 });
+		expect(s.tokenDaily).toEqual([
+			{ day: day(5), inputTokens: 500, outputTokens: 100, totalTokens: 600 },
+			{ day: day(0), inputTokens: 1300, outputTokens: 250, totalTokens: 1550 },
+		]);
 		const html = await (await stats(`/stats?token=${TOKEN}`)).text();
+		expect(html).toContain("Token usage trend (30d)");
+		expect(html).toContain("Total, input and output tokens per day");
+		expect(html).toContain("Total tokens</span>");
+		expect(html).toContain("Input tokens</span>");
+		expect(html).toContain("Output tokens</span>");
+		expect(html).toContain('class="line s0"');
+		expect(html).toContain('class="line s1"');
+		expect(html).toContain('class="line s2"');
+		expect(html).toContain(`<td>${day(0)}</td><td>1,300</td><td>250</td><td>1,550</td>`);
 		expect(html).toContain("Token usage reported by plugins (30d)");
-		expect(html).toContain("<td>Input tokens</td><td>1,500</td>");
-		expect(html).toContain("<td>Output tokens</td><td>300</td>");
-		expect(html).toContain("<td>Total tokens</td><td>1,800</td>");
-		expect(html).toContain("<td>Installs reporting usage</td><td>2</td>");
+		expect(html).toContain("<td>Input tokens</td><td>1,800</td>");
+		expect(html).toContain("<td>Output tokens</td><td>350</td>");
+		expect(html).toContain("<td>Total tokens</td><td>2,150</td>");
+		expect(html).toContain("<td>Installs reporting usage</td><td>3</td>");
 	});
 
 	it("adds an Other column to the adoption table beyond the six most common versions", async () => {

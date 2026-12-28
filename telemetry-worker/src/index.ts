@@ -580,6 +580,17 @@ async function gatherStats(env: Env): Promise<Record<string, unknown>> {
 		inputTokens: number; outputTokens: number; totalTokens: number; installs: number;
 	}>();
 
+	const tokenDaily = (await env.DB.prepare(
+		`SELECT day,
+		        COALESCE(SUM(input_tokens), 0) AS inputTokens,
+		        COALESCE(SUM(output_tokens), 0) AS outputTokens,
+		        COALESCE(SUM(COALESCE(input_tokens, 0) + COALESCE(output_tokens, 0)), 0) AS totalTokens
+		 FROM pings
+		 WHERE day >= ? AND ${REAL}
+		   AND COALESCE(input_tokens, 0) + COALESCE(output_tokens, 0) > 0
+		 GROUP BY day ORDER BY day`
+	).bind(mauSince).all<StatsRow>()).results;
+
 	const versionAdoption = (await env.DB.prepare(
 		`SELECT day, plugin_version AS version, COUNT(DISTINCT install_id) AS installs
 		 FROM pings WHERE day >= ? AND ${REAL} GROUP BY day, plugin_version ORDER BY day, installs DESC`
@@ -599,6 +610,7 @@ async function gatherStats(env: Env): Promise<Record<string, unknown>> {
 		activationByCohort,
 		engagement: { messages: messagers?.total ?? 0, messagingInstalls: messagers?.installs ?? 0, activeInstalls: mau },
 		tokenUsage: tokenUsage ?? { inputTokens: 0, outputTokens: 0, totalTokens: 0, installs: 0 },
+		tokenDaily,
 		dailyActive, newInstalls, retention, versionAdoption,
 		breakdowns: {
 			pluginVersion: pluginVersions,
@@ -773,6 +785,35 @@ function barChart(days: string[], series: Series[], label: string): string {
 		+ `<div class="x-axis">${xLabels}</div></div>`;
 }
 
+/** Multi-series daily line chart; x positions match the bar charts' 10-unit day slots. */
+function lineChart(days: string[], series: Series[], label: string): string {
+	const n = days.length;
+	const peak = Math.max(0, ...series.flatMap(s => s.values));
+	const { top, step } = axis(peak);
+	const x = (i: number) => i * 10 + 5;
+	const y = (v: number) => 100 - (v / top) * 100;
+	const ticks: number[] = [];
+	for (let v = 0; v <= top; v += step) ticks.push(v);
+	const grid = ticks.map(v =>
+		`<line x1="0" x2="${n * 10}" y1="${y(v)}" y2="${y(v)}" class="${v === 0 ? "base" : "rule"}" vector-effect="non-scaling-stroke"/>`
+	).join("");
+	const lines = series.map((s, k) => {
+		const points = s.values.map((v, i) => `${x(i)},${y(v)}`).join(" ");
+		return `<polyline class="line s${s.cls ?? k}" points="${points}" vector-effect="non-scaling-stroke"/>`;
+	}).join("");
+	const hits = days.map((d, i) => {
+		const detail = series.map(s => `\n${s.name}: ${fmt(s.values[i])}`).join("");
+		return `<g class="line-hit"><title>${esc(`${shortDay(d)}${detail}`)}</title>`
+			+ `<rect class="hit" x="${i * 10}" y="0" width="10" height="100"/></g>`;
+	}).join("");
+	const compact = (v: number) => Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(v);
+	const yLabels = ticks.map(v => `<span style="bottom:${(v / top) * 100}%">${compact(v)}</span>`).join("");
+	const xLabels = [0, Math.floor((n - 1) / 2), n - 1].map(i => `<span>${esc(shortDay(days[i]))}</span>`).join("");
+	return `<div class="chart" role="img" aria-label="${esc(label)}"><div class="y-axis">${yLabels}</div>`
+		+ `<svg viewBox="0 0 ${n * 10} 100" preserveAspectRatio="none" aria-hidden="true">${grid}${lines}${hits}</svg>`
+		+ `<div class="x-axis">${xLabels}</div></div>`;
+}
+
 function chartCard(title: string, meta: string, chart: string, details: string, legend = ""): string {
 	return `<section class="card wide"><div class="card-head"><h2>${esc(title)}</h2><span class="card-meta">${meta}</span></div>`
 		+ `${legend}${chart}<details><summary>Show the numbers</summary><div class="table-wrap">${details}</div></details></section>`;
@@ -786,6 +827,31 @@ function dailyCard(title: string, today: string, list: StatsRow[]): string {
 	const meta = `Peak <b>${fmt(Math.max(0, ...values))}</b><span class="dot"></span>Daily average <b>${(total / days.length).toFixed(1)}</b>`;
 	return chartCard(title, meta, barChart(days, [{ name: "Installs", values }], title),
 		tableHtml(["Day", "Installs"], list.map(r => [r.day, r.installs])));
+}
+
+/** Total, input and output tokens per day, filling quiet days with zero so gaps read as gaps. */
+function tokenTrendCard(today: string, list: StatsRow[]): string {
+	const byDay = new Map(list.map(r => [String(r.day), {
+		input: Number(r.inputTokens),
+		output: Number(r.outputTokens),
+	}]));
+	const days = lastDays(today, 30);
+	const input = days.map(d => byDay.get(d)?.input ?? 0);
+	const output = days.map(d => byDay.get(d)?.output ?? 0);
+	const total = days.map((_, i) => input[i] + output[i]);
+	const series: Series[] = [
+		{ name: "Total", values: total, cls: "0" },
+		{ name: "Input", values: input, cls: "1" },
+		{ name: "Output", values: output, cls: "2" },
+	];
+	const sum = total.reduce((a, b) => a + b, 0);
+	const meta = `Peak total <b>${fmt(Math.max(0, ...total))}</b><span class="dot"></span>Daily average total <b>${fmt(Math.round(sum / days.length))}</b>`;
+	const legend = `<div class="legend">${series.map((s, k) =>
+		`<span><i class="swatch s${s.cls ?? k}"></i>${esc(s.name)} tokens</span>`).join("")}</div>`;
+	const rows = days.map((d, i) => [d, input[i], output[i], total[i]]);
+	return chartCard("Token usage trend (30d)", meta,
+		lineChart(days, series, "Total, input and output tokens per day"),
+		tableHtml(["Day", "Input tokens", "Output tokens", "Total tokens"], rows), legend);
 }
 
 /** Installs per day stacked by plugin version (the 6 most common, the rest as Other), with the pivot table. */
@@ -913,8 +979,16 @@ td.empty { color: var(--faint); text-align: center !important; padding: 20px 18p
 .chart .rule { stroke: var(--line); stroke-width: 1; }
 .chart .base { stroke: var(--line-strong); stroke-width: 1; }
 .chart .hit { fill: transparent; }
-.chart .bar:hover .hit { fill: var(--sunken); }
+.chart .bar:hover .hit, .chart .line-hit:hover .hit { fill: var(--sunken); }
 .chart .bar:hover .seg { opacity: .85; }
+.chart .line { fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.chart .line.s0 { stroke: var(--s0); stroke-width: 2.2; }
+.chart .line.s1 { stroke: var(--s1); }
+.chart .line.s2 { stroke: var(--s2); }
+.chart .line.s3 { stroke: var(--s3); }
+.chart .line.s4 { stroke: var(--s4); }
+.chart .line.s5 { stroke: var(--s5); }
+.chart .line.sx { stroke: var(--sx); }
 .x-axis { grid-column: 2; display: flex; justify-content: space-between; font-size: 11px; color: var(--faint); padding-top: 8px; }
 .seg.s0 { fill: var(--s0); } .seg.s1 { fill: var(--s1); } .seg.s2 { fill: var(--s2); }
 .seg.s3 { fill: var(--s3); } .seg.s4 { fill: var(--s4); } .seg.s5 { fill: var(--s5); } .seg.sx { fill: var(--sx); }
@@ -1102,6 +1176,7 @@ ${breakdown("JSR223 Refactor provider setting (30d)", "Provider setting", bd.pro
 ${table("Provider setup funnel (30d)", ["Event", "Option", "Outcome", "Total", "Installs"], setupRows, { numFrom: 4, span2: true })}
 ${table("Model picker (30d)", usageHead("Action"), usageRows(picker, "picker_"))}`)}
 ${group("usage", "Usage", "Feature counters and aggregate token usage summed over the window.", `
+${tokenTrendCard(today, s.tokenDaily as StatsRow[])}
 ${table("Token usage reported by plugins (30d)", ["Metric", "Value"], [
 	["Input tokens", tokens.inputTokens],
 	["Output tokens", tokens.outputTokens],
