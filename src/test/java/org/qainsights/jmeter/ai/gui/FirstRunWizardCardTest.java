@@ -4,10 +4,15 @@ import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Container;
 import java.awt.Font;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
+import javax.accessibility.AccessibleAction;
 import javax.accessibility.AccessibleContext;
 import javax.accessibility.AccessibleRole;
 import javax.accessibility.AccessibleState;
@@ -126,6 +131,49 @@ class FirstRunWizardCardTest {
     }
 
     @Test
+    void demoCardRunsDemoInOneActivationAndOnlyReselectsAfterACustomUrl() throws Exception {
+        FutureTask<Void> body = new FutureTask<>(() -> {
+            List<FirstRunTarget> runs = new ArrayList<>();
+            FirstRunWizardCard card = new FirstRunWizardCard(
+                    new FirstRunWizardCard.State(
+                            FirstRunWizardCard.Step.TARGET, false, false, "Free", true, false,
+                            FirstRunTarget.demoTarget()),
+                    new Font(Font.DIALOG, Font.PLAIN, 13),
+                    () -> { },
+                    () -> { },
+                    s -> { },
+                    (choice, target) -> runs.add(target));
+            AccessibleContext demoCardContext = findDemoCardContext(card);
+            assertNotNull(demoCardContext);
+            assertEquals(AccessibleRole.PUSH_BUTTON, demoCardContext.getAccessibleRole());
+            assertFalse(demoCardContext.getAccessibleStateSet().contains(AccessibleState.CHECKED));
+            AccessibleAction demoCard = demoCardContext.getAccessibleAction();
+            assertEquals("Run demo", demoCard.getAccessibleActionDescription(0));
+            assertEquals("Run demo", card.buildAndRunButton().getText());
+
+            demoCard.doAccessibleAction(0);
+            assertEquals(1, runs.size());
+            assertEquals(FirstRunTarget.Kind.DEMO, runs.get(0).kind());
+
+            for (String typed : new String[] {"https://api.example.com", "javascript:alert(1)", "  "}) {
+                card.urlTextField().setText(typed);
+                assertEquals(AccessibleRole.RADIO_BUTTON, demoCardContext.getAccessibleRole());
+                assertEquals("Select option", demoCard.getAccessibleActionDescription(0));
+                assertEquals(typed.isBlank() ? "Run demo" : "Build & Run", card.buildAndRunButton().getText());
+                demoCard.doAccessibleAction(0);
+                assertEquals("", card.urlTextField().getText());
+                assertEquals(AccessibleRole.PUSH_BUTTON, demoCardContext.getAccessibleRole());
+                assertEquals("Run demo", demoCard.getAccessibleActionDescription(0));
+                assertEquals("Run demo", card.buildAndRunButton().getText());
+                assertEquals(1, runs.size());
+            }
+            return null;
+        });
+        SwingUtilities.invokeLater(body);
+        body.get(30, TimeUnit.SECONDS);
+    }
+
+    @Test
     void adaptsToNarrow320pxWidthZoomAndThemeSwitchesWithoutClipping() throws Exception {
         var previousLaf = UIManager.getLookAndFeel();
         var previousTheme = LafManager.getTheme();
@@ -186,6 +234,24 @@ class FirstRunWizardCardTest {
                 layoutRecursively(container);
             }
         }
+    }
+
+    private static AccessibleContext findDemoCardContext(Container root) {
+        for (Component child : root.getComponents()) {
+            AccessibleContext ac = child.getAccessibleContext();
+            if (ac != null && ac.getAccessibleRole() == AccessibleRole.PUSH_BUTTON
+                    && ac.getAccessibleAction() != null
+                    && "Run demo".equals(ac.getAccessibleAction().getAccessibleActionDescription(0))) {
+                return ac;
+            }
+            if (child instanceof Container container) {
+                AccessibleContext nested = findDemoCardContext(container);
+                if (nested != null) {
+                    return nested;
+                }
+            }
+        }
+        return null;
     }
 
     private static AccessibleContext findSelectedRadioCardContext(Container root) {
