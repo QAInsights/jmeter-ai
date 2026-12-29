@@ -2,16 +2,20 @@ package org.qainsights.jmeter.ai.smoke;
 
 import java.lang.ref.WeakReference;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.PriorityQueue;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.stream.Collectors;
 import org.apache.jmeter.assertions.AssertionResult;
 import org.apache.jmeter.samplers.SampleResult;
 import org.qainsights.jmeter.ai.service.session.TestPlanContext;
@@ -39,7 +43,7 @@ final class SmokeRunCapture {
     private final Timings overall = new Timings(MAX_RUN_TIMINGS);
     private final Map<String, SamplerStats> labels = new LinkedHashMap<>();
     private final Map<String, TransactionStats> transactions = new LinkedHashMap<>();
-    private final Map<String, Integer> transactionPlanOrder = new HashMap<>();
+    private final Map<String, Set<String>> transactionAncestors = new LinkedHashMap<>();
     private final ThreadLocal<WeakReference<SampleResult>> correctedDefaultTransaction = new ThreadLocal<>();
     private long usersStarted;
     private int activeThreads;
@@ -111,9 +115,19 @@ final class SmokeRunCapture {
         return snapshot(timedOut, false);
     }
 
-    synchronized void registerTransactionOrder(String name) {
+    synchronized void registerTransactionHierarchy(String name) {
+        registerTransactionHierarchy(name, List.of());
+    }
+
+    synchronized void registerTransactionHierarchy(String name, List<String> ancestors) {
         String label = clean(name);
-        transactionPlanOrder.putIfAbsent(label, transactionPlanOrder.size());
+        Set<String> lineage = transactionAncestors.computeIfAbsent(label, ignored -> new LinkedHashSet<>());
+        for (String ancestor : ancestors) {
+            String cleanAncestor = clean(ancestor);
+            if (!cleanAncestor.equals(label)) {
+                lineage.add(cleanAncestor);
+            }
+        }
     }
 
     synchronized void recordTransaction(SampleResult result, FailingRequest failure) {
@@ -187,17 +201,84 @@ final class SmokeRunCapture {
         List<Sampler> failures = samplers.stream().filter(sampler -> sampler.failures() > 0)
                 .sorted(Comparator.comparingLong(Sampler::failures).reversed().thenComparing(Sampler::label))
                 .limit(5).toList();
-        List<Transaction> orderedTransactions = transactions.entrySet().stream()
-                .filter(entry -> entry.getValue().timings.count > 0)
-                .sorted(Comparator
-                        .<Map.Entry<String, TransactionStats>>comparingLong(entry -> entry.getValue().firstStartTime)
-                        .thenComparingInt(entry -> transactionPlanOrder.getOrDefault(entry.getKey(), Integer.MAX_VALUE)))
-                .map(entry -> entry.getValue().snapshot(entry.getKey()))
-                .toList();
+        List<Transaction> orderedTransactions = transactionSnapshots();
         return new SmokeRunSnapshot(id, plan, source, startedAt, overall.count, usersStarted,
                 peakActiveThreads, jmeterErrors, softFailures, timedOut, stopped, overall.snapshot(true), samplers,
                 failures, untrackedSamples, orderedTransactions, untrackedTransactions,
                 hasTransactionFailures);
+    }
+
+    private List<Transaction> transactionSnapshots() {
+        List<Map.Entry<String, TransactionStats>> byStart = transactions.entrySet().stream()
+                .filter(entry -> entry.getValue().timings.count > 0)
+                .sorted(Comparator.comparingLong(entry -> entry.getValue().firstStartTime))
+                .collect(Collectors.toCollection(ArrayList::new));
+        List<Transaction> ordered = new ArrayList<>(byStart.size());
+        int index = 0;
+        while (index < byStart.size()) {
+            int end = index + 1;
+            long start = byStart.get(index).getValue().firstStartTime;
+            while (end < byStart.size() && byStart.get(end).getValue().firstStartTime == start) {
+                end++;
+            }
+            for (Map.Entry<String, TransactionStats> entry : stableTieOrder(byStart.subList(index, end))) {
+                ordered.add(entry.getValue().snapshot(entry.getKey()));
+            }
+            index = end;
+        }
+        return ordered;
+    }
+
+    /** Stable topological order: ancestors lead descendants, while unrelated ties keep first-recorded order. */
+    private List<Map.Entry<String, TransactionStats>> stableTieOrder(List<Map.Entry<String, TransactionStats>> tied) {
+        int count = tied.size();
+        if (count < 2) {
+            return tied;
+        }
+        boolean[][] before = new boolean[count][count];
+        int[] incoming = new int[count];
+        for (int ancestor = 0; ancestor < count; ancestor++) {
+            for (int descendant = 0; descendant < count; descendant++) {
+                if (ancestor != descendant && isAncestor(tied.get(ancestor).getKey(), tied.get(descendant).getKey())
+                        && !before[descendant][ancestor]) {
+                    before[ancestor][descendant] = true;
+                    incoming[descendant]++;
+                }
+            }
+        }
+
+        PriorityQueue<Integer> ready = new PriorityQueue<>();
+        for (int index = 0; index < count; index++) {
+            if (incoming[index] == 0) {
+                ready.add(index);
+            }
+        }
+        List<Map.Entry<String, TransactionStats>> ordered = new ArrayList<>(count);
+        boolean[] emitted = new boolean[count];
+        while (!ready.isEmpty()) {
+            int next = ready.poll();
+            emitted[next] = true;
+            ordered.add(tied.get(next));
+            for (int descendant = 0; descendant < count; descendant++) {
+                if (before[next][descendant]) {
+                    before[next][descendant] = false;
+                    if (--incoming[descendant] == 0) {
+                        ready.add(descendant);
+                    }
+                }
+            }
+        }
+        // If ancestry registration is contradictory, keep the remaining rows in observed order.
+        for (int index = 0; index < count; index++) {
+            if (!emitted[index]) {
+                ordered.add(tied.get(index));
+            }
+        }
+        return ordered;
+    }
+
+    private boolean isAncestor(String ancestor, String descendant) {
+        return transactionAncestors.getOrDefault(descendant, Set.of()).contains(ancestor);
     }
 
     static String clean(String value) {

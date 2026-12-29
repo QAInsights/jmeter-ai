@@ -184,18 +184,34 @@ class SmokeRunCaptureTest {
     @Test
     void preservesTransactionStartOrderAndOuterBeforeInnerForNestedTransactions() {
         var capture = new SmokeRunCapture(TestPlanContext.NONE, Source.MANUAL);
-        capture.registerTransactionOrder("Z-Checkout");
-        capture.registerTransactionOrder("A-Payment");
-        capture.registerTransactionOrder("B-Confirmation");
+        capture.registerTransactionHierarchy("Z-Checkout");
+        capture.registerTransactionHierarchy("A-Payment", List.of("Z-Checkout"));
+        capture.registerTransactionHierarchy("B-Confirmation");
 
         long base = 1_700_000_000_000L;
         // Inner transaction completes before outer transaction, even sharing the same start millisecond
         capture.recordTransaction(sampleAt("A-Payment", base, 15, true, "200"), null);
         capture.recordTransaction(sampleAt("Z-Checkout", base, 30, true, "200"), null);
-        capture.recordTransaction(sampleAt("B-Confirmation", base + 50, 10, true, "200"), null);
+        capture.recordTransaction(sampleAt("B-Confirmation", base, 10, true, "200"), null);
 
         var snapshot = capture.snapshot(false);
         assertEquals(List.of("Z-Checkout", "A-Payment", "B-Confirmation"),
+                snapshot.transactions().stream().map(SmokeRunSnapshot.Transaction::label).toList());
+    }
+
+    @Test
+    void preservesObservedOrderForTiedShuffledSiblingTransactions() {
+        var capture = new SmokeRunCapture(TestPlanContext.NONE, Source.MANUAL);
+        capture.registerTransactionHierarchy("A-FirstInPlan");
+        capture.registerTransactionHierarchy("B-SecondInPlan");
+
+        long base = 1_700_000_000_000L;
+        // A Random Order Controller can execute B before A even when A appears first in the plan.
+        capture.recordTransaction(sampleAt("B-SecondInPlan", base, 10, true, "200"), null);
+        capture.recordTransaction(sampleAt("A-FirstInPlan", base, 10, true, "200"), null);
+
+        var snapshot = capture.snapshot(false);
+        assertEquals(List.of("B-SecondInPlan", "A-FirstInPlan"),
                 snapshot.transactions().stream().map(SmokeRunSnapshot.Transaction::label).toList());
     }
 

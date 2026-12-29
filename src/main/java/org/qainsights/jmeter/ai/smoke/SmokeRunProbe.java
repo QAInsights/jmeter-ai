@@ -1,5 +1,7 @@
 package org.qainsights.jmeter.ai.smoke;
 
+import java.util.ArrayList;
+import java.util.List;
 import org.apache.jmeter.control.TransactionController;
 import org.apache.jmeter.engine.util.NoThreadClone;
 import org.apache.jmeter.samplers.SampleEvent;
@@ -38,23 +40,26 @@ public final class SmokeRunProbe extends AbstractTestElement implements SampleLi
                 }
                 SmokeRunProbe probe = new SmokeRunProbe(new SmokeRunCapture(plan, source, phases));
                 subtree.add(probe);
-                attachDefaultTransactionListeners(subtree, probe.capture);
+                attachDefaultTransactionListeners(subtree, probe.capture, List.of());
                 return probe;
             }
         }
         return null;
     }
 
-    private static void attachDefaultTransactionListeners(HashTree tree, SmokeRunCapture capture) {
+    private static void attachDefaultTransactionListeners(HashTree tree, SmokeRunCapture capture, List<String> ancestors) {
         for (Object key : tree.list()) {
             HashTree subtree = tree.getTree(key);
+            List<String> nestedAncestors = ancestors;
             if (key instanceof TransactionController controller) {
-                capture.registerTransactionOrder(controller.getName());
+                capture.registerTransactionHierarchy(controller.getName(), ancestors);
                 if (!controller.isGenerateParentSample()) {
                     subtree.add(new DefaultTransactionFailures(controller.getName(), capture));
                 }
+                nestedAncestors = new ArrayList<>(ancestors);
+                nestedAncestors.add(controller.getName());
             }
-            attachDefaultTransactionListeners(subtree, capture);
+            attachDefaultTransactionListeners(subtree, capture, nestedAncestors);
         }
     }
 
