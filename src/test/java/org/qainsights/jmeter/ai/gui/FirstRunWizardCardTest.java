@@ -4,10 +4,15 @@ import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Container;
 import java.awt.Font;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
+import javax.accessibility.AccessibleAction;
 import javax.accessibility.AccessibleContext;
 import javax.accessibility.AccessibleRole;
 import javax.accessibility.AccessibleState;
@@ -123,6 +128,40 @@ class FirstRunWizardCardTest {
             assertEquals("api.example.com", chosenTarget.get().host());
             assertEquals("/v1/ping", chosenTarget.get().path());
         });
+    }
+
+    @Test
+    void demoCardRunsDemoInOneActivationAndOnlyReselectsAfterACustomUrl() throws Exception {
+        FutureTask<Void> body = new FutureTask<>(() -> {
+            List<FirstRunTarget> runs = new ArrayList<>();
+            FirstRunWizardCard card = new FirstRunWizardCard(
+                    new FirstRunWizardCard.State(
+                            FirstRunWizardCard.Step.TARGET, false, false, "Free", true, false,
+                            FirstRunTarget.demoTarget()),
+                    new Font(Font.DIALOG, Font.PLAIN, 13),
+                    () -> { },
+                    () -> { },
+                    s -> { },
+                    (choice, target) -> runs.add(target));
+            AccessibleAction demoCard = findSelectedRadioCardContext(card).getAccessibleAction();
+            assertEquals("Run demo", card.buildAndRunButton().getText());
+
+            demoCard.doAccessibleAction(0);
+            assertEquals(1, runs.size());
+            assertEquals(FirstRunTarget.Kind.DEMO, runs.get(0).kind());
+
+            for (String typed : new String[] {"https://api.example.com", "javascript:alert(1)", "  "}) {
+                card.urlTextField().setText(typed);
+                assertEquals(typed.isBlank() ? "Run demo" : "Build & Run", card.buildAndRunButton().getText());
+                demoCard.doAccessibleAction(0);
+                assertEquals("", card.urlTextField().getText());
+                assertEquals("Run demo", card.buildAndRunButton().getText());
+                assertEquals(1, runs.size());
+            }
+            return null;
+        });
+        SwingUtilities.invokeLater(body);
+        body.get(30, TimeUnit.SECONDS);
     }
 
     @Test
