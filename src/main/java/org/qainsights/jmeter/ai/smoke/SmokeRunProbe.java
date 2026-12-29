@@ -48,8 +48,11 @@ public final class SmokeRunProbe extends AbstractTestElement implements SampleLi
     private static void attachDefaultTransactionListeners(HashTree tree, SmokeRunCapture capture) {
         for (Object key : tree.list()) {
             HashTree subtree = tree.getTree(key);
-            if (key instanceof TransactionController controller && !controller.isGenerateParentSample()) {
-                subtree.add(new DefaultTransactionFailures(controller.getName(), capture));
+            if (key instanceof TransactionController controller) {
+                capture.registerTransactionOrder(controller.getName());
+                if (!controller.isGenerateParentSample()) {
+                    subtree.add(new DefaultTransactionFailures(controller.getName(), capture));
+                }
             }
             attachDefaultTransactionListeners(subtree, capture);
         }

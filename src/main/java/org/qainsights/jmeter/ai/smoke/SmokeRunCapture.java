@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -36,8 +37,9 @@ final class SmokeRunCapture {
     private final UUID id = UUID.randomUUID();
     private final Instant startedAt = Instant.now();
     private final Timings overall = new Timings(MAX_RUN_TIMINGS);
-    private final Map<String, SamplerStats> labels = new HashMap<>();
-    private final Map<String, TransactionStats> transactions = new HashMap<>();
+    private final Map<String, SamplerStats> labels = new LinkedHashMap<>();
+    private final Map<String, TransactionStats> transactions = new LinkedHashMap<>();
+    private final Map<String, Integer> transactionPlanOrder = new HashMap<>();
     private final ThreadLocal<WeakReference<SampleResult>> correctedDefaultTransaction = new ThreadLocal<>();
     private long usersStarted;
     private int activeThreads;
@@ -109,6 +111,11 @@ final class SmokeRunCapture {
         return snapshot(timedOut, false);
     }
 
+    synchronized void registerTransactionOrder(String name) {
+        String label = clean(name);
+        transactionPlanOrder.putIfAbsent(label, transactionPlanOrder.size());
+    }
+
     synchronized void recordTransaction(SampleResult result, FailingRequest failure) {
         boolean failed = !result.isSuccessful() || failure != null;
         hasTransactionFailures |= failed;
@@ -120,6 +127,7 @@ final class SmokeRunCapture {
             untrackedTransactions++;
             return;
         }
+        transaction.recordStartTime(result.getStartTime());
         transaction.timings.record(result.getTime());
         if (failed) {
             transaction.errors++;
@@ -175,17 +183,20 @@ final class SmokeRunCapture {
     synchronized SmokeRunSnapshot snapshot(boolean timedOut, boolean stopped) {
         List<Sampler> samplers = labels.entrySet().stream()
                 .map(entry -> entry.getValue().snapshot(entry.getKey()))
-                .sorted(Comparator.comparing(Sampler::label))
                 .toList();
         List<Sampler> failures = samplers.stream().filter(sampler -> sampler.failures() > 0)
                 .sorted(Comparator.comparingLong(Sampler::failures).reversed().thenComparing(Sampler::label))
                 .limit(5).toList();
+        List<Transaction> orderedTransactions = transactions.entrySet().stream()
+                .filter(entry -> entry.getValue().timings.count > 0)
+                .sorted(Comparator
+                        .<Map.Entry<String, TransactionStats>>comparingLong(entry -> entry.getValue().firstStartTime)
+                        .thenComparingInt(entry -> transactionPlanOrder.getOrDefault(entry.getKey(), Integer.MAX_VALUE)))
+                .map(entry -> entry.getValue().snapshot(entry.getKey()))
+                .toList();
         return new SmokeRunSnapshot(id, plan, source, startedAt, overall.count, usersStarted,
                 peakActiveThreads, jmeterErrors, softFailures, timedOut, stopped, overall.snapshot(true), samplers,
-                failures, untrackedSamples, transactions.entrySet().stream()
-                        .filter(entry -> entry.getValue().timings.count > 0)
-                        .map(entry -> entry.getValue().snapshot(entry.getKey()))
-                        .sorted(Comparator.comparing(Transaction::label)).toList(), untrackedTransactions,
+                failures, untrackedSamples, orderedTransactions, untrackedTransactions,
                 hasTransactionFailures);
     }
 
@@ -243,8 +254,15 @@ final class SmokeRunCapture {
 
     private static final class TransactionStats {
         private final Timings timings = new Timings(MAX_SAMPLER_TIMINGS);
+        private long firstStartTime = Long.MAX_VALUE;
         private long errors;
         private FailingRequest failure;
+
+        void recordStartTime(long startTime) {
+            if (startTime < firstStartTime) {
+                firstStartTime = startTime;
+            }
+        }
 
         void recordFailure(FailingRequest request) {
             if (request != null && (failure == null || (failure.firstAssertionMessage().isBlank()

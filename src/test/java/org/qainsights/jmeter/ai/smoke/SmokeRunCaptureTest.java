@@ -168,8 +168,43 @@ class SmokeRunCaptureTest {
         assertEquals(List.of(snapshot), received);
     }
 
+    @Test
+    void preservesExecutionOrderForSamplersInsteadOfSortingAlphabetically() {
+        var capture = new SmokeRunCapture(TestPlanContext.NONE, Source.MANUAL);
+        capture.record(sample("POST /api/login", 73, true, "200"), false);
+        capture.record(sample("JSR223 Sampler - Print extractedToken", 18, true, "200"), false);
+        capture.record(sample("GET /api/profile", 42, true, "200"), false);
+        capture.record(sample("POST /api/login", 65, true, "200"), false);
+
+        var snapshot = capture.snapshot(false);
+        assertEquals(List.of("POST /api/login", "JSR223 Sampler - Print extractedToken", "GET /api/profile"),
+                snapshot.samplers().stream().map(Sampler::label).toList());
+    }
+
+    @Test
+    void preservesTransactionStartOrderAndOuterBeforeInnerForNestedTransactions() {
+        var capture = new SmokeRunCapture(TestPlanContext.NONE, Source.MANUAL);
+        capture.registerTransactionOrder("Z-Checkout");
+        capture.registerTransactionOrder("A-Payment");
+        capture.registerTransactionOrder("B-Confirmation");
+
+        long base = 1_700_000_000_000L;
+        // Inner transaction completes before outer transaction, even sharing the same start millisecond
+        capture.recordTransaction(sampleAt("A-Payment", base, 15, true, "200"), null);
+        capture.recordTransaction(sampleAt("Z-Checkout", base, 30, true, "200"), null);
+        capture.recordTransaction(sampleAt("B-Confirmation", base + 50, 10, true, "200"), null);
+
+        var snapshot = capture.snapshot(false);
+        assertEquals(List.of("Z-Checkout", "A-Payment", "B-Confirmation"),
+                snapshot.transactions().stream().map(SmokeRunSnapshot.Transaction::label).toList());
+    }
+
     private static SampleResult sample(String label, long time, boolean success, String code) {
-        var sample = new SampleResult(System.currentTimeMillis(), time);
+        return sampleAt(label, System.currentTimeMillis(), time, success, code);
+    }
+
+    private static SampleResult sampleAt(String label, long startTime, long time, boolean success, String code) {
+        var sample = new SampleResult(startTime, time);
         sample.setSampleLabel(label);
         sample.setResponseCode(code);
         sample.setSuccessful(success);
