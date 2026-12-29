@@ -564,7 +564,25 @@ public final class PlanPeekDetails {
         return List.copyOf(names);
     }
 
-    private static List<VariableUse> variables(JMeterTreeNode node, JMeterTreeNode root) {
+    /**
+     * Statically identifies literal variable references and candidate sources for one element.
+     * A confirmed declaration is not proof that it executes or produces a value during replay.
+     * CSV header candidates are inferred without opening the file.
+     */
+    public static List<VariableUse> variables(JMeterTreeNode node, JMeterTreeNode root) {
+        return inspectVariables(node, root, Integer.MAX_VALUE).references();
+    }
+
+    public record VariableInspection(int count, List<VariableUse> references) {}
+
+    /**
+     * Counts all distinct references but resolves source candidates only for the requested prefix.
+     * The same preorder snapshot is reused for those lookups.
+     */
+    public static VariableInspection inspectVariables(JMeterTreeNode node, JMeterTreeNode root, int limit) {
+        if (limit < 0) {
+            throw new IllegalArgumentException("limit must not be negative");
+        }
         LinkedHashSet<String> references = new LinkedHashSet<>();
         TestElement element = node.getTestElement();
         if (element != null) {
@@ -573,11 +591,13 @@ public final class PlanPeekDetails {
                 collectReferences(properties.next(), references);
             }
         }
-        List<VariableUse> variables = new ArrayList<>(references.size());
-        for (String name : references) {
-            variables.add(findSource(name, node, root));
+        if (references.isEmpty() || limit == 0) {
+            return new VariableInspection(references.size(), List.of());
         }
-        return List.copyOf(variables);
+        List<JMeterTreeNode> preorder = root == null ? List.of() : collectPreorder(root);
+        List<VariableUse> variables = references.stream().limit(limit)
+                .map(name -> findSource(name, node, root, preorder)).toList();
+        return new VariableInspection(references.size(), variables);
     }
 
     private static void collectReferences(JMeterProperty property, Set<String> references) {
@@ -632,8 +652,9 @@ public final class PlanPeekDetails {
     private record ResolvedSource(JMeterTreeNode node, boolean headerFallback) {
     }
 
-    private static VariableUse findSource(String name, JMeterTreeNode node, JMeterTreeNode root) {
-        ResolvedSource resolved = findBestSourceNode(name, node, root);
+    private static VariableUse findSource(String name, JMeterTreeNode node, JMeterTreeNode root,
+                                          List<JMeterTreeNode> preorder) {
+        ResolvedSource resolved = findBestSourceNode(name, node, root, preorder);
         if (resolved == null) {
             return new VariableUse(name, null, Confidence.UNDEFINED);
         }
@@ -751,7 +772,7 @@ public final class PlanPeekDetails {
     private static boolean isEnabledInTree(JMeterTreeNode node) {
         for (JMeterTreeNode current = node; current != null;
                 current = current.getParent() instanceof JMeterTreeNode parent ? parent : null) {
-            if (!current.isEnabled()) {
+            if (current.getTestElement() != null && !current.isEnabled()) {
                 return false;
             }
         }

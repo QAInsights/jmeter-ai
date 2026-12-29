@@ -56,6 +56,7 @@ class AgentToolRegistryTest {
         assertTrue(registry.isRegistered(ApplyCorrelationHandler.APPLY_CORRELATION));
         assertTrue(registry.isRegistered(ParameterizeValuesHandler.PARAMETERIZE_VALUES));
         assertTrue(JMeterAgent.destructiveTools().contains(ImportPlanContentHandler.IMPORT_PLAN_CONTENT));
-        assertEquals(24, registry.size());
+        assertTrue(registry.isRegistered(ReadToolHandlers.GET_VARIABLE_DEPENDENCIES));
+        assertEquals(25, registry.size());
     }
 }

@@ -26,7 +26,7 @@ class AgentToolPacksTest {
             ReadToolHandlers.GET_ELEMENT_CONFIG,
             ReadToolHandlers.GET_ELEMENT_CHILDREN,
             ReadToolHandlers.GET_ELEMENT_SCHEMA,
-            ReadToolHandlers.LIST_JAVA_SAMPLER_CLIENTS);
+            ReadToolHandlers.LIST_JAVA_SAMPLER_CLIENTS, ReadToolHandlers.GET_VARIABLE_DEPENDENCIES);
 
     @Test
     void specializedPacksContainReadToolsAndExpectedSpecialists() {

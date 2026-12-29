@@ -1,10 +1,16 @@
 package org.qainsights.jmeter.ai.agent.tool.handlers;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 import org.apache.jmeter.gui.GuiPackage;
 import org.apache.jmeter.gui.tree.JMeterTreeModel;
@@ -22,6 +28,7 @@ import org.qainsights.jmeter.ai.agent.tool.Tool;
 import org.qainsights.jmeter.ai.agent.tool.ToolParameter;
 import org.qainsights.jmeter.ai.agent.tool.ToolResult;
 import org.qainsights.jmeter.ai.agent.tool.ToolSpec;
+import org.qainsights.jmeter.ai.gui.PlanPeekDetails;
 
 /**
  * Read-only agent tools: {@code get_tree_state}, {@code get_element_config},
@@ -36,6 +43,7 @@ public final class ReadToolHandlers {
     public static final String GET_ELEMENT_CHILDREN = "get_element_children";
     public static final String GET_ELEMENT_SCHEMA = "get_element_schema";
     public static final String LIST_JAVA_SAMPLER_CLIENTS = "list_java_sampler_clients";
+    public static final String GET_VARIABLE_DEPENDENCIES = "get_variable_dependencies";
 
     public static final String ERR_NO_TEST_PLAN = "no_test_plan";
     public static final String ERR_ELEMENT_NOT_FOUND = "element_not_found";
@@ -43,6 +51,7 @@ public final class ReadToolHandlers {
 
     private static final int DEFAULT_DEPTH = 2;
     private static final int MAX_VALUE_CHARS = 300;
+    private static final int MAX_VARIABLE_REFERENCES = 100;
 
     /** Supplies the current tree root; abstracted so tests need no live GuiPackage. */
     @FunctionalInterface
@@ -86,7 +95,79 @@ public final class ReadToolHandlers {
     /** All read tools, ready to register in a {@code ToolRegistry}. */
     public List<Tool> tools() {
         return Arrays.asList(treeStateTool(), elementConfigTool(), elementChildrenTool(), elementSchemaTool(),
-                javaSamplerClientsTool());
+                javaSamplerClientsTool(), variableDependenciesTool());
+    }
+
+    private Tool variableDependenciesTool() {
+        ToolSpec spec = ToolSpec.builder(GET_VARIABLE_DEPENDENCIES)
+                .description("Inspect literal variable references on one plan element and their candidate "
+                        + "sources using Plan Peek's scoping rules. No variable values, CSV contents, "
+                        + "execution or writes. Candidate declarations are not proof of runtime availability. "
+                        + "At most 100 references are returned; long identifiers use an explicit preview and digest.")
+                .addParameter(idParam())
+                .build();
+        return tool(spec, args -> {
+            JMeterTreeNode root = treeProvider.getRoot();
+            if (root == null) {
+                return ToolResult.error(ERR_NO_TEST_PLAN, "No test plan is currently open.");
+            }
+            JMeterTreeNode node = resolver.resolve(root, string(args.get("element_id")));
+            if (node == null) {
+                return ToolResult.error(ERR_ELEMENT_NOT_FOUND, "Element not found. Call get_tree_state for current ids.");
+            }
+            var inspection = PlanPeekDetails.inspectVariables(node, root, MAX_VARIABLE_REFERENCES);
+            var result = new ObjectMapper().createObjectNode();
+            result.put("analysis", "Static candidates only; runtime control flow, functions, scripts and CSV headers require verification.");
+            result.put("count", inspection.count());
+            boolean referencesTruncated = inspection.count() > inspection.references().size();
+            result.put("references_truncated", referencesTruncated);
+            boolean truncated = referencesTruncated;
+            var rows = result.putArray("references");
+            for (PlanPeekDetails.VariableUse use : inspection.references()) {
+                var row = rows.addObject();
+                if (isLongLabel(use.name())) {
+                    // A clipped preview is not the exact identifier. The full digest distinguishes
+                    // names with a shared prefix without returning arbitrarily long text.
+                    row.put("name_preview", limitLabel(use.name()));
+                    row.put("name_sha256", identifierDigest(use.name()));
+                    row.put("name_truncated", true);
+                    truncated = true;
+                } else {
+                    row.put("name", use.name());
+                }
+                row.put("status", switch (use.confidence()) {
+                    case CONFIRMED -> "declared_candidate";
+                    case POSSIBLE -> "possible_csv_header";
+                    case UNDEFINED -> "no_static_source_found";
+                });
+                if (use.source() != null) {
+                    row.put("source_label", limitLabel(use.source()));
+                    if (isLongLabel(use.source())) {
+                        row.put("source_label_truncated", true);
+                        truncated = true;
+                    }
+                }
+            }
+            result.put("truncated", truncated);
+            return ToolResult.ok(result.toString());
+        });
+    }
+
+    private static boolean isLongLabel(String label) {
+        return label.codePointCount(0, label.length()) > MAX_VALUE_CHARS;
+    }
+
+    private static String limitLabel(String label) {
+        return isLongLabel(label) ? label.substring(0, label.offsetByCodePoints(0, MAX_VALUE_CHARS)) + "..." : label;
+    }
+
+    private static String identifierDigest(String name) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(name.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 unavailable", e);
+        }
     }
 
     private Tool javaSamplerClientsTool() {

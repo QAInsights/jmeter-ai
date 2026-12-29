@@ -35,7 +35,8 @@ final class StagedPlanTools {
         return ReadToolHandlers.GET_TREE_STATE.equals(name)
                 || ReadToolHandlers.GET_ELEMENT_CONFIG.equals(name)
                 || ReadToolHandlers.GET_ELEMENT_CHILDREN.equals(name)
-                || ReadToolHandlers.LIST_JAVA_SAMPLER_CLIENTS.equals(name);
+                || ReadToolHandlers.LIST_JAVA_SAMPLER_CLIENTS.equals(name)
+                || ReadToolHandlers.GET_VARIABLE_DEPENDENCIES.equals(name);
     }
 
     static Support support(String name) {
