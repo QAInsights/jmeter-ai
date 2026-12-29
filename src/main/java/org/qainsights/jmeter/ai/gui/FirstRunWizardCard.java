@@ -380,7 +380,11 @@ final class FirstRunWizardCard extends DsCard {
 
     private void onUrlChanged() {
         String raw = urlTextField.getText();
+        boolean empty = raw == null || raw.isEmpty();
         boolean blank = raw == null || raw.isBlank();
+        demoTargetCard.setAccessibleActionMode(
+                empty ? AccessibleRole.PUSH_BUTTON : AccessibleRole.RADIO_BUTTON,
+                empty ? "Run demo" : "Select option");
         clearUrlButton.setVisible(!blank);
         buildAndRunButton.setText(blank ? "Run demo" : "Build & Run");
         if (blank) {
@@ -670,6 +674,8 @@ final class FirstRunWizardCard extends DsCard {
         private boolean selected;
         private boolean hovered;
         private boolean keyboardFocus;
+        private AccessibleRole accessibleRole = AccessibleRole.RADIO_BUTTON;
+        private String accessibleActionDescription = "Select option";
 
         SelectableOptionCard(
                 String title,
@@ -883,16 +889,21 @@ final class FirstRunWizardCard extends DsCard {
             return accessibleContext;
         }
 
+        void setAccessibleActionMode(AccessibleRole role, String actionDescription) {
+            this.accessibleRole = role != null ? role : AccessibleRole.RADIO_BUTTON;
+            this.accessibleActionDescription = actionDescription != null ? actionDescription : "Select option";
+        }
+
         private final class AccessibleOptionCard extends AccessibleJPanel implements AccessibleAction {
             @Override
             public AccessibleRole getAccessibleRole() {
-                return AccessibleRole.RADIO_BUTTON;
+                return accessibleRole;
             }
 
             @Override
             public AccessibleStateSet getAccessibleStateSet() {
                 AccessibleStateSet states = super.getAccessibleStateSet();
-                if (selected) {
+                if (selected && accessibleRole == AccessibleRole.RADIO_BUTTON) {
                     states.add(AccessibleState.SELECTED);
                     states.add(AccessibleState.CHECKED);
                 }
@@ -911,7 +922,7 @@ final class FirstRunWizardCard extends DsCard {
 
             @Override
             public String getAccessibleActionDescription(int i) {
-                return i == 0 ? "Select option" : null;
+                return i == 0 ? accessibleActionDescription : null;
             }
 
             @Override
