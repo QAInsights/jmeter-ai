@@ -168,8 +168,77 @@ class SmokeRunCaptureTest {
         assertEquals(List.of(snapshot), received);
     }
 
+    @Test
+    void preservesExecutionOrderForSamplersInsteadOfSortingAlphabetically() {
+        var capture = new SmokeRunCapture(TestPlanContext.NONE, Source.MANUAL);
+        capture.record(sample("POST /api/login", 73, true, "200"), false);
+        capture.record(sample("JSR223 Sampler - Print extractedToken", 18, true, "200"), false);
+        capture.record(sample("GET /api/profile", 42, true, "200"), false);
+        capture.record(sample("POST /api/login", 65, true, "200"), false);
+
+        var snapshot = capture.snapshot(false);
+        assertEquals(List.of("POST /api/login", "JSR223 Sampler - Print extractedToken", "GET /api/profile"),
+                snapshot.samplers().stream().map(Sampler::label).toList());
+    }
+
+    @Test
+    void preservesTransactionStartOrderAndOuterBeforeInnerForNestedTransactions() {
+        var capture = new SmokeRunCapture(TestPlanContext.NONE, Source.MANUAL);
+        capture.registerTransactionHierarchy("Z-Checkout");
+        capture.registerTransactionHierarchy("A-Payment", List.of("Z-Checkout"));
+        capture.registerTransactionHierarchy("B-Confirmation");
+
+        long base = 1_700_000_000_000L;
+        // Inner transaction completes before outer transaction, even sharing the same start millisecond
+        capture.recordTransaction(sampleAt("A-Payment", base, 15, true, "200"), null);
+        capture.recordTransaction(sampleAt("Z-Checkout", base, 30, true, "200"), null);
+        capture.recordTransaction(sampleAt("B-Confirmation", base, 10, true, "200"), null);
+
+        var snapshot = capture.snapshot(false);
+        assertEquals(List.of("Z-Checkout", "A-Payment", "B-Confirmation"),
+                snapshot.transactions().stream().map(SmokeRunSnapshot.Transaction::label).toList());
+    }
+
+    @Test
+    void preservesObservedOrderForTiedShuffledSiblingTransactions() {
+        var capture = new SmokeRunCapture(TestPlanContext.NONE, Source.MANUAL);
+        capture.registerTransactionHierarchy("A-FirstInPlan");
+        capture.registerTransactionHierarchy("B-SecondInPlan");
+
+        long base = 1_700_000_000_000L;
+        // A Random Order Controller can execute B before A even when A appears first in the plan.
+        capture.recordTransaction(sampleAt("B-SecondInPlan", base, 10, true, "200"), null);
+        capture.recordTransaction(sampleAt("A-FirstInPlan", base, 10, true, "200"), null);
+
+        var snapshot = capture.snapshot(false);
+        assertEquals(List.of("B-SecondInPlan", "A-FirstInPlan"),
+                snapshot.transactions().stream().map(SmokeRunSnapshot.Transaction::label).toList());
+    }
+
+    @Test
+    void ignoresAncestryWhenDuplicateLabelsMakeTheRelationshipAmbiguous() {
+        var capture = new SmokeRunCapture(TestPlanContext.NONE, Source.MANUAL);
+        capture.registerTransactionHierarchy("A-Sibling");
+        capture.registerTransactionHierarchy("B-Sibling");
+        // An unexecuted branch elsewhere in the plan reuses both labels as parent and child.
+        capture.registerTransactionHierarchy("B-Sibling");
+        capture.registerTransactionHierarchy("A-Sibling", List.of("B-Sibling"));
+
+        long base = 1_700_000_000_000L;
+        capture.recordTransaction(sampleAt("A-Sibling", base, 10, true, "200"), null);
+        capture.recordTransaction(sampleAt("B-Sibling", base, 10, true, "200"), null);
+
+        var snapshot = capture.snapshot(false);
+        assertEquals(List.of("A-Sibling", "B-Sibling"),
+                snapshot.transactions().stream().map(SmokeRunSnapshot.Transaction::label).toList());
+    }
+
     private static SampleResult sample(String label, long time, boolean success, String code) {
-        var sample = new SampleResult(System.currentTimeMillis(), time);
+        return sampleAt(label, System.currentTimeMillis(), time, success, code);
+    }
+
+    private static SampleResult sampleAt(String label, long startTime, long time, boolean success, String code) {
+        var sample = new SampleResult(startTime, time);
         sample.setSampleLabel(label);
         sample.setResponseCode(code);
         sample.setSuccessful(success);

@@ -2,15 +2,20 @@ package org.qainsights.jmeter.ai.smoke;
 
 import java.lang.ref.WeakReference;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.PriorityQueue;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.stream.Collectors;
 import org.apache.jmeter.assertions.AssertionResult;
 import org.apache.jmeter.samplers.SampleResult;
 import org.qainsights.jmeter.ai.service.session.TestPlanContext;
@@ -36,8 +41,10 @@ final class SmokeRunCapture {
     private final UUID id = UUID.randomUUID();
     private final Instant startedAt = Instant.now();
     private final Timings overall = new Timings(MAX_RUN_TIMINGS);
-    private final Map<String, SamplerStats> labels = new HashMap<>();
-    private final Map<String, TransactionStats> transactions = new HashMap<>();
+    private final Map<String, SamplerStats> labels = new LinkedHashMap<>();
+    private final Map<String, TransactionStats> transactions = new LinkedHashMap<>();
+    private final Map<String, Set<String>> transactionAncestors = new LinkedHashMap<>();
+    private final Map<String, Integer> transactionOccurrences = new LinkedHashMap<>();
     private final ThreadLocal<WeakReference<SampleResult>> correctedDefaultTransaction = new ThreadLocal<>();
     private long usersStarted;
     private int activeThreads;
@@ -109,6 +116,22 @@ final class SmokeRunCapture {
         return snapshot(timedOut, false);
     }
 
+    synchronized void registerTransactionHierarchy(String name) {
+        registerTransactionHierarchy(name, List.of());
+    }
+
+    synchronized void registerTransactionHierarchy(String name, List<String> ancestors) {
+        String label = clean(name);
+        transactionOccurrences.merge(label, 1, Integer::sum);
+        Set<String> lineage = transactionAncestors.computeIfAbsent(label, ignored -> new LinkedHashSet<>());
+        for (String ancestor : ancestors) {
+            String cleanAncestor = clean(ancestor);
+            if (!cleanAncestor.equals(label)) {
+                lineage.add(cleanAncestor);
+            }
+        }
+    }
+
     synchronized void recordTransaction(SampleResult result, FailingRequest failure) {
         boolean failed = !result.isSuccessful() || failure != null;
         hasTransactionFailures |= failed;
@@ -120,6 +143,7 @@ final class SmokeRunCapture {
             untrackedTransactions++;
             return;
         }
+        transaction.recordStartTime(result.getStartTime());
         transaction.timings.record(result.getTime());
         if (failed) {
             transaction.errors++;
@@ -175,18 +199,92 @@ final class SmokeRunCapture {
     synchronized SmokeRunSnapshot snapshot(boolean timedOut, boolean stopped) {
         List<Sampler> samplers = labels.entrySet().stream()
                 .map(entry -> entry.getValue().snapshot(entry.getKey()))
-                .sorted(Comparator.comparing(Sampler::label))
                 .toList();
         List<Sampler> failures = samplers.stream().filter(sampler -> sampler.failures() > 0)
                 .sorted(Comparator.comparingLong(Sampler::failures).reversed().thenComparing(Sampler::label))
                 .limit(5).toList();
+        List<Transaction> orderedTransactions = transactionSnapshots();
         return new SmokeRunSnapshot(id, plan, source, startedAt, overall.count, usersStarted,
                 peakActiveThreads, jmeterErrors, softFailures, timedOut, stopped, overall.snapshot(true), samplers,
-                failures, untrackedSamples, transactions.entrySet().stream()
-                        .filter(entry -> entry.getValue().timings.count > 0)
-                        .map(entry -> entry.getValue().snapshot(entry.getKey()))
-                        .sorted(Comparator.comparing(Transaction::label)).toList(), untrackedTransactions,
+                failures, untrackedSamples, orderedTransactions, untrackedTransactions,
                 hasTransactionFailures);
+    }
+
+    private List<Transaction> transactionSnapshots() {
+        List<Map.Entry<String, TransactionStats>> byStart = transactions.entrySet().stream()
+                .filter(entry -> entry.getValue().timings.count > 0)
+                .sorted(Comparator.comparingLong(entry -> entry.getValue().firstStartTime))
+                .collect(Collectors.toCollection(ArrayList::new));
+        List<Transaction> ordered = new ArrayList<>(byStart.size());
+        int index = 0;
+        while (index < byStart.size()) {
+            int end = index + 1;
+            long start = byStart.get(index).getValue().firstStartTime;
+            while (end < byStart.size() && byStart.get(end).getValue().firstStartTime == start) {
+                end++;
+            }
+            for (Map.Entry<String, TransactionStats> entry : stableTieOrder(byStart.subList(index, end))) {
+                ordered.add(entry.getValue().snapshot(entry.getKey()));
+            }
+            index = end;
+        }
+        return ordered;
+    }
+
+    /** Stable topological order: ancestors lead descendants, while unrelated ties keep first-recorded order. */
+    private List<Map.Entry<String, TransactionStats>> stableTieOrder(List<Map.Entry<String, TransactionStats>> tied) {
+        int count = tied.size();
+        if (count < 2) {
+            return tied;
+        }
+        boolean[][] before = new boolean[count][count];
+        int[] incoming = new int[count];
+        for (int ancestor = 0; ancestor < count; ancestor++) {
+            for (int descendant = 0; descendant < count; descendant++) {
+                if (ancestor != descendant && isAncestor(tied.get(ancestor).getKey(), tied.get(descendant).getKey())
+                        && !before[descendant][ancestor]) {
+                    before[ancestor][descendant] = true;
+                    incoming[descendant]++;
+                }
+            }
+        }
+
+        PriorityQueue<Integer> ready = new PriorityQueue<>();
+        for (int index = 0; index < count; index++) {
+            if (incoming[index] == 0) {
+                ready.add(index);
+            }
+        }
+        List<Map.Entry<String, TransactionStats>> ordered = new ArrayList<>(count);
+        boolean[] emitted = new boolean[count];
+        while (!ready.isEmpty()) {
+            int next = ready.poll();
+            emitted[next] = true;
+            ordered.add(tied.get(next));
+            for (int descendant = 0; descendant < count; descendant++) {
+                if (before[next][descendant]) {
+                    before[next][descendant] = false;
+                    if (--incoming[descendant] == 0) {
+                        ready.add(descendant);
+                    }
+                }
+            }
+        }
+        // If ancestry registration is contradictory, keep the remaining rows in observed order.
+        for (int index = 0; index < count; index++) {
+            if (!emitted[index]) {
+                ordered.add(tied.get(index));
+            }
+        }
+        return ordered;
+    }
+
+    private boolean isAncestor(String ancestor, String descendant) {
+        if (transactionOccurrences.getOrDefault(ancestor, 0) != 1
+                || transactionOccurrences.getOrDefault(descendant, 0) != 1) {
+            return false;
+        }
+        return transactionAncestors.getOrDefault(descendant, Set.of()).contains(ancestor);
     }
 
     static String clean(String value) {
@@ -243,8 +341,15 @@ final class SmokeRunCapture {
 
     private static final class TransactionStats {
         private final Timings timings = new Timings(MAX_SAMPLER_TIMINGS);
+        private long firstStartTime = Long.MAX_VALUE;
         private long errors;
         private FailingRequest failure;
+
+        void recordStartTime(long startTime) {
+            if (startTime < firstStartTime) {
+                firstStartTime = startTime;
+            }
+        }
 
         void recordFailure(FailingRequest request) {
             if (request != null && (failure == null || (failure.firstAssertionMessage().isBlank()

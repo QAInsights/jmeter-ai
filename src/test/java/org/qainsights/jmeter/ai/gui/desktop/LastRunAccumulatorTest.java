@@ -274,6 +274,24 @@ class LastRunAccumulatorTest {
         assertTrue(prompt.contains("POST /pay (500)"));
     }
 
+    @Test
+    void preservesExecutionOrderAcrossModes() {
+        var login = sampler("POST /api/login", 1, 0, constantHistogram(73, 1));
+        var jsr = sampler("JSR223 Sampler - Print extractedToken", 1, 0, constantHistogram(18, 1));
+        var logout = sampler("DELETE /api/session", 1, 0, constantHistogram(25, 1));
+
+        var acc = new LastRunAccumulator(true);
+        acc.record(snapshot(PLAN_A, List.of(login, jsr), List.of()));
+        acc.record(snapshot(PLAN_A, List.of(login, jsr, logout), List.of()));
+
+        assertEquals(List.of("POST /api/login", "JSR223 Sampler - Print extractedToken", "DELETE /api/session"),
+                acc.summary().requests().stream().map(RowView::label).toList());
+
+        acc.setAggregate(false);
+        assertEquals(List.of("POST /api/login", "JSR223 Sampler - Print extractedToken", "DELETE /api/session"),
+                acc.summary().requests().stream().map(RowView::label).toList());
+    }
+
     private static LatencyHistogram rangeHistogram(int from, int to) {
         LatencyHistogram h = new LatencyHistogram();
         for (int i = from; i <= to; i++) {
