@@ -44,6 +44,7 @@ final class SmokeRunCapture {
     private final Map<String, SamplerStats> labels = new LinkedHashMap<>();
     private final Map<String, TransactionStats> transactions = new LinkedHashMap<>();
     private final Map<String, Set<String>> transactionAncestors = new LinkedHashMap<>();
+    private final Map<String, Integer> transactionOccurrences = new LinkedHashMap<>();
     private final ThreadLocal<WeakReference<SampleResult>> correctedDefaultTransaction = new ThreadLocal<>();
     private long usersStarted;
     private int activeThreads;
@@ -121,6 +122,7 @@ final class SmokeRunCapture {
 
     synchronized void registerTransactionHierarchy(String name, List<String> ancestors) {
         String label = clean(name);
+        transactionOccurrences.merge(label, 1, Integer::sum);
         Set<String> lineage = transactionAncestors.computeIfAbsent(label, ignored -> new LinkedHashSet<>());
         for (String ancestor : ancestors) {
             String cleanAncestor = clean(ancestor);
@@ -278,6 +280,10 @@ final class SmokeRunCapture {
     }
 
     private boolean isAncestor(String ancestor, String descendant) {
+        if (transactionOccurrences.getOrDefault(ancestor, 0) != 1
+                || transactionOccurrences.getOrDefault(descendant, 0) != 1) {
+            return false;
+        }
         return transactionAncestors.getOrDefault(descendant, Set.of()).contains(ancestor);
     }
 

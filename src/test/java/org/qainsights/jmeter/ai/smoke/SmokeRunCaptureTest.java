@@ -215,6 +215,24 @@ class SmokeRunCaptureTest {
                 snapshot.transactions().stream().map(SmokeRunSnapshot.Transaction::label).toList());
     }
 
+    @Test
+    void ignoresAncestryWhenDuplicateLabelsMakeTheRelationshipAmbiguous() {
+        var capture = new SmokeRunCapture(TestPlanContext.NONE, Source.MANUAL);
+        capture.registerTransactionHierarchy("A-Sibling");
+        capture.registerTransactionHierarchy("B-Sibling");
+        // An unexecuted branch elsewhere in the plan reuses both labels as parent and child.
+        capture.registerTransactionHierarchy("B-Sibling");
+        capture.registerTransactionHierarchy("A-Sibling", List.of("B-Sibling"));
+
+        long base = 1_700_000_000_000L;
+        capture.recordTransaction(sampleAt("A-Sibling", base, 10, true, "200"), null);
+        capture.recordTransaction(sampleAt("B-Sibling", base, 10, true, "200"), null);
+
+        var snapshot = capture.snapshot(false);
+        assertEquals(List.of("A-Sibling", "B-Sibling"),
+                snapshot.transactions().stream().map(SmokeRunSnapshot.Transaction::label).toList());
+    }
+
     private static SampleResult sample(String label, long time, boolean success, String code) {
         return sampleAt(label, System.currentTimeMillis(), time, success, code);
     }
