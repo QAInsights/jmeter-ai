@@ -64,6 +64,19 @@ public final class AgentsMd {
                 : Paths.get(System.getProperty("user.home"), ".jmeter-ai", "AGENTS.md");
     }
 
+    /**
+     * What the settings editor saw when it opened the file. A missing or empty
+     * file is not a failure. {@link #failed()} means the file is there but
+     * could not be read, so the editor must not save: a blank save would
+     * delete instructions the editor never loaded. Agent runs keep using
+     * {@link #load()}, which treats that same failure as no instructions.
+     */
+    public record EditorLoad(String content, String error) {
+        public boolean failed() {
+            return error != null;
+        }
+    }
+
     /** The file content, or an empty string when missing, blank or unreadable. */
     public static String load() {
         Path path = path();
@@ -79,9 +92,35 @@ public final class AgentsMd {
     }
 
     /**
-     * Writes the instructions back to disk (temp file + atomic move where
-     * supported). Blank content removes the file. Returns false when the
-     * write fails, leaving any previous file untouched.
+     * Reads the file for the settings editor. Missing and empty files return
+     * an empty {@link EditorLoad} that is not {@link EditorLoad#failed()}.
+     * A broken link, a directory, or a file that cannot be decoded (for
+     * example UTF-16) is a failure and leaves the path untouched.
+     */
+    public static EditorLoad loadForEditor() {
+        Path path = path();
+        try {
+            if (!Files.exists(path) && !Files.isSymbolicLink(path)) {
+                return new EditorLoad("", null);
+            }
+            if (!Files.isRegularFile(path)) {
+                log.warn("AGENTS.md at {} is not a readable file", path);
+                return new EditorLoad("", "Could not read AGENTS.md");
+            }
+            return new EditorLoad(Files.readString(path), null);
+        } catch (Exception e) {
+            log.warn("Could not read AGENTS.md at {} for editing", path, e);
+            return new EditorLoad("", "Could not read AGENTS.md");
+        }
+    }
+
+    /**
+     * Writes the instructions back to disk. Blank content removes the
+     * configured path; a symbolic link is removed and its target is left
+     * alone. A nonempty save follows an existing symbolic link and replaces
+     * the target, staging the bytes in a unique file beside that target so an
+     * existing sibling such as {@code AGENTS.md.tmp} is never overwritten.
+     * Returns false when the write fails, leaving any previous file untouched.
      */
     public static boolean save(String content) {
         Path path = path();
@@ -90,13 +129,24 @@ public final class AgentsMd {
                 Files.deleteIfExists(path);
                 return true;
             }
-            if (path.getParent() != null) {
-                Files.createDirectories(path.getParent());
+            Path destination = writeDestination(path);
+            if (Files.exists(destination) && !Files.isRegularFile(destination)) {
+                throw new IOException("AGENTS.md path is not a file: " + destination);
             }
-            Path tmp = path.resolveSibling(path.getFileName() + ".tmp");
-            Files.writeString(tmp, content);
-            moveReplacing(tmp, path);
-            return true;
+            Path parent = destination.getParent();
+            if (parent == null) {
+                parent = Path.of(".");
+            } else {
+                Files.createDirectories(parent);
+            }
+            Path tmp = Files.createTempFile(parent, ".agents-md-", ".tmp");
+            try {
+                Files.writeString(tmp, content);
+                moveReplacing(tmp, destination);
+                return true;
+            } finally {
+                deleteStaging(tmp);
+            }
         } catch (IOException e) {
             log.warn("Could not save AGENTS.md to {}", path, e);
             return false;
@@ -127,12 +177,26 @@ public final class AgentsMd {
         return systemPrompt + promptBlock();
     }
 
+    /** Existing symbolic links are followed so the link itself stays in place. */
+    private static Path writeDestination(Path path) throws IOException {
+        return Files.isSymbolicLink(path) ? path.toRealPath() : path;
+    }
+
     /** Atomic move where supported, plain replace otherwise (Windows / cross-volume). */
     private static void moveReplacing(Path tmp, Path target) throws IOException {
         try {
             Files.move(tmp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
         } catch (AtomicMoveNotSupportedException e) {
             Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+
+    /** A failed replace must not leave the staging file behind, and a cleanup failure must not hide a successful save. */
+    private static void deleteStaging(Path tmp) {
+        try {
+            Files.deleteIfExists(tmp);
+        } catch (IOException e) {
+            log.warn("Could not remove AGENTS.md staging file {}", tmp, e);
         }
     }
 }

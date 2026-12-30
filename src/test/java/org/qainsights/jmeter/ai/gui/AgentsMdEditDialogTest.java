@@ -1,6 +1,7 @@
 package org.qainsights.jmeter.ai.gui;
 
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.DisabledIfSystemProperty;
@@ -15,8 +16,13 @@ import java.awt.Component;
 import java.awt.Container;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.DosFileAttributeView;
+import java.nio.file.attribute.PosixFileAttributeView;
+import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -91,20 +97,63 @@ class AgentsMdEditDialogTest {
     @DisabledIfSystemProperty(named = "java.awt.headless", matches = "true")
     void failedSaveShowsErrorAndKeepsFileIntact() throws Exception {
         AgentsMd.save("original");
-        Files.createDirectory(tempDir.resolve("AGENTS.md.tmp"));
+        Path file = tempDir.resolve("AGENTS.md");
+        PosixFileAttributeView posix = Files.getFileAttributeView(tempDir, PosixFileAttributeView.class);
+        Set<PosixFilePermission> permissions = posix == null ? null : posix.readAttributes().permissions();
+        DosFileAttributeView dos = posix == null
+                ? Files.getFileAttributeView(file, DosFileAttributeView.class) : null;
+        if (posix != null) {
+            posix.setPermissions(PosixFilePermissions.fromString("r-x------"));
+            Assumptions.assumeFalse(Files.isWritable(tempDir), "directory stayed writable");
+        } else {
+            Assumptions.assumeTrue(dos != null, "no way to block the write");
+            dos.setReadOnly(true);
+        }
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                AgentsMdEditDialog dialog = new AgentsMdEditDialog(null);
+                try {
+                    findArea(dialog.getContentPane()).setText("replacement");
+                    button(dialog.getContentPane(), "Save").doClick();
+                    assertFalse(dialog.wasSaved());
+                    assertEquals("original", AgentsMd.load());
+                    assertTrue(labels(dialog.getContentPane()).stream()
+                            .anyMatch(text -> text.contains("Could not save AGENTS.md")));
+                } finally {
+                    dialog.dispose();
+                }
+            });
+        } finally {
+            if (posix != null) {
+                posix.setPermissions(permissions);
+            } else if (dos != null) {
+                dos.setReadOnly(false);
+            }
+        }
+    }
+
+    @Test
+    @DisabledIfSystemProperty(named = "java.awt.headless", matches = "true")
+    void unreadableFileDisablesSaveAndKeepsTheBytes() throws Exception {
+        Path file = tempDir.resolve("AGENTS.md");
+        byte[] original = new byte[] {(byte) 0xFF, (byte) 0xFE, 'h', 0};
+        Files.write(file, original);
         SwingUtilities.invokeAndWait(() -> {
             AgentsMdEditDialog dialog = new AgentsMdEditDialog(null);
             try {
-                findArea(dialog.getContentPane()).setText("replacement");
-                button(dialog.getContentPane(), "Save").doClick();
+                JButton save = button(dialog.getContentPane(), "Save");
+                assertFalse(save.isEnabled());
+                assertFalse(button(dialog.getContentPane(), "Reset to template").isEnabled());
+                assertFalse(findArea(dialog.getContentPane()).isEnabled());
+                save.doClick();
                 assertFalse(dialog.wasSaved());
-                assertEquals("original", AgentsMd.load());
                 assertTrue(labels(dialog.getContentPane()).stream()
-                        .anyMatch(text -> text.contains("Could not save AGENTS.md")));
+                        .anyMatch(text -> text.contains("Could not read AGENTS.md")));
             } finally {
                 dialog.dispose();
             }
         });
+        assertTrue(Arrays.equals(original, Files.readAllBytes(file)));
     }
 
     @Test

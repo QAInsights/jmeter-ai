@@ -23,14 +23,17 @@ import org.qainsights.jmeter.ai.service.prompts.AgentsMd;
  * Modal editor for the user's global AGENTS.md instructions. The file on disk
  * is the source of truth: the dialog loads it on open and writes it back on
  * Save, so the same content can be edited in any text editor. An empty body
- * clears the instructions (the file is removed). When the file is empty the
- * editor prefills a starter template, and Reset to template restores it at
- * any time; neither reaches disk or the prompt until Save.
+ * clears the instructions (the file is removed). When the file is missing or
+ * empty the editor prefills a starter template, and Reset to template restores
+ * it at any time; neither reaches disk or the prompt until Save. When the
+ * file exists but cannot be read, Save stays disabled and the file is left
+ * unchanged.
  */
 public final class AgentsMdEditDialog extends DsDialog {
 
     private final JTextArea bodyArea;
     private final JLabel errorLabel;
+    private final boolean loadFailed;
     private boolean saved;
 
     public AgentsMdEditDialog(Window owner) {
@@ -42,13 +45,17 @@ public final class AgentsMdEditDialog extends DsDialog {
         form.setBorder(BorderFactory.createEmptyBorder(
                 UiTokens.SPACE_4, UiTokens.SPACE_4, UiTokens.SPACE_4, UiTokens.SPACE_4));
 
-        String content = AgentsMd.load();
-        boolean starter = content.isBlank();
-        form.add(new DsDescription(starter
-                ? "Starter template: edit and save, or clear everything to disable."
-                : "Leave empty to clear."), BorderLayout.NORTH);
+        AgentsMd.EditorLoad loaded = AgentsMd.loadForEditor();
+        loadFailed = loaded.failed();
+        boolean starter = !loadFailed && loaded.content().isBlank();
+        String description = loadFailed
+                ? "The file could not be read, so it was left unchanged."
+                : starter
+                        ? "Starter template: edit and save, or clear everything to disable."
+                        : "Leave empty to clear.";
+        form.add(new DsDescription(description), BorderLayout.NORTH);
 
-        bodyArea = new JTextArea(starter ? AgentsMd.STARTER_TEMPLATE : content, 10, 40);
+        bodyArea = new JTextArea(starter ? AgentsMd.STARTER_TEMPLATE : loaded.content(), 10, 40);
         bodyArea.setLineWrap(true);
         bodyArea.setWrapStyleWord(true);
         bodyArea.setBorder(BorderFactory.createEmptyBorder(
@@ -74,6 +81,12 @@ public final class AgentsMdEditDialog extends DsDialog {
         save.addActionListener(e -> onSave());
         cancel.addActionListener(e -> dispose());
         reset.addActionListener(e -> bodyArea.setText(AgentsMd.STARTER_TEMPLATE));
+        if (loadFailed) {
+            errorLabel.setText("Could not read AGENTS.md. Save is disabled so the file stays unchanged.");
+            bodyArea.setEnabled(false);
+            save.setEnabled(false);
+            reset.setEnabled(false);
+        }
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, UiTokens.SPACE_1, 0));
         buttons.setOpaque(false);
         buttons.add(reset);
@@ -96,6 +109,10 @@ public final class AgentsMdEditDialog extends DsDialog {
     }
 
     private void onSave() {
+        if (loadFailed) {
+            errorLabel.setText("Could not read AGENTS.md. Save is disabled so the file stays unchanged.");
+            return;
+        }
         if (!AgentsMd.save(bodyArea.getText())) {
             errorLabel.setText("Could not save AGENTS.md - check the log and try again.");
             return;
