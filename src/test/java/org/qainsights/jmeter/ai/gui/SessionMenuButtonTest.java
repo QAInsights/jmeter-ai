@@ -158,6 +158,20 @@ class SessionMenuButtonTest {
         });
     }
 
+    @Test
+    void customInstructionsRowOpensTheEditorFromSettings() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            AtomicInteger edits = new AtomicInteger();
+            var row = SettingsDialog.customInstructions(edits::incrementAndGet);
+            assertTrue(row.matches("agents md"));
+            assertSame(SettingsIcon.MARKDOWN, row.icon());
+            DsButton edit = assertInstanceOf(DsButton.class, row.control());
+            assertSame(SettingsIcon.EDIT, edit.getIcon());
+            edit.doClick(0);
+            assertEquals(1, edits.get());
+        });
+    }
+
     private static List<String> labels(Container content) {
         return descendants(content).filter(JLabel.class::isInstance).map(JLabel.class::cast)
                 .map(JLabel::getText).toList();

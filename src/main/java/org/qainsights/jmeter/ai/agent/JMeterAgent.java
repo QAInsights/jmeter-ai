@@ -606,6 +606,7 @@ public final class JMeterAgent {
         if (registry.isRegistered(ImportRequestsHandler.IMPORT_REQUESTS)) {
             systemPrompt += "\n\n" + IMPORT_REQUESTS_INSTRUCTIONS;
         }
+        systemPrompt = org.qainsights.jmeter.ai.service.prompts.AgentsMd.appendTo(systemPrompt);
         if (extraInstructions != null && !extraInstructions.isBlank()) {
             systemPrompt += "\n\n" + extraInstructions.trim();
         }
