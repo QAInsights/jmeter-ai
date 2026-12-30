@@ -77,9 +77,12 @@ public final class SkillLibrary {
             - Keep existing elements and naming conventions intact unless asked to change them.
             """;
 
+    /** Maximum folder depth allowed for reference paths under {@code references/}. */
+    public static final int MAX_REFERENCE_DEPTH = 4;
+
     private static final String SKILL_FILENAME = "SKILL.md";
     private static final String REFERENCES_DIR = "references";
-    private static final long MAX_SKILL_FILE_BYTES = 1_048_576L;
+    public static final long MAX_SKILL_FILE_BYTES = 1_048_576L;
 
     private static final Pattern EXPLICIT_MENTION = Pattern.compile(
             "(?:^|(?<=[\\s(\\[{,;:]))@skill:([a-z0-9][a-z0-9-]{0,63})(?=$|[\\s)\\]},;:.!?])");
@@ -222,32 +225,85 @@ public final class SkillLibrary {
     }
 
     /**
-     * Creates or updates a user skill at {@code <dir>/<name>/SKILL.md}.
-     * Refuses invalid names, blank descriptions, and built-in names.
+     * True when any file, directory, or symlink already exists on disk for
+     * {@code name} under the skills directory, even if it failed parsing and is
+     * omitted from {@link #all()}.
      */
-    public synchronized boolean saveUserSkill(String name, String description, String body) {
-        if (!SkillFrontmatter.isValidName(name) || isBuiltinName(name)) {
+    public synchronized boolean skillExistsOnDisk(String name) {
+        if (!SkillFrontmatter.isValidName(name) || dir == null) {
             return false;
         }
+        return Files.exists(dir.resolve(name), LinkOption.NOFOLLOW_LINKS);
+    }
+
+    /**
+     * Validates that a skill serializes within {@link #MAX_SKILL_FILE_BYTES} and
+     * round-trips through {@link SkillFrontmatter#parse(String)}. Returns a
+     * user-facing error message if invalid, or empty when valid.
+     */
+    public static Optional<String> validateSerialized(String name, String description, String body) {
+        if (!SkillFrontmatter.isValidName(name)) {
+            return Optional.of("Skill name must use lowercase letters, digits, and hyphens (1–64 chars).");
+        }
         if (description == null || description.isBlank()) {
-            return false;
+            return Optional.of("Description is required so the agent knows when to load this skill.");
         }
         String formatted;
         try {
             formatted = SkillFrontmatter.format(name, description, body);
         } catch (IllegalArgumentException e) {
+            return Optional.of(e.getMessage() == null ? "Invalid skill metadata." : e.getMessage());
+        }
+        int bytes = formatted.getBytes(StandardCharsets.UTF_8).length;
+        if (bytes > MAX_SKILL_FILE_BYTES) {
+            return Optional.of("Skill exceeds the 1 MB file size limit.");
+        }
+        if (SkillFrontmatter.parse(formatted).isEmpty()) {
+            return Optional.of("Skill metadata exceeds the frontmatter limit or could not be parsed.");
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * Creates a brand-new user skill at {@code <dir>/<name>/SKILL.md}. Refuses
+     * to overwrite any existing directory, file, or unlisted draft with the
+     * same name.
+     */
+    public synchronized boolean createUserSkill(String name, String description, String body) {
+        if (!SkillFrontmatter.isValidName(name) || isBuiltinName(name) || skillExistsOnDisk(name)) {
             return false;
         }
+        return writeUserSkill(name, description, body);
+    }
+
+    /**
+     * Creates or updates a user skill at {@code <dir>/<name>/SKILL.md}.
+     * Refuses invalid names, blank descriptions, built-in names, oversized or
+     * unparseable serialized output, and symlink escapes.
+     */
+    public synchronized boolean saveUserSkill(String name, String description, String body) {
+        if (!SkillFrontmatter.isValidName(name) || isBuiltinName(name)) {
+            return false;
+        }
+        return writeUserSkill(name, description, body);
+    }
+
+    private boolean writeUserSkill(String name, String description, String body) {
+        if (validateSerialized(name, description, body).isPresent()) {
+            return false;
+        }
+        String formatted = SkillFrontmatter.format(name, description, body);
         Path skillDir = dir.resolve(name);
         Path skillFile = skillDir.resolve(SKILL_FILENAME);
         try {
-            if (Files.exists(dir) && Files.exists(skillDir, LinkOption.NOFOLLOW_LINKS)) {
-                if (!skillDir.toRealPath().startsWith(dir.toRealPath())) {
+            Files.createDirectories(dir);
+            if (Files.exists(skillDir, LinkOption.NOFOLLOW_LINKS)) {
+                if (Files.isSymbolicLink(skillDir) || !skillDir.toRealPath().startsWith(dir.toRealPath())) {
                     log.warn("Refusing to write skill '{}' outside skills dir: {}", name, skillDir);
                     return false;
                 }
             }
-            writeAtomically(skillFile, formatted, ".skill-md-");
+            writeAtomically(dir, skillFile, formatted, ".skill-md-");
             reload();
         } catch (IOException e) {
             log.warn("Could not save skill '{}' to {}", name, skillFile, e);
@@ -320,16 +376,42 @@ public final class SkillLibrary {
                 }
             }
             if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)
-                    && (Files.isSymbolicLink(target) || !Files.isRegularFile(target))) {
+                    && (Files.isSymbolicLink(target) || !Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS))) {
                 return false;
             }
-            writeAtomically(target, content == null ? "" : content, ".skill-ref-");
+            writeAtomically(realRefs, target, content == null ? "" : content, ".skill-ref-");
             reload();
         } catch (IOException e) {
             log.warn("Could not save reference '{}' for skill '{}'", normalized, skillName, e);
             return false;
         }
         notifyChange();
+        return true;
+    }
+
+    /**
+     * Renames a reference file safely: validates and writes {@code newPath}
+     * atomically first, and only deletes {@code oldPath} after the new file is
+     * safely written. If writing {@code newPath} fails (for example because it
+     * is an existing directory), {@code oldPath} is left intact.
+     */
+    public synchronized boolean renameReference(String skillName, String oldPath, String newPath, String content) {
+        String normOld = normalizeReferencePath(oldPath);
+        String normNew = normalizeReferencePath(newPath);
+        if (!SkillFrontmatter.isValidName(skillName) || isBuiltinName(skillName)
+                || normOld == null || normNew == null) {
+            return false;
+        }
+        if (normOld.equals(normNew)) {
+            return saveReference(skillName, normNew, content);
+        }
+        if (!saveReference(skillName, normNew, content)) {
+            return false;
+        }
+        if (!deleteReference(skillName, normOld)) {
+            log.warn("Wrote renamed reference '{}' but could not remove old reference '{}'", normNew, normOld);
+            return false;
+        }
         return true;
     }
 
@@ -355,7 +437,7 @@ public final class SkillLibrary {
                 return false;
             }
             Path realTarget = target.toRealPath(LinkOption.NOFOLLOW_LINKS);
-            if (!realTarget.startsWith(realRefs) || !Files.isRegularFile(realTarget)) {
+            if (!realTarget.startsWith(realRefs) || !Files.isRegularFile(realTarget, LinkOption.NOFOLLOW_LINKS)) {
                 return false;
             }
             Files.deleteIfExists(target);
@@ -426,7 +508,8 @@ public final class SkillLibrary {
 
     /**
      * Normalizes and validates a relative reference path under {@code references/}.
-     * Returns {@code null} for empty, absolute, backslash, or traversal paths.
+     * Returns {@code null} for empty, absolute, backslash, traversal, or deeper
+     * than {@link #MAX_REFERENCE_DEPTH} segment paths.
      */
     public static String normalizeReferencePath(String rawPath) {
         if (rawPath == null || rawPath.isBlank()) {
@@ -443,6 +526,9 @@ public final class SkillLibrary {
             return null;
         }
         String[] parts = p.split("/", -1);
+        if (parts.length > MAX_REFERENCE_DEPTH) {
+            return null;
+        }
         for (String part : parts) {
             if (part.isEmpty() || ".".equals(part) || "..".equals(part)) {
                 return null;
@@ -640,9 +726,23 @@ public final class SkillLibrary {
             return;
         }
         List<Skill> found = new ArrayList<>();
+        Path realRoot;
+        try {
+            realRoot = dir.toRealPath();
+        } catch (IOException e) {
+            log.warn("Could not resolve skills directory {}", dir, e);
+            return;
+        }
         try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir)) {
             for (Path child : stream) {
-                if (!Files.isDirectory(child)) {
+                if (Files.isSymbolicLink(child) || !Files.isDirectory(child, LinkOption.NOFOLLOW_LINKS)) {
+                    continue;
+                }
+                try {
+                    if (!child.toRealPath().startsWith(realRoot)) {
+                        continue;
+                    }
+                } catch (IOException e) {
                     continue;
                 }
                 String dirName = child.getFileName().toString();
@@ -655,7 +755,7 @@ public final class SkillLibrary {
                     continue;
                 }
                 Path skillFile = child.resolve(SKILL_FILENAME);
-                if (!Files.isRegularFile(skillFile)) {
+                if (Files.isSymbolicLink(skillFile) || !Files.isRegularFile(skillFile, LinkOption.NOFOLLOW_LINKS)) {
                     continue;
                 }
                 try {
@@ -702,7 +802,7 @@ public final class SkillLibrary {
                 log.warn("Skipping references/ symlink escaping skill dir: {}", refsDir);
                 return List.of();
             }
-            try (Stream<Path> walk = Files.walk(realRefs, 4)) {
+            try (Stream<Path> walk = Files.walk(realRefs, MAX_REFERENCE_DEPTH)) {
                 walk.filter(Files::isRegularFile)
                         .forEach(p -> {
                             try {
@@ -728,7 +828,10 @@ public final class SkillLibrary {
 
     private void readState() {
         Path stateFile = dir.resolve(STATE_FILE);
-        if (!Files.isRegularFile(stateFile)) {
+        if (Files.isSymbolicLink(stateFile) || !Files.isRegularFile(stateFile, LinkOption.NOFOLLOW_LINKS)) {
+            if (Files.isSymbolicLink(stateFile)) {
+                log.warn("Ignoring symbolic link skill state file at {}", stateFile);
+            }
             return;
         }
         try {
@@ -745,39 +848,63 @@ public final class SkillLibrary {
     }
 
     private boolean persistState() {
+        Path stateFile = dir.resolve(STATE_FILE);
         try {
+            Files.createDirectories(dir);
             ObjectNode root = MAPPER.createObjectNode();
             ArrayNode disabledNode = root.putArray("disabled");
             for (String name : disabled) {
                 disabledNode.add(name);
             }
             String json = MAPPER.writerWithDefaultPrettyPrinter().writeValueAsString(root) + "\n";
-            writeAtomically(dir.resolve(STATE_FILE), json, ".skills-state-");
+            writeAtomically(dir, stateFile, json, ".skills-state-");
             return true;
         } catch (IOException e) {
-            log.warn("Could not save skill state to {}", dir.resolve(STATE_FILE), e);
+            log.warn("Could not save skill state to {}", stateFile, e);
             return false;
         }
     }
 
-    private static void writeAtomically(Path destination, String content, String tempPrefix) throws IOException {
-        Path target = Files.isSymbolicLink(destination) ? destination.toRealPath() : destination;
-        if (Files.exists(target) && !Files.isRegularFile(target)) {
-            throw new IOException("Path is not a regular file: " + target);
+    /**
+     * Writes {@code content} atomically to {@code destination}, refusing any
+     * symbolic link at {@code destination} or any parent escaping
+     * {@code allowedRoot}.
+     */
+    private static void writeAtomically(Path allowedRoot, Path destination, String content,
+                                        String tempPrefix) throws IOException {
+        if (Files.isSymbolicLink(destination)) {
+            throw new IOException("Refusing to write through symbolic link: " + destination);
         }
-        Path parent = target.getParent();
+        if (Files.exists(destination, LinkOption.NOFOLLOW_LINKS)
+                && !Files.isRegularFile(destination, LinkOption.NOFOLLOW_LINKS)) {
+            throw new IOException("Path is not a regular file: " + destination);
+        }
+        Path parent = destination.getParent();
         if (parent == null) {
             parent = Path.of(".");
         } else {
             Files.createDirectories(parent);
         }
-        Path tmp = Files.createTempFile(parent, tempPrefix, ".tmp");
+        Path realRoot = allowedRoot.toRealPath();
+        Path realParent = parent.toRealPath();
+        if (!realParent.startsWith(realRoot)) {
+            throw new IOException("Refusing to write outside allowed directory: " + destination);
+        }
+        Path safeDestination = realParent.resolve(destination.getFileName());
+        if (Files.isSymbolicLink(safeDestination)) {
+            throw new IOException("Refusing to write through symbolic link: " + safeDestination);
+        }
+        if (Files.exists(safeDestination, LinkOption.NOFOLLOW_LINKS)
+                && !Files.isRegularFile(safeDestination, LinkOption.NOFOLLOW_LINKS)) {
+            throw new IOException("Path is not a regular file: " + safeDestination);
+        }
+        Path tmp = Files.createTempFile(realParent, tempPrefix, ".tmp");
         try {
             Files.writeString(tmp, content, StandardCharsets.UTF_8);
             try {
-                Files.move(tmp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                Files.move(tmp, safeDestination, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
             } catch (AtomicMoveNotSupportedException e) {
-                Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
+                Files.move(tmp, safeDestination, StandardCopyOption.REPLACE_EXISTING);
             }
         } finally {
             try {

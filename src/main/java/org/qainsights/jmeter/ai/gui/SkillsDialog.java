@@ -40,7 +40,34 @@ import org.qainsights.jmeter.ai.service.skills.SkillLibrary;
 public final class SkillsDialog extends DsDialog {
 
     private final SkillLibrary library;
-    private final JPanel listPanel = new JPanel();
+    private final JPanel listPanel = new ScrollableListPanel();
+
+    private static final class ScrollableListPanel extends JPanel implements javax.swing.Scrollable {
+        @Override public void updateUI() {
+            super.updateUI();
+            setBackground(ThemeColors.surface());
+        }
+
+        @Override public Dimension getPreferredScrollableViewportSize() {
+            return getPreferredSize();
+        }
+
+        @Override public int getScrollableUnitIncrement(java.awt.Rectangle r, int o, int d) {
+            return UiTokens.SPACE_6;
+        }
+
+        @Override public int getScrollableBlockIncrement(java.awt.Rectangle r, int o, int d) {
+            return r.height;
+        }
+
+        @Override public boolean getScrollableTracksViewportWidth() {
+            return true;
+        }
+
+        @Override public boolean getScrollableTracksViewportHeight() {
+            return false;
+        }
+    }
     private final List<SkillRow> rows = new ArrayList<>();
     private final JButton editOrDuplicateButton = new QuietButton("Edit…");
     private final JButton deleteButton = new QuietButton("Delete");
@@ -62,16 +89,21 @@ public final class SkillsDialog extends DsDialog {
                 BorderLayout.NORTH);
 
         listPanel.setLayout(new BoxLayout(listPanel, BoxLayout.Y_AXIS));
-        listPanel.setOpaque(false);
+        listPanel.setOpaque(true);
+        listPanel.setBackground(ThemeColors.surface());
         JScrollPane scroll = DsScrollPane.style(new JScrollPane(listPanel));
-        scroll.setPreferredSize(new Dimension(500, 300));
+        scroll.setHorizontalScrollBarPolicy(javax.swing.ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+        scroll.setPreferredSize(scaled(UiTokens.SKILLS_LIST_WIDTH, UiTokens.SKILLS_LIST_HEIGHT));
         content.add(scroll, BorderLayout.CENTER);
 
         errorLabel = new JLabel(" ") {
             @Override public void updateUI() {
                 super.updateUI();
                 setForeground(ThemeColors.error());
-                setFont(UiTokens.caption(UIManager.getFont("Label.font")));
+                java.awt.Font base = UIManager.getFont("Label.font");
+                if (base != null) {
+                    setFont(UiTokens.caption(base));
+                }
             }
         };
 
@@ -109,10 +141,15 @@ public final class SkillsDialog extends DsDialog {
 
         bodyPanel().add(content, BorderLayout.CENTER);
         rebuildList();
-        setMinimumSize(new Dimension(540, 420));
+        setMinimumSize(scaled(UiTokens.SKILLS_DIALOG_MIN_WIDTH, UiTokens.SKILLS_DIALOG_MIN_HEIGHT));
         pack();
         setLocationRelativeTo(owner);
         getRootPane().setDefaultButton(close);
+    }
+
+    private static Dimension scaled(int width, int height) {
+        float zoom = UiTokens.zoom();
+        return new Dimension(Math.round(width * zoom), Math.round(height * zoom));
     }
 
     /** Currently selected skill, or null. Package-private for tests. */
@@ -240,7 +277,6 @@ public final class SkillsDialog extends DsDialog {
             setBorder(BorderFactory.createEmptyBorder(
                     UiTokens.SPACE_2, UiTokens.SPACE_3, UiTokens.SPACE_2, UiTokens.SPACE_3));
             setAlignmentX(LEFT_ALIGNMENT);
-            setMaximumSize(new Dimension(Integer.MAX_VALUE, 58));
 
             toggle = new DsCheckBox("", skill.enabled());
             toggle.setOpaque(false);
@@ -265,23 +301,29 @@ public final class SkillsDialog extends DsDialog {
             text.setOpaque(false);
             text.setLayout(new BoxLayout(text, BoxLayout.Y_AXIS));
 
-            JPanel titleLine = new JPanel(new FlowLayout(FlowLayout.LEFT, UiTokens.SPACE_2, 0));
+            JPanel titleLine = new JPanel();
             titleLine.setOpaque(false);
+            titleLine.setLayout(new BoxLayout(titleLine, BoxLayout.X_AXIS));
             titleLine.setAlignmentX(LEFT_ALIGNMENT);
             nameLabel = new JLabel(skill.name());
             titleLine.add(nameLabel);
+            titleLine.add(Box.createHorizontalStrut(UiTokens.SPACE_2));
             originLabel = new JLabel(skill.builtin() ? "Built-in" : "Custom");
             titleLine.add(originLabel);
             if (!skill.referenceFiles().isEmpty()) {
+                titleLine.add(Box.createHorizontalStrut(UiTokens.SPACE_2));
                 refsLabel = new JLabel(skill.referenceFiles().size()
                         + (skill.referenceFiles().size() == 1 ? " reference" : " references"));
                 titleLine.add(refsLabel);
             } else {
                 refsLabel = null;
             }
+            titleLine.add(Box.createHorizontalGlue());
             text.add(titleLine);
+            text.add(Box.createVerticalStrut(UiTokens.SPACE_1 / 2));
 
             descLabel = new JLabel(skill.preview());
+            descLabel.setToolTipText(skill.preview());
             descLabel.setAlignmentX(LEFT_ALIGNMENT);
             text.add(descLabel);
             add(text, BorderLayout.CENTER);
@@ -303,6 +345,11 @@ public final class SkillsDialog extends DsDialog {
             applyColors();
         }
 
+        @Override public Dimension getMaximumSize() {
+            Dimension pref = getPreferredSize();
+            return new Dimension(Integer.MAX_VALUE, pref.height);
+        }
+
         void setSelected(boolean selected) {
             this.selected = selected;
             applyColors();
@@ -319,7 +366,7 @@ public final class SkillsDialog extends DsDialog {
                 }
                 nameLabel.setForeground(ThemeColors.foreground());
                 if (baseFont != null) {
-                    nameLabel.setFont(baseFont.deriveFont(java.awt.Font.BOLD));
+                    nameLabel.setFont(UiTokens.label(baseFont));
                 }
                 java.awt.Font caption = baseFont == null ? null : UiTokens.caption(baseFont);
                 originLabel.setForeground(ThemeColors.secondaryText(bg));

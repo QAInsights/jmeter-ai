@@ -17,7 +17,7 @@ Use this skill when building or fixing a test plan that authenticates against an
    - Add a JSON Extractor for `$.access_token` (e.g., `access_token`) and `$.expires_in` (e.g., `expires_in`).
 4. Apply the token via an HTTP Header Manager with `Authorization: Bearer ${access_token}` scoped to the authenticated samplers (not the token endpoint itself).
 5. When tests run longer than token lifetime, guard refresh with a JSR223 PreProcessor or If Controller that checks expiry minus a safety skew (30-60 seconds).
-6. Call `read_skill_file` with `skill="oauth2-token-refresh"` and `path="groovy-refresh.md"` for tested Groovy snippets covering expiry tracking and shared-token synchronization.
+6. Call `read_skill_file` for this skill (using the active skill name listed below) with `path="groovy-refresh.md"` for tested Groovy snippets covering expiry tracking and shared-token synchronization.
 7. Verify added elements and properties with `get_tree_state` and `get_element_config`.
 
 ## Guardrails

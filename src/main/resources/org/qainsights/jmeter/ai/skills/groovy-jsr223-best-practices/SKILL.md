@@ -22,4 +22,4 @@ Use this skill whenever adding, reviewing, or refactoring JSR223 elements in a J
    - Never log credentials, bearer tokens, or full PII payloads.
 6. Set sampler results cleanly in JSR223 Samplers:
    - Set `SampleResult.setSuccessful(false)` and `SampleResult.setResponseMessage(...)` on failure rather than swallowing exceptions silently.
-7. Call `read_skill_file` with `skill="groovy-jsr223-best-practices"` and `path="snippets.md"` for reusable Groovy templates (JSON parsing, assertion checks, safe variable handling).
+7. Call `read_skill_file` for this skill (using the active skill name listed below) with `path="snippets.md"` for reusable Groovy templates (JSON parsing, assertion checks, safe variable handling).

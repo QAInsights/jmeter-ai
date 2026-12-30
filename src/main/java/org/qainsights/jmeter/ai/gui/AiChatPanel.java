@@ -1330,6 +1330,10 @@ public class AiChatPanel
         intellisense.applyZoom(font, UiTokens.zoom());
         intellisense.setPromptLibrary(promptLibrary());
         intellisense.setSkillLibrary(skillLibrary());
+        intellisense.setSkillsAvailableSupplier(() -> CommandDispatcher.shouldUseAgent(
+                JMeterAgent.isEnabled(),
+                interactionModeSelector != null && interactionModeSelector.isAgentSelected(),
+                getSelectedModel()));
         intellisense.setSubmitAction(this::sendMessage);
         JMeterElementIntellisenseProvider elementProvider = JMeterElementIntellisenseProvider.live();
         intellisense.setElementProvider(elementProvider);

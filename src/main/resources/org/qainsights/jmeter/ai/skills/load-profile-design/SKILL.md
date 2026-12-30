@@ -22,5 +22,5 @@ Use this skill when creating or reviewing Thread Groups, load profiles, timers, 
 6. Non-GUI readiness checklist:
    - Disable or remove heavy GUI listeners (View Results Tree, View Results in Table, Graph Results) before load runs.
    - Externalize host, port, threads, ramp-up, and duration via `${__P(prop,default)}`.
-7. Call `read_skill_file` with `skill="load-profile-design"` and `path="profiles.md"` for concrete profile presets (smoke, load, stress, spike, soak).
+7. Call `read_skill_file` for this skill (using the active skill name listed below) with `path="profiles.md"` for concrete profile presets (smoke, load, stress, spike, soak).
 8. Re-read modified Thread Groups and Defaults with `get_element_config`.

@@ -72,4 +72,14 @@ class SkillModeIntellisenseTest {
                 new InputBoxIntellisense.Insertion("@skill:oauth2-token-refresh ", 28),
                 InputBoxIntellisense.insert("@skills oa", 10, "@skill:oauth2-token-refresh", true));
     }
+
+    @Test
+    void skillsPickerAndCommandAreGatedWhenAgentModeUnavailable() {
+        intellisense.setSkillLibrary(library);
+        intellisense.setSkillsAvailableSupplier(() -> false);
+
+        assertNull(intellisense.skillQuery("@skills ", 8));
+        assertNull(intellisense.skillQuery("@skills oauth", 13));
+        assertFalse(intellisense.mixedSuggestions("@s").contains("@skills"));
+    }
 }

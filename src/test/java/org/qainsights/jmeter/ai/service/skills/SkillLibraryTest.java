@@ -241,4 +241,83 @@ class SkillLibraryTest {
         SkillLibrary reloaded = SkillLibrary.load(tempDir);
         assertTrue(reloaded.find("huge-skill").isEmpty());
     }
+
+    @Test
+    void stateFileSymlinkIsNeverFollowedOrOverwritten() throws Exception {
+        Path outside = tempDir.resolve("outside-target.txt");
+        Files.writeString(outside, "KEEP_ME", StandardCharsets.UTF_8);
+
+        Path skillsDir = tempDir.resolve("skills");
+        Files.createDirectories(skillsDir);
+        Path stateLink = skillsDir.resolve(SkillLibrary.STATE_FILE);
+        try {
+            Files.createSymbolicLink(stateLink, outside);
+        } catch (UnsupportedOperationException ignored) {
+            return;
+        }
+
+        SkillLibrary library = SkillLibrary.load(skillsDir);
+        assertFalse(library.setEnabled("oauth2-token-refresh", false));
+        assertEquals("KEEP_ME", Files.readString(outside, StandardCharsets.UTF_8));
+        assertTrue(library.find("oauth2-token-refresh").orElseThrow().enabled());
+    }
+
+    @Test
+    void createRefusesUnlistedDraftAndSaveRefusesOversizedFrontmatter() throws Exception {
+        Path draftDir = tempDir.resolve("api-checks");
+        Files.createDirectories(draftDir);
+        Files.writeString(draftDir.resolve("SKILL.md"), "---\nname: api-checks\n---\n# Draft\n",
+                StandardCharsets.UTF_8);
+
+        SkillLibrary library = SkillLibrary.load(tempDir);
+        assertTrue(library.find("api-checks").isEmpty());
+        assertTrue(library.skillExistsOnDisk("api-checks"));
+        assertFalse(library.createUserSkill("api-checks", "Overwrite attempt", "Body"));
+        assertTrue(Files.readString(draftDir.resolve("SKILL.md"), StandardCharsets.UTF_8).contains("# Draft"));
+
+        // Oversized description must leave an existing usable skill untouched.
+        assertTrue(library.saveUserSkill("good-skill", "Short desc", "Original body"));
+        String hugeDesc = "d".repeat(20_000);
+        assertTrue(SkillLibrary.validateSerialized("good-skill", hugeDesc, "New body").isPresent());
+        assertFalse(library.saveUserSkill("good-skill", hugeDesc, "New body"));
+        Skill preserved = SkillLibrary.load(tempDir).find("good-skill").orElseThrow();
+        assertEquals("Short desc", preserved.description());
+        assertTrue(preserved.body().contains("Original body"));
+    }
+
+    @Test
+    void deepReferencesAreRejectedConsistentlyAndRenamePreservesSourceOnFailure() throws Exception {
+        assertNull(SkillLibrary.normalizeReferencePath("api/v2/checkout/errors/examples.md"));
+        assertEquals("api/v2/checkout/examples.md",
+                SkillLibrary.normalizeReferencePath("api/v2/checkout/examples.md"));
+
+        SkillLibrary library = SkillLibrary.load(tempDir);
+        assertTrue(library.saveUserSkill("ren-skill", "Rename test", "Body"));
+        assertFalse(library.saveReference("ren-skill", "api/v2/checkout/errors/examples.md", "deep"));
+        assertTrue(library.saveReference("ren-skill", "notes.md", "ORIGINAL_NOTES"));
+        assertTrue(library.saveReference("ren-skill", "docs/setup.md", "SETUP"));
+
+        // Renaming notes.md onto existing directory 'docs' must fail without deleting notes.md.
+        assertFalse(library.renameReference("ren-skill", "notes.md", "docs", "NEW_NOTES"));
+        assertEquals("ORIGINAL_NOTES", library.readReference("ren-skill", "notes.md").orElse(""));
+        assertEquals("SETUP", library.readReference("ren-skill", "docs/setup.md").orElse(""));
+
+        // Valid rename writes destination and deletes source.
+        assertTrue(library.renameReference("ren-skill", "notes.md", "checklist.md", "UPDATED_NOTES"));
+        assertTrue(library.readReference("ren-skill", "notes.md").isEmpty());
+        assertEquals("UPDATED_NOTES", library.readReference("ren-skill", "checklist.md").orElse(""));
+    }
+
+    @Test
+    void builtInSkillsDoNotHardcodeOwnNameForReadSkillFile() {
+        SkillLibrary library = SkillLibrary.load(tempDir);
+        for (Skill skill : library.all()) {
+            if (skill.builtin()) {
+                assertFalse(skill.body().contains("skill=\"" + skill.name() + "\""),
+                        skill.name() + " should not hardcode its own name in read_skill_file guidance");
+                String formatted = SkillLibrary.formatSkillContent(skill.withEnabled(true));
+                assertTrue(formatted.contains("skill=\"" + skill.name() + "\""));
+            }
+        }
+    }
 }

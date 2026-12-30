@@ -3,15 +3,18 @@ package org.qainsights.jmeter.ai.gui;
 import java.awt.BorderLayout;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
+import java.awt.Font;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
 import java.awt.Window;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Predicate;
 
 import javax.swing.BorderFactory;
 import javax.swing.DefaultListModel;
@@ -38,8 +41,8 @@ import org.qainsights.jmeter.ai.service.skills.SkillLibrary;
 
 /**
  * Modal editor for creating, editing, or duplicating a user-owned Agent Skill
- * ({@code SKILL.md} plus optional {@code references/} files). Nothing is
- * written to disk until Save succeeds.
+ * ({@code SKILL.md} plus optional {@code references/} files). Follows H3 design
+ * tokens and keeps edits staged until Save succeeds.
  */
 public final class SkillEditDialog extends DsDialog {
 
@@ -51,14 +54,28 @@ public final class SkillEditDialog extends DsDialog {
     private final JTextField descriptionField;
     private final JTextArea bodyArea;
     private final DefaultListModel<String> refModel = new DefaultListModel<>();
-    private final JList<String> refList = new JList<>(refModel);
-    private final JButton editRefButton = new QuietButton("Edit…");
+    private final JList<String> refList = new JList<>(refModel) {
+        @Override public void updateUI() {
+            super.updateUI();
+            Font base = UIManager.getFont("Label.font");
+            if (base != null) {
+                setFont(UiTokens.body(base));
+            }
+            setForeground(ThemeColors.foreground());
+            setBackground(ThemeColors.surface());
+        }
+    };
+    private final JButton editRefButton = new QuietButton("Edit\u2026");
     private final JButton deleteRefButton = new QuietButton("Delete");
     private final JLabel errorLabel;
 
+    /** Reference filenames known to currently exist on disk for this skill. */
+    private final Set<String> persistedRefs = new LinkedHashSet<>();
     /** Staged reference edits (relativePath -> content), written on Save. */
     private final Map<String, String> stagedRefs = new LinkedHashMap<>();
-    /** Reference files removed during this editing session, deleted on Save. */
+    /** Pending renames of persisted references (newPath -> oldPersistedPath). */
+    private final Map<String, String> pendingRenames = new LinkedHashMap<>();
+    /** Persisted reference files removed during this editing session. */
     private final Set<String> deletedRefs = new LinkedHashSet<>();
 
     private boolean saved;
@@ -66,13 +83,16 @@ public final class SkillEditDialog extends DsDialog {
     private SkillEditDialog(Window owner, SkillLibrary library, String title, String subtitle,
                             String initialName, String initialDescription, String initialBody,
                             boolean editingExisting, String originalName,
-                            Map<String, String> initialRefs, Set<String> existingRefNames) {
+                            Map<String, String> initialStagedRefs, Set<String> initialPersistedRefs) {
         super(owner, title, subtitle, null, true, true);
         this.library = library;
         this.editingExisting = editingExisting;
         this.originalName = originalName;
-        if (initialRefs != null) {
-            stagedRefs.putAll(initialRefs);
+        if (initialPersistedRefs != null) {
+            persistedRefs.addAll(initialPersistedRefs);
+        }
+        if (initialStagedRefs != null) {
+            stagedRefs.putAll(initialStagedRefs);
         }
 
         JPanel form = new JPanel(new BorderLayout(UiTokens.SPACE_3, UiTokens.SPACE_3));
@@ -88,7 +108,7 @@ public final class SkillEditDialog extends DsDialog {
 
         gbc.gridx = 0;
         gbc.gridy = 0;
-        meta.add(new JLabel("Name"), gbc);
+        meta.add(sectionLabel("Name"), gbc);
         nameField = new JTextField(initialName, 32);
         nameField.setEditable(!editingExisting);
         nameField.getAccessibleContext().setAccessibleName("Skill name");
@@ -103,7 +123,7 @@ public final class SkillEditDialog extends DsDialog {
         gbc.weightx = 0;
         gbc.fill = GridBagConstraints.NONE;
         gbc.insets = new Insets(0, 0, 0, UiTokens.SPACE_2);
-        meta.add(new JLabel("Description"), gbc);
+        meta.add(sectionLabel("Description"), gbc);
         descriptionField = new JTextField(initialDescription, 32);
         descriptionField.getAccessibleContext().setAccessibleName("Skill description");
         gbc.gridx = 1;
@@ -129,21 +149,18 @@ public final class SkillEditDialog extends DsDialog {
         JScrollPane bodyScroll = DsScrollPane.style(new JScrollPane(bodyArea));
         JPanel bodyPanel = new JPanel(new BorderLayout(0, UiTokens.SPACE_1));
         bodyPanel.setOpaque(false);
-        bodyPanel.add(new JLabel("Instructions (Markdown)"), BorderLayout.NORTH);
+        bodyPanel.add(sectionLabel("Instructions (Markdown)"), BorderLayout.NORTH);
         bodyPanel.add(bodyScroll, BorderLayout.CENTER);
         form.add(bodyPanel, BorderLayout.CENTER);
 
+        Set<String> visibleRefs = new LinkedHashSet<>(persistedRefs);
+        visibleRefs.addAll(stagedRefs.keySet());
+
         JPanel refsAndButtons = new JPanel(new BorderLayout(0, UiTokens.SPACE_3));
         refsAndButtons.setOpaque(false);
-        refsAndButtons.add(buildReferencesPanel(existingRefNames), BorderLayout.CENTER);
+        refsAndButtons.add(buildReferencesPanel(visibleRefs), BorderLayout.CENTER);
 
-        errorLabel = new JLabel(" ") {
-            @Override public void updateUI() {
-                super.updateUI();
-                setForeground(ThemeColors.error());
-                setFont(UiTokens.caption(UIManager.getFont("Label.font")));
-            }
-        };
+        errorLabel = errorLabel();
         JPanel south = new JPanel(new BorderLayout(UiTokens.SPACE_2, 0));
         south.setOpaque(false);
         south.add(errorLabel, BorderLayout.CENTER);
@@ -160,8 +177,7 @@ public final class SkillEditDialog extends DsDialog {
 
         form.add(refsAndButtons, BorderLayout.SOUTH);
         bodyPanel().add(form, BorderLayout.CENTER);
-        setMinimumSize(new Dimension(
-                UiTokens.PROMPT_DIALOG_MIN_WIDTH, UiTokens.PROMPT_DIALOG_MIN_HEIGHT + 90));
+        setMinimumSize(scaled(UiTokens.PROMPT_DIALOG_MIN_WIDTH, UiTokens.SKILL_EDIT_DIALOG_MIN_HEIGHT));
         pack();
         setLocationRelativeTo(owner);
         getRootPane().setDefaultButton(save);
@@ -194,7 +210,7 @@ public final class SkillEditDialog extends DsDialog {
         return new SkillEditDialog(owner, library, "Duplicate skill",
                 "Creates an editable copy under " + library.dir(),
                 copyName, source.description(), source.body(),
-                false, null, copiedRefs, copiedRefs.keySet());
+                false, null, copiedRefs, Set.of());
     }
 
     /** True when the skill was saved before the dialog closed. */
@@ -202,23 +218,24 @@ public final class SkillEditDialog extends DsDialog {
         return saved;
     }
 
-    /** Validates inputs before persisting the skill. */
+    /** Validates inputs (including on-disk draft collisions and serialized size) before persisting. */
     static String validate(SkillLibrary library, String name, String description, String body,
                            boolean editingExisting) {
         String trimmedName = name == null ? "" : name.trim();
         if (!SkillFrontmatter.isValidName(trimmedName)) {
-            return "Skill name must use lowercase letters, digits, and hyphens (1–64 chars).";
+            return "Skill name must use lowercase letters, digits, and hyphens (1\u201364 chars).";
         }
         if (!editingExisting) {
             if (library.isBuiltinName(trimmedName)) {
                 return "That name is reserved by a built-in skill. Choose a different name.";
             }
-            if (library.find(trimmedName).isPresent()) {
-                return "A custom skill with that name already exists. Choose a different name.";
+            if (library.find(trimmedName).isPresent() || library.skillExistsOnDisk(trimmedName)) {
+                return "A skill or draft with that name already exists. Choose a different name.";
             }
         }
-        if (description == null || description.isBlank()) {
-            return "Description is required so the agent knows when to load this skill.";
+        Optional<String> serializedError = SkillLibrary.validateSerialized(trimmedName, description, body);
+        if (serializedError.isPresent()) {
+            return serializedError.get();
         }
         if (body == null || body.isBlank()) {
             return "Instructions are required.";
@@ -229,7 +246,7 @@ public final class SkillEditDialog extends DsDialog {
     static String suggestNewName(SkillLibrary library) {
         String candidate = SkillLibrary.STARTER_NAME;
         int counter = 2;
-        while (library.find(candidate).isPresent() || library.isBuiltinName(candidate)) {
+        while (nameTaken(library, candidate)) {
             candidate = trimToMax(SkillLibrary.STARTER_NAME, "-" + counter);
             counter++;
         }
@@ -239,11 +256,17 @@ public final class SkillEditDialog extends DsDialog {
     static String suggestCopyName(SkillLibrary library, String baseName) {
         String candidate = trimToMax(baseName, "-custom");
         int counter = 2;
-        while (library.find(candidate).isPresent() || library.isBuiltinName(candidate)) {
+        while (nameTaken(library, candidate)) {
             candidate = trimToMax(baseName, "-custom-" + counter);
             counter++;
         }
         return candidate;
+    }
+
+    private static boolean nameTaken(SkillLibrary library, String candidate) {
+        return library.find(candidate).isPresent()
+                || library.isBuiltinName(candidate)
+                || library.skillExistsOnDisk(candidate);
     }
 
     private static String trimToMax(String base, String suffix) {
@@ -265,9 +288,9 @@ public final class SkillEditDialog extends DsDialog {
         refList.addListSelectionListener(e -> updateRefButtons());
 
         JScrollPane refScroll = DsScrollPane.style(new JScrollPane(refList));
-        refScroll.setPreferredSize(new Dimension(240, 70));
+        refScroll.setPreferredSize(scaled(UiTokens.SKILL_REF_LIST_WIDTH, UiTokens.SKILL_REF_LIST_HEIGHT));
 
-        JButton addRef = new QuietButton("Add…");
+        JButton addRef = new QuietButton("Add\u2026");
         addRef.addActionListener(e -> editReference(null));
         editRefButton.addActionListener(e -> {
             String selected = refList.getSelectedValue();
@@ -275,20 +298,7 @@ public final class SkillEditDialog extends DsDialog {
                 editReference(selected);
             }
         });
-        deleteRefButton.addActionListener(e -> {
-            String selected = refList.getSelectedValue();
-            if (selected == null) {
-                return;
-            }
-            if (DsConfirm.ask(this, "Delete reference",
-                    "Remove reference file \"" + selected + "\" when you save?",
-                    "Remove", "Cancel", true)) {
-                stagedRefs.remove(selected);
-                deletedRefs.add(selected);
-                refModel.removeElement(selected);
-                updateRefButtons();
-            }
-        });
+        deleteRefButton.addActionListener(e -> deleteSelectedReference());
         updateRefButtons();
 
         JPanel refButtons = new JPanel(new FlowLayout(FlowLayout.RIGHT, UiTokens.SPACE_1, 0));
@@ -301,12 +311,37 @@ public final class SkillEditDialog extends DsDialog {
         panel.setOpaque(false);
         JPanel header = new JPanel(new BorderLayout());
         header.setOpaque(false);
-        JLabel label = new JLabel("References (optional, read via read_skill_file)");
-        header.add(label, BorderLayout.WEST);
+        header.add(sectionLabel("References (optional, read via read_skill_file)"), BorderLayout.WEST);
         header.add(refButtons, BorderLayout.EAST);
         panel.add(header, BorderLayout.NORTH);
         panel.add(refScroll, BorderLayout.CENTER);
         return panel;
+    }
+
+    private void deleteSelectedReference() {
+        String selected = refList.getSelectedValue();
+        if (selected == null) {
+            return;
+        }
+        if (!DsConfirm.ask(this, "Delete reference",
+                "Remove reference file \"" + selected + "\" when you save?",
+                "Remove", "Cancel", true)) {
+            return;
+        }
+        applyReferenceDelete(selected);
+    }
+
+    /** Removes a reference from staged state; queues disk delete only if it exists on disk. */
+    void applyReferenceDelete(String selected) {
+        stagedRefs.remove(selected);
+        String renamedFrom = pendingRenames.remove(selected);
+        if (renamedFrom != null && persistedRefs.contains(renamedFrom)) {
+            deletedRefs.add(renamedFrom);
+        } else if (persistedRefs.contains(selected)) {
+            deletedRefs.add(selected);
+        }
+        refModel.removeElement(selected);
+        updateRefButtons();
     }
 
     private void updateRefButtons() {
@@ -315,26 +350,81 @@ public final class SkillEditDialog extends DsDialog {
         deleteRefButton.setEnabled(hasSelection);
     }
 
+    private String suggestRefFilename() {
+        String candidate = "notes.md";
+        int counter = 2;
+        while (refModel.contains(candidate) || persistedRefs.contains(candidate)) {
+            candidate = "notes-" + counter + ".md";
+            counter++;
+        }
+        return candidate;
+    }
+
+    private boolean collidesWithOtherReference(String existingPath, String candidate) {
+        if (candidate.equals(existingPath)) {
+            return false;
+        }
+        if (refModel.contains(candidate)) {
+            return true;
+        }
+        return persistedRefs.contains(candidate) && !deletedRefs.contains(candidate);
+    }
+
     private void editReference(String existingPath) {
         String initialContent = "";
         if (existingPath != null) {
             if (stagedRefs.containsKey(existingPath)) {
                 initialContent = stagedRefs.get(existingPath);
-            } else if (editingExisting && originalName != null) {
-                initialContent = library.readReferenceForEditor(originalName, existingPath).orElse("");
+            } else {
+                String sourceRef = pendingRenames.getOrDefault(existingPath, existingPath);
+                if (editingExisting && originalName != null && persistedRefs.contains(sourceRef)) {
+                    initialContent = library.readReferenceForEditor(originalName, sourceRef).orElse("");
+                }
             }
         }
-        ReferenceEditDialog dialog = new ReferenceEditDialog(this, existingPath, initialContent);
+        String defaultName = existingPath == null ? suggestRefFilename() : existingPath;
+        ReferenceEditDialog dialog = new ReferenceEditDialog(this, existingPath == null, defaultName,
+                initialContent, candidate -> collidesWithOtherReference(existingPath, candidate));
         dialog.setVisible(true);
         if (!dialog.wasSaved()) {
             return;
         }
-        String newPath = dialog.referencePath();
-        stagedRefs.put(newPath, dialog.referenceContent());
-        deletedRefs.remove(newPath);
-        if (existingPath != null && !existingPath.equals(newPath)) {
+        applyReferenceEdit(existingPath, dialog.referencePath(), dialog.referenceContent());
+    }
+
+    /** Applies an add, edit, or rename to staged reference state. Package-private for tests. */
+    void applyReferenceEdit(String existingPath, String newPath, String content) {
+        if (existingPath == null || existingPath.equals(newPath)) {
+            if (existingPath == null) {
+                String overwrittenRenameSource = pendingRenames.remove(newPath);
+                if (overwrittenRenameSource != null && persistedRefs.contains(overwrittenRenameSource)
+                        && !overwrittenRenameSource.equals(newPath)) {
+                    deletedRefs.add(overwrittenRenameSource);
+                }
+            }
+            stagedRefs.put(newPath, content);
+            deletedRefs.remove(newPath);
+        } else {
+            // If overwriting another target reference via rename, settle its rename source too.
+            String overwrittenRenameSource = pendingRenames.remove(newPath);
+            if (overwrittenRenameSource != null && persistedRefs.contains(overwrittenRenameSource)
+                    && !overwrittenRenameSource.equals(newPath)) {
+                deletedRefs.add(overwrittenRenameSource);
+            }
+            String originalSource = pendingRenames.remove(existingPath);
+            if (originalSource == null && persistedRefs.contains(existingPath)) {
+                originalSource = existingPath;
+            }
             stagedRefs.remove(existingPath);
-            deletedRefs.add(existingPath);
+            stagedRefs.put(newPath, content);
+            deletedRefs.remove(newPath);
+            if (originalSource != null) {
+                if (originalSource.equals(newPath)) {
+                    deletedRefs.remove(originalSource);
+                } else {
+                    pendingRenames.put(newPath, originalSource);
+                }
+            }
             refModel.removeElement(existingPath);
         }
         if (!refModel.contains(newPath)) {
@@ -344,7 +434,8 @@ public final class SkillEditDialog extends DsDialog {
         updateRefButtons();
     }
 
-    private void onSave() {
+    /** Commits skill and staged reference changes. Package-private for tests. */
+    void onSave() {
         String name = nameField.getText().trim();
         String description = descriptionField.getText().trim();
         String body = bodyArea.getText();
@@ -353,33 +444,93 @@ public final class SkillEditDialog extends DsDialog {
             errorLabel.setText(validationError);
             return;
         }
-        if (!library.saveUserSkill(name, description, body)) {
-            errorLabel.setText("Could not save skill — check the log and try again.");
+        boolean persisted = editingExisting
+                ? library.saveUserSkill(name, description, body)
+                : library.createUserSkill(name, description, body);
+        if (!persisted) {
+            errorLabel.setText("Could not save skill \u2014 check the log and try again.");
             return;
         }
         editingExisting = true;
         nameField.setEditable(false);
         saved = true;
 
-        java.util.Iterator<String> deleteIt = deletedRefs.iterator();
+        // Commit writes/renames before standalone deletes so a failed rename never loses its source.
+        Iterator<Map.Entry<String, String>> stageIt = stagedRefs.entrySet().iterator();
+        while (stageIt.hasNext()) {
+            Map.Entry<String, String> entry = stageIt.next();
+            String path = entry.getKey();
+            String content = entry.getValue();
+            String renameFrom = pendingRenames.get(path);
+            if (renameFrom != null) {
+                if (!library.renameReference(name, renameFrom, path, content)) {
+                    errorLabel.setText("Saved skill, but failed to rename reference '"
+                            + renameFrom + "' to '" + path + "'.");
+                    return;
+                }
+                persistedRefs.remove(renameFrom);
+                persistedRefs.add(path);
+                pendingRenames.remove(path);
+            } else {
+                if (!library.saveReference(name, path, content)) {
+                    errorLabel.setText("Saved skill, but failed to write reference '" + path + "'.");
+                    return;
+                }
+                persistedRefs.add(path);
+            }
+            stageIt.remove();
+        }
+
+        Iterator<String> deleteIt = deletedRefs.iterator();
         while (deleteIt.hasNext()) {
             String removed = deleteIt.next();
+            if (!persistedRefs.contains(removed)) {
+                deleteIt.remove();
+                continue;
+            }
             if (!library.deleteReference(name, removed)) {
                 errorLabel.setText("Saved skill, but failed to delete reference '" + removed + "'.");
                 return;
             }
+            persistedRefs.remove(removed);
             deleteIt.remove();
         }
-        java.util.Iterator<Map.Entry<String, String>> stageIt = stagedRefs.entrySet().iterator();
-        while (stageIt.hasNext()) {
-            Map.Entry<String, String> entry = stageIt.next();
-            if (!library.saveReference(name, entry.getKey(), entry.getValue())) {
-                errorLabel.setText("Saved skill, but failed to write reference '" + entry.getKey() + "'.");
-                return;
-            }
-            stageIt.remove();
-        }
         dispose();
+    }
+
+    String errorText() {
+        return errorLabel.getText();
+    }
+
+    private static Dimension scaled(int width, int height) {
+        float zoom = UiTokens.zoom();
+        return new Dimension(Math.round(width * zoom), Math.round(height * zoom));
+    }
+
+    private static JLabel sectionLabel(String text) {
+        return new JLabel(text) {
+            @Override public void updateUI() {
+                super.updateUI();
+                Font base = UIManager.getFont("Label.font");
+                if (base != null) {
+                    setFont(UiTokens.label(base));
+                }
+                setForeground(ThemeColors.foreground());
+            }
+        };
+    }
+
+    private static JLabel errorLabel() {
+        return new JLabel(" ") {
+            @Override public void updateUI() {
+                super.updateUI();
+                setForeground(ThemeColors.error());
+                Font base = UIManager.getFont("Label.font");
+                if (base != null) {
+                    setFont(UiTokens.caption(base));
+                }
+            }
+        };
     }
 
     private static final class ReferenceEditDialog extends DsDialog {
@@ -389,8 +540,9 @@ public final class SkillEditDialog extends DsDialog {
         private boolean saved;
         private String normalizedPath;
 
-        ReferenceEditDialog(Window owner, String existingPath, String initialContent) {
-            super(owner, existingPath == null ? "Add reference file" : "Edit reference file",
+        ReferenceEditDialog(Window owner, boolean adding, String initialPath, String initialContent,
+                            Predicate<String> collisionCheck) {
+            super(owner, adding ? "Add reference file" : "Edit reference file",
                     "Stored inside the skill's references/ folder.", null, true, true);
             JPanel form = new JPanel(new BorderLayout(UiTokens.SPACE_2, UiTokens.SPACE_2));
             form.setOpaque(false);
@@ -399,8 +551,8 @@ public final class SkillEditDialog extends DsDialog {
 
             JPanel pathRow = new JPanel(new BorderLayout(UiTokens.SPACE_2, 0));
             pathRow.setOpaque(false);
-            pathRow.add(new JLabel("Filename"), BorderLayout.WEST);
-            pathField = new JTextField(existingPath == null ? "notes.md" : existingPath, 28);
+            pathRow.add(sectionLabel("Filename"), BorderLayout.WEST);
+            pathField = new JTextField(initialPath, 28);
             pathField.getAccessibleContext().setAccessibleName("Reference filename");
             pathRow.add(new DsField(pathField), BorderLayout.CENTER);
             form.add(pathRow, BorderLayout.NORTH);
@@ -413,20 +565,22 @@ public final class SkillEditDialog extends DsDialog {
             contentArea.getAccessibleContext().setAccessibleName("Reference content");
             form.add(DsScrollPane.style(new JScrollPane(contentArea)), BorderLayout.CENTER);
 
-            errorLabel = new JLabel(" ") {
-                @Override public void updateUI() {
-                    super.updateUI();
-                    setForeground(ThemeColors.error());
-                    setFont(UiTokens.caption(UIManager.getFont("Label.font")));
-                }
-            };
+            errorLabel = errorLabel();
             JButton ok = new QuietButton("OK", QuietButton.Kind.PRIMARY);
             JButton cancel = new QuietButton("Cancel");
             ok.addActionListener(e -> {
                 String norm = SkillLibrary.normalizeReferencePath(pathField.getText());
                 if (norm == null) {
-                    errorLabel.setText("Enter a valid relative filename (no .. or leading /).");
+                    errorLabel.setText("Enter a valid relative filename (max "
+                            + SkillLibrary.MAX_REFERENCE_DEPTH + " folder levels, no .. or leading /).");
                     return;
+                }
+                if (collisionCheck != null && collisionCheck.test(norm)) {
+                    if (!DsConfirm.ask(this, "Replace reference",
+                            "Reference \"" + norm + "\" already exists. Replace it?",
+                            "Replace", "Cancel", true)) {
+                        return;
+                    }
                 }
                 normalizedPath = norm;
                 saved = true;
@@ -445,7 +599,7 @@ public final class SkillEditDialog extends DsDialog {
             form.add(south, BorderLayout.SOUTH);
 
             bodyPanel().add(form, BorderLayout.CENTER);
-            setMinimumSize(new Dimension(420, 320));
+            setMinimumSize(scaled(UiTokens.SKILL_REF_DIALOG_MIN_WIDTH, UiTokens.SKILL_REF_DIALOG_MIN_HEIGHT));
             pack();
             setLocationRelativeTo(owner);
             getRootPane().setDefaultButton(ok);

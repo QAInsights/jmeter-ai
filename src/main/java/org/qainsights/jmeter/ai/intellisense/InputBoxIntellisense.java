@@ -50,6 +50,9 @@ public class InputBoxIntellisense {
     /** Enables the {@code @skills <query>} picker mode when set. */
     private org.qainsights.jmeter.ai.service.skills.SkillLibrary skillLibrary;
 
+    /** Gates {@code @skills} suggestions and picker mode on Agent Mode availability. */
+    private java.util.function.BooleanSupplier skillsAvailable = () -> true;
+
     /**
      * Prompts matching the last prompt-mode query; non-empty means the popup
      * is currently showing prompts (and selection inserts a body, not a name).
@@ -150,6 +153,11 @@ public class InputBoxIntellisense {
                 () -> javax.swing.SwingUtilities.invokeLater(this::refreshSkillPicker)
             );
         }
+    }
+
+    /** Gates {@code @skills} suggestions and picker mode on Agent Mode availability. */
+    public void setSkillsAvailableSupplier(java.util.function.BooleanSupplier supplier) {
+        this.skillsAvailable = supplier != null ? supplier : () -> true;
     }
 
     public void setSubmitAction(Runnable submitAction) {
@@ -450,7 +458,7 @@ public class InputBoxIntellisense {
      * (possibly empty); otherwise null. Package-private for tests.
      */
     String skillQuery(String text, int caret) {
-        if (skillLibrary == null || caret <= 0 || caret > text.length()) {
+        if (skillLibrary == null || !skillsAvailable.getAsBoolean() || caret <= 0 || caret > text.length()) {
             return null;
         }
         int atIdx = text.lastIndexOf("@", caret - 1);
@@ -582,8 +590,11 @@ public class InputBoxIntellisense {
      * keyboard compatibility while this entry list preserves which object each
      * row represents, including duplicate element names.
      */
-    private List<String> mixedSuggestions(String prefix) {
-        List<String> commands = intellisenseProvider.getSuggestions(prefix);
+    List<String> mixedSuggestions(String prefix) {
+        List<String> commands = new ArrayList<>(intellisenseProvider.getSuggestions(prefix));
+        if (!skillsAvailable.getAsBoolean()) {
+            commands.remove(SKILLS_COMMAND);
+        }
         String elementQuery = prefix.startsWith("@") ? prefix.substring(1) : prefix;
         List<ElementMention> elements = elementProvider == null
                 ? List.of()

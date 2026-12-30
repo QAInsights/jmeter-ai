@@ -102,6 +102,62 @@ class SkillEditDialogTest {
         });
     }
 
+    @Test
+    void validateAndSuggestRejectUnlistedDraftOnDisk() throws Exception {
+        java.nio.file.Path draft = tempDir.resolve(SkillLibrary.STARTER_NAME);
+        java.nio.file.Files.createDirectories(draft);
+        java.nio.file.Files.writeString(draft.resolve("SKILL.md"), "malformed draft");
+
+        SkillLibrary library = SkillLibrary.load(tempDir);
+        assertEquals(SkillLibrary.STARTER_NAME + "-2", SkillEditDialog.suggestNewName(library));
+        assertNotNull(SkillEditDialog.validate(library, SkillLibrary.STARTER_NAME, "desc", "body", false));
+        assertNotNull(SkillEditDialog.validate(library, "oversized", "x".repeat(20_000), "body", false));
+    }
+
+    @Test
+    @DisabledIfSystemProperty(named = "java.awt.headless", matches = "true")
+    void unsavedReferenceRemoveAndRenameAndFailedRenamePreservePersistedFiles() throws Exception {
+        SkillLibrary library = SkillLibrary.load(tempDir);
+        SwingUtilities.invokeAndWait(() -> {
+            // Create skill, add unsaved ref, rename it, add another and delete it before saving.
+            SkillEditDialog dialog = SkillEditDialog.forNew(null, library);
+            try {
+                ListOfFields fields = new ListOfFields(dialog.getContentPane());
+                fields.name.setText("ref-flow");
+                fields.description.setText("Ref flow test");
+                dialog.applyReferenceEdit(null, "notes.md", "NOTE_BODY");
+                dialog.applyReferenceEdit("notes.md", "checklist.md", "CHECK_BODY");
+                dialog.applyReferenceEdit(null, "temp.md", "TEMP");
+                dialog.applyReferenceDelete("temp.md");
+                dialog.onSave();
+                assertTrue(dialog.wasSaved());
+                Skill saved = SkillLibrary.load(tempDir).find("ref-flow").orElseThrow();
+                assertEquals(java.util.List.of("checklist.md"), saved.referenceFiles());
+                assertEquals("CHECK_BODY",
+                        SkillLibrary.load(tempDir).readReference("ref-flow", "checklist.md").orElse(""));
+            } finally {
+                dialog.dispose();
+            }
+
+            // Add a nested ref docs/setup.md, then rename checklist.md -> docs (directory): must fail cleanly.
+            SkillLibrary reloaded = SkillLibrary.load(tempDir);
+            assertTrue(reloaded.saveReference("ref-flow", "docs/setup.md", "SETUP"));
+            Skill existing = reloaded.find("ref-flow").orElseThrow();
+            SkillEditDialog edit = SkillEditDialog.forEdit(null, reloaded, existing);
+            try {
+                edit.applyReferenceEdit("checklist.md", "docs", "COLLISION");
+                edit.onSave();
+                assertTrue(edit.errorText().contains("failed to rename"));
+                assertEquals("CHECK_BODY",
+                        SkillLibrary.load(tempDir).readReference("ref-flow", "checklist.md").orElse(""));
+                assertEquals("SETUP",
+                        SkillLibrary.load(tempDir).readReference("ref-flow", "docs/setup.md").orElse(""));
+            } finally {
+                edit.dispose();
+            }
+        });
+    }
+
     private static final class ListOfFields {
         final JTextField name;
         final JTextField description;
