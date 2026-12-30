@@ -75,6 +75,7 @@ public class CommandIntellisenseProviderTest {
                 Map.entry("@this", Map.entry(CommandIntellisenseProvider.Category.CONTEXT, "atsign")),
                 Map.entry("@testplan", Map.entry(CommandIntellisenseProvider.Category.CONTEXT, "globe")),
                 Map.entry("@prompts", Map.entry(CommandIntellisenseProvider.Category.CONTEXT, "clipboardlist")),
+                Map.entry("@skills", Map.entry(CommandIntellisenseProvider.Category.CONTEXT, "brain")),
                 Map.entry("@usage", Map.entry(CommandIntellisenseProvider.Category.CONTEXT, "chartcolumn")));
 
         expected.forEach((command, metadata) -> {
@@ -87,7 +88,7 @@ public class CommandIntellisenseProviderTest {
     void atSuggestionsListActionsBeforeContextCommands() {
         List<String> suggestions = new CommandIntellisenseProvider().getSuggestions("@");
         List<String> actions = List.of("@fix", "@load", "@sla", "@chaos", "@param", "@lint", "@wrap", "@optimize", "@code");
-        List<String> contexts = List.of("@this", "@testplan", "@prompts", "@usage");
+        List<String> contexts = List.of("@this", "@testplan", "@prompts", "@skills", "@usage");
         int lastAction = actions.stream()
                 .filter(suggestions::contains)
                 .mapToInt(suggestions::indexOf)

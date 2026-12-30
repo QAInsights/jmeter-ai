@@ -41,6 +41,9 @@ final class AgentActivityFormatter {
             case "parameterize_values" -> "\u2192 Parameterize " + shortString(args.get("element_id"));
             case "expand_tools" -> "\u2192 Load additional tools";
             case "ask_user" -> "\u2192 Ask the user";
+            case "load_skill" -> "\u2192 Load skill " + shortString(args.get("name"));
+            case "read_skill_file" -> "\u2192 Read skill reference "
+                    + shortString(args.get("skill")) + "/" + shortString(args.get("path"));
             default -> "\u2192 " + humanize(name) + targetSuffix(args);
         };
     }

@@ -317,6 +317,7 @@ The terminal uses the font family you configure. If `jmeter.ai.terminal.font.cjk
 | `jmeter.ai.session.dir` | Folder for saved conversations | `~/.jmeter-ai/sessions` |
 | `jmeter.ai.preferences.file` | Model picker pins, recents, and custom model ids | `~/.jmeter-ai/model-selector.json` |
 | `jmeter.ai.agents.file` | Global AGENTS.md custom instructions for Agent Mode | `~/.jmeter-ai/AGENTS.md` |
+| `jmeter.ai.skills.dir` | Directory containing custom Agent Mode skills (`<name>/SKILL.md` + optional `references/`) and `.skills-state.json` | `~/.jmeter-ai/skills` |
 | `jmeter.ai.record.mcp.command` | Command that starts the Playwright MCP server for [Browser Recording](../README.md#-browser-recording) | `npx -y @playwright/mcp@latest` |
 
 ## Make it pass

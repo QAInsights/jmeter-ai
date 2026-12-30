@@ -208,6 +208,31 @@ public class CommandDispatcher {
             return;
         }
 
+        if (!org.qainsights.jmeter.ai.service.skills.SkillLibrary.extractExplicitMentions(message).isEmpty()) {
+            String selectedModel = cb.getSelectedModel();
+            boolean agentEnabled = JMeterAgent.isEnabled();
+            boolean canSwitchToAct = shouldUseAgent(agentEnabled, true, selectedModel);
+            String reply;
+            if (canSwitchToAct) {
+                reply = "Skills only load in Agent mode. Switch to Agent mode to run this skill.";
+            } else if (!agentEnabled) {
+                reply = "Skills only load in Agent mode, which is turned off in settings.";
+            } else {
+                String modelName = ModelDisplay.friendlyName(selectedModel);
+                reply = "Skills only load in Agent mode, and " + modelName
+                        + " doesn't support Agent mode. Choose a model that supports Agent mode to run skills.";
+            }
+            cb.removeLoadingIndicator();
+            Runnable switchToAct = canSwitchToAct
+                    ? () -> cb.switchToActAndResend(displayMessage, message)
+                    : null;
+            cb.appendAskReadOnlyNotice(reply, switchToAct);
+            cb.addToConversationHistory(reply);
+            cb.setInputEnabled(true);
+            cb.requestFinished(true);
+            return;
+        }
+
         requestChatResponse(displayMessage, message);
     }
 

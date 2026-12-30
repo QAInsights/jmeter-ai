@@ -544,6 +544,30 @@ public final class JMeterAgent {
                     + "Connectors that could not be started for this run (tell the user if they ask for "
                     + "something that needs one): " + String.join(" | ", connectorNotices);
         }
+        org.qainsights.jmeter.ai.service.skills.SkillLibrary skills =
+                org.qainsights.jmeter.ai.service.skills.SkillLibrary.load();
+        if (!skills.enabled().isEmpty()) {
+            Tool loadSkill = fullRegistry.get(
+                    org.qainsights.jmeter.ai.agent.tool.handlers.LoadSkillHandler.LOAD_SKILL);
+            if (loadSkill == null) {
+                loadSkill = new org.qainsights.jmeter.ai.agent.tool.handlers.LoadSkillHandler(skills).tool();
+                fullRegistry.register(loadSkill);
+            }
+            if (registry != fullRegistry && !registry.isRegistered(
+                    org.qainsights.jmeter.ai.agent.tool.handlers.LoadSkillHandler.LOAD_SKILL)) {
+                registry.register(loadSkill);
+            }
+            Tool readSkillFile = fullRegistry.get(
+                    org.qainsights.jmeter.ai.agent.tool.handlers.ReadSkillFileHandler.READ_SKILL_FILE);
+            if (readSkillFile == null) {
+                readSkillFile = new org.qainsights.jmeter.ai.agent.tool.handlers.ReadSkillFileHandler(skills).tool();
+                fullRegistry.register(readSkillFile);
+            }
+            if (registry != fullRegistry && !registry.isRegistered(
+                    org.qainsights.jmeter.ai.agent.tool.handlers.ReadSkillFileHandler.READ_SKILL_FILE)) {
+                registry.register(readSkillFile);
+            }
+        }
         AgentToolExpander expander = AgentToolExpander.registerIfEnabled(requestRouter, routingMessage,
                 fullRegistry, registry, decision, sinks.routingNotice());
         List<ToolSpec> specs = registry.getSpecs();
@@ -553,7 +577,7 @@ public final class JMeterAgent {
             sinks.routingNotice().accept(new AgentRequestRouter.Notice(decision, toolNames, fullRegistry.size()));
         }
         return runShared(userMessage, priorConversationTurns, sinks, registry, expander, connectorInstructions,
-                stopRequested, sinks.planReview());
+                stopRequested, sinks.planReview(), skills);
     }
 
     /** Runs one agent loop using only the supplied tools and no Jev routing. */
@@ -570,13 +594,14 @@ public final class JMeterAgent {
         }
         AgentRunListeners sinks = AgentRunListeners.orEmpty(listeners);
         return runShared(message, Collections.emptyList(), sinks, registry, null, extraInstructions,
-                stopRequested, null);
+                stopRequested, null, null);
     }
 
     private AgentLoop.AgentResult runShared(String userMessage, List<String> priorConversationTurns,
                                             AgentRunListeners sinks, ToolRegistry registry,
                                             AgentToolExpander expander, String extraInstructions,
-                                            BooleanSupplier stopRequested, InteractivePlanReview review) {
+                                            BooleanSupplier stopRequested, InteractivePlanReview review,
+                                            org.qainsights.jmeter.ai.service.skills.SkillLibrary skills) {
         ToolConfirmationGate gate = confirmationGate;
         if (review != null) {
             gate = review.mode().confirmsDestructive()
@@ -607,6 +632,12 @@ public final class JMeterAgent {
             systemPrompt += "\n\n" + IMPORT_REQUESTS_INSTRUCTIONS;
         }
         systemPrompt = org.qainsights.jmeter.ai.service.prompts.AgentsMd.appendTo(systemPrompt);
+        if (skills != null && registry.isRegistered(
+                org.qainsights.jmeter.ai.agent.tool.handlers.LoadSkillHandler.LOAD_SKILL)) {
+            systemPrompt += skills.catalogPromptBlock();
+            systemPrompt += skills.preloadedPromptBlock(
+                    org.qainsights.jmeter.ai.service.skills.SkillLibrary.extractExplicitMentions(userMessage));
+        }
         if (extraInstructions != null && !extraInstructions.isBlank()) {
             systemPrompt += "\n\n" + extraInstructions.trim();
         }

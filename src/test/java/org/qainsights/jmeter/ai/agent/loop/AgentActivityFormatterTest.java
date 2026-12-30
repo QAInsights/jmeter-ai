@@ -70,6 +70,17 @@ class AgentActivityFormatterTest {
     }
 
     @Test
+    void formatsSkillToolsCleanly() {
+        assertEquals("\u2192 Load skill oauth2-token-refresh",
+                AgentActivityFormatter.formatCall(new AssistantTurn.ToolCall(
+                        "6", "load_skill", Map.of("name", "oauth2-token-refresh"))));
+        assertEquals("\u2192 Read skill reference oauth2-token-refresh/groovy-refresh.md",
+                AgentActivityFormatter.formatCall(new AssistantTurn.ToolCall(
+                        "7", "read_skill_file",
+                        Map.of("skill", "oauth2-token-refresh", "path", "groovy-refresh.md"))));
+    }
+
+    @Test
     void preservesSlashNamesAndHidesSensitiveAndLongPropertyValues() {
         assertEquals("→ Inspect Test Plan/Thread Group//login",
                 AgentActivityFormatter.formatCall(new AssistantTurn.ToolCall("1", "get_element_details",

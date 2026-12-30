@@ -158,6 +158,7 @@ public class AiChatPanel
      * "Save prompt" action so both see the same prompts.
      */
     private org.qainsights.jmeter.ai.service.prompts.PromptLibrary promptLibrary;
+    private org.qainsights.jmeter.ai.service.skills.SkillLibrary skillLibrary;
     private JTextComponent messageField;
     private InputBoxIntellisense intellisense;
     private JTree planTree;
@@ -1328,6 +1329,11 @@ public class AiChatPanel
         intellisense = new InputBoxIntellisense(messageField);
         intellisense.applyZoom(font, UiTokens.zoom());
         intellisense.setPromptLibrary(promptLibrary());
+        intellisense.setSkillLibrary(skillLibrary());
+        intellisense.setSkillsAvailableSupplier(() -> CommandDispatcher.shouldUseAgent(
+                JMeterAgent.isEnabled(),
+                interactionModeSelector != null && interactionModeSelector.isAgentSelected(),
+                getSelectedModel()));
         intellisense.setSubmitAction(this::sendMessage);
         JMeterElementIntellisenseProvider elementProvider = JMeterElementIntellisenseProvider.live();
         intellisense.setElementProvider(elementProvider);
@@ -3071,6 +3077,14 @@ public class AiChatPanel
             promptLibrary = org.qainsights.jmeter.ai.service.prompts.PromptLibrary.load();
         }
         return promptLibrary;
+    }
+
+    /** The shared skill library, loaded on first use (package-private for tests). */
+    org.qainsights.jmeter.ai.service.skills.SkillLibrary skillLibrary() {
+        if (skillLibrary == null) {
+            skillLibrary = org.qainsights.jmeter.ai.service.skills.SkillLibrary.load();
+        }
+        return skillLibrary;
     }
 
     /**
