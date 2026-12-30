@@ -373,7 +373,7 @@ Feather Wand falls back to an installed CJK-capable font by default when the sel
 
 Each service supports its own `*.system.prompt` property; tweak them in your properties file to focus the AI on specific JMeter topics or team conventions.
 
-Agent Mode also follows your global `AGENTS.md` instructions, read from `~/.jmeter-ai/AGENTS.md` on every run (the same location on Windows, macOS and Linux). Edit them in **Settings > Custom instructions (AGENTS.md)** or in any text editor; the file on disk is the source of truth. The agent's operating rules keep precedence, and only the first 16,384 characters go into the prompt. Clear the file to remove your instructions, or set the `jmeter.ai.agents.file` JVM system property to use another location.
+Agent Mode also follows your global `AGENTS.md` instructions, read from `~/.jmeter-ai/AGENTS.md` on every run (the same location on Windows, macOS and Linux). Edit them in **Settings > Custom instructions (AGENTS.md)** or in any text editor; the file on disk is the source of truth. When the file is empty, the editor offers a starter template with example conventions and JMeter reference links, and **Reset to template** brings it back at any time. The agent's operating rules keep precedence, and only the first 16,384 characters go into the prompt. Clear the file to remove your instructions, or set the `jmeter.ai.agents.file` JVM system property to use another location.
 
 ### Correlation Settings
 

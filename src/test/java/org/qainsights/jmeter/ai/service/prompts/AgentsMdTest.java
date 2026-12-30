@@ -118,4 +118,14 @@ class AgentsMdTest {
         assertFalse(AgentsMd.save("replacement"));
         assertEquals("original", AgentsMd.load());
     }
+
+    @Test
+    void starterTemplateListsTheReferenceSites() {
+        for (String site : new String[] {
+                "https://docs.jmeter.ai", "https://plugins.jmeter.ai",
+                "https://p95.qainsights.com", "https://perf.jmeter.ai",
+                "https://qainsights.com", "https://youtube.com/qainsights"}) {
+            assertTrue(AgentsMd.STARTER_TEMPLATE.contains(site), site);
+        }
+    }
 }

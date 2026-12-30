@@ -29,6 +29,28 @@ public final class AgentsMd {
     /** Prompt budget for the instructions; longer files are truncated in the prompt only. */
     public static final int MAX_CHARS = 16_384;
 
+    /**
+     * Starter shown in the editor when the file is empty: example conventions
+     * plus reference sites. Persisted only if the user saves it; never loaded
+     * into the prompt on its own.
+     */
+    public static final String STARTER_TEMPLATE = """
+            # My JMeter conventions
+            - Name thread groups "<scenario>-<users>u" and samplers "<METHOD> <path>".
+            - Keep hosts, ports and credentials in variables or properties, never hardcoded.
+            - Add a response assertion (status plus one body check) to every sampler.
+            - Default think time: 300 ms between requests unless I say otherwise.
+
+            # References
+            Point me to these when I ask how to do something in JMeter:
+            - JMeter docs: https://docs.jmeter.ai
+            - JMeter plugins: https://plugins.jmeter.ai
+            - Performance testing: https://p95.qainsights.com
+            - JMeter performance: https://perf.jmeter.ai
+            - Tutorials: https://qainsights.com
+            - Video tutorials: https://youtube.com/qainsights
+            """;
+
     private static final Logger log = LoggerFactory.getLogger(AgentsMd.class);
 
     private AgentsMd() {

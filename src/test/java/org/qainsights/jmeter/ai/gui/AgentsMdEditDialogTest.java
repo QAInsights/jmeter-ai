@@ -124,6 +124,60 @@ class AgentsMdEditDialogTest {
         });
     }
 
+    @Test
+    @DisabledIfSystemProperty(named = "java.awt.headless", matches = "true")
+    void emptyFileShowsStarterAndSavePersistsIt() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            AgentsMdEditDialog dialog = new AgentsMdEditDialog(null);
+            try {
+                JTextArea area = findArea(dialog.getContentPane());
+                assertEquals(AgentsMd.STARTER_TEMPLATE, area.getText());
+                button(dialog.getContentPane(), "Save").doClick();
+                assertTrue(dialog.wasSaved());
+                assertEquals(AgentsMd.STARTER_TEMPLATE, AgentsMd.load());
+            } finally {
+                dialog.dispose();
+            }
+        });
+    }
+
+    @Test
+    @DisabledIfSystemProperty(named = "java.awt.headless", matches = "true")
+    void cancelWithStarterLeavesNoFile() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            AgentsMdEditDialog dialog = new AgentsMdEditDialog(null);
+            try {
+                assertEquals(AgentsMd.STARTER_TEMPLATE, findArea(dialog.getContentPane()).getText());
+                button(dialog.getContentPane(), "Cancel").doClick();
+                assertFalse(dialog.wasSaved());
+                assertTrue(Files.notExists(tempDir.resolve("AGENTS.md")));
+            } finally {
+                dialog.dispose();
+            }
+        });
+    }
+
+    @Test
+    @DisabledIfSystemProperty(named = "java.awt.headless", matches = "true")
+    void resetRefillsTheStarterAndOnlySavePersistsIt() throws Exception {
+        AgentsMd.save("my rules");
+        SwingUtilities.invokeAndWait(() -> {
+            AgentsMdEditDialog dialog = new AgentsMdEditDialog(null);
+            try {
+                JTextArea area = findArea(dialog.getContentPane());
+                assertEquals("my rules", area.getText());
+                button(dialog.getContentPane(), "Reset to template").doClick();
+                assertEquals(AgentsMd.STARTER_TEMPLATE, area.getText());
+                assertEquals("my rules", AgentsMd.load());
+                button(dialog.getContentPane(), "Save").doClick();
+                assertTrue(dialog.wasSaved());
+                assertEquals(AgentsMd.STARTER_TEMPLATE, AgentsMd.load());
+            } finally {
+                dialog.dispose();
+            }
+        });
+    }
+
     private static JTextArea findArea(Container root) {
         // DsDescription is also a JTextArea; the editor is the editable one.
         return descendants(root).filter(JTextArea.class::isInstance).map(JTextArea.class::cast)
