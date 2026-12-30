@@ -368,6 +368,16 @@ final class SettingsDialog extends DsDialog {
                 customize, SettingsIcon.REPLIES, null, card);
     }
 
+    /** Row for the global AGENTS.md instructions; {@code edit} opens the editor dialog. */
+    static Setting customInstructions(Runnable edit) {
+        DsButton customize = accentButton("Edit…", SettingsIcon.EDIT);
+        customize.addActionListener(event -> edit.run());
+        return new Setting("Custom instructions (AGENTS.md)",
+                "Extra instructions the agent follows in every conversation. Edit here or in any text editor.",
+                "agents md markdown instructions customize rules preferences persona style",
+                customize, SettingsIcon.MARKDOWN);
+    }
+
     private static DsButton accentButton(String text, Icon icon) {
         DsButton button = new DsButton(text, DsButton.Kind.GHOST) {
             @Override public Color getForeground() {

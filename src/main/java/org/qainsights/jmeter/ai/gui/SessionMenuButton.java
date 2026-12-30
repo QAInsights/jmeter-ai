@@ -240,6 +240,8 @@ class SessionMenuButton extends QuietButton {
             if (dialogParent instanceof AiChatPanel chat) {
                 rows.add(SettingsDialog.quickReplies(() -> chat.editQuickReplies((java.awt.Window) dialog)));
             }
+            rows.add(SettingsDialog.customInstructions(
+                    () -> new AgentsMdEditDialog((java.awt.Window) dialog).setVisible(true)));
             rows.addAll(SettingsDialog.spendLimits(dialog, UserPropertiesWriter.resolve()));
             return rows;
         }).setVisible(true);

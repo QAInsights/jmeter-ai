@@ -1,0 +1,96 @@
+package org.qainsights.jmeter.ai.gui;
+
+import java.awt.BorderLayout;
+import java.awt.FlowLayout;
+import java.awt.Window;
+
+import javax.swing.BorderFactory;
+import javax.swing.JButton;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+import javax.swing.JTextArea;
+import javax.swing.UIManager;
+
+import org.qainsights.jmeter.ai.gui.ds.DsDescription;
+import org.qainsights.jmeter.ai.gui.ds.DsDialog;
+import org.qainsights.jmeter.ai.gui.ds.DsScrollPane;
+import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
+import org.qainsights.jmeter.ai.gui.theme.UiTokens;
+import org.qainsights.jmeter.ai.service.prompts.AgentsMd;
+
+/**
+ * Modal editor for the user's global AGENTS.md instructions. The file on disk
+ * is the source of truth: the dialog loads it on open and writes it back on
+ * Save, so the same content can be edited in any text editor. An empty body
+ * clears the instructions (the file is removed).
+ */
+public final class AgentsMdEditDialog extends DsDialog {
+
+    private final JTextArea bodyArea;
+    private final JLabel errorLabel;
+    private boolean saved;
+
+    public AgentsMdEditDialog(Window owner) {
+        super(owner, "Custom instructions", "The agent follows this file on every run: " + AgentsMd.path(),
+                null, true, true);
+
+        JPanel form = new JPanel(new BorderLayout(UiTokens.SPACE_3, UiTokens.SPACE_3));
+        form.setOpaque(false);
+        form.setBorder(BorderFactory.createEmptyBorder(
+                UiTokens.SPACE_4, UiTokens.SPACE_4, UiTokens.SPACE_4, UiTokens.SPACE_4));
+
+        form.add(new DsDescription("Leave empty to clear."), BorderLayout.NORTH);
+
+        bodyArea = new JTextArea(AgentsMd.load(), 10, 40);
+        bodyArea.setLineWrap(true);
+        bodyArea.setWrapStyleWord(true);
+        bodyArea.setBorder(BorderFactory.createEmptyBorder(
+                UiTokens.SPACE_2, UiTokens.SPACE_2, UiTokens.SPACE_2, UiTokens.SPACE_2));
+        bodyArea.getAccessibleContext().setAccessibleName("Custom instructions");
+        JScrollPane bodyScroll = DsScrollPane.style(new JScrollPane(bodyArea));
+        form.add(bodyScroll, BorderLayout.CENTER);
+
+        errorLabel = new JLabel(" ") {
+            @Override public void updateUI() {
+                super.updateUI();
+                setForeground(ThemeColors.error());
+                setFont(UiTokens.caption(UIManager.getFont("Label.font")));
+            }
+        };
+        JPanel south = new JPanel(new BorderLayout(UiTokens.SPACE_2, 0));
+        south.setOpaque(false);
+        south.add(errorLabel, BorderLayout.CENTER);
+        JButton save = new QuietButton("Save", QuietButton.Kind.PRIMARY);
+        JButton cancel = new QuietButton("Cancel");
+        save.addActionListener(e -> onSave());
+        cancel.addActionListener(e -> dispose());
+        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, UiTokens.SPACE_1, 0));
+        buttons.setOpaque(false);
+        buttons.add(cancel);
+        buttons.add(save);
+        south.add(buttons, BorderLayout.EAST);
+        form.add(south, BorderLayout.SOUTH);
+
+        bodyPanel().add(form, BorderLayout.CENTER);
+        setMinimumSize(new java.awt.Dimension(
+                UiTokens.PROMPT_DIALOG_MIN_WIDTH, UiTokens.PROMPT_DIALOG_MIN_HEIGHT));
+        pack();
+        setLocationRelativeTo(owner);
+        getRootPane().setDefaultButton(save);
+    }
+
+    /** True when instructions were saved before the dialog closed. */
+    boolean wasSaved() {
+        return saved;
+    }
+
+    private void onSave() {
+        if (!AgentsMd.save(bodyArea.getText())) {
+            errorLabel.setText("Could not save AGENTS.md - check the log and try again.");
+            return;
+        }
+        saved = true;
+        dispose();
+    }
+}
