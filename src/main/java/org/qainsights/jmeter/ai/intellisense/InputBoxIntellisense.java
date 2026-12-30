@@ -34,6 +34,8 @@ public class InputBoxIntellisense {
 
     /** Command that switches the popup into prompt-picker mode once followed by a space. */
     static final String PROMPTS_COMMAND = "@prompts";
+    /** Command that switches the popup into skill-picker mode once followed by a space. */
+    static final String SKILLS_COMMAND = "@skills";
 
     record Insertion(String text, int caret) {
     }
@@ -45,12 +47,21 @@ public class InputBoxIntellisense {
     /** Enables the {@code @prompts <query>} picker mode when set. */
     private org.qainsights.jmeter.ai.service.prompts.PromptLibrary promptLibrary;
 
+    /** Enables the {@code @skills <query>} picker mode when set. */
+    private org.qainsights.jmeter.ai.service.skills.SkillLibrary skillLibrary;
+
     /**
      * Prompts matching the last prompt-mode query; non-empty means the popup
      * is currently showing prompts (and selection inserts a body, not a name).
      */
     private List<org.qainsights.jmeter.ai.service.prompts.PromptLibrary.Prompt> promptMatches =
             List.of();
+
+    /**
+     * Enabled skills matching the last skill-mode query; non-empty means the
+     * popup is currently showing skills (and selection inserts {@code @skill:<name> }).
+     */
+    private List<org.qainsights.jmeter.ai.service.skills.Skill> skillMatches = List.of();
 
     private enum SuggestionKind {
         COMMAND,
@@ -126,6 +137,17 @@ public class InputBoxIntellisense {
             // (e.g. a MessageCard "Save prompt" while the picker is up).
             promptLibrary.addChangeListener(
                 () -> javax.swing.SwingUtilities.invokeLater(this::refreshPromptPicker)
+            );
+        }
+    }
+
+    /** Sets the skill library backing the {@code @skills} picker mode. */
+    public void setSkillLibrary(
+            org.qainsights.jmeter.ai.service.skills.SkillLibrary skillLibrary) {
+        this.skillLibrary = skillLibrary;
+        if (skillLibrary != null) {
+            skillLibrary.addChangeListener(
+                () -> javax.swing.SwingUtilities.invokeLater(this::refreshSkillPicker)
             );
         }
     }
@@ -375,11 +397,14 @@ public class InputBoxIntellisense {
         }
         String token = text.substring(atIdx, caret);
         return !PROMPTS_COMMAND.equals(selected)
-                && !hasPromptModeBoundary(token) && token.equals(selected);
+                && !SKILLS_COMMAND.equals(selected)
+                && !hasPromptModeBoundary(token)
+                && !hasSkillModeBoundary(token)
+                && token.equals(selected);
     }
 
     static boolean shouldRefreshAfterPick(String selected) {
-        return PROMPTS_COMMAND.equals(selected);
+        return PROMPTS_COMMAND.equals(selected) || SKILLS_COMMAND.equals(selected);
     }
 
     /**
@@ -420,10 +445,36 @@ public class InputBoxIntellisense {
                 : null;
     }
 
+    /**
+     * If the @ token at the caret is "@skills &lt;query&gt;", returns the query
+     * (possibly empty); otherwise null. Package-private for tests.
+     */
+    String skillQuery(String text, int caret) {
+        if (skillLibrary == null || caret <= 0 || caret > text.length()) {
+            return null;
+        }
+        int atIdx = text.lastIndexOf("@", caret - 1);
+        if (atIdx < 0 || (atIdx > 0 && Character.isLetterOrDigit(text.charAt(atIdx - 1)))) {
+            return null;
+        }
+        String token = text.substring(atIdx, caret);
+        return hasSkillModeBoundary(token)
+                ? token.substring(SKILLS_COMMAND.length() + 1)
+                : null;
+    }
+
     private static boolean hasPromptModeBoundary(String token) {
-        return token.length() > PROMPTS_COMMAND.length()
-                && token.startsWith(PROMPTS_COMMAND)
-                && isHorizontalTokenWhitespace(token.charAt(PROMPTS_COMMAND.length()));
+        return hasModeBoundary(token, PROMPTS_COMMAND);
+    }
+
+    private static boolean hasSkillModeBoundary(String token) {
+        return hasModeBoundary(token, SKILLS_COMMAND);
+    }
+
+    private static boolean hasModeBoundary(String token, String command) {
+        return token.length() > command.length()
+                && token.startsWith(command)
+                && isHorizontalTokenWhitespace(token.charAt(command.length()));
     }
 
     private static boolean isHorizontalTokenWhitespace(char c) {
@@ -436,9 +487,9 @@ public class InputBoxIntellisense {
 
     /**
      * Maps a selected suggestion to the text that replaces the @ token: the
-     * prompt body in prompt mode, "@prompts " (with trailing space, dropping
-     * straight into the picker) for the prompts command, otherwise the
-     * suggestion itself. Package-private for tests.
+     * prompt body in prompt mode, "@skill:&lt;name&gt; " in skill mode,
+     * "@prompts " or "@skills " for those commands, otherwise the suggestion
+     * itself. Package-private for tests.
      */
     String insertionFor(String selected) {
         if (selected == null) {
@@ -451,7 +502,20 @@ public class InputBoxIntellisense {
                 .map(org.qainsights.jmeter.ai.service.prompts.PromptLibrary.Prompt::body)
                 .orElse(selected);
         }
-        return PROMPTS_COMMAND.equals(selected) ? PROMPTS_COMMAND + " " : selected;
+        if (!skillMatches.isEmpty()) {
+            return skillMatches.stream()
+                .filter(s -> s.name().equals(selected))
+                .findFirst()
+                .map(s -> "@skill:" + s.name())
+                .orElse(selected);
+        }
+        if (PROMPTS_COMMAND.equals(selected)) {
+            return PROMPTS_COMMAND + " ";
+        }
+        if (SKILLS_COMMAND.equals(selected)) {
+            return SKILLS_COMMAND + " ";
+        }
+        return selected;
     }
 
     /**
@@ -479,13 +543,20 @@ public class InputBoxIntellisense {
             atIdx >= 0 &&
             (atIdx == 0 || !Character.isLetterOrDigit(text.charAt(atIdx - 1)))
         ) {
-            String query = promptQuery(text, caret);
+            String pQuery = promptQuery(text, caret);
+            String sQuery = pQuery == null ? skillQuery(text, caret) : null;
             List<String> suggestions;
-            if (query != null) {
-                suggestions = promptSuggestions(query);
+            if (pQuery != null) {
+                exitSkillMode();
+                suggestions = promptSuggestions(pQuery);
                 intellisensePopup.setFooterHint(IntellisensePopup.PROMPT_FOOTER_HINT);
+            } else if (sQuery != null) {
+                exitPromptMode();
+                suggestions = skillSuggestions(sQuery);
+                intellisensePopup.setFooterHint(IntellisensePopup.SKILL_FOOTER_HINT);
             } else {
                 exitPromptMode();
+                exitSkillMode();
                 intellisensePopup.setFooterHint(IntellisensePopup.DEFAULT_FOOTER_HINT);
                 String prefix = text.substring(atIdx, caret);
                 suggestions = mixedSuggestions(prefix);
@@ -500,6 +571,7 @@ public class InputBoxIntellisense {
         } else {
             suggestionEntries = List.of();
             exitPromptMode();
+            exitSkillMode();
             intellisensePopup.hide();
         }
     }
@@ -623,6 +695,28 @@ public class InputBoxIntellisense {
         }
     }
 
+    /** Re-runs the current skill query after a library change (e.g. toggling/editing in Settings). */
+    private void refreshSkillPicker() {
+        if (skillMatches.isEmpty() || !intellisensePopup.isVisible()) {
+            return;
+        }
+        String text = textArea.getText();
+        int caret = textArea.getCaretPosition();
+        String query = skillQuery(text, caret);
+        if (query == null) {
+            exitSkillMode();
+            intellisensePopup.hide();
+            return;
+        }
+        List<String> names = skillSuggestions(query);
+        if (names.isEmpty()) {
+            exitSkillMode();
+            intellisensePopup.hide();
+        } else {
+            showAt(names);
+        }
+    }
+
     /** Del in prompt mode: deletes the selected user prompt after a confirm. */
     private void deleteSelectedPrompt() {
         org.qainsights.jmeter.ai.service.prompts.PromptLibrary.Prompt selected = selectedPrompt();
@@ -672,12 +766,42 @@ public class InputBoxIntellisense {
             .toList();
     }
 
+    /**
+     * Enters skill-picker mode for the query: caches enabled matching skills
+     * and switches descriptions to skill previews. Package-private for tests.
+     */
+    List<String> skillSuggestions(String query) {
+        suggestionEntries = List.of();
+        intellisensePopup.setBuiltInCommandMode(false, 0);
+        intellisensePopup.setIndexedDescriptionLookup(null);
+        skillMatches = skillLibrary.filterEnabled(query);
+        intellisensePopup.setDescriptionLookup(name ->
+            skillLibrary.find(name)
+                .map(org.qainsights.jmeter.ai.service.skills.Skill::preview)
+                .orElse(""));
+        return skillMatches.stream()
+            .map(org.qainsights.jmeter.ai.service.skills.Skill::name)
+            .toList();
+    }
+
     /** Leaves prompt-picker mode, restoring command descriptions in the popup. */
     private void exitPromptMode() {
         promptMatches = List.of();
-        intellisensePopup.setBuiltInCommandMode(true, Integer.MAX_VALUE);
-        intellisensePopup.setDescriptionLookup(null);
-        intellisensePopup.setIndexedDescriptionLookup(null);
+        if (skillMatches.isEmpty()) {
+            intellisensePopup.setBuiltInCommandMode(true, Integer.MAX_VALUE);
+            intellisensePopup.setDescriptionLookup(null);
+            intellisensePopup.setIndexedDescriptionLookup(null);
+        }
+    }
+
+    /** Leaves skill-picker mode, restoring command descriptions in the popup. */
+    private void exitSkillMode() {
+        skillMatches = List.of();
+        if (promptMatches.isEmpty()) {
+            intellisensePopup.setBuiltInCommandMode(true, Integer.MAX_VALUE);
+            intellisensePopup.setDescriptionLookup(null);
+            intellisensePopup.setIndexedDescriptionLookup(null);
+        }
     }
 
     /**
@@ -699,20 +823,24 @@ public class InputBoxIntellisense {
             }
             suggestionEntries = List.of();
             exitPromptMode();
+            exitSkillMode();
             return false;
         }
 
-        boolean refresh = promptMatches.isEmpty() && shouldRefreshAfterPick(selectedValue);
+        boolean commandPick = promptMatches.isEmpty() && skillMatches.isEmpty();
+        boolean addTrailingSpace = promptMatches.isEmpty();
+        boolean refresh = commandPick && shouldRefreshAfterPick(selectedValue);
         String selected = insertionFor(selectedValue);
         if (selected != null) {
             Telemetry.record(TelemetryFeature.INTELLISENSE_PICK);
             try {
                 if (textArea instanceof RichComposerPane composer) {
-                    composer.replaceActiveToken(textArea.getCaretPosition(), selected, promptMatches.isEmpty());
+                    composer.replaceActiveToken(textArea.getCaretPosition(), selected, addTrailingSpace);
                 } else {
                     insertPlainText(selected);
                 }
                 exitPromptMode();
+                exitSkillMode();
             } catch (Exception ex) {
                 // fallback: do nothing
             }
@@ -723,7 +851,8 @@ public class InputBoxIntellisense {
     /** Plain-text fallback used by tests and by non-rich text components. */
     private void insertPlainText(String selected) {
         String text = textArea.getText();
-        Insertion inserted = insert(text, textArea.getCaretPosition(), selected, promptMatches.isEmpty());
+        boolean addTrailingSpace = promptMatches.isEmpty();
+        Insertion inserted = insert(text, textArea.getCaretPosition(), selected, addTrailingSpace);
         if (!inserted.text().equals(text)) {
             textArea.setText(inserted.text());
         }

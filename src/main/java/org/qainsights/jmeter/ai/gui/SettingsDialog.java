@@ -378,6 +378,16 @@ final class SettingsDialog extends DsDialog {
                 customize, SettingsIcon.MARKDOWN);
     }
 
+    /** Row for Agent Mode skills (SKILL.md); {@code manage} opens the manager dialog. */
+    static Setting skills(Runnable manage) {
+        DsButton button = accentButton("Manage…", SettingsIcon.EDIT);
+        button.addActionListener(event -> manage.run());
+        return new Setting("Skills (SKILL.md)",
+                "On-demand playbooks the agent loads when relevant. Manage built-in and custom skills.",
+                "skills skill md playbook instructions references workflow @skills",
+                button, SettingsIcon.BOOK);
+    }
+
     private static DsButton accentButton(String text, Icon icon) {
         DsButton button = new DsButton(text, DsButton.Kind.GHOST) {
             @Override public Color getForeground() {

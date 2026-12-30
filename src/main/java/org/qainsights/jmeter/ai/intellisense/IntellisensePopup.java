@@ -14,6 +14,7 @@ import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 public class IntellisensePopup {
     static final String DEFAULT_FOOTER_HINT = "↑↓ navigate · Enter insert/run · Tab insert · Esc close";
     static final String PROMPT_FOOTER_HINT = "↑↓ navigate · Enter/Tab insert · F2 edit · Del delete · Esc close";
+    static final String SKILL_FOOTER_HINT = "↑↓ navigate · Enter/Tab insert · Esc close";
     private static final int MAX_VISIBLE_ROWS = 7;
     private static final float FOOTER_FONT_SIZE = 10.5f;
 

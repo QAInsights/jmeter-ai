@@ -172,6 +172,21 @@ class SessionMenuButtonTest {
         });
     }
 
+    @Test
+    void skillsRowOpensManagerFromSettings() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            AtomicInteger opens = new AtomicInteger();
+            var row = SettingsDialog.skills(opens::incrementAndGet);
+            assertTrue(row.matches("skills"));
+            assertTrue(row.matches("@skills"));
+            assertSame(SettingsIcon.BOOK, row.icon());
+            DsButton manage = assertInstanceOf(DsButton.class, row.control());
+            assertSame(SettingsIcon.EDIT, manage.getIcon());
+            manage.doClick(0);
+            assertEquals(1, opens.get());
+        });
+    }
+
     private static List<String> labels(Container content) {
         return descendants(content).filter(JLabel.class::isInstance).map(JLabel.class::cast)
                 .map(JLabel::getText).toList();

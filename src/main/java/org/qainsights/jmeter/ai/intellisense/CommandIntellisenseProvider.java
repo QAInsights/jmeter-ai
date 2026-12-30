@@ -61,6 +61,8 @@ public class CommandIntellisenseProvider {
                 "Ask questions about the whole test plan");
         register("@prompts", Category.CONTEXT, "clipboardlist",
                 "Browse and insert saved prompts");
+        register("@skills", Category.CONTEXT, "brain",
+                "Browse and invoke agent skills");
         register("@usage", Category.CONTEXT, "chartcolumn",
                 "View AI usage statistics");
     }

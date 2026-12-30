@@ -242,6 +242,12 @@ class SessionMenuButton extends QuietButton {
             }
             rows.add(SettingsDialog.customInstructions(
                     () -> new AgentsMdEditDialog((java.awt.Window) dialog).setVisible(true)));
+            rows.add(SettingsDialog.skills(() -> {
+                org.qainsights.jmeter.ai.service.skills.SkillLibrary lib = dialogParent instanceof AiChatPanel chat
+                        ? chat.skillLibrary()
+                        : org.qainsights.jmeter.ai.service.skills.SkillLibrary.load();
+                new SkillsDialog((java.awt.Window) dialog, lib).setVisible(true);
+            }));
             rows.addAll(SettingsDialog.spendLimits(dialog, UserPropertiesWriter.resolve()));
             return rows;
         }).setVisible(true);
