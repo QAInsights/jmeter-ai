@@ -48,7 +48,7 @@ public final class SkillEditDialog extends DsDialog {
 
     private final SkillLibrary library;
     private boolean editingExisting;
-    private final String originalName;
+    private String originalName;
 
     private final JTextField nameField;
     private final JTextField descriptionField;
@@ -229,8 +229,12 @@ public final class SkillEditDialog extends DsDialog {
             if (library.isBuiltinName(trimmedName)) {
                 return "That name is reserved by a built-in skill. Choose a different name.";
             }
-            if (library.find(trimmedName).isPresent() || library.skillExistsOnDisk(trimmedName)) {
-                return "A skill or draft with that name already exists. Choose a different name.";
+            if (library.skillExistsOnDisk(trimmedName)) {
+                return "A skill file already exists at " + library.skillFilePath(trimmedName)
+                        + ". Choose a different name.";
+            }
+            if (library.find(trimmedName).isPresent()) {
+                return "A custom skill with that name already exists. Choose a different name.";
             }
         }
         Optional<String> serializedError = SkillLibrary.validateSerialized(trimmedName, description, body);
@@ -370,21 +374,39 @@ public final class SkillEditDialog extends DsDialog {
         return persistedRefs.contains(candidate) && !deletedRefs.contains(candidate);
     }
 
-    private void editReference(String existingPath) {
-        String initialContent = "";
-        if (existingPath != null) {
-            if (stagedRefs.containsKey(existingPath)) {
-                initialContent = stagedRefs.get(existingPath);
-            } else {
-                String sourceRef = pendingRenames.getOrDefault(existingPath, existingPath);
-                if (editingExisting && originalName != null && persistedRefs.contains(sourceRef)) {
-                    initialContent = library.readReferenceForEditor(originalName, sourceRef).orElse("");
-                }
+    /**
+     * Loads a reference's initial text for editing. Distinguishes a successful
+     * empty read ({@code Optional.of("")}) from a failed read
+     * ({@code Optional.empty()}), setting an inline error on failure so the
+     * editor cannot overwrite unreadable content. Package-private for tests.
+     */
+    Optional<String> loadReferenceForEdit(String existingPath) {
+        if (existingPath == null) {
+            return Optional.of("");
+        }
+        if (stagedRefs.containsKey(existingPath)) {
+            return Optional.of(stagedRefs.get(existingPath));
+        }
+        String sourceRef = pendingRenames.getOrDefault(existingPath, existingPath);
+        if (editingExisting && originalName != null && persistedRefs.contains(sourceRef)) {
+            Optional<String> loaded = library.readReferenceForEditor(originalName, sourceRef);
+            if (loaded.isEmpty()) {
+                errorLabel.setText("Could not read reference '" + sourceRef + "' \u2014 left unchanged.");
+                return Optional.empty();
             }
+            return loaded;
+        }
+        return Optional.of("");
+    }
+
+    private void editReference(String existingPath) {
+        Optional<String> initialOpt = loadReferenceForEdit(existingPath);
+        if (initialOpt.isEmpty()) {
+            return;
         }
         String defaultName = existingPath == null ? suggestRefFilename() : existingPath;
         ReferenceEditDialog dialog = new ReferenceEditDialog(this, existingPath == null, defaultName,
-                initialContent, candidate -> collidesWithOtherReference(existingPath, candidate));
+                initialOpt.get(), candidate -> collidesWithOtherReference(existingPath, candidate));
         dialog.setVisible(true);
         if (!dialog.wasSaved()) {
             return;
@@ -452,6 +474,7 @@ public final class SkillEditDialog extends DsDialog {
             return;
         }
         editingExisting = true;
+        originalName = name;
         nameField.setEditable(false);
         saved = true;
 
@@ -569,7 +592,7 @@ public final class SkillEditDialog extends DsDialog {
             JButton ok = new QuietButton("OK", QuietButton.Kind.PRIMARY);
             JButton cancel = new QuietButton("Cancel");
             ok.addActionListener(e -> {
-                String norm = SkillLibrary.normalizeReferencePath(pathField.getText());
+                String norm = SkillLibrary.normalizeRelativeReferencePath(pathField.getText());
                 if (norm == null) {
                     errorLabel.setText("Enter a valid relative filename (max "
                             + SkillLibrary.MAX_REFERENCE_DEPTH + " folder levels, no .. or leading /).");

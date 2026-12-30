@@ -85,7 +85,7 @@ public final class SkillLibrary {
     public static final long MAX_SKILL_FILE_BYTES = 1_048_576L;
 
     private static final Pattern EXPLICIT_MENTION = Pattern.compile(
-            "(?:^|(?<=[\\s(\\[{,;:]))@skill:([a-z0-9][a-z0-9-]{0,63})(?=$|[\\s)\\]},;:.!?])");
+            "(?:^|(?<![\\p{L}\\p{Nd}]))@skill:([a-z0-9][a-z0-9-]{0,63})(?=$|(?![\\p{L}\\p{Nd}_-]))");
 
     private static final Logger log = LoggerFactory.getLogger(SkillLibrary.class);
     private static final ObjectMapper MAPPER = new ObjectMapper();
@@ -97,7 +97,7 @@ public final class SkillLibrary {
     private final List<Runnable> changeListeners = new CopyOnWriteArrayList<>();
 
     private SkillLibrary(Path dir) {
-        this.dir = dir;
+        this.dir = dir == null ? null : dir.toAbsolutePath().normalize();
         this.builtins = BuiltinSkills.loadAll();
     }
 
@@ -224,16 +224,29 @@ public final class SkillLibrary {
         return true;
     }
 
+    /** Returns the expected {@code SKILL.md} path for {@code name}. */
+    public Path skillFilePath(String name) {
+        return dir.resolve(name).resolve(SKILL_FILENAME);
+    }
+
     /**
-     * True when any file, directory, or symlink already exists on disk for
-     * {@code name} under the skills directory, even if it failed parsing and is
-     * omitted from {@link #all()}.
+     * True when {@code SKILL.md} already exists on disk for {@code name}
+     * (even if it failed parsing and is omitted from {@link #all()}), or when
+     * a non-directory entry occupies {@code <dir>/<name>}. An empty directory
+     * without {@code SKILL.md} does not block creation so retries can proceed.
      */
     public synchronized boolean skillExistsOnDisk(String name) {
         if (!SkillFrontmatter.isValidName(name) || dir == null) {
             return false;
         }
-        return Files.exists(dir.resolve(name), LinkOption.NOFOLLOW_LINKS);
+        Path skillDir = dir.resolve(name);
+        if (!Files.exists(skillDir, LinkOption.NOFOLLOW_LINKS)) {
+            return false;
+        }
+        if (!Files.isDirectory(skillDir, LinkOption.NOFOLLOW_LINKS)) {
+            return true;
+        }
+        return Files.exists(skillDir.resolve(SKILL_FILENAME), LinkOption.NOFOLLOW_LINKS);
     }
 
     /**
@@ -242,6 +255,12 @@ public final class SkillLibrary {
      * user-facing error message if invalid, or empty when valid.
      */
     public static Optional<String> validateSerialized(String name, String description, String body) {
+        return validateSerialized(name, description, body, java.util.Map.of());
+    }
+
+    /** Validates a serialized skill including preserved extra top-level frontmatter keys. */
+    public static Optional<String> validateSerialized(String name, String description, String body,
+                                                      java.util.Map<String, Object> extraFields) {
         if (!SkillFrontmatter.isValidName(name)) {
             return Optional.of("Skill name must use lowercase letters, digits, and hyphens (1–64 chars).");
         }
@@ -250,7 +269,7 @@ public final class SkillLibrary {
         }
         String formatted;
         try {
-            formatted = SkillFrontmatter.format(name, description, body);
+            formatted = SkillFrontmatter.format(name, description, body, extraFields);
         } catch (IllegalArgumentException e) {
             return Optional.of(e.getMessage() == null ? "Invalid skill metadata." : e.getMessage());
         }
@@ -266,8 +285,7 @@ public final class SkillLibrary {
 
     /**
      * Creates a brand-new user skill at {@code <dir>/<name>/SKILL.md}. Refuses
-     * to overwrite any existing directory, file, or unlisted draft with the
-     * same name.
+     * to overwrite any existing {@code SKILL.md} (even an unlisted draft).
      */
     public synchronized boolean createUserSkill(String name, String description, String body) {
         if (!SkillFrontmatter.isValidName(name) || isBuiltinName(name) || skillExistsOnDisk(name)) {
@@ -277,9 +295,10 @@ public final class SkillLibrary {
     }
 
     /**
-     * Creates or updates a user skill at {@code <dir>/<name>/SKILL.md}.
-     * Refuses invalid names, blank descriptions, built-in names, oversized or
-     * unparseable serialized output, and symlink escapes.
+     * Creates or updates a user skill at {@code <dir>/<name>/SKILL.md},
+     * preserving unknown top-level frontmatter keys. Refuses invalid names,
+     * blank descriptions, built-in names, oversized or unparseable output, and
+     * symlink escapes.
      */
     public synchronized boolean saveUserSkill(String name, String description, String body) {
         if (!SkillFrontmatter.isValidName(name) || isBuiltinName(name)) {
@@ -289,10 +308,11 @@ public final class SkillLibrary {
     }
 
     private boolean writeUserSkill(String name, String description, String body) {
-        if (validateSerialized(name, description, body).isPresent()) {
+        java.util.Map<String, Object> extraFields = readExistingExtraFields(name);
+        if (validateSerialized(name, description, body, extraFields).isPresent()) {
             return false;
         }
-        String formatted = SkillFrontmatter.format(name, description, body);
+        String formatted = SkillFrontmatter.format(name, description, body, extraFields);
         Path skillDir = dir.resolve(name);
         Path skillFile = skillDir.resolve(SKILL_FILENAME);
         try {
@@ -311,6 +331,27 @@ public final class SkillLibrary {
         }
         notifyChange();
         return true;
+    }
+
+    private java.util.Map<String, Object> readExistingExtraFields(String name) {
+        if (dir == null || !SkillFrontmatter.isValidName(name)) {
+            return java.util.Map.of();
+        }
+        Path skillFile = dir.resolve(name).resolve(SKILL_FILENAME);
+        if (Files.isSymbolicLink(skillFile) || !Files.isRegularFile(skillFile, LinkOption.NOFOLLOW_LINKS)) {
+            return java.util.Map.of();
+        }
+        try {
+            if (Files.size(skillFile) > MAX_SKILL_FILE_BYTES) {
+                return java.util.Map.of();
+            }
+            return SkillFrontmatter.parse(Files.readString(skillFile, StandardCharsets.UTF_8))
+                    .map(SkillFrontmatter.Parsed::extraFields)
+                    .orElse(java.util.Map.of());
+        } catch (IOException e) {
+            log.warn("Could not read existing frontmatter for skill '{}'", name, e);
+            return java.util.Map.of();
+        }
     }
 
     /** Deletes a user skill directory and removes any disabled-state entry for it. */
@@ -345,7 +386,7 @@ public final class SkillLibrary {
 
     /** Saves a UTF-8 reference file under {@code <dir>/<skillName>/references/<relativePath>}. */
     public synchronized boolean saveReference(String skillName, String relativePath, String content) {
-        String normalized = normalizeReferencePath(relativePath);
+        String normalized = normalizeRelativeReferencePath(relativePath);
         if (!SkillFrontmatter.isValidName(skillName) || isBuiltinName(skillName) || normalized == null) {
             return false;
         }
@@ -391,13 +432,13 @@ public final class SkillLibrary {
 
     /**
      * Renames a reference file safely: validates and writes {@code newPath}
-     * atomically first, and only deletes {@code oldPath} after the new file is
-     * safely written. If writing {@code newPath} fails (for example because it
-     * is an existing directory), {@code oldPath} is left intact.
+     * atomically first, and only deletes {@code oldPath} when it resolves to a
+     * different file. Handles case-only renames on case-insensitive filesystems
+     * without deleting the replacement.
      */
     public synchronized boolean renameReference(String skillName, String oldPath, String newPath, String content) {
-        String normOld = normalizeReferencePath(oldPath);
-        String normNew = normalizeReferencePath(newPath);
+        String normOld = normalizeRelativeReferencePath(oldPath);
+        String normNew = normalizeRelativeReferencePath(newPath);
         if (!SkillFrontmatter.isValidName(skillName) || isBuiltinName(skillName)
                 || normOld == null || normNew == null) {
             return false;
@@ -405,7 +446,45 @@ public final class SkillLibrary {
         if (normOld.equals(normNew)) {
             return saveReference(skillName, normNew, content);
         }
+        Path skillDir = dir.resolve(skillName);
+        Path refsDir = skillDir.resolve(REFERENCES_DIR);
+        try {
+            if (!Files.isDirectory(refsDir)) {
+                return saveReference(skillName, normNew, content);
+            }
+            Path realSkill = skillDir.toRealPath();
+            Path realRefs = refsDir.toRealPath();
+            if (!realRefs.startsWith(realSkill)) {
+                return false;
+            }
+            Path oldTarget = realRefs.resolve(normOld).normalize();
+            Path newTarget = realRefs.resolve(normNew).normalize();
+            if (!oldTarget.startsWith(realRefs) || !newTarget.startsWith(realRefs)) {
+                return false;
+            }
+            if (Files.exists(oldTarget, LinkOption.NOFOLLOW_LINKS)
+                    && Files.exists(newTarget, LinkOption.NOFOLLOW_LINKS)
+                    && Files.isSameFile(oldTarget, newTarget)) {
+                return renameCaseOnly(oldTarget, newTarget, realRefs, content == null ? "" : content);
+            }
+        } catch (IOException e) {
+            log.warn("Could not rename reference '{}' to '{}' for skill '{}'", normOld, normNew, skillName, e);
+            return false;
+        }
         if (!saveReference(skillName, normNew, content)) {
+            return false;
+        }
+        try {
+            Path realRefs = refsDir.toRealPath();
+            Path oldTarget = realRefs.resolve(normOld).normalize();
+            Path newTarget = realRefs.resolve(normNew).normalize();
+            if (Files.exists(oldTarget, LinkOption.NOFOLLOW_LINKS)
+                    && Files.exists(newTarget, LinkOption.NOFOLLOW_LINKS)
+                    && Files.isSameFile(oldTarget, newTarget)) {
+                return true;
+            }
+        } catch (IOException e) {
+            log.warn("Could not compare renamed reference '{}' and '{}'", normOld, normNew, e);
             return false;
         }
         if (!deleteReference(skillName, normOld)) {
@@ -415,9 +494,60 @@ public final class SkillLibrary {
         return true;
     }
 
+    private boolean renameCaseOnly(Path oldTarget, Path newTarget, Path realRefs, String content) throws IOException {
+        if (Files.isSymbolicLink(oldTarget) || !Files.isRegularFile(oldTarget, LinkOption.NOFOLLOW_LINKS)) {
+            return false;
+        }
+        Path parent = newTarget.getParent();
+        if (parent == null || !parent.toRealPath().startsWith(realRefs)) {
+            return false;
+        }
+        Path staging = Files.createTempFile(parent, ".skill-ref-new-", ".tmp");
+        Path backup = Files.createTempFile(parent, ".skill-ref-bak-", ".tmp");
+        boolean backedUp = false;
+        try {
+            Files.writeString(staging, content, StandardCharsets.UTF_8);
+            Files.move(oldTarget, backup, StandardCopyOption.REPLACE_EXISTING);
+            backedUp = true;
+            try {
+                Files.move(staging, newTarget, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(staging, newTarget, StandardCopyOption.REPLACE_EXISTING);
+            }
+            Files.deleteIfExists(backup);
+            reload();
+            notifyChange();
+            return true;
+        } catch (IOException e) {
+            if (backedUp && !Files.exists(oldTarget, LinkOption.NOFOLLOW_LINKS)) {
+                try {
+                    Files.move(backup, oldTarget, StandardCopyOption.REPLACE_EXISTING);
+                } catch (IOException restoreError) {
+                    log.warn("Could not restore backup reference {}", oldTarget, restoreError);
+                }
+            }
+            throw e;
+        } finally {
+            try {
+                Files.deleteIfExists(staging);
+            } catch (IOException ignored) {
+                // Best-effort cleanup.
+            }
+            try {
+                if (!Files.exists(oldTarget, LinkOption.NOFOLLOW_LINKS) && backedUp) {
+                    // Keep backup if restore failed.
+                } else {
+                    Files.deleteIfExists(backup);
+                }
+            } catch (IOException ignored) {
+                // Best-effort cleanup.
+            }
+        }
+    }
+
     /** Deletes a reference file from a user skill. */
     public synchronized boolean deleteReference(String skillName, String relativePath) {
-        String normalized = normalizeReferencePath(relativePath);
+        String normalized = normalizeRelativeReferencePath(relativePath);
         if (!SkillFrontmatter.isValidName(skillName) || isBuiltinName(skillName) || normalized == null) {
             return false;
         }
@@ -472,9 +602,10 @@ public final class SkillLibrary {
 
     /**
      * Reads a reference file for an enabled skill for agent consumption.
-     * Accepts {@code file.md} or {@code references/file.md}; blocks traversal,
-     * symlinks escaping {@code references/}, and binary content (NUL bytes),
-     * reading at most {@link #MAX_RESOURCE_CHARS} + 1 characters.
+     * Accepts {@code file.md} or {@code references/file.md} (stripping a single
+     * optional {@code references/} prefix); blocks traversal, symlinks escaping
+     * {@code references/}, and binary content (NUL bytes), reading at most
+     * {@link #MAX_RESOURCE_CHARS} + 1 characters.
      */
     public synchronized Optional<String> readReference(String skillName, String relativePath) {
         Optional<Skill> skillOpt = find(skillName);
@@ -490,16 +621,17 @@ public final class SkillLibrary {
 
     /**
      * Reads the full, untruncated UTF-8 content of a reference file for the
-     * Settings editor or duplication flow. Works for both built-in and user
-     * skills regardless of enabled/disabled state, while still enforcing path
-     * validation and symlink confinement.
+     * Settings editor or duplication flow. Expects a path already relative to
+     * {@code references/} (no prefix stripping). Works for both built-in and
+     * user skills regardless of enabled/disabled state, while still enforcing
+     * path validation and symlink confinement.
      */
     public synchronized Optional<String> readReferenceForEditor(String skillName, String relativePath) {
         Optional<Skill> skillOpt = find(skillName);
         if (skillOpt.isEmpty()) {
             return Optional.empty();
         }
-        String normalized = normalizeReferencePath(relativePath);
+        String normalized = normalizeRelativeReferencePath(relativePath);
         if (normalized == null) {
             return Optional.empty();
         }
@@ -507,22 +639,15 @@ public final class SkillLibrary {
     }
 
     /**
-     * Normalizes and validates a relative reference path under {@code references/}.
-     * Returns {@code null} for empty, absolute, backslash, traversal, or deeper
-     * than {@link #MAX_REFERENCE_DEPTH} segment paths.
+     * Validates a path that is already relative to {@code references/} without
+     * stripping any leading {@code references/} directory segment.
      */
-    public static String normalizeReferencePath(String rawPath) {
+    public static String normalizeRelativeReferencePath(String rawPath) {
         if (rawPath == null || rawPath.isBlank()) {
             return null;
         }
         String p = rawPath.trim();
-        if (p.indexOf('\0') >= 0 || p.indexOf('\\') >= 0 || p.startsWith("/")) {
-            return null;
-        }
-        if (p.startsWith(REFERENCES_DIR + "/")) {
-            p = p.substring(REFERENCES_DIR.length() + 1);
-        }
-        if (p.isEmpty() || p.endsWith("/")) {
+        if (p.indexOf('\0') >= 0 || p.indexOf('\\') >= 0 || p.startsWith("/") || p.endsWith("/")) {
             return null;
         }
         String[] parts = p.split("/", -1);
@@ -535,6 +660,22 @@ public final class SkillLibrary {
             }
         }
         return p;
+    }
+
+    /**
+     * Normalizes an external reference path (such as a tool argument), stripping
+     * at most one optional leading {@code references/} prefix before validating
+     * via {@link #normalizeRelativeReferencePath(String)}.
+     */
+    public static String normalizeReferencePath(String rawPath) {
+        if (rawPath == null || rawPath.isBlank()) {
+            return null;
+        }
+        String p = rawPath.trim();
+        if (p.startsWith(REFERENCES_DIR + "/")) {
+            p = p.substring(REFERENCES_DIR.length() + 1);
+        }
+        return normalizeRelativeReferencePath(p);
     }
 
     /**
@@ -598,8 +739,8 @@ public final class SkillLibrary {
 
     /** Formats a skill body and optional reference file list for model consumption. */
     public static String formatSkillContent(Skill skill) {
-        String body = truncate(skill.body() == null ? "" : skill.body().strip(),
-                MAX_SKILL_CHARS, "skill " + skill.name());
+        String rawBody = skill.body() == null ? "" : SkillFrontmatter.stripLeadingBlankLines(skill.body()).stripTrailing();
+        String body = truncate(rawBody, MAX_SKILL_CHARS, "skill " + skill.name());
         if (skill.referenceFiles().isEmpty()) {
             return body;
         }
@@ -811,7 +952,7 @@ public final class SkillLibrary {
                                     return;
                                 }
                                 String rel = realRefs.relativize(real).toString().replace('\\', '/');
-                                if (normalizeReferencePath(rel) != null) {
+                                if (normalizeRelativeReferencePath(rel) != null) {
                                     files.add(rel);
                                 }
                             } catch (IOException ignored) {

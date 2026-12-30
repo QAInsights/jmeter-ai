@@ -158,6 +158,74 @@ class SkillEditDialogTest {
         });
     }
 
+    @Test
+    @DisabledIfSystemProperty(named = "java.awt.headless", matches = "true")
+    void loadReferenceForEditDistinguishesEmptyFromUnreadableAndReportsSkillFilePath() throws Exception {
+        java.nio.file.Path draft = tempDir.resolve("draft-skill");
+        java.nio.file.Files.createDirectories(draft);
+        java.nio.file.Path draftFile = draft.resolve("SKILL.md");
+        java.nio.file.Files.writeString(draftFile, "malformed");
+
+        SkillLibrary library = SkillLibrary.load(tempDir);
+        String msg = SkillEditDialog.validate(library, "draft-skill", "desc", "body", false);
+        assertNotNull(msg);
+        assertTrue(msg.contains(draftFile.toString()));
+
+        assertTrue(library.saveUserSkill("read-test", "Read test", "Body"));
+        assertTrue(library.saveReference("read-test", "empty.md", ""));
+        assertTrue(library.saveReference("read-test", "gone.md", "TEXT"));
+        Skill skill = library.find("read-test").orElseThrow();
+
+        SwingUtilities.invokeAndWait(() -> {
+            SkillEditDialog dialog = SkillEditDialog.forEdit(null, library, skill);
+            try {
+                // Successful empty read returns Optional.of("")
+                assertEquals(java.util.Optional.of(""), dialog.loadReferenceForEdit("empty.md"));
+
+                // Delete gone.md externally to simulate read failure: returns Optional.empty() and sets error
+                try {
+                    java.nio.file.Files.deleteIfExists(
+                            tempDir.resolve("read-test").resolve("references").resolve("gone.md"));
+                } catch (java.io.IOException e) {
+                    throw new AssertionError(e);
+                }
+                assertTrue(dialog.loadReferenceForEdit("gone.md").isEmpty());
+                assertTrue(dialog.errorText().contains("Could not read reference"));
+            } finally {
+                dialog.dispose();
+            }
+        });
+    }
+
+    @Test
+    @DisabledIfSystemProperty(named = "java.awt.headless", matches = "true")
+    void partialSaveSetsOriginalNameSoLaterReloadWorks() throws Exception {
+        SkillLibrary library = SkillLibrary.load(tempDir);
+        SwingUtilities.invokeAndWait(() -> {
+            SkillEditDialog dialog = SkillEditDialog.forNew(null, library);
+            try {
+                ListOfFields fields = new ListOfFields(dialog.getContentPane());
+                fields.name.setText("partial-skill");
+                fields.description.setText("Partial save test");
+                dialog.applyReferenceEdit(null, "first.md", "FIRST_SAVED");
+                // Create a directory blocker for the second reference so save stops after first.md
+                dialog.applyReferenceEdit(null, "blocker", "SECOND_FAIL");
+                try {
+                    java.nio.file.Files.createDirectories(
+                            tempDir.resolve("partial-skill").resolve("references").resolve("blocker"));
+                } catch (java.io.IOException e) {
+                    throw new AssertionError(e);
+                }
+                dialog.onSave();
+                assertTrue(dialog.wasSaved());
+                assertTrue(dialog.errorText().contains("failed to write reference 'blocker'"));
+                assertEquals(java.util.Optional.of("FIRST_SAVED"), dialog.loadReferenceForEdit("first.md"));
+            } finally {
+                dialog.dispose();
+            }
+        });
+    }
+
     private static final class ListOfFields {
         final JTextField name;
         final JTextField description;

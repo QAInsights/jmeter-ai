@@ -59,4 +59,18 @@ class SkillToolHandlersTest {
         assertEquals(ReadSkillFileHandler.ERR_DISABLED,
                 tool.execute(Map.of("skill", "load-profile-design", "path", "profiles.md")).getErrorCode());
     }
+
+    @Test
+    void readSkillFileStripsReferencesPrefixOnlyOnce() {
+        SkillLibrary library = SkillLibrary.load(tempDir);
+        assertTrue(library.saveUserSkill("nested-skill", "Nested refs", "Body"));
+        assertTrue(library.saveReference("nested-skill", "nested.md", "TOP"));
+        assertTrue(library.saveReference("nested-skill", "references/nested.md", "INNER"));
+
+        Tool tool = new ReadSkillFileHandler(library).tool();
+        ToolResult res = tool.execute(Map.of(
+                "skill", "nested-skill", "path", "references/references/nested.md"));
+        assertTrue(res.isSuccess());
+        assertEquals("INNER", res.getData());
+    }
 }

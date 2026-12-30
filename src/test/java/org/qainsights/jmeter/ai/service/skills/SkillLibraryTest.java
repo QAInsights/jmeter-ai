@@ -320,4 +320,90 @@ class SkillLibraryTest {
             }
         }
     }
+
+    @Test
+    void emptyFrontmatterReturnsEmptyAndLeadingIndentationIsPreserved() {
+        assertTrue(SkillFrontmatter.parse("---\n---\nbody").isEmpty());
+        assertTrue(SkillFrontmatter.parse("---\n...\nbody").isEmpty());
+
+        String indented = """
+                ---
+                name: indent-skill
+                description: Preserves indented code block
+                ---
+
+                    def x = 1
+                    println x
+                """;
+        SkillFrontmatter.Parsed parsed = SkillFrontmatter.parse(indented).orElseThrow();
+        assertTrue(parsed.body().startsWith("    def x = 1"));
+        String roundTripped = SkillFrontmatter.format(parsed.name(), parsed.description(), parsed.body());
+        assertTrue(SkillFrontmatter.parse(roundTripped).orElseThrow().body().startsWith("    def x = 1"));
+
+        Skill skill = new Skill(parsed.name(), parsed.description(), parsed.body(), false, true, List.of(), null);
+        assertTrue(SkillLibrary.formatSkillContent(skill).startsWith("    def x = 1"));
+    }
+
+    @Test
+    void unknownTopLevelFrontmatterKeysArePreservedOnSave() throws Exception {
+        Path skillDir = tempDir.resolve("meta-skill");
+        Files.createDirectories(skillDir);
+        Files.writeString(skillDir.resolve("SKILL.md"), """
+                ---
+                name: meta-skill
+                description: Original description
+                license: Apache-2.0
+                compatibility: JMeter 5.6+
+                allowed-tools: get_tree_state
+                metadata:
+                  owner: perf-team
+                ---
+
+                # Body
+                Original body.
+                """, StandardCharsets.UTF_8);
+
+        SkillLibrary library = SkillLibrary.load(tempDir);
+        assertTrue(library.saveUserSkill("meta-skill", "Updated description", "# Body\nUpdated body."));
+
+        String saved = Files.readString(skillDir.resolve("SKILL.md"), StandardCharsets.UTF_8);
+        SkillFrontmatter.Parsed parsed = SkillFrontmatter.parse(saved).orElseThrow();
+        assertEquals("Updated description", parsed.description());
+        assertEquals("Apache-2.0", parsed.extraFields().get("license"));
+        assertEquals("JMeter 5.6+", parsed.extraFields().get("compatibility"));
+        assertEquals("get_tree_state", parsed.extraFields().get("allowed-tools"));
+        assertEquals(java.util.Map.of("owner", "perf-team"), parsed.extraFields().get("metadata"));
+    }
+
+    @Test
+    void relativeDirOverrideAndNestedReferencesFolderDoNotCollide() throws Exception {
+        Path rel = Path.of(".").toAbsolutePath().normalize().relativize(tempDir.toAbsolutePath().normalize());
+        SkillLibrary library = SkillLibrary.load(rel);
+        assertTrue(library.dir().isAbsolute());
+        assertTrue(library.saveUserSkill("nest-skill", "Nested refs", "Body"));
+        assertTrue(library.saveReference("nest-skill", "foo.md", "TOP_LEVEL"));
+        assertTrue(library.saveReference("nest-skill", "references/foo.md", "NESTED"));
+
+        Skill skill = SkillLibrary.load(rel).find("nest-skill").orElseThrow();
+        assertEquals(List.of("foo.md", "references/foo.md"), skill.referenceFiles());
+        assertEquals("TOP_LEVEL", library.readReferenceForEditor("nest-skill", "foo.md").orElse(""));
+        assertEquals("NESTED", library.readReferenceForEditor("nest-skill", "references/foo.md").orElse(""));
+
+        // Deleting nested references/foo.md must leave top-level foo.md untouched.
+        assertTrue(library.deleteReference("nest-skill", "references/foo.md"));
+        assertEquals("TOP_LEVEL", library.readReferenceForEditor("nest-skill", "foo.md").orElse(""));
+        assertTrue(library.readReferenceForEditor("nest-skill", "references/foo.md").isEmpty());
+    }
+
+    @Test
+    void emptySkillDirAllowsCreateAndExplicitMentionMatchesPickerBoundary() throws Exception {
+        Path emptyDir = tempDir.resolve("empty-dir");
+        Files.createDirectories(emptyDir);
+        SkillLibrary library = SkillLibrary.load(tempDir);
+        assertFalse(library.skillExistsOnDisk("empty-dir"));
+        assertTrue(library.createUserSkill("empty-dir", "Now valid", "Body"));
+
+        assertEquals(List.of("foo", "bar"),
+                SkillLibrary.extractExplicitMentions("@skill:foo and prefix-@skill:bar email@skill:nope @skill:baz_qux"));
+    }
 }

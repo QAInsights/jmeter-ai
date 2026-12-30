@@ -80,7 +80,7 @@ public final class ReadSkillFileHandler {
         if (!skillOpt.get().enabled()) {
             return ToolResult.error(ERR_DISABLED, "Skill '" + skillName + "' is currently disabled.");
         }
-        Optional<String> content = library.readReference(skillName, normalized);
+        Optional<String> content = library.readReference(skillName, path);
         if (content.isEmpty()) {
             return ToolResult.error(ERR_NOT_FOUND,
                     "Reference file '" + normalized + "' not found in skill '" + skillName + "'.");

@@ -1,5 +1,6 @@
 package org.qainsights.jmeter.ai.service.skills;
 
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
@@ -25,8 +26,19 @@ public final class SkillFrontmatter {
     private SkillFrontmatter() {
     }
 
-    /** Parsed frontmatter fields and markdown body from a {@code SKILL.md} file. */
-    public record Parsed(String name, String description, String body) {
+    /** Parsed frontmatter fields (including preserved extra top-level keys) and markdown body. */
+    public record Parsed(String name, String description, String body, Map<String, Object> extraFields) {
+        public Parsed {
+            if (extraFields == null || extraFields.isEmpty()) {
+                extraFields = Map.of();
+            } else {
+                extraFields = Collections.unmodifiableMap(new LinkedHashMap<>(extraFields));
+            }
+        }
+
+        public Parsed(String name, String description, String body) {
+            this(name, description, body, Map.of());
+        }
     }
 
     /** True when {@code name} is a safe, valid skill identifier. */
@@ -36,8 +48,8 @@ public final class SkillFrontmatter {
 
     /**
      * Parses a {@code SKILL.md} document. Returns empty when frontmatter is
-     * missing, malformed, missing required {@code name}/{@code description}, or
-     * when {@code name} fails {@link #isValidName(String)}.
+     * missing, empty, malformed, missing required {@code name}/{@code description},
+     * or when {@code name} fails {@link #isValidName(String)}.
      */
     public static Optional<Parsed> parse(String raw) {
         if (raw == null || raw.isBlank()) {
@@ -54,7 +66,7 @@ public final class SkillFrontmatter {
             return Optional.empty();
         }
         int closeIdx = findClosingFence(text, firstNewline);
-        if (closeIdx < 0) {
+        if (closeIdx <= firstNewline) {
             return Optional.empty();
         }
         String yamlBlock = text.substring(firstNewline + 1, closeIdx);
@@ -63,7 +75,7 @@ public final class SkillFrontmatter {
         }
         int closingEnd = text.indexOf('\n', closeIdx + 1);
         int bodyStart = closingEnd < 0 ? text.length() : closingEnd + 1;
-        String body = text.substring(bodyStart).stripLeading();
+        String body = stripLeadingBlankLines(text.substring(bodyStart));
 
         Object loaded;
         try {
@@ -83,11 +95,26 @@ public final class SkillFrontmatter {
         if (!isValidName(name) || description == null || description.isBlank()) {
             return Optional.empty();
         }
-        return Optional.of(new Parsed(name, description.trim(), body));
+        Map<String, Object> extra = new LinkedHashMap<>();
+        for (Map.Entry<?, ?> entry : map.entrySet()) {
+            if (entry.getKey() instanceof String key && !"name".equals(key) && !"description".equals(key)) {
+                extra.put(key, entry.getValue());
+            }
+        }
+        return Optional.of(new Parsed(name, description.trim(), body, extra));
     }
 
     /** Serializes a skill back into standard {@code SKILL.md} format. */
     public static String format(String name, String description, String body) {
+        return format(name, description, body, Map.of());
+    }
+
+    /**
+     * Serializes a skill into standard {@code SKILL.md} format, preserving any
+     * additional top-level frontmatter keys (such as {@code license},
+     * {@code compatibility}, {@code allowed-tools}, or {@code metadata}).
+     */
+    public static String format(String name, String description, String body, Map<String, Object> extraFields) {
         if (!isValidName(name)) {
             throw new IllegalArgumentException("Invalid skill name: " + name);
         }
@@ -95,9 +122,17 @@ public final class SkillFrontmatter {
         if (cleanDescription.isEmpty()) {
             throw new IllegalArgumentException("Skill description must not be blank");
         }
-        Map<String, String> fields = new LinkedHashMap<>();
+        Map<String, Object> fields = new LinkedHashMap<>();
         fields.put("name", name);
         fields.put("description", cleanDescription);
+        if (extraFields != null) {
+            for (Map.Entry<String, Object> entry : extraFields.entrySet()) {
+                String key = entry.getKey();
+                if (key != null && !"name".equals(key) && !"description".equals(key)) {
+                    fields.put(key, entry.getValue());
+                }
+            }
+        }
 
         DumperOptions options = new DumperOptions();
         options.setDefaultFlowStyle(DumperOptions.FlowStyle.BLOCK);
@@ -106,7 +141,9 @@ public final class SkillFrontmatter {
         options.setWidth(120);
         String yaml = new Yaml(options).dump(fields).stripTrailing();
 
-        String cleanBody = body == null ? "" : body.replace("\r\n", "\n").replace('\r', '\n').stripLeading();
+        String cleanBody = body == null
+                ? ""
+                : stripLeadingBlankLines(body.replace("\r\n", "\n").replace('\r', '\n'));
         StringBuilder out = new StringBuilder();
         out.append("---\n").append(yaml).append("\n---\n\n");
         if (!cleanBody.isEmpty()) {
@@ -116,6 +153,38 @@ public final class SkillFrontmatter {
             }
         }
         return out.toString();
+    }
+
+    /**
+     * Removes leading blank lines (lines containing only spaces or tabs) while
+     * preserving indentation on the first non-blank content line.
+     */
+    public static String stripLeadingBlankLines(String text) {
+        if (text == null || text.isEmpty()) {
+            return "";
+        }
+        int start = 0;
+        int len = text.length();
+        while (start < len) {
+            int lineEnd = text.indexOf('\n', start);
+            int checkEnd = lineEnd < 0 ? len : lineEnd;
+            boolean blank = true;
+            for (int i = start; i < checkEnd; i++) {
+                char c = text.charAt(i);
+                if (c != ' ' && c != '\t') {
+                    blank = false;
+                    break;
+                }
+            }
+            if (!blank) {
+                return text.substring(start);
+            }
+            if (lineEnd < 0) {
+                return "";
+            }
+            start = lineEnd + 1;
+        }
+        return "";
     }
 
     private static int findClosingFence(String text, int startNewline) {
