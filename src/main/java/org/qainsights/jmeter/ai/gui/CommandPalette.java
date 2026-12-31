@@ -226,6 +226,7 @@ final class CommandPalette extends JDialog {
     private int gitHistoryIndex = -1;
     private String gitDraft = "";
     private boolean explicitSelection;
+    private final long openedAtNanos = System.nanoTime();
 
     CommandPalette(Window owner, List<Command> commands) {
         this(owner, commands, false, CommandCenterConfig.DialogStyle.SHARP,
@@ -477,13 +478,31 @@ final class CommandPalette extends JDialog {
         if (unifiedMode) {
             footerHint.setFont(UiTokens.caption(footerHint.getFont()));
             footerHint.setForeground(ThemeColors.secondaryText(ThemeColors.popupBackground()));
-            footerHint.setBorder(BorderFactory.createCompoundBorder(
+            String badge = CommandCenterStats.shared().snapshot().footerBadgeText();
+            boolean showStats = !badge.isEmpty();
+            footerHint.setText(showStats
+                    ? "\u2191\u2193 Move \u00B7 Enter \u00B7 Tab Multi \u00B7 Shift+Tab Qty"
+                    : "\u2191\u2193 Move  \u00B7  Enter Run  \u00B7  Tab Multi  \u00B7  Shift+Tab Qty  \u00B7  Esc Close");
+
+            JPanel footerBar = new JPanel(new BorderLayout(UiTokens.SPACE_2, 0));
+            footerBar.setOpaque(false);
+            footerBar.setBorder(BorderFactory.createCompoundBorder(
                     BorderFactory.createMatteBorder(1, 0, 0, 0, ThemeColors.separator()),
                     BorderFactory.createEmptyBorder(
                             UiTokens.SPACE_1 + 2, UiTokens.SPACE_3, UiTokens.SPACE_1 + 2, UiTokens.SPACE_3)));
-            footerHint.setText("\u2191\u2193 Move  \u00B7  Enter Run  \u00B7  Tab Multi  \u00B7  Shift+Tab Qty  \u00B7  Esc Close");
-            installDrag(footerHint);
-            south.add(footerHint, BorderLayout.SOUTH);
+            footerBar.add(footerHint, BorderLayout.CENTER);
+            if (showStats) {
+                DsPill statsPill = new DsPill(badge, DsPill.Tone.ACCENT);
+                statsPill.setToolTipText("View Super Key time-saved stats");
+                statsPill.onClick(() -> {
+                    Window ownerWindow = getOwner();
+                    dispose();
+                    SwingUtilities.invokeLater(() -> new CommandCenterStatsDialog(ownerWindow).setVisible(true));
+                });
+                footerBar.add(statsPill, BorderLayout.EAST);
+            }
+            installDrag(footerBar);
+            south.add(footerBar, BorderLayout.SOUTH);
         }
 
         rootSurface.add(searchBar, BorderLayout.NORTH);
@@ -1109,6 +1128,7 @@ final class CommandPalette extends JDialog {
     private void runSelected() {
         commitCountEdit();
         int copies = ((Number) countSpinner.getValue()).intValue();
+        long elapsedMs = Math.max(1L, (System.nanoTime() - openedAtNanos) / 1_000_000L);
         String typed = search.getText() == null ? "" : search.getText().strip();
         Match selected = list.getSelectedValue();
 
@@ -1123,6 +1143,7 @@ final class CommandPalette extends JDialog {
                 return;
             }
             if (toRun != null && toRun.toLowerCase(Locale.ROOT).startsWith("git ") && toRun.length() > 4) {
+                CommandCenterStats.shared().record(CommandCenterStats.Category.GIT, 1, elapsedMs);
                 dispose();
                 SwingUtilities.invokeLater(() -> CommandCenterGitRunner.runAsync(getOwner(), toRun));
                 return;
@@ -1139,6 +1160,8 @@ final class CommandPalette extends JDialog {
                     .toList();
             dispose();
             if (!classNames.isEmpty()) {
+                CommandCenterStats.shared().record(
+                        CommandCenterStats.Category.ELEMENTS, classNames.size() * copies, elapsedMs);
                 SwingUtilities.invokeLater(() -> CommandCenterInjector.injectBatch(classNames, copies));
             }
             return;
@@ -1153,8 +1176,15 @@ final class CommandPalette extends JDialog {
         }
         dispose();
         if (command.isElement() && command.elementAction() != null) {
+            if (unifiedMode) {
+                CommandCenterStats.shared().record(CommandCenterStats.Category.ELEMENTS, copies, elapsedMs);
+            }
             SwingUtilities.invokeLater(() -> command.elementAction().accept(copies));
         } else if (command.action() != null) {
+            if (unifiedMode && !"Super Key: Time Saved Stats".equals(command.title())) {
+                CommandCenterStats.shared().record(
+                        CommandCenterStats.Category.fromKind(command.kind()), 1, elapsedMs);
+            }
             if (unifiedMode && command.kind() == Kind.JMETER_ACTION) {
                 Telemetry.record(TelemetryFeature.COMMAND_CENTER_RUN_ACTION);
             }

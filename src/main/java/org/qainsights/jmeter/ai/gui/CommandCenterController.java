@@ -113,7 +113,8 @@ final class CommandCenterController {
         frame.getRootPane().putClientProperty(CLIENT_KEY, controller);
         controller.setEnabled(CommandCenterConfig.isEnabled());
         CommandCenterGitRunner.registerCleanPlanTracking();
-        // Pre-warm JMeter element discovery off the EDT so the first Ctrl+K opens instantaneously.
+        // Pre-warm JMeter element discovery and stats off the EDT so the first Ctrl+K opens instantaneously.
+        CommandCenterStats.warmupAsync();
         Thread warm = new Thread(JMeterCatalogProvider::discoverElements, "FeatherWand-CommandCenter-Warmup");
         warm.setDaemon(true);
         warm.start();
@@ -390,6 +391,10 @@ final class CommandCenterController {
                 "MCP Server", "", "Feather Wand",
                 "mcp claude desktop cursor ide server", SettingsIcon.SERVER,
                 () -> McpServerMenuItem.showDialogFor(frame)));
+        list.add(CommandPalette.Command.featherWand(
+                "Super Key: Time Saved Stats", "", "Feather Wand",
+                "stats time saved speedup productivity impact metrics", SettingsIcon.SEARCH,
+                () -> new CommandCenterStatsDialog(frame).setVisible(true)));
         return list;
     }
 

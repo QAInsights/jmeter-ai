@@ -806,6 +806,51 @@ class CommandCenterTest {
                 "Changed aliases should invalidate and refresh memoized element commands");
     }
 
+    @Test
+    void statsTrackTimeSavedSpeedupPersistenceAndDialog() throws Exception {
+        Path statsDir = tempDir.resolve("stats-home");
+        CommandCenterStats stats = CommandCenterStats.load(statsDir);
+        assertEquals("", stats.snapshot().footerBadgeText());
+
+        // Single element (baseline 4500ms, actual 1000ms -> saved 3500ms, 3 clicks)
+        stats.record(CommandCenterStats.Category.ELEMENTS, 1, 1000L);
+        assertEquals("", stats.snapshot().footerBadgeText(), "Badge stays hidden under 5s saved");
+
+        // Batch of 4 elements (baseline 18000ms, actual 2000ms -> saved 16000ms, 12 clicks)
+        stats.record(CommandCenterStats.Category.ELEMENTS, 4, 2000L);
+        // Idle palette left open for 5 minutes is clamped to MAX_ACTUAL_MS (15000ms) -> 0ms saved, never negative
+        stats.record(CommandCenterStats.Category.ACTIONS, 1, 300_000L);
+        // Git command (baseline 8000ms, actual 50ms clamped to 250ms -> saved 7750ms)
+        stats.record(CommandCenterStats.Category.GIT, 1, 50L);
+
+        CommandCenterStats.Snapshot snap = stats.snapshot();
+        assertEquals(4, snap.totalRuns());
+        assertEquals(7, snap.totalUnits());
+        assertEquals(3500L + 16000L + 0L + 7750L, snap.totalSavedMs());
+        assertEquals(3 + 12 + 2 + 3, snap.totalClicksSaved());
+        assertTrue(snap.speedupFactor() > 1.0);
+        assertFalse(snap.footerBadgeText().isEmpty());
+        assertTrue(snap.shareableSummary().contains("Feather Wand Super Key"));
+
+        // Reload from JSON on disk and verify persistence
+        CommandCenterStats reloaded = CommandCenterStats.load(statsDir);
+        assertEquals(snap.totalRuns(), reloaded.snapshot().totalRuns());
+        assertEquals(snap.totalSavedMs(), reloaded.snapshot().totalSavedMs());
+        assertEquals(0, reloaded.snapshot().sessionRuns(), "Session counters start fresh on reload");
+
+        // Verify CommandCenterStatsDialog constructs and packs cleanly on EDT
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            CommandCenterStatsDialog dialog = new CommandCenterStatsDialog(null, reloaded, null);
+            assertTrue(dialog.getWidth() >= 480);
+            dialog.dispose();
+        });
+
+        // Verify reset clears both memory and disk
+        reloaded.reset();
+        assertEquals(0, reloaded.snapshot().totalRuns());
+        assertEquals(0, CommandCenterStats.load(statsDir).snapshot().totalRuns());
+    }
+
     private static void assertCommandCenterSettingsRowsFit(CommandCenterSettingsDialog dialog) {
         dialog.validate();
         javax.swing.JPanel form = findGridBagForm(dialog.getContentPane());
