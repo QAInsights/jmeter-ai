@@ -304,14 +304,29 @@ class CommandCenterTest {
     void categoryLabelsDoNotOutrankTitlePrefixElementMatches() {
         CommandPalette.Command setup = CommandPalette.Command.element(
                 "setUp Thread Group", "Thread Group", "org.apache.jmeter.threads.gui.ThreadGroupGui",
-                "thread group", SettingsIcon.RUN, c -> { });
+                "thread group threadgroupgui", SettingsIcon.RUN, c -> { });
         CommandPalette.Command threadGroup = CommandPalette.Command.element(
                 "Thread Group", "Thread Group", "org.apache.jmeter.threads.gui.ThreadGroupGui",
-                "tg thread group", SettingsIcon.RUN, c -> { });
+                "tg thread group threadgroupgui", SettingsIcon.RUN, c -> { });
 
         List<CommandPalette.Command> ranked = CommandPalette.filter(List.of(setup, threadGroup), "thread");
         assertEquals(threadGroup, ranked.get(0),
                 "A category label must not outrank the exact element's title-prefix match");
+    }
+
+    @Test
+    void configuredAliasStartingWithCategoryKeepsPrimaryRanking() {
+        CommandPalette.Command assertionResults = CommandPalette.Command.element(
+                "Assertion Results", "Assertion", "org.apache.jmeter.visualizers.AssertionResultsVisualizer",
+                "assertion assertionresultsvisualizer", SettingsIcon.RUN, c -> { });
+        CommandPalette.Command beanShellAssertion = CommandPalette.Command.element(
+                "BeanShell Assertion", "Assertion", "org.apache.jmeter.assertions.gui.BeanShellAssertionGui",
+                "assertion assertion beanshellassertiongui", SettingsIcon.RUN, c -> { });
+
+        List<CommandPalette.Command> ranked = CommandPalette.filter(
+                List.of(assertionResults, beanShellAssertion), "assertion");
+        assertEquals(beanShellAssertion, ranked.get(0),
+                "A configured exact-target alias must win even when it starts with the category name");
     }
 
     @Test

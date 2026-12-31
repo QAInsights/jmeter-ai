@@ -694,11 +694,17 @@ final class CommandPalette extends JDialog {
             boolean exactAlias = !entry.aliasesLower().isEmpty()
                     && containsExactToken(entry.aliasesLower(), needle);
             String categoryLower = command.category().toLowerCase(Locale.ROOT);
-            boolean categoryFirst = !categoryLower.isEmpty()
-                    && (entry.aliasesLower().equals(categoryLower)
-                            || entry.aliasesLower().startsWith(categoryLower + " "));
-            boolean primaryAlias = exactAlias && !categoryFirst
-                    && startsWithExactToken(entry.aliasesLower(), needle);
+            String configuredPrimary = configuredPrimaryAliasesLower(entry, categoryLower);
+            boolean primaryAlias;
+            if (configuredPrimary != null) {
+                primaryAlias = containsExactToken(configuredPrimary, needle);
+            } else {
+                boolean categoryFirst = !categoryLower.isEmpty()
+                        && (entry.aliasesLower().equals(categoryLower)
+                                || entry.aliasesLower().startsWith(categoryLower + " "));
+                primaryAlias = exactAlias && !categoryFirst
+                        && startsWithExactToken(entry.aliasesLower(), needle);
+            }
             if (title.equals(needle)) {
                 score = -3;
             } else if (primaryAlias) {
@@ -730,6 +736,33 @@ final class CommandPalette extends JDialog {
         }
         scored.sort(Comparator.comparingInt(Match::score));
         return scored;
+    }
+
+    /**
+     * Extracts the exact-target aliases emitted before the category and class-name search text.
+     * Returns {@code null} when the aliases were not produced in that structured form.
+     */
+    private static String configuredPrimaryAliasesLower(IndexedCommand entry, String categoryLower) {
+        Command command = entry.command();
+        if (!command.isElement() || categoryLower.isEmpty()) {
+            return null;
+        }
+        String className = command.elementClassName();
+        int dot = className.lastIndexOf('.');
+        String simpleName = (dot >= 0 ? className.substring(dot + 1) : className).toLowerCase(Locale.ROOT);
+        if (simpleName.isEmpty()) {
+            return null;
+        }
+        int simpleAt = entry.aliasesLower().lastIndexOf(simpleName);
+        if (simpleAt <= 0) {
+            return null;
+        }
+        String beforeSimpleName = entry.aliasesLower().substring(0, simpleAt);
+        String categorySuffix = categoryLower + " ";
+        if (!beforeSimpleName.endsWith(categorySuffix)) {
+            return null;
+        }
+        return beforeSimpleName.substring(0, beforeSimpleName.length() - categorySuffix.length());
     }
 
     private static boolean startsWithExactToken(String text, String needle) {
