@@ -23,6 +23,7 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
+import java.util.regex.Pattern;
 import javax.swing.BorderFactory;
 import javax.swing.DefaultListModel;
 import javax.swing.Icon;
@@ -65,6 +66,9 @@ import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
  * window with Design System dialog styles, and an opening gradient border animation.
  */
 final class CommandPalette extends JDialog {
+
+    private static final Pattern GIT_TEMPLATE_PLACEHOLDER =
+            Pattern.compile("(?<!\\S)<[A-Za-z][A-Za-z0-9_-]*>(?!\\S)");
 
     enum Kind {
         FEATHER_WAND,
@@ -1089,7 +1093,8 @@ final class CommandPalette extends JDialog {
     }
 
     static boolean isGitTemplate(String command) {
-        return command != null && (command.contains("<") || command.contains("\"message\""));
+        return command != null && (GIT_TEMPLATE_PLACEHOLDER.matcher(command).find()
+                || command.contains("\"message\""));
     }
 
     private void runSelected() {
