@@ -19,7 +19,7 @@ export interface WelcomePayload {
 	cards: WelcomeCard[];
 }
 
-export const LATEST_PLUGIN_VERSION = "4.2.2";
+export const LATEST_PLUGIN_VERSION = "4.3.0";
 export const LATEST_RELEASE_URL = "https://jmeter.ai/products/feather-wand/changelog/";
 
 export const WELCOME_CARDS: readonly WelcomeCard[] = [
@@ -27,7 +27,7 @@ export const WELCOME_CARDS: readonly WelcomeCard[] = [
 		id: `upgrade_${LATEST_PLUGIN_VERSION.replaceAll(".", "_")}`,
 		icon: "announcement",
 		title: `Feather Wand ${LATEST_PLUGIN_VERSION} is out`,
-		description: "Agent Skills, AGENTS.md custom instructions, variable dependency inspection, and a smoother guided demo. Update in Plugins Manager.",
+		description: "Super Key for all of JMeter, 27 free color themes, a new Settings window, and chat switching during a run. Update in Plugins Manager.",
 		cta: "See what's new & update",
 		url: LATEST_RELEASE_URL,
 		beforeVersion: LATEST_PLUGIN_VERSION,
