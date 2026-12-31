@@ -182,6 +182,16 @@ public final class InteractivePlanReview {
     private static List<ToolResult> outcomes(List<ToolCall> calls, List<PlanEditProposal.StagedCall> staged,
                                              PlanChangeSet changes, List<Group> applied, ToolResult refusal) {
         Set<NodeId> appliedIds = applied.stream().map(Group::id).collect(Collectors.toSet());
+        Set<NodeId> removedNodes = changes.groups().stream()
+                .flatMap(group -> group.nodes().stream())
+                .filter(node -> node.kinds().contains(Kind.REMOVED))
+                .map(PlanChangeSet.NodeChange::id)
+                .collect(Collectors.toSet());
+        Set<NodeId> appliedRemovedNodes = applied.stream()
+                .flatMap(group -> group.nodes().stream())
+                .filter(node -> node.kinds().contains(Kind.REMOVED))
+                .map(PlanChangeSet.NodeChange::id)
+                .collect(Collectors.toSet());
         String summary = "Applied " + applied.size() + " of " + changes.groups().size() + " changes."
                 + "\nApplied: " + describe(changes, appliedIds, true)
                 + "\nNot applied: " + describe(changes, appliedIds, false);
@@ -214,8 +224,16 @@ public final class InteractivePlanReview {
                         + step.result().getData()));
             } else if (refusal != null) {
                 results.add(refusal);
-            } else if (step.alreadyRemoved()) {
-                results.add(ToolResult.ok(step.result().getData() + "\n" + summary));
+            } else if (step.alreadyRemovedNode() != null) {
+                if (!removedNodes.contains(step.alreadyRemovedNode())
+                        || appliedRemovedNodes.contains(step.alreadyRemovedNode())) {
+                    results.add(ToolResult.ok(step.result().getData() + "\n" + summary));
+                } else {
+                    String details = "The removal for '" + calls.get(i).getArguments().get("element_id")
+                            + "' was not applied.\n" + summary
+                            + "\nDo not retry unapproved changes. Read the live tree for current IDs.";
+                    results.add(ToolResult.error("declined_by_user", details));
+                }
             } else if (perCall.get(i).isEmpty()) {
                 results.add(ToolResult.ok("This call left no test plan changes to apply. A later call may have superseded it."));
             } else if (calls.size() == 1 && applied.size() == changes.groups().size()) {

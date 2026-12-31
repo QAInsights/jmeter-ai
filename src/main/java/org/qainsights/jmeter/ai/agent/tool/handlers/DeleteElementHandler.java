@@ -90,11 +90,29 @@ public final class DeleteElementHandler {
             return elementNotFound(elementId);
         }
 
+        return deleteNode(root, node, elementId, bool(args.get("force")));
+    }
+
+    /** Deletes a pre-resolved node while retaining all validation, root, and force checks. */
+    public ToolResult deleteResolved(JMeterTreeNode node, Map<String, Object> args) {
+        if (!(args.get("element_id") instanceof String elementId) || elementId.isBlank()) {
+            return ToolResult.error("invalid_parameter", "Pass a single non-empty string as 'element_id'.");
+        }
+        JMeterTreeNode root = rootSupplier.get();
+        if (root == null) {
+            return ToolResult.error(ERR_NO_TEST_PLAN, "No test plan is currently open.");
+        }
+        if (node == null) {
+            return elementNotFound(elementId);
+        }
+        return deleteNode(root, node, elementId, bool(args.get("force")));
+    }
+
+    private ToolResult deleteNode(JMeterTreeNode root, JMeterTreeNode node, String elementId, boolean force) {
         if (isTopLevel(node, root)) {
             return ToolResult.error(ERR_CANNOT_DELETE_ROOT, "The Test Plan / tree root cannot be deleted.");
         }
 
-        boolean force = bool(args.get("force"));
         int childCount = node.getChildCount();
         if (childCount > 0 && !force) {
             return ToolResult.error(ERR_CONFIRM_REQUIRED,
