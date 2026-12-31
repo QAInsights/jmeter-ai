@@ -481,7 +481,7 @@ final class CommandPalette extends JDialog {
             String badge = CommandCenterStats.shared().snapshot().footerBadgeText();
             boolean showStats = !badge.isEmpty();
             footerHint.setText(showStats
-                    ? "\u2191\u2193 Move \u00B7 Enter \u00B7 Tab Multi \u00B7 Shift+Tab Qty"
+                    ? "\u2191\u2193 Move \u00B7 Enter \u00B7 Tab Multi \u00B7 Esc"
                     : "\u2191\u2193 Move  \u00B7  Enter Run  \u00B7  Tab Multi  \u00B7  Shift+Tab Qty  \u00B7  Esc Close");
 
             JPanel footerBar = new JPanel(new BorderLayout(UiTokens.SPACE_2, 0));
