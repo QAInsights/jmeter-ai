@@ -23,7 +23,6 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
-import java.util.regex.Pattern;
 import javax.swing.BorderFactory;
 import javax.swing.DefaultListModel;
 import javax.swing.Icon;
@@ -67,8 +66,7 @@ import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
  */
 final class CommandPalette extends JDialog {
 
-    private static final Pattern GIT_TEMPLATE_PLACEHOLDER =
-            Pattern.compile("<[A-Za-z][A-Za-z0-9_-]*>");
+    private static final Set<String> GIT_TEMPLATE_TOKENS = Set.of("<name>", "<branch>");
 
     enum Kind {
         FEATHER_WAND,
@@ -1097,7 +1095,7 @@ final class CommandPalette extends JDialog {
             return false;
         }
         for (String token : CommandCenterGitRunner.tokenize(command)) {
-            if (GIT_TEMPLATE_PLACEHOLDER.matcher(token).matches()) {
+            if (GIT_TEMPLATE_TOKENS.contains(token)) {
                 return true;
             }
         }

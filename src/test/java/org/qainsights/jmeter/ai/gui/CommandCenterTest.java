@@ -396,8 +396,11 @@ class CommandCenterTest {
         assertTrue(CommandPalette.isGitTemplate("git branch \"<name>\""));
         assertFalse(CommandPalette.isGitTemplate("git commit -m \"Fix a < b\""));
         assertFalse(CommandPalette.isGitTemplate("git commit -m \"a < b > c\""));
+        assertFalse(CommandPalette.isGitTemplate("git log --grep '<init>'"));
         assertEquals("git commit -m \"Fix a < b\"",
                 CommandPalette.resolveGitCommand("git commit -m \"Fix a < b\"", null, false));
+        assertEquals("git log --grep '<init>'",
+                CommandPalette.resolveGitCommand("git log --grep '<init>'", null, false));
     }
 
     @Test
