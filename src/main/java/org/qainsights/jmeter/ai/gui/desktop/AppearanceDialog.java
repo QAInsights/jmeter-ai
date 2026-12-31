@@ -41,7 +41,7 @@ final class AppearanceDialog extends DsDialog {
 
     AppearanceDialog(Window owner, Appearance current, Consumer<Appearance> preview) {
         super(owner, "Appearance", "Feather Wand · Enhanced UI",
-                BrandLogo.workspaceIcon("palette", DIALOG_HEADER_ICON_SIZE, ThemeColors.accent()), true, false);
+                headerIcon(), true, false);
         // Coalesce spinner clicks and Restore defaults. Refresh after Swing has
         // finished dispatching the event, since the refresh replaces UI delegates.
         previewTimer = new Timer(60, event -> {
@@ -50,6 +50,7 @@ final class AppearanceDialog extends DsDialog {
             // otherwise transfers keyboard focus on the first arrow press.
             Component focus = getFocusOwner();
             preview.accept(selection());
+            dialogHeader().setIcon(headerIcon());
             refreshSwatches();
             pack();
             if (focus != null && focus.isShowing()) focus.requestFocusInWindow();
@@ -157,6 +158,10 @@ final class AppearanceDialog extends DsDialog {
                 (Integer) size.getValue(), (String) editorFamily.getSelectedItem(), (Integer) editorSize.getValue(),
                 zoom.getValue(), density.getSelectedIndex() == 0, methods.isSelected(), guides.isSelected(),
                 results.isSelected(), aggregate.isSelected(), lightTheme, darkTheme);
+    }
+
+    private static Icon headerIcon() {
+        return BrandLogo.workspaceIcon("palette", DIALOG_HEADER_ICON_SIZE, ThemeColors.accent());
     }
 
     private static JLabel label(String text, JComponent target) {

@@ -141,6 +141,8 @@ final class Workspace {
             }
             visibleBorders(ui);
             controlStates(ui, accent);
+            readableButton(ui, "Button.");
+            readableButton(ui, "Button.default.");
         }
         ui.put("CheckBox.icon.checkmarkColor", new ColorUIResource(ThemeColors.onAccent()));
         for (String prefix : new String[]{"Tree", "Table", "List", "Menu", "MenuItem", "TextField", "ComboBox"}) {
@@ -198,6 +200,22 @@ final class Workspace {
                 }
                 ui.put(prefix + state, new ColorUIResource(muted));
             }
+        }
+    }
+
+    private static void readableButton(UIDefaults ui, String prefix) {
+        // FlatLaf paints the start and end colors instead of the background when a theme sets them.
+        Color fill = ui.getColor(prefix + "startBackground");
+        if (fill == null) fill = ui.getColor(prefix + "background");
+        Color text = ui.getColor(prefix + "foreground");
+        if (fill == null || text == null) return;
+        ui.put(prefix + "foreground", new ColorUIResource(ThemeColors.readable(text, fill)));
+        for (String state : new String[]{"focused", "hover", "pressed"}) {
+            Color background = ui.getColor(prefix + state + "Background");
+            if (background == null) continue;
+            Color own = ui.getColor(prefix + state + "Foreground");
+            ui.put(prefix + state + "Foreground",
+                    new ColorUIResource(ThemeColors.readable(own != null ? own : text, background)));
         }
     }
 

@@ -41,6 +41,15 @@ class WorkspaceThemeTest {
         for (String prefix : new String[]{"Tree", "Table", "List", "Menu", "MenuItem", "TextField", "ComboBox"}) {
             readable(prefix + ".selectionForeground", prefix + ".selectionBackground", 4.5);
         }
+        for (String prefix : theme.takesAccent() ? new String[0] : new String[]{"Button.", "Button.default."}) {
+            boolean gradient = UIManager.getColor(prefix + "startBackground") != null;
+            readable(prefix + "foreground", prefix + (gradient ? "startBackground" : "background"), 4.5);
+            for (String state : new String[]{"focused", "hover", "pressed"}) {
+                if (UIManager.getColor(prefix + state + "Background") == null) continue;
+                boolean own = UIManager.getColor(prefix + state + "Foreground") != null;
+                readable(prefix + (own ? state + "Foreground" : "foreground"), prefix + state + "Background", 4.5);
+            }
+        }
         readable("Label.disabledForeground", "Panel.background", theme.takesAccent() ? 2 : 3);
         readable("Component.borderColor", "Panel.background", 1.5);
         for (String surface : new String[]{"Panel.background", "TextPane.background", "Tree.background"}) {
