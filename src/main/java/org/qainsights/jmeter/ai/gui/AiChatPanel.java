@@ -362,6 +362,7 @@ public class AiChatPanel
     private long agentUndoScope;
     private int agentUndoRequestIndex = -1;
     private boolean preservingUndoOnRemoval;
+    private boolean opened;
     private Runnable togglePanelPlacement;
     private Runnable switchWorkspaceView;
     private SessionMenuButton sessionMenu;
@@ -3286,6 +3287,7 @@ public class AiChatPanel
     @Override
     public void addNotify() {
         super.addNotify();
+        opened = true;
         GuiPackage gui = GuiPackage.getInstance();
         if (smokeRuns == null) {
             smokeRuns = SmokeRunEvents.subscribe(this::appendSmokeRun);
@@ -4347,6 +4349,11 @@ public class AiChatPanel
     public String getSelectedModel() {
         Submission item = activeSubmission;
         return item == null ? getPickerModel() : item.model();
+    }
+
+    /** False while the panel exists only to back Settings and the user has not seen its model picker. */
+    boolean wasOpened() {
+        return opened;
     }
 
     String getPickerModel() {

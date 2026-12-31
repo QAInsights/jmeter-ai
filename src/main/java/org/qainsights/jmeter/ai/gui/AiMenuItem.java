@@ -325,7 +325,7 @@ public class AiMenuItem extends JMenuItem implements ActionListener {
     }
 
     static java.util.function.Function<String, String> sampleRowsAiCall(AiChatPanel panel) {
-        if (panel != null) {
+        if (panel != null && panel.wasOpened()) {
             java.util.function.Function<String, String> selected =
                     CommandDispatcher.workloadAiCall(panel.getPickerModel(), panel::resolveAiService);
             if (selected != null) {
