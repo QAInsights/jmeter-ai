@@ -2,24 +2,56 @@ package org.qainsights.jmeter.ai.gui.desktop;
 
 import java.awt.Color;
 import java.awt.image.BufferedImage;
+import java.lang.reflect.Method;
 import java.util.HashSet;
 import java.util.Map;
 import javax.swing.JButton;
 import javax.swing.JRootPane;
 import javax.swing.LookAndFeel;
+import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 import org.fife.ui.rsyntaxtextarea.Style;
 import org.fife.ui.rsyntaxtextarea.Theme;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.extension.ExtensionContext;
+import org.junit.jupiter.api.extension.InvocationInterceptor;
+import org.junit.jupiter.api.extension.ReflectiveInvocationContext;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+@ExtendWith(WorkspaceThemeTest.OnEventThread.class)
 class WorkspaceThemeTest {
+    /** FlatLaf caches button colors on first use, so another test's button must not paint between theme and styling. */
+    static class OnEventThread implements InvocationInterceptor {
+        @Override public void interceptTestMethod(Invocation<Void> test, ReflectiveInvocationContext<Method> context,
+                ExtensionContext extension) throws Throwable {
+            run(test);
+        }
+
+        @Override public void interceptTestTemplateMethod(Invocation<Void> test,
+                ReflectiveInvocationContext<Method> context, ExtensionContext extension) throws Throwable {
+            run(test);
+        }
+
+        private static void run(Invocation<Void> test) throws Throwable {
+            Throwable[] failure = new Throwable[1];
+            SwingUtilities.invokeAndWait(() -> {
+                try {
+                    test.proceed();
+                } catch (Throwable error) {
+                    failure[0] = error;
+                }
+            });
+            if (failure[0] != null) throw failure[0];
+        }
+    }
+
     private LookAndFeel original;
 
     @BeforeEach
