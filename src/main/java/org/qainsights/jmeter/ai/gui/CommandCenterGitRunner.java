@@ -346,11 +346,14 @@ final class CommandCenterGitRunner {
                             captureSavedTestPlanBaseline(GuiPackage.getInstance());
                         } else if (org.apache.jmeter.gui.action.ActionNames.SUB_TREE_LOADED
                                 .equals(event.getActionCommand())) {
+                            cleanTestPlanBaseline = null;
+                            String loadedPlanPath = currentScriptPath();
                             // Loading queues an EDIT for the Test Plan before this event and a second
                             // EDIT for the first child after it. The nested invokeLater therefore runs
                             // after both selection writebacks instead of between them.
                             SwingUtilities.invokeLater(() -> SwingUtilities.invokeLater(
-                                    () -> captureCleanTestPlanBaseline(GuiPackage.getInstance())));
+                                    () -> captureCleanTestPlanBaseline(
+                                            GuiPackage.getInstance(), loadedPlanPath)));
                         }
                     });
         } catch (RuntimeException e) {
@@ -387,12 +390,17 @@ final class CommandCenterGitRunner {
     }
 
     private static void captureCleanTestPlanBaseline(GuiPackage gui) {
+        String path = gui == null ? null : gui.getTestPlanFile();
+        captureCleanTestPlanBaseline(gui, path);
+    }
+
+    private static void captureCleanTestPlanBaseline(GuiPackage gui, String loadedPlanPath) {
         if (gui == null || gui.getTreeModel() == null) {
             cleanTestPlanBaseline = null;
             return;
         }
         String path = gui.getTestPlanFile();
-        if (path == null || path.isBlank()) {
+        if (path == null || path.isBlank() || loadedPlanPath == null || !loadedPlanPath.equals(path)) {
             cleanTestPlanBaseline = null;
             return;
         }
@@ -402,6 +410,18 @@ final class CommandCenterGitRunner {
                 file.isFile() ? file.lastModified() : -1L,
                 file.isFile() ? file.length() : -1L,
                 snapshotTestPlanTree(gui));
+    }
+
+    private static String currentScriptPath() {
+        try {
+            String scriptName = FileServer.getFileServer().getScriptName();
+            if (scriptName == null || scriptName.isBlank()) {
+                return null;
+            }
+            return new File(FileServer.getFileServer().getBaseDir(), scriptName).getAbsolutePath();
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     private static boolean testPlanUnmodifiedSinceLoad(String planPath, HashTree currentTree) {
