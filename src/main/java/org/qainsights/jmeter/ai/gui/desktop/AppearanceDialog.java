@@ -1,5 +1,6 @@
 package org.qainsights.jmeter.ai.gui.desktop;
 
+import java.awt.AlphaComposite;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Graphics;
@@ -19,6 +20,7 @@ import static org.qainsights.jmeter.ai.gui.theme.UiTokens.*;
 
 final class AppearanceDialog extends DsDialog {
     private final JComboBox<String> mode = new JComboBox<>(new String[]{"Light", "Dark"});
+    private final JComboBox<WorkspaceTheme> theme = new JComboBox<>();
     private final JComboBox<String> density = new JComboBox<>(new String[]{"Compact", "Comfortable"});
     private final JComboBox<String> family = new JComboBox<>(Appearance.INTERFACE_FONTS.toArray(String[]::new));
     private final JComboBox<String> editorFamily = new JComboBox<>(Appearance.EDITOR_FONTS.toArray(String[]::new));
@@ -32,6 +34,8 @@ final class AppearanceDialog extends DsDialog {
     private final DsButton custom = new DsButton("Custom", DsButton.Kind.OUTLINED);
     private final Map<Color, DsButton> swatches = new LinkedHashMap<>();
     private Color accent;
+    private WorkspaceTheme lightTheme;
+    private WorkspaceTheme darkTheme;
     private final Timer previewTimer;
     private Appearance accepted;
 
@@ -57,6 +61,8 @@ final class AppearanceDialog extends DsDialog {
                 "[][grow,fill,180:220:][fill]"));
         body.add(label("Mode", mode));
         body.add(mode, "span 2");
+        body.add(label("Theme", theme));
+        body.add(theme, "span 2");
         body.add(label("Accent", custom));
         body.add(palette(), "span 2");
         body.add(label("Interface font", family));
@@ -101,7 +107,19 @@ final class AppearanceDialog extends DsDialog {
         getRootPane().setDefaultButton(save);
         load(current);
         refreshSwatches();
-        for (var combo : java.util.List.of(mode, family, editorFamily, density)) {
+        mode.addActionListener(event -> {
+            showThemes();
+            schedulePreview();
+        });
+        theme.addActionListener(event -> {
+            if (theme.getSelectedItem() instanceof WorkspaceTheme chosen) {
+                if (chosen.dark) darkTheme = chosen;
+                else lightTheme = chosen;
+                showAccent();
+                schedulePreview();
+            }
+        });
+        for (var combo : java.util.List.of(family, editorFamily, density)) {
             combo.addActionListener(event -> schedulePreview());
         }
         for (var check : java.util.List.of(methods, guides, results, aggregate)) {
@@ -138,7 +156,7 @@ final class AppearanceDialog extends DsDialog {
         return new Appearance(mode.getSelectedIndex() == 1, accent, (String) family.getSelectedItem(),
                 (Integer) size.getValue(), (String) editorFamily.getSelectedItem(), (Integer) editorSize.getValue(),
                 zoom.getValue(), density.getSelectedIndex() == 0, methods.isSelected(), guides.isSelected(),
-                results.isSelected(), aggregate.isSelected());
+                results.isSelected(), aggregate.isSelected(), lightTheme, darkTheme);
     }
 
     private static JLabel label(String text, JComponent target) {
@@ -184,6 +202,7 @@ final class AppearanceDialog extends DsDialog {
             Graphics2D g = (Graphics2D) graphics.create();
             try {
                 g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                if (!component.isEnabled()) g.setComposite(AlphaComposite.SrcOver.derive(0.35f));
                 g.setColor(color);
                 g.fillOval(x, y, getIconWidth(), getIconHeight());
                 if (check != null) {
@@ -202,15 +221,39 @@ final class AppearanceDialog extends DsDialog {
 
     private void select(Color color) {
         accent = color;
-        swatches.forEach((preset, button) -> button.setSelected(preset.equals(color)));
-        custom.setIcon(swatches.containsKey(color) ? null : new Swatch(color, null));
-        custom.setText(hex(color));
-        custom.setToolTipText("Choose custom accent");
+        showAccent();
         schedulePreview();
     }
 
+    /** JMeter Studio themes supply their own accent. The saved one returns with the Feather Wand theme. */
+    private void showAccent() {
+        boolean choose = theme.getSelectedItem() instanceof WorkspaceTheme chosen && chosen.takesAccent();
+        String reason = "This theme sets its own accent. Choose the Feather Wand theme to change it.";
+        swatches.forEach((preset, button) -> {
+            button.setEnabled(choose);
+            button.setSelected(choose && preset.equals(accent));
+            button.setToolTipText(choose ? hex(preset) : reason);
+        });
+        custom.setEnabled(choose);
+        custom.setIcon(!choose || swatches.containsKey(accent) ? null : new Swatch(accent, null));
+        custom.setText(choose ? hex(accent) : "Set by theme");
+        custom.setToolTipText(choose ? "Choose custom accent" : reason);
+    }
+
+    private void showThemes() {
+        boolean dark = mode.getSelectedIndex() == 1;
+        WorkspaceTheme current = dark ? darkTheme : lightTheme;
+        var choices = new DefaultComboBoxModel<>(WorkspaceTheme.choices(dark).toArray(WorkspaceTheme[]::new));
+        choices.setSelectedItem(current);
+        theme.setModel(choices);
+        showAccent();
+    }
+
     private void load(Appearance value) {
+        lightTheme = value.lightTheme();
+        darkTheme = value.darkTheme();
         mode.setSelectedIndex(value.dark() ? 1 : 0);
+        showThemes();
         density.setSelectedIndex(value.compact() ? 0 : 1);
         family.setSelectedItem(value.family());
         editorFamily.setSelectedItem(value.editorFamily());

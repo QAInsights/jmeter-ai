@@ -532,7 +532,9 @@ The moon or sun switches between light and dark. The palette opens **Appearance*
 
 **What you can change:**
 
-- Light or dark mode and a preset or custom accent color. The accent appears on Welcome cards and links, `@` suggestions, the command palette, **More actions**, **Settings**, and the **Record** button outline.
+- Light or dark mode
+- A color theme for each mode: Feather Wand or one of 18 [JMeter Studio](https://github.com/QAInsights/jmeter-studio) themes. Light: Aura Light, GitHub Light, Gray and Solarized Light. Dark: Arc Dark, Aura Dark, Catppuccin Mocha, Dracula, Gradianto Deep Ocean, Gruvbox Dark, Material Deep Ocean, Material Oceanic, Material Palenight, Monokai Pro, Moonlight, Nord, One Dark and Solarized Dark. The moon or sun switches between your light and dark choices. You do not need to install JMeter Studio.
+- With the Feather Wand theme, a preset or custom accent color. JMeter Studio themes use their own accent and keep yours for when you switch back. The accent appears on Welcome cards and links, `@` suggestions, the command palette, **More actions**, **Settings**, and the **Record** button outline.
 - Interface font: Inter, Source Sans 3, Google Sans or Geist
 - Editor font: IBM Plex Mono, JetBrains Mono or Geist Mono
 - Font sizes, zoom from 80% to 130%, and compact or comfortable spacing

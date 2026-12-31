@@ -6,7 +6,6 @@ import java.awt.GraphicsEnvironment;
 import java.io.IOException;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Stream;
 import javax.swing.text.StyleContext;
@@ -15,7 +14,7 @@ import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 
 record Appearance(boolean dark, Color accent, String family, int size, String editorFamily, int editorSize,
                   int zoom, boolean compact, boolean methods, boolean guides, boolean lastRun,
-                  boolean lastRunAggregate) {
+                  boolean lastRunAggregate, WorkspaceTheme lightTheme, WorkspaceTheme darkTheme) {
     static final String PREFIX = "jmeter.ai.ui.enhanced";
     static final int MIN_ZOOM = 80;
     static final int MAX_ZOOM = 130;
@@ -25,19 +24,12 @@ record Appearance(boolean dark, Color accent, String family, int size, String ed
 
     static Appearance defaults(boolean dark) {
         return new Appearance(dark, ThemeColors.ACCENT_PRESETS.get(0), INTERFACE_FONTS.get(0), 14, EDITOR_FONTS.get(0), 15,
-                100, true, true, true, true, false);
+                100, true, true, true, true, false, WorkspaceTheme.FEATHER_WAND_LIGHT, WorkspaceTheme.FEATHER_WAND_DARK);
     }
 
-    // Base colors for Swing delegates. Feather Wand's semantic roles derive from these surfaces.
-    Map<String, String> palette() {
-        return Map.of("@background", dark ? "#1b1f28" : "#ffffff",
-                "@foreground", dark ? "#e8eaf2" : "#182032",
-                "@componentBackground", dark ? "#151921" : "#fbfcff",
-                "@menuBackground", "@background",
-                "Component.borderColor", dark ? "#424b5d" : "#c9d2e0",
-                "Tree.background", dark ? "#141820" : "#f4f6fb",
-                "TabbedPane.selectedBackground", "@background",
-                "TabbedPane.tabSelectionHeight", "2");
+    /** Each mode keeps its own theme, so the mode button switches between the two choices. */
+    WorkspaceTheme theme() {
+        return dark ? darkTheme : lightTheme;
     }
 
     static Appearance read(Function<String, String> properties, boolean dark) {
@@ -50,7 +42,8 @@ record Appearance(boolean dark, Color accent, String family, int size, String ed
                 family(get.apply("editor_font"), EDITOR_FONTS), number(get, "editor_size", base.editorSize, 11, 22),
                 number(get, "zoom", 100, MIN_ZOOM, MAX_ZOOM), flag(get, "compact", true),
                 flag(get, "methods", true), flag(get, "guides", true), flag(get, "last_run", true),
-                flag(get, "last_run.aggregate", false));
+                flag(get, "last_run.aggregate", false),
+                WorkspaceTheme.find(get.apply("theme.light"), false), WorkspaceTheme.find(get.apply("theme.dark"), true));
     }
 
     private static boolean flag(Function<String, String> get, String key, boolean fallback) {
@@ -72,18 +65,18 @@ record Appearance(boolean dark, Color accent, String family, int size, String ed
 
     Appearance toggleMode() {
         return new Appearance(!dark, accent, family, size, editorFamily, editorSize, zoom, compact, methods, guides,
-                lastRun, lastRunAggregate);
+                lastRun, lastRunAggregate, lightTheme, darkTheme);
     }
 
     Appearance zoomed(int delta) {
         int next = delta == 0 ? 100 : Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoom + delta));
         return new Appearance(dark, accent, family, size, editorFamily, editorSize, next, compact, methods, guides,
-                lastRun, lastRunAggregate);
+                lastRun, lastRunAggregate, lightTheme, darkTheme);
     }
 
     Appearance withLastRunAggregate(boolean aggregate) {
         return new Appearance(dark, accent, family, size, editorFamily, editorSize, zoom, compact, methods, guides,
-                lastRun, aggregate);
+                lastRun, aggregate, lightTheme, darkTheme);
     }
 
     LinkedHashMap<String, String> properties(boolean enabled) {
@@ -101,6 +94,8 @@ record Appearance(boolean dark, Color accent, String family, int size, String ed
         values.put(PREFIX + ".guides", Boolean.toString(guides));
         values.put(PREFIX + ".last_run", Boolean.toString(lastRun));
         values.put(PREFIX + ".last_run.aggregate", Boolean.toString(lastRunAggregate));
+        values.put(PREFIX + ".theme.light", lightTheme.id);
+        values.put(PREFIX + ".theme.dark", darkTheme.id);
         return values;
     }
 
