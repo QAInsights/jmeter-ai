@@ -294,7 +294,25 @@ public final class UserPropertiesWriter {
     }
 
     private static String escapeValue(String value) {
-        return value.replace("\\", "\\\\");
+        StringBuilder escaped = new StringBuilder(value.length());
+        for (int index = 0; index < value.length(); index++) {
+            char character = value.charAt(index);
+            if (character == '\\') {
+                escaped.append("\\\\");
+            } else if (character < 0x20 || character > 0x7e) {
+                // java.util.Properties.load(InputStream) is ISO-8859-1; use its unicode escapes
+                // so non-ASCII settings survive a JMeter restart unchanged.
+                escaped.append("\\u");
+                String hex = Integer.toHexString(character);
+                for (int padding = hex.length(); padding < 4; padding++) {
+                    escaped.append('0');
+                }
+                escaped.append(hex);
+            } else {
+                escaped.append(character);
+            }
+        }
+        return escaped.toString();
     }
 
     private static String lineSeparator(String text) {

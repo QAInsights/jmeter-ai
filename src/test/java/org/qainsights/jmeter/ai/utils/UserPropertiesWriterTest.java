@@ -107,6 +107,23 @@ class UserPropertiesWriterTest {
     }
 
     @Test
+    void unicodeValuesRoundTripThroughJavaPropertiesEncoding() throws Exception {
+        Path file = tempDir.resolve("user.properties");
+        String unicodeAliases = "café,http request;,thread group";
+
+        apply(file, values("jmeter.ai.commandcenter.aliases", unicodeAliases));
+
+        String written = Files.readString(file, StandardCharsets.UTF_8);
+        assertTrue(written.contains("caf\\u00e9"), written);
+        assertFalse(written.contains("café"), written);
+        java.util.Properties loaded = new java.util.Properties();
+        try (java.io.InputStream input = Files.newInputStream(file)) {
+            loaded.load(input);
+        }
+        assertEquals(unicodeAliases, loaded.getProperty("jmeter.ai.commandcenter.aliases"));
+    }
+
+    @Test
     void preservesExistingPosixPermissions() throws Exception {
         assumePosix();
         Path file = tempDir.resolve("user.properties");
