@@ -15,6 +15,7 @@ import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.apache.jmeter.testelement.TestElement;
 import org.apache.jmeter.util.JMeterUtils;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -26,8 +27,17 @@ class CommandCenterTest {
     @TempDir
     Path tempDir;
 
+    private CommandCenterStats previousSharedStats;
+
+    @BeforeEach
+    void isolateSharedStats() {
+        previousSharedStats = CommandCenterStats.setSharedForTest(
+                CommandCenterStats.load(tempDir.resolve("shared-stats")));
+    }
+
     @AfterEach
     void cleanupProps() {
+        CommandCenterStats.setSharedForTest(previousSharedStats);
         CommandPalette.clearRecent();
         if (JMeterUtils.getJMeterProperties() != null) {
             JMeterUtils.getJMeterProperties().remove(CommandCenterConfig.ENABLED_KEY);
@@ -804,6 +814,252 @@ class CommandCenterTest {
         JMeterCatalogProvider.elementCommands(aliasesB);
         assertEquals(aliasesB, JMeterCatalogProvider.cachedElementAliasesForTest(),
                 "Changed aliases should invalidate and refresh memoized element commands");
+    }
+
+    @Test
+    void statsTrackTimeSavedSpeedupPersistenceAndCrossInstanceMerge() {
+        Path statsDir = tempDir.resolve("stats-home");
+        CommandCenterStats stats = CommandCenterStats.load(statsDir);
+        assertEquals("", stats.snapshot().footerBadgeText());
+
+        // Slow action (3s baseline, 15s actual -> 0.2x): must not be described as "faster"
+        CommandCenterStats slowStats = CommandCenterStats.load(tempDir.resolve("slow-stats"));
+        slowStats.record(CommandCenterStats.Category.ACTIONS, 1, 15_000L);
+        assertTrue(slowStats.snapshot().speedupFactor() < 1.0);
+        assertFalse(slowStats.snapshot().shareableSummary().contains("faster"),
+                "Speedup <= 1x must not be labeled 'faster'");
+        assertEquals("0.2\u00D7", CommandCenterStats.formatSpeedupPhrase(0.2));
+        assertEquals("1.0\u00D7", CommandCenterStats.formatSpeedupPhrase(1.0));
+        assertEquals("2.5\u00D7 faster", CommandCenterStats.formatSpeedupPhrase(2.5));
+
+        // Single element (baseline 4500ms, actual 1000ms -> saved 3500ms, 3 clicks)
+        stats.record(CommandCenterStats.Category.ELEMENTS, 1, 1000L);
+        assertEquals("", stats.snapshot().footerBadgeText(), "Badge stays hidden under 5s saved");
+
+        // Batch of 4 elements (baseline 18000ms, actual 2000ms -> saved 16000ms, 12 clicks)
+        stats.record(CommandCenterStats.Category.ELEMENTS, 4, 2000L);
+        // Idle palette left open for 5 minutes is clamped to MAX_ACTUAL_MS (15000ms) -> 0ms saved, never negative
+        stats.record(CommandCenterStats.Category.ACTIONS, 1, 300_000L);
+        // Git command (baseline 8000ms, actual 50ms clamped to 250ms -> saved 7750ms)
+        stats.record(CommandCenterStats.Category.GIT, 1, 50L);
+
+        CommandCenterStats.Snapshot snap = stats.snapshot();
+        assertEquals(4, snap.totalRuns());
+        assertEquals(7, snap.totalUnits());
+        assertEquals(3500L + 16000L + 0L + 7750L, snap.totalSavedMs());
+        assertEquals(3 + 12 + 2 + 3, snap.totalClicksSaved());
+        assertTrue(snap.speedupFactor() > 1.0);
+        assertFalse(snap.footerBadgeText().isEmpty());
+        assertTrue(snap.shareableSummary().contains("faster"));
+        assertTrue(snap.shareableSummary().contains("Feather Wand Super Key"));
+
+        // Reload from JSON on disk and verify persistence
+        CommandCenterStats reloaded = CommandCenterStats.load(statsDir);
+        assertEquals(snap.totalRuns(), reloaded.snapshot().totalRuns());
+        assertEquals(snap.totalSavedMs(), reloaded.snapshot().totalSavedMs());
+        assertEquals(0, reloaded.snapshot().sessionRuns(), "Session counters start fresh on reload");
+
+        // Two separate instances sharing the same stats file must merge deltas instead of overwriting
+        Path sharedDir = tempDir.resolve("two-instances");
+        CommandCenterStats instanceA = CommandCenterStats.load(sharedDir);
+        CommandCenterStats instanceB = CommandCenterStats.load(sharedDir);
+        instanceA.record(CommandCenterStats.Category.ELEMENTS, 1, 1000L);
+        instanceB.record(CommandCenterStats.Category.GIT, 1, 1000L);
+        CommandCenterStats merged = CommandCenterStats.load(sharedDir);
+        assertEquals(2, merged.snapshot().totalRuns(), "Second instance must preserve first instance's record");
+        assertEquals(3500L + 7000L, merged.snapshot().totalSavedMs());
+
+        // Reset in instanceA followed by a new record in instanceB must not resurrect old pre-reset totals
+        instanceA.reset();
+        instanceB.record(CommandCenterStats.Category.ACTIONS, 1, 1000L);
+        CommandCenterStats afterResetAndRecord = CommandCenterStats.load(sharedDir);
+        assertEquals(1, afterResetAndRecord.snapshot().totalRuns());
+        assertEquals(2000L, afterResetAndRecord.snapshot().totalSavedMs());
+
+        // Verify reset clears both memory and disk
+        reloaded.reset();
+        assertEquals(0, reloaded.snapshot().totalRuns());
+        assertEquals(0, CommandCenterStats.load(statsDir).snapshot().totalRuns());
+    }
+
+    @Test
+    void statsReadOrWriteFailureDoesNotEraseHistoryOrDropPendingChanges() throws Exception {
+        // 1. Transient I/O read failure must not erase saved history and must keep pending deltas queued
+        Path unreadableDir = tempDir.resolve("unreadable-stats");
+        CommandCenterStats stats = CommandCenterStats.load(unreadableDir);
+        stats.record(CommandCenterStats.Category.ELEMENTS, 2, 1000L);
+        Path statsFile = unreadableDir.resolve("superkey-stats.json");
+        String validBackup = Files.readString(statsFile);
+
+        // Simulate transient I/O read failure (replace file with a directory so read throws IOException)
+        Files.delete(statsFile);
+        Files.createDirectories(statsFile);
+        stats.record(CommandCenterStats.Category.GIT, 1, 1000L);
+        assertTrue(Files.isDirectory(statsFile),
+                "A transient I/O read failure must not replace the existing path");
+
+        // Once the file is readable again, the next save flushes both the queued and new deltas onto saved history
+        Files.delete(statsFile);
+        Files.writeString(statsFile, validBackup);
+        stats.record(CommandCenterStats.Category.ACTIONS, 1, 1000L);
+        CommandCenterStats recovered = CommandCenterStats.load(unreadableDir);
+        assertEquals(3, recovered.snapshot().totalRuns(),
+                "Recovered file must preserve original history plus both pending and new actions");
+        assertEquals(4, recovered.snapshot().totalUnits());
+
+        // 2. Malformed JSON is backed up and future saves recover instead of staying permanently wedged
+        Path corruptDir = tempDir.resolve("corrupt-stats");
+        Files.createDirectories(corruptDir);
+        Path corruptFile = corruptDir.resolve("superkey-stats.json");
+        Files.writeString(corruptFile, "{not valid json");
+        CommandCenterStats corruptStats = CommandCenterStats.load(corruptDir);
+        corruptStats.record(CommandCenterStats.Category.GIT, 1, 1000L);
+        Path backupFile = corruptDir.resolve("superkey-stats.json.corrupt");
+        assertTrue(Files.exists(backupFile), "Malformed stats file should be backed up before recovery");
+        assertEquals("{not valid json", Files.readString(backupFile));
+        CommandCenterStats reloadedAfterCorrupt = CommandCenterStats.load(corruptDir);
+        assertEquals(1, reloadedAfterCorrupt.snapshot().totalRuns(),
+                "New runs must persist after quarantining a malformed stats file");
+
+        // 3. A failed reset stays pending and is not reverted by a subsequent record()
+        Path blockedDir = tempDir.resolve("blocked-reset");
+        CommandCenterStats resetStats = CommandCenterStats.load(blockedDir);
+        resetStats.record(CommandCenterStats.Category.ELEMENTS, 2, 1000L);
+        Path blockedFile = blockedDir.resolve("superkey-stats.json");
+        String preResetJson = Files.readString(blockedFile);
+
+        // Replace stats file with a non-empty directory so atomic move fails with IOException
+        Files.delete(blockedFile);
+        Files.createDirectories(blockedFile);
+        Files.writeString(blockedFile.resolve("blocker"), "x");
+        resetStats.reset();
+
+        // Restore the pre-reset file and record one new action: the pending reset must still win
+        Files.delete(blockedFile.resolve("blocker"));
+        Files.delete(blockedFile);
+        Files.writeString(blockedFile, preResetJson);
+        resetStats.record(CommandCenterStats.Category.ACTIONS, 1, 1000L);
+        CommandCenterStats afterRecoveredReset = CommandCenterStats.load(blockedDir);
+        assertEquals(1, afterRecoveredReset.snapshot().totalRuns(),
+                "Pending reset must not resurrect pre-reset totals on the next successful save");
+        assertEquals(2000L, afterRecoveredReset.snapshot().totalSavedMs());
+    }
+
+    @Test
+    void statsDialogConstructsAndPacksCleanly() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeFalse(java.awt.GraphicsEnvironment.isHeadless());
+        Path statsDir = tempDir.resolve("dialog-stats");
+        CommandCenterStats stats = CommandCenterStats.load(statsDir);
+        stats.record(CommandCenterStats.Category.ELEMENTS, 2, 1000L);
+
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            CommandCenterStatsDialog dialog = new CommandCenterStatsDialog(null, stats, null);
+            try {
+                assertTrue(dialog.getWidth() >= 480);
+            } finally {
+                dialog.dispose();
+            }
+        });
+    }
+
+    @Test
+    void elementStatsRecordActualInsertedCountOnly() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeFalse(java.awt.GraphicsEnvironment.isHeadless());
+        CommandCenterStats stats = CommandCenterStats.shared();
+        assertEquals(0, stats.snapshot().totalRuns());
+
+        CommandPalette.Command failedElement = CommandPalette.Command.elementWithCount(
+                "HTTP Request", "Sampler", "org.apache.jmeter.protocol.http.control.gui.HttpTestSampleGui",
+                "http", SettingsIcon.RUN, count -> 0, List.of());
+        CommandPalette.Command partialElement = CommandPalette.Command.elementWithCount(
+                "Thread Group", "Threads", "org.apache.jmeter.threads.gui.ThreadGroupGui",
+                "tg", SettingsIcon.RUN, count -> Math.min(2, count), List.of());
+
+        java.lang.reflect.Method runSelected = CommandPalette.class.getDeclaredMethod("runSelected");
+        runSelected.setAccessible(true);
+
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            CommandPalette palette = new CommandPalette(null, List.of(failedElement, partialElement), true,
+                    CommandCenterConfig.DialogStyle.FLOATING_SHADOW,
+                    CommandCenterConfig.OpenMode.EXPANDED, false, null);
+            try {
+                javax.swing.JList<?> list = findFirst(palette, javax.swing.JList.class);
+                assertNotNull(list);
+                list.setSelectedIndex(0);
+                runSelected.invoke(palette);
+            } catch (ReflectiveOperationException e) {
+                throw new RuntimeException(e);
+            } finally {
+                palette.dispose();
+            }
+        });
+        javax.swing.SwingUtilities.invokeAndWait(() -> { });
+        assertEquals(0, stats.snapshot().totalRuns(), "Rejected element insertion must not record stats");
+
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            CommandPalette palette = new CommandPalette(null, List.of(failedElement, partialElement), true,
+                    CommandCenterConfig.DialogStyle.FLOATING_SHADOW,
+                    CommandCenterConfig.OpenMode.EXPANDED, false, null);
+            try {
+                palette.countSpinner().setValue(5);
+                javax.swing.JList<?> list = findFirst(palette, javax.swing.JList.class);
+                assertNotNull(list);
+                list.setSelectedIndex(1);
+                runSelected.invoke(palette);
+            } catch (ReflectiveOperationException e) {
+                throw new RuntimeException(e);
+            } finally {
+                palette.dispose();
+            }
+        });
+        javax.swing.SwingUtilities.invokeAndWait(() -> { });
+        assertEquals(1, stats.snapshot().totalRuns());
+        assertEquals(2, stats.snapshot().totalUnits(), "Only actually inserted elements should be credited");
+    }
+
+    @Test
+    void statsPillIsReachableByKeyboardFromElementSelection() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeFalse(java.awt.GraphicsEnvironment.isHeadless());
+        CommandCenterStats.shared().record(CommandCenterStats.Category.ELEMENTS, 3, 1000L);
+        assertFalse(CommandCenterStats.shared().snapshot().footerBadgeText().isEmpty());
+
+        CommandPalette.Command http = CommandPalette.Command.element(
+                "HTTP Request", "Sampler", "org.apache.jmeter.protocol.http.control.gui.HttpTestSampleGui",
+                "http", SettingsIcon.RUN, c -> { });
+
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            CommandPalette palette = new CommandPalette(null, List.of(http), true,
+                    CommandCenterConfig.DialogStyle.FLOATING_SHADOW,
+                    CommandCenterConfig.OpenMode.EXPANDED, false, null);
+            try {
+                assertNotNull(palette.statsPill(), "Stats pill should be present when >=5s saved");
+                assertTrue(palette.statsPill().isFocusable());
+                palette.setVisible(true);
+
+                // Shift+Tab from search -> quantity editor
+                palette.searchField().dispatchEvent(new KeyEvent(
+                        palette.searchField(), KeyEvent.KEY_PRESSED, System.currentTimeMillis(),
+                        InputEvent.SHIFT_DOWN_MASK, KeyEvent.VK_TAB, KeyEvent.CHAR_UNDEFINED));
+
+                // Shift+Tab from quantity editor -> statsPill
+                javax.swing.JFormattedTextField qtyField =
+                        ((javax.swing.JSpinner.DefaultEditor) palette.countSpinner().getEditor()).getTextField();
+                KeyEvent toPill = new KeyEvent(
+                        qtyField, KeyEvent.KEY_PRESSED, System.currentTimeMillis(),
+                        InputEvent.SHIFT_DOWN_MASK, KeyEvent.VK_TAB, KeyEvent.CHAR_UNDEFINED);
+                qtyField.dispatchEvent(toPill);
+                assertTrue(toPill.isConsumed(), "Shift+Tab from quantity editor should advance to stats pill");
+
+                // Tab from statsPill -> returns to search
+                KeyEvent backToSearch = new KeyEvent(
+                        palette.statsPill(), KeyEvent.KEY_PRESSED, System.currentTimeMillis(),
+                        0, KeyEvent.VK_TAB, KeyEvent.CHAR_UNDEFINED);
+                palette.statsPill().dispatchEvent(backToSearch);
+                assertTrue(backToSearch.isConsumed(), "Tab from stats pill should return to search");
+            } finally {
+                palette.dispose();
+            }
+        });
     }
 
     private static void assertCommandCenterSettingsRowsFit(CommandCenterSettingsDialog dialog) {

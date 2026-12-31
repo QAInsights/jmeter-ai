@@ -303,13 +303,13 @@ final class JMeterCatalogProvider {
         for (ElementEntry entry : discoverElements()) {
             Icon icon = WorkspaceIcons.forElementClass(entry.className(), entry.categoryKey(), iconSize);
             ElementSearchAliases searchAliases = buildElementSearchAliases(entry, normalizedAliases);
-            out.add(CommandPalette.Command.element(
+            out.add(CommandPalette.Command.elementWithCount(
                     entry.name(),
                     entry.categoryLabel(),
                     entry.className(),
                     searchAliases.searchText(),
                     icon,
-                    count -> CommandCenterInjector.inject(entry.className(), count),
+                    count -> CommandCenterInjector.injectCount(entry.className(), count),
                     searchAliases.primaryAliases()));
         }
         List<CommandPalette.Command> snapshot = List.copyOf(out);

@@ -23,6 +23,7 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
+import java.util.function.IntUnaryOperator;
 import javax.swing.BorderFactory;
 import javax.swing.DefaultListModel;
 import javax.swing.Icon;
@@ -90,7 +91,7 @@ final class CommandPalette extends JDialog {
             String category,
             String aliases,
             String elementClassName,
-            IntConsumer elementAction,
+            IntUnaryOperator elementAction,
             List<String> primaryAliases) {
 
         Command {
@@ -123,7 +124,16 @@ final class CommandPalette extends JDialog {
 
         static Command element(String title, String category, String className, String aliases,
                                Icon icon, IntConsumer insertWithCount, List<String> primaryAliases) {
-            Runnable defaultRun = insertWithCount == null ? null : () -> insertWithCount.accept(1);
+            IntUnaryOperator counting = insertWithCount == null ? null : count -> {
+                insertWithCount.accept(count);
+                return count;
+            };
+            return elementWithCount(title, category, className, aliases, icon, counting, primaryAliases);
+        }
+
+        static Command elementWithCount(String title, String category, String className, String aliases,
+                                        Icon icon, IntUnaryOperator insertWithCount, List<String> primaryAliases) {
+            Runnable defaultRun = insertWithCount == null ? null : () -> insertWithCount.applyAsInt(1);
             return new Command(title, "", icon, defaultRun, Kind.JMETER_ELEMENT, category,
                     aliases, className, insertWithCount, primaryAliases);
         }
@@ -219,6 +229,7 @@ final class CommandPalette extends JDialog {
     private final JScrollPane scroll;
     private final JLabel empty = new JLabel("No matching command");
     private final JLabel footerHint = new JLabel();
+    private DsPill statsPill;
 
     private int lastAppliedHeight = -1;
     private Point dragOffset;
@@ -226,6 +237,7 @@ final class CommandPalette extends JDialog {
     private int gitHistoryIndex = -1;
     private String gitDraft = "";
     private boolean explicitSelection;
+    private final long openedAtNanos = System.nanoTime();
 
     CommandPalette(Window owner, List<Command> commands) {
         this(owner, commands, false, CommandCenterConfig.DialogStyle.SHARP,
@@ -315,7 +327,11 @@ final class CommandPalette extends JDialog {
                             e.consume();
                         }
                         case KeyEvent.VK_TAB -> {
-                            search.requestFocusInWindow();
+                            if (e.isShiftDown() && focusStatsPill()) {
+                                // Shift+Tab from quantity editor advances focus to the footer stats pill.
+                            } else {
+                                search.requestFocusInWindow();
+                            }
                             e.consume();
                         }
                         default -> {
@@ -414,11 +430,11 @@ final class CommandPalette extends JDialog {
                             return;
                         }
                         if (e.isShiftDown()) {
-                            if (!focusCountSpinner()) {
+                            if (!focusCountSpinner() && !focusStatsPill()) {
                                 search.transferFocusBackward();
                             }
                         } else if (!toggleSelectedInBasket()) {
-                            if (!focusCountSpinner()) {
+                            if (!focusCountSpinner() && !focusStatsPill()) {
                                 search.transferFocus();
                             }
                         }
@@ -477,13 +493,48 @@ final class CommandPalette extends JDialog {
         if (unifiedMode) {
             footerHint.setFont(UiTokens.caption(footerHint.getFont()));
             footerHint.setForeground(ThemeColors.secondaryText(ThemeColors.popupBackground()));
-            footerHint.setBorder(BorderFactory.createCompoundBorder(
+            String badge = CommandCenterStats.shared().snapshot().footerBadgeText();
+            boolean showStats = !badge.isEmpty();
+            footerHint.setText(showStats
+                    ? "\u2191\u2193 Move \u00B7 Enter \u00B7 Tab Multi \u00B7 Esc"
+                    : "\u2191\u2193 Move  \u00B7  Enter Run  \u00B7  Tab Multi  \u00B7  Shift+Tab Qty  \u00B7  Esc Close");
+
+            JPanel footerBar = new JPanel(new BorderLayout(UiTokens.SPACE_2, 0));
+            footerBar.setOpaque(false);
+            footerBar.setBorder(BorderFactory.createCompoundBorder(
                     BorderFactory.createMatteBorder(1, 0, 0, 0, ThemeColors.separator()),
                     BorderFactory.createEmptyBorder(
                             UiTokens.SPACE_1 + 2, UiTokens.SPACE_3, UiTokens.SPACE_1 + 2, UiTokens.SPACE_3)));
-            footerHint.setText("\u2191\u2193 Move  \u00B7  Enter Run  \u00B7  Tab Multi  \u00B7  Shift+Tab Qty  \u00B7  Esc Close");
-            installDrag(footerHint);
-            south.add(footerHint, BorderLayout.SOUTH);
+            footerBar.add(footerHint, BorderLayout.CENTER);
+            if (showStats) {
+                statsPill = new DsPill(badge, DsPill.Tone.ACCENT);
+                statsPill.setToolTipText("View Super Key time-saved stats");
+                statsPill.setFocusTraversalKeysEnabled(false);
+                statsPill.onClick(() -> {
+                    Window ownerWindow = getOwner();
+                    dispose();
+                    SwingUtilities.invokeLater(() -> new CommandCenterStatsDialog(ownerWindow).setVisible(true));
+                });
+                statsPill.addKeyListener(new KeyAdapter() {
+                    @Override
+                    public void keyPressed(KeyEvent e) {
+                        if (e.getKeyCode() == KeyEvent.VK_TAB) {
+                            if (e.isShiftDown() && focusCountSpinner()) {
+                                // Shift+Tab returns to quantity editor when active.
+                            } else {
+                                search.requestFocusInWindow();
+                            }
+                            e.consume();
+                        } else if (e.getKeyCode() == KeyEvent.VK_ESCAPE) {
+                            dispose();
+                            e.consume();
+                        }
+                    }
+                });
+                footerBar.add(statsPill, BorderLayout.EAST);
+            }
+            installDrag(footerBar);
+            south.add(footerBar, BorderLayout.SOUTH);
         }
 
         rootSurface.add(searchBar, BorderLayout.NORTH);
@@ -1109,6 +1160,7 @@ final class CommandPalette extends JDialog {
     private void runSelected() {
         commitCountEdit();
         int copies = ((Number) countSpinner.getValue()).intValue();
+        long elapsedMs = Math.max(1L, (System.nanoTime() - openedAtNanos) / 1_000_000L);
         String typed = search.getText() == null ? "" : search.getText().strip();
         Match selected = list.getSelectedValue();
 
@@ -1124,7 +1176,15 @@ final class CommandPalette extends JDialog {
             }
             if (toRun != null && toRun.toLowerCase(Locale.ROOT).startsWith("git ") && toRun.length() > 4) {
                 dispose();
-                SwingUtilities.invokeLater(() -> CommandCenterGitRunner.runAsync(getOwner(), toRun));
+                SwingUtilities.invokeLater(() -> CommandCenterGitRunner.runAsync(
+                        getOwner(),
+                        toRun,
+                        result -> {
+                            if (result != null && result.success()) {
+                                CommandCenterStats.shared().record(
+                                        CommandCenterStats.Category.GIT, 1, elapsedMs);
+                            }
+                        }));
                 return;
             }
         }
@@ -1139,7 +1199,13 @@ final class CommandPalette extends JDialog {
                     .toList();
             dispose();
             if (!classNames.isEmpty()) {
-                SwingUtilities.invokeLater(() -> CommandCenterInjector.injectBatch(classNames, copies));
+                SwingUtilities.invokeLater(() -> {
+                    int inserted = CommandCenterInjector.injectBatchCount(classNames, copies);
+                    if (inserted > 0) {
+                        CommandCenterStats.shared().record(
+                                CommandCenterStats.Category.ELEMENTS, inserted, elapsedMs);
+                    }
+                });
             }
             return;
         }
@@ -1153,8 +1219,18 @@ final class CommandPalette extends JDialog {
         }
         dispose();
         if (command.isElement() && command.elementAction() != null) {
-            SwingUtilities.invokeLater(() -> command.elementAction().accept(copies));
+            SwingUtilities.invokeLater(() -> {
+                int inserted = command.elementAction().applyAsInt(copies);
+                if (unifiedMode && inserted > 0) {
+                    CommandCenterStats.shared().record(
+                            CommandCenterStats.Category.ELEMENTS, inserted, elapsedMs);
+                }
+            });
         } else if (command.action() != null) {
+            if (unifiedMode && !"Super Key: Time Saved Stats".equals(command.title())) {
+                CommandCenterStats.shared().record(
+                        CommandCenterStats.Category.fromKind(command.kind()), 1, elapsedMs);
+            }
             if (unifiedMode && command.kind() == Kind.JMETER_ACTION) {
                 Telemetry.record(TelemetryFeature.COMMAND_CENTER_RUN_ACTION);
             }
@@ -1184,6 +1260,18 @@ final class CommandPalette extends JDialog {
 
     JTextField searchField() {
         return search;
+    }
+
+    DsPill statsPill() {
+        return statsPill;
+    }
+
+    private boolean focusStatsPill() {
+        if (statsPill != null && statsPill.isVisible() && statsPill.isFocusable()) {
+            statsPill.requestFocusInWindow();
+            return true;
+        }
+        return false;
     }
 
     @Override

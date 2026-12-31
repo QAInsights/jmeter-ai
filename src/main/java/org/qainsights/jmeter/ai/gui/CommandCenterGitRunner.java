@@ -22,6 +22,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 import javax.swing.BorderFactory;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
@@ -274,6 +275,11 @@ final class CommandCenterGitRunner {
 
     /** Executes a {@code git ...} command asynchronously and displays output in a Feather Wand dialog. */
     static void runAsync(Component owner, String rawCommand) {
+        runAsync(owner, rawCommand, null);
+    }
+
+    /** Executes a {@code git ...} command asynchronously, notifying {@code onComplete} with the result. */
+    static void runAsync(Component owner, String rawCommand, Consumer<CommandResult> onComplete) {
         if (rawCommand == null || rawCommand.isBlank()) {
             return;
         }
@@ -291,6 +297,13 @@ final class CommandCenterGitRunner {
                             planTreeBefore,
                             testPlanUnmodifiedSinceLoad(activePlanBefore, planTreeBefore));
             CommandResult result = execute(command, capturedStartDir);
+            if (onComplete != null) {
+                try {
+                    onComplete.accept(result);
+                } catch (RuntimeException e) {
+                    log.debug("Git completion callback failed", e);
+                }
+            }
             if (result.success() && shouldReloadTestPlan(command)) {
                 reloadTestPlanThenShowResult(activePlanBefore, planBefore, owner, command, result);
             } else {

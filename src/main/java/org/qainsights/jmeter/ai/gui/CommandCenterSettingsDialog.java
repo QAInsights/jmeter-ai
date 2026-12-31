@@ -154,6 +154,7 @@ final class CommandCenterSettingsDialog extends DsDialog {
         content.setOpaque(false);
         content.setBorder(BorderFactory.createEmptyBorder(
                 UiTokens.SPACE_4, UiTokens.SPACE_4, UiTokens.SPACE_3, UiTokens.SPACE_4));
+        content.add(statsSummaryStrip(), BorderLayout.NORTH);
         content.add(form, BorderLayout.CENTER);
         content.add(footer, BorderLayout.SOUTH);
 
@@ -185,6 +186,39 @@ final class CommandCenterSettingsDialog extends DsDialog {
         constraints.fill = GridBagConstraints.HORIZONTAL;
         constraints.anchor = GridBagConstraints.NORTH;
         form.add(row, constraints);
+    }
+
+    private JComponent statsSummaryStrip() {
+        org.qainsights.jmeter.ai.gui.ds.DsCard card = new org.qainsights.jmeter.ai.gui.ds.DsCard(
+                org.qainsights.jmeter.ai.gui.ds.DsCard.Variant.SUBTLE);
+        JLabel summaryLabel = new JLabel();
+        summaryLabel.setFont(UiTokens.body(summaryLabel.getFont()));
+        summaryLabel.setForeground(ThemeColors.foreground());
+
+        Runnable refreshLabel = () -> {
+            CommandCenterStats.Snapshot snap = CommandCenterStats.shared().snapshot();
+            if (snap.totalRuns() <= 0) {
+                summaryLabel.setText("Time saved: 0s \u00B7 Run actions with Super Key to track speedup");
+            } else {
+                summaryLabel.setText(String.format(java.util.Locale.US,
+                        "%s saved \u00B7 %s \u00B7 %d actions",
+                        CommandCenterStats.formatDuration(snap.totalSavedMs()),
+                        CommandCenterStats.formatSpeedupPhrase(snap.speedupFactor()),
+                        snap.totalRuns()));
+            }
+        };
+        refreshLabel.run();
+
+        DsButton viewStats = new DsButton("View stats\u2026", DsButton.Kind.OUTLINED).compact();
+        viewStats.addActionListener(e ->
+                new CommandCenterStatsDialog(this, CommandCenterStats.shared(), refreshLabel).setVisible(true));
+
+        JPanel strip = new JPanel(new BorderLayout(UiTokens.SPACE_2, 0));
+        strip.setOpaque(false);
+        strip.add(summaryLabel, BorderLayout.CENTER);
+        strip.add(viewStats, BorderLayout.EAST);
+        card.body().add(strip, BorderLayout.CENTER);
+        return card;
     }
 
     private static JComponent fieldRow(String titleText, String descText, JComponent control) {

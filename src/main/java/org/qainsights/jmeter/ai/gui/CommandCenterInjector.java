@@ -37,6 +37,11 @@ final class CommandCenterInjector {
         return injectBatch(List.of(className), count);
     }
 
+    /** Inserts {@code count} copies of {@code className} on the EDT and returns how many were added. */
+    static int injectCount(String className, int count) {
+        return injectBatchCount(List.of(className), count);
+    }
+
     /** Inserts {@code count} copies of each class in {@code classNames} (Pro multi-select basket). */
     static boolean injectBatch(List<String> classNames, int count) {
         if (classNames == null || classNames.isEmpty()) {
@@ -44,13 +49,29 @@ final class CommandCenterInjector {
         }
         int copies = Math.max(1, Math.min(100, count));
         if (!SwingUtilities.isEventDispatchThread()) {
-            SwingUtilities.invokeLater(() -> injectBatch(classNames, copies));
+            SwingUtilities.invokeLater(() -> injectBatchCount(classNames, copies));
             return true;
+        }
+        return injectBatchCount(classNames, copies) > 0;
+    }
+
+    /**
+     * Inserts {@code count} copies of each class in {@code classNames} on the EDT and returns
+     * the exact number of elements added to the Test Plan tree.
+     */
+    static int injectBatchCount(List<String> classNames, int count) {
+        if (classNames == null || classNames.isEmpty()) {
+            return 0;
+        }
+        int copies = Math.max(1, Math.min(100, count));
+        if (!SwingUtilities.isEventDispatchThread()) {
+            SwingUtilities.invokeLater(() -> injectBatchCount(classNames, copies));
+            return 0;
         }
         GuiPackage gui = GuiPackage.getInstance();
         if (gui == null || gui.getTreeModel() == null) {
             log.warn("GuiPackage unavailable; cannot inject elements");
-            return false;
+            return 0;
         }
         gui.updateCurrentNode();
         JMeterTreeNode startNode = gui.getCurrentNode();
@@ -61,7 +82,7 @@ final class CommandCenterInjector {
         if (startNode == null) {
             restoreCurrentEditor(gui);
             notifyWarning(gui.getMainFrame(), "Select a Test Plan element first.");
-            return false;
+            return 0;
         }
 
         JMeterTreeModel model = gui.getTreeModel();
@@ -124,10 +145,10 @@ final class CommandCenterInjector {
             revealAndSelect(gui, lastInserted);
             restoreCurrentEditor(gui);
             Telemetry.record(TelemetryFeature.COMMAND_CENTER_ADD_ELEMENT);
-            return totalAdded > 0;
+            return totalAdded;
         }
         restoreCurrentEditor(gui);
-        return false;
+        return 0;
     }
 
     private static void restoreCurrentEditor(GuiPackage gui) {
