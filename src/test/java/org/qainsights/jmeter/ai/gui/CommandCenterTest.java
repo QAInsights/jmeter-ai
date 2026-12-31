@@ -399,6 +399,29 @@ class CommandCenterTest {
     }
 
     @Test
+    void planNodeIdentitySurvivesTreePositionChanges() {
+        javax.swing.tree.DefaultMutableTreeNode root = new javax.swing.tree.DefaultMutableTreeNode("root");
+        org.apache.jmeter.testelement.TestPlan plan = new org.apache.jmeter.testelement.TestPlan();
+        org.apache.jmeter.threads.ThreadGroup firstGroup = new org.apache.jmeter.threads.ThreadGroup();
+        org.apache.jmeter.threads.ThreadGroup secondGroup = new org.apache.jmeter.threads.ThreadGroup();
+        JMeterTreeNode planNode = new JMeterTreeNode(plan, null);
+        JMeterTreeNode first = new JMeterTreeNode(firstGroup, null);
+        JMeterTreeNode second = new JMeterTreeNode(secondGroup, null);
+        root.add(planNode);
+        planNode.add(first);
+        planNode.add(second);
+
+        String identity = JMeterCatalogProvider.planNodeIdentity(first);
+        planNode.remove(first);
+        planNode.insert(first, 1);
+
+        assertEquals(identity, JMeterCatalogProvider.planNodeIdentity(first),
+                "The same live plan node must keep its identity after a keyboard move/reorder");
+        assertNotEquals(identity, JMeterCatalogProvider.planNodeIdentity(second),
+                "Separate same-type plan nodes must keep distinct identities");
+    }
+
+    @Test
     void enabledTrueRepresentationDoesNotCountAsAGitReloadEdit() {
         org.apache.jmeter.threads.ThreadGroup explicit = new org.apache.jmeter.threads.ThreadGroup();
         org.apache.jmeter.threads.ThreadGroup implicit = new org.apache.jmeter.threads.ThreadGroup();

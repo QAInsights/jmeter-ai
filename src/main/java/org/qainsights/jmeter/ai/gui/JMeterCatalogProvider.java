@@ -14,6 +14,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
+import java.util.WeakHashMap;
 import java.util.stream.Collectors;
 import javax.swing.Icon;
 import javax.swing.JMenu;
@@ -45,6 +47,7 @@ import org.slf4j.LoggerFactory;
 final class JMeterCatalogProvider {
 
     private static final Logger log = LoggerFactory.getLogger(JMeterCatalogProvider.class);
+    private static final Map<JMeterTreeNode, String> PLAN_NODE_IDENTITIES = new WeakHashMap<>();
 
     /** Context-only or internal JMeter action commands that shouldn't be triggered blindly. */
     private static final Set<String> IGNORED_ACTIONS = Set.of(
@@ -417,13 +420,10 @@ final class JMeterCatalogProvider {
         return out;
     }
 
-    private static String planNodeIdentity(JMeterTreeNode node) {
-        StringBuilder path = new StringBuilder();
-        javax.swing.tree.TreeNode[] nodes = node.getPath();
-        for (int i = 1; i < nodes.length; i++) {
-            path.append('/').append(nodes[i - 1].getIndex(nodes[i]));
+    static String planNodeIdentity(JMeterTreeNode node) {
+        synchronized (PLAN_NODE_IDENTITIES) {
+            return PLAN_NODE_IDENTITIES.computeIfAbsent(node, key -> UUID.randomUUID().toString());
         }
-        return System.identityHashCode(node) + ":" + path;
     }
 
     private static void selectNodeInTree(JMeterTreeNode node) {
