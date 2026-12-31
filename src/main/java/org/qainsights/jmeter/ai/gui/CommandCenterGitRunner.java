@@ -28,7 +28,6 @@ import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
 import javax.swing.JTree;
 import javax.swing.SwingUtilities;
-import javax.swing.tree.TreePath;
 import org.apache.jmeter.gui.GuiPackage;
 import org.apache.jmeter.gui.tree.JMeterTreeModel;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
@@ -637,11 +636,12 @@ final class CommandCenterGitRunner {
                                 org.apache.jmeter.gui.action.ActionNames.ADD_ALL));
                 gui.setTestPlanFile(file.getAbsolutePath());
                 gui.setDirty(false);
-                JMeterTreeModel model = gui.getTreeModel();
-                if (model != null && gui.getTreeListener() != null && model.getRoot() instanceof JMeterTreeNode root) {
+                if (gui.getTreeListener() != null) {
                     JTree tree = gui.getTreeListener().getJTree();
-                    if (tree != null) {
-                        tree.expandPath(new TreePath(root.getPath()));
+                    if (tree != null && tree.getRowCount() > 0) {
+                        // Match JMeter's normal load behavior: the hidden model root is not the
+                        // visible Test Plan row, so expand row zero rather than the model root.
+                        tree.expandRow(0);
                     }
                 }
             } catch (Exception e) {
