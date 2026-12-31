@@ -28,19 +28,23 @@ class CommandCenterTest {
 
     @AfterEach
     void cleanupProps() {
+        CommandPalette.clearRecent();
         if (JMeterUtils.getJMeterProperties() != null) {
             JMeterUtils.getJMeterProperties().remove(CommandCenterConfig.ENABLED_KEY);
             JMeterUtils.getJMeterProperties().remove(CommandCenterConfig.STYLE_KEY);
+            JMeterUtils.getJMeterProperties().remove(CommandCenterConfig.OPEN_MODE_KEY);
             JMeterUtils.getJMeterProperties().remove(CommandCenterConfig.SHORTCUT_KEY);
             JMeterUtils.getJMeterProperties().remove(CommandCenterConfig.ALIASES_KEY);
+            JMeterUtils.getJMeterProperties().remove(CommandCenterConfig.TOOLBAR_KEY);
             JMeterUtils.getJMeterProperties().remove("superkey.dialog.style");
         }
     }
 
     @Test
-    void defaultsToEnabledAndFloatingShadowStyle() {
+    void defaultsToEnabledBlankLauncherAndFloatingShadowStyle() {
         assertTrue(CommandCenterConfig.isEnabled());
         assertTrue(CommandCenterConfig.isToolbarButtonEnabled());
+        assertEquals(CommandCenterConfig.OpenMode.BLANK, CommandCenterConfig.openMode());
         assertEquals(CommandCenterConfig.DialogStyle.FLOATING_SHADOW, CommandCenterConfig.dialogStyle());
         assertFalse(CommandCenterConfig.isStandaloneSuperKeyPresent());
     }
@@ -57,10 +61,12 @@ class CommandCenterTest {
         assertNotNull(winCmdShiftP);
         assertEquals(KeyEvent.VK_P, winCmdShiftP.getKeyCode());
         assertEquals("Ctrl+Shift+P", CommandCenterConfig.formatShortcut(winCmdShiftP, false));
+        assertEquals("ctrl+shift+p", CommandCenterConfig.toPropertyString(winCmdShiftP));
 
         KeyStroke comma = CommandCenterConfig.parseShortcut("ctrl+,", false);
         assertNotNull(comma);
         assertEquals(KeyEvent.VK_COMMA, comma.getKeyCode());
+        assertEquals("ctrl+,", CommandCenterConfig.toPropertyString(comma));
     }
 
     @Test
@@ -145,7 +151,7 @@ class CommandCenterTest {
     }
 
     @Test
-    void settingsRowPersistsEnableToggleAndStyleChoice() throws Exception {
+    void settingsRowAndConfigureDialogPersistAllPreferences() throws Exception {
         Path props = tempDir.resolve("user.properties");
         Files.writeString(props, "");
         if (JMeterUtils.getJMeterProperties() == null) {
@@ -155,22 +161,68 @@ class CommandCenterTest {
         SettingsDialog.Setting row = SettingsDialog.commandCenter(null, props);
         assertEquals("Command center (Super Key)", row.title());
         assertTrue(row.matches("superkey"));
-        assertTrue(row.matches("pill"));
+        assertTrue(row.matches("recent"));
 
         JPanel controls = (JPanel) row.control();
         JCheckBox checkbox = findFirst(controls, JCheckBox.class);
-        JComboBox<?> combo = findFirst(controls, JComboBox.class);
+        javax.swing.JButton configureBtn = findFirst(controls, javax.swing.JButton.class);
         assertNotNull(checkbox);
-        assertNotNull(combo);
+        assertNotNull(configureBtn);
         assertTrue(checkbox.isSelected());
+        assertTrue(configureBtn.isEnabled());
 
-        combo.setSelectedItem(CommandCenterConfig.DialogStyle.PILL);
-        assertTrue(Files.readString(props).contains("jmeter.ai.commandcenter.style=pill"));
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            CommandCenterSettingsDialog dialog = new CommandCenterSettingsDialog(null, props);
+            dialog.openModeCombo().setSelectedItem(CommandCenterConfig.OpenMode.RECENT);
+            dialog.styleCombo().setSelectedItem(CommandCenterConfig.DialogStyle.PILL);
+            dialog.toolbarBox().setSelected(false);
+            dialog.aliasesField().setText("api,http request");
+            dialog.triggerSaveForTest();
+        });
+
+        String saved = Files.readString(props);
+        assertTrue(saved.contains("jmeter.ai.commandcenter.open_mode=recent"));
+        assertTrue(saved.contains("jmeter.ai.commandcenter.style=pill"));
+        assertTrue(saved.contains("jmeter.ai.commandcenter.toolbar=false"));
+        assertTrue(saved.contains("jmeter.ai.commandcenter.aliases=api,http request"));
 
         checkbox.doClick();
         assertFalse(checkbox.isSelected());
-        assertFalse(combo.isEnabled());
+        assertFalse(configureBtn.isEnabled());
         assertTrue(Files.readString(props).contains("jmeter.ai.commandcenter.enabled=false"));
+    }
+
+    @Test
+    void openModesSupportBlankRecentAndExpanded() throws Exception {
+        CommandPalette.Command tg = CommandPalette.Command.element(
+                "Thread Group", "Thread Group", "org.apache.jmeter.threads.gui.ThreadGroupGui",
+                "tg", SettingsIcon.RUN, c -> { });
+        CommandPalette.Command start = CommandPalette.Command.jmeterAction(
+                "Start", "Ctrl+R", "start", SettingsIcon.RUN, () -> { });
+        List<CommandPalette.Command> all = List.of(tg, start);
+
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            CommandPalette blank = new CommandPalette(null, all, true,
+                    CommandCenterConfig.DialogStyle.FLOATING_SHADOW,
+                    CommandCenterConfig.OpenMode.BLANK, false, null);
+            assertTrue(blank.visibleCommands().isEmpty());
+            blank.searchField().setText("tg");
+            assertEquals(List.of(tg), blank.visibleCommands());
+            blank.dispose();
+
+            CommandPalette.recordRecent("Thread Group");
+            CommandPalette recent = new CommandPalette(null, all, true,
+                    CommandCenterConfig.DialogStyle.FLOATING_SHADOW,
+                    CommandCenterConfig.OpenMode.RECENT, false, null);
+            assertEquals(List.of(tg), recent.visibleCommands());
+            recent.dispose();
+
+            CommandPalette expanded = new CommandPalette(null, all, true,
+                    CommandCenterConfig.DialogStyle.FLOATING_SHADOW,
+                    CommandCenterConfig.OpenMode.EXPANDED, false, null);
+            assertEquals(2, expanded.visibleCommands().size());
+            expanded.dispose();
+        });
     }
 
     @Test

@@ -140,34 +140,75 @@ final class CommandPalette extends JDialog {
     }
 
     private static final int COMPACT_WIDTH = 460;
-    private static final int UNIFIED_WIDTH = 580;
+    private static final int UNIFIED_WIDTH = 480;
     private static final int MAX_VISIBLE_ROWS = 9;
+    private static final int MAX_RECENT = 8;
+
+    private static final java.util.Deque<String> RECENT_TITLES = new java.util.ArrayDeque<>();
+
+    private record IndexedCommand(Command command, String titleLower, String aliasesLower) { }
+
+    /** Single-event list model: swaps the entire filtered list in O(1) without N Swing relayouts. */
+    private static final class FastListModel extends javax.swing.AbstractListModel<Match> {
+        private List<Match> items = List.of();
+
+        void setItems(List<Match> next) {
+            int oldSize = items.size();
+            int newSize = next.size();
+            this.items = next;
+            if (oldSize > 0) {
+                fireIntervalRemoved(this, 0, oldSize - 1);
+            }
+            if (newSize > 0) {
+                fireIntervalAdded(this, 0, newSize - 1);
+            }
+        }
+
+        boolean isEmpty() {
+            return items.isEmpty();
+        }
+
+        @Override
+        public int getSize() {
+            return items.size();
+        }
+
+        @Override
+        public Match getElementAt(int index) {
+            return items.get(index);
+        }
+    }
 
     private final List<Command> commands;
+    private final List<IndexedCommand> indexedCommands;
     private final boolean unifiedMode;
+    private final CommandCenterConfig.OpenMode openMode;
     private final Consumer<String> askAiHandler;
     private final CommandCenterBorder rootSurface;
     private final JTextField search;
     private final JSpinner countSpinner;
     private final DsPill basketPill;
     private final Set<Command> selectedBasket = new LinkedHashSet<>();
-    private final DefaultListModel<Match> model = new DefaultListModel<>();
+    private final FastListModel model = new FastListModel();
     private final JList<Match> list = new JList<>(model) {
         @Override
         public boolean getScrollableTracksViewportWidth() {
             return true;
         }
     };
+    private final JScrollPane scroll;
     private final JLabel empty = new JLabel("No matching command");
     private final JLabel footerHint = new JLabel();
 
+    private int lastAppliedHeight = -1;
     private Point dragOffset;
     private List<String> gitHistory;
     private int gitHistoryIndex = -1;
     private String gitDraft = "";
 
     CommandPalette(Window owner, List<Command> commands) {
-        this(owner, commands, false, CommandCenterConfig.DialogStyle.SHARP, false, null);
+        this(owner, commands, false, CommandCenterConfig.DialogStyle.SHARP,
+                CommandCenterConfig.OpenMode.EXPANDED, false, null);
     }
 
     CommandPalette(
@@ -175,18 +216,21 @@ final class CommandPalette extends JDialog {
             List<Command> commands,
             boolean unifiedMode,
             CommandCenterConfig.DialogStyle style,
+            CommandCenterConfig.OpenMode openMode,
             boolean animateBorder,
             Consumer<String> askAiHandler) {
         super(owner);
         setUndecorated(true);
         this.commands = List.copyOf(commands);
+        this.indexedCommands = index(this.commands);
         this.unifiedMode = unifiedMode;
+        this.openMode = openMode == null ? CommandCenterConfig.OpenMode.BLANK : openMode;
         this.askAiHandler = askAiHandler;
         this.rootSurface = new CommandCenterBorder(style, animateBorder);
 
         PlaceholderTextField field = new PlaceholderTextField();
         field.setPlaceholder(unifiedMode
-                ? "Search JMeter elements, actions, git, or Feather Wand (+, >, @)"
+                ? "Search elements, actions, git, or AI (+, >, @)"
                 : "Search commands");
         search = field;
         search.getAccessibleContext().setAccessibleName("Search commands");
@@ -207,11 +251,15 @@ final class CommandPalette extends JDialog {
             editor.getTextField().setHorizontalAlignment(JTextField.CENTER);
         }
 
-        JPanel trailingControls = new JPanel(new FlowLayout(FlowLayout.RIGHT, UiTokens.SPACE_2, 0));
+        JPanel trailingControls = new JPanel(new java.awt.GridBagLayout());
         trailingControls.setOpaque(false);
-        trailingControls.add(basketPill);
+        java.awt.GridBagConstraints tc = new java.awt.GridBagConstraints();
+        tc.gridy = 0;
+        tc.anchor = java.awt.GridBagConstraints.CENTER;
+        tc.insets = new java.awt.Insets(0, UiTokens.SPACE_2, 0, 0);
+        trailingControls.add(basketPill, tc);
         if (hasElements()) {
-            trailingControls.add(countSpinner);
+            trailingControls.add(countSpinner, tc);
         }
 
         JPanel searchBar = new JPanel(new BorderLayout(UiTokens.SPACE_3, 0));
@@ -320,7 +368,7 @@ final class CommandPalette extends JDialog {
         empty.setBorder(BorderFactory.createEmptyBorder(
                 UiTokens.SPACE_3, UiTokens.SPACE_3, UiTokens.SPACE_3, UiTokens.SPACE_3));
 
-        JScrollPane scroll = DsScrollPane.style(new JScrollPane(list), false);
+        scroll = DsScrollPane.style(new JScrollPane(list), false);
         scroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
         scroll.setBorder(BorderFactory.createEmptyBorder(UiTokens.SPACE_1, 0, UiTokens.SPACE_1, 0));
         scroll.getViewport().setBackground(ThemeColors.popupBackground());
@@ -335,7 +383,7 @@ final class CommandPalette extends JDialog {
                     BorderFactory.createMatteBorder(1, 0, 0, 0, ThemeColors.separator()),
                     BorderFactory.createEmptyBorder(
                             UiTokens.SPACE_1 + 2, UiTokens.SPACE_3, UiTokens.SPACE_1 + 2, UiTokens.SPACE_3)));
-            footerHint.setText("\u2191\u2193 Navigate  \u00B7  Enter Run/Add  \u00B7  Tab Multi-select  \u00B7  + Elements  > Actions  @ Plan  git  \u00B7  Esc Close");
+            footerHint.setText("\u2191\u2193 Move  \u00B7  Enter Run  \u00B7  Tab Multi  \u00B7  + > @ git  \u00B7  Esc Close");
             installDrag(footerHint);
             south.add(footerHint, BorderLayout.SOUTH);
         }
@@ -366,30 +414,70 @@ final class CommandPalette extends JDialog {
         refresh();
     }
 
-    /** Opens the compact palette near the top of {@code anchor}, used when Command Center is disabled. */
-    static CommandPalette open(Component anchor, List<Command> commands) {
-        return openUnified(anchor, commands, false, CommandCenterConfig.DialogStyle.SHARP, false, null);
+    private static List<IndexedCommand> index(List<Command> cmds) {
+        List<IndexedCommand> out = new ArrayList<>(cmds.size());
+        for (Command c : cmds) {
+            out.add(new IndexedCommand(
+                    c,
+                    c.title().toLowerCase(Locale.ROOT),
+                    c.aliases().toLowerCase(Locale.ROOT)));
+        }
+        return out;
     }
 
-    /** Opens the unified Command Center with Design System styling, Pro features, and gradient border. */
+    static synchronized void recordRecent(String title) {
+        if (title == null || title.isBlank()) {
+            return;
+        }
+        RECENT_TITLES.remove(title);
+        RECENT_TITLES.addFirst(title);
+        while (RECENT_TITLES.size() > MAX_RECENT) {
+            RECENT_TITLES.removeLast();
+        }
+    }
+
+    static synchronized List<String> recentTitles() {
+        return new ArrayList<>(RECENT_TITLES);
+    }
+
+    static synchronized void clearRecent() {
+        RECENT_TITLES.clear();
+    }
+
+    /** Opens the compact palette near the top of {@code anchor}, used when Command Center is disabled. */
+    static CommandPalette open(Component anchor, List<Command> commands) {
+        return openUnified(anchor, commands, false, CommandCenterConfig.DialogStyle.SHARP,
+                CommandCenterConfig.OpenMode.EXPANDED, false, null);
+    }
+
+    /** Opens the unified Command Center centered in JMeter with Design System styling and Pro features. */
     static CommandPalette openUnified(
             Component anchor,
             List<Command> commands,
             boolean unifiedMode,
             CommandCenterConfig.DialogStyle style,
+            CommandCenterConfig.OpenMode openMode,
             boolean animateBorder,
             Consumer<String> askAiHandler) {
         Window owner = anchor instanceof Window window ? window : SwingUtilities.getWindowAncestor(anchor);
-        CommandPalette palette = new CommandPalette(owner, commands, unifiedMode, style, animateBorder, askAiHandler);
+        CommandPalette palette = new CommandPalette(
+                owner, commands, unifiedMode, style, openMode, animateBorder, askAiHandler);
         Point origin = anchor != null && anchor.isShowing() ? anchor.getLocationOnScreen() : new Point();
         int baseWidth = unifiedMode ? UNIFIED_WIDTH : COMPACT_WIDTH;
         int scaledWidth = Math.round(baseWidth * JMeterUIDefaults.INSTANCE.getScale())
                 + palette.rootSurface.extraPadding();
         int anchorWidth = anchor != null && anchor.getWidth() > 0 ? anchor.getWidth() : scaledWidth + 40;
+        int anchorHeight = anchor != null && anchor.getHeight() > 0 ? anchor.getHeight() : 720;
         int width = Math.min(scaledWidth, Math.max(300, anchorWidth - 2 * UiTokens.SPACE_3));
-        palette.setSize(width, palette.getPreferredSize().height);
+        int height = palette.getPreferredSize().height;
+        palette.setSize(width, height);
+        palette.lastAppliedHeight = height;
         palette.applyWindowClip();
-        palette.setLocation(origin.x + (anchorWidth - width) / 2, origin.y + UiTokens.SPACE_8 * 2);
+        int x = origin.x + (anchorWidth - width) / 2;
+        int y = unifiedMode
+                ? origin.y + Math.max(UiTokens.SPACE_6, (anchorHeight - height) / 2)
+                : origin.y + UiTokens.SPACE_8 * 2;
+        palette.setLocation(x, y);
         palette.setVisible(true);
         palette.search.requestFocusInWindow();
         if (unifiedMode) {
@@ -438,7 +526,7 @@ final class CommandPalette extends JDialog {
      * Ties keep the original order. A blank query returns everything.
      */
     static List<Command> filter(List<Command> commands, String query) {
-        return matches(commands, query).stream().map(Match::command).toList();
+        return matchesIndexed(index(commands), query).stream().map(Match::command).toList();
     }
 
     private record Match(Command command, int score, BitSet positions) {
@@ -460,7 +548,7 @@ final class CommandPalette extends JDialog {
         }
     }
 
-    private static List<Match> matches(List<Command> commands, String query) {
+    private static List<Match> matchesIndexed(List<IndexedCommand> indexed, String query) {
         String raw = query == null ? "" : query.strip();
         KindScope scope = KindScope.ALL;
         if (raw.startsWith("+")) {
@@ -476,7 +564,8 @@ final class CommandPalette extends JDialog {
 
         String needle = raw.toLowerCase(Locale.ROOT);
         List<Match> scored = new ArrayList<>();
-        for (Command command : commands) {
+        for (IndexedCommand entry : indexed) {
+            Command command = entry.command();
             if (!scope.accepts(command)) {
                 continue;
             }
@@ -484,15 +573,13 @@ final class CommandPalette extends JDialog {
                 scored.add(new Match(command, 0, new BitSet()));
                 continue;
             }
-            String title = command.title().toLowerCase(Locale.ROOT);
+            String title = entry.titleLower();
             BitSet positions = new BitSet();
             int score = score(title, needle, positions);
-            if (score == Integer.MAX_VALUE && !command.aliases().isEmpty()) {
-                String aliasHaystack = command.aliases().toLowerCase(Locale.ROOT);
+            if (score == Integer.MAX_VALUE && !entry.aliasesLower().isEmpty()) {
                 BitSet aliasBits = new BitSet();
-                int aliasScore = score(aliasHaystack, needle, aliasBits);
+                int aliasScore = score(entry.aliasesLower(), needle, aliasBits);
                 if (aliasScore <= 2) {
-                    // Alias hits rank right after direct substring matches.
                     score = aliasScore == 0 ? 1 : 2;
                     positions.clear();
                 }
@@ -589,38 +676,79 @@ final class CommandPalette extends JDialog {
         return stripped.endsWith("\u2026") ? stripped.substring(0, stripped.length() - 1) : stripped;
     }
 
+    private List<Match> recentMatches() {
+        List<String> recent = recentTitles();
+        if (recent.isEmpty()) {
+            return List.of();
+        }
+        List<Match> out = new ArrayList<>();
+        for (String title : recent) {
+            for (Command cmd : commands) {
+                if (cmd.title().equals(title)) {
+                    out.add(new Match(cmd, 0, new BitSet()));
+                    break;
+                }
+            }
+        }
+        return out;
+    }
+
     private void refresh() {
-        model.clear();
         String raw = search.getText();
         String trimmed = raw == null ? "" : raw.strip();
+        List<Match> next = List.of();
+        boolean collapsedLauncher = false;
 
-        if (unifiedMode && CommandCenterGitRunner.isGitQuery(trimmed)) {
+        if (unifiedMode && trimmed.isEmpty()) {
+            switch (openMode) {
+                case BLANK -> {
+                    next = List.of();
+                    collapsedLauncher = true;
+                }
+                case RECENT -> {
+                    next = recentMatches();
+                    collapsedLauncher = next.isEmpty();
+                }
+                case EXPANDED -> next = matchesIndexed(indexedCommands, "");
+            }
+        } else if (unifiedMode && CommandCenterGitRunner.isGitQuery(trimmed)) {
+            next = new ArrayList<>();
             for (CommandCenterGitRunner.GitSuggestion s : CommandCenterGitRunner.suggestionsFor(trimmed)) {
                 Command gitCmd = Command.git(s.displayText(), s.command(), SettingsIcon.SERVER,
                         () -> CommandCenterGitRunner.runAsync(getOwner(), s.command()));
-                model.addElement(new Match(gitCmd, 0, new BitSet()));
+                next.add(new Match(gitCmd, 0, new BitSet()));
             }
         } else {
-            List<Match> results = matches(commands, raw);
-            results.forEach(model::addElement);
+            List<Match> results = matchesIndexed(indexedCommands, raw);
             if (unifiedMode && askAiHandler != null && trimmed.length() >= 3
                     && !trimmed.startsWith("+") && !trimmed.startsWith(">") && !trimmed.startsWith("@")
                     && (results.isEmpty() || results.size() < 4)) {
-                Command ask = Command.askAi(trimmed, SettingsIcon.AGENT, () -> askAiHandler.accept(trimmed));
-                model.addElement(new Match(ask, 10, new BitSet()));
+                next = new ArrayList<>(results);
+                next.add(new Match(Command.askAi(trimmed, SettingsIcon.AGENT, () -> askAiHandler.accept(trimmed)),
+                        10, new BitSet()));
+            } else {
+                next = results;
             }
         }
 
-        empty.setVisible(model.isEmpty());
-        list.setVisibleRowCount(Math.max(1, Math.min(MAX_VISIBLE_ROWS, model.size())));
-        if (!model.isEmpty()) {
-            list.setSelectedIndex(0);
-            list.ensureIndexIsVisible(0);
+        model.setItems(next);
+        scroll.setVisible(!collapsedLauncher);
+        empty.setVisible(!collapsedLauncher && model.isEmpty());
+        if (!collapsedLauncher) {
+            list.setVisibleRowCount(Math.max(1, Math.min(MAX_VISIBLE_ROWS, model.getSize())));
+            if (!model.isEmpty()) {
+                list.setSelectedIndex(0);
+                list.ensureIndexIsVisible(0);
+            }
         }
         updateElementControls();
         if (isDisplayable()) {
-            setSize(getWidth(), getPreferredSize().height);
-            applyWindowClip();
+            int nextHeight = getPreferredSize().height;
+            if (nextHeight != lastAppliedHeight) {
+                lastAppliedHeight = nextHeight;
+                setSize(getWidth(), nextHeight);
+                applyWindowClip();
+            }
             validate();
         }
     }
@@ -683,7 +811,7 @@ final class CommandPalette extends JDialog {
         if (model.isEmpty()) {
             return;
         }
-        int index = Math.max(0, Math.min(model.size() - 1, list.getSelectedIndex() + delta));
+        int index = Math.max(0, Math.min(model.getSize() - 1, list.getSelectedIndex() + delta));
         list.setSelectedIndex(index);
         list.ensureIndexIsVisible(index);
     }
@@ -734,6 +862,7 @@ final class CommandPalette extends JDialog {
 
         // Pro multi-element basket insertion
         if (unifiedMode && !selectedBasket.isEmpty()) {
+            selectedBasket.forEach(c -> recordRecent(c.title()));
             List<String> classNames = selectedBasket.stream()
                     .map(Command::elementClassName)
                     .filter(s -> !s.isEmpty())
@@ -750,6 +879,9 @@ final class CommandPalette extends JDialog {
             return;
         }
         Command command = selected.command();
+        if (unifiedMode && command.kind() != Kind.ASK_AI) {
+            recordRecent(command.title());
+        }
         dispose();
         if (command.isElement() && command.elementAction() != null) {
             SwingUtilities.invokeLater(() -> command.elementAction().accept(copies));
@@ -763,8 +895,8 @@ final class CommandPalette extends JDialog {
 
     List<Command> visibleCommands() {
         List<Command> out = new ArrayList<>();
-        for (int i = 0; i < model.size(); i++) {
-            out.add(model.get(i).command());
+        for (int i = 0; i < model.getSize(); i++) {
+            out.add(model.getElementAt(i).command());
         }
         return out;
     }
@@ -792,8 +924,8 @@ final class CommandPalette extends JDialog {
 
     private static final class Row extends JPanel implements ListCellRenderer<Match> {
         private final JLabel title = new JLabel();
-        private final DsPill categoryPill = new DsPill("", DsPill.Tone.NEUTRAL);
         private final DsPill keycap = new DsPill("", DsPill.Tone.NEUTRAL).monoFont();
+        private final DsPill categoryPill = new DsPill("", DsPill.Tone.NEUTRAL);
         private final Set<Command> basket;
 
         Row(Set<Command> basket) {
@@ -803,10 +935,16 @@ final class CommandPalette extends JDialog {
             title.setFont(UiTokens.body(title.getFont()));
             title.setIconTextGap(UiTokens.SPACE_3);
             add(title, BorderLayout.CENTER);
-            JPanel trailing = new JPanel(new FlowLayout(FlowLayout.RIGHT, UiTokens.SPACE_2, 0));
+
+            // GridBagLayout vertically centers both pills cleanly in every row, with keycap left of category.
+            JPanel trailing = new JPanel(new java.awt.GridBagLayout());
             trailing.setOpaque(false);
-            trailing.add(categoryPill);
-            trailing.add(keycap);
+            java.awt.GridBagConstraints gbc = new java.awt.GridBagConstraints();
+            gbc.gridy = 0;
+            gbc.anchor = java.awt.GridBagConstraints.CENTER;
+            gbc.insets = new java.awt.Insets(0, UiTokens.SPACE_2, 0, 0);
+            trailing.add(keycap, gbc);
+            trailing.add(categoryPill, gbc);
             add(trailing, BorderLayout.EAST);
         }
 
@@ -824,13 +962,13 @@ final class CommandPalette extends JDialog {
             title.setText(rendered);
             title.setForeground(inBasket ? ThemeColors.accent() : ThemeColors.foreground());
 
+            keycap.setText(value.shortcut());
+            keycap.setVisible(!value.shortcut().isEmpty());
+
             boolean showCategory = !value.category().isEmpty();
             categoryPill.setText(value.category());
             categoryPill.setTone(toneFor(value.kind()));
             categoryPill.setVisible(showCategory);
-
-            keycap.setText(value.shortcut());
-            keycap.setVisible(!value.shortcut().isEmpty());
 
             if (useHtmlHighlight && list.getWidth() > 0 && getPreferredSize().width > list.getWidth()) {
                 title.putClientProperty("html.disable", Boolean.TRUE);

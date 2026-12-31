@@ -112,6 +112,10 @@ final class CommandCenterController {
                 frame, chatCommandsSupplier, toggleFeatherWand, toggleAgentView);
         frame.getRootPane().putClientProperty(CLIENT_KEY, controller);
         controller.setEnabled(CommandCenterConfig.isEnabled());
+        // Pre-warm JMeter element discovery off the EDT so the first Ctrl+K opens instantaneously.
+        Thread warm = new Thread(JMeterCatalogProvider::discoverElements, "FeatherWand-CommandCenter-Warmup");
+        warm.setDaemon(true);
+        warm.start();
         return controller;
     }
 
@@ -126,6 +130,18 @@ final class CommandCenterController {
 
     boolean isEnabled() {
         return enabled;
+    }
+
+    /** Re-applies shortcut, toolbar visibility, and Search menu accelerator live after Settings edits. */
+    void reloadBindings() {
+        if (!SwingUtilities.isEventDispatchThread()) {
+            SwingUtilities.invokeLater(this::reloadBindings);
+            return;
+        }
+        boolean wasEnabled = this.enabled;
+        detach();
+        this.enabled = false;
+        setEnabled(wasEnabled);
     }
 
     /** Enables or disables the global Command Center live on the EDT without restarting JMeter. */
@@ -288,6 +304,7 @@ final class CommandCenterController {
                 all,
                 true,
                 CommandCenterConfig.dialogStyle(),
+                CommandCenterConfig.openMode(),
                 true,
                 AiMenuItem::prefillInChat);
     }

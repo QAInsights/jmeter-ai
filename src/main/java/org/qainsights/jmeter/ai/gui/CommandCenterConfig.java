@@ -25,6 +25,7 @@ final class CommandCenterConfig {
 
     static final String ENABLED_KEY = "jmeter.ai.commandcenter.enabled";
     static final String STYLE_KEY = "jmeter.ai.commandcenter.style";
+    static final String OPEN_MODE_KEY = "jmeter.ai.commandcenter.open_mode";
     static final String SHORTCUT_KEY = "jmeter.ai.commandcenter.shortcut";
     static final String ALIASES_KEY = "jmeter.ai.commandcenter.aliases";
     static final String TOOLBAR_KEY = "jmeter.ai.commandcenter.toolbar";
@@ -35,6 +36,37 @@ final class CommandCenterConfig {
     private static final String LEGACY_SHORTCUTS_KEY = "jmeter.superkey.shortcuts";
     private static final String STANDALONE_SUPERKEY_CLASS =
             "io.github.naveenkumar.jmeter.superkey.SuperKeyMenuCreator";
+
+    /** Initial view state when the unified Command Center opens. */
+    enum OpenMode {
+        BLANK("blank", "Blank (launcher only)"),
+        RECENT("recent", "Recent searches"),
+        EXPANDED("expanded", "Expanded (all commands)");
+
+        final String value;
+        final String label;
+
+        OpenMode(String value, String label) {
+            this.value = value;
+            this.label = label;
+        }
+
+        static OpenMode fromProperty(String raw) {
+            if (raw == null || raw.isBlank()) {
+                return BLANK;
+            }
+            return switch (raw.trim().toLowerCase(Locale.ROOT)) {
+                case "recent" -> RECENT;
+                case "expanded" -> EXPANDED;
+                case "blank" -> BLANK;
+                default -> BLANK;
+            };
+        }
+
+        static OpenMode configured() {
+            return fromProperty(AiConfig.getProperty(OPEN_MODE_KEY, ""));
+        }
+    }
 
     /** Visual presentation style for the Command Center dialog (ported from SuperKey Pro). */
     enum DialogStyle {
@@ -86,6 +118,29 @@ final class CommandCenterConfig {
 
     static DialogStyle dialogStyle() {
         return DialogStyle.configured();
+    }
+
+    static OpenMode openMode() {
+        return OpenMode.configured();
+    }
+
+    /** Serializes a KeyStroke to portable property syntax (e.g. {@code ctrl+shift+k}). */
+    static String toPropertyString(KeyStroke stroke) {
+        if (stroke == null) {
+            return "";
+        }
+        int mod = stroke.getModifiers();
+        StringBuilder sb = new StringBuilder();
+        if ((mod & (InputEvent.CTRL_DOWN_MASK | InputEvent.CTRL_MASK)) != 0) sb.append("ctrl+");
+        if ((mod & (InputEvent.META_DOWN_MASK | InputEvent.META_MASK)) != 0) sb.append("cmd+");
+        if ((mod & (InputEvent.ALT_DOWN_MASK | InputEvent.ALT_MASK)) != 0) sb.append("alt+");
+        if ((mod & (InputEvent.SHIFT_DOWN_MASK | InputEvent.SHIFT_MASK)) != 0) sb.append("shift+");
+        String key = KeyEvent.getKeyText(stroke.getKeyCode()).toLowerCase(Locale.ROOT).replace(' ', '_');
+        if (stroke.getKeyCode() == KeyEvent.VK_COMMA) {
+            key = ",";
+        }
+        sb.append(key);
+        return sb.toString();
     }
 
     /** True when the standalone SuperKey plugin JAR is also loaded on the classpath. */

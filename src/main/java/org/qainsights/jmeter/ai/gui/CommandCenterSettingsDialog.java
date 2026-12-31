@@ -1,0 +1,233 @@
+package org.qainsights.jmeter.ai.gui;
+
+import java.awt.BorderLayout;
+import java.awt.Component;
+import java.awt.Dimension;
+import java.awt.FlowLayout;
+import java.awt.Window;
+import java.awt.event.InputEvent;
+import java.awt.event.KeyAdapter;
+import java.awt.event.KeyEvent;
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import javax.swing.BorderFactory;
+import javax.swing.Box;
+import javax.swing.BoxLayout;
+import javax.swing.JCheckBox;
+import javax.swing.JComponent;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.JTextField;
+import javax.swing.KeyStroke;
+import org.qainsights.jmeter.ai.gui.ds.DsButton;
+import org.qainsights.jmeter.ai.gui.ds.DsCheckBox;
+import org.qainsights.jmeter.ai.gui.ds.DsDescription;
+import org.qainsights.jmeter.ai.gui.ds.DsDialog;
+import org.qainsights.jmeter.ai.gui.ds.DsField;
+import org.qainsights.jmeter.ai.gui.ds.DsToast;
+import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
+import org.qainsights.jmeter.ai.gui.theme.UiTokens;
+import org.qainsights.jmeter.ai.utils.AiConfig;
+import org.qainsights.jmeter.ai.utils.UserPropertiesWriter;
+
+/**
+ * Configuration dialog for the unified Command Center (Super Key): open mode (Blank / Recent /
+ * Expanded), dialog style, custom global shortcut recorder, toolbar button toggle, and aliases.
+ */
+final class CommandCenterSettingsDialog extends DsDialog {
+
+    private final Path propertiesPath;
+    private final FieldComboBox<CommandCenterConfig.OpenMode> openModeCombo;
+    private final FieldComboBox<CommandCenterConfig.DialogStyle> styleCombo;
+    private final JTextField shortcutField;
+    private final JCheckBox toolbarBox;
+    private final JTextField aliasesField;
+    private String capturedShortcutProp;
+
+    CommandCenterSettingsDialog(Window owner, Path propertiesPath) {
+        super(owner, "Command center", "Customize launcher behavior, shortcut, style, and aliases",
+                SettingsIcon.SEARCH, false, false);
+        this.propertiesPath = propertiesPath;
+        this.capturedShortcutProp = AiConfig.getProperty(CommandCenterConfig.SHORTCUT_KEY, "").trim();
+
+        JPanel form = new JPanel();
+        form.setLayout(new BoxLayout(form, BoxLayout.Y_AXIS));
+        form.setOpaque(false);
+
+        // 1. On open mode
+        openModeCombo = new FieldComboBox<>(CommandCenterConfig.OpenMode.values(), m -> m.label);
+        openModeCombo.setSelectedItem(CommandCenterConfig.openMode());
+        openModeCombo.getAccessibleContext().setAccessibleName("On open");
+        form.add(fieldRow("On open",
+                "Choose whether the centered launcher opens blank, with recent items, or fully expanded.",
+                new DsField(openModeCombo)));
+
+        // 2. Dialog style
+        styleCombo = new FieldComboBox<>(CommandCenterConfig.DialogStyle.values(), s -> s.label);
+        styleCombo.setSelectedItem(CommandCenterConfig.dialogStyle());
+        styleCombo.getAccessibleContext().setAccessibleName("Dialog style");
+        form.add(fieldRow("Dialog style",
+                "Visual appearance of the Command Center window.",
+                new DsField(styleCombo)));
+
+        // 3. Global shortcut recorder
+        boolean isMac = FeatherWandToolbar.isMac();
+        shortcutField = new JTextField(14);
+        shortcutField.setEditable(false);
+        shortcutField.setFont(UiTokens.mono(shortcutField.getFont()));
+        shortcutField.setText(CommandCenterConfig.formatShortcut(CommandCenterConfig.globalShortcut(), isMac));
+        shortcutField.setToolTipText("Click and press any modifier + key combination (for example Ctrl+K or Alt+Space)");
+        shortcutField.getAccessibleContext().setAccessibleName("Global shortcut");
+        shortcutField.addKeyListener(new KeyAdapter() {
+            @Override
+            public void keyPressed(KeyEvent e) {
+                int code = e.getKeyCode();
+                if (code == KeyEvent.VK_CONTROL || code == KeyEvent.VK_SHIFT
+                        || code == KeyEvent.VK_ALT || code == KeyEvent.VK_META
+                        || code == KeyEvent.VK_ESCAPE || code == KeyEvent.VK_TAB) {
+                    return;
+                }
+                int mods = e.getModifiersEx() & (InputEvent.CTRL_DOWN_MASK | InputEvent.META_DOWN_MASK
+                        | InputEvent.ALT_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK);
+                if (mods == 0) {
+                    return;
+                }
+                KeyStroke stroke = KeyStroke.getKeyStroke(code, mods);
+                if (stroke != null) {
+                    capturedShortcutProp = CommandCenterConfig.toPropertyString(stroke);
+                    shortcutField.setText(CommandCenterConfig.formatShortcut(stroke, isMac));
+                    e.consume();
+                }
+            }
+        });
+        DsButton resetShortcut = new DsButton("Reset", DsButton.Kind.OUTLINED).compact();
+        resetShortcut.addActionListener(e -> {
+            capturedShortcutProp = "";
+            shortcutField.setText(CommandCenterConfig.formatShortcut(
+                    CommandCenterConfig.defaultShortcut(isMac), isMac));
+        });
+        JPanel shortcutRow = new JPanel(new FlowLayout(FlowLayout.TRAILING, UiTokens.SPACE_2, 0));
+        shortcutRow.setOpaque(false);
+        shortcutRow.add(new DsField(shortcutField));
+        shortcutRow.add(resetShortcut);
+        form.add(fieldRow("Global shortcut",
+                "Click the box and press a key combination to customize the global shortcut.",
+                shortcutRow));
+
+        // 4. Toolbar button toggle
+        toolbarBox = new DsCheckBox();
+        toolbarBox.setSelected(CommandCenterConfig.isToolbarButtonEnabled());
+        toolbarBox.getAccessibleContext().setAccessibleName("Show toolbar button");
+        form.add(fieldRow("Toolbar button",
+                "Show the quick-launch search icon on JMeter's main toolbar.",
+                toolbarBox));
+
+        // 5. Custom aliases
+        aliasesField = new JTextField(24);
+        aliasesField.setText(AiConfig.getProperty(CommandCenterConfig.ALIASES_KEY, "").trim());
+        aliasesField.setToolTipText("Semicolon-separated alias,target pairs (e.g. tg,thread group;api,http request)");
+        aliasesField.getAccessibleContext().setAccessibleName("Custom search aliases");
+        form.add(fieldRow("Custom aliases",
+                "Semicolon-separated alias,target pairs merged with built-in shorthands (tg, http, csv, vrt…).",
+                new DsField(aliasesField)));
+
+        DsButton cancel = new DsButton("Cancel", DsButton.Kind.OUTLINED).compact();
+        cancel.addActionListener(e -> dispose());
+        DsButton save = new DsButton("Save", DsButton.Kind.PRIMARY).compact();
+        save.addActionListener(e -> saveAndClose());
+
+        JPanel footer = new JPanel(new FlowLayout(FlowLayout.RIGHT, UiTokens.SPACE_2, 0));
+        footer.setOpaque(false);
+        footer.add(cancel);
+        footer.add(save);
+
+        JPanel content = new JPanel(new BorderLayout(0, UiTokens.SPACE_3));
+        content.setOpaque(false);
+        content.setBorder(BorderFactory.createEmptyBorder(
+                UiTokens.SPACE_4, UiTokens.SPACE_4, UiTokens.SPACE_3, UiTokens.SPACE_4));
+        content.add(form, BorderLayout.CENTER);
+        content.add(footer, BorderLayout.SOUTH);
+
+        bodyPanel().add(content, BorderLayout.CENTER);
+        getRootPane().setDefaultButton(save);
+        setMinimumSize(new Dimension(480, 360));
+        pack();
+        setLocationRelativeTo(owner);
+    }
+
+    private static JComponent fieldRow(String titleText, String descText, JComponent control) {
+        JLabel title = new JLabel(titleText);
+        title.setFont(UiTokens.button(title.getFont()));
+        title.setForeground(ThemeColors.foreground());
+
+        JPanel words = new JPanel(new BorderLayout(0, UiTokens.SPACE_1));
+        words.setOpaque(false);
+        words.add(title, BorderLayout.NORTH);
+        words.add(new DsDescription(descText), BorderLayout.CENTER);
+
+        JPanel right = new JPanel(new BorderLayout());
+        right.setOpaque(false);
+        right.add(control, BorderLayout.NORTH);
+
+        JPanel row = new JPanel(new BorderLayout(UiTokens.SPACE_3, 0));
+        row.setOpaque(false);
+        row.setAlignmentX(Component.LEFT_ALIGNMENT);
+        row.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 0, 1, 0, ThemeColors.separator()),
+                BorderFactory.createEmptyBorder(UiTokens.SPACE_3, 0, UiTokens.SPACE_3, 0)));
+        row.add(words, BorderLayout.CENTER);
+        row.add(right, BorderLayout.EAST);
+        return row;
+    }
+
+    private void saveAndClose() {
+        LinkedHashMap<String, String> values = new LinkedHashMap<>();
+        if (openModeCombo.getSelectedItem() instanceof CommandCenterConfig.OpenMode mode) {
+            values.put(CommandCenterConfig.OPEN_MODE_KEY, mode.value);
+        }
+        if (styleCombo.getSelectedItem() instanceof CommandCenterConfig.DialogStyle style) {
+            values.put(CommandCenterConfig.STYLE_KEY, style.value);
+        }
+        values.put(CommandCenterConfig.SHORTCUT_KEY, capturedShortcutProp);
+        values.put(CommandCenterConfig.TOOLBAR_KEY, Boolean.toString(toolbarBox.isSelected()));
+        values.put(CommandCenterConfig.ALIASES_KEY, aliasesField.getText().trim());
+
+        try {
+            UserPropertiesWriter.apply(propertiesPath, values);
+            CommandCenterController controller = CommandCenterController.current();
+            if (controller != null) {
+                controller.reloadBindings();
+            } else {
+                CommandCenterController.syncSearchMenuItem(CommandCenterConfig.isEnabled());
+            }
+            dispose();
+        } catch (IOException ex) {
+            DsToast.error(this, "Could not save Command Center preferences to user.properties:\n" + ex.getMessage());
+        }
+    }
+
+    FieldComboBox<CommandCenterConfig.OpenMode> openModeCombo() {
+        return openModeCombo;
+    }
+
+    FieldComboBox<CommandCenterConfig.DialogStyle> styleCombo() {
+        return styleCombo;
+    }
+
+    JTextField shortcutField() {
+        return shortcutField;
+    }
+
+    JCheckBox toolbarBox() {
+        return toolbarBox;
+    }
+
+    JTextField aliasesField() {
+        return aliasesField;
+    }
+
+    void triggerSaveForTest() {
+        saveAndClose();
+    }
+}

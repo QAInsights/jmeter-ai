@@ -81,6 +81,15 @@ public final class WorkspaceIcons {
         };
     }
 
+    private static final java.util.concurrent.ConcurrentHashMap<String, Icon> STATIC_ICON_CACHE =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static Icon cachedWorkspaceIcon(String iconName, int size) {
+        String key = iconName + ":" + size + ":" + ThemeColors.isDark();
+        return STATIC_ICON_CACHE.computeIfAbsent(key,
+                k -> BrandLogo.workspaceIcon(iconName, size, tint(iconName)));
+    }
+
     /** Resolves a themed vector icon for a JMeter element class and MenuFactory category key. */
     public static Icon forElementClass(String className, String categoryKey, int size) {
         String iconName = elementIcon(className);
@@ -90,19 +99,19 @@ public final class WorkspaceIcons {
         if (iconName == null) {
             iconName = "gearsix";
         }
-        return BrandLogo.workspaceIcon(iconName, size, tint(iconName));
+        return cachedWorkspaceIcon(iconName, size);
     }
 
     /** Resolves a themed vector icon for a live JMeter TestElement. */
     public static Icon forTestElement(TestElement element, int size) {
         String iconName = element == null ? "gearsix" : element(element);
-        return BrandLogo.workspaceIcon(iconName, size, tint(iconName));
+        return cachedWorkspaceIcon(iconName, size);
     }
 
     /** Resolves a themed vector icon for a JMeter ActionNames command, or null if none is mapped. */
     public static Icon forActionCommand(String command, int size) {
         String iconName = action(command);
-        return iconName == null ? null : BrandLogo.workspaceIcon(iconName, size, tint(iconName));
+        return iconName == null ? null : cachedWorkspaceIcon(iconName, size);
     }
 
     static String element(TestElement element) {
