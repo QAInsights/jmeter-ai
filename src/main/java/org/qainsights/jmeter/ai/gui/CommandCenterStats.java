@@ -1,6 +1,7 @@
 package org.qainsights.jmeter.ai.gui;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.nio.channels.FileChannel;
@@ -33,6 +34,7 @@ final class CommandCenterStats {
     private static final Logger log = LoggerFactory.getLogger(CommandCenterStats.class);
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final String FILE_NAME = "superkey-stats.json";
+    private static final String CORRUPT_FILE_NAME = FILE_NAME + ".corrupt";
     private static final String LOCK_FILE_NAME = FILE_NAME + ".lock";
     private static final Object FILE_IO_LOCK = new Object();
 
@@ -445,11 +447,23 @@ final class CommandCenterStats {
         if (!Files.exists(file)) {
             return emptyStored();
         }
-        Stored parsed = MAPPER.readValue(file.toFile(), Stored.class);
-        if (parsed == null) {
-            throw new IOException("Super Key stats file parsed as null");
+        try {
+            Stored parsed = MAPPER.readValue(file.toFile(), Stored.class);
+            if (parsed != null) {
+                return normalizeStored(parsed);
+            }
+            quarantineCorruptFileLocked(null);
+            return emptyStored();
+        } catch (JsonProcessingException e) {
+            quarantineCorruptFileLocked(e);
+            return emptyStored();
         }
-        return normalizeStored(parsed);
+    }
+
+    private void quarantineCorruptFileLocked(Exception cause) throws IOException {
+        Path backup = file.resolveSibling(CORRUPT_FILE_NAME);
+        Files.move(file, backup, StandardCopyOption.REPLACE_EXISTING);
+        log.warn("Backed up malformed Super Key stats file to {}", backup, cause);
     }
 
     private static void addStored(Stored target, Stored delta) {

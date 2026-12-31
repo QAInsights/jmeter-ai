@@ -884,20 +884,22 @@ class CommandCenterTest {
 
     @Test
     void statsReadOrWriteFailureDoesNotEraseHistoryOrDropPendingChanges() throws Exception {
-        // 1. Existing unreadable file must not be overwritten with empty totals on record()
+        // 1. Transient I/O read failure must not erase saved history and must keep pending deltas queued
         Path unreadableDir = tempDir.resolve("unreadable-stats");
         CommandCenterStats stats = CommandCenterStats.load(unreadableDir);
         stats.record(CommandCenterStats.Category.ELEMENTS, 2, 1000L);
         Path statsFile = unreadableDir.resolve("superkey-stats.json");
         String validBackup = Files.readString(statsFile);
 
-        // Simulate transient read failure (corrupt/unreadable content on disk)
-        Files.writeString(statsFile, "{not valid json");
+        // Simulate transient I/O read failure (replace file with a directory so read throws IOException)
+        Files.delete(statsFile);
+        Files.createDirectories(statsFile);
         stats.record(CommandCenterStats.Category.GIT, 1, 1000L);
-        assertEquals("{not valid json", Files.readString(statsFile),
-                "A failed read must not overwrite the existing stats file");
+        assertTrue(Files.isDirectory(statsFile),
+                "A transient I/O read failure must not replace the existing path");
 
         // Once the file is readable again, the next save flushes both the queued and new deltas onto saved history
+        Files.delete(statsFile);
         Files.writeString(statsFile, validBackup);
         stats.record(CommandCenterStats.Category.ACTIONS, 1, 1000L);
         CommandCenterStats recovered = CommandCenterStats.load(unreadableDir);
@@ -905,7 +907,21 @@ class CommandCenterTest {
                 "Recovered file must preserve original history plus both pending and new actions");
         assertEquals(4, recovered.snapshot().totalUnits());
 
-        // 2. A failed reset stays pending and is not reverted by a subsequent record()
+        // 2. Malformed JSON is backed up and future saves recover instead of staying permanently wedged
+        Path corruptDir = tempDir.resolve("corrupt-stats");
+        Files.createDirectories(corruptDir);
+        Path corruptFile = corruptDir.resolve("superkey-stats.json");
+        Files.writeString(corruptFile, "{not valid json");
+        CommandCenterStats corruptStats = CommandCenterStats.load(corruptDir);
+        corruptStats.record(CommandCenterStats.Category.GIT, 1, 1000L);
+        Path backupFile = corruptDir.resolve("superkey-stats.json.corrupt");
+        assertTrue(Files.exists(backupFile), "Malformed stats file should be backed up before recovery");
+        assertEquals("{not valid json", Files.readString(backupFile));
+        CommandCenterStats reloadedAfterCorrupt = CommandCenterStats.load(corruptDir);
+        assertEquals(1, reloadedAfterCorrupt.snapshot().totalRuns(),
+                "New runs must persist after quarantining a malformed stats file");
+
+        // 3. A failed reset stays pending and is not reverted by a subsequent record()
         Path blockedDir = tempDir.resolve("blocked-reset");
         CommandCenterStats resetStats = CommandCenterStats.load(blockedDir);
         resetStats.record(CommandCenterStats.Category.ELEMENTS, 2, 1000L);
