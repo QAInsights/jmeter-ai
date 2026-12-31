@@ -156,6 +156,7 @@ class CommandCenterTest {
 
     @Test
     void settingsRowAndConfigureDialogPersistAllPreferences() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeFalse(java.awt.GraphicsEnvironment.isHeadless());
         Path props = tempDir.resolve("user.properties");
         Files.writeString(props, "");
         if (JMeterUtils.getJMeterProperties() == null) {
@@ -199,6 +200,7 @@ class CommandCenterTest {
 
     @Test
     void openModesSupportBlankRecentAndExpanded() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeFalse(java.awt.GraphicsEnvironment.isHeadless());
         CommandPalette.Command tg = CommandPalette.Command.element(
                 "Thread Group", "Thread Group", "org.apache.jmeter.threads.gui.ThreadGroupGui",
                 "tg", SettingsIcon.RUN, c -> { });
@@ -300,6 +302,7 @@ class CommandCenterTest {
 
     @Test
     void recentCommandsResolveByKindIdentityBeforeTitle() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeFalse(java.awt.GraphicsEnvironment.isHeadless());
         CommandPalette.Command element = CommandPalette.Command.element(
                 "HTTP Request", "Sampler", "org.apache.jmeter.protocol.http.control.gui.HttpTestSampleGui",
                 "http", SettingsIcon.RUN, c -> { });
@@ -529,9 +532,21 @@ class CommandCenterTest {
     }
 
     @Test
-    void gitProcessTimesOutCleanlyWithoutBlocking() {
+    void gitProcessTimesOutCleanlyWithoutBlocking() throws Exception {
+        Path sleeper = tempDir.resolve("Sleeper.java");
+        Files.writeString(sleeper, """
+                public class Sleeper {
+                    public static void main(String[] args) throws Exception {
+                        Thread.sleep(5000);
+                    }
+                }
+                """);
+        String javaExecutable = System.getProperty("os.name", "").toLowerCase().contains("win")
+                ? "java.exe"
+                : "java";
+        String javaBin = Path.of(System.getProperty("java.home"), "bin", javaExecutable).toString();
         CommandCenterGitRunner.CommandResult res = CommandCenterGitRunner.runProcess(
-                tempDir.toFile(), List.of("sh", "-c", "sleep 5"), 1);
+                tempDir.toFile(), List.of(javaBin, sleeper.toString()), 1);
         assertFalse(res.success());
         assertTrue(res.output().contains("timed out"));
     }
@@ -555,6 +570,7 @@ class CommandCenterTest {
 
     @Test
     void resultsListSetsFixedCellWidthAndHeightForFastTyping() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeFalse(java.awt.GraphicsEnvironment.isHeadless());
         List<CommandPalette.Command> many = new java.util.ArrayList<>(1000);
         for (int i = 0; i < 1000; i++) {
             many.add(CommandPalette.Command.element(
@@ -593,6 +609,7 @@ class CommandCenterTest {
 
     @Test
     void spinnerIsWideEnoughAndControlledByKeyboardShortcuts() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeFalse(java.awt.GraphicsEnvironment.isHeadless());
         CommandPalette.Command http = CommandPalette.Command.element(
                 "HTTP Request", "Sampler", "org.apache.jmeter.protocol.http.control.gui.HttpTestSampleGui",
                 "http", SettingsIcon.RUN, c -> { });
