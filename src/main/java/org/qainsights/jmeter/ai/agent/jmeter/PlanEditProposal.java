@@ -152,7 +152,7 @@ public final class PlanEditProposal {
             ElementIdResolver ids = new ElementIdResolver();
             JMeterTreeNode proposalRoot = root(staged);
             var targets = calls.stream().map(call -> call.getArguments().get("element_id"))
-                    .map(id -> id instanceof String text ? ids.resolve(proposalRoot, text.strip()) : null)
+                    .map(id -> id instanceof String text && !text.isBlank() ? ids.resolve(proposalRoot, text) : null)
                     .toList();
             for (int i = 0; i < calls.size() && !stopped.getAsBoolean(); i++) {
                 Map<String, Object> arguments = calls.get(i).getArguments();

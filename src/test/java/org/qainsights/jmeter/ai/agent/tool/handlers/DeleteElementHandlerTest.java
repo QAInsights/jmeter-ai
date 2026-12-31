@@ -81,9 +81,13 @@ class DeleteElementHandlerTest {
     }
 
     @Test
-    void delete_acceptsAnIdWithSurroundingWhitespace() {
-        assertTrue(tool.execute(args("  Test Plan/Thread Group/HTTP Request  ", null)).isSuccess());
-        assertSame(sampler, deleter.lastNode);
+    void delete_preservesTrailingWhitespaceInTheElementName() {
+        sampler.setName("Login");
+        JMeterTreeNode spaced = node("Login ");
+        threadGroup.add(spaced);
+
+        assertTrue(tool.execute(args("Test Plan/Thread Group/Login ", null)).isSuccess());
+        assertSame(spaced, deleter.lastNode);
     }
 
     @Test

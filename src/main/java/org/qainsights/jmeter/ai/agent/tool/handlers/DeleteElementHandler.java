@@ -77,10 +77,9 @@ public final class DeleteElementHandler {
     }
 
     private ToolResult handle(Map<String, Object> args) {
-        if (!(args.get("element_id") instanceof String id) || id.isBlank()) {
+        if (!(args.get("element_id") instanceof String elementId) || elementId.isBlank()) {
             return ToolResult.error("invalid_parameter", "Pass a single non-empty string as 'element_id'.");
         }
-        String elementId = id.strip();
         JMeterTreeNode root = rootSupplier.get();
         if (root == null) {
             return ToolResult.error(ERR_NO_TEST_PLAN, "No test plan is currently open.");
