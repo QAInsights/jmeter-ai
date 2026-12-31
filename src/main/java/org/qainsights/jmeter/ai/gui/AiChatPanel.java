@@ -362,6 +362,8 @@ public class AiChatPanel
     private long agentUndoScope;
     private int agentUndoRequestIndex = -1;
     private boolean preservingUndoOnRemoval;
+    private boolean opened;
+    private boolean jsr223UpdatePending;
     private Runnable togglePanelPlacement;
     private Runnable switchWorkspaceView;
     private SessionMenuButton sessionMenu;
@@ -1304,13 +1306,10 @@ public class AiChatPanel
             return;
         }
         AiService resolved = resolveAiService(selectedModel);
-        if (selectedModel != null && !selectedModel.isBlank() && resolved != null
-                && !selectedModel.startsWith(StarterAiService.MODEL_PREFIX)) {
-            int colon = selectedModel.indexOf(':');
-            String bareModel = colon >= 0 ? selectedModel.substring(colon + 1) : selectedModel;
-            JSR223ContextMenu.updateService(resolved, bareModel);
+        if (opened) {
+            updateJsr223Service(selectedModel);
         } else {
-            JSR223ContextMenu.updateService(null, null);
+            jsr223UpdatePending = true;
         }
         reasoningControls.updateForModel(selectedModel);
         refreshContextStats();
@@ -1320,6 +1319,19 @@ public class AiChatPanel
             String ollamaModelId = selectedModel.substring(7);
             ollamaService.resolveThinkingCapability(ollamaModelId,
                     () -> reasoningControls.updateForModel(selectedModel));
+        }
+    }
+
+    private void updateJsr223Service(String selectedModel) {
+        jsr223UpdatePending = false;
+        AiService resolved = resolveAiService(selectedModel);
+        if (selectedModel != null && !selectedModel.isBlank() && resolved != null
+                && !selectedModel.startsWith(StarterAiService.MODEL_PREFIX)) {
+            int colon = selectedModel.indexOf(':');
+            String bareModel = colon >= 0 ? selectedModel.substring(colon + 1) : selectedModel;
+            JSR223ContextMenu.updateService(resolved, bareModel);
+        } else {
+            JSR223ContextMenu.updateService(null, null);
         }
     }
 
@@ -2539,6 +2551,10 @@ public class AiChatPanel
         messageField.requestFocusInWindow();
     }
 
+    void showSettings(java.awt.Window owner) {
+        sessionMenu.showSettingsDialog(owner);
+    }
+
     void editQuickReplies(java.awt.Window owner) {
         new QuickReplyDialog(owner, messageField.getFont(), quickReplyStore,
                 replies -> transcript.setQuickReplies(replies, this::quickReply)).setVisible(true);
@@ -3282,6 +3298,12 @@ public class AiChatPanel
     @Override
     public void addNotify() {
         super.addNotify();
+        if (!opened) {
+            opened = true;
+            if (jsr223UpdatePending) {
+                updateJsr223Service(getPickerModel());
+            }
+        }
         GuiPackage gui = GuiPackage.getInstance();
         if (smokeRuns == null) {
             smokeRuns = SmokeRunEvents.subscribe(this::appendSmokeRun);
@@ -4343,6 +4365,11 @@ public class AiChatPanel
     public String getSelectedModel() {
         Submission item = activeSubmission;
         return item == null ? getPickerModel() : item.model();
+    }
+
+    /** False while the panel exists only to back Settings and the user has not seen its model picker. */
+    boolean wasOpened() {
+        return opened;
     }
 
     String getPickerModel() {

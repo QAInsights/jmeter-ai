@@ -528,7 +528,7 @@ Enhanced UI restyles JMeter itself, not only the Feather Wand panel. It is off b
 
 Click the wand at the top right of the JMeter window or enable **Enhanced UI** in Feather Wand Settings. On macOS, the wand sits at the right end of the toolbar above docked chat. You can also use **Options > Feather Wand > Enhanced UI** on macOS. Click the wand again to go back to your JMeter theme.
 
-The moon or sun switches between light and dark. The palette opens **Appearance**, also available under **Options > Feather Wand** on macOS. Changes preview immediately in JMeter and Feather Wand. **Apply** saves them for future sessions. **Cancel**, Escape or closing the dialog restores your previous choices.
+The moon or sun switches between light and dark. The palette opens **Appearance**, also available under **Options > Feather Wand** on macOS. The gear opens Feather Wand **Settings**, even when the chat panel is closed. Changes preview immediately in JMeter and Feather Wand. **Apply** saves them for future sessions. **Cancel**, Escape or closing the dialog restores your previous choices.
 
 **What you can change:**
 

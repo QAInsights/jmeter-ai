@@ -816,6 +816,32 @@ class AiChatPanelTest {
     }
 
     @Test
+    void jsr223KeepsTheConfiguredServiceUntilChatIsOpened() throws Exception {
+        onEdtWithPanelConfig(() -> {
+            try (var menu = mockStatic(JSR223ContextMenu.class)) {
+                AiChatPanel panel = new AiChatPanel();
+                ModelSelectorPanel models = findComponent(panel, ModelSelectorPanel.class);
+                models.setModels(List.of("openai:gpt-4o"), "openai:gpt-4o");
+                setModelsDiscovered(panel);
+                menu.verifyNoInteractions();
+
+                panel.addNotify();
+                try {
+                    var service = panel.resolveAiService("openai:gpt-4o");
+                    assertNotNull(service);
+                    menu.verify(() -> JSR223ContextMenu.updateService(service, "gpt-4o"));
+
+                    panel.removeNotify();
+                    panel.addNotify();
+                    menu.verifyNoMoreInteractions();
+                } finally {
+                    panel.removeNotify();
+                }
+            }
+        });
+    }
+
+    @Test
     void freshPanelDisplaysFirstRunWizardInsideWelcomePanel() throws Exception {
         onEdtWithPanelConfig(() -> {
             AiChatPanel panel = new AiChatPanel();

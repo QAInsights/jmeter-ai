@@ -192,7 +192,7 @@ public class AiMenuItem extends JMenuItem implements ActionListener {
         }
         FeatherWandToolbar.installToggleBinding(mainFrame.getRootPane(), this::toggleFromShortcut);
         FeatherWandToolbar.installViewBinding(mainFrame.getRootPane(), this::toggleViewFromShortcut);
-        org.qainsights.jmeter.ai.gui.desktop.EnhancedUi.install(mainFrame);
+        org.qainsights.jmeter.ai.gui.desktop.EnhancedUi.install(mainFrame, this::showSettings);
         CommandCenterController.install(
                 mainFrame,
                 this::commandCenterChatCommands,
@@ -233,6 +233,13 @@ public class AiMenuItem extends JMenuItem implements ActionListener {
         javax.swing.JPopupMenu prefs = new javax.swing.JPopupMenu();
         prefs.add(PreferencesMenuBuilder.build(null));
         return CommandPalette.fromMenu(prefs);
+    }
+
+    /** Opens Settings over JMeter without opening the chat panel. */
+    private void showSettings() {
+        if (chatWindow() != null) {
+            currentChatPanel.showSettings(GuiPackage.getInstance().getMainFrame());
+        }
     }
 
     private void toggleFromShortcut() {
@@ -318,7 +325,7 @@ public class AiMenuItem extends JMenuItem implements ActionListener {
     }
 
     static java.util.function.Function<String, String> sampleRowsAiCall(AiChatPanel panel) {
-        if (panel != null) {
+        if (panel != null && panel.wasOpened()) {
             java.util.function.Function<String, String> selected =
                     CommandDispatcher.workloadAiCall(panel.getPickerModel(), panel::resolveAiService);
             if (selected != null) {

@@ -49,6 +49,7 @@ public final class EnhancedUi {
             putClientProperty(FlatClientProperties.STYLE, Map.of("toolbar.selectedBackground", ThemeColors.accentSoft()));
         }
     };
+    private final DsButton palette = new DsButton("", DsButton.Kind.GHOST);
     private final DsButton settings = new DsButton("", DsButton.Kind.GHOST);
     private final DsButton mode = new DsButton("", DsButton.Kind.GHOST);
     private final LastRunPanel results;
@@ -57,9 +58,9 @@ public final class EnhancedUi {
     private Appearance pendingZoom;
     private final Timer zoomTimer = new Timer(90, event -> change(true, pendingZoom, true));
 
-    public static void install(MainFrame frame) {
+    public static void install(MainFrame frame, Runnable showSettings) {
         if (frame.getRootPane().getClientProperty(KEY) == null) {
-            EnhancedUi ui = new EnhancedUi(frame);
+            EnhancedUi ui = new EnhancedUi(frame, showSettings);
             frame.getRootPane().putClientProperty(KEY, ui);
             if (JMeterUtils.getPropDefault(Appearance.PREFIX, false)) {
                 ui.change(true, ui.appearance, false);
@@ -75,7 +76,7 @@ public final class EnhancedUi {
         return (EnhancedUi) gui.getMainFrame().getRootPane().getClientProperty(KEY);
     }
 
-    private EnhancedUi(MainFrame frame) {
+    private EnhancedUi(MainFrame frame, Runnable showSettings) {
         this.frame = frame;
         zoomTimer.setRepeats(false);
         appearance = Appearance.read(JMeterUtils::getProperty, ThemeColors.isDark());
@@ -84,15 +85,17 @@ public final class EnhancedUi {
         toggle.getAccessibleContext().setAccessibleName("Enhanced UI");
         toggle.addActionListener(event -> change(toggle.isSelected(), appearance, true));
         mode.addActionListener(event -> change(true, (zoomTimer.isRunning() ? pendingZoom : appearance).toggleMode(), true));
-        settings.addActionListener(event -> edit(frame));
+        palette.addActionListener(event -> edit(frame));
+        settings.addActionListener(event -> showSettings.run());
         updateMenu();
         var menu = frame.getJMenuBar();
         if (SystemInfo.isMacOS || Boolean.getBoolean("apple.laf.useScreenMenuBar")) {
             MacAppearanceControls.install(frame.getContentPane(), menu, GuiPackage.getInstance().getMainToolbar(),
-                    mode, settings, toggle);
+                    mode, palette, settings, toggle);
         } else {
             menu.add(Box.createHorizontalGlue());
             menu.add(mode);
+            menu.add(palette);
             menu.add(settings);
             menu.add(toggle);
             menu.add(Box.createHorizontalStrut(UiTokens.SPACE_2));
@@ -118,11 +121,13 @@ public final class EnhancedUi {
         toggle.setSelected(enabled);
         toggle.setToolTipText(enabled ? "Turn off Enhanced UI" : "Turn on Enhanced UI");
         mode.setVisible(enabled);
+        palette.setVisible(enabled);
         settings.setVisible(enabled);
         if (enabled) {
             menuIcon(mode, appearance.dark() ? "sun" : "moon",
                     appearance.dark() ? "Switch to light mode" : "Switch to dark mode");
-            menuIcon(settings, "palette", "Appearance");
+            menuIcon(palette, "palette", "Appearance");
+            menuIcon(settings, "gearsix", "Feather Wand Settings");
         }
     }
 

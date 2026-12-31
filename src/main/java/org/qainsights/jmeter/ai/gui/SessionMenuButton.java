@@ -74,6 +74,7 @@ class SessionMenuButton extends QuietButton {
     private final JPopupMenu menu;
     private JMenuItem updateItem;
     private JPopupMenu.Separator updateSeparator;
+    private SettingsDialog settingsDialog;
 
     record ExtraActions(Runnable help, Runnable whatsNew, Runnable testimonial, Runnable donate,
                         Runnable guidedFirstRun, Runnable mcpServer) {
@@ -126,7 +127,7 @@ class SessionMenuButton extends QuietButton {
         connectors.addActionListener(e -> new ConnectorsDialog(resolveOwnerWindow()).setVisible(true));
         menu.add(connectors);
         JMenuItem settings = new JMenuItem("Settings…", SettingsIcon.SETTINGS);
-        settings.addActionListener(e -> showSettingsDialog());
+        settings.addActionListener(e -> showSettingsDialog(resolveOwnerWindow()));
         menu.add(settings);
         addExtraActions(extraActions == null ? ExtraActions.NONE : extraActions);
         addActionListener(e -> {
@@ -226,8 +227,12 @@ class SessionMenuButton extends QuietButton {
         return commands;
     }
 
-    private void showSettingsDialog() {
-        new SettingsDialog(resolveOwnerWindow(), dialog -> {
+    void showSettingsDialog(java.awt.Window owner) {
+        if (settingsDialog != null && settingsDialog.isShowing()) {
+            settingsDialog.toFront();
+            return;
+        }
+        settingsDialog = new SettingsDialog(owner, dialog -> {
             java.util.List<SettingsDialog.Setting> rows = new java.util.ArrayList<>(SettingsDialog.fromMenu(
                     PreferencesMenuBuilder.build(dialogParent, dialog, UserPropertiesWriter.resolve()),
                     telemetryToggleItem(dialog)));
@@ -252,7 +257,8 @@ class SessionMenuButton extends QuietButton {
             }));
             rows.addAll(SettingsDialog.spendLimits(dialog, UserPropertiesWriter.resolve()));
             return rows;
-        }).setVisible(true);
+        });
+        settingsDialog.setVisible(true);
     }
 
     private void addExtraActions(ExtraActions actions) {

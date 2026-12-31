@@ -10,13 +10,14 @@ import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 public final class MacAppearanceControls extends JPanel {
     private final Container workspace;
 
-    private MacAppearanceControls(JToolBar toolbar, JButton mode, JButton settings, JToggleButton toggle) {
+    private MacAppearanceControls(JToolBar toolbar, JButton mode, JButton palette, JButton settings, JToggleButton toggle) {
         super(new BorderLayout());
         workspace = toolbar.getParent();
         add(toolbar, BorderLayout.CENTER);
         var group = Box.createHorizontalBox();
         group.add(Box.createHorizontalStrut(UiTokens.SPACE_2));
         group.add(mode);
+        group.add(palette);
         group.add(settings);
         group.add(toggle);
         group.add(Box.createHorizontalStrut(UiTokens.SPACE_2));
@@ -29,7 +30,7 @@ public final class MacAppearanceControls extends JPanel {
     }
 
     static void install(Container content, JMenuBar menuBar, JToolBar toolbar,
-                        JButton mode, JButton settings, JToggleButton toggle) {
+                        JButton mode, JButton palette, JButton settings, JToggleButton toggle) {
         for (var component : menuBar.getComponents()) {
             // JMeter names the Options menu by resource key in every locale.
             if (component instanceof JMenu options && "option".equals(options.getName())) {
@@ -42,7 +43,7 @@ public final class MacAppearanceControls extends JPanel {
                     appearance.setEnabled(toggle.isSelected());
                 });
                 enabled.addActionListener(event -> toggle.doClick(0));
-                appearance.addActionListener(event -> settings.doClick(0));
+                appearance.addActionListener(event -> palette.doClick(0));
                 menu.add(enabled);
                 menu.add(appearance);
                 options.addSeparator();
@@ -54,7 +55,7 @@ public final class MacAppearanceControls extends JPanel {
         // outside both the split and the toolbar contents JMeter rebuilds on locale changes.
         if (toolbar != null && content.getLayout() instanceof BorderLayout layout
                 && layout.getLayoutComponent(content, BorderLayout.NORTH) == null) {
-            var header = new MacAppearanceControls(toolbar, mode, settings, toggle);
+            var header = new MacAppearanceControls(toolbar, mode, palette, settings, toggle);
             content.add(header, BorderLayout.NORTH);
             // Agent View detaches the editor and log pane. Their native actions
             // must disappear with them, including the clickable warning count.
