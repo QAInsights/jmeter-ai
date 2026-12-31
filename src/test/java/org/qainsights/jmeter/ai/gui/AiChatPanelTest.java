@@ -3855,6 +3855,154 @@ class AiChatPanelTest {
         });
     }
 
+    @Test
+    void openRecentSessionDuringActiveRunShowsReadOnlyPreviewAndReturnsToRunningSession() throws Exception {
+        AiChatPanel panel = callOnEdtWithPanelConfig(() -> {
+            AiChatPanel p = new AiChatPanel();
+            ConversationStore store = (ConversationStore) panelField(p, "sessionStore");
+            org.qainsights.jmeter.ai.service.session.ConversationSession sessionA =
+                    org.qainsights.jmeter.ai.service.session.ConversationSession.fromHistory(
+                            "session-a-preview-test", 1_000L, "openai:gpt-5.1",
+                            List.of("Hello from A", "Reply in A"),
+                            List.of(1_000L, 2_000L),
+                            List.of());
+            store.save(sessionA);
+
+            p.addUserToConversationHistory("Run agent in session B");
+            p.setInputEnabled(false);
+            p.setCancelHandle(() -> {});
+            return p;
+        });
+
+        String sessionBId = callOnEdt(panel::currentSessionId);
+        try {
+            callOnEdt(() -> {
+                panel.openRecentSession("session-a-preview-test");
+                return null;
+            });
+
+            waitUntilEdt(() -> panel.isViewingOtherSession());
+
+            callOnEdt(() -> {
+                assertEquals("session-a-preview-test", panel.displayedSessionId());
+                assertEquals(sessionBId, panel.currentSessionId());
+
+                JPanel banner = (JPanel) panelField(panel, "viewOnlyBanner");
+                assertTrue(banner.isVisible());
+
+                javax.swing.JScrollPane scrollPane = (javax.swing.JScrollPane) panelField(panel, "transcriptScrollPane");
+                TranscriptView liveTranscript = (TranscriptView) panelField(panel, "transcript");
+                TranscriptView preview = (TranscriptView) panelField(panel, "previewTranscript");
+                assertNotNull(preview);
+                assertSame(preview, scrollPane.getViewport().getView());
+                assertNotSame(liveTranscript, preview);
+
+                JComponent messageField = (JComponent) panelField(panel, "messageField");
+                assertFalse(messageField.isEnabled());
+                assertEquals(sessionBId, panel.sessionSidebar().runningSessionId());
+
+                // Background run keeps updating session B without disturbing session A preview
+                panel.addToConversationHistory("Agent progress in B");
+                assertTrue(panel.isViewingOtherSession());
+                assertSame(preview, scrollPane.getViewport().getView());
+                assertTrue(panel.getConversationHistory().stream().anyMatch(h -> h.contains("Agent progress in B")));
+
+                // Clicking the running session returns to the live transcript
+                panel.openRecentSession(sessionBId);
+                assertFalse(panel.isViewingOtherSession());
+                assertSame(liveTranscript, scrollPane.getViewport().getView());
+                assertFalse(banner.isVisible());
+                assertEquals(sessionBId, panel.displayedSessionId());
+                return null;
+            });
+        } finally {
+            ConversationStore store = (ConversationStore) panelField(panel, "sessionStore");
+            store.deletePermanently("session-a-preview-test");
+            store.deletePermanently(sessionBId);
+        }
+    }
+
+    @Test
+    void backgroundRunCompletionPromotesPreviewedSessionToActive() throws Exception {
+        AiChatPanel panel = callOnEdtWithPanelConfig(() -> {
+            AiChatPanel p = new AiChatPanel();
+            ConversationStore store = (ConversationStore) panelField(p, "sessionStore");
+            org.qainsights.jmeter.ai.service.session.ConversationSession sessionA =
+                    org.qainsights.jmeter.ai.service.session.ConversationSession.fromHistory(
+                            "session-a-promote-test", 1_000L, "openai:gpt-5.1",
+                            List.of("Question in A", "Answer in A"),
+                            List.of(1_000L, 2_000L),
+                            List.of());
+            store.save(sessionA);
+
+            p.addUserToConversationHistory("Run agent in session B");
+            p.setInputEnabled(false);
+            p.setCancelHandle(() -> {});
+            return p;
+        });
+
+        String sessionBId = callOnEdt(panel::currentSessionId);
+        try {
+            callOnEdt(() -> {
+                panel.openRecentSession("session-a-promote-test");
+                return null;
+            });
+            waitUntilEdt(() -> panel.isViewingOtherSession());
+
+            callOnEdt(() -> {
+                panel.hideStopButton();
+                panel.requestFinished(true);
+                return null;
+            });
+            waitUntilEdt(() -> !panel.isViewingOtherSession() && "session-a-promote-test".equals(panel.currentSessionId()));
+
+            callOnEdt(() -> {
+                assertEquals("session-a-promote-test", panel.currentSessionId());
+                assertEquals("session-a-promote-test", panel.displayedSessionId());
+                JPanel banner = (JPanel) panelField(panel, "viewOnlyBanner");
+                assertFalse(banner.isVisible());
+                JComponent messageField = (JComponent) panelField(panel, "messageField");
+                assertTrue(messageField.isEnabled());
+                assertEquals("", panel.sessionSidebar().runningSessionId());
+                return null;
+            });
+        } finally {
+            ConversationStore store = (ConversationStore) panelField(panel, "sessionStore");
+            store.deletePermanently("session-a-promote-test");
+            store.deletePermanently(sessionBId);
+        }
+    }
+
+    private static <T> T callOnEdt(ThrowingSupplier<T> action) throws Exception {
+        AtomicReference<T> result = new AtomicReference<>();
+        AtomicReference<Throwable> failure = new AtomicReference<>();
+        SwingUtilities.invokeAndWait(() -> {
+            try {
+                result.set(action.get());
+            } catch (Throwable t) {
+                failure.set(t);
+            }
+        });
+        if (failure.get() instanceof Exception ex) {
+            throw ex;
+        }
+        if (failure.get() instanceof Error err) {
+            throw err;
+        }
+        return result.get();
+    }
+
+    private static void waitUntilEdt(ThrowingSupplier<Boolean> condition) throws Exception {
+        long deadline = System.currentTimeMillis() + 5_000L;
+        while (System.currentTimeMillis() < deadline) {
+            if (Boolean.TRUE.equals(callOnEdt(condition))) {
+                return;
+            }
+            Thread.sleep(20L);
+        }
+        assertTrue(Boolean.TRUE.equals(callOnEdt(condition)), "Condition did not become true within timeout");
+    }
+
     private TranscriptView completeLocalCommand() throws Exception {
         AiChatPanel panel = new AiChatPanel();
         installFreeRouter(panel, org.mockito.Mockito.mock(org.qainsights.jmeter.ai.service.StarterAiService.class));

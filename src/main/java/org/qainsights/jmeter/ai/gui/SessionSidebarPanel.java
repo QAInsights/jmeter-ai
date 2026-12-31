@@ -149,6 +149,8 @@ final class SessionSidebarPanel extends JPanel {
     private List<SessionSummary> allSessions = List.of();
     private List<SessionSummary> trashedSessions = List.of();
     private String activeSessionId = "";
+    private String runningSessionId = "";
+    private boolean runningNeedsInput;
     private String currentTestPlanKey = "";
     private final Set<String> collapsedGroups = new HashSet<>();
     private String renamingSessionId;
@@ -354,6 +356,20 @@ final class SessionSidebarPanel extends JPanel {
         }
     }
 
+    /** Marks the session with an active background/foreground run (or clears it when null/empty). */
+    void setRunningSession(String sessionId, boolean needsInput) {
+        String normalized = sessionId == null ? "" : sessionId;
+        if (!normalized.equals(this.runningSessionId) || needsInput != this.runningNeedsInput) {
+            this.runningSessionId = normalized;
+            this.runningNeedsInput = !normalized.isEmpty() && needsInput;
+            rebuildList();
+        }
+    }
+
+    String runningSessionId() {
+        return runningSessionId;
+    }
+
     /** Updates the active test plan key (for grouping and "This plan" scope). */
     void setCurrentTestPlanKey(String testPlanKey) {
         String normalized = testPlanKey == null ? "" : testPlanKey.trim();
@@ -550,10 +566,13 @@ final class SessionSidebarPanel extends JPanel {
                     listContent.add(new GroupHeaderPanel(group, collapsed));
                     if (!collapsed) {
                         for (SessionSummary summary : group.sessions()) {
+                            boolean running = !runningSessionId.isEmpty() && summary.id().equals(runningSessionId);
                             listContent.add(new SessionRowPanel(
                                     summary,
                                     summary.id().equals(activeSessionId),
-                                    summary.id().equals(renamingSessionId)));
+                                    summary.id().equals(renamingSessionId),
+                                    running,
+                                    running && runningNeedsInput));
                         }
                     }
                 }
@@ -830,7 +849,8 @@ final class SessionSidebarPanel extends JPanel {
         private boolean hovered;
         private boolean focused;
 
-        SessionRowPanel(SessionSummary summary, boolean active, boolean renaming) {
+        SessionRowPanel(SessionSummary summary, boolean active, boolean renaming,
+                boolean running, boolean needsInput) {
             super(new BorderLayout(UiTokens.SPACE_1, 0));
             this.summary = summary;
             this.active = active;
@@ -841,9 +861,13 @@ final class SessionSidebarPanel extends JPanel {
             setBorder(BorderFactory.createEmptyBorder(
                     UiTokens.SPACE_1 + 2, UiTokens.SPACE_2, UiTokens.SPACE_1 + 2, UiTokens.SPACE_1));
             setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-            getAccessibleContext().setAccessibleName(summary.title());
+            getAccessibleContext().setAccessibleName(
+                    running ? summary.title() + (needsInput ? " (needs input)" : " (running)") : summary.title());
 
             StringBuilder tooltip = new StringBuilder(summary.title());
+            if (running) {
+                tooltip.append(needsInput ? " (waiting for input)" : " (running)");
+            }
             if (!summary.testPlanName().isEmpty()) {
                 tooltip.append(" - ").append(summary.testPlanName());
             }
@@ -888,15 +912,23 @@ final class SessionSidebarPanel extends JPanel {
             textStack.add(Box.createRigidArea(new Dimension(0, 1)));
             textStack.add(metaLabel);
 
-            if (summary.archived() || !summary.tags().isEmpty()) {
+            if (running || summary.archived() || !summary.tags().isEmpty()) {
                 JPanel tagRow = new JPanel(new FlowLayout(FlowLayout.LEFT, UiTokens.SPACE_1, 0));
                 tagRow.setOpaque(false);
                 tagRow.setAlignmentX(Component.LEFT_ALIGNMENT);
                 tagRow.setBorder(BorderFactory.createEmptyBorder(3, 0, 0, 0));
+                int usedPills = 0;
+                if (running) {
+                    tagRow.add(new DsPill(
+                            needsInput ? "Needs input" : "Running",
+                            needsInput ? DsPill.Tone.WARNING : DsPill.Tone.ACCENT));
+                    usedPills++;
+                }
                 if (summary.archived()) {
                     tagRow.add(new DsPill("Done", DsPill.Tone.SUCCESS));
+                    usedPills++;
                 }
-                int limit = summary.archived() ? 1 : 2;
+                int limit = Math.max(0, 2 - usedPills);
                 for (int i = 0; i < Math.min(limit, summary.tags().size()); i++) {
                     String tag = summary.tags().get(i);
                     tagRow.add(new DsPill(tag, toneForTag(tag)));

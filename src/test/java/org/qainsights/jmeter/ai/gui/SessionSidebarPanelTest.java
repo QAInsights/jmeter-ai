@@ -126,6 +126,50 @@ class SessionSidebarPanelTest {
         assertEquals("Updated title", renamedTitle.get());
     }
 
+    @Test
+    void rendersRunningAndNeedsInputStatusPills() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            SessionSidebarPanel sidebar = new SessionSidebarPanel(null);
+            long now = System.currentTimeMillis();
+            sidebar.setSessions(List.of(
+                    summary("s1", "Session A", false, now - 2000, "", ""),
+                    summary("s2", "Session B", false, now - 1000, "", "")),
+                    "s1", "");
+
+            assertEquals("", sidebar.runningSessionId());
+            assertNull(findPillWithText(sidebar, "Running"));
+
+            sidebar.setRunningSession("s2", false);
+            assertEquals("s2", sidebar.runningSessionId());
+            assertNotNull(findPillWithText(sidebar, "Running"));
+            assertNull(findPillWithText(sidebar, "Needs input"));
+
+            sidebar.setRunningSession("s2", true);
+            assertNull(findPillWithText(sidebar, "Running"));
+            assertNotNull(findPillWithText(sidebar, "Needs input"));
+
+            sidebar.setRunningSession("", false);
+            assertEquals("", sidebar.runningSessionId());
+            assertNull(findPillWithText(sidebar, "Running"));
+            assertNull(findPillWithText(sidebar, "Needs input"));
+        });
+    }
+
+    private static org.qainsights.jmeter.ai.gui.ds.DsPill findPillWithText(Container root, String text) {
+        for (Component component : root.getComponents()) {
+            if (component instanceof org.qainsights.jmeter.ai.gui.ds.DsPill pill && text.equals(pill.getText())) {
+                return pill;
+            }
+            if (component instanceof Container child) {
+                org.qainsights.jmeter.ai.gui.ds.DsPill found = findPillWithText(child, text);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+
     private static QuietButton findButtonWithTooltip(Container root, String tooltip) {
         for (Component component : root.getComponents()) {
             if (component instanceof QuietButton button && tooltip.equals(button.getToolTipText())) {
