@@ -3,6 +3,7 @@ import { FEATHER_WAND_ICON } from "./brand";
 import { TEST_INSTALLS, TEST_ONLY_FEATURES } from "./test-installs";
 import { handleStarter, starterStats, type StarterEnv } from "./starter";
 import { compareVersions, handleWelcome } from "./welcome";
+import { handleWebEvent, handleWebOptions, webStats, type WebStatsSummary } from "./web";
 
 export interface Env extends StarterEnv {
 	DB: D1Database;
@@ -599,6 +600,7 @@ async function gatherStats(env: Env): Promise<Record<string, unknown>> {
 	return {
 		today, dau, wau, mau, totalInstalls, testInstalls,
 		starter: await starterStats(env),
+		web: await webStats(env, mauSince),
 		growth: { newThisWeek, newPrevWeek, wau, wauPrev },
 		engaged: {
 			dau: engagedDau,
@@ -1099,10 +1101,11 @@ function statsPage(s: Record<string, unknown>): string {
 	} | undefined) ?? {};
 	const rej = starter.rejections ?? {};
 	const tokens = s.tokenUsage as { inputTokens: number; outputTokens: number; totalTokens: number; installs: number };
+	const web = (s.web as WebStatsSummary | undefined) ?? { total: 0, byEvent: [], byDetail: [], daily: [] };
 	const today = String(s.today);
 	const messagesPerActive = e.activeInstalls > 0 ? (e.messages / e.activeInstalls).toFixed(1) : "-";
 	const nav = [["overview", "Overview"], ["audience", "Audience"], ["setup", "Setup"], ["usage", "Usage"],
-		["agent", "Agent"], ["errors", "Errors"]].map(([id, label]) => `<a href="#${id}">${label}</a>`).join("");
+		["agent", "Agent"], ["errors", "Errors"], ["website", "Website"]].map(([id, label]) => `<a href="#${id}">${label}</a>`).join("");
 
 	const overview = `<div class="kpis">
 ${kpi("Daily active", Number(s.dau), `<span class="muted">Installs active today</span>`)}
@@ -1211,6 +1214,13 @@ ${group("errors", "Errors", "Failures reported by providers and agent tools.", `
 ${table("Provider errors (30d)", ["Provider", "Error", "Total", "Installs"],
 		errors.map(r => { const [prov, cat] = parseErrorKey(name(r))!; return [prov, cat, r.total, r.installs]; }), { numFrom: 3 })}
 ${table("Agent tool failures (30d)", ["Tool", "Failures", "Installs", "Of calls"], failureRows)}`)}
+${group("website", "Website", "Anonymous aggregate interactions from jmeter.ai (install copies, skills, CTAs).", `
+${table("Website events by type (30d)", ["Event", "Total"],
+		web.byEvent.map(r => [r.event, r.total]), { note: `Total website events in the last 30 days: ${web.total}.` })}
+${table("Daily website events (30d)", ["Day", "Events"],
+		web.daily.map(r => [r.day, r.total]))}
+${table("Website events breakdown (30d)", ["Event", "Target", "Location", "Total"],
+		web.byDetail.map(r => [r.event, r.target || "-", r.location || "-", r.total]), { numFrom: 4, span2: true })}`)}
 </main>
 <footer class="wrap foot">Installs are counted once per window. Totals add up every feature counter. All days are UTC.</footer>
 </body></html>`;
@@ -1224,6 +1234,12 @@ export default {
 		}
 		if (url.pathname === "/v1/welcome" && request.method === "GET") {
 			return handleWelcome(request);
+		}
+		if (url.pathname === "/v1/web" && request.method === "OPTIONS") {
+			return handleWebOptions(request);
+		}
+		if (url.pathname === "/v1/web" && request.method === "POST") {
+			return handleWebEvent(request, env, ctx);
 		}
 		if (url.pathname === "/v1/ping" && request.method === "POST") {
 			return handlePing(request, env, ctx);
