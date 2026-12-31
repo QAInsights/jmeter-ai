@@ -388,6 +388,59 @@ final class SettingsDialog extends DsDialog {
                 button, SettingsIcon.BOOK);
     }
 
+    /** Row for Super Key with Customize… dialog and live enable toggle. */
+    static Setting commandCenter(Component dialogParent, java.nio.file.Path propertiesPath) {
+        JPanel controls = new JPanel(new FlowLayout(FlowLayout.TRAILING, UiTokens.SPACE_1, 0));
+        controls.setOpaque(false);
+
+        boolean initialEnabled = CommandCenterConfig.isEnabled();
+        DsButton customize = new DsButton("Customize\u2026", DsButton.Kind.OUTLINED).compact();
+        customize.setEnabled(initialEnabled);
+        customize.addActionListener(event -> {
+            Window owner = dialogParent instanceof Window w
+                    ? w
+                    : SwingUtilities.getWindowAncestor(customize);
+            new CommandCenterSettingsDialog(owner, propertiesPath).setVisible(true);
+        });
+
+        JCheckBox enabledBox = new DsCheckBox();
+        enabledBox.setSelected(initialEnabled);
+        enabledBox.getAccessibleContext().setAccessibleName("Super Key");
+        enabledBox.addActionListener(event -> {
+            boolean enabled = enabledBox.isSelected();
+            String previous = CommandCenterConfig.runtimeProperty(CommandCenterConfig.ENABLED_KEY);
+            java.util.LinkedHashMap<String, String> values = new java.util.LinkedHashMap<>();
+            values.put(CommandCenterConfig.ENABLED_KEY, Boolean.toString(enabled));
+            try {
+                org.qainsights.jmeter.ai.utils.UserPropertiesWriter.apply(propertiesPath, values);
+                customize.setEnabled(enabled);
+                CommandCenterController controller = CommandCenterController.current();
+                if (controller != null) {
+                    controller.setEnabled(enabled);
+                }
+                org.qainsights.jmeter.ai.telemetry.Telemetry.record(enabled
+                        ? org.qainsights.jmeter.ai.telemetry.TelemetryFeature.PREF_COMMAND_CENTER_ON
+                        : org.qainsights.jmeter.ai.telemetry.TelemetryFeature.PREF_COMMAND_CENTER_OFF);
+            } catch (java.io.IOException ex) {
+                CommandCenterConfig.restoreRuntimeProperty(CommandCenterConfig.ENABLED_KEY, previous);
+                enabledBox.setSelected(!enabled);
+                customize.setEnabled(!enabled);
+                org.qainsights.jmeter.ai.gui.ds.DsToast.error(dialogParent,
+                        "Could not save preference to user.properties:\n" + ex.getMessage());
+            }
+        });
+
+        controls.add(customize);
+        controls.add(enabledBox);
+        return new Setting(
+                "Super Key",
+                "Search and add JMeter elements, run actions, Git commands, and Feather Wand tools ("
+                        + CommandCenterConfig.shortcutHint() + ").",
+                "superkey super key command center palette spotlight shortcut ctrl+k cmd+k elements actions git sharp pill floating shadow blank recent expanded",
+                controls,
+                SettingsIcon.SEARCH);
+    }
+
     private static DsButton accentButton(String text, Icon icon) {
         DsButton button = new DsButton(text, DsButton.Kind.GHOST) {
             @Override public Color getForeground() {

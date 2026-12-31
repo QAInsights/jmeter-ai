@@ -2170,7 +2170,12 @@ public class AiChatPanel
         actions.put("commandPalette", new AbstractAction() {
             @Override
             public void actionPerformed(ActionEvent e) {
-                CommandPalette.open(AiChatPanel.this, paletteCommands());
+                CommandCenterController controller = CommandCenterController.current();
+                if (controller != null && controller.isEnabled()) {
+                    controller.open(AiChatPanel.this);
+                } else {
+                    CommandPalette.open(AiChatPanel.this, paletteCommands());
+                }
             }
         });
         panelInputs.put(KeyStroke.getKeyStroke(KeyEvent.VK_M, mask), "openModelPicker");

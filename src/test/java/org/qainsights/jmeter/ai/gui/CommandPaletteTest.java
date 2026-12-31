@@ -86,26 +86,41 @@ class CommandPaletteTest {
                 palette.searchField().setText("sm");
                 assertEquals(title, list.getAccessibleContext().getAccessibleChild(0)
                         .getAccessibleContext().getAccessibleName());
-                assertEquals("<html><b><u>S</u></b>witch&nbsp;<b><u>m</u></b>odel&nbsp;&amp;&nbsp;&lt;mode&gt;</html>",
-                        renderedTitle(list));
+                CommandPalette.HighlightedLabel label = renderedLabel(list);
+                assertEquals(title, label.getText());
+                assertTrue(label.highlightPositions().get(0) && label.highlightPositions().get(7),
+                        "Expected 'S' and 'm' to be highlighted");
+                assertEquals(2, label.highlightPositions().cardinality());
+
                 palette.searchField().setText("MODE");
-                assertTrue(renderedTitle(list).contains("<b><u>mode</u></b>l"));
+                label = renderedLabel(list);
+                assertEquals(title, label.getText());
+                assertTrue(label.highlightPositions().get(7) && label.highlightPositions().get(10),
+                        "Expected 'mode' in 'model' to be highlighted");
+                assertEquals(4, label.highlightPositions().cardinality());
+
                 list.setSize(100, 36);
-                assertEquals(title, renderedTitle(list), "Narrow rows should use Swing's single-line ellipsis");
+                label = renderedLabel(list);
+                assertEquals(title, label.getText());
+                assertTrue(label.highlightPositions().isEmpty(),
+                        "Narrow rows should fall back to Swing's single-line ellipsis");
+
                 palette.searchField().setText("");
-                assertEquals(title, renderedTitle(list));
+                label = renderedLabel(list);
+                assertEquals(title, label.getText());
+                assertTrue(label.highlightPositions().isEmpty());
             } finally {
                 palette.dispose();
             }
         });
     }
 
-    private static <T> String renderedTitle(javax.swing.JList<T> list) {
+    private static <T> CommandPalette.HighlightedLabel renderedLabel(javax.swing.JList<T> list) {
         var row = (javax.swing.JPanel) list.getCellRenderer().getListCellRendererComponent(
                 list, list.getModel().getElementAt(0), 0, true, false);
-        var label = (javax.swing.JLabel) row.getComponent(0);
+        var label = (CommandPalette.HighlightedLabel) row.getComponent(0);
         assertSame(SettingsIcon.MODEL, label.getIcon());
-        return label.getText();
+        return label;
     }
 
     @Test
@@ -146,12 +161,14 @@ class CommandPaletteTest {
                 javax.swing.JScrollPane scrollPane = (javax.swing.JScrollPane)
                         ((BorderLayout) palette.getContentPane().getLayout())
                                 .getLayoutComponent(BorderLayout.CENTER);
-                javax.swing.JList<?> list = (javax.swing.JList<?>) scrollPane.getViewport().getView();
+                javax.swing.JList<Object> list = (javax.swing.JList<Object>) scrollPane.getViewport().getView();
                 assertTrue(scrollPane.getViewport().getWidth() > 0);
-                assertTrue(list.getPreferredSize().width > scrollPane.getViewport().getWidth(),
-                        "the long title must exercise the list's non-tracking preferred width");
-                assertTrue(list.getWidth() <= scrollPane.getViewport().getWidth(),
-                        "the list must not extend beyond its viewport and clip the shortcut pill");
+                java.awt.Component renderedRow = list.getCellRenderer().getListCellRendererComponent(
+                        list, list.getModel().getElementAt(0), 0, false, false);
+                assertTrue(renderedRow.getPreferredSize().width > scrollPane.getViewport().getWidth(),
+                        "the long title must exceed the viewport width so tracking is exercised");
+                assertEquals(scrollPane.getViewport().getWidth(), list.getWidth(),
+                        "the list must track its viewport width so the shortcut pill stays visible");
             } finally {
                 palette.dispose();
             }
