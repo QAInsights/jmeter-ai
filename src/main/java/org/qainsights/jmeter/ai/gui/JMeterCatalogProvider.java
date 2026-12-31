@@ -52,7 +52,7 @@ final class JMeterCatalogProvider {
     /** Context-only or internal JMeter action commands that shouldn't be triggered blindly. */
     private static final Set<String> IGNORED_ACTIONS = Set.of(
             "add", "add_all", "addParent", "change_language", "laf", "Change Parent",
-            "check_dirty", "check_remove", "check_cut",
+            "check_dirty", "check_remove", "check_cut", "sub_tree_saved", "sub_tree_loaded",
             "duplicate", "remove", "insert_after", "insert_before", "drag_n_drop", "change_parent",
             "super_key_action", CommandCenterController.ACTION_CMD,
             FeatherWandToolbar.TOGGLE_ACTION, "toggle_claude_code_panel");
