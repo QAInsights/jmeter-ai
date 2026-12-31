@@ -1,8 +1,6 @@
 package org.qainsights.jmeter.ai.gui.desktop;
 
-import com.formdev.flatlaf.FlatDarkLaf;
-import com.formdev.flatlaf.FlatLaf;
-import com.formdev.flatlaf.FlatLightLaf;
+import com.formdev.flatlaf.ui.FlatUIUtils;
 import java.awt.*;
 import java.awt.event.*;
 import java.util.ArrayDeque;
@@ -50,8 +48,7 @@ final class Workspace {
     }
 
     void apply(IntConsumer zoom, Runnable settings) {
-        FlatLaf laf = style.dark() ? new FlatDarkLaf() : new FlatLightLaf();
-        laf.setExtraDefaults(style.palette());
+        LookAndFeel laf = style.theme().createLaf();
         // JMeter eagerly resolves and scales FlatLaf's lazy fonts during
         // installation when classic zoom differs from 100%.
         float classicScale = JMeterUIDefaults.INSTANCE.getScale();
@@ -111,15 +108,21 @@ final class Workspace {
     }
 
     private void defaults() {
+        styleDefaults(style);
+    }
+
+    static void styleDefaults(Appearance style) {
         // Put the overrides in the temporary LAF table. Swing discards it on restore.
         UIDefaults ui = UIManager.getLookAndFeelDefaults();
         ui.put("defaultFont", new FontUIResource(style.font()));
         ui.put("FeatherWand.interfaceFont", style.font());
         ui.put("FeatherWand.editorFont", style.codeFont());
         ui.put("FeatherWand.zoom", style.zoom());
-        Color accent = style.accent();
-        Color background = ThemeColors.canvas();
-        while (ThemeColors.contrastRatio(accent, background) < 4.5) {
+        Color accent = style.theme().takesAccent() ? style.accent()
+                : ThemeColors.themeColor("Component.accentColor", style.accent());
+        Color[] surfaces = {ThemeColors.canvas(), ThemeColors.themeColor("Panel.background", ThemeColors.canvas()),
+                ThemeColors.themeColor("Tree.background", ThemeColors.canvas())};
+        for (int step = 0; step < 100 && !readable(accent, surfaces); step++) {
             accent = ThemeColors.blend(style.dark() ? Color.WHITE : Color.BLACK, accent, 0.12f);
         }
         var highlight = new ColorUIResource(accent);
@@ -128,6 +131,19 @@ final class Workspace {
                 "TabbedPane.underlineColor", "TabbedPane.selectedForeground", "CheckBox.icon.selectedBackground",
                 "CheckBox.icon.selectedBorderColor", "Slider.thumbColor", "Slider.trackValueColor"}) {
             ui.put(key, highlight);
+        }
+        ui.put("ToolBar.background", new ColorUIResource(ThemeColors.subtleSurface()));
+        ui.put("TableHeader.background", new ColorUIResource(ThemeColors.subtleSurface()));
+        if (!style.theme().takesAccent()) {
+            readableText(ui);
+            for (String prefix : new String[]{"Tree", "Table", "List"}) {
+                ui.put(prefix + ".selectionInactiveBackground", new ColorUIResource(ThemeColors.accentSoft()));
+                ui.put(prefix + ".selectionInactiveForeground", new ColorUIResource(ThemeColors.foreground()));
+            }
+            visibleBorders(ui);
+            controlStates(ui, accent);
+            readableButton(ui, "Button.");
+            readableButton(ui, "Button.default.");
         }
         ui.put("CheckBox.icon.checkmarkColor", new ColorUIResource(ThemeColors.onAccent()));
         for (String prefix : new String[]{"Tree", "Table", "List", "Menu", "MenuItem", "TextField", "ComboBox"}) {
@@ -149,10 +165,108 @@ final class Workspace {
         ui.put("TextComponent.arc", RADIUS_SMALL);
         ui.put("MenuItem.selectionArc", RADIUS_SMALL);
         ui.put("MenuItem.selectionInsets", new Insets(1, SPACE_1, 1, SPACE_1));
-        ui.put("ToolBar.background", new ColorUIResource(ThemeColors.subtleSurface()));
-        ui.put("TableHeader.background", new ColorUIResource(ThemeColors.subtleSurface()));
         ui.put("TitledBorder.titleColor", highlight);
         ui.put("TitledBorder.font", new FontUIResource(heading(style.font())));
+    }
+
+    private static boolean readable(Color color, Color... backgrounds) {
+        for (Color background : backgrounds) {
+            if (ThemeColors.contrastRatio(color, background) < 4.5) return false;
+        }
+        return true;
+    }
+
+    /** Several IDE palettes ship tree, button and disabled text that is too faint for JMeter's dense forms. */
+    private static void readableText(UIDefaults ui) {
+        // Selected rows and Feather Wand surfaces reuse the label color on an accent tint.
+        ui.put("Label.foreground", new ColorUIResource(
+                ThemeColors.readable(ThemeColors.foreground(), ThemeColors.selectedBackground())));
+        for (String prefix : new String[]{"Label", "Tree", "Table", "TableHeader", "List", "MenuBar", "Menu", "MenuItem",
+                "CheckBoxMenuItem", "RadioButtonMenuItem", "PopupMenu", "Button", "ToggleButton", "CheckBox", "RadioButton",
+                "ComboBox", "Spinner", "TextField", "FormattedTextField", "PasswordField", "TextArea", "TextPane",
+                "EditorPane", "TabbedPane", "ToolTip", "OptionPane"}) {
+            Color background = ui.getColor(prefix + ".background");
+            if (background == null) background = ThemeColors.themeColor("Panel.background", ThemeColors.canvas());
+            Color foreground = ui.getColor(prefix + ".foreground");
+            if (foreground != null) {
+                ui.put(prefix + ".foreground", new ColorUIResource(ThemeColors.readable(foreground, background)));
+            }
+            for (String state : new String[]{".disabledForeground", ".disabledText", ".inactiveForeground",
+                    ".acceleratorForeground"}) {
+                Color muted = ui.getColor(prefix + state);
+                if (muted == null) continue;
+                Color text = ThemeColors.themeColor("Label.foreground", Color.GRAY);
+                for (int step = 1; step <= 20 && ThemeColors.contrastRatio(muted, background) < 3; step++) {
+                    muted = ThemeColors.blend(text, muted, 0.1f);
+                }
+                ui.put(prefix + state, new ColorUIResource(muted));
+            }
+        }
+    }
+
+    private static void readableButton(UIDefaults ui, String prefix) {
+        // FlatLaf paints the start and end colors instead of the background when a theme sets them.
+        Color fill = ui.getColor(prefix + "startBackground");
+        if (fill == null) fill = ui.getColor(prefix + "background");
+        Color text = ui.getColor(prefix + "foreground");
+        if (fill == null || text == null) return;
+        text = ThemeColors.readable(text, fill);
+        ui.put(prefix + "foreground", new ColorUIResource(text));
+        // Adjust the fill, not the text: a state text color would override the label color of custom painted buttons.
+        Color away = ThemeColors.contrastRatio(text, Color.BLACK) > ThemeColors.contrastRatio(text, Color.WHITE)
+                ? Color.BLACK : Color.WHITE;
+        for (String state : new String[]{"focused", "hover", "pressed"}) {
+            Color raw = ui.getColor(prefix + state + "Background");
+            if (raw == null) continue;
+            // FlatLaf derives state colors from the painted fill, so the raw value is not what shows.
+            Color painted = FlatUIUtils.deriveColor(raw, fill);
+            if (ThemeColors.contrastRatio(text, painted) >= 4.5) continue;
+            for (int step = 1; step <= 20 && ThemeColors.contrastRatio(text, painted) < 4.5; step++) {
+                painted = ThemeColors.blend(away, painted, 0.1f);
+            }
+            ui.put(prefix + state + "Background", new ColorUIResource(painted));
+        }
+    }
+
+    /** Some palettes draw field and button outlines in almost the panel color. */
+    private static void visibleBorders(UIDefaults ui) {
+        Color panel = ThemeColors.themeColor("Panel.background", ThemeColors.canvas());
+        for (String key : new String[]{"Component.borderColor", "Button.borderColor", "Button.startBorderColor",
+                "Button.endBorderColor", "ToggleButton.borderColor", "CheckBox.icon.borderColor", "Table.gridColor",
+                "Separator.foreground", "PopupMenu.borderColor"}) {
+            Color border = ui.getColor(key);
+            if (border == null) continue;
+            for (int step = 0; step < 20 && ThemeColors.contrastRatio(border, panel) < 1.5; step++) {
+                border = ThemeColors.blend(ThemeColors.foreground(), border, 0.1f);
+            }
+            ui.put(key, new ColorUIResource(border));
+        }
+    }
+
+    /** Each palette styles selected, hover and disabled controls differently, or not at all. */
+    private static void controlStates(UIDefaults ui, Color accent) {
+        Color panel = ThemeColors.themeColor("Panel.background", ThemeColors.canvas());
+        Color outline = ThemeColors.readable(ThemeColors.blend(ThemeColors.foreground(), panel, 0.5f), panel);
+        for (String icon : new String[]{"CheckBox.icon", "CheckBox.icon[filled]"}) {
+            ui.put(icon + ".background", new ColorUIResource(ThemeColors.canvas()));
+            ui.put(icon + ".borderColor", new ColorUIResource(outline));
+            for (String state : new String[]{".selected", ".focusedSelected", ".hoverSelected", ".pressedSelected"}) {
+                ui.put(icon + state + "Background", new ColorUIResource(accent));
+                ui.put(icon + state + "BorderColor", new ColorUIResource(accent));
+            }
+            for (String state : new String[]{".checkmarkColor", ".focusedCheckmarkColor"}) {
+                ui.put(icon + state, new ColorUIResource(ThemeColors.onAccent()));
+            }
+        }
+        for (String button : new String[]{"Button.toolbar", "ToggleButton.toolbar"}) {
+            ui.put(button + ".hoverBackground", new ColorUIResource(ThemeColors.hoverBackground()));
+            ui.put(button + ".pressedBackground", new ColorUIResource(ThemeColors.accentHover()));
+            ui.put(button + ".selectedBackground", new ColorUIResource(ThemeColors.accentSoft()));
+        }
+        var disabled = new ColorUIResource(ThemeColors.blend(ThemeColors.border(), panel, 0.6f));
+        for (String key : new String[]{"Component.disabledBorderColor", "Button.disabledBorderColor"}) {
+            ui.put(key, disabled);
+        }
     }
 
     private void plan(JTree tree) {

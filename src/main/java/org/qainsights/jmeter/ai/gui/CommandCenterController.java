@@ -256,8 +256,7 @@ final class CommandCenterController {
                     return;
                 }
             }
-            int iconSize = Math.round(UiTokens.DIALOG_HEADER_ICON_SIZE * UiTokens.zoom());
-            JButton btn = new JButton(BrandLogo.workspaceIcon("magnifyingglass", iconSize, ThemeColors.foreground()));
+            JButton btn = new ToolbarButton();
             btn.setActionCommand(ACTION_CMD);
             btn.setToolTipText("Super Key (" + CommandCenterConfig.shortcutHint() + ")");
             btn.getAccessibleContext().setAccessibleName("Super Key");
@@ -276,6 +275,15 @@ final class CommandCenterController {
             toolbarButton = btn;
             attachedToolbar = toolbar;
         });
+    }
+
+    /** Repaints its icon for the active theme, so it stays visible after a light or dark switch. */
+    static final class ToolbarButton extends JButton {
+        @Override public void updateUI() {
+            super.updateUI();
+            int size = Math.round(UiTokens.DIALOG_HEADER_ICON_SIZE * UiTokens.zoom());
+            setIcon(BrandLogo.workspaceIcon("magnifyingglass", size, ThemeColors.foreground()));
+        }
     }
 
     private static int insertPosition(Component[] components) {
