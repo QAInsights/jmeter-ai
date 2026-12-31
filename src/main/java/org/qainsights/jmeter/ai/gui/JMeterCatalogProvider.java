@@ -411,9 +411,19 @@ final class JMeterCatalogProvider {
                     "In Plan",
                     typeLabel,
                     icon,
-                    () -> selectNodeInTree(node)));
+                    () -> selectNodeInTree(node),
+                    planNodeIdentity(node)));
         }
         return out;
+    }
+
+    private static String planNodeIdentity(JMeterTreeNode node) {
+        StringBuilder path = new StringBuilder();
+        javax.swing.tree.TreeNode[] nodes = node.getPath();
+        for (int i = 1; i < nodes.length; i++) {
+            path.append('/').append(nodes[i - 1].getIndex(nodes[i]));
+        }
+        return System.identityHashCode(node) + ":" + path;
     }
 
     private static void selectNodeInTree(JMeterTreeNode node) {

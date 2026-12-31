@@ -288,17 +288,19 @@ class CommandCenterTest {
                 "HTTP Request", "Sampler", "org.apache.jmeter.protocol.http.control.gui.HttpTestSampleGui",
                 "http", SettingsIcon.RUN, c -> { });
         CommandPalette.Command planNode = CommandPalette.Command.planNode(
-                "HTTP Request", "In Plan", "HTTPSamplerProxy", SettingsIcon.SEARCH, () -> { });
-        List<CommandPalette.Command> all = List.of(element, planNode);
+                "HTTP Request", "In Plan", "HTTPSamplerProxy", SettingsIcon.SEARCH, () -> { }, "node-a");
+        CommandPalette.Command duplicatePlanNode = CommandPalette.Command.planNode(
+                "HTTP Request", "In Plan", "HTTPSamplerProxy", SettingsIcon.SEARCH, () -> { }, "node-b");
+        List<CommandPalette.Command> all = List.of(element, planNode, duplicatePlanNode);
 
         javax.swing.SwingUtilities.invokeAndWait(() -> {
-            CommandPalette.recordRecent(planNode);
+            CommandPalette.recordRecent(duplicatePlanNode);
             CommandPalette recent = new CommandPalette(null, all, true,
                     CommandCenterConfig.DialogStyle.FLOATING_SHADOW,
                     CommandCenterConfig.OpenMode.RECENT, false, null);
             try {
-                assertEquals(List.of(planNode), recent.visibleCommands(),
-                        "A recent plan-node navigation must not reopen as element insertion");
+                assertEquals(List.of(duplicatePlanNode), recent.visibleCommands(),
+                        "A recent plan-node navigation must keep its unique node identity");
             } finally {
                 recent.dispose();
             }

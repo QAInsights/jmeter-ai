@@ -122,7 +122,13 @@ final class CommandPalette extends JDialog {
         }
 
         static Command planNode(String title, String category, String aliases, Icon icon, Runnable action) {
-            return new Command(title, "", icon, action, Kind.PLAN_NODE, category, aliases, "", null);
+            return planNode(title, category, aliases, icon, action, "");
+        }
+
+        static Command planNode(String title, String category, String aliases, Icon icon, Runnable action,
+                                String nodeIdentity) {
+            return new Command(title, "", icon, action, Kind.PLAN_NODE, category, aliases,
+                    nodeIdentity == null ? "" : nodeIdentity, null);
         }
 
         static Command git(String title, String description, Icon icon, Runnable action) {
