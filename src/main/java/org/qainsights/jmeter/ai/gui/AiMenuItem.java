@@ -202,7 +202,32 @@ public class AiMenuItem extends JMenuItem implements ActionListener {
 
     private java.util.List<CommandPalette.Command> commandCenterChatCommands() {
         if (currentChatPanel != null) {
-            return currentChatPanel.paletteCommands();
+            AiChatPanel panel = currentChatPanel;
+            return panel.paletteCommands().stream()
+                    .map(cmd -> {
+                        if (cmd.action() == null) {
+                            return cmd;
+                        }
+                        Runnable original = cmd.action();
+                        return new CommandPalette.Command(
+                                cmd.title(),
+                                cmd.shortcut(),
+                                cmd.icon(),
+                                () -> {
+                                    if (!panel.isShowing()) {
+                                        openAiChatPanel();
+                                        SwingUtilities.invokeLater(original);
+                                    } else {
+                                        original.run();
+                                    }
+                                },
+                                cmd.kind(),
+                                cmd.category(),
+                                cmd.aliases(),
+                                cmd.elementClassName(),
+                                cmd.elementAction());
+                    })
+                    .toList();
         }
         javax.swing.JPopupMenu prefs = new javax.swing.JPopupMenu();
         prefs.add(PreferencesMenuBuilder.build(null));

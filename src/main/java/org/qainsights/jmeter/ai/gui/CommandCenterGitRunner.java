@@ -164,7 +164,7 @@ final class CommandCenterGitRunner {
         return new ArrayList<>(HISTORY);
     }
 
-    /** Tokenizes a shell-style command line preserving single- and double-quoted arguments. */
+    /** Tokenizes a shell-style command line preserving quoted, escaped, and empty quoted arguments. */
     static List<String> tokenize(String commandLine) {
         List<String> tokens = new ArrayList<>();
         if (commandLine == null || commandLine.isBlank()) {
@@ -172,26 +172,48 @@ final class CommandCenterGitRunner {
         }
         StringBuilder current = new StringBuilder();
         char quote = 0;
+        boolean hasToken = false;
         for (int i = 0; i < commandLine.length(); i++) {
             char ch = commandLine.charAt(i);
             if (quote != 0) {
+                if (ch == '\\' && quote == '"' && i + 1 < commandLine.length()) {
+                    char next = commandLine.charAt(i + 1);
+                    if (next == '"' || next == '\\') {
+                        current.append(next);
+                        i++;
+                        continue;
+                    }
+                }
                 if (ch == quote) {
                     quote = 0;
                 } else {
                     current.append(ch);
                 }
+            } else if (ch == '\\' && i + 1 < commandLine.length()) {
+                char next = commandLine.charAt(i + 1);
+                if (next == '"' || next == '\'' || next == '\\' || Character.isWhitespace(next)) {
+                    current.append(next);
+                    hasToken = true;
+                    i++;
+                } else {
+                    current.append(ch);
+                    hasToken = true;
+                }
             } else if (ch == '"' || ch == '\'') {
                 quote = ch;
+                hasToken = true;
             } else if (Character.isWhitespace(ch)) {
-                if (current.length() > 0) {
+                if (hasToken) {
                     tokens.add(current.toString());
                     current.setLength(0);
+                    hasToken = false;
                 }
             } else {
                 current.append(ch);
+                hasToken = true;
             }
         }
-        if (current.length() > 0) {
+        if (hasToken) {
             tokens.add(current.toString());
         }
         return tokens;
@@ -231,9 +253,10 @@ final class CommandCenterGitRunner {
         }
         String command = rawCommand.strip();
         String activePlanBefore = currentTestPlanFile();
+        File capturedStartDir = resolveStartDirectory();
         recordHistory(command);
         EXECUTOR.submit(() -> {
-            CommandResult result = execute(command);
+            CommandResult result = execute(command, capturedStartDir);
             if (result.success() && shouldReloadTestPlan(command)) {
                 reloadTestPlanSilently(activePlanBefore);
             }
@@ -253,16 +276,21 @@ final class CommandCenterGitRunner {
     record CommandResult(boolean success, String output) { }
 
     static CommandResult execute(String commandLine) {
+        return execute(commandLine, resolveStartDirectory());
+    }
+
+    static CommandResult execute(String commandLine, File suppliedStartDir) {
         List<String> tokens = tokenize(commandLine);
         if (tokens.isEmpty() || !"git".equalsIgnoreCase(tokens.get(0))) {
             return new CommandResult(false, "Command must start with 'git'.");
         }
+        tokens.set(0, "git");
         if (tokens.size() == 1) {
             return new CommandResult(false, "Specify a Git subcommand (for example: git status).");
         }
 
         String sub = tokens.get(1).toLowerCase(Locale.ROOT);
-        File startDir = resolveStartDirectory();
+        File startDir = suppliedStartDir != null ? suppliedStartDir : resolveStartDirectory();
 
         if ("jmeter-init".equals(sub)) {
             return runJMeterInit(startDir);
@@ -320,22 +348,29 @@ final class CommandCenterGitRunner {
     }
 
     static CommandResult runProcess(File workDir, List<String> args, long timeoutSeconds) {
+        Process process = null;
         try {
             ProcessBuilder pb = new ProcessBuilder(args);
             pb.directory(workDir);
             pb.redirectErrorStream(true);
-            pb.environment().put("GIT_TERMINAL_PROMPT", "0");
-            Process process = pb.start();
+            java.util.Map<String, String> env = pb.environment();
+            env.remove("GIT_DIR");
+            env.remove("GIT_WORK_TREE");
+            env.remove("GIT_INDEX_FILE");
+            env.remove("GIT_OBJECT_DIRECTORY");
+            env.put("GIT_TERMINAL_PROMPT", "0");
+            process = pb.start();
             // Close stdin immediately so non-interactive git commands never block waiting for input.
             try {
                 process.getOutputStream().close();
             } catch (Exception ignored) {
             }
 
+            Process started = process;
             StringBuilder out = new StringBuilder();
             Thread drainer = new Thread(() -> {
                 try (BufferedReader reader = new BufferedReader(
-                        new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
+                        new InputStreamReader(started.getInputStream(), StandardCharsets.UTF_8))) {
                     String line;
                     while ((line = reader.readLine()) != null) {
                         synchronized (out) {
@@ -353,8 +388,7 @@ final class CommandCenterGitRunner {
 
             boolean finished = process.waitFor(timeoutSeconds, TimeUnit.SECONDS);
             if (!finished) {
-                process.descendants().forEach(ProcessHandle::destroyForcibly);
-                process.destroyForcibly();
+                destroyProcessTree(process);
                 drainer.join(1000);
                 return new CommandResult(false, "Git command timed out after " + timeoutSeconds + "s.");
             }
@@ -368,9 +402,24 @@ final class CommandCenterGitRunner {
                 text = code == 0 ? "Done (no output)." : "Git exited with code " + code + ".";
             }
             return new CommandResult(code == 0, text);
+        } catch (InterruptedException e) {
+            destroyProcessTree(process);
+            Thread.currentThread().interrupt();
+            return new CommandResult(false, "Git command was interrupted.");
         } catch (Exception e) {
             return new CommandResult(false, "Could not run git: " + e.getMessage());
         }
+    }
+
+    private static void destroyProcessTree(Process process) {
+        if (process == null) {
+            return;
+        }
+        try {
+            process.descendants().forEach(ProcessHandle::destroyForcibly);
+        } catch (Exception ignored) {
+        }
+        process.destroyForcibly();
     }
 
     static boolean shouldReloadTestPlan(String commandLine) {

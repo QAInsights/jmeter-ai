@@ -206,6 +206,7 @@ final class CommandPalette extends JDialog {
     private List<String> gitHistory;
     private int gitHistoryIndex = -1;
     private String gitDraft = "";
+    private boolean explicitSelection;
 
     CommandPalette(Window owner, List<Command> commands) {
         this(owner, commands, false, CommandCenterConfig.DialogStyle.SHARP,
@@ -434,6 +435,7 @@ final class CommandPalette extends JDialog {
                     if (unifiedMode && (e.isControlDown() || e.isMetaDown())) {
                         toggleSelectedInBasket();
                     } else {
+                        explicitSelection = true;
                         runSelected();
                     }
                 }
@@ -774,6 +776,7 @@ final class CommandPalette extends JDialog {
     }
 
     private void refresh() {
+        explicitSelection = false;
         String raw = search.getText();
         String trimmed = raw == null ? "" : raw.strip();
         List<Match> next = List.of();
@@ -958,6 +961,7 @@ final class CommandPalette extends JDialog {
         int index = Math.max(0, Math.min(model.getSize() - 1, list.getSelectedIndex() + delta));
         list.setSelectedIndex(index);
         list.ensureIndexIsVisible(index);
+        explicitSelection = true;
     }
 
     /**
@@ -966,13 +970,35 @@ final class CommandPalette extends JDialog {
      * placeholders that should be inserted into the search box for editing.
      */
     static String resolveGitCommand(String typed, Command selectedCommand) {
+        return resolveGitCommand(typed, selectedCommand, false);
+    }
+
+    static String resolveGitCommand(String typed, Command selectedCommand, boolean explicitChoice) {
         if (selectedCommand != null && selectedCommand.kind() == Kind.GIT) {
             String candidate = selectedCommand.aliases();
-            if (isGitTemplate(candidate)) {
-                return null;
-            }
-            if (!candidate.isEmpty()) {
-                return candidate;
+            if (explicitChoice) {
+                if (isGitTemplate(candidate)) {
+                    return null;
+                }
+                if (!candidate.isEmpty()) {
+                    return candidate;
+                }
+            } else if (!candidate.isEmpty()) {
+                List<String> typedTokens = CommandCenterGitRunner.tokenize(typed);
+                List<String> candTokens = CommandCenterGitRunner.tokenize(candidate);
+                if (typedTokens.size() == 1) {
+                    return isGitTemplate(candidate) ? null : candidate;
+                }
+                if (typedTokens.size() == 2 && candTokens.size() >= 2) {
+                    String typedSub = typedTokens.get(1).toLowerCase(Locale.ROOT);
+                    String candSub = candTokens.get(1).toLowerCase(Locale.ROOT);
+                    if (isGitTemplate(candidate) && candSub.startsWith(typedSub)) {
+                        return null;
+                    }
+                    if (candSub.startsWith(typedSub) && candSub.length() > typedSub.length()) {
+                        return candidate;
+                    }
+                }
             }
         }
         return typed;
@@ -983,6 +1009,11 @@ final class CommandPalette extends JDialog {
     }
 
     private void runSelected() {
+        try {
+            countSpinner.commitEdit();
+        } catch (java.text.ParseException ignored) {
+            // Preserve last valid spinner value if editor text cannot be parsed.
+        }
         int copies = (Integer) countSpinner.getValue();
         String typed = search.getText() == null ? "" : search.getText().strip();
 
@@ -990,7 +1021,7 @@ final class CommandPalette extends JDialog {
         if (unifiedMode && CommandCenterGitRunner.isGitQuery(typed)) {
             Match selected = list.getSelectedValue();
             Command selectedCmd = selected != null ? selected.command() : null;
-            String toRun = resolveGitCommand(typed, selectedCmd);
+            String toRun = resolveGitCommand(typed, selectedCmd, explicitSelection);
             if (toRun == null && selectedCmd != null) {
                 search.setText(selectedCmd.aliases());
                 search.setCaretPosition(search.getText().length());

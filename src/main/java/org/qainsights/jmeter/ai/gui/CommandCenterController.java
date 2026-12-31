@@ -394,7 +394,8 @@ final class CommandCenterController {
                 continue;
             }
             String desc = CommandIntellisenseProvider.getDescription(cmd);
-            boolean prefill = "@sla".equals(cmd) || "@this".equals(cmd) || "@testplan".equals(cmd);
+            boolean prefill = "@sla".equals(cmd) || "@this".equals(cmd) || "@testplan".equals(cmd)
+                    || "@prompts".equals(cmd) || "@skills".equals(cmd);
             list.add(CommandPalette.Command.featherWand(
                     cmd + (desc.isEmpty() ? "" : " — " + desc),
                     "",

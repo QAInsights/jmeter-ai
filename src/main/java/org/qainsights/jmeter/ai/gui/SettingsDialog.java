@@ -408,6 +408,8 @@ final class SettingsDialog extends DsDialog {
         enabledBox.getAccessibleContext().setAccessibleName("Super Key");
         enabledBox.addActionListener(event -> {
             boolean enabled = enabledBox.isSelected();
+            String previous = org.qainsights.jmeter.ai.utils.AiConfig.getProperty(
+                    CommandCenterConfig.ENABLED_KEY, Boolean.toString(!enabled));
             java.util.LinkedHashMap<String, String> values = new java.util.LinkedHashMap<>();
             values.put(CommandCenterConfig.ENABLED_KEY, Boolean.toString(enabled));
             try {
@@ -421,6 +423,7 @@ final class SettingsDialog extends DsDialog {
                         ? org.qainsights.jmeter.ai.telemetry.TelemetryFeature.PREF_COMMAND_CENTER_ON
                         : org.qainsights.jmeter.ai.telemetry.TelemetryFeature.PREF_COMMAND_CENTER_OFF);
             } catch (java.io.IOException ex) {
+                org.apache.jmeter.util.JMeterUtils.setProperty(CommandCenterConfig.ENABLED_KEY, previous);
                 enabledBox.setSelected(!enabled);
                 customize.setEnabled(!enabled);
                 org.qainsights.jmeter.ai.gui.ds.DsToast.error(dialogParent,

@@ -130,6 +130,10 @@ class CommandCenterTest {
 
         assertEquals(List.of("git", "commit", "-m", "Add login test"),
                 CommandCenterGitRunner.tokenize("git commit -m \"Add login test\""));
+        assertEquals(List.of("git", "commit", "-m", "Fix \"login\" bug"),
+                CommandCenterGitRunner.tokenize("git commit -m \"Fix \\\"login\\\" bug\""));
+        assertEquals(List.of("git", "commit", "--allow-empty", "-m", ""),
+                CommandCenterGitRunner.tokenize("git commit --allow-empty -m \"\""));
         assertTrue(CommandCenterGitRunner.shouldReloadTestPlan("git switch main"));
         assertTrue(CommandCenterGitRunner.shouldReloadTestPlan("git checkout feature/load"));
         assertFalse(CommandCenterGitRunner.shouldReloadTestPlan("git status"));
@@ -290,6 +294,8 @@ class CommandCenterTest {
 
         assertEquals("git jmeter-snapshot", CommandPalette.resolveGitCommand("git jmeter", concrete));
         assertNull(CommandPalette.resolveGitCommand("git switch", template));
+        assertEquals("git status -s", CommandPalette.resolveGitCommand("git status -s", concrete, false));
+        assertEquals("git jmeter-snapshot", CommandPalette.resolveGitCommand("git status -s", concrete, true));
         assertTrue(CommandPalette.isGitTemplate("git commit -m \"message\""));
     }
 
