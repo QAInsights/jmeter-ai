@@ -4,6 +4,8 @@ import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
+import java.awt.GridBagConstraints;
+import java.awt.GridBagLayout;
 import java.awt.Window;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyAdapter;
@@ -13,7 +15,6 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
-import javax.swing.BoxLayout;
 import javax.swing.JCheckBox;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
@@ -51,15 +52,14 @@ final class CommandCenterSettingsDialog extends DsDialog {
         this.propertiesPath = propertiesPath;
         this.capturedShortcutProp = AiConfig.getProperty(CommandCenterConfig.SHORTCUT_KEY, "").trim();
 
-        JPanel form = new JPanel();
-        form.setLayout(new BoxLayout(form, BoxLayout.Y_AXIS));
+        JPanel form = new JPanel(new GridBagLayout());
         form.setOpaque(false);
 
         // 1. On open mode
         openModeCombo = new FieldComboBox<>(CommandCenterConfig.OpenMode.values(), m -> m.label);
         openModeCombo.setSelectedItem(CommandCenterConfig.openMode());
         openModeCombo.getAccessibleContext().setAccessibleName("On open");
-        form.add(fieldRow("On open",
+        addFormRow(form, fieldRow("On open",
                 "Open as a blank launcher, with recent items, or fully expanded.",
                 new DsField(openModeCombo)));
 
@@ -67,7 +67,7 @@ final class CommandCenterSettingsDialog extends DsDialog {
         styleCombo = new FieldComboBox<>(CommandCenterConfig.DialogStyle.values(), s -> s.label);
         styleCombo.setSelectedItem(CommandCenterConfig.dialogStyle());
         styleCombo.getAccessibleContext().setAccessibleName("Design");
-        form.add(fieldRow("Design",
+        addFormRow(form, fieldRow("Design",
                 "Visual style for Super Key (Floating, Pill, or Sharp).",
                 new DsField(styleCombo)));
 
@@ -103,7 +103,8 @@ final class CommandCenterSettingsDialog extends DsDialog {
         });
         DsButton resetShortcut = new DsButton("Reset", DsButton.Kind.OUTLINED).compact();
         resetShortcut.addActionListener(e -> {
-            capturedShortcutProp = "";
+            capturedShortcutProp = CommandCenterConfig.toPropertyString(
+                    CommandCenterConfig.defaultShortcut(isMac));
             shortcutField.setText(CommandCenterConfig.formatShortcut(
                     CommandCenterConfig.defaultShortcut(isMac), isMac));
         });
@@ -111,7 +112,7 @@ final class CommandCenterSettingsDialog extends DsDialog {
         shortcutRow.setOpaque(false);
         shortcutRow.add(new DsField(shortcutField));
         shortcutRow.add(resetShortcut);
-        form.add(fieldRow("Global shortcut",
+        addFormRow(form, fieldRow("Global shortcut",
                 "Click the box and press a key combination to customize the shortcut.",
                 shortcutRow));
 
@@ -119,7 +120,7 @@ final class CommandCenterSettingsDialog extends DsDialog {
         toolbarBox = new DsCheckBox();
         toolbarBox.setSelected(CommandCenterConfig.isToolbarButtonEnabled());
         toolbarBox.getAccessibleContext().setAccessibleName("Show toolbar button");
-        form.add(fieldRow("Toolbar button",
+        addFormRow(form, fieldRow("Toolbar button",
                 "Show the quick-launch search icon on JMeter's main toolbar.",
                 toolbarBox));
 
@@ -128,9 +129,15 @@ final class CommandCenterSettingsDialog extends DsDialog {
         aliasesField.setText(AiConfig.getProperty(CommandCenterConfig.ALIASES_KEY, "").trim());
         aliasesField.setToolTipText("Semicolon-separated alias,target pairs (e.g. tg,thread group;api,http request)");
         aliasesField.getAccessibleContext().setAccessibleName("Custom search aliases");
-        form.add(fieldRow("Custom aliases",
+        addFormRow(form, fieldRow("Custom aliases",
                 "Semicolon-separated alias,target pairs merged with built-in shorthands (tg, http, csv, vrt…).",
                 new DsField(aliasesField)));
+        GridBagConstraints glueConstraints = new GridBagConstraints();
+        glueConstraints.gridx = 0;
+        glueConstraints.gridy = form.getComponentCount();
+        glueConstraints.weighty = 1;
+        glueConstraints.fill = GridBagConstraints.BOTH;
+        form.add(Box.createVerticalGlue(), glueConstraints);
 
         DsButton cancel = new DsButton("Cancel", DsButton.Kind.OUTLINED).compact();
         cancel.addActionListener(e -> dispose());
@@ -154,10 +161,29 @@ final class CommandCenterSettingsDialog extends DsDialog {
         setMinimumSize(new Dimension(440, 340));
         pack();
         int maxW = Math.round(520 * UiTokens.zoom());
-        if (getWidth() > maxW) {
-            setSize(maxW, getHeight());
+        // Wrapped descriptions only know their required height after the real width is allocated.
+        // Repack against the width-capped size so all rows fit instead of being compressed away.
+        for (int pass = 0; pass < 3; pass++) {
+            validate();
+            Dimension preferred = getPreferredSize();
+            int width = Math.min(maxW, Math.max(440, preferred.width));
+            int height = Math.max(340, preferred.height);
+            if (getWidth() == width && getHeight() == height) {
+                break;
+            }
+            setSize(width, height);
         }
-        setLocationRelativeTo(owner);
+        centerOnOwnerWhenOpened();
+    }
+
+    private static void addFormRow(JPanel form, JComponent row) {
+        GridBagConstraints constraints = new GridBagConstraints();
+        constraints.gridx = 0;
+        constraints.gridy = form.getComponentCount();
+        constraints.weightx = 1;
+        constraints.fill = GridBagConstraints.HORIZONTAL;
+        constraints.anchor = GridBagConstraints.NORTH;
+        form.add(row, constraints);
     }
 
     private static JComponent fieldRow(String titleText, String descText, JComponent control) {
@@ -168,7 +194,11 @@ final class CommandCenterSettingsDialog extends DsDialog {
         JPanel words = new JPanel(new BorderLayout(0, UiTokens.SPACE_1));
         words.setOpaque(false);
         words.add(title, BorderLayout.NORTH);
-        words.add(new DsDescription(descText), BorderLayout.CENTER);
+        DsDescription description = new DsDescription(descText);
+        // Long one-line JTextArea preferences otherwise make the dialog pack very wide; the width cap
+        // then leaves too little height for the wrapped rows. A bounded column count keeps pack honest.
+        description.setColumns(24);
+        words.add(description, BorderLayout.CENTER);
 
         JPanel right = new JPanel(new BorderLayout());
         right.setOpaque(false);
@@ -197,6 +227,11 @@ final class CommandCenterSettingsDialog extends DsDialog {
         values.put(CommandCenterConfig.TOOLBAR_KEY, Boolean.toString(toolbarBox.isSelected()));
         values.put(CommandCenterConfig.ALIASES_KEY, aliasesField.getText().trim());
 
+        LinkedHashMap<String, String> previousRuntime = new LinkedHashMap<>();
+        for (String key : values.keySet()) {
+            previousRuntime.put(key, CommandCenterConfig.runtimeProperty(key));
+        }
+
         try {
             UserPropertiesWriter.apply(propertiesPath, values);
             CommandCenterController controller = CommandCenterController.current();
@@ -207,6 +242,7 @@ final class CommandCenterSettingsDialog extends DsDialog {
             }
             dispose();
         } catch (IOException ex) {
+            previousRuntime.forEach(CommandCenterConfig::restoreRuntimeProperty);
             DsToast.error(this, "Could not save Super Key preferences to user.properties:\n" + ex.getMessage());
         }
     }

@@ -32,6 +32,7 @@ import org.apache.jmeter.gui.tree.JMeterTreeModel;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.apache.jmeter.gui.util.MenuFactory;
 import org.qainsights.jmeter.ai.gui.desktop.WorkspaceIcons;
+import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -81,7 +82,8 @@ final class JMeterCatalogProvider {
     }
 
     private record ElementCommandsCache(
-            Map<String, String> aliases, int iconSize, List<CommandPalette.Command> commands) { }
+            Map<String, String> aliases, int iconSize, String themeKey,
+            List<CommandPalette.Command> commands) { }
 
     private static List<ElementEntry> cachedElements;
     private static List<ActionEntry> cachedReflectiveActions;
@@ -287,7 +289,9 @@ final class JMeterCatalogProvider {
         int iconSize = Math.round(UiTokens.COMPOSER_MENU_ICON * UiTokens.zoom());
         Map<String, String> normalizedAliases = aliases == null ? Map.of() : aliases;
         ElementCommandsCache cache = cachedElementCommands;
-        if (cache != null && cache.iconSize() == iconSize && cache.aliases().equals(normalizedAliases)) {
+        String themeKey = ThemeColors.isDark() + ":" + ThemeColors.accent().getRGB();
+        if (cache != null && cache.iconSize() == iconSize && cache.aliases().equals(normalizedAliases)
+                && cache.themeKey().equals(themeKey)) {
             return cache.commands();
         }
         List<CommandPalette.Command> out = new ArrayList<>();
@@ -303,28 +307,38 @@ final class JMeterCatalogProvider {
                     count -> CommandCenterInjector.inject(entry.className(), count)));
         }
         List<CommandPalette.Command> snapshot = List.copyOf(out);
-        cachedElementCommands = new ElementCommandsCache(Map.copyOf(normalizedAliases), iconSize, snapshot);
+        cachedElementCommands = new ElementCommandsCache(
+                Map.copyOf(normalizedAliases), iconSize, themeKey, snapshot);
         return snapshot;
     }
 
     private static String buildElementSearchAliases(ElementEntry entry, Map<String, String> aliases) {
-        StringBuilder sb = new StringBuilder();
-        sb.append(entry.categoryLabel()).append(' ');
+        StringBuilder primary = new StringBuilder();
+        StringBuilder secondary = new StringBuilder();
         String simple = entry.className();
         int dot = simple.lastIndexOf('.');
-        if (dot >= 0 && dot + 1 < simple.length()) {
-            sb.append(simple.substring(dot + 1)).append(' ');
-        }
+        String simpleName = dot >= 0 && dot + 1 < simple.length() ? simple.substring(dot + 1) : simple;
         if (aliases != null && !aliases.isEmpty()) {
             String lowerName = entry.name().toLowerCase(Locale.ROOT);
             String lowerClass = entry.className().toLowerCase(Locale.ROOT);
+            String lowerSimple = simpleName.toLowerCase(Locale.ROOT);
             for (Map.Entry<String, String> alias : aliases.entrySet()) {
                 String target = alias.getValue();
-                if (lowerName.contains(target) || lowerClass.contains(target)) {
-                    sb.append(alias.getKey()).append(' ');
+                boolean exactTarget = lowerName.equals(target) || lowerSimple.equals(target);
+                if (exactTarget) {
+                    primary.append(alias.getKey()).append(' ');
+                } else if (lowerName.contains(target) || lowerClass.contains(target)) {
+                    secondary.append(alias.getKey()).append(' ');
                 }
             }
         }
+        StringBuilder sb = new StringBuilder();
+        sb.append(primary);
+        sb.append(entry.categoryLabel()).append(' ');
+        if (!simpleName.isBlank()) {
+            sb.append(simpleName).append(' ');
+        }
+        sb.append(secondary);
         return sb.toString().strip();
     }
 

@@ -72,6 +72,9 @@ final class CommandCenterInjector {
                 continue;
             }
             try {
+                // Flush the visible editor before clearGui() reuses JMeter's shared editor component.
+                // This must happen for every class/copy, not only once before the batch.
+                gui.updateCurrentNode();
                 TestElement probe = gui.createTestElement(className);
                 if (probe == null) {
                     log.warn("Could not instantiate JMeter element '{}'", className);
@@ -84,6 +87,9 @@ final class CommandCenterInjector {
                     continue;
                 }
                 for (int i = 0; i < copies; i++) {
+                    if (i > 0) {
+                        gui.updateCurrentNode();
+                    }
                     TestElement instance = (i == 0) ? probe : gui.createTestElement(className);
                     if (instance == null) {
                         continue;
@@ -95,6 +101,10 @@ final class CommandCenterInjector {
                     if (gui.getNamingPolicy() != null) {
                         gui.getNamingPolicy().nameOnCreation(created);
                     }
+                    // Match JMeter's AddToTree flow: select each new node before creating another.
+                    // Otherwise the next updateCurrentNode() can flush the new element's default GUI
+                    // state into the previously selected node and overwrite its user-configured fields.
+                    revealAndSelect(gui, created);
                     lastInserted = created;
                     totalAdded++;
                 }

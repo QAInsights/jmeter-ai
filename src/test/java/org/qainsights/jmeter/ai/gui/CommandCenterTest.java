@@ -177,6 +177,7 @@ class CommandCenterTest {
 
         javax.swing.SwingUtilities.invokeAndWait(() -> {
             CommandCenterSettingsDialog dialog = new CommandCenterSettingsDialog(null, props);
+            assertCommandCenterSettingsRowsFit(dialog);
             dialog.openModeCombo().setSelectedItem(CommandCenterConfig.OpenMode.RECENT);
             dialog.styleCombo().setSelectedItem(CommandCenterConfig.DialogStyle.PILL);
             dialog.toolbarBox().setSelected(false);
@@ -226,6 +227,81 @@ class CommandCenterTest {
                     CommandCenterConfig.OpenMode.EXPANDED, false, null);
             assertEquals(2, expanded.visibleCommands().size());
             expanded.dispose();
+        });
+    }
+
+
+    @Test
+    void recordedShortcutKeyTokensRoundTripThroughParser() {
+        int[] keyCodes = {
+                KeyEvent.VK_NUMPAD1,
+                KeyEvent.VK_ADD,
+                KeyEvent.VK_PRINTSCREEN,
+                KeyEvent.VK_OPEN_BRACKET,
+                KeyEvent.VK_P
+        };
+        for (int keyCode : keyCodes) {
+            KeyStroke stroke = KeyStroke.getKeyStroke(keyCode, InputEvent.CTRL_DOWN_MASK);
+            String serialized = CommandCenterConfig.toPropertyString(stroke);
+            KeyStroke parsed = CommandCenterConfig.parseShortcutExact(serialized);
+            assertNotNull(parsed, serialized + " should parse");
+            assertEquals(keyCode, parsed.getKeyCode(), serialized);
+            assertEquals(InputEvent.CTRL_DOWN_MASK,
+                    parsed.getModifiers() & InputEvent.CTRL_DOWN_MASK, serialized);
+        }
+    }
+
+    @Test
+    void exactShortcutParsingPreservesRecordedPhysicalModifiers() {
+        KeyStroke parsed = CommandCenterConfig.parseShortcutExact("ctrl+p");
+        assertNotNull(parsed);
+        assertEquals(KeyEvent.VK_P, parsed.getKeyCode());
+        assertEquals(InputEvent.CTRL_DOWN_MASK, parsed.getModifiers() & InputEvent.CTRL_DOWN_MASK);
+        assertEquals(0, parsed.getModifiers() & InputEvent.META_DOWN_MASK);
+
+        KeyStroke legacyPortable = CommandCenterConfig.parseShortcut("ctrl+p", true);
+        assertNotNull(legacyPortable);
+        assertEquals(InputEvent.META_DOWN_MASK,
+                legacyPortable.getModifiers() & InputEvent.META_DOWN_MASK,
+                "Only legacy portable values use the macOS ctrl/cmd smart swap");
+    }
+
+    @Test
+    void exactBuiltInAliasOutranksTitlePrefixSiblings() {
+        CommandPalette.Command auth = CommandPalette.Command.element(
+                "HTTP Authorization Manager", "Config", "org.apache.jmeter.protocol.http.gui.AuthPanel",
+                "Config AuthPanel", SettingsIcon.RUN, c -> { });
+        CommandPalette.Command graphQl = CommandPalette.Command.element(
+                "GraphQL HTTP Request", "Sampler", "org.apache.jmeter.protocol.http.control.gui.GraphQLHTTPSamplerGui",
+                "Sampler GraphQLHTTPSamplerGui http", SettingsIcon.RUN, c -> { });
+        CommandPalette.Command request = CommandPalette.Command.element(
+                "HTTP Request", "Sampler", "org.apache.jmeter.protocol.http.control.gui.HttpTestSampleGui",
+                "http Sampler HttpTestSampleGui", SettingsIcon.RUN, c -> { });
+
+        List<CommandPalette.Command> ranked = CommandPalette.filter(List.of(auth, graphQl, request), "http");
+        assertEquals(request, ranked.get(0), "The built-in http alias should select HTTP Request first");
+    }
+
+    @Test
+    void recentCommandsResolveByKindIdentityBeforeTitle() throws Exception {
+        CommandPalette.Command element = CommandPalette.Command.element(
+                "HTTP Request", "Sampler", "org.apache.jmeter.protocol.http.control.gui.HttpTestSampleGui",
+                "http", SettingsIcon.RUN, c -> { });
+        CommandPalette.Command planNode = CommandPalette.Command.planNode(
+                "HTTP Request", "In Plan", "HTTPSamplerProxy", SettingsIcon.SEARCH, () -> { });
+        List<CommandPalette.Command> all = List.of(element, planNode);
+
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            CommandPalette.recordRecent(planNode);
+            CommandPalette recent = new CommandPalette(null, all, true,
+                    CommandCenterConfig.DialogStyle.FLOATING_SHADOW,
+                    CommandCenterConfig.OpenMode.RECENT, false, null);
+            try {
+                assertEquals(List.of(planNode), recent.visibleCommands(),
+                        "A recent plan-node navigation must not reopen as element insertion");
+            } finally {
+                recent.dispose();
+            }
         });
     }
 
@@ -414,6 +490,14 @@ class CommandCenterTest {
                         java.awt.event.KeyEvent.CHAR_UNDEFINED);
                 assertEquals(1, spinner.getValue());
 
+                // A typed-but-uncommitted count is committed before keyboard adjustment.
+                editor.getTextField().setText("5");
+                fireKey(editor.getTextField(), 0, java.awt.event.KeyEvent.VK_UP,
+                        java.awt.event.KeyEvent.CHAR_UNDEFINED);
+                assertEquals(6, spinner.getValue());
+                editor.getTextField().setText("1");
+                spinner.setValue(1);
+
                 // InputMap bindings exist on search for Alt/Ctrl/Meta+Up/Down and Shift+Tab
                 javax.swing.InputMap im = search.getInputMap(javax.swing.JComponent.WHEN_FOCUSED);
                 assertEquals("superkey.qty.inc", im.get(javax.swing.KeyStroke.getKeyStroke(
@@ -455,6 +539,40 @@ class CommandCenterTest {
         JMeterCatalogProvider.elementCommands(aliasesB);
         assertEquals(aliasesB, JMeterCatalogProvider.cachedElementAliasesForTest(),
                 "Changed aliases should invalidate and refresh memoized element commands");
+    }
+
+    private static void assertCommandCenterSettingsRowsFit(CommandCenterSettingsDialog dialog) {
+        dialog.validate();
+        javax.swing.JPanel form = findGridBagForm(dialog.getContentPane());
+        assertNotNull(form, "Customize dialog form should use the bounded row layout");
+        int rows = 0;
+        for (java.awt.Component component : form.getComponents()) {
+            if (!(component instanceof javax.swing.JPanel)) {
+                continue;
+            }
+            rows++;
+            assertEquals(component.getPreferredSize().height, component.getHeight(),
+                    "Customize rows must not be vertically compressed");
+        }
+        assertEquals(5, rows, "Customize dialog should lay out all five preference rows");
+        assertTrue(dialog.getHeight() >= dialog.getPreferredSize().height,
+                "Dialog height should include the wrapped row heights");
+    }
+
+    private static javax.swing.JPanel findGridBagForm(java.awt.Container root) {
+        for (java.awt.Component comp : root.getComponents()) {
+            if (comp instanceof javax.swing.JPanel panel
+                    && panel.getLayout() instanceof java.awt.GridBagLayout) {
+                return panel;
+            }
+            if (comp instanceof java.awt.Container nested) {
+                javax.swing.JPanel found = findGridBagForm(nested);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
     }
 
     private static <T> T findFirst(java.awt.Container root, Class<T> type) {

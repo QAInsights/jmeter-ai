@@ -510,9 +510,34 @@ final class CommandPalette extends JDialog {
         }
         RECENT_TITLES.remove(title);
         RECENT_TITLES.addFirst(title);
+        trimRecents();
+    }
+
+    static synchronized void recordRecent(Command command) {
+        if (command == null || command.title().isBlank()) {
+            return;
+        }
+        String key = recentKey(command);
+        RECENT_TITLES.remove(key);
+        RECENT_TITLES.addFirst(key);
+        trimRecents();
+    }
+
+    private static void trimRecents() {
         while (RECENT_TITLES.size() > MAX_RECENT) {
             RECENT_TITLES.removeLast();
         }
+    }
+
+    private static String recentKey(Command command) {
+        return command.kind() + "\u001f" + command.elementClassName()
+                + "\u001f" + command.aliases() + "\u001f" + command.title();
+    }
+
+    private static boolean matchesRecentKey(String stored, Command command) {
+        return stored.indexOf('\u001f') >= 0
+                ? stored.equals(recentKey(command))
+                : command.title().equals(stored);
     }
 
     static synchronized List<String> recentTitles() {
@@ -658,7 +683,24 @@ final class CommandPalette extends JDialog {
             String title = entry.titleLower();
             BitSet positions = new BitSet();
             int score = score(title, needle, positions);
-            if (score == Integer.MAX_VALUE && !entry.aliasesLower().isEmpty()) {
+            boolean exactAlias = !entry.aliasesLower().isEmpty()
+                    && containsExactToken(entry.aliasesLower(), needle);
+            boolean primaryAlias = exactAlias && startsWithExactToken(entry.aliasesLower(), needle);
+            if (title.equals(needle)) {
+                score = -3;
+            } else if (primaryAlias) {
+                // Exact shorthand targets (for example http -> HTTP Request) outrank broader
+                // title-prefix siblings such as GraphQL HTTP Request or HTTP Authorization Manager.
+                score = -2;
+                if (score(title, needle, new BitSet()) == 3) {
+                    positions.clear();
+                }
+            } else if (score == Integer.MAX_VALUE && exactAlias) {
+                // Broad shorthand matches (for example setUp Thread Group for tg) remain searchable
+                // but must not outrank exact element names or plain title matches.
+                score = 1;
+                positions.clear();
+            } else if (score == Integer.MAX_VALUE && !entry.aliasesLower().isEmpty()) {
                 BitSet aliasBits = new BitSet();
                 int aliasScore = score(entry.aliasesLower(), needle, aliasBits);
                 if (aliasScore <= 2) {
@@ -675,6 +717,30 @@ final class CommandPalette extends JDialog {
         }
         scored.sort(Comparator.comparingInt(Match::score));
         return scored;
+    }
+
+    private static boolean startsWithExactToken(String text, String needle) {
+        return text != null && needle != null && !needle.isEmpty()
+                && text.startsWith(needle)
+                && (text.length() == needle.length()
+                        || !Character.isLetterOrDigit(text.charAt(needle.length())));
+    }
+
+    private static boolean containsExactToken(String text, String needle) {
+        if (text == null || needle == null || needle.isEmpty()) {
+            return false;
+        }
+        int at = text.indexOf(needle);
+        while (at >= 0) {
+            int end = at + needle.length();
+            boolean startBoundary = at == 0 || !Character.isLetterOrDigit(text.charAt(at - 1));
+            boolean endBoundary = end == text.length() || !Character.isLetterOrDigit(text.charAt(end));
+            if (startBoundary && endBoundary) {
+                return true;
+            }
+            at = text.indexOf(needle, at + 1);
+        }
+        return false;
     }
 
     private enum KindScope {
@@ -764,9 +830,9 @@ final class CommandPalette extends JDialog {
             return List.of();
         }
         List<Match> out = new ArrayList<>();
-        for (String title : recent) {
+        for (String recentKey : recent) {
             for (Command cmd : commands) {
-                if (cmd.title().equals(title)) {
+                if (matchesRecentKey(recentKey, cmd)) {
                     out.add(new Match(cmd, 0, new BitSet()));
                     break;
                 }
@@ -876,10 +942,19 @@ final class CommandPalette extends JDialog {
                 "superkey.qty.focus");
     }
 
+    private void commitCountEdit() {
+        try {
+            countSpinner.commitEdit();
+        } catch (java.text.ParseException ignored) {
+            // Keep the last valid value when the editor text cannot be parsed.
+        }
+    }
+
     private boolean adjustCount(int delta) {
         if (!countSpinner.isVisible() || !countSpinner.isEnabled()) {
             return false;
         }
+        commitCountEdit();
         int current = ((Number) countSpinner.getValue()).intValue();
         int next = Math.max(1, Math.min(100, current + delta));
         countSpinner.setValue(next);
@@ -1009,12 +1084,8 @@ final class CommandPalette extends JDialog {
     }
 
     private void runSelected() {
-        try {
-            countSpinner.commitEdit();
-        } catch (java.text.ParseException ignored) {
-            // Preserve last valid spinner value if editor text cannot be parsed.
-        }
-        int copies = (Integer) countSpinner.getValue();
+        commitCountEdit();
+        int copies = ((Number) countSpinner.getValue()).intValue();
         String typed = search.getText() == null ? "" : search.getText().strip();
 
         // Git command execution: run concrete selected suggestion, or insert template for editing.
@@ -1037,7 +1108,7 @@ final class CommandPalette extends JDialog {
 
         // Pro multi-element basket insertion
         if (unifiedMode && !selectedBasket.isEmpty()) {
-            selectedBasket.forEach(c -> recordRecent(c.title()));
+            selectedBasket.forEach(CommandPalette::recordRecent);
             List<String> classNames = selectedBasket.stream()
                     .map(Command::elementClassName)
                     .filter(s -> !s.isEmpty())
@@ -1055,7 +1126,7 @@ final class CommandPalette extends JDialog {
         }
         Command command = selected.command();
         if (unifiedMode && command.kind() != Kind.ASK_AI) {
-            recordRecent(command.title());
+            recordRecent(command);
         }
         dispose();
         if (command.isElement() && command.elementAction() != null) {

@@ -3,6 +3,7 @@ package org.qainsights.jmeter.ai.gui;
 import java.awt.Toolkit;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
+import java.lang.reflect.Field;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -135,12 +136,36 @@ final class CommandCenterConfig {
         if ((mod & (InputEvent.META_DOWN_MASK | InputEvent.META_MASK)) != 0) sb.append("cmd+");
         if ((mod & (InputEvent.ALT_DOWN_MASK | InputEvent.ALT_MASK)) != 0) sb.append("alt+");
         if ((mod & (InputEvent.SHIFT_DOWN_MASK | InputEvent.SHIFT_MASK)) != 0) sb.append("shift+");
-        String key = KeyEvent.getKeyText(stroke.getKeyCode()).toLowerCase(Locale.ROOT).replace(' ', '_');
-        if (stroke.getKeyCode() == KeyEvent.VK_COMMA) {
-            key = ",";
-        }
-        sb.append(key);
+        sb.append(keyToken(stroke.getKeyCode()));
         return sb.toString();
+    }
+
+    /**
+     * Serializes the key in the same VK_* token vocabulary accepted by
+     * {@link KeyStroke#getKeyStroke(String)}. {@link KeyEvent#getKeyText(int)} is display text
+     * ("NumPad-1", "Print Screen") and does not round-trip through the parser.
+     */
+    private static String keyToken(int keyCode) {
+        if (keyCode == KeyEvent.VK_COMMA) {
+            return ",";
+        }
+        for (Field field : KeyEvent.class.getFields()) {
+            if (!field.getName().startsWith("VK_") || field.getType() != int.class) {
+                continue;
+            }
+            try {
+                if (field.getInt(null) == keyCode) {
+                    return field.getName().substring(3).toLowerCase(Locale.ROOT);
+                }
+            } catch (IllegalAccessException ignored) {
+                // Fall through to display-text normalization.
+            }
+        }
+        return KeyEvent.getKeyText(keyCode).toLowerCase(Locale.ROOT)
+                .replace("numpad-", "numpad")
+                .replace("numpad ", "")
+                .replace(" ", "")
+                .replace("-", "");
     }
 
     /** True when the standalone SuperKey plugin JAR is also loaded on the classpath. */
@@ -157,16 +182,25 @@ final class CommandCenterConfig {
     static KeyStroke globalShortcut() {
         boolean isMac = FeatherWandToolbar.isMac();
         String configured = AiConfig.getProperty(SHORTCUT_KEY, "");
-        if (configured == null || configured.isBlank()) {
-            configured = AiConfig.getProperty(LEGACY_SHORTCUT_KEY, "");
+        if (configured != null && !configured.isBlank()) {
+            // The recorder writes the physical keys pressed on this machine. Do not reinterpret
+            // Control as Command on macOS (or Meta as Ctrl elsewhere); that portability rule is
+            // only for legacy SuperKey properties below.
+            KeyStroke exact = parseShortcutExact(configured);
+            if (exact != null) {
+                return exact;
+            }
+            return defaultShortcut(isMac);
         }
-        if ((configured == null || configured.isBlank())) {
+
+        String legacy = AiConfig.getProperty(LEGACY_SHORTCUT_KEY, "");
+        if ((legacy == null || legacy.isBlank())) {
             String legacyCustom = AiConfig.getProperty(LEGACY_CUSTOM_KEY, "");
             if (legacyCustom != null && !legacyCustom.isBlank() && !legacyCustom.contains(",")) {
-                configured = legacyCustom;
+                legacy = legacyCustom;
             }
         }
-        KeyStroke parsed = parseShortcut(configured, isMac);
+        KeyStroke parsed = parseShortcut(legacy, isMac);
         if (parsed != null) {
             return parsed;
         }
@@ -179,17 +213,14 @@ final class CommandCenterConfig {
     }
 
     /**
-     * Parses a user shortcut like {@code ctrl+k}, {@code cmd+shift+k}, or {@code ctrl+,}
+     * Parses a legacy portable shortcut like {@code ctrl+k}, {@code cmd+shift+k}, or {@code ctrl+,}
      * with OS-aware smart-swapping between {@code cmd} and {@code ctrl}.
      */
     static KeyStroke parseShortcut(String raw, boolean isMac) {
-        if (raw == null || raw.isBlank()) {
+        String normalized = normalizeShortcut(raw);
+        if (normalized == null) {
             return null;
         }
-        String normalized = raw.trim().toLowerCase(Locale.ROOT)
-                .replace("+", " ")
-                .replace(",", " COMMA")
-                .replaceAll("\\s+", " ");
         if (isMac) {
             normalized = normalized
                     .replace("control", "meta")
@@ -200,6 +231,32 @@ final class CommandCenterConfig {
                     .replace("cmd", "ctrl")
                     .replace("meta", "ctrl");
         }
+        return parseNormalizedShortcut(raw, normalized);
+    }
+
+    /** Parses a shortcut recorded on this machine without legacy cross-platform modifier swapping. */
+    static KeyStroke parseShortcutExact(String raw) {
+        String normalized = normalizeShortcut(raw);
+        if (normalized == null) {
+            return null;
+        }
+        normalized = normalized
+                .replace("control", "ctrl")
+                .replace("cmd", "meta");
+        return parseNormalizedShortcut(raw, normalized);
+    }
+
+    private static String normalizeShortcut(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        return raw.trim().toLowerCase(Locale.ROOT)
+                .replace("+", " ")
+                .replace(",", " COMMA")
+                .replaceAll("\\s+", " ");
+    }
+
+    private static KeyStroke parseNormalizedShortcut(String raw, String normalized) {
         // KeyStroke.getKeyStroke requires uppercase key tokens (e.g. "ctrl K", "meta shift P").
         String[] parts = normalized.split(" ");
         StringBuilder spec = new StringBuilder();
@@ -316,6 +373,25 @@ final class CommandCenterConfig {
         map.put("udv", "user defined variables");
         map.put("debug", "debug sampler");
         return Map.copyOf(map);
+    }
+
+    /** Returns the live runtime property, distinguishing an absent value from an empty one. */
+    static String runtimeProperty(String key) {
+        java.util.Properties props = JMeterUtils.getJMeterProperties();
+        return props != null && props.containsKey(key) ? props.getProperty(key) : null;
+    }
+
+    /** Restores a live runtime property after a failed persistence write. */
+    static void restoreRuntimeProperty(String key, String previousValue) {
+        java.util.Properties props = JMeterUtils.getJMeterProperties();
+        if (props == null) {
+            return;
+        }
+        if (previousValue == null) {
+            props.remove(key);
+        } else {
+            JMeterUtils.setProperty(key, previousValue);
+        }
     }
 
     /** Convenience mask matching current OS menu shortcut key. */

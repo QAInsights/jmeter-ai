@@ -85,9 +85,10 @@ public final class WorkspaceIcons {
             new java.util.concurrent.ConcurrentHashMap<>();
 
     private static Icon cachedWorkspaceIcon(String iconName, int size) {
-        String key = iconName + ":" + size + ":" + ThemeColors.isDark();
+        Color tint = tint(iconName);
+        String key = iconName + ":" + size + ":" + ThemeColors.isDark() + ":" + tint.getRGB();
         return STATIC_ICON_CACHE.computeIfAbsent(key,
-                k -> BrandLogo.workspaceIcon(iconName, size, tint(iconName)));
+                k -> BrandLogo.workspaceIcon(iconName, size, tint));
     }
 
     /** Resolves a themed vector icon for a JMeter element class and MenuFactory category key. */
