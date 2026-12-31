@@ -326,9 +326,10 @@ final class CommandCenterGitRunner {
             router.addPostActionListener(
                     org.apache.jmeter.gui.action.CheckDirty.class,
                     event -> {
-                        if (org.apache.jmeter.gui.action.ActionNames.SUB_TREE_SAVED.equals(event.getActionCommand())
-                                || org.apache.jmeter.gui.action.ActionNames.SUB_TREE_LOADED
-                                        .equals(event.getActionCommand())) {
+                        if (org.apache.jmeter.gui.action.ActionNames.SUB_TREE_SAVED.equals(event.getActionCommand())) {
+                            captureSavedTestPlanBaseline(GuiPackage.getInstance());
+                        } else if (org.apache.jmeter.gui.action.ActionNames.SUB_TREE_LOADED
+                                .equals(event.getActionCommand())) {
                             // Loading queues an EDIT for the Test Plan before this event and a second
                             // EDIT for the first child after it. The nested invokeLater therefore runs
                             // after both selection writebacks instead of between them.
@@ -340,6 +341,33 @@ final class CommandCenterGitRunner {
             CLEAN_PLAN_TRACKING_REGISTERED.set(false);
             log.debug("Could not register clean test plan tracking", e);
         }
+    }
+
+    private static void captureSavedTestPlanBaseline(GuiPackage gui) {
+        if (gui == null || gui.getTreeModel() == null) {
+            cleanTestPlanBaseline = null;
+            return;
+        }
+        String path = gui.getTestPlanFile();
+        if (path == null || path.isBlank()) {
+            cleanTestPlanBaseline = null;
+            return;
+        }
+        CleanTestPlanBaseline captured = new CleanTestPlanBaseline(
+                path, -1L, -1L, snapshotTestPlanTree(gui));
+        cleanTestPlanBaseline = captured;
+        SwingUtilities.invokeLater(() -> {
+            // The save action closes its output stream before this queued task runs. Keep the tree
+            // captured at the save event so queued post-save edits cannot become part of the baseline.
+            if (cleanTestPlanBaseline != captured) {
+                return;
+            }
+            File file = new File(path);
+            if (file.isFile()) {
+                cleanTestPlanBaseline = new CleanTestPlanBaseline(
+                        path, file.lastModified(), file.length(), captured.tree());
+            }
+        });
     }
 
     private static void captureCleanTestPlanBaseline(GuiPackage gui) {
