@@ -375,7 +375,7 @@ Each service supports its own `*.system.prompt` property; tweak them in your pro
 
 Agent Mode also follows your global `AGENTS.md` instructions, read from `~/.jmeter-ai/AGENTS.md` on every run (the same location on Windows, macOS and Linux). Edit them in **Settings > Custom instructions (AGENTS.md)** or in any text editor; the file on disk is the source of truth. When the file is empty, the editor offers a starter template with example conventions and JMeter reference links, and **Reset to template** brings it back at any time. The agent's operating rules keep precedence, and only the first 16,384 characters go into the prompt. Clear the file to remove your instructions, or set the `jmeter.ai.agents.file` JVM system property to use another location.
 
-For deeper, task-specific playbooks, Agent Mode supports **Skills** (`SKILL.md` with YAML `name` and `description` frontmatter plus optional read-only `references/` files). Three curated built-in skills ship out of the box (`oauth2-token-refresh`, `load-profile-design`, and `groovy-jsr223-best-practices`), and custom skills live under `~/.jmeter-ai/skills/<name>/SKILL.md` (override with `jmeter.ai.skills.dir`). Manage skills in **Settings > Skills (SKILL.md)** — only a compact catalog of enabled skills goes into the system prompt, and the agent loads full instructions on demand via `load_skill` (and reference files via `read_skill_file`), or immediately when you mention `@skill:<name>`. Operating rules always keep precedence, and each loaded skill or reference is capped at 16,384 characters.
+For deeper, task-specific playbooks, Agent Mode supports **Skills** (`SKILL.md` with YAML `name` and `description` frontmatter plus optional read-only `references/` files). Three curated built-in skills ship out of the box (`oauth2-token-refresh`, `load-profile-design`, and `groovy-jsr223-best-practices`), and custom skills live under `~/.jmeter-ai/skills/<name>/SKILL.md` (override with `jmeter.ai.skills.dir`). Manage skills in **Settings > Skills (SKILL.md)**. Only a compact catalog of enabled skills goes into the system prompt, and the agent loads full instructions on demand via `load_skill` (and reference files via `read_skill_file`), or immediately when you mention `@skill:<name>`. Operating rules always keep precedence, and each loaded skill or reference is capped at 16,384 characters.
 
 ### Correlation Settings
 
@@ -946,7 +946,7 @@ See [Agent settings](docs/configuration.md#agent-settings) for approval defaults
 
 ### Available Tools
 
-The agent has 27 tools at its disposal. Jev Smart Routing can advertise a focused subset for one request, but all tools remain available through the standard fallback:
+The agent has up to 29 tools at its disposal. Jev Smart Routing can advertise a focused subset for one request, but all tools remain available through the standard fallback:
 
 **Read**
 
@@ -1006,6 +1006,13 @@ Before a plugin-initiated run, `run_test`, `get_test_results`, Make it pass, and
 |------|--------------|
 | `ask_user` | Shows up to four questions in a [question card](#questions-from-the-agent), each with up to six options, optional multiple choice, and a text field, then returns your answers. Chat panel only. |
 | `import_requests` | Adds the requests of an attached OpenAPI/Swagger document or HAR recording as HTTP Request samplers in one step: a new Thread Group with HTTP Request Defaults, or under a parent you name. Takes an optional selection and target host. Chat panel only. |
+
+**Skills**
+
+| Tool | What it does |
+|------|--------------|
+| `load_skill` | Loads the full instructions for an enabled Agent Skill by exact name. Available when at least one skill is enabled. |
+| `read_skill_file` | Reads a bounded reference file bundled with an enabled Agent Skill. Paths stay inside that skill's `references/` folder. Available when at least one skill is enabled. |
 
 #### Inspect variable dependencies through Agent Mode or MCP
 
@@ -1518,7 +1525,7 @@ Starting with v3.8.6, Feather Wand sends one small, anonymous usage ping per day
 | Field | Example | Notes |
 | --- | --- | --- |
 | Install ID | `3f1c9a2e-7b4d-4e8a-9c1f-2d5e6a7b8c9d` | Random UUID created once and stored in `~/.jmeter-ai/telemetry.json`. It is not derived from your machine, user name, or account. |
-| Plugin version | `4.2.1` | |
+| Plugin version | `4.2.2` | |
 | JMeter version | `5.6.3` | |
 | Java version | `17.0.12` | |
 | OS and CPU architecture | `Mac OS X`, `aarch64` | |
@@ -1581,7 +1588,7 @@ A complete ping looks like this:
 {
   "installId": "3f1c9a2e-7b4d-4e8a-9c1f-2d5e6a7b8c9d",
   "event": "daily",
-  "pluginVersion": "4.2.1",
+  "pluginVersion": "4.2.2",
   "jmeterVersion": "5.6.3",
   "javaVersion": "17.0.12",
   "os": "Mac OS X",
