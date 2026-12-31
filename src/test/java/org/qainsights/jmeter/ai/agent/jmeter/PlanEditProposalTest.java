@@ -361,6 +361,21 @@ class PlanEditProposalTest {
         assertEquals("element_not_found", results.get(1).getErrorCode());
     }
 
+    @Test
+    void batchDoesNotDeleteASiblingWhoseIdOnlyMatchesAfterAnEarlierDelete() {
+        var second = add(users, new HTTPSamplerProxy(), "Login");
+        var run = new InteractivePlanReview(AgentReviewMode.FULL_AUTO, null, this::capture);
+
+        var results = run.execute(List.of(deleteCall(id(request), false), deleteCall(id(users) + "/Login", false)),
+                () -> false);
+
+        assertTrue(results.get(0).isSuccess(), results.get(0)::getMessage);
+        assertEquals("element_not_found", results.get(1).getErrorCode());
+        assertNull(request.getParent());
+        assertEquals(1, users.getChildCount());
+        assertSame(second, users.getChildAt(0));
+    }
+
     private static AssistantTurn.ToolCall deleteCall(String targetId, boolean force) {
         return new AssistantTurn.ToolCall(targetId, "delete_element", Map.of("element_id", targetId, "force", force));
     }

@@ -87,10 +87,7 @@ public final class DeleteElementHandler {
 
         JMeterTreeNode node = resolver.resolve(root, elementId);
         if (node == null) {
-            return ToolResult.error(ERR_ELEMENT_NOT_FOUND,
-                    "No element with id '" + elementId + "'. Sibling [n] indices shift after deletions and moves. "
-                            + "Call get_tree_state (with a higher depth for nested elements) or "
-                            + "get_element_children to see current ids.");
+            return elementNotFound(elementId);
         }
 
         if (isTopLevel(node, root)) {
@@ -110,6 +107,13 @@ public final class DeleteElementHandler {
         }
 
         return ToolResult.ok("Deleted '" + elementId + "'.");
+    }
+
+    public static ToolResult elementNotFound(String elementId) {
+        return ToolResult.error(ERR_ELEMENT_NOT_FOUND,
+                "No element with id '" + elementId + "'. Sibling [n] indices shift after deletions and moves. "
+                        + "Call get_tree_state (with a higher depth for nested elements) or "
+                        + "get_element_children to see current ids.");
     }
 
     /** True if the node is the origin root itself or a direct child of it (the Test Plan). */

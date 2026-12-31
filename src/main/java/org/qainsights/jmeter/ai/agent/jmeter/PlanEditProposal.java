@@ -157,6 +157,12 @@ public final class PlanEditProposal {
             for (int i = 0; i < calls.size() && !stopped.getAsBoolean(); i++) {
                 Map<String, Object> arguments = calls.get(i).getArguments();
                 JMeterTreeNode target = targets.get(i);
+                if (!closed && target == null
+                        && arguments.get("element_id") instanceof String elementId && !elementId.isBlank()) {
+                    results.add(new StagedCall(DeleteElementHandler.elementNotFound(elementId),
+                            new PlanChangeSet(List.of())));
+                    continue;
+                }
                 if (target != null && !closed) {
                     if (target.getRoot() != proposalRoot) {
                         String reason = target.getParent() == null ? "" : " with its ancestor";
