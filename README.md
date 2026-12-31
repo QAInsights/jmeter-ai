@@ -1350,7 +1350,7 @@ The one-shot CLI providers do not feed token usage into the chat's session-cost 
 
 ### Spend guard
 
-Set a limit on estimated spend so a long Agent Mode run or a busy day cannot run up an unexpected bill. Open **Settings** and expand **Spend limits**, or set the properties directly:
+Set a limit on estimated spend so a long Agent Mode run or a busy day cannot run up an unexpected bill. Open **Settings** and choose **Spend limits**, or set the properties directly:
 
 | Property | Limit |
 |---|---|

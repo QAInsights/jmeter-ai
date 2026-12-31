@@ -72,7 +72,7 @@ public class DsDialogHeader extends JPanel {
         titleLabel.setText(title == null ? "" : title);
         subtitleLabel.setText(subtitle == null ? "" : subtitle);
         subtitleLabel.setVisible(subtitle != null && !subtitle.isBlank());
-        textColumn.add(titleLabel, BorderLayout.NORTH);
+        textColumn.add(titleLabel, subtitleLabel.isVisible() ? BorderLayout.NORTH : BorderLayout.CENTER);
         textColumn.add(subtitleLabel, BorderLayout.SOUTH);
         left.add(textColumn, BorderLayout.CENTER);
         add(left, BorderLayout.CENTER);

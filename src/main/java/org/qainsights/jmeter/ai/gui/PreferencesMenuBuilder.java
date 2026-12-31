@@ -53,23 +53,13 @@ final class PreferencesMenuBuilder {
                 "Stream responses", SettingsIcon.STREAM,
                 STREAMING_KEY, true,
                 TelemetryFeature.PREF_STREAMING_ON, TelemetryFeature.PREF_STREAMING_OFF,
-                "Show tokens as they arrive (disable behind proxies that buffer SSE streams)"));
+                "Show the reply as it arrives. Turn off behind proxies that buffer streams"));
         menu.add(defaultAgentMode(dialogParent, propertiesPath));
-        menu.add(toggle(dialogParent, propertiesPath,
-                "Restore last chat on open", SettingsIcon.RESTORE,
-                SESSION_RESTORE_KEY, false,
-                TelemetryFeature.PREF_SESSION_RESTORE_ON, TelemetryFeature.PREF_SESSION_RESTORE_OFF,
-                "Automatically restore your previous chat when JMeter opens"));
-        menu.add(toggle(dialogParent, propertiesPath,
-                "Response chime", SettingsIcon.CHIME,
-                RESPONSE_CHIME_KEY, false,
-                TelemetryFeature.PREF_RESPONSE_CHIME_ON, TelemetryFeature.PREF_RESPONSE_CHIME_OFF,
-                "Play a subtle chime when a response finishes"));
         JCheckBoxMenuItem nextStep = toggle(dialogParent, propertiesPath,
                 "Suggest next message", SettingsIcon.SUGGEST,
                 org.qainsights.jmeter.ai.service.prompts.NextStep.ENABLED_KEY, true,
                 TelemetryFeature.PREF_NEXT_STEP_ON, TelemetryFeature.PREF_NEXT_STEP_OFF,
-                "After a reply, offer a likely next message in the chat input (press Tab to use it)");
+                "Offer a likely next message after a reply. Press Tab to use it");
         nextStep.addActionListener(event -> {
             if (!nextStep.isSelected() && owner instanceof AiChatPanel panel) {
                 panel.clearNextStepSuggestion();
@@ -77,10 +67,20 @@ final class PreferencesMenuBuilder {
         });
         menu.add(nextStep);
         menu.add(toggle(dialogParent, propertiesPath,
+                "Restore last chat on open", SettingsIcon.RESTORE,
+                SESSION_RESTORE_KEY, false,
+                TelemetryFeature.PREF_SESSION_RESTORE_ON, TelemetryFeature.PREF_SESSION_RESTORE_OFF,
+                "Bring back your previous chat when JMeter opens"));
+        menu.add(toggle(dialogParent, propertiesPath,
+                "Response chime", SettingsIcon.CHIME,
+                RESPONSE_CHIME_KEY, false,
+                TelemetryFeature.PREF_RESPONSE_CHIME_ON, TelemetryFeature.PREF_RESPONSE_CHIME_OFF,
+                "Play a quiet chime when a response finishes"));
+        menu.add(toggle(dialogParent, propertiesPath,
                 "Reduce motion", SettingsIcon.MOTION,
                 MotionPreference.REDUCE_MOTION_KEY, false,
                 TelemetryFeature.PREF_REDUCE_MOTION_ON, TelemetryFeature.PREF_REDUCE_MOTION_OFF,
-                "Replace rotating borders and tree glow animations with static indicators"));
+                "Replace moving borders and glows with static indicators"));
         menu.add(messageDelivery(owner, dialogParent, propertiesPath));
         return menu;
     }
@@ -88,7 +88,7 @@ final class PreferencesMenuBuilder {
     private static JMenu messageDelivery(Component owner, Component dialogParent, Path propertiesPath) {
         JMenu menu = new JMenu("Message delivery");
         menu.setIcon(SettingsIcon.SEND);
-        menu.setToolTipText("What happens to a message you send while a response is still running");
+        menu.setToolTipText("What happens to a message you send while a response is running");
         ButtonGroup group = new ButtonGroup();
         for (MessageDelivery mode : MessageDelivery.values()) {
             JRadioButtonMenuItem item = new JRadioButtonMenuItem(mode.label);
