@@ -1,5 +1,6 @@
 package org.qainsights.jmeter.ai.gui.desktop;
 
+import com.formdev.flatlaf.ui.FlatUIUtils;
 import java.awt.*;
 import java.awt.event.*;
 import java.util.ArrayDeque;
@@ -209,13 +210,21 @@ final class Workspace {
         if (fill == null) fill = ui.getColor(prefix + "background");
         Color text = ui.getColor(prefix + "foreground");
         if (fill == null || text == null) return;
-        ui.put(prefix + "foreground", new ColorUIResource(ThemeColors.readable(text, fill)));
+        text = ThemeColors.readable(text, fill);
+        ui.put(prefix + "foreground", new ColorUIResource(text));
+        // Adjust the fill, not the text: a state text color would override the label color of custom painted buttons.
+        Color away = ThemeColors.contrastRatio(text, Color.BLACK) > ThemeColors.contrastRatio(text, Color.WHITE)
+                ? Color.BLACK : Color.WHITE;
         for (String state : new String[]{"focused", "hover", "pressed"}) {
-            Color background = ui.getColor(prefix + state + "Background");
-            if (background == null) continue;
-            Color own = ui.getColor(prefix + state + "Foreground");
-            ui.put(prefix + state + "Foreground",
-                    new ColorUIResource(ThemeColors.readable(own != null ? own : text, background)));
+            Color raw = ui.getColor(prefix + state + "Background");
+            if (raw == null) continue;
+            // FlatLaf derives state colors from the painted fill, so the raw value is not what shows.
+            Color painted = FlatUIUtils.deriveColor(raw, fill);
+            if (ThemeColors.contrastRatio(text, painted) >= 4.5) continue;
+            for (int step = 1; step <= 20 && ThemeColors.contrastRatio(text, painted) < 4.5; step++) {
+                painted = ThemeColors.blend(away, painted, 0.1f);
+            }
+            ui.put(prefix + state + "Background", new ColorUIResource(painted));
         }
     }
 

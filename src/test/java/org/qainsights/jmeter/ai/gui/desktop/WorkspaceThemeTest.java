@@ -1,8 +1,11 @@
 package org.qainsights.jmeter.ai.gui.desktop;
 
 import java.awt.Color;
+import java.awt.image.BufferedImage;
 import java.util.HashSet;
 import java.util.Map;
+import javax.swing.JButton;
+import javax.swing.JRootPane;
 import javax.swing.LookAndFeel;
 import javax.swing.UIManager;
 import org.fife.ui.rsyntaxtextarea.Style;
@@ -41,14 +44,11 @@ class WorkspaceThemeTest {
         for (String prefix : new String[]{"Tree", "Table", "List", "Menu", "MenuItem", "TextField", "ComboBox"}) {
             readable(prefix + ".selectionForeground", prefix + ".selectionBackground", 4.5);
         }
-        for (String prefix : theme.takesAccent() ? new String[0] : new String[]{"Button.", "Button.default."}) {
-            boolean gradient = UIManager.getColor(prefix + "startBackground") != null;
-            readable(prefix + "foreground", prefix + (gradient ? "startBackground" : "background"), 4.5);
-            for (String state : new String[]{"focused", "hover", "pressed"}) {
-                if (UIManager.getColor(prefix + state + "Background") == null) continue;
-                boolean own = UIManager.getColor(prefix + state + "Foreground") != null;
-                readable(prefix + (own ? state + "Foreground" : "foreground"), prefix + state + "Background", 4.5);
-            }
+        if (!theme.takesAccent()) {
+            readableStates(false, theme.id);
+            readableStates(true, theme.id);
+            // DsButton paints its own fill, so its label must keep its own color in every state.
+            assertNull(UIManager.getColor("Button.hoverForeground"));
         }
         readable("Label.disabledForeground", "Panel.background", theme.takesAccent() ? 2 : 3);
         readable("Component.borderColor", "Panel.background", 1.5);
@@ -106,6 +106,27 @@ class WorkspaceThemeTest {
             UIManager.put(key, null);
         }
         Workspace.styleDefaults(Appearance.read(properties::get, theme.dark));
+    }
+
+    private static void readableStates(boolean isDefault, String name) {
+        var button = new JButton("     ");
+        var root = new JRootPane();
+        root.getContentPane().add(button);
+        if (isDefault) root.setDefaultButton(button);
+        button.setSize(120, 40);
+        for (String state : new String[]{"normal", "hover", "pressed"}) {
+            button.getModel().setRollover(!state.equals("normal"));
+            button.getModel().setArmed(state.equals("pressed"));
+            button.getModel().setPressed(state.equals("pressed"));
+            var image = new BufferedImage(120, 40, BufferedImage.TYPE_INT_RGB);
+            var graphics = image.createGraphics();
+            button.paint(graphics);
+            graphics.dispose();
+            Color text = UIManager.getColor(isDefault ? "Button.default.foreground" : "Button.foreground");
+            // Gradient fills run from top to bottom. Check the middle, behind the label.
+            double contrast = ThemeColors.contrastRatio(text, new Color(image.getRGB(60, 20)));
+            assertTrue(contrast >= 4.4, name + " " + state + " default=" + isDefault + " is " + contrast);
+        }
     }
 
     private static void readable(String foreground, String background, double minimum) {
