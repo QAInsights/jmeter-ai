@@ -883,6 +883,53 @@ class CommandCenterTest {
     }
 
     @Test
+    void statsReadOrWriteFailureDoesNotEraseHistoryOrDropPendingChanges() throws Exception {
+        // 1. Existing unreadable file must not be overwritten with empty totals on record()
+        Path unreadableDir = tempDir.resolve("unreadable-stats");
+        CommandCenterStats stats = CommandCenterStats.load(unreadableDir);
+        stats.record(CommandCenterStats.Category.ELEMENTS, 2, 1000L);
+        Path statsFile = unreadableDir.resolve("superkey-stats.json");
+        String validBackup = Files.readString(statsFile);
+
+        // Simulate transient read failure (corrupt/unreadable content on disk)
+        Files.writeString(statsFile, "{not valid json");
+        stats.record(CommandCenterStats.Category.GIT, 1, 1000L);
+        assertEquals("{not valid json", Files.readString(statsFile),
+                "A failed read must not overwrite the existing stats file");
+
+        // Once the file is readable again, the next save flushes both the queued and new deltas onto saved history
+        Files.writeString(statsFile, validBackup);
+        stats.record(CommandCenterStats.Category.ACTIONS, 1, 1000L);
+        CommandCenterStats recovered = CommandCenterStats.load(unreadableDir);
+        assertEquals(3, recovered.snapshot().totalRuns(),
+                "Recovered file must preserve original history plus both pending and new actions");
+        assertEquals(4, recovered.snapshot().totalUnits());
+
+        // 2. A failed reset stays pending and is not reverted by a subsequent record()
+        Path blockedDir = tempDir.resolve("blocked-reset");
+        CommandCenterStats resetStats = CommandCenterStats.load(blockedDir);
+        resetStats.record(CommandCenterStats.Category.ELEMENTS, 2, 1000L);
+        Path blockedFile = blockedDir.resolve("superkey-stats.json");
+        String preResetJson = Files.readString(blockedFile);
+
+        // Replace stats file with a non-empty directory so atomic move fails with IOException
+        Files.delete(blockedFile);
+        Files.createDirectories(blockedFile);
+        Files.writeString(blockedFile.resolve("blocker"), "x");
+        resetStats.reset();
+
+        // Restore the pre-reset file and record one new action: the pending reset must still win
+        Files.delete(blockedFile.resolve("blocker"));
+        Files.delete(blockedFile);
+        Files.writeString(blockedFile, preResetJson);
+        resetStats.record(CommandCenterStats.Category.ACTIONS, 1, 1000L);
+        CommandCenterStats afterRecoveredReset = CommandCenterStats.load(blockedDir);
+        assertEquals(1, afterRecoveredReset.snapshot().totalRuns(),
+                "Pending reset must not resurrect pre-reset totals on the next successful save");
+        assertEquals(2000L, afterRecoveredReset.snapshot().totalSavedMs());
+    }
+
+    @Test
     void statsDialogConstructsAndPacksCleanly() throws Exception {
         org.junit.jupiter.api.Assumptions.assumeFalse(java.awt.GraphicsEnvironment.isHeadless());
         Path statsDir = tempDir.resolve("dialog-stats");

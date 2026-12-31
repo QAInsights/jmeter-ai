@@ -155,6 +155,9 @@ final class CommandCenterStats {
     private long sessionRuns;
     private long sessionSavedMs;
     private long mutationSeq;
+    private long resetSeq;
+    private boolean pendingReset;
+    private Stored pendingDelta = emptyStored();
 
     private final EnumMap<Category, long[]> categoryCounters = new EnumMap<>(Category.class);
 
@@ -227,7 +230,6 @@ final class CommandCenterStats {
         long clicks = (long) category.clicksPerUnit * safeUnits;
         Delta delta = new Delta(category, safeUnits, baseline, clampedActual, saved, clicks);
 
-        long opSeq;
         synchronized (this) {
             totalRuns++;
             totalUnits += safeUnits;
@@ -244,14 +246,14 @@ final class CommandCenterStats {
             bucket[1] += safeUnits;
             bucket[2] += saved;
 
-            opSeq = ++mutationSeq;
+            applyDelta(pendingDelta, delta);
+            mutationSeq++;
         }
-        scheduleSave(() -> persistDelta(delta, opSeq));
+        scheduleSave(this::flushPending);
     }
 
     /** Resets both all-time and session statistics. */
     void reset() {
-        long opSeq;
         synchronized (this) {
             totalRuns = 0;
             totalUnits = 0;
@@ -266,9 +268,12 @@ final class CommandCenterStats {
                 bucket[1] = 0;
                 bucket[2] = 0;
             }
-            opSeq = ++mutationSeq;
+            pendingReset = true;
+            pendingDelta = emptyStored();
+            resetSeq++;
+            mutationSeq++;
         }
-        scheduleSave(() -> persistReset(opSeq));
+        scheduleSave(this::flushPending);
     }
 
     synchronized Snapshot snapshot() {
@@ -436,26 +441,87 @@ final class CommandCenterStats {
         }
     }
 
-    private void persistDelta(Delta delta, long opSeq) {
-        withInterprocessLock(() -> {
-            Stored merged = normalizeStored(readStoredFile());
-            applyDelta(merged, delta);
-            writeAtomicallyLocked(merged);
-            synchronized (this) {
-                if (mutationSeq == opSeq) {
-                    applyStoredLocked(merged);
-                }
-            }
-        });
+    private Stored readStoredForMerge() throws IOException {
+        if (!Files.exists(file)) {
+            return emptyStored();
+        }
+        Stored parsed = MAPPER.readValue(file.toFile(), Stored.class);
+        if (parsed == null) {
+            throw new IOException("Super Key stats file parsed as null");
+        }
+        return normalizeStored(parsed);
     }
 
-    private void persistReset(long opSeq) {
+    private static void addStored(Stored target, Stored delta) {
+        target.totalRuns += delta.totalRuns;
+        target.totalUnits += delta.totalUnits;
+        target.totalBaselineMs += delta.totalBaselineMs;
+        target.totalActualMs += delta.totalActualMs;
+        target.totalSavedMs += delta.totalSavedMs;
+        target.totalClicksSaved += delta.totalClicksSaved;
+        for (Category c : Category.values()) {
+            StoredCategory src = delta.categories.get(c.name());
+            if (src != null) {
+                StoredCategory dst = target.categories.computeIfAbsent(c.name(), k -> new StoredCategory());
+                dst.runs += src.runs;
+                dst.units += src.units;
+                dst.savedMs += src.savedMs;
+            }
+        }
+    }
+
+    private static void subtractStored(Stored target, Stored flushed) {
+        target.totalRuns = Math.max(0L, target.totalRuns - flushed.totalRuns);
+        target.totalUnits = Math.max(0L, target.totalUnits - flushed.totalUnits);
+        target.totalBaselineMs = Math.max(0L, target.totalBaselineMs - flushed.totalBaselineMs);
+        target.totalActualMs = Math.max(0L, target.totalActualMs - flushed.totalActualMs);
+        target.totalSavedMs = Math.max(0L, target.totalSavedMs - flushed.totalSavedMs);
+        target.totalClicksSaved = Math.max(0L, target.totalClicksSaved - flushed.totalClicksSaved);
+        for (Category c : Category.values()) {
+            StoredCategory src = flushed.categories.get(c.name());
+            if (src != null) {
+                StoredCategory dst = target.categories.computeIfAbsent(c.name(), k -> new StoredCategory());
+                dst.runs = Math.max(0L, dst.runs - src.runs);
+                dst.units = Math.max(0L, dst.units - src.units);
+                dst.savedMs = Math.max(0L, dst.savedMs - src.savedMs);
+            }
+        }
+    }
+
+    private void flushPending() {
         withInterprocessLock(() -> {
-            Stored zeroed = emptyStored();
-            writeAtomicallyLocked(zeroed);
+            boolean doReset;
+            Stored deltaToFlush;
+            long capturedResetSeq;
+            long capturedMutationSeq;
             synchronized (this) {
-                if (mutationSeq == opSeq) {
-                    applyStoredLocked(zeroed);
+                if (!pendingReset && pendingDelta.totalRuns <= 0) {
+                    return;
+                }
+                doReset = pendingReset;
+                deltaToFlush = normalizeStored(pendingDelta);
+                capturedResetSeq = resetSeq;
+                capturedMutationSeq = mutationSeq;
+            }
+
+            Stored merged;
+            if (doReset) {
+                merged = normalizeStored(deltaToFlush);
+            } else {
+                merged = readStoredForMerge();
+                addStored(merged, deltaToFlush);
+            }
+            writeAtomicallyLocked(merged);
+
+            synchronized (this) {
+                if (resetSeq == capturedResetSeq) {
+                    if (doReset) {
+                        pendingReset = false;
+                    }
+                    subtractStored(pendingDelta, deltaToFlush);
+                    if (mutationSeq == capturedMutationSeq) {
+                        applyStoredLocked(merged);
+                    }
                 }
             }
         });
