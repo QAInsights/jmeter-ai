@@ -402,8 +402,8 @@ See [Enhanced UI](../README.md#-enhanced-ui). The **Appearance** window saves th
 |---|---|---|
 | `jmeter.ai.ui.enhanced` | Turn on Enhanced UI | `false` |
 | `jmeter.ai.ui.enhanced.dark` | Dark mode | follows the JMeter theme |
-| `jmeter.ai.ui.enhanced.theme.light` | Light mode theme: `feather-wand`, `aura-light`, `latte`, `claude-code-light`, `github-light`, `gray` or `solarized-light` | `feather-wand` |
-| `jmeter.ai.ui.enhanced.theme.dark` | Dark mode theme: `feather-wand`, `arc-dark`, `aura-dark`, `frappe`, `macchiato`, `mocha`, `claude-code-dark`, `dracula`, `gradianto-deep-ocean`, `gruvbox`, `deep-ocean`, `oceanic`, `palenight`, `monokai-pro`, `moonlight`, `nord`, `one-dark`, `solarized-dark`, `synthwave` or `tokyo-night` | `feather-wand` |
+| `jmeter.ai.ui.enhanced.theme.light` | Light mode theme: `feather-wand`, `aura-light`, `latte`, `claude-code-light`, `frost-light`, `github-light`, `gray` or `solarized-light` | `feather-wand` |
+| `jmeter.ai.ui.enhanced.theme.dark` | Dark mode theme: `feather-wand`, `arc-dark`, `aura-dark`, `frappe`, `macchiato`, `mocha`, `claude-code-dark`, `dracula`, `frost-dark`, `gradianto-deep-ocean`, `gruvbox`, `deep-ocean`, `oceanic`, `palenight`, `monokai-pro`, `moonlight`, `nord`, `one-dark`, `solarized-dark`, `synthwave` or `tokyo-night` | `feather-wand` |
 | `jmeter.ai.ui.enhanced.accent` | Accent color, as `#RRGGBB`. Used by the `feather-wand` theme | first preset |
 | `jmeter.ai.ui.enhanced.font` | `Inter`, `Source Sans 3`, `Google Sans` or `Geist` | `Inter` |
 | `jmeter.ai.ui.enhanced.size` | Interface font size, 12 to 18 | `14` |
