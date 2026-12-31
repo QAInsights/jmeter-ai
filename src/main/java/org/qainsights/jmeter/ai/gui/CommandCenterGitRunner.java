@@ -257,6 +257,21 @@ final class CommandCenterGitRunner {
 
     private record TestPlanSnapshot(HashTree tree, boolean matchesFile) { }
 
+    private enum ReloadOutcome {
+        RELOADED(""),
+        PLAN_UNAVAILABLE("Reload skipped because the open Test Plan is unavailable or no longer matches the file path. The file on disk may differ from the open plan."),
+        UNSAVED_EDITS("Reload skipped to preserve unsaved Test Plan changes. The file on disk may differ from the open plan."),
+        SNAPSHOT_FAILED("Reload skipped because the pre-command Test Plan snapshot could not be captured. The file on disk may differ from the open plan."),
+        TEST_RUNNING("Reload skipped because a test is running. The file on disk may differ from the open plan."),
+        LOAD_FAILED("The updated Test Plan file could not be loaded. The file on disk may differ from the open plan.");
+
+        final String warning;
+
+        ReloadOutcome(String warning) {
+            this.warning = warning;
+        }
+    }
+
     /** Executes a {@code git ...} command asynchronously and displays output in a Feather Wand dialog. */
     static void runAsync(Component owner, String rawCommand) {
         if (rawCommand == null || rawCommand.isBlank()) {
@@ -277,9 +292,10 @@ final class CommandCenterGitRunner {
                             testPlanUnmodifiedSinceLoad(activePlanBefore, planTreeBefore));
             CommandResult result = execute(command, capturedStartDir);
             if (result.success() && shouldReloadTestPlan(command)) {
-                reloadTestPlanSilently(activePlanBefore, planBefore);
+                reloadTestPlanThenShowResult(activePlanBefore, planBefore, owner, command, result);
+            } else {
+                SwingUtilities.invokeLater(() -> showResultDialog(owner, command, result));
             }
-            SwingUtilities.invokeLater(() -> showResultDialog(owner, command, result));
         });
     }
 
@@ -700,71 +716,87 @@ final class CommandCenterGitRunner {
         }
     }
 
-    private static void reloadTestPlanSilently(String expectedPlanPath, TestPlanSnapshot planBefore) {
+    private static void reloadTestPlanThenShowResult(String expectedPlanPath, TestPlanSnapshot planBefore,
+            Component owner, String command, CommandResult result) {
         if (expectedPlanPath == null || expectedPlanPath.isBlank()) {
+            SwingUtilities.invokeLater(() -> showResultDialog(owner, command, result));
             return;
         }
         SwingUtilities.invokeLater(() -> {
-            try {
-                GuiPackage gui = GuiPackage.getInstance();
-                if (gui == null) {
-                    return;
-                }
-                String currentPath = gui.getTestPlanFile();
-                if (!expectedPlanPath.equals(currentPath)) {
-                    return;
-                }
-                File file = new File(currentPath);
-                if (!file.isFile()) {
-                    return;
-                }
-                // Compare the complete structure and element properties rather than JMeter's
-                // node-identity-only dirty baseline: deletions/reordering must block replacement,
-                // while enabled=true writeback representation remains benign.
-                gui.updateCurrentGui();
-                HashTree currentTree = snapshotTestPlanTree(gui);
-                if (planBefore == null || !planBefore.matchesFile()
-                        || !testPlanTreesEquivalent(planBefore.tree(), currentTree)) {
-                    log.info("Skipping test plan auto-reload after Git command because unsaved edits exist");
-                    return;
-                }
-                try {
-                    String base = FileServer.getFileServer().getBaseDir();
-                    FileServer.getFileServer().setBasedir(base);
-                } catch (IllegalStateException running) {
-                    return;
-                }
-                HashTree loaded = SaveService.loadTree(file);
-                if (loaded == null) {
-                    return;
-                }
-                gui.clearTestPlan();
-                gui.addSubTree(loaded);
-                // Keep JMeter's native save/close dirty baseline in sync with the replacement tree;
-                // programmatic replacement otherwise makes an untouched reloaded plan look edited.
-                org.apache.jmeter.gui.action.ActionRouter.getInstance().doActionNow(
-                        new java.awt.event.ActionEvent(
-                                gui.getMainFrame() != null ? gui.getMainFrame() : new Object(),
-                                java.awt.event.ActionEvent.ACTION_PERFORMED,
-                                org.apache.jmeter.gui.action.ActionNames.ADD_ALL));
-                gui.setTestPlanFile(file.getAbsolutePath());
-                gui.setDirty(false);
-                captureCleanTestPlanBaseline(gui);
-                if (gui.getTreeListener() != null) {
-                    JTree tree = gui.getTreeListener().getJTree();
-                    if (tree != null && tree.getRowCount() > 0) {
-                        // Match JMeter's normal load behavior: the hidden model root is not the
-                        // visible Test Plan row, so expand row zero rather than the model root.
-                        tree.expandRow(0);
-                    }
-                }
-            } catch (Exception e) {
-                log.debug("Could not auto-reload test plan after Git command", e);
-            }
+            ReloadOutcome outcome = attemptReloadTestPlan(expectedPlanPath, planBefore);
+            showResultDialog(owner, command, result, outcome);
         });
     }
 
+    private static ReloadOutcome attemptReloadTestPlan(String expectedPlanPath, TestPlanSnapshot planBefore) {
+        try {
+            GuiPackage gui = GuiPackage.getInstance();
+            if (gui == null) {
+                return ReloadOutcome.PLAN_UNAVAILABLE;
+            }
+            String currentPath = gui.getTestPlanFile();
+            if (!expectedPlanPath.equals(currentPath)) {
+                return ReloadOutcome.PLAN_UNAVAILABLE;
+            }
+            File file = new File(currentPath);
+            if (!file.isFile()) {
+                return ReloadOutcome.PLAN_UNAVAILABLE;
+            }
+            // Compare the complete structure and element properties rather than JMeter's
+            // node-identity-only dirty baseline: deletions/reordering must block replacement,
+            // while enabled=true writeback representation remains benign.
+            gui.updateCurrentGui();
+            HashTree currentTree = snapshotTestPlanTree(gui);
+            if (planBefore == null) {
+                return ReloadOutcome.SNAPSHOT_FAILED;
+            }
+            if (!planBefore.matchesFile() || !testPlanTreesEquivalent(planBefore.tree(), currentTree)) {
+                log.info("Skipping test plan auto-reload after Git command because unsaved edits exist");
+                return ReloadOutcome.UNSAVED_EDITS;
+            }
+            try {
+                String base = FileServer.getFileServer().getBaseDir();
+                FileServer.getFileServer().setBasedir(base);
+            } catch (IllegalStateException running) {
+                return ReloadOutcome.TEST_RUNNING;
+            }
+            HashTree loaded = SaveService.loadTree(file);
+            if (loaded == null) {
+                return ReloadOutcome.LOAD_FAILED;
+            }
+            gui.clearTestPlan();
+            gui.addSubTree(loaded);
+            // Keep JMeter's native save/close dirty baseline in sync with the replacement tree;
+            // programmatic replacement otherwise makes an untouched reloaded plan look edited.
+            org.apache.jmeter.gui.action.ActionRouter.getInstance().doActionNow(
+                    new java.awt.event.ActionEvent(
+                            gui.getMainFrame() != null ? gui.getMainFrame() : new Object(),
+                            java.awt.event.ActionEvent.ACTION_PERFORMED,
+                            org.apache.jmeter.gui.action.ActionNames.ADD_ALL));
+            gui.setTestPlanFile(file.getAbsolutePath());
+            gui.setDirty(false);
+            captureCleanTestPlanBaseline(gui);
+            if (gui.getTreeListener() != null) {
+                JTree tree = gui.getTreeListener().getJTree();
+                if (tree != null && tree.getRowCount() > 0) {
+                    // Match JMeter's normal load behavior: the hidden model root is not the
+                    // visible Test Plan row, so expand row zero rather than the model root.
+                    tree.expandRow(0);
+                }
+            }
+            return ReloadOutcome.RELOADED;
+        } catch (Exception e) {
+            log.debug("Could not auto-reload test plan after Git command", e);
+            return ReloadOutcome.LOAD_FAILED;
+        }
+    }
+
     private static void showResultDialog(Component owner, String command, CommandResult result) {
+        showResultDialog(owner, command, result, null);
+    }
+
+    private static void showResultDialog(Component owner, String command, CommandResult result,
+            ReloadOutcome reloadOutcome) {
         Window window = owner instanceof Window w ? w
                 : (owner != null ? SwingUtilities.getWindowAncestor(owner) : null);
         if (window == null && GuiPackage.getInstance() != null) {
@@ -785,7 +817,17 @@ final class CommandCenterGitRunner {
         JLabel status = new JLabel(result.success() ? "Succeeded" : "Failed");
         status.setFont(UiTokens.label(status.getFont()));
         status.setForeground(result.success() ? ThemeColors.success() : ThemeColors.error());
-        body.add(status, BorderLayout.NORTH);
+        JPanel heading = new JPanel(new BorderLayout(0, UiTokens.SPACE_1));
+        heading.setOpaque(false);
+        heading.add(status, BorderLayout.NORTH);
+        if (reloadOutcome != null && reloadOutcome != ReloadOutcome.RELOADED) {
+            JLabel reloadWarning = new JLabel(
+                    "<html><body style='width: 460px'>" + reloadOutcome.warning + "</body></html>");
+            reloadWarning.setFont(UiTokens.caption(reloadWarning.getFont()));
+            reloadWarning.setForeground(ThemeColors.warning());
+            heading.add(reloadWarning, BorderLayout.SOUTH);
+        }
+        body.add(heading, BorderLayout.NORTH);
 
         JTextArea area = new JTextArea(result.output());
         area.setEditable(false);
