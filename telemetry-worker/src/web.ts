@@ -20,13 +20,29 @@ export interface WebStatsSummary {
 }
 
 const MAX_WEB_BODY_BYTES = 2048;
-const EVENT_RE = /^[a-z0-9_]{1,40}$/;
 const FIELD_RE = /^[a-zA-Z0-9_./:@ -]{0,64}$/;
 const PATH_RE = /^\/[a-zA-Z0-9_./-]{0,127}$/;
 
 const ALLOWED_ORIGINS = new Set([
 	"https://jmeter.ai",
 	"https://www.jmeter.ai",
+]);
+
+export const ALLOWED_WEB_EVENTS = new Set([
+	"cta_click",
+	"feather_wand_install_click",
+	"feather_wand_install_copy",
+	"first_prompt_copy",
+	"install_command_copy",
+	"install_cta_click",
+	"install_tab_view",
+	"outbound_click",
+	"product_card_click",
+	"skill_click",
+	"skill_copy",
+	"skill_download",
+	"skill_install_copy",
+	"theme_toggle",
 ]);
 
 function corsHeaders(origin: string | null): Record<string, string> {
@@ -54,14 +70,43 @@ function todayUTC(d = new Date()): string {
 	return d.toISOString().slice(0, 10);
 }
 
+async function readBoundedText(request: Request, maxBytes: number): Promise<string | null> {
+	if (!request.body) return "";
+	const reader = request.body.getReader();
+	const chunks: Uint8Array[] = [];
+	let total = 0;
+	try {
+		while (true) {
+			const { done, value } = await reader.read();
+			if (done) break;
+			if (!value) continue;
+			total += value.byteLength;
+			if (total > maxBytes) {
+				await reader.cancel();
+				return null;
+			}
+			chunks.push(value);
+		}
+	} finally {
+		reader.releaseLock();
+	}
+	const combined = new Uint8Array(total);
+	let offset = 0;
+	for (const chunk of chunks) {
+		combined.set(chunk, offset);
+		offset += chunk.byteLength;
+	}
+	return new TextDecoder().decode(combined);
+}
+
 function validateWebEvent(body: unknown): WebEventInput | string {
 	if (typeof body !== "object" || body === null || Array.isArray(body)) {
 		return "expected a JSON object";
 	}
 	const b = body as Record<string, unknown>;
 
-	if (typeof b.event !== "string" || !EVENT_RE.test(b.event)) {
-		return "event must match /^[a-z0-9_]{1,40}$/";
+	if (typeof b.event !== "string" || !ALLOWED_WEB_EVENTS.has(b.event)) {
+		return "event is not in the allowed website event list";
 	}
 
 	const target = b.target === undefined ? "" : b.target;
@@ -88,7 +133,7 @@ function validateWebEvent(body: unknown): WebEventInput | string {
 
 export function handleWebOptions(request: Request): Response {
 	const origin = request.headers.get("Origin");
-	if (origin && !ALLOWED_ORIGINS.has(origin)) {
+	if (!origin || !ALLOWED_ORIGINS.has(origin)) {
 		return new Response(null, { status: 403 });
 	}
 	return new Response(null, { status: 204, headers: corsHeaders(origin) });
@@ -100,12 +145,12 @@ export async function handleWebEvent(
 	ctx: ExecutionContext
 ): Promise<Response> {
 	const origin = request.headers.get("Origin");
-	if (origin && !ALLOWED_ORIGINS.has(origin)) {
+	if (!origin || !ALLOWED_ORIGINS.has(origin)) {
 		return webJson({ error: "origin not allowed" }, 403, null);
 	}
 
 	const contentLength = Number(request.headers.get("Content-Length") ?? 0);
-	if (contentLength > MAX_WEB_BODY_BYTES) {
+	if (Number.isFinite(contentLength) && contentLength > MAX_WEB_BODY_BYTES) {
 		return webJson({ error: "payload too large" }, 413, origin);
 	}
 
@@ -115,8 +160,8 @@ export async function handleWebEvent(
 		return webJson({ error: "rate limited" }, 429, origin);
 	}
 
-	const raw = await request.text();
-	if (raw.length > MAX_WEB_BODY_BYTES) {
+	const raw = await readBoundedText(request, MAX_WEB_BODY_BYTES);
+	if (raw === null) {
 		return webJson({ error: "payload too large" }, 413, origin);
 	}
 

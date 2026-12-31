@@ -1,15 +1,19 @@
 import { env, SELF } from "cloudflare:test";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 
-function postWeb(body: unknown, headers: Record<string, string> = {}) {
+function postWeb(body: unknown, headers: Record<string, string | undefined> = {}) {
+	const merged: Record<string, string> = {
+		"Content-Type": "text/plain",
+		"Origin": "https://jmeter.ai",
+		"CF-Connecting-IP": `10.${Math.floor(Math.random() * 255)}.${Math.floor(Math.random() * 255)}.${Math.floor(Math.random() * 255)}`,
+	};
+	for (const [key, value] of Object.entries(headers)) {
+		if (value === undefined) delete merged[key];
+		else merged[key] = value;
+	}
 	return SELF.fetch("https://example.com/v1/web", {
 		method: "POST",
-		headers: {
-			"Content-Type": "text/plain",
-			"Origin": "https://jmeter.ai",
-			"CF-Connecting-IP": `10.${Math.floor(Math.random() * 255)}.${Math.floor(Math.random() * 255)}.${Math.floor(Math.random() * 255)}`,
-			...headers,
-		},
+		headers: merged,
 		body: typeof body === "string" ? body : JSON.stringify(body),
 	});
 }
@@ -54,7 +58,7 @@ describe("POST /v1/web", () => {
 		});
 	});
 
-	it("handles OPTIONS preflight for allowed origins and rejects disallowed origins", async () => {
+	it("handles OPTIONS preflight for allowed origins and rejects missing or disallowed origins", async () => {
 		const ok = await SELF.fetch("https://example.com/v1/web", {
 			method: "OPTIONS",
 			headers: { Origin: "https://jmeter.ai" },
@@ -62,11 +66,22 @@ describe("POST /v1/web", () => {
 		expect(ok.status).toBe(204);
 		expect(ok.headers.get("Access-Control-Allow-Origin")).toBe("https://jmeter.ai");
 
+		const missingPreflight = await SELF.fetch("https://example.com/v1/web", {
+			method: "OPTIONS",
+		});
+		expect(missingPreflight.status).toBe(403);
+
 		const blockedPreflight = await SELF.fetch("https://example.com/v1/web", {
 			method: "OPTIONS",
 			headers: { Origin: "https://evil.example" },
 		});
 		expect(blockedPreflight.status).toBe(403);
+
+		const missingOriginPost = await postWeb(
+			{ event: "skill_install_copy", target: "perf-skills" },
+			{ Origin: undefined }
+		);
+		expect(missingOriginPost.status).toBe(403);
 
 		const blockedPost = await postWeb(
 			{ event: "skill_install_copy", target: "perf-skills" },
@@ -75,9 +90,29 @@ describe("POST /v1/web", () => {
 		expect(blockedPost.status).toBe(403);
 	});
 
-	it("validates event name, fields, and path", async () => {
+	it("enforces bounded body reads even without Content-Length", async () => {
+		const oversizedStream = new ReadableStream({
+			start(controller) {
+				controller.enqueue(new TextEncoder().encode(`{"event":"skill_click","target":"${"a".repeat(3000)}"}`));
+				controller.close();
+			},
+		});
+		const res = await SELF.fetch("https://example.com/v1/web", {
+			method: "POST",
+			headers: {
+				"Content-Type": "text/plain",
+				"Origin": "https://jmeter.ai",
+				"CF-Connecting-IP": "10.9.9.9",
+			},
+			body: oversizedStream,
+		});
+		expect(res.status).toBe(413);
+	});
+
+	it("validates event allowlist, fields, and path", async () => {
 		expect((await postWeb("not-json")).status).toBe(400);
 		expect((await postWeb({ event: "Invalid-Event!" })).status).toBe(400);
+		expect((await postWeb({ event: "arbitrary_unknown_event" })).status).toBe(400);
 		expect((await postWeb({ event: "skill_click", path: "https://evil.com" })).status).toBe(400);
 		expect((await postWeb({ event: "skill_click", target: "a".repeat(65) })).status).toBe(400);
 	});
