@@ -474,6 +474,14 @@ final class CommandCenterGitRunner {
                 }
                 gui.clearTestPlan();
                 gui.addSubTree(loaded);
+                // Keep JMeter's CheckDirty baseline in sync with the replacement tree. Without
+                // this snapshot, the next pre-reload dirty check sees every replacement node as new
+                // and incorrectly blocks later branch/pull reloads as if the user had edited the plan.
+                org.apache.jmeter.gui.action.ActionRouter.getInstance().doActionNow(
+                        new java.awt.event.ActionEvent(
+                                gui.getMainFrame() != null ? gui.getMainFrame() : new Object(),
+                                java.awt.event.ActionEvent.ACTION_PERFORMED,
+                                org.apache.jmeter.gui.action.ActionNames.ADD_ALL));
                 gui.setTestPlanFile(file.getAbsolutePath());
                 gui.setDirty(false);
                 JMeterTreeModel model = gui.getTreeModel();
