@@ -3,6 +3,10 @@ package org.qainsights.jmeter.ai.telemetry;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.qainsights.jmeter.ai.agent.jmeter.InteractivePlanReview;
+import org.qainsights.jmeter.ai.agent.loop.AssistantTurn.ToolCall;
 import org.qainsights.jmeter.ai.agent.tool.ParamType;
 import org.qainsights.jmeter.ai.agent.tool.Tool;
 import org.qainsights.jmeter.ai.agent.tool.ToolExecutor;
@@ -12,10 +16,14 @@ import org.qainsights.jmeter.ai.agent.tool.ToolResult;
 import org.qainsights.jmeter.ai.agent.tool.ToolSpec;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 /** Telemetry counters recorded by {@link ToolExecutor} for every way a tool call can end. */
 class ToolExecutorTelemetryTest {
@@ -85,6 +93,34 @@ class ToolExecutorTelemetryTest {
         new ToolExecutor(registry, Set.of("delete_element"), (name, args) -> false)
                 .execute("delete_element", typeArg());
         assertEquals(Map.of("outcome_tool_declined", 1), counters.snapshot());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"declined_by_user", "cancelled"})
+    void stagedSingleCallDoesNotCountDeclineOrCancellationAsFailure(String code) {
+        var review = mock(InteractivePlanReview.class);
+        BooleanSupplier stopped = () -> false;
+        when(review.execute("delete_element", typeArg(), stopped)).thenReturn(ToolResult.error(code, code));
+        var executor = new ToolExecutor(registry, Set.of("delete_element"), null, review);
+
+        assertEquals(code, executor.execute("delete_element", typeArg(), stopped).getErrorCode());
+        assertEquals(code.equals("cancelled") ? Map.of() : Map.of("outcome_tool_declined", 1), counters.snapshot());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"declined_by_user", "cancelled"})
+    void stagedBatchDoesNotCountDeclineOrCancellationAsFailure(String code) {
+        var review = mock(InteractivePlanReview.class);
+        BooleanSupplier stopped = () -> false;
+        var calls = List.of(new ToolCall("first", "delete_element", typeArg()),
+                new ToolCall("second", "delete_element", typeArg()));
+        when(review.execute(org.mockito.ArgumentMatchers.anyList(), org.mockito.ArgumentMatchers.same(stopped)))
+                .thenReturn(List.of(ToolResult.error(code, code), ToolResult.error(code, code)));
+        var executor = new ToolExecutor(registry, Set.of("delete_element"), null, review);
+
+        assertEquals(List.of(code, code),
+                executor.executeBatch(calls, stopped).stream().map(ToolResult::getErrorCode).toList());
+        assertEquals(code.equals("cancelled") ? Map.of() : Map.of("outcome_tool_declined", 2), counters.snapshot());
     }
 
     @Test

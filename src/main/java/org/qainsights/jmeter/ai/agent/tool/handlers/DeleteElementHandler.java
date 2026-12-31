@@ -77,28 +77,54 @@ public final class DeleteElementHandler {
     }
 
     private ToolResult handle(Map<String, Object> args) {
+        if (!(args.get("element_id") instanceof String elementId) || elementId.isBlank()) {
+            return ToolResult.error("invalid_parameter", "Pass a single non-empty string as 'element_id'.");
+        }
         JMeterTreeNode root = rootSupplier.get();
         if (root == null) {
             return ToolResult.error(ERR_NO_TEST_PLAN, "No test plan is currently open.");
         }
 
-        String elementId = string(args.get("element_id"));
         JMeterTreeNode node = resolver.resolve(root, elementId);
         if (node == null) {
-            return ToolResult.error(ERR_ELEMENT_NOT_FOUND,
-                    "No element with id '" + elementId + "'. Call get_tree_state to see current ids.");
+            return elementNotFound(elementId);
         }
 
+        return deleteNode(root, node, elementId, bool(args.get("force")));
+    }
+
+    /** Deletes a pre-resolved node while retaining all validation, root, and force checks. */
+    public ToolResult deleteResolved(JMeterTreeNode node, Map<String, Object> args) {
+        if (!(args.get("element_id") instanceof String elementId) || elementId.isBlank()) {
+            return ToolResult.error("invalid_parameter", "Pass a single non-empty string as 'element_id'.");
+        }
+        JMeterTreeNode root = rootSupplier.get();
+        if (root == null) {
+            return ToolResult.error(ERR_NO_TEST_PLAN, "No test plan is currently open.");
+        }
+        if (node == null) {
+            return elementNotFound(elementId);
+        }
+        return deleteNode(root, node, elementId, bool(args.get("force")));
+    }
+
+    private ToolResult deleteNode(JMeterTreeNode root, JMeterTreeNode node, String elementId, boolean force) {
         if (isTopLevel(node, root)) {
             return ToolResult.error(ERR_CANNOT_DELETE_ROOT, "The Test Plan / tree root cannot be deleted.");
         }
 
-        boolean force = bool(args.get("force"));
         int childCount = node.getChildCount();
         if (childCount > 0 && !force) {
+            String currentId = resolver.idOf(node);
+            if (currentId == null) {
+                currentId = elementId;
+            }
+            String shifted = currentId.equals(elementId) ? ""
+                    : "Its current id is '" + currentId + "', not the original id '" + elementId
+                            + "'. Verify the id in the live tree before retrying. ";
             return ToolResult.error(ERR_CONFIRM_REQUIRED,
-                    "'" + elementId + "' has " + childCount + " child element(s). "
-                            + "Re-call with force=true to delete it and its subtree.");
+                    "'" + currentId + "' has " + childCount + " child element(s). " + shifted
+                            + "Re-call with element_id='" + currentId + "' and force=true to delete it and its subtree.");
         }
 
         if (!deleter.delete(node, force)) {
@@ -106,6 +132,13 @@ public final class DeleteElementHandler {
         }
 
         return ToolResult.ok("Deleted '" + elementId + "'.");
+    }
+
+    public static ToolResult elementNotFound(String elementId) {
+        return ToolResult.error(ERR_ELEMENT_NOT_FOUND,
+                "No element with id '" + elementId + "'. Sibling [n] indices shift after deletions and moves. "
+                        + "Call get_tree_state (with a higher depth for nested elements) or "
+                        + "get_element_children to see current ids.");
     }
 
     /** True if the node is the origin root itself or a direct child of it (the Test Plan). */
@@ -124,10 +157,6 @@ public final class DeleteElementHandler {
             }
             return mutator.deleteElement(gui.getTreeModel(), node, force);
         };
-    }
-
-    private static String string(Object value) {
-        return value == null ? "" : String.valueOf(value);
     }
 
     private static boolean bool(Object value) {

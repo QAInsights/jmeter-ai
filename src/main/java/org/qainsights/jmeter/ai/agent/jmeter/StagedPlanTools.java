@@ -108,6 +108,17 @@ final class StagedPlanTools {
         return invalid == null ? tool.execute(args) : invalid;
     }
 
+    ToolResult deleteNode(JMeterTreeNode target, Map<String, Object> arguments) {
+        JMeterTreeMutator mutator = new JMeterTreeMutator(EdtExecutor.direct(), node -> { }, this::stageJava);
+        ElementIdResolver ids = new ElementIdResolver();
+        Supplier<JMeterTreeNode> root = () -> (JMeterTreeNode) model.getRoot();
+        DeleteElementHandler handler = new DeleteElementHandler(root, ids,
+                (node, force) -> mutator.deleteElement(model, node, force));
+        Map<String, Object> args = arguments == null ? Map.of() : arguments;
+        ToolResult invalid = ToolExecutor.validateRequiredArguments(handler.tool(), args);
+        return invalid == null ? handler.deleteResolved(target, args) : invalid;
+    }
+
     JMeterTreeNode movedNode() {
         return moved;
     }

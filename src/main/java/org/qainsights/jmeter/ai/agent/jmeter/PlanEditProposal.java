@@ -1,5 +1,6 @@
 package org.qainsights.jmeter.ai.agent.jmeter;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -21,11 +22,17 @@ import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.Group;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.Kind;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.NodeChange;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.NodeId;
+import org.qainsights.jmeter.ai.agent.loop.AssistantTurn.ToolCall;
 import org.qainsights.jmeter.ai.agent.tool.ToolResult;
+import org.qainsights.jmeter.ai.agent.tool.handlers.DeleteElementHandler;
 
 /** A single review session. Only capture and commit access the live plan. */
 public final class PlanEditProposal {
-    record StagedCall(ToolResult result, PlanChangeSet changes) { }
+    record StagedCall(ToolResult result, PlanChangeSet changes, NodeId alreadyRemovedNode) {
+        StagedCall(ToolResult result, PlanChangeSet changes) {
+            this(result, changes, null);
+        }
+    }
 
     public enum Status { APPLIED, STALE, REVIEW_CHANGED, CLOSED, CANCELLED, INVALID_JAVA_CLIENT }
 
@@ -114,6 +121,10 @@ public final class PlanEditProposal {
     }
 
     StagedCall stageCall(String tool, Map<String, Object> arguments) {
+        return stageCall(tool, arguments, null);
+    }
+
+    private StagedCall stageCall(String tool, Map<String, Object> arguments, JMeterTreeNode resolvedDeleteTarget) {
         StagedCall[] result = new StagedCall[1];
         edt.run(() -> {
             if (closed) {
@@ -123,7 +134,9 @@ public final class PlanEditProposal {
             }
             PlanTreeSnapshot previous = stagedSnapshot;
             StagedPlanTools tools = new StagedPlanTools(staged, pendingClients);
-            ToolResult outcome = tools.execute(tool, arguments);
+            ToolResult outcome = resolvedDeleteTarget != null
+                    ? tools.deleteNode(resolvedDeleteTarget, arguments)
+                    : tools.execute(tool, arguments);
             PlanChangeSet delta = new PlanChangeSet(List.of());
             if (outcome.isSuccess() && !StagedPlanTools.reads(tool)) {
                 NodeId moved = stagedIds.get(tools.movedNode());
@@ -137,6 +150,43 @@ public final class PlanEditProposal {
             result[0] = new StagedCall(outcome, delta);
         });
         return result[0];
+    }
+
+    List<StagedCall> stageDeletes(List<ToolCall> calls, BooleanSupplier stopped) {
+        List<StagedCall> results = new ArrayList<>();
+        edt.run(() -> {
+            ElementIdResolver ids = new ElementIdResolver();
+            JMeterTreeNode proposalRoot = root(staged);
+            var targets = calls.stream().map(call -> call.getArguments().get("element_id"))
+                    .map(id -> id instanceof String text && !text.isBlank() ? ids.resolve(proposalRoot, text) : null)
+                    .toList();
+            var targetIds = targets.stream()
+                    .map(target -> target == null ? null : stagedIds.get(target))
+                    .toList();
+            for (int i = 0; i < calls.size() && !stopped.getAsBoolean(); i++) {
+                Map<String, Object> arguments = calls.get(i).getArguments();
+                JMeterTreeNode target = targets.get(i);
+                if (!closed && target == null
+                        && arguments.get("element_id") instanceof String elementId && !elementId.isBlank()) {
+                    results.add(new StagedCall(DeleteElementHandler.elementNotFound(elementId),
+                            new PlanChangeSet(List.of())));
+                    continue;
+                }
+                if (target != null && !closed) {
+                    if (target.getRoot() != proposalRoot) {
+                        String reason = target.getParent() == null ? "" : " with its ancestor";
+                        ToolResult removed = ToolResult.ok("'" + arguments.get("element_id")
+                                + "' was already removed from the proposal" + reason + ".");
+                        results.add(new StagedCall(removed, new PlanChangeSet(List.of()), targetIds.get(i)));
+                        continue;
+                    }
+                    results.add(stageCall(DeleteElementHandler.DELETE_ELEMENT, arguments, target));
+                    continue;
+                }
+                results.add(stageCall(DeleteElementHandler.DELETE_ELEMENT, arguments));
+            }
+        });
+        return results;
     }
 
     public PlanChangeSet review() {

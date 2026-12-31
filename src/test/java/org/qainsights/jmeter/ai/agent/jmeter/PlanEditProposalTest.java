@@ -318,6 +318,143 @@ class PlanEditProposalTest {
         assertEquals(List.of(request), List.copyOf(notified.get(0).survivingNodes().values()));
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void batchDeletesTheExactDuplicateSiblings(boolean hasThird) {
+        var second = add(users, new HTTPSamplerProxy(), "Login");
+        var third = hasThird ? add(users, new HTTPSamplerProxy(), "Login") : null;
+        var run = new InteractivePlanReview(AgentReviewMode.FULL_AUTO, null, this::capture);
+
+        var results = run.execute(List.of(deleteCall(id(request), false), deleteCall(id(second), false)), () -> false);
+
+        assertTrue(results.get(0).isSuccess(), results.get(0)::getMessage);
+        assertTrue(results.get(1).isSuccess(), results.get(1)::getMessage);
+        assertNull(request.getParent());
+        assertNull(second.getParent());
+        assertEquals(hasThird ? 1 : 0, users.getChildCount());
+        if (hasThird) {
+            assertSame(third, users.getChildAt(0));
+        }
+    }
+
+    @Test
+    void batchConfirmRequiredUsesTheShiftedIdForAForcedRetry() {
+        var second = add(users, new HTTPSamplerProxy(), "Login");
+        add(second, new ResponseAssertion(), "Response");
+        var third = add(users, new HTTPSamplerProxy(), "Login");
+        var run = new InteractivePlanReview(AgentReviewMode.FULL_AUTO, null, this::capture);
+        String originalId = id(second);
+
+        var results = run.execute(List.of(deleteCall(id(request), false), deleteCall(originalId, false)), () -> false);
+
+        assertTrue(results.get(0).isSuccess(), results.get(0)::getMessage);
+        assertEquals("confirm_required", results.get(1).getErrorCode());
+        assertNull(request.getParent());
+        assertEquals(originalId, id(third));
+        String shiftedId = id(second);
+        assertNotEquals(originalId, shiftedId);
+        assertTrue(results.get(1).getMessage().contains("element_id='" + shiftedId + "' and force=true"),
+                results.get(1)::getMessage);
+
+        assertTrue(run.execute("delete_element", Map.of("element_id", shiftedId, "force", true),
+                () -> false).isSuccess());
+        assertNull(second.getParent());
+        assertSame(third, users.getChildAt(0));
+    }
+
+    @Test
+    void batchReportsDescendantAlreadyRemovedWithItsAncestor() {
+        var nested = add(request, new ResponseAssertion(), "Response");
+        var run = new InteractivePlanReview(AgentReviewMode.FULL_AUTO, null, this::capture);
+
+        var results = run.execute(List.of(deleteCall(id(request), true), deleteCall(id(nested), false)), () -> false);
+
+        assertTrue(results.get(0).isSuccess(), results.get(0)::getMessage);
+        assertTrue(results.get(1).isSuccess(), results.get(1)::getMessage);
+        assertTrue(results.get(1).getData().contains("already removed from the proposal with its ancestor"));
+        assertNull(request.getParent());
+    }
+
+    @Test
+    void batchPreservesTheLookupErrorForAnUnknownId() {
+        var run = new InteractivePlanReview(AgentReviewMode.FULL_AUTO, null, this::capture);
+
+        var results = run.execute(List.of(deleteCall(id(request), false), deleteCall(id(users) + "/Missing", false)),
+                () -> false);
+
+        assertTrue(results.get(0).isSuccess(), results.get(0)::getMessage);
+        assertEquals("element_not_found", results.get(1).getErrorCode());
+    }
+
+    @Test
+    void batchDoesNotDeleteASiblingWhoseIdOnlyMatchesAfterAnEarlierDelete() {
+        var second = add(users, new HTTPSamplerProxy(), "Login");
+        var run = new InteractivePlanReview(AgentReviewMode.FULL_AUTO, null, this::capture);
+
+        var results = run.execute(List.of(deleteCall(id(request), false), deleteCall(id(users) + "/Login", false)),
+                () -> false);
+
+        assertTrue(results.get(0).isSuccess(), results.get(0)::getMessage);
+        assertEquals("element_not_found", results.get(1).getErrorCode());
+        assertNull(request.getParent());
+        assertEquals(1, users.getChildCount());
+        assertSame(second, users.getChildAt(0));
+    }
+
+    @Test
+    void batchDeclinesAlreadyRemovedDescendantWhenAncestorRemovalIsDeclined() {
+        var nested = add(request, new ResponseAssertion(), "Response");
+        var other = add(users, new HTTPSamplerProxy(), "Logout");
+        var reviewer = mock(InteractivePlanReview.Reviewer.class);
+        when(reviewer.decide(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any())).thenAnswer(invocation -> {
+                    PlanChangeSet review = invocation.getArgument(1);
+                    NodeId otherGroup = review.groups().stream()
+                            .filter(g -> g.nodes().stream().anyMatch(n -> "Logout".equals(n.name())))
+                            .map(Group::id)
+                            .findFirst()
+                            .orElseThrow();
+                    return new Decision(Set.of(otherGroup), false);
+                });
+        var run = new InteractivePlanReview(AgentReviewMode.REVIEW, reviewer, this::capture);
+
+        var results = run.execute(List.of(
+                deleteCall(id(request), true),
+                deleteCall(id(nested), false),
+                deleteCall(id(other), false)), () -> false);
+
+        assertEquals("declined_by_user", results.get(0).getErrorCode());
+        assertEquals("declined_by_user", results.get(1).getErrorCode());
+        assertTrue(results.get(2).isSuccess(), results.get(2)::getMessage);
+        assertSame(users, request.getParent());
+        assertSame(request, nested.getParent());
+        assertNull(other.getParent());
+    }
+
+    @Test
+    void batchDeletesResolvedNodesWithoutRetargetingSlashNamedSibling() {
+        var container = add(users, new GenericController(), "Container");
+        var firstLogin = add(container, new HTTPSamplerProxy(), "Login");
+        var secondLogin = add(container, new HTTPSamplerProxy(), "Login");
+        var slashSibling = add(users, new HTTPSamplerProxy(), "Container/Login");
+        var run = new InteractivePlanReview(AgentReviewMode.FULL_AUTO, null, this::capture);
+
+        var results = run.execute(List.of(
+                deleteCall(id(firstLogin), false),
+                deleteCall(id(secondLogin), false)), () -> false);
+
+        assertTrue(results.get(0).isSuccess(), results.get(0)::getMessage);
+        assertTrue(results.get(1).isSuccess(), results.get(1)::getMessage);
+        assertNull(firstLogin.getParent());
+        assertNull(secondLogin.getParent());
+        assertEquals(0, container.getChildCount());
+        assertSame(users, slashSibling.getParent());
+    }
+
+    private static AssistantTurn.ToolCall deleteCall(String targetId, boolean force) {
+        return new AssistantTurn.ToolCall(targetId, "delete_element", Map.of("element_id", targetId, "force", force));
+    }
+
     @Test
     void batchAttributesSeparateNestedLoopPropertiesToTheirOwnCalls() {
         var loop = new LoopController();
