@@ -406,11 +406,95 @@ class CommandCenterTest {
         assertTrue(CommandCenterGitRunner.equalsIgnoringEnabledRepresentation(explicit, implicit));
         assertTrue(CommandCenterGitRunner.equalsIgnoringEnabledRepresentation(implicit, explicit));
 
+        org.apache.jmeter.threads.ThreadGroup stringTrue = new org.apache.jmeter.threads.ThreadGroup();
+        stringTrue.setProperty(new org.apache.jmeter.testelement.property.StringProperty(
+                org.apache.jmeter.testelement.TestElement.ENABLED, "true"));
+        assertTrue(CommandCenterGitRunner.equalsIgnoringEnabledRepresentation(stringTrue, implicit),
+                "JMeter files can represent enabled=true as a string property");
+
+        org.apache.jmeter.testelement.TestPlan planWithStringEnabledVariables = new org.apache.jmeter.testelement.TestPlan();
+        org.apache.jmeter.testelement.TestPlan plainPlan = new org.apache.jmeter.testelement.TestPlan();
+        plainPlan.getArguments();
+        Object nestedVariables = planWithStringEnabledVariables.getArguments();
+        ((org.apache.jmeter.testelement.TestElement) nestedVariables).setProperty(
+                new org.apache.jmeter.testelement.property.StringProperty(
+                        org.apache.jmeter.testelement.TestElement.ENABLED, "true"));
+        assertFalse(planWithStringEnabledVariables.equals(plainPlan));
+        assertTrue(CommandCenterGitRunner.equalsIgnoringEnabledRepresentation(
+                planWithStringEnabledVariables, plainPlan),
+                "Nested user-defined variable elements need the same enabled=true normalization");
+
+        org.apache.jmeter.testelement.TestPlan mergedNamePlan = new org.apache.jmeter.testelement.TestPlan();
+        org.apache.jmeter.testelement.TestPlan fileNamePlan = new org.apache.jmeter.testelement.TestPlan();
+        org.apache.jmeter.config.Arguments mergedArguments = new org.apache.jmeter.config.Arguments();
+        org.apache.jmeter.config.Arguments fileArguments = new org.apache.jmeter.config.Arguments();
+        mergedArguments.setName("User Defined Variables");
+        fileArguments.setName("Argument List");
+        mergedNamePlan.setUserDefinedVariables(mergedArguments);
+        fileNamePlan.setUserDefinedVariables(fileArguments);
+        assertFalse(mergedNamePlan.equals(fileNamePlan));
+        assertTrue(CommandCenterGitRunner.equalsIgnoringEnabledRepresentation(mergedNamePlan, fileNamePlan),
+                "Nested Arguments labels changed by JMeter's TestPlan merge are not user edits");
+
+        org.apache.jmeter.threads.ThreadGroup booleanDisabled = new org.apache.jmeter.threads.ThreadGroup();
+        org.apache.jmeter.threads.ThreadGroup stringDisabled = new org.apache.jmeter.threads.ThreadGroup();
+        booleanDisabled.setProperty(new org.apache.jmeter.testelement.property.BooleanProperty(
+                org.apache.jmeter.testelement.TestElement.ENABLED, false));
+        stringDisabled.setProperty(new org.apache.jmeter.testelement.property.StringProperty(
+                org.apache.jmeter.testelement.TestElement.ENABLED, "false"));
+        assertFalse(booleanDisabled.equals(stringDisabled));
+        assertTrue(CommandCenterGitRunner.equalsIgnoringEnabledRepresentation(booleanDisabled, stringDisabled),
+                "Disabled state must compare by value rather than XML/string representation");
+
+        org.apache.jmeter.config.Arguments visibleVariablesA = new org.apache.jmeter.config.Arguments();
+        org.apache.jmeter.config.Arguments visibleVariablesB = new org.apache.jmeter.config.Arguments();
+        visibleVariablesA.setName("User Variables A");
+        visibleVariablesB.setName("User Variables B");
+        assertFalse(CommandCenterGitRunner.equalsIgnoringEnabledRepresentation(visibleVariablesA, visibleVariablesB),
+                "A visible User Defined Variables node rename is a real edit");
+
         org.apache.jmeter.threads.ThreadGroup disabled = new org.apache.jmeter.threads.ThreadGroup();
         disabled.setProperty(new org.apache.jmeter.testelement.property.BooleanProperty(
                 org.apache.jmeter.testelement.TestElement.ENABLED, false));
         assertFalse(CommandCenterGitRunner.equalsIgnoringEnabledRepresentation(disabled, implicit),
                 "A real enabled-state change must still count as an edit");
+    }
+
+    @Test
+    void gitReloadTreeComparisonDetectsStructureEdits() {
+        org.apache.jmeter.testelement.TestPlan rootA = new org.apache.jmeter.testelement.TestPlan();
+        org.apache.jmeter.testelement.TestPlan rootB = new org.apache.jmeter.testelement.TestPlan();
+        org.apache.jmeter.threads.ThreadGroup firstA = new org.apache.jmeter.threads.ThreadGroup();
+        org.apache.jmeter.threads.ThreadGroup firstB = new org.apache.jmeter.threads.ThreadGroup();
+        org.apache.jmeter.threads.ThreadGroup secondA = new org.apache.jmeter.threads.ThreadGroup();
+        org.apache.jmeter.threads.ThreadGroup secondB = new org.apache.jmeter.threads.ThreadGroup();
+        firstA.setName("first");
+        firstB.setName("first");
+        secondA.setName("second");
+        secondB.setName("second");
+
+        org.apache.jorphan.collections.ListedHashTree original = new org.apache.jorphan.collections.ListedHashTree();
+        original.add(rootA);
+        original.add(rootA, firstA);
+        original.add(rootA, secondA);
+        org.apache.jorphan.collections.ListedHashTree same = new org.apache.jorphan.collections.ListedHashTree();
+        same.add(rootB);
+        same.add(rootB, firstB);
+        same.add(rootB, secondB);
+        assertTrue(CommandCenterGitRunner.testPlanTreesEquivalent(original, same));
+
+        org.apache.jorphan.collections.ListedHashTree reordered = new org.apache.jorphan.collections.ListedHashTree();
+        reordered.add(rootB);
+        reordered.add(rootB, secondB);
+        reordered.add(rootB, firstB);
+        assertFalse(CommandCenterGitRunner.testPlanTreesEquivalent(original, reordered),
+                "Keyboard moves must count as unsaved structure edits");
+
+        org.apache.jorphan.collections.ListedHashTree deleted = new org.apache.jorphan.collections.ListedHashTree();
+        deleted.add(rootB);
+        deleted.add(rootB, firstB);
+        assertFalse(CommandCenterGitRunner.testPlanTreesEquivalent(original, deleted),
+                "Deleted nodes must count as unsaved structure edits");
     }
 
     @Test

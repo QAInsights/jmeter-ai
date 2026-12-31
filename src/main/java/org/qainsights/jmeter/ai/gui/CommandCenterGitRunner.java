@@ -29,7 +29,6 @@ import javax.swing.JTextArea;
 import javax.swing.JTree;
 import javax.swing.SwingUtilities;
 import org.apache.jmeter.gui.GuiPackage;
-import org.apache.jmeter.gui.tree.JMeterTreeModel;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.apache.jmeter.save.SaveService;
 import org.apache.jmeter.services.FileServer;
@@ -247,7 +246,7 @@ final class CommandCenterGitRunner {
         return new File(System.getProperty("user.dir", "."));
     }
 
-    private record TestPlanRootState(TestElement element, boolean matchesFile) { }
+    private record TestPlanSnapshot(HashTree tree, boolean matchesFile) { }
 
     /** Executes a {@code git ...} command asynchronously and displays output in a Feather Wand dialog. */
     static void runAsync(Component owner, String rawCommand) {
@@ -256,20 +255,20 @@ final class CommandCenterGitRunner {
         }
         String command = rawCommand.strip();
         String activePlanBefore = currentTestPlanFile();
-        TestElement planRootElementBefore = shouldReloadTestPlan(command)
-                ? captureTestPlanRootElement()
+        HashTree planTreeBefore = shouldReloadTestPlan(command)
+                ? captureTestPlanSnapshot()
                 : null;
         File capturedStartDir = resolveStartDirectory();
         recordHistory(command);
         EXECUTOR.submit(() -> {
-            TestPlanRootState planRootBefore = planRootElementBefore == null
+            TestPlanSnapshot planBefore = planTreeBefore == null
                     ? null
-                    : new TestPlanRootState(
-                            planRootElementBefore,
-                            testPlanRootMatchesFile(activePlanBefore, planRootElementBefore));
+                    : new TestPlanSnapshot(
+                            planTreeBefore,
+                            testPlanMatchesFile(activePlanBefore, planTreeBefore));
             CommandResult result = execute(command, capturedStartDir);
             if (result.success() && shouldReloadTestPlan(command)) {
-                reloadTestPlanSilently(activePlanBefore, planRootBefore);
+                reloadTestPlanSilently(activePlanBefore, planBefore);
             }
             SwingUtilities.invokeLater(() -> showResultDialog(owner, command, result));
         });
@@ -443,24 +442,42 @@ final class CommandCenterGitRunner {
                 || "merge".equals(sub) || "restore".equals(sub) || "reset".equals(sub);
     }
 
-    private static TestElement captureTestPlanRootElement() {
+    private static HashTree captureTestPlanSnapshot() {
         try {
             GuiPackage gui = GuiPackage.getInstance();
-            if (gui == null) {
+            if (gui == null || gui.getTreeModel() == null) {
                 return null;
             }
-            gui.updateCurrentNode();
-            JMeterTreeNode root = testPlanRootNode(gui);
-            return root == null ? null : (TestElement) root.getTestElement().clone();
+            // Use the full refresh so a flush cannot leave the shared editor marked as already
+            // saved when the Git command later fails or the reload is skipped.
+            gui.updateCurrentGui();
+            return snapshotTree(gui.getTreeModel().getTestPlan());
         } catch (Exception e) {
-            log.debug("Could not capture pre-Git test plan root state", e);
+            log.debug("Could not capture pre-Git test plan state", e);
             return null;
         }
     }
 
-    private static boolean testPlanRootMatchesFile(String planPath, TestElement rootElement) {
+    private static HashTree snapshotTestPlanTree(GuiPackage gui) {
+        return snapshotTree(gui.getTreeModel().getTestPlan());
+    }
+
+    private static HashTree snapshotTree(HashTree source) {
+        ListedHashTree copy = new ListedHashTree();
+        if (source == null) {
+            return copy;
+        }
+        for (Object key : source.getArray()) {
+            TestElement element = testElementForTreeKey(key);
+            Object snapshotKey = element != null ? (TestElement) element.clone() : key;
+            copy.add(snapshotKey, snapshotTree(source.get(key)));
+        }
+        return copy;
+    }
+
+    private static boolean testPlanMatchesFile(String planPath, HashTree currentTree) {
         try {
-            if (planPath == null || planPath.isBlank() || rootElement == null) {
+            if (planPath == null || planPath.isBlank() || currentTree == null) {
                 return false;
             }
             File file = new File(planPath);
@@ -468,97 +485,39 @@ final class CommandCenterGitRunner {
                 return false;
             }
             HashTree diskTree = SaveService.loadTree(file);
-            Object diskRoot = diskTree != null && diskTree.getArray().length > 0
-                    ? diskTree.getArray()[0]
-                    : null;
-            TestElement diskElement = testElementForTreeKey(diskRoot);
-            return diskElement != null && diskElement.equals(rootElement);
+            return testPlanTreesEquivalent(currentTree, diskTree);
         } catch (Exception e) {
-            log.debug("Could not compare pre-Git test plan root with its file", e);
+            log.debug("Could not compare pre-Git test plan with its file", e);
             return false;
         }
     }
+
+    static boolean testPlanTreesEquivalent(HashTree left, HashTree right) {
+        if (left == null || right == null) {
+            return false;
+        }
+        Object[] leftKeys = left.getArray();
+        Object[] rightKeys = right.getArray();
+        if (leftKeys.length != rightKeys.length) {
+            return false;
+        }
+        for (int i = 0; i < leftKeys.length; i++) {
+            TestElement leftElement = testElementForTreeKey(leftKeys[i]);
+            TestElement rightElement = testElementForTreeKey(rightKeys[i]);
+            if (!equalsIgnoringEnabledRepresentation(leftElement, rightElement)
+                    || !testPlanTreesEquivalent(left.get(leftKeys[i]), right.get(rightKeys[i]))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
 
     private static TestElement testElementForTreeKey(Object key) {
         if (key instanceof JMeterTreeNode node) {
             return node.getTestElement();
         }
         return key instanceof TestElement element ? element : null;
-    }
-
-    private static JMeterTreeNode testPlanRootNode(GuiPackage gui) {
-        JMeterTreeModel model = gui.getTreeModel();
-        if (model == null || model.getTestPlan() == null || model.getTestPlan().getArray().length == 0) {
-            return null;
-        }
-        Object root = model.getTestPlan().getArray()[0];
-        return root instanceof JMeterTreeNode node ? node : null;
-    }
-
-    /**
-     * JMeter's loaded-tree dirty baseline omits the replacement TestPlan root node. Seed only that
-     * root when it matched the pre-Git file and stayed unchanged while Git ran; child nodes keep
-     * their original baselines, so real unsaved edits still block replacement.
-     */
-    private static void seedCleanTestPlanRootBaseline(GuiPackage gui, TestPlanRootState before) {
-        if (before == null || !before.matchesFile()) {
-            return;
-        }
-        JMeterTreeNode root = testPlanRootNode(gui);
-        if (root == null || !before.element().equals(root.getTestElement())) {
-            return;
-        }
-        ListedHashTree rootOnly = new ListedHashTree(root);
-        org.apache.jmeter.gui.action.ActionRouter.getInstance().doActionNow(
-                new java.awt.event.ActionEvent(
-                        rootOnly,
-                        java.awt.event.ActionEvent.ACTION_PERFORMED,
-                        org.apache.jmeter.gui.action.ActionNames.SUB_TREE_LOADED));
-    }
-
-    /**
-     * JMeter writeback can remove an explicit {@code TestElement.enabled=true} property even though
-     * the element is still enabled. Treat that representation-only difference as clean, while every
-     * missing node or real property/value difference remains a user edit that blocks replacement.
-     */
-    private static boolean hasOnlyBenignDirtyDifferences(GuiPackage gui) {
-        try {
-            org.apache.jmeter.gui.action.Command command = org.apache.jmeter.gui.action.ActionRouter.getInstance()
-                    .getAction(org.apache.jmeter.gui.action.ActionNames.CHECK_DIRTY,
-                            "org.apache.jmeter.gui.action.CheckDirty");
-            if (command == null) {
-                return false;
-            }
-            java.lang.reflect.Field field = command.getClass().getDeclaredField("previousGuiItems");
-            field.setAccessible(true);
-            java.util.Map<?, ?> baseline = (java.util.Map<?, ?>) field.get(command);
-            boolean[] onlyBenign = {true};
-            gui.getTreeModel().getTestPlan().traverse(new org.apache.jorphan.collections.HashTreeTraverser() {
-                @Override
-                public void addNode(Object node, HashTree subTree) {
-                    if (!onlyBenign[0] || !(node instanceof JMeterTreeNode treeNode)) {
-                        return;
-                    }
-                    Object saved = baseline.get(treeNode);
-                    if (!(saved instanceof TestElement savedElement)
-                            || !equalsIgnoringEnabledRepresentation(savedElement, treeNode.getTestElement())) {
-                        onlyBenign[0] = false;
-                    }
-                }
-
-                @Override
-                public void subtractNode() {
-                }
-
-                @Override
-                public void processPath() {
-                }
-            });
-            return onlyBenign[0];
-        } catch (Exception e) {
-            log.debug("Could not inspect dirty baseline differences", e);
-            return false;
-        }
     }
 
     static boolean equalsIgnoringEnabledRepresentation(TestElement baseline, TestElement current) {
@@ -570,20 +529,49 @@ final class CommandCenterGitRunner {
         }
         TestElement normalizedBaseline = (TestElement) baseline.clone();
         TestElement normalizedCurrent = (TestElement) current.clone();
-        removeEnabledTrue(normalizedBaseline);
-        removeEnabledTrue(normalizedCurrent);
+        normalizeElementRepresentationRecursively(normalizedBaseline);
+        normalizeElementRepresentationRecursively(normalizedCurrent);
         return normalizedBaseline.equals(normalizedCurrent);
     }
 
-    private static void removeEnabledTrue(TestElement element) {
+    private static void normalizeElementRepresentationRecursively(TestElement element) {
+        normalizeElementRepresentationRecursively(element, false);
+    }
+
+    private static void normalizeElementRepresentationRecursively(TestElement element, boolean nestedPropertyElement) {
+        if (nestedPropertyElement && element instanceof org.apache.jmeter.config.Arguments) {
+            // Nested Arguments are implementation details rather than visible tree nodes. JMeter's
+            // TestPlan merge can keep the default panel name instead of the file's elementProp name.
+            element.removeProperty(TestElement.NAME);
+        }
         org.apache.jmeter.testelement.property.JMeterProperty enabled =
                 element.getPropertyOrNull(TestElement.ENABLED);
-        if (enabled != null && Boolean.TRUE.equals(enabled.getObjectValue())) {
+        Object value = enabled == null ? null : enabled.getObjectValue();
+        if (Boolean.TRUE.equals(value) || value instanceof String text && "true".equalsIgnoreCase(text)) {
             element.removeProperty(TestElement.ENABLED);
+        } else if (value instanceof String text && "false".equalsIgnoreCase(text)) {
+            element.setProperty(new org.apache.jmeter.testelement.property.BooleanProperty(
+                    TestElement.ENABLED, false));
+        }
+        element.propertyIterator().forEachRemaining(
+                property -> normalizePropertyValue(property.getObjectValue()));
+    }
+
+    private static void normalizePropertyValue(Object value) {
+        if (value instanceof TestElement element) {
+            normalizeElementRepresentationRecursively(element, true);
+        } else if (value instanceof Iterable<?> iterable) {
+            for (Object item : iterable) {
+                if (item instanceof org.apache.jmeter.testelement.property.JMeterProperty property) {
+                    normalizePropertyValue(property.getObjectValue());
+                } else {
+                    normalizePropertyValue(item);
+                }
+            }
         }
     }
 
-    private static void reloadTestPlanSilently(String expectedPlanPath, TestPlanRootState planRootBefore) {
+    private static void reloadTestPlanSilently(String expectedPlanPath, TestPlanSnapshot planBefore) {
         if (expectedPlanPath == null || expectedPlanPath.isBlank()) {
             return;
         }
@@ -601,16 +589,13 @@ final class CommandCenterGitRunner {
                 if (!file.isFile()) {
                     return;
                 }
-                // Flush active editor and run JMeter's real CHECK_DIRTY comparison on the EDT
-                // before deciding whether the plan is clean enough to replace safely.
-                gui.updateCurrentNode();
-                seedCleanTestPlanRootBaseline(gui, planRootBefore);
-                org.apache.jmeter.gui.action.ActionRouter.getInstance().doActionNow(
-                        new java.awt.event.ActionEvent(
-                                gui.getMainFrame() != null ? gui.getMainFrame() : new Object(),
-                                java.awt.event.ActionEvent.ACTION_PERFORMED,
-                                org.apache.jmeter.gui.action.ActionNames.CHECK_DIRTY));
-                if (gui.isDirty() && !hasOnlyBenignDirtyDifferences(gui)) {
+                // Compare the complete structure and element properties rather than JMeter's
+                // node-identity-only dirty baseline: deletions/reordering must block replacement,
+                // while enabled=true writeback representation remains benign.
+                gui.updateCurrentGui();
+                HashTree currentTree = snapshotTestPlanTree(gui);
+                if (planBefore == null || !planBefore.matchesFile()
+                        || !testPlanTreesEquivalent(planBefore.tree(), currentTree)) {
                     log.info("Skipping test plan auto-reload after Git command because unsaved edits exist");
                     return;
                 }
@@ -626,9 +611,8 @@ final class CommandCenterGitRunner {
                 }
                 gui.clearTestPlan();
                 gui.addSubTree(loaded);
-                // Keep JMeter's CheckDirty baseline in sync with the replacement tree. Without
-                // this snapshot, the next pre-reload dirty check sees every replacement node as new
-                // and incorrectly blocks later branch/pull reloads as if the user had edited the plan.
+                // Keep JMeter's native save/close dirty baseline in sync with the replacement tree;
+                // programmatic replacement otherwise makes an untouched reloaded plan look edited.
                 org.apache.jmeter.gui.action.ActionRouter.getInstance().doActionNow(
                         new java.awt.event.ActionEvent(
                                 gui.getMainFrame() != null ? gui.getMainFrame() : new Object(),
