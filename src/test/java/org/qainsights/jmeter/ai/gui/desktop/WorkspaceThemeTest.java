@@ -119,8 +119,8 @@ class WorkspaceThemeTest {
 
     @Test
     void listsEveryStudioThemeOnceInItsMode() {
-        assertEquals(5, WorkspaceTheme.choices(false).size());
-        assertEquals(15, WorkspaceTheme.choices(true).size());
+        assertEquals(7, WorkspaceTheme.choices(false).size());
+        assertEquals(20, WorkspaceTheme.choices(true).size());
         for (boolean dark : new boolean[]{false, true}) {
             var ids = new HashSet<String>();
             WorkspaceTheme.choices(dark).forEach(theme -> assertTrue(ids.add(theme.id), theme.id));

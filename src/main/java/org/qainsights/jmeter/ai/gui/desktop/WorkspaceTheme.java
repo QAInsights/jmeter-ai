@@ -35,14 +35,24 @@ enum WorkspaceTheme {
             palette("#1b1f28", "#e8eaf2", "#151921", "#424b5d", "#141820")),
     AURA_LIGHT("aura-light", "Aura Light", false, FlatLightLaf::new,
             palette("#f8f6fc", "#1e1530", "#ffffff", "#d0c8e0", "#f8f6fc", "#7c3aed")),
+    CATPPUCCIN_LATTE("latte", "Catppuccin Latte", false, FlatLightLaf::new,
+            palette("#eff1f5", "#4c4f69", "#ccd0da", "#bcc0cc", "#eff1f5", "#1e66f5")),
+    CLAUDE_CODE_LIGHT("claude-code-light", "Claude Code Light", false, FlatLightLaf::new,
+            palette("#f5f3ee", "#2c2c2a", "#ffffff", "#d3d1c7", "#f5f3ee", "#b5603a")),
     GITHUB_LIGHT("github-light", "GitHub Light", false, FlatGitHubIJTheme::new),
     GRAY("gray", "Gray", false, FlatGrayIJTheme::new),
     SOLARIZED_LIGHT("solarized-light", "Solarized Light", false, FlatSolarizedLightIJTheme::new),
     ARC_DARK("arc-dark", "Arc Dark", true, FlatArcDarkIJTheme::new),
     AURA_DARK("aura-dark", "Aura Dark", true, FlatDarkLaf::new,
             palette("#1a1625", "#e8e0f0", "#231d35", "#3d3555", "#1a1625", "#7c3aed")),
+    CATPPUCCIN_FRAPPE("frappe", "Catppuccin Frapp\u00e9", true, FlatDarkLaf::new,
+            palette("#303446", "#c6d0f5", "#414559", "#51576d", "#303446", "#8caaee")),
+    CATPPUCCIN_MACCHIATO("macchiato", "Catppuccin Macchiato", true, FlatDarkLaf::new,
+            palette("#24273a", "#cad3f5", "#363a4f", "#494d64", "#24273a", "#8aadf4")),
     CATPPUCCIN_MOCHA("mocha", "Catppuccin Mocha", true, FlatDarkLaf::new,
             palette("#1e1e2e", "#cdd6f4", "#313244", "#45475a", "#1e1e2e", "#89b4fa")),
+    CLAUDE_CODE_DARK("claude-code-dark", "Claude Code Dark", true, FlatDarkLaf::new,
+            palette("#1a1a1a", "#e8e8e6", "#2e2e2c", "#383836", "#1a1a1a", "#cc785c")),
     DRACULA("dracula", "Dracula", true, FlatDraculaIJTheme::new),
     GRADIANTO_DEEP_OCEAN("gradianto-deep-ocean", "Gradianto Deep Ocean", true, FlatGradiantoDeepOceanIJTheme::new),
     GRUVBOX_DARK("gruvbox", "Gruvbox Dark", true, FlatGruvboxDarkHardIJTheme::new),
@@ -53,7 +63,11 @@ enum WorkspaceTheme {
     MOONLIGHT("moonlight", "Moonlight", true, FlatMoonlightIJTheme::new),
     NORD("nord", "Nord", true, FlatNordIJTheme::new),
     ONE_DARK("one-dark", "One Dark", true, FlatOneDarkIJTheme::new),
-    SOLARIZED_DARK("solarized-dark", "Solarized Dark", true, FlatSolarizedDarkIJTheme::new);
+    SOLARIZED_DARK("solarized-dark", "Solarized Dark", true, FlatSolarizedDarkIJTheme::new),
+    SYNTHWAVE_84("synthwave", "Synthwave '84", true, FlatDarkLaf::new,
+            palette("#262335", "#ffffff", "#34294f", "#463465", "#262335", "#ff7edb")),
+    TOKYO_NIGHT("tokyo-night", "Tokyo Night", true, FlatDarkLaf::new,
+            palette("#1a1b26", "#c0caf5", "#24283b", "#414868", "#1a1b26", "#7aa2f7"));
 
     final String id;
     final boolean dark;
