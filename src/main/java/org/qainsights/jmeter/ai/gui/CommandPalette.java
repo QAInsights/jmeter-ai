@@ -1,24 +1,33 @@
 package org.qainsights.jmeter.ai.gui;
 
 import java.awt.BorderLayout;
+import java.awt.Color;
 import java.awt.Component;
 import java.awt.Dimension;
+import java.awt.FlowLayout;
+import java.awt.Point;
 import java.awt.Window;
 import java.awt.event.KeyAdapter;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.awt.event.MouseMotionAdapter;
 import java.awt.event.WindowEvent;
 import java.awt.event.WindowFocusListener;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
+import java.util.function.Consumer;
+import java.util.function.IntConsumer;
 import javax.swing.BorderFactory;
 import javax.swing.DefaultListModel;
 import javax.swing.Icon;
 import javax.swing.JCheckBoxMenuItem;
+import javax.swing.JComponent;
 import javax.swing.JDialog;
 import javax.swing.JLabel;
 import javax.swing.JList;
@@ -27,10 +36,14 @@ import javax.swing.JMenuItem;
 import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
 import javax.swing.JRadioButtonMenuItem;
+import javax.swing.JScrollPane;
+import javax.swing.JSpinner;
 import javax.swing.JTextField;
 import javax.swing.ListCellRenderer;
 import javax.swing.ListSelectionModel;
 import javax.swing.MenuElement;
+import javax.swing.ScrollPaneConstants;
+import javax.swing.SpinnerNumberModel;
 import javax.swing.SwingUtilities;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
@@ -39,28 +52,105 @@ import org.qainsights.jmeter.ai.gui.ds.DsPill;
 import org.qainsights.jmeter.ai.gui.ds.DsScrollPane;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
+import org.qainsights.jmeter.ai.telemetry.Telemetry;
+import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
 
 /**
- * Searchable list of every Feather Wand action, opened from the keyboard.
+ * Unified searchable Command Center for Feather Wand and Apache JMeter.
  * <p>
- * Type to filter, Up/Down to move, Enter to run, Esc to close. Commands are collected each time the
- * palette opens, so toggles show their current state.
+ * Combines Feather Wand chat/settings/tool actions with SuperKey Pro capabilities:
+ * JMeter element injection (with count multiplier and multi-element selection basket),
+ * native JMeter GUI actions, Test Plan node navigation ({@code @}), inline {@code git ...}
+ * commands with history, prefix filters ({@code +}, {@code >}, {@code @}), draggable floating
+ * window with Design System dialog styles, and an opening gradient border animation.
  */
 final class CommandPalette extends JDialog {
 
-    /** One runnable entry. {@code shortcut} is display text and may be empty. */
-    record Command(String title, String shortcut, Icon icon, Runnable action) {
+    enum Kind {
+        FEATHER_WAND,
+        JMETER_ELEMENT,
+        JMETER_ACTION,
+        PLAN_NODE,
+        GIT,
+        ASK_AI
+    }
+
+    /**
+     * One runnable entry in the Command Center.
+     * {@code shortcut} and {@code category} are display text and may be empty.
+     */
+    record Command(
+            String title,
+            String shortcut,
+            Icon icon,
+            Runnable action,
+            Kind kind,
+            String category,
+            String aliases,
+            String elementClassName,
+            IntConsumer elementAction) {
+
         Command {
             title = title == null ? "" : title.strip();
             shortcut = shortcut == null ? "" : shortcut;
+            kind = kind == null ? Kind.FEATHER_WAND : kind;
+            category = category == null ? "" : category.strip();
+            aliases = aliases == null ? "" : aliases.strip();
+            elementClassName = elementClassName == null ? "" : elementClassName.strip();
+        }
+
+        Command(String title, String shortcut, Icon icon, Runnable action) {
+            this(title, shortcut, icon, action, Kind.FEATHER_WAND, "", "", "", null);
+        }
+
+        static Command featherWand(String title, String shortcut, String category, String aliases,
+                                   Icon icon, Runnable action) {
+            return new Command(title, shortcut, icon, action, Kind.FEATHER_WAND, category, aliases, "", null);
+        }
+
+        static Command element(String title, String category, String className, String aliases,
+                               Icon icon, IntConsumer insertWithCount) {
+            Runnable defaultRun = insertWithCount == null ? null : () -> insertWithCount.accept(1);
+            return new Command(title, "", icon, defaultRun, Kind.JMETER_ELEMENT, category,
+                    aliases, className, insertWithCount);
+        }
+
+        static Command jmeterAction(String title, String shortcut, String actionCommand,
+                                    Icon icon, Runnable action) {
+            return new Command(title, shortcut, icon, action, Kind.JMETER_ACTION, "JMeter",
+                    actionCommand == null ? "" : actionCommand, "", null);
+        }
+
+        static Command planNode(String title, String category, String aliases, Icon icon, Runnable action) {
+            return new Command(title, "", icon, action, Kind.PLAN_NODE, category, aliases, "", null);
+        }
+
+        static Command git(String title, String description, Icon icon, Runnable action) {
+            return new Command(title, "", icon, action, Kind.GIT, "Git", description, "", null);
+        }
+
+        static Command askAi(String query, Icon icon, Runnable action) {
+            return new Command("Ask Feather Wand: \"" + query + "\"", "", icon, action,
+                    Kind.ASK_AI, "AI", query, "", null);
+        }
+
+        boolean isElement() {
+            return kind == Kind.JMETER_ELEMENT && !elementClassName.isEmpty();
         }
     }
 
-    private static final int WIDTH = 460;
+    private static final int COMPACT_WIDTH = 460;
+    private static final int UNIFIED_WIDTH = 580;
     private static final int MAX_VISIBLE_ROWS = 9;
 
     private final List<Command> commands;
+    private final boolean unifiedMode;
+    private final Consumer<String> askAiHandler;
+    private final CommandCenterBorder rootSurface;
     private final JTextField search;
+    private final JSpinner countSpinner;
+    private final DsPill basketPill;
+    private final Set<Command> selectedBasket = new LinkedHashSet<>();
     private final DefaultListModel<Match> model = new DefaultListModel<>();
     private final JList<Match> list = new JList<>(model) {
         @Override
@@ -69,27 +159,74 @@ final class CommandPalette extends JDialog {
         }
     };
     private final JLabel empty = new JLabel("No matching command");
+    private final JLabel footerHint = new JLabel();
+
+    private Point dragOffset;
+    private List<String> gitHistory;
+    private int gitHistoryIndex = -1;
+    private String gitDraft = "";
 
     CommandPalette(Window owner, List<Command> commands) {
+        this(owner, commands, false, CommandCenterConfig.DialogStyle.SHARP, false, null);
+    }
+
+    CommandPalette(
+            Window owner,
+            List<Command> commands,
+            boolean unifiedMode,
+            CommandCenterConfig.DialogStyle style,
+            boolean animateBorder,
+            Consumer<String> askAiHandler) {
         super(owner);
         setUndecorated(true);
         this.commands = List.copyOf(commands);
+        this.unifiedMode = unifiedMode;
+        this.askAiHandler = askAiHandler;
+        this.rootSurface = new CommandCenterBorder(style, animateBorder);
 
         PlaceholderTextField field = new PlaceholderTextField();
-        field.setPlaceholder("Search commands");
+        field.setPlaceholder(unifiedMode
+                ? "Search JMeter elements, actions, git, or Feather Wand (+, >, @)"
+                : "Search commands");
         search = field;
         search.getAccessibleContext().setAccessibleName("Search commands");
         search.setFont(UiTokens.body(search.getFont()));
         search.setBorder(BorderFactory.createEmptyBorder());
+        search.setBackground(ThemeColors.popupBackground());
+
+        basketPill = new DsPill("", DsPill.Tone.ACCENT);
+        basketPill.setVisible(false);
+
+        countSpinner = new JSpinner(new SpinnerNumberModel(1, 1, 100, 1));
+        countSpinner.setFont(UiTokens.mono(countSpinner.getFont()));
+        countSpinner.setToolTipText("Number of copies to insert (JMeter elements)");
+        countSpinner.getAccessibleContext().setAccessibleName("Copies to insert");
+        countSpinner.setPreferredSize(new Dimension(56, UiTokens.COMPACT_CONTROL_HEIGHT));
+        countSpinner.setVisible(hasElements());
+        if (countSpinner.getEditor() instanceof JSpinner.DefaultEditor editor) {
+            editor.getTextField().setHorizontalAlignment(JTextField.CENTER);
+        }
+
+        JPanel trailingControls = new JPanel(new FlowLayout(FlowLayout.RIGHT, UiTokens.SPACE_2, 0));
+        trailingControls.setOpaque(false);
+        trailingControls.add(basketPill);
+        if (hasElements()) {
+            trailingControls.add(countSpinner);
+        }
+
         JPanel searchBar = new JPanel(new BorderLayout(UiTokens.SPACE_3, 0));
         searchBar.setOpaque(false);
         searchBar.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createMatteBorder(0, 0, 1, 0, ThemeColors.separator()),
                 BorderFactory.createEmptyBorder(
                         UiTokens.SPACE_3, UiTokens.SPACE_3, UiTokens.SPACE_3, UiTokens.SPACE_3)));
-        search.setBackground(ThemeColors.popupBackground());
         searchBar.add(new JLabel(SettingsIcon.SEARCH), BorderLayout.WEST);
         searchBar.add(search, BorderLayout.CENTER);
+        if (hasElements()) {
+            searchBar.add(trailingControls, BorderLayout.EAST);
+        }
+        installDrag(searchBar);
+
         search.getDocument().addDocumentListener(new DocumentListener() {
             @Override
             public void insertUpdate(DocumentEvent e) {
@@ -112,10 +249,29 @@ final class CommandPalette extends JDialog {
                 switch (e.getKeyCode()) {
                     case KeyEvent.VK_ENTER -> runSelected();
                     case KeyEvent.VK_ESCAPE -> dispose();
-                    case KeyEvent.VK_DOWN -> move(1);
-                    case KeyEvent.VK_UP -> move(-1);
+                    case KeyEvent.VK_DOWN -> {
+                        if (unifiedMode && gitHistoryIndex >= 0) {
+                            navigateGitHistory(false);
+                        } else {
+                            move(1);
+                        }
+                    }
+                    case KeyEvent.VK_UP -> {
+                        if (unifiedMode && (CommandCenterGitRunner.isGitQuery(search.getText())
+                                || gitHistoryIndex >= 0) && list.getSelectedIndex() <= 0) {
+                            navigateGitHistory(true);
+                        } else {
+                            move(-1);
+                        }
+                    }
                     case KeyEvent.VK_PAGE_DOWN -> move(MAX_VISIBLE_ROWS);
                     case KeyEvent.VK_PAGE_UP -> move(-MAX_VISIBLE_ROWS);
+                    case KeyEvent.VK_TAB -> {
+                        if (unifiedMode && toggleSelectedInBasket()) {
+                            e.consume();
+                        }
+                        return;
+                    }
                     default -> {
                         return;
                     }
@@ -128,15 +284,25 @@ final class CommandPalette extends JDialog {
         list.setFocusable(false);
         list.setBackground(ThemeColors.popupBackground());
         list.setFixedCellHeight(UiTokens.CONTROL_HEIGHT + UiTokens.SPACE_1);
-        list.setCellRenderer(new Row());
+        list.setCellRenderer(new Row(selectedBasket));
         list.getAccessibleContext().setAccessibleName("Commands");
+        list.addListSelectionListener(e -> {
+            if (!e.getValueIsAdjusting()) {
+                updateElementControls();
+            }
+        });
         list.addMouseListener(new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent e) {
                 int index = list.locationToIndex(e.getPoint());
-                if (SwingUtilities.isLeftMouseButton(e) && index >= 0 && list.getCellBounds(index, index).contains(e.getPoint())) {
+                if (SwingUtilities.isLeftMouseButton(e) && index >= 0
+                        && list.getCellBounds(index, index).contains(e.getPoint())) {
                     list.setSelectedIndex(index);
-                    runSelected();
+                    if (unifiedMode && (e.isControlDown() || e.isMetaDown())) {
+                        toggleSelectedInBasket();
+                    } else {
+                        runSelected();
+                    }
                 }
             }
         });
@@ -146,17 +312,38 @@ final class CommandPalette extends JDialog {
         empty.setBorder(BorderFactory.createEmptyBorder(
                 UiTokens.SPACE_3, UiTokens.SPACE_3, UiTokens.SPACE_3, UiTokens.SPACE_3));
 
-        JPanel content = new JPanel(new BorderLayout());
-        content.setBackground(ThemeColors.popupBackground());
-        content.setBorder(BorderFactory.createLineBorder(ThemeColors.border()));
-        content.add(searchBar, BorderLayout.NORTH);
-        javax.swing.JScrollPane scroll = DsScrollPane.style(new javax.swing.JScrollPane(list), false);
-        scroll.setHorizontalScrollBarPolicy(javax.swing.ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+        JScrollPane scroll = DsScrollPane.style(new JScrollPane(list), false);
+        scroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
         scroll.setBorder(BorderFactory.createEmptyBorder(UiTokens.SPACE_1, 0, UiTokens.SPACE_1, 0));
         scroll.getViewport().setBackground(ThemeColors.popupBackground());
-        content.add(scroll, BorderLayout.CENTER);
-        content.add(empty, BorderLayout.SOUTH);
-        setContentPane(content);
+
+        JPanel south = new JPanel(new BorderLayout());
+        south.setOpaque(false);
+        south.add(empty, BorderLayout.NORTH);
+        if (unifiedMode) {
+            footerHint.setFont(UiTokens.caption(footerHint.getFont()));
+            footerHint.setForeground(ThemeColors.secondaryText(ThemeColors.popupBackground()));
+            footerHint.setBorder(BorderFactory.createCompoundBorder(
+                    BorderFactory.createMatteBorder(1, 0, 0, 0, ThemeColors.separator()),
+                    BorderFactory.createEmptyBorder(
+                            UiTokens.SPACE_1 + 2, UiTokens.SPACE_3, UiTokens.SPACE_1 + 2, UiTokens.SPACE_3)));
+            footerHint.setText("\u2191\u2193 Navigate  \u00B7  Enter Run/Add  \u00B7  Tab Multi-select  \u00B7  + Elements  > Actions  @ Plan  git  \u00B7  Esc Close");
+            installDrag(footerHint);
+            south.add(footerHint, BorderLayout.SOUTH);
+        }
+
+        rootSurface.add(searchBar, BorderLayout.NORTH);
+        rootSurface.add(scroll, BorderLayout.CENTER);
+        rootSurface.add(south, BorderLayout.SOUTH);
+        setContentPane(rootSurface);
+
+        if (rootSurface.requiresTransparentWindow()) {
+            try {
+                setBackground(new Color(0, 0, 0, 0));
+            } catch (UnsupportedOperationException ignored) {
+                // Per-pixel translucency unavailable on this display; keep opaque fallback.
+            }
+        }
 
         addWindowFocusListener(new WindowFocusListener() {
             @Override
@@ -171,23 +358,76 @@ final class CommandPalette extends JDialog {
         refresh();
     }
 
-    /** Opens the palette near the top of {@code anchor}, the way editors place theirs. */
+    /** Opens the compact palette near the top of {@code anchor}, used when Command Center is disabled. */
     static CommandPalette open(Component anchor, List<Command> commands) {
+        return openUnified(anchor, commands, false, CommandCenterConfig.DialogStyle.SHARP, false, null);
+    }
+
+    /** Opens the unified Command Center with Design System styling, Pro features, and gradient border. */
+    static CommandPalette openUnified(
+            Component anchor,
+            List<Command> commands,
+            boolean unifiedMode,
+            CommandCenterConfig.DialogStyle style,
+            boolean animateBorder,
+            Consumer<String> askAiHandler) {
         Window owner = anchor instanceof Window window ? window : SwingUtilities.getWindowAncestor(anchor);
-        CommandPalette palette = new CommandPalette(owner, commands);
-        java.awt.Point origin = anchor.isShowing() ? anchor.getLocationOnScreen() : new java.awt.Point();
-        int scaledWidth = Math.round(WIDTH * JMeterUIDefaults.INSTANCE.getScale());
-        int width = Math.min(scaledWidth, Math.max(260, anchor.getWidth() - 2 * UiTokens.SPACE_3));
+        CommandPalette palette = new CommandPalette(owner, commands, unifiedMode, style, animateBorder, askAiHandler);
+        Point origin = anchor != null && anchor.isShowing() ? anchor.getLocationOnScreen() : new Point();
+        int baseWidth = unifiedMode ? UNIFIED_WIDTH : COMPACT_WIDTH;
+        int scaledWidth = Math.round(baseWidth * JMeterUIDefaults.INSTANCE.getScale())
+                + palette.rootSurface.extraPadding();
+        int anchorWidth = anchor != null && anchor.getWidth() > 0 ? anchor.getWidth() : scaledWidth + 40;
+        int width = Math.min(scaledWidth, Math.max(300, anchorWidth - 2 * UiTokens.SPACE_3));
         palette.setSize(width, palette.getPreferredSize().height);
-        palette.setLocation(origin.x + (anchor.getWidth() - width) / 2, origin.y + UiTokens.SPACE_8 * 2);
+        palette.applyWindowClip();
+        palette.setLocation(origin.x + (anchorWidth - width) / 2, origin.y + UiTokens.SPACE_8 * 2);
         palette.setVisible(true);
         palette.search.requestFocusInWindow();
+        if (unifiedMode) {
+            Telemetry.record(TelemetryFeature.COMMAND_CENTER_OPEN);
+        }
         return palette;
     }
 
+    private boolean hasElements() {
+        return unifiedMode && commands.stream().anyMatch(Command::isElement);
+    }
+
+    private void installDrag(JComponent handle) {
+        handle.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mousePressed(MouseEvent e) {
+                dragOffset = SwingUtilities.convertPoint(handle, e.getPoint(), CommandPalette.this);
+            }
+        });
+        handle.addMouseMotionListener(new MouseMotionAdapter() {
+            @Override
+            public void mouseDragged(MouseEvent e) {
+                if (dragOffset == null) {
+                    return;
+                }
+                Point screen = e.getLocationOnScreen();
+                setLocation(screen.x - dragOffset.x, screen.y - dragOffset.y);
+            }
+        });
+    }
+
+    private void applyWindowClip() {
+        if (!rootSurface.requiresTransparentWindow()) {
+            return;
+        }
+        try {
+            setShape(rootSurface.windowClip(getWidth(), getHeight()));
+        } catch (UnsupportedOperationException ignored) {
+            // Window shaping not supported on this graphics device.
+        }
+    }
+
     /**
-     * Ranks commands for a query: title prefix, then word prefix, then substring, then letters in
-     * order. Ties keep the original order. A blank query returns everything.
+     * Ranks commands for a query: title prefix, then word prefix, then substring, then alias match,
+     * then letters in order. Supports prefix filters ({@code +}, {@code >}, {@code @}).
+     * Ties keep the original order. A blank query returns everything.
      */
     static List<Command> filter(List<Command> commands, String query) {
         return matches(commands, query).stream().map(Match::command).toList();
@@ -213,14 +453,43 @@ final class CommandPalette extends JDialog {
     }
 
     private static List<Match> matches(List<Command> commands, String query) {
-        String needle = query == null ? "" : query.strip().toLowerCase(Locale.ROOT);
+        String raw = query == null ? "" : query.strip();
+        KindScope scope = KindScope.ALL;
+        if (raw.startsWith("+")) {
+            scope = KindScope.ELEMENTS;
+            raw = raw.substring(1).strip();
+        } else if (raw.startsWith(">")) {
+            scope = KindScope.ACTIONS;
+            raw = raw.substring(1).strip();
+        } else if (raw.startsWith("@")) {
+            scope = KindScope.PLAN_AND_AT;
+            raw = raw.substring(1).strip();
+        }
+
+        String needle = raw.toLowerCase(Locale.ROOT);
         List<Match> scored = new ArrayList<>();
         for (Command command : commands) {
+            if (!scope.accepts(command)) {
+                continue;
+            }
+            if (needle.isEmpty()) {
+                scored.add(new Match(command, 0, new BitSet()));
+                continue;
+            }
             String title = command.title().toLowerCase(Locale.ROOT);
             BitSet positions = new BitSet();
             int score = score(title, needle, positions);
+            if (score == Integer.MAX_VALUE && !command.aliases().isEmpty()) {
+                String aliasHaystack = command.aliases().toLowerCase(Locale.ROOT);
+                BitSet aliasBits = new BitSet();
+                int aliasScore = score(aliasHaystack, needle, aliasBits);
+                if (aliasScore <= 2) {
+                    // Alias hits rank right after direct substring matches.
+                    score = aliasScore == 0 ? 1 : 2;
+                    positions.clear();
+                }
+            }
             if (score < Integer.MAX_VALUE) {
-                // Case conversion can expand a character, invalidating offsets in the original.
                 if (title.length() != command.title().length()) {
                     positions.clear();
                 }
@@ -229,6 +498,23 @@ final class CommandPalette extends JDialog {
         }
         scored.sort(Comparator.comparingInt(Match::score));
         return scored;
+    }
+
+    private enum KindScope {
+        ALL,
+        ELEMENTS,
+        ACTIONS,
+        PLAN_AND_AT;
+
+        boolean accepts(Command cmd) {
+            return switch (this) {
+                case ALL -> true;
+                case ELEMENTS -> cmd.kind() == Kind.JMETER_ELEMENT;
+                case ACTIONS -> cmd.kind() == Kind.FEATHER_WAND || cmd.kind() == Kind.JMETER_ACTION;
+                case PLAN_AND_AT -> cmd.kind() == Kind.PLAN_NODE
+                        || (cmd.kind() == Kind.FEATHER_WAND && cmd.title().startsWith("@"));
+            };
+        }
     }
 
     private static int score(String title, String needle, BitSet positions) {
@@ -275,7 +561,6 @@ final class CommandPalette extends JDialog {
             if (!(element instanceof JMenuItem item) || !item.isEnabled()) {
                 continue;
             }
-            // Choices such as agent mode use their submenu's icon.
             Icon icon = item.getIcon() != null ? item.getIcon() : parentIcon;
             if (item instanceof JMenu submenu) {
                 collect(submenu.getPopupMenu(), prefix + clean(submenu.getText()) + ": ", icon, out);
@@ -298,16 +583,91 @@ final class CommandPalette extends JDialog {
 
     private void refresh() {
         model.clear();
-        matches(commands, search.getText()).forEach(model::addElement);
+        String raw = search.getText();
+        String trimmed = raw == null ? "" : raw.strip();
+
+        if (unifiedMode && CommandCenterGitRunner.isGitQuery(trimmed)) {
+            for (CommandCenterGitRunner.GitSuggestion s : CommandCenterGitRunner.suggestionsFor(trimmed)) {
+                Command gitCmd = Command.git(s.displayText(), s.command(), SettingsIcon.SERVER,
+                        () -> CommandCenterGitRunner.runAsync(getOwner(), s.command()));
+                model.addElement(new Match(gitCmd, 0, new BitSet()));
+            }
+        } else {
+            List<Match> results = matches(commands, raw);
+            results.forEach(model::addElement);
+            if (unifiedMode && askAiHandler != null && trimmed.length() >= 3
+                    && !trimmed.startsWith("+") && !trimmed.startsWith(">") && !trimmed.startsWith("@")
+                    && (results.isEmpty() || results.size() < 4)) {
+                Command ask = Command.askAi(trimmed, SettingsIcon.AGENT, () -> askAiHandler.accept(trimmed));
+                model.addElement(new Match(ask, 10, new BitSet()));
+            }
+        }
+
         empty.setVisible(model.isEmpty());
         list.setVisibleRowCount(Math.max(1, Math.min(MAX_VISIBLE_ROWS, model.size())));
         if (!model.isEmpty()) {
             list.setSelectedIndex(0);
             list.ensureIndexIsVisible(0);
         }
+        updateElementControls();
         if (isDisplayable()) {
             setSize(getWidth(), getPreferredSize().height);
+            applyWindowClip();
             validate();
+        }
+    }
+
+    private boolean toggleSelectedInBasket() {
+        Match match = list.getSelectedValue();
+        if (match == null || !match.command().isElement()) {
+            return false;
+        }
+        Command cmd = match.command();
+        if (!selectedBasket.remove(cmd)) {
+            selectedBasket.add(cmd);
+        }
+        updateElementControls();
+        list.repaint();
+        return true;
+    }
+
+    private void updateElementControls() {
+        if (!hasElements()) {
+            return;
+        }
+        int basketCount = selectedBasket.size();
+        if (basketCount > 0) {
+            basketPill.setText(basketCount + " selected");
+            basketPill.setVisible(true);
+            countSpinner.setEnabled(true);
+            return;
+        }
+        basketPill.setVisible(false);
+        Match selected = list.getSelectedValue();
+        countSpinner.setEnabled(selected != null && selected.command().isElement());
+    }
+
+    private void navigateGitHistory(boolean older) {
+        if (gitHistory == null) {
+            gitHistory = CommandCenterGitRunner.history();
+            if (gitHistory.isEmpty()) {
+                return;
+            }
+            gitHistoryIndex = -1;
+            gitDraft = search.getText();
+        }
+        if (older) {
+            if (gitHistoryIndex < gitHistory.size() - 1) {
+                gitHistoryIndex++;
+                search.setText(gitHistory.get(gitHistoryIndex));
+            }
+        } else if (gitHistoryIndex > 0) {
+            gitHistoryIndex--;
+            search.setText(gitHistory.get(gitHistoryIndex));
+        } else if (gitHistoryIndex == 0) {
+            gitHistoryIndex = -1;
+            search.setText(gitDraft);
+            gitHistory = null;
         }
     }
 
@@ -321,14 +681,47 @@ final class CommandPalette extends JDialog {
     }
 
     private void runSelected() {
+        int copies = (Integer) countSpinner.getValue();
+        String typed = search.getText() == null ? "" : search.getText().strip();
+
+        // Direct custom git command execution (e.g. "git commit -m 'fix'")
+        if (unifiedMode && typed.toLowerCase(Locale.ROOT).startsWith("git ") && typed.length() > 4) {
+            Match selected = list.getSelectedValue();
+            boolean isPlaceholder = selected != null && selected.command().aliases().contains("<");
+            String toRun = (selected != null && !isPlaceholder && selected.command().kind() == Kind.GIT
+                    && selected.command().aliases().equalsIgnoreCase(typed))
+                    ? selected.command().aliases()
+                    : typed;
+            dispose();
+            SwingUtilities.invokeLater(() -> CommandCenterGitRunner.runAsync(getOwner(), toRun));
+            return;
+        }
+
+        // Pro multi-element basket insertion
+        if (unifiedMode && !selectedBasket.isEmpty()) {
+            List<String> classNames = selectedBasket.stream()
+                    .map(Command::elementClassName)
+                    .filter(s -> !s.isEmpty())
+                    .toList();
+            dispose();
+            if (!classNames.isEmpty()) {
+                SwingUtilities.invokeLater(() -> CommandCenterInjector.injectBatch(classNames, copies));
+            }
+            return;
+        }
+
         Match selected = list.getSelectedValue();
         if (selected == null) {
             return;
         }
         Command command = selected.command();
         dispose();
-        if (command.action() != null) {
-            // After the palette is gone, so focus returns to the owner before the action opens anything.
+        if (command.isElement() && command.elementAction() != null) {
+            SwingUtilities.invokeLater(() -> command.elementAction().accept(copies));
+        } else if (command.action() != null) {
+            if (unifiedMode && command.kind() == Kind.JMETER_ACTION) {
+                Telemetry.record(TelemetryFeature.COMMAND_CENTER_RUN_ACTION);
+            }
             SwingUtilities.invokeLater(command.action());
         }
     }
@@ -341,6 +734,14 @@ final class CommandPalette extends JDialog {
         return out;
     }
 
+    Set<Command> selectedBasket() {
+        return Set.copyOf(selectedBasket);
+    }
+
+    JSpinner countSpinner() {
+        return countSpinner;
+    }
+
     JTextField searchField() {
         return search;
     }
@@ -348,22 +749,28 @@ final class CommandPalette extends JDialog {
     @Override
     public Dimension getPreferredSize() {
         Dimension size = super.getPreferredSize();
-        int scaledWidth = Math.round(WIDTH * JMeterUIDefaults.INSTANCE.getScale());
+        int baseWidth = unifiedMode ? UNIFIED_WIDTH : COMPACT_WIDTH;
+        int scaledWidth = Math.round(baseWidth * JMeterUIDefaults.INSTANCE.getScale())
+                + rootSurface.extraPadding();
         return new Dimension(isDisplayable() && getWidth() > 0 ? getWidth() : scaledWidth, size.height);
     }
 
     private static final class Row extends JPanel implements ListCellRenderer<Match> {
         private final JLabel title = new JLabel();
+        private final DsPill categoryPill = new DsPill("", DsPill.Tone.NEUTRAL);
         private final DsPill keycap = new DsPill("", DsPill.Tone.NEUTRAL).monoFont();
+        private final Set<Command> basket;
 
-        Row() {
+        Row(Set<Command> basket) {
             super(new BorderLayout(UiTokens.SPACE_3, 0));
+            this.basket = basket;
             setBorder(BorderFactory.createEmptyBorder(0, UiTokens.SPACE_3, 0, UiTokens.SPACE_3));
             title.setFont(UiTokens.body(title.getFont()));
             title.setIconTextGap(UiTokens.SPACE_3);
             add(title, BorderLayout.CENTER);
-            JPanel trailing = new JPanel(new java.awt.GridBagLayout());
+            JPanel trailing = new JPanel(new FlowLayout(FlowLayout.RIGHT, UiTokens.SPACE_2, 0));
             trailing.setOpaque(false);
+            trailing.add(categoryPill);
             trailing.add(keycap);
             add(trailing, BorderLayout.EAST);
         }
@@ -372,20 +779,38 @@ final class CommandPalette extends JDialog {
         public Component getListCellRendererComponent(
                 JList<? extends Match> list, Match match, int index, boolean selected, boolean focused) {
             Command value = match.command();
+            boolean inBasket = basket.contains(value);
             title.setIcon(value.icon());
-            title.setText(match.displayTitle());
-            title.setForeground(ThemeColors.foreground());
+            String rendered = inBasket ? "\u2713 " + value.title() : match.displayTitle();
+            title.setText(rendered);
+            title.setForeground(inBasket ? ThemeColors.accent() : ThemeColors.foreground());
+
+            boolean showCategory = !value.category().isEmpty();
+            categoryPill.setText(value.category());
+            categoryPill.setTone(toneFor(value.kind()));
+            categoryPill.setVisible(showCategory);
+
             keycap.setText(value.shortcut());
             keycap.setVisible(!value.shortcut().isEmpty());
-            // HTML highlights can wrap in a narrow, fixed-height row. Let Swing
-            // ellipsize the plain title when the highlighted version won't fit.
-            if (!match.positions().isEmpty() && list.getWidth() > 0 && getPreferredSize().width > list.getWidth()) {
+
+            if (!inBasket && !match.positions().isEmpty() && list.getWidth() > 0
+                    && getPreferredSize().width > list.getWidth()) {
                 title.setText(value.title());
             }
             getAccessibleContext().setAccessibleName(
                     value.shortcut().isEmpty() ? value.title() : value.title() + ", " + value.shortcut());
             setBackground(selected ? ThemeColors.selectedBackground() : ThemeColors.popupBackground());
             return this;
+        }
+
+        private static DsPill.Tone toneFor(Kind kind) {
+            return switch (kind) {
+                case JMETER_ELEMENT -> DsPill.Tone.SUCCESS;
+                case JMETER_ACTION -> DsPill.Tone.NEUTRAL;
+                case PLAN_NODE -> DsPill.Tone.WARNING;
+                case GIT, ASK_AI -> DsPill.Tone.ACCENT;
+                case FEATHER_WAND -> DsPill.Tone.NEUTRAL;
+            };
         }
     }
 }

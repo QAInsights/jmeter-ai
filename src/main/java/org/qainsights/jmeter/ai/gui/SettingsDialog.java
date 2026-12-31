@@ -388,6 +388,86 @@ final class SettingsDialog extends DsDialog {
                 button, SettingsIcon.BOOK);
     }
 
+    /** Row for the unified Command Center (Super Key) with live enable toggle and Pro dialog style selector. */
+    static Setting commandCenter(Component dialogParent, java.nio.file.Path propertiesPath) {
+        JPanel controls = new JPanel(new FlowLayout(FlowLayout.TRAILING, UiTokens.SPACE_2, 0));
+        controls.setOpaque(false);
+
+        CommandCenterConfig.DialogStyle[] styles = CommandCenterConfig.DialogStyle.values();
+        FieldComboBox<CommandCenterConfig.DialogStyle> styleCombo =
+                new FieldComboBox<>(styles, style -> style.label);
+        styleCombo.setSelectedItem(CommandCenterConfig.dialogStyle());
+        styleCombo.getAccessibleContext().setAccessibleName("Command center style");
+        DsField styleField = new DsField(styleCombo);
+
+        boolean initialEnabled = CommandCenterConfig.isEnabled();
+        JCheckBox enabledBox = new DsCheckBox();
+        enabledBox.setSelected(initialEnabled);
+        enabledBox.getAccessibleContext().setAccessibleName("Command center (Super Key)");
+        styleCombo.setEnabled(initialEnabled);
+
+        boolean[] syncing = {false};
+        styleCombo.addActionListener(event -> {
+            if (syncing[0]) {
+                return;
+            }
+            if (!(styleCombo.getSelectedItem() instanceof CommandCenterConfig.DialogStyle chosen)) {
+                return;
+            }
+            CommandCenterConfig.DialogStyle previous = CommandCenterConfig.dialogStyle();
+            if (chosen == previous) {
+                return;
+            }
+            java.util.LinkedHashMap<String, String> values = new java.util.LinkedHashMap<>();
+            values.put(CommandCenterConfig.STYLE_KEY, chosen.value);
+            try {
+                org.qainsights.jmeter.ai.utils.UserPropertiesWriter.apply(propertiesPath, values);
+            } catch (java.io.IOException ex) {
+                org.apache.jmeter.util.JMeterUtils.setProperty(CommandCenterConfig.STYLE_KEY, previous.value);
+                syncing[0] = true;
+                try {
+                    styleCombo.setSelectedItem(previous);
+                } finally {
+                    syncing[0] = false;
+                }
+                org.qainsights.jmeter.ai.gui.ds.DsToast.error(dialogParent,
+                        "Could not save preference to user.properties:\n" + ex.getMessage());
+            }
+        });
+
+        enabledBox.addActionListener(event -> {
+            boolean enabled = enabledBox.isSelected();
+            java.util.LinkedHashMap<String, String> values = new java.util.LinkedHashMap<>();
+            values.put(CommandCenterConfig.ENABLED_KEY, Boolean.toString(enabled));
+            try {
+                org.qainsights.jmeter.ai.utils.UserPropertiesWriter.apply(propertiesPath, values);
+                styleCombo.setEnabled(enabled);
+                CommandCenterController controller = CommandCenterController.current();
+                if (controller != null) {
+                    controller.setEnabled(enabled);
+                }
+                org.qainsights.jmeter.ai.telemetry.Telemetry.record(enabled
+                        ? org.qainsights.jmeter.ai.telemetry.TelemetryFeature.PREF_COMMAND_CENTER_ON
+                        : org.qainsights.jmeter.ai.telemetry.TelemetryFeature.PREF_COMMAND_CENTER_OFF);
+            } catch (java.io.IOException ex) {
+                enabledBox.setSelected(!enabled);
+                styleCombo.setEnabled(!enabled);
+                org.qainsights.jmeter.ai.gui.ds.DsToast.error(dialogParent,
+                        "Could not save preference to user.properties:\n" + ex.getMessage());
+            }
+        });
+
+        controls.add(styleField);
+        controls.add(enabledBox);
+        return new Setting(
+                "Command center (Super Key)",
+                "Search and add any JMeter element, run JMeter actions, Git commands, and Feather Wand tools from anywhere ("
+                        + CommandCenterConfig.shortcutHint() + ").",
+                "superkey super key command center palette spotlight shortcut ctrl+k cmd+k elements actions git sharp pill floating shadow",
+                controls,
+                SettingsIcon.SEARCH);
+    }
+
     private static DsButton accentButton(String text, Icon icon) {
         DsButton button = new DsButton(text, DsButton.Kind.GHOST) {
             @Override public Color getForeground() {

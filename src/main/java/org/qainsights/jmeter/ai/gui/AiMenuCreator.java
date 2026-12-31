@@ -87,7 +87,20 @@ public class AiMenuCreator implements MenuCreator {
                 log.error("Failed to build AI Run-menu items", e);
                 return new JMenuItem[0];
             }
-
+        } else if (location == MENU_LOCATION.SEARCH) {
+            if (!CommandCenterConfig.isEnabled() || CommandCenterConfig.isStandaloneSuperKeyPresent()) {
+                return new JMenuItem[0];
+            }
+            JMenuItem item = new JMenuItem("Command Center (Super Key)");
+            item.setActionCommand(CommandCenterController.ACTION_CMD);
+            item.setAccelerator(CommandCenterConfig.globalShortcut());
+            item.addActionListener(e -> {
+                CommandCenterController controller = CommandCenterController.current();
+                if (controller != null) {
+                    controller.open(null);
+                }
+            });
+            return new JMenuItem[] { item };
         } else {
             return new JMenuItem[0];
         }

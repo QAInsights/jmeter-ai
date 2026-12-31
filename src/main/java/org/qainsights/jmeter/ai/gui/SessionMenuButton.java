@@ -232,11 +232,13 @@ class SessionMenuButton extends QuietButton {
                     PreferencesMenuBuilder.build(dialogParent, dialog, UserPropertiesWriter.resolve()),
                     telemetryToggleItem(dialog)));
             var desktop = org.qainsights.jmeter.ai.gui.desktop.EnhancedUi.current();
+            int topIndex = 0;
             if (desktop != null) {
-                rows.add(0, new SettingsDialog.Setting("Enhanced UI",
+                rows.add(topIndex++, new SettingsDialog.Setting("Enhanced UI",
                         "Refresh JMeter’s workspace, editors and menus immediately.",
                         "appearance theme font zoom dark light accent density", desktop.controls(), SettingsIcon.SCREEN));
             }
+            rows.add(topIndex, SettingsDialog.commandCenter(dialog, UserPropertiesWriter.resolve()));
             if (dialogParent instanceof AiChatPanel chat) {
                 rows.add(SettingsDialog.quickReplies(() -> chat.editQuickReplies((java.awt.Window) dialog)));
             }
@@ -346,6 +348,7 @@ class SessionMenuButton extends QuietButton {
 
         javax.swing.JPanel grid = new javax.swing.JPanel(new java.awt.GridLayout(0, 1, 0, UiTokens.SPACE_2));
         grid.setOpaque(false);
+        addShortcutRow(grid, "Command center (Super Key)", CommandCenterConfig.shortcutHint());
         addShortcutRow(grid, "Command palette", mod + "P");
         addShortcutRow(grid, "Toggle Feather Wand", mod + "A");
         addShortcutRow(grid, "Toggle sessions sidebar", mod + "B");

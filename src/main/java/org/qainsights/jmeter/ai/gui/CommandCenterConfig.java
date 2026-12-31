@@ -1,0 +1,274 @@
+package org.qainsights.jmeter.ai.gui;
+
+import java.awt.Toolkit;
+import java.awt.event.InputEvent;
+import java.awt.event.KeyEvent;
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Properties;
+import javax.swing.KeyStroke;
+import org.apache.jmeter.util.JMeterUtils;
+import org.qainsights.jmeter.ai.utils.AiConfig;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * Configuration and preferences for the unified Feather Wand Command Center (Super Key).
+ * <p>
+ * Enabled by default ({@value #ENABLED_KEY}) and configurable live from Settings or
+ * {@code user.properties}, with backward-compatible fallback to legacy {@code superkey.*} properties.
+ */
+final class CommandCenterConfig {
+
+    private static final Logger log = LoggerFactory.getLogger(CommandCenterConfig.class);
+
+    static final String ENABLED_KEY = "jmeter.ai.commandcenter.enabled";
+    static final String STYLE_KEY = "jmeter.ai.commandcenter.style";
+    static final String SHORTCUT_KEY = "jmeter.ai.commandcenter.shortcut";
+    static final String ALIASES_KEY = "jmeter.ai.commandcenter.aliases";
+    static final String TOOLBAR_KEY = "jmeter.ai.commandcenter.toolbar";
+
+    private static final String LEGACY_STYLE_KEY = "superkey.dialog.style";
+    private static final String LEGACY_SHORTCUT_KEY = "jmeter.superkey.custom.shortcut";
+    private static final String LEGACY_CUSTOM_KEY = "jmeter.superkey.custom";
+    private static final String LEGACY_SHORTCUTS_KEY = "jmeter.superkey.shortcuts";
+    private static final String STANDALONE_SUPERKEY_CLASS =
+            "io.github.naveenkumar.jmeter.superkey.SuperKeyMenuCreator";
+
+    /** Visual presentation style for the Command Center dialog (ported from SuperKey Pro). */
+    enum DialogStyle {
+        FLOATING_SHADOW("floating_shadow", "Floating (shadow)"),
+        PILL("pill", "Pill (Spotlight)"),
+        SHARP("sharp", "Sharp (classic)");
+
+        final String value;
+        final String label;
+
+        DialogStyle(String value, String label) {
+            this.value = value;
+            this.label = label;
+        }
+
+        static DialogStyle fromProperty(String raw) {
+            if (raw == null || raw.isBlank()) {
+                return FLOATING_SHADOW;
+            }
+            return switch (raw.trim().toLowerCase(Locale.ROOT)) {
+                case "sharp" -> SHARP;
+                case "pill" -> PILL;
+                case "floating_shadow", "floating", "default" -> FLOATING_SHADOW;
+                default -> FLOATING_SHADOW;
+            };
+        }
+
+        static DialogStyle configured() {
+            String value = AiConfig.getProperty(STYLE_KEY, "");
+            if (value == null || value.isBlank()) {
+                value = AiConfig.getProperty(LEGACY_STYLE_KEY, "");
+            }
+            return fromProperty(value);
+        }
+    }
+
+    private static final Map<String, String> DEFAULT_ALIASES = buildDefaultAliases();
+
+    private CommandCenterConfig() {
+    }
+
+    static boolean isEnabled() {
+        return Boolean.parseBoolean(AiConfig.getProperty(ENABLED_KEY, "true"));
+    }
+
+    static boolean isToolbarButtonEnabled() {
+        return Boolean.parseBoolean(AiConfig.getProperty(TOOLBAR_KEY, "true"));
+    }
+
+    static DialogStyle dialogStyle() {
+        return DialogStyle.configured();
+    }
+
+    /** True when the standalone SuperKey plugin JAR is also loaded on the classpath. */
+    static boolean isStandaloneSuperKeyPresent() {
+        try {
+            Class.forName(STANDALONE_SUPERKEY_CLASS, false, CommandCenterConfig.class.getClassLoader());
+            return true;
+        } catch (ClassNotFoundException | LinkageError e) {
+            return false;
+        }
+    }
+
+    /** Returns the configured global shortcut, falling back to Ctrl+K / ⌘K. */
+    static KeyStroke globalShortcut() {
+        boolean isMac = FeatherWandToolbar.isMac();
+        String configured = AiConfig.getProperty(SHORTCUT_KEY, "");
+        if (configured == null || configured.isBlank()) {
+            configured = AiConfig.getProperty(LEGACY_SHORTCUT_KEY, "");
+        }
+        if ((configured == null || configured.isBlank())) {
+            String legacyCustom = AiConfig.getProperty(LEGACY_CUSTOM_KEY, "");
+            if (legacyCustom != null && !legacyCustom.isBlank() && !legacyCustom.contains(",")) {
+                configured = legacyCustom;
+            }
+        }
+        KeyStroke parsed = parseShortcut(configured, isMac);
+        if (parsed != null) {
+            return parsed;
+        }
+        return defaultShortcut(isMac);
+    }
+
+    static KeyStroke defaultShortcut(boolean isMac) {
+        int mask = isMac ? InputEvent.META_DOWN_MASK : InputEvent.CTRL_DOWN_MASK;
+        return KeyStroke.getKeyStroke(KeyEvent.VK_K, mask);
+    }
+
+    /**
+     * Parses a user shortcut like {@code ctrl+k}, {@code cmd+shift+k}, or {@code ctrl+,}
+     * with OS-aware smart-swapping between {@code cmd} and {@code ctrl}.
+     */
+    static KeyStroke parseShortcut(String raw, boolean isMac) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String normalized = raw.trim().toLowerCase(Locale.ROOT)
+                .replace("+", " ")
+                .replace(",", " COMMA")
+                .replaceAll("\\s+", " ");
+        if (isMac) {
+            normalized = normalized
+                    .replace("control", "meta")
+                    .replace("ctrl", "meta")
+                    .replace("cmd", "meta");
+        } else {
+            normalized = normalized
+                    .replace("cmd", "ctrl")
+                    .replace("meta", "ctrl");
+        }
+        // KeyStroke.getKeyStroke requires uppercase key tokens (e.g. "ctrl K", "meta shift P").
+        String[] parts = normalized.split(" ");
+        StringBuilder spec = new StringBuilder();
+        for (int i = 0; i < parts.length; i++) {
+            String token = parts[i];
+            if (token.isEmpty()) {
+                continue;
+            }
+            if (spec.length() > 0) {
+                spec.append(' ');
+            }
+            if (i == parts.length - 1) {
+                spec.append(token.toUpperCase(Locale.ROOT));
+            } else {
+                spec.append(token);
+            }
+        }
+        KeyStroke stroke = KeyStroke.getKeyStroke(spec.toString());
+        if (stroke == null) {
+            log.warn("Could not parse Command Center shortcut '{}'; using default", raw);
+        }
+        return stroke;
+    }
+
+    /** Formats a KeyStroke for keycap pills and tooltips (e.g. {@code ⌘K} or {@code Ctrl+K}). */
+    static String formatShortcut(KeyStroke stroke, boolean isMac) {
+        if (stroke == null) {
+            return isMac ? "\u2318K" : "Ctrl+K";
+        }
+        int mod = stroke.getModifiers();
+        String key = KeyEvent.getKeyText(stroke.getKeyCode());
+        if (isMac) {
+            StringBuilder sb = new StringBuilder();
+            if ((mod & InputEvent.CTRL_DOWN_MASK) != 0 || (mod & InputEvent.CTRL_MASK) != 0) sb.append('\u2303');
+            if ((mod & InputEvent.ALT_DOWN_MASK) != 0 || (mod & InputEvent.ALT_MASK) != 0) sb.append('\u2325');
+            if ((mod & InputEvent.SHIFT_DOWN_MASK) != 0 || (mod & InputEvent.SHIFT_MASK) != 0) sb.append('\u21E7');
+            if ((mod & InputEvent.META_DOWN_MASK) != 0 || (mod & InputEvent.META_MASK) != 0) sb.append('\u2318');
+            sb.append(key);
+            return sb.toString();
+        }
+        StringBuilder sb = new StringBuilder();
+        if ((mod & InputEvent.CTRL_DOWN_MASK) != 0 || (mod & InputEvent.CTRL_MASK) != 0) sb.append("Ctrl+");
+        if ((mod & InputEvent.ALT_DOWN_MASK) != 0 || (mod & InputEvent.ALT_MASK) != 0) sb.append("Alt+");
+        if ((mod & InputEvent.SHIFT_DOWN_MASK) != 0 || (mod & InputEvent.SHIFT_MASK) != 0) sb.append("Shift+");
+        if ((mod & InputEvent.META_DOWN_MASK) != 0 || (mod & InputEvent.META_MASK) != 0) sb.append("Meta+");
+        sb.append(key);
+        return sb.toString();
+    }
+
+    static String shortcutHint() {
+        boolean isMac = FeatherWandToolbar.isMac();
+        return formatShortcut(globalShortcut(), isMac);
+    }
+
+    /**
+     * Loads search aliases combining built-in JMeter shorthands with user-configured pairs
+     * from {@code jmeter.ai.commandcenter.aliases} and legacy {@code jmeter.superkey.*} properties.
+     */
+    static Map<String, String> loadAliases() {
+        Map<String, String> aliases = new LinkedHashMap<>(DEFAULT_ALIASES);
+        parseAliasesInto(AiConfig.getProperty(LEGACY_SHORTCUTS_KEY, ""), aliases);
+        String legacyCustom = AiConfig.getProperty(LEGACY_CUSTOM_KEY, "");
+        if (legacyCustom != null && legacyCustom.contains(",")) {
+            parseAliasesInto(legacyCustom, aliases);
+        }
+        Properties jmeterProps = JMeterUtils.getJMeterProperties();
+        if (jmeterProps != null) {
+            for (Map.Entry<Object, Object> entry : jmeterProps.entrySet()) {
+                String k = String.valueOf(entry.getKey()).trim();
+                if (k.startsWith("jmeter.superkey.shortcut")) {
+                    parseAliasesInto(String.valueOf(entry.getValue()), aliases);
+                }
+            }
+        }
+        parseAliasesInto(AiConfig.getProperty(ALIASES_KEY, ""), aliases);
+        return aliases;
+    }
+
+    static void parseAliasesInto(String raw, Map<String, String> target) {
+        if (raw == null || raw.isBlank()) {
+            return;
+        }
+        for (String pair : raw.split(";")) {
+            String[] parts = pair.split(",", 2);
+            if (parts.length == 2) {
+                String alias = parts[0].trim().toLowerCase(Locale.ROOT);
+                String expansion = parts[1].trim().toLowerCase(Locale.ROOT);
+                if (!alias.isEmpty() && !expansion.isEmpty()) {
+                    target.put(alias, expansion);
+                }
+            }
+        }
+    }
+
+    private static Map<String, String> buildDefaultAliases() {
+        Map<String, String> map = new LinkedHashMap<>();
+        map.put("tg", "thread group");
+        map.put("http", "http request");
+        map.put("csv", "csv data set config");
+        map.put("vrt", "view results tree");
+        map.put("agg", "aggregate report");
+        map.put("sr", "summary report");
+        map.put("ra", "response assertion");
+        map.put("json", "json extractor");
+        map.put("jpath", "json path assertion");
+        map.put("regex", "regular expression extractor");
+        map.put("jsr", "jsr223");
+        map.put("hdr", "http header manager");
+        map.put("cookie", "http cookie manager");
+        map.put("cache", "http cache manager");
+        map.put("tx", "transaction controller");
+        map.put("ct", "constant timer");
+        map.put("urt", "uniform random timer");
+        map.put("udv", "user defined variables");
+        map.put("debug", "debug sampler");
+        return Map.copyOf(map);
+    }
+
+    /** Convenience mask matching current OS menu shortcut key. */
+    static int menuShortcutMask() {
+        try {
+            return Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx();
+        } catch (RuntimeException e) {
+            return FeatherWandToolbar.isMac() ? InputEvent.META_DOWN_MASK : InputEvent.CTRL_DOWN_MASK;
+        }
+    }
+}

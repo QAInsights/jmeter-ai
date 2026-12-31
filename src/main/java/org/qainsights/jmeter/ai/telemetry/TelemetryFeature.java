@@ -198,7 +198,12 @@ public enum TelemetryFeature {
     FIRST_RUN_REPLAYED("first_run_replayed"),
     UPDATE_BANNER_CLICK("update_banner_click"),
     MCP_SERVER_MANUAL_START("mcp_server_manual_start"),
-    SHARE_TEAM_CLICK("share_team_click");
+    SHARE_TEAM_CLICK("share_team_click"),
+    PREF_COMMAND_CENTER_ON("pref_command_center_on"),
+    PREF_COMMAND_CENTER_OFF("pref_command_center_off"),
+    COMMAND_CENTER_OPEN("command_center_open"),
+    COMMAND_CENTER_ADD_ELEMENT("command_center_add_element"),
+    COMMAND_CENTER_RUN_ACTION("command_center_run_action");
 
     private final String wireName;
 

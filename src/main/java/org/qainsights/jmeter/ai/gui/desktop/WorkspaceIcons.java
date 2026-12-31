@@ -25,7 +25,7 @@ import org.apache.jmeter.util.JMeterUtils;
 import org.qainsights.jmeter.ai.gui.BrandLogo;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 
-final class WorkspaceIcons {
+public final class WorkspaceIcons {
     private static final Map<String, String> CATEGORIES = Map.ofEntries(
             Map.entry(MenuFactory.THREADS, "usersthree"),
             Map.entry(MenuFactory.FRAGMENTS, "gitbranch"),
@@ -79,6 +79,30 @@ final class WorkspaceIcons {
                     ThemeColors.foreground();
             default -> ThemeColors.accent();
         };
+    }
+
+    /** Resolves a themed vector icon for a JMeter element class and MenuFactory category key. */
+    public static Icon forElementClass(String className, String categoryKey, int size) {
+        String iconName = elementIcon(className);
+        if (iconName == null && categoryKey != null) {
+            iconName = CATEGORIES.get(categoryKey);
+        }
+        if (iconName == null) {
+            iconName = "gearsix";
+        }
+        return BrandLogo.workspaceIcon(iconName, size, tint(iconName));
+    }
+
+    /** Resolves a themed vector icon for a live JMeter TestElement. */
+    public static Icon forTestElement(TestElement element, int size) {
+        String iconName = element == null ? "gearsix" : element(element);
+        return BrandLogo.workspaceIcon(iconName, size, tint(iconName));
+    }
+
+    /** Resolves a themed vector icon for a JMeter ActionNames command, or null if none is mapped. */
+    public static Icon forActionCommand(String command, int size) {
+        String iconName = action(command);
+        return iconName == null ? null : BrandLogo.workspaceIcon(iconName, size, tint(iconName));
     }
 
     static String element(TestElement element) {
