@@ -46,7 +46,7 @@ final class CommandCenterSettingsDialog extends DsDialog {
     private String capturedShortcutProp;
 
     CommandCenterSettingsDialog(Window owner, Path propertiesPath) {
-        super(owner, "Command center", "Customize launcher behavior, shortcut, style, and aliases",
+        super(owner, "Super Key", "Customize launcher behavior, shortcut, design, and aliases",
                 SettingsIcon.SEARCH, false, false);
         this.propertiesPath = propertiesPath;
         this.capturedShortcutProp = AiConfig.getProperty(CommandCenterConfig.SHORTCUT_KEY, "").trim();
@@ -60,20 +60,20 @@ final class CommandCenterSettingsDialog extends DsDialog {
         openModeCombo.setSelectedItem(CommandCenterConfig.openMode());
         openModeCombo.getAccessibleContext().setAccessibleName("On open");
         form.add(fieldRow("On open",
-                "Choose whether the centered launcher opens blank, with recent items, or fully expanded.",
+                "Open as a blank launcher, with recent items, or fully expanded.",
                 new DsField(openModeCombo)));
 
-        // 2. Dialog style
+        // 2. Design style (Floating, Pill, Sharp)
         styleCombo = new FieldComboBox<>(CommandCenterConfig.DialogStyle.values(), s -> s.label);
         styleCombo.setSelectedItem(CommandCenterConfig.dialogStyle());
-        styleCombo.getAccessibleContext().setAccessibleName("Dialog style");
-        form.add(fieldRow("Dialog style",
-                "Visual appearance of the Command Center window.",
+        styleCombo.getAccessibleContext().setAccessibleName("Design");
+        form.add(fieldRow("Design",
+                "Visual style for Super Key (Floating, Pill, or Sharp).",
                 new DsField(styleCombo)));
 
         // 3. Global shortcut recorder
         boolean isMac = FeatherWandToolbar.isMac();
-        shortcutField = new JTextField(14);
+        shortcutField = new JTextField(10);
         shortcutField.setEditable(false);
         shortcutField.setFont(UiTokens.mono(shortcutField.getFont()));
         shortcutField.setText(CommandCenterConfig.formatShortcut(CommandCenterConfig.globalShortcut(), isMac));
@@ -112,7 +112,7 @@ final class CommandCenterSettingsDialog extends DsDialog {
         shortcutRow.add(new DsField(shortcutField));
         shortcutRow.add(resetShortcut);
         form.add(fieldRow("Global shortcut",
-                "Click the box and press a key combination to customize the global shortcut.",
+                "Click the box and press a key combination to customize the shortcut.",
                 shortcutRow));
 
         // 4. Toolbar button toggle
@@ -124,7 +124,7 @@ final class CommandCenterSettingsDialog extends DsDialog {
                 toolbarBox));
 
         // 5. Custom aliases
-        aliasesField = new JTextField(24);
+        aliasesField = new JTextField(16);
         aliasesField.setText(AiConfig.getProperty(CommandCenterConfig.ALIASES_KEY, "").trim());
         aliasesField.setToolTipText("Semicolon-separated alias,target pairs (e.g. tg,thread group;api,http request)");
         aliasesField.getAccessibleContext().setAccessibleName("Custom search aliases");
@@ -151,8 +151,12 @@ final class CommandCenterSettingsDialog extends DsDialog {
 
         bodyPanel().add(content, BorderLayout.CENTER);
         getRootPane().setDefaultButton(save);
-        setMinimumSize(new Dimension(480, 360));
+        setMinimumSize(new Dimension(440, 340));
         pack();
+        int maxW = Math.round(520 * UiTokens.zoom());
+        if (getWidth() > maxW) {
+            setSize(maxW, getHeight());
+        }
         setLocationRelativeTo(owner);
     }
 
@@ -203,7 +207,7 @@ final class CommandCenterSettingsDialog extends DsDialog {
             }
             dispose();
         } catch (IOException ex) {
-            DsToast.error(this, "Could not save Command Center preferences to user.properties:\n" + ex.getMessage());
+            DsToast.error(this, "Could not save Super Key preferences to user.properties:\n" + ex.getMessage());
         }
     }
 

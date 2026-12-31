@@ -255,8 +255,8 @@ final class CommandCenterController {
             int iconSize = Math.round(UiTokens.DIALOG_HEADER_ICON_SIZE * UiTokens.zoom());
             JButton btn = new JButton(BrandLogo.workspaceIcon("magnifyingglass", iconSize, ThemeColors.foreground()));
             btn.setActionCommand(ACTION_CMD);
-            btn.setToolTipText("Command Center (" + CommandCenterConfig.shortcutHint() + ")");
-            btn.getAccessibleContext().setAccessibleName("Command Center");
+            btn.setToolTipText("Super Key (" + CommandCenterConfig.shortcutHint() + ")");
+            btn.getAccessibleContext().setAccessibleName("Super Key");
             btn.setFocusable(false);
             btn.addActionListener(e -> open(frame));
 

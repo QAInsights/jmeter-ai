@@ -388,31 +388,31 @@ final class SettingsDialog extends DsDialog {
                 button, SettingsIcon.BOOK);
     }
 
-    /** Row for the unified Command Center (Super Key) with Configure… dialog and live enable toggle. */
+    /** Row for Super Key with Customize… dialog and live enable toggle. */
     static Setting commandCenter(Component dialogParent, java.nio.file.Path propertiesPath) {
         JPanel controls = new JPanel(new FlowLayout(FlowLayout.TRAILING, UiTokens.SPACE_1, 0));
         controls.setOpaque(false);
 
         boolean initialEnabled = CommandCenterConfig.isEnabled();
-        DsButton configure = new DsButton("Configure\u2026", DsButton.Kind.OUTLINED).compact();
-        configure.setEnabled(initialEnabled);
-        configure.addActionListener(event -> {
+        DsButton customize = new DsButton("Customize\u2026", DsButton.Kind.OUTLINED).compact();
+        customize.setEnabled(initialEnabled);
+        customize.addActionListener(event -> {
             Window owner = dialogParent instanceof Window w
                     ? w
-                    : SwingUtilities.getWindowAncestor(configure);
+                    : SwingUtilities.getWindowAncestor(customize);
             new CommandCenterSettingsDialog(owner, propertiesPath).setVisible(true);
         });
 
         JCheckBox enabledBox = new DsCheckBox();
         enabledBox.setSelected(initialEnabled);
-        enabledBox.getAccessibleContext().setAccessibleName("Command center (Super Key)");
+        enabledBox.getAccessibleContext().setAccessibleName("Super Key");
         enabledBox.addActionListener(event -> {
             boolean enabled = enabledBox.isSelected();
             java.util.LinkedHashMap<String, String> values = new java.util.LinkedHashMap<>();
             values.put(CommandCenterConfig.ENABLED_KEY, Boolean.toString(enabled));
             try {
                 org.qainsights.jmeter.ai.utils.UserPropertiesWriter.apply(propertiesPath, values);
-                configure.setEnabled(enabled);
+                customize.setEnabled(enabled);
                 CommandCenterController controller = CommandCenterController.current();
                 if (controller != null) {
                     controller.setEnabled(enabled);
@@ -422,16 +422,16 @@ final class SettingsDialog extends DsDialog {
                         : org.qainsights.jmeter.ai.telemetry.TelemetryFeature.PREF_COMMAND_CENTER_OFF);
             } catch (java.io.IOException ex) {
                 enabledBox.setSelected(!enabled);
-                configure.setEnabled(!enabled);
+                customize.setEnabled(!enabled);
                 org.qainsights.jmeter.ai.gui.ds.DsToast.error(dialogParent,
                         "Could not save preference to user.properties:\n" + ex.getMessage());
             }
         });
 
-        controls.add(configure);
+        controls.add(customize);
         controls.add(enabledBox);
         return new Setting(
-                "Command center (Super Key)",
+                "Super Key",
                 "Search and add JMeter elements, run actions, Git commands, and Feather Wand tools ("
                         + CommandCenterConfig.shortcutHint() + ").",
                 "superkey super key command center palette spotlight shortcut ctrl+k cmd+k elements actions git sharp pill floating shadow blank recent expanded",

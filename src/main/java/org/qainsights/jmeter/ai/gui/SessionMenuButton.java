@@ -348,7 +348,7 @@ class SessionMenuButton extends QuietButton {
 
         javax.swing.JPanel grid = new javax.swing.JPanel(new java.awt.GridLayout(0, 1, 0, UiTokens.SPACE_2));
         grid.setOpaque(false);
-        addShortcutRow(grid, "Command center (Super Key)", CommandCenterConfig.shortcutHint());
+        addShortcutRow(grid, "Super Key", CommandCenterConfig.shortcutHint());
         addShortcutRow(grid, "Command palette", mod + "P");
         addShortcutRow(grid, "Toggle Feather Wand", mod + "A");
         addShortcutRow(grid, "Toggle sessions sidebar", mod + "B");

@@ -91,7 +91,7 @@ public class AiMenuCreator implements MenuCreator {
             if (CommandCenterConfig.isStandaloneSuperKeyPresent()) {
                 return new JMenuItem[0];
             }
-            JMenuItem item = new JMenuItem("Command Center (Super Key)");
+            JMenuItem item = new JMenuItem("Super Key");
             item.setActionCommand(CommandCenterController.ACTION_CMD);
             item.addActionListener(e -> {
                 CommandCenterController controller = CommandCenterController.current();

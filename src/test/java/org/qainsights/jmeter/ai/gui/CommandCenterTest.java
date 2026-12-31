@@ -159,7 +159,7 @@ class CommandCenterTest {
         }
 
         SettingsDialog.Setting row = SettingsDialog.commandCenter(null, props);
-        assertEquals("Command center (Super Key)", row.title());
+        assertEquals("Super Key", row.title());
         assertTrue(row.matches("superkey"));
         assertTrue(row.matches("recent"));
 
@@ -303,7 +303,7 @@ class CommandCenterTest {
 
     @Test
     void searchMenuItemSyncsLiveEnableToggle() throws Exception {
-        javax.swing.JMenuItem item = new javax.swing.JMenuItem("Command Center (Super Key)");
+        javax.swing.JMenuItem item = new javax.swing.JMenuItem("Super Key");
         javax.swing.SwingUtilities.invokeAndWait(() -> {
             CommandCenterController.registerSearchMenuItem(item);
             CommandCenterController.syncSearchMenuItem(false);

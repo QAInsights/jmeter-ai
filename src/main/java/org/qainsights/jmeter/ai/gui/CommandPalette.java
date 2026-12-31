@@ -139,8 +139,9 @@ final class CommandPalette extends JDialog {
         }
     }
 
-    private static final int COMPACT_WIDTH = 460;
-    private static final int UNIFIED_WIDTH = 480;
+    private static final int COMPACT_WIDTH = 440;
+    private static final int UNIFIED_WIDTH = 440;
+    private static final int MAX_UNIFIED_WIDTH = 520;
     private static final int MAX_VISIBLE_ROWS = 9;
     private static final int MAX_RECENT = 8;
 
@@ -245,7 +246,7 @@ final class CommandPalette extends JDialog {
         countSpinner.setFont(UiTokens.mono(countSpinner.getFont()));
         countSpinner.setToolTipText("Number of copies to insert (JMeter elements)");
         countSpinner.getAccessibleContext().setAccessibleName("Copies to insert");
-        countSpinner.setPreferredSize(new Dimension(56, UiTokens.COMPACT_CONTROL_HEIGHT));
+        countSpinner.setPreferredSize(new Dimension(48, UiTokens.COMPACT_CONTROL_HEIGHT));
         countSpinner.setVisible(hasElements());
         if (countSpinner.getEditor() instanceof JSpinner.DefaultEditor editor) {
             editor.getTextField().setHorizontalAlignment(JTextField.CENTER);
@@ -464,11 +465,14 @@ final class CommandPalette extends JDialog {
                 owner, commands, unifiedMode, style, openMode, animateBorder, askAiHandler);
         Point origin = anchor != null && anchor.isShowing() ? anchor.getLocationOnScreen() : new Point();
         int baseWidth = unifiedMode ? UNIFIED_WIDTH : COMPACT_WIDTH;
-        int scaledWidth = Math.round(baseWidth * JMeterUIDefaults.INSTANCE.getScale())
+        int scaledWidth = Math.round(baseWidth * UiTokens.zoom())
                 + palette.rootSurface.extraPadding();
+        int maxAllowed = unifiedMode
+                ? MAX_UNIFIED_WIDTH + palette.rootSurface.extraPadding()
+                : scaledWidth;
         int anchorWidth = anchor != null && anchor.getWidth() > 0 ? anchor.getWidth() : scaledWidth + 40;
         int anchorHeight = anchor != null && anchor.getHeight() > 0 ? anchor.getHeight() : 720;
-        int width = Math.min(scaledWidth, Math.max(300, anchorWidth - 2 * UiTokens.SPACE_3));
+        int width = Math.min(Math.min(scaledWidth, maxAllowed), Math.max(300, anchorWidth - 2 * UiTokens.SPACE_4));
         int height = palette.getPreferredSize().height;
         palette.setSize(width, height);
         palette.lastAppliedHeight = height;
