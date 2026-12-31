@@ -246,8 +246,8 @@ final class CommandPalette extends JDialog {
 
         countSpinner = new JSpinner(new SpinnerNumberModel(1, 1, 100, 1));
         countSpinner.setFont(UiTokens.mono(countSpinner.getFont()));
-        String modHint = FeatherWandToolbar.isMac() ? "\u2318" : "Ctrl";
-        countSpinner.setToolTipText("Copies to insert (" + modHint + "+\u2191/\u2193 or Shift+Tab)");
+        String altHint = FeatherWandToolbar.isMac() ? "\u2325" : "Alt";
+        countSpinner.setToolTipText("Copies to insert (" + altHint + "+\u2191/\u2193 or Shift+Tab)");
         countSpinner.getAccessibleContext().setAccessibleName("Copies to insert");
         Dimension spinnerSize = new Dimension(
                 Math.max(76, Math.round(76 * UiTokens.zoom())), UiTokens.COMPACT_CONTROL_HEIGHT);
@@ -260,10 +260,27 @@ final class CommandPalette extends JDialog {
             tf.setColumns(3);
             tf.setHorizontalAlignment(JTextField.CENTER);
             tf.setFocusTraversalKeysEnabled(false);
+            tf.addFocusListener(new java.awt.event.FocusAdapter() {
+                @Override
+                public void focusGained(java.awt.event.FocusEvent e) {
+                    // Defer selectAll until after JFormattedTextField's internal focus-gained reformat.
+                    SwingUtilities.invokeLater(tf::selectAll);
+                }
+            });
             tf.addKeyListener(new KeyAdapter() {
                 @Override
                 public void keyPressed(KeyEvent e) {
                     switch (e.getKeyCode()) {
+                        case KeyEvent.VK_UP -> {
+                            adjustCount(1);
+                            SwingUtilities.invokeLater(tf::selectAll);
+                            e.consume();
+                        }
+                        case KeyEvent.VK_DOWN -> {
+                            adjustCount(-1);
+                            SwingUtilities.invokeLater(tf::selectAll);
+                            e.consume();
+                        }
                         case KeyEvent.VK_ENTER -> {
                             try {
                                 countSpinner.commitEdit();
@@ -282,7 +299,7 @@ final class CommandPalette extends JDialog {
                             e.consume();
                         }
                         default -> {
-                            // Let JSpinner handle Up/Down and digit typing natively.
+                            // Let digits/backspace edit the number normally.
                         }
                     }
                 }
@@ -332,17 +349,18 @@ final class CommandPalette extends JDialog {
         if (unifiedMode) {
             // Allow Tab to toggle multi-select basket items; Shift+Tab focuses the copies spinner.
             search.setFocusTraversalKeysEnabled(false);
+            installQuantityShortcuts(search);
         }
         search.addKeyListener(new KeyAdapter() {
             @Override
             public void keyPressed(KeyEvent e) {
-                boolean modifier = e.isControlDown() || e.isMetaDown();
+                boolean modifier = e.isControlDown() || e.isMetaDown() || e.isAltDown();
                 switch (e.getKeyCode()) {
                     case KeyEvent.VK_ENTER -> runSelected();
                     case KeyEvent.VK_ESCAPE -> dispose();
                     case KeyEvent.VK_DOWN -> {
                         if (unifiedMode && modifier && adjustCount(-1)) {
-                            // Adjusted copies count via Ctrl/Cmd+Down.
+                            // Adjusted copies count via Alt/Ctrl/Cmd+Down.
                         } else if (unifiedMode && gitHistoryIndex >= 0) {
                             navigateGitHistory(false);
                         } else {
@@ -351,7 +369,7 @@ final class CommandPalette extends JDialog {
                     }
                     case KeyEvent.VK_UP -> {
                         if (unifiedMode && modifier && adjustCount(1)) {
-                            // Adjusted copies count via Ctrl/Cmd+Up.
+                            // Adjusted copies count via Alt/Ctrl/Cmd+Up.
                         } else if (unifiedMode && (CommandCenterGitRunner.isGitQuery(search.getText())
                                 || gitHistoryIndex >= 0) && list.getSelectedIndex() <= 0) {
                             navigateGitHistory(true);
@@ -442,7 +460,7 @@ final class CommandPalette extends JDialog {
                     BorderFactory.createMatteBorder(1, 0, 0, 0, ThemeColors.separator()),
                     BorderFactory.createEmptyBorder(
                             UiTokens.SPACE_1 + 2, UiTokens.SPACE_3, UiTokens.SPACE_1 + 2, UiTokens.SPACE_3)));
-            footerHint.setText("\u2191\u2193 Move  \u00B7  Enter Run  \u00B7  Tab Multi  \u00B7  + > @ git  \u00B7  Esc Close");
+            footerHint.setText("\u2191\u2193 Move  \u00B7  Enter Run  \u00B7  Tab Multi  \u00B7  Shift+Tab Qty  \u00B7  Esc Close");
             installDrag(footerHint);
             south.add(footerHint, BorderLayout.SOUTH);
         }
@@ -815,6 +833,46 @@ final class CommandPalette extends JDialog {
         }
     }
 
+    private void installQuantityShortcuts(JComponent target) {
+        javax.swing.InputMap im = target.getInputMap(JComponent.WHEN_FOCUSED);
+        javax.swing.ActionMap am = target.getActionMap();
+        javax.swing.Action inc = new javax.swing.AbstractAction() {
+            @Override
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                adjustCount(1);
+            }
+        };
+        javax.swing.Action dec = new javax.swing.AbstractAction() {
+            @Override
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                adjustCount(-1);
+            }
+        };
+        javax.swing.Action focusQty = new javax.swing.AbstractAction() {
+            @Override
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                focusCountSpinner();
+            }
+        };
+        am.put("superkey.qty.inc", inc);
+        am.put("superkey.qty.dec", dec);
+        am.put("superkey.qty.focus", focusQty);
+
+        int[] mods = {
+                java.awt.event.InputEvent.ALT_DOWN_MASK,
+                java.awt.event.InputEvent.CTRL_DOWN_MASK,
+                java.awt.event.InputEvent.META_DOWN_MASK
+        };
+        for (int mod : mods) {
+            im.put(javax.swing.KeyStroke.getKeyStroke(KeyEvent.VK_UP, mod), "superkey.qty.inc");
+            im.put(javax.swing.KeyStroke.getKeyStroke(KeyEvent.VK_DOWN, mod), "superkey.qty.dec");
+            im.put(javax.swing.KeyStroke.getKeyStroke(KeyEvent.VK_EQUALS, mod), "superkey.qty.inc");
+            im.put(javax.swing.KeyStroke.getKeyStroke(KeyEvent.VK_MINUS, mod), "superkey.qty.dec");
+        }
+        im.put(javax.swing.KeyStroke.getKeyStroke(KeyEvent.VK_TAB, java.awt.event.InputEvent.SHIFT_DOWN_MASK),
+                "superkey.qty.focus");
+    }
+
     private boolean adjustCount(int delta) {
         if (!countSpinner.isVisible() || !countSpinner.isEnabled()) {
             return false;
@@ -832,7 +890,7 @@ final class CommandPalette extends JDialog {
         if (countSpinner.getEditor() instanceof JSpinner.DefaultEditor editor) {
             javax.swing.JFormattedTextField tf = editor.getTextField();
             tf.requestFocusInWindow();
-            tf.selectAll();
+            SwingUtilities.invokeLater(tf::selectAll);
             return true;
         }
         countSpinner.requestFocusInWindow();
@@ -1008,8 +1066,136 @@ final class CommandPalette extends JDialog {
         return new Dimension(isDisplayable() && getWidth() > 0 ? getWidth() : scaledWidth, size.height);
     }
 
+    static final class HighlightedLabel extends JLabel {
+        private BitSet highlightPositions = new BitSet();
+
+        HighlightedLabel() {
+            // Never parse HTML in row titles (prevents BasicHTML glyph overlap and XSS on untrusted plan names).
+            putClientProperty("html.disable", Boolean.TRUE);
+        }
+
+        void setHighlightPositions(BitSet positions) {
+            this.highlightPositions = positions == null ? new BitSet() : (BitSet) positions.clone();
+        }
+
+        BitSet highlightPositions() {
+            return (BitSet) highlightPositions.clone();
+        }
+
+        @Override
+        public Dimension getPreferredSize() {
+            Dimension base = super.getPreferredSize();
+            String text = getText();
+            if (text == null || text.isEmpty() || highlightPositions.isEmpty()) {
+                return base;
+            }
+            java.awt.Font plainFont = getFont();
+            java.awt.Font boldFont = plainFont.deriveFont(java.awt.Font.BOLD);
+            java.awt.FontMetrics plainFm = getFontMetrics(plainFont);
+            java.awt.FontMetrics boldFm = getFontMetrics(boldFont);
+            int extra = 0;
+            int len = text.length();
+            int i = 0;
+            while (i < len) {
+                boolean hl = highlightPositions.get(i);
+                int j = i + 1;
+                while (j < len && highlightPositions.get(j) == hl) {
+                    j++;
+                }
+                if (hl) {
+                    String run = text.substring(i, j);
+                    extra += Math.max(0, boldFm.stringWidth(run) - plainFm.stringWidth(run));
+                }
+                i = j;
+            }
+            return new Dimension(base.width + extra, base.height);
+        }
+
+        @Override
+        protected void paintComponent(java.awt.Graphics g) {
+            String text = getText();
+            if (text == null || text.isEmpty() || highlightPositions.isEmpty()) {
+                super.paintComponent(g);
+                return;
+            }
+            java.awt.Graphics2D g2 = (java.awt.Graphics2D) g.create();
+            try {
+                if (isOpaque()) {
+                    g2.setColor(getBackground());
+                    g2.fillRect(0, 0, getWidth(), getHeight());
+                }
+                java.awt.Insets insets = getInsets();
+                java.awt.Rectangle viewR = new java.awt.Rectangle(
+                        insets.left, insets.top,
+                        Math.max(0, getWidth() - insets.left - insets.right),
+                        Math.max(0, getHeight() - insets.top - insets.bottom));
+                java.awt.Rectangle iconR = new java.awt.Rectangle();
+                java.awt.Rectangle textR = new java.awt.Rectangle();
+
+                java.awt.Font plainFont = getFont();
+                java.awt.Font boldFont = plainFont.deriveFont(java.awt.Font.BOLD);
+                java.awt.FontMetrics plainFm = g2.getFontMetrics(plainFont);
+                java.awt.FontMetrics boldFm = g2.getFontMetrics(boldFont);
+
+                String clipped = SwingUtilities.layoutCompoundLabel(
+                        this, plainFm, text, getIcon(),
+                        getVerticalAlignment(), getHorizontalAlignment(),
+                        getVerticalTextPosition(), getHorizontalTextPosition(),
+                        viewR, iconR, textR, getIconTextGap());
+
+                // If Swing truncated the label with an ellipsis or the bold text won't fit, fall back cleanly.
+                if (!clipped.equals(text) || getPreferredSize().width > getWidth()) {
+                    g2.dispose();
+                    super.paintComponent(g);
+                    return;
+                }
+
+                if (getIcon() != null) {
+                    getIcon().paintIcon(this, g2, iconR.x, iconR.y);
+                }
+
+                Object desktopHints = java.awt.Toolkit.getDefaultToolkit().getDesktopProperty("awt.font.desktophints");
+                if (desktopHints instanceof java.util.Map<?, ?> hints) {
+                    g2.addRenderingHints(hints);
+                } else {
+                    g2.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING,
+                            java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+                }
+
+                int x = textR.x;
+                int baselineY = textR.y + plainFm.getAscent();
+                Color normalColor = getForeground();
+                Color accentColor = ThemeColors.accent();
+                int len = text.length();
+                int i = 0;
+                while (i < len) {
+                    boolean hl = highlightPositions.get(i);
+                    int j = i + 1;
+                    while (j < len && highlightPositions.get(j) == hl) {
+                        j++;
+                    }
+                    String run = text.substring(i, j);
+                    if (hl) {
+                        g2.setFont(boldFont);
+                        g2.setColor(accentColor);
+                        g2.drawString(run, x, baselineY);
+                        x += boldFm.stringWidth(run);
+                    } else {
+                        g2.setFont(plainFont);
+                        g2.setColor(normalColor);
+                        g2.drawString(run, x, baselineY);
+                        x += plainFm.stringWidth(run);
+                    }
+                    i = j;
+                }
+            } finally {
+                g2.dispose();
+            }
+        }
+    }
+
     private static final class Row extends JPanel implements ListCellRenderer<Match> {
-        private final JLabel title = new JLabel();
+        private final HighlightedLabel title = new HighlightedLabel();
         private final DsPill keycap = new DsPill("", DsPill.Tone.NEUTRAL).monoFont();
         private final DsPill categoryPill = new DsPill("", DsPill.Tone.NEUTRAL);
         private final Set<Command> basket;
@@ -1040,13 +1226,11 @@ final class CommandPalette extends JDialog {
             Command value = match.command();
             boolean inBasket = basket.contains(value);
             title.setIcon(value.icon());
-            boolean useHtmlHighlight = !inBasket && !match.positions().isEmpty();
-            // Disable Swing HTML parsing for all plain-text titles so untrusted test plan names
-            // (e.g. "<html><img src=...>") can never trigger HTML rendering or external requests.
-            title.putClientProperty("html.disable", useHtmlHighlight ? Boolean.FALSE : Boolean.TRUE);
-            String rendered = inBasket ? "\u2713 " + value.title() : match.displayTitle();
-            title.setText(rendered);
+            title.setText(inBasket ? "\u2713 " + value.title() : value.title());
             title.setForeground(inBasket ? ThemeColors.accent() : ThemeColors.foreground());
+
+            boolean useHighlight = !inBasket && !match.positions().isEmpty();
+            title.setHighlightPositions(useHighlight ? match.positions() : null);
 
             keycap.setText(value.shortcut());
             keycap.setVisible(!value.shortcut().isEmpty());
@@ -1056,9 +1240,8 @@ final class CommandPalette extends JDialog {
             categoryPill.setTone(toneFor(value.kind()));
             categoryPill.setVisible(showCategory);
 
-            if (useHtmlHighlight && list.getWidth() > 0 && getPreferredSize().width > list.getWidth()) {
-                title.putClientProperty("html.disable", Boolean.TRUE);
-                title.setText(value.title());
+            if (useHighlight && list.getWidth() > 0 && getPreferredSize().width > list.getWidth()) {
+                title.setHighlightPositions(null);
             }
             getAccessibleContext().setAccessibleName(
                     value.shortcut().isEmpty() ? value.title() : value.title() + ", " + value.shortcut());

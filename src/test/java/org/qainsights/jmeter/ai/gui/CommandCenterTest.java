@@ -389,6 +389,34 @@ class CommandCenterTest {
                         java.awt.event.KeyEvent.CHAR_UNDEFINED);
                 assertEquals(1, spinner.getValue());
 
+                // Alt+Up / Alt+Down (Option+Up/Down on macOS) adjust copies directly from search
+                fireKey(search, java.awt.event.InputEvent.ALT_DOWN_MASK, java.awt.event.KeyEvent.VK_UP,
+                        java.awt.event.KeyEvent.CHAR_UNDEFINED);
+                assertEquals(2, spinner.getValue());
+
+                fireKey(search, java.awt.event.InputEvent.ALT_DOWN_MASK, java.awt.event.KeyEvent.VK_DOWN,
+                        java.awt.event.KeyEvent.CHAR_UNDEFINED);
+                assertEquals(1, spinner.getValue());
+
+                // Spinner editor Up/Down keys also adjust copies when focused
+                javax.swing.JSpinner.DefaultEditor editor =
+                        (javax.swing.JSpinner.DefaultEditor) spinner.getEditor();
+                fireKey(editor.getTextField(), 0, java.awt.event.KeyEvent.VK_UP,
+                        java.awt.event.KeyEvent.CHAR_UNDEFINED);
+                assertEquals(2, spinner.getValue());
+                fireKey(editor.getTextField(), 0, java.awt.event.KeyEvent.VK_DOWN,
+                        java.awt.event.KeyEvent.CHAR_UNDEFINED);
+                assertEquals(1, spinner.getValue());
+
+                // InputMap bindings exist on search for Alt/Ctrl/Meta+Up/Down and Shift+Tab
+                javax.swing.InputMap im = search.getInputMap(javax.swing.JComponent.WHEN_FOCUSED);
+                assertEquals("superkey.qty.inc", im.get(javax.swing.KeyStroke.getKeyStroke(
+                        java.awt.event.KeyEvent.VK_UP, java.awt.event.InputEvent.ALT_DOWN_MASK)));
+                assertEquals("superkey.qty.dec", im.get(javax.swing.KeyStroke.getKeyStroke(
+                        java.awt.event.KeyEvent.VK_DOWN, java.awt.event.InputEvent.ALT_DOWN_MASK)));
+                assertEquals("superkey.qty.focus", im.get(javax.swing.KeyStroke.getKeyStroke(
+                        java.awt.event.KeyEvent.VK_TAB, java.awt.event.InputEvent.SHIFT_DOWN_MASK)));
+
                 // Lower bound clamped at 1
                 fireKey(search, java.awt.event.InputEvent.CTRL_DOWN_MASK, java.awt.event.KeyEvent.VK_DOWN,
                         java.awt.event.KeyEvent.CHAR_UNDEFINED);
