@@ -338,6 +338,31 @@ class PlanEditProposalTest {
     }
 
     @Test
+    void batchConfirmRequiredUsesTheShiftedIdForAForcedRetry() {
+        var second = add(users, new HTTPSamplerProxy(), "Login");
+        add(second, new ResponseAssertion(), "Response");
+        var third = add(users, new HTTPSamplerProxy(), "Login");
+        var run = new InteractivePlanReview(AgentReviewMode.FULL_AUTO, null, this::capture);
+        String originalId = id(second);
+
+        var results = run.execute(List.of(deleteCall(id(request), false), deleteCall(originalId, false)), () -> false);
+
+        assertTrue(results.get(0).isSuccess(), results.get(0)::getMessage);
+        assertEquals("confirm_required", results.get(1).getErrorCode());
+        assertNull(request.getParent());
+        assertEquals(originalId, id(third));
+        String shiftedId = id(second);
+        assertNotEquals(originalId, shiftedId);
+        assertTrue(results.get(1).getMessage().contains("element_id='" + shiftedId + "' and force=true"),
+                results.get(1)::getMessage);
+
+        assertTrue(run.execute("delete_element", Map.of("element_id", shiftedId, "force", true),
+                () -> false).isSuccess());
+        assertNull(second.getParent());
+        assertSame(third, users.getChildAt(0));
+    }
+
+    @Test
     void batchReportsDescendantAlreadyRemovedWithItsAncestor() {
         var nested = add(request, new ResponseAssertion(), "Response");
         var run = new InteractivePlanReview(AgentReviewMode.FULL_AUTO, null, this::capture);

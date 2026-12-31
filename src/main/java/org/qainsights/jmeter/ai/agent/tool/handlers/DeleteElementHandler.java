@@ -115,9 +115,16 @@ public final class DeleteElementHandler {
 
         int childCount = node.getChildCount();
         if (childCount > 0 && !force) {
+            String currentId = resolver.idOf(node);
+            if (currentId == null) {
+                currentId = elementId;
+            }
+            String shifted = currentId.equals(elementId) ? ""
+                    : "Its current id is '" + currentId + "', not the original id '" + elementId
+                            + "'. Verify the id in the live tree before retrying. ";
             return ToolResult.error(ERR_CONFIRM_REQUIRED,
-                    "'" + elementId + "' has " + childCount + " child element(s). "
-                            + "Re-call with force=true to delete it and its subtree.");
+                    "'" + currentId + "' has " + childCount + " child element(s). " + shifted
+                            + "Re-call with element_id='" + currentId + "' and force=true to delete it and its subtree.");
         }
 
         if (!deleter.delete(node, force)) {
