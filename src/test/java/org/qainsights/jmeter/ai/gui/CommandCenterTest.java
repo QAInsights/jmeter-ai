@@ -315,6 +315,21 @@ class CommandCenterTest {
     }
 
     @Test
+    void basketInsertionRemainsAvailableWithoutAResultSelection() {
+        CommandPalette.Command element = CommandPalette.Command.element(
+                "Thread Group", "Thread Group", "org.apache.jmeter.threads.gui.ThreadGroupGui",
+                "tg thread group", SettingsIcon.RUN, c -> { });
+        CommandPalette.Command action = CommandPalette.Command.jmeterAction(
+                "Expand", "", "expand", SettingsIcon.RUN, () -> { });
+
+        assertTrue(CommandPalette.shouldInsertBasket(true, 1, null),
+                "Enter must still insert a nonempty basket when Blank mode has no selected result");
+        assertTrue(CommandPalette.shouldInsertBasket(true, 1, element));
+        assertFalse(CommandPalette.shouldInsertBasket(true, 1, action),
+                "A selected non-element row must run its own action instead");
+    }
+
+    @Test
     void nonElementSelectionRunsActionInsteadOfInsertingBasket() throws Exception {
         org.junit.jupiter.api.Assumptions.assumeFalse(java.awt.GraphicsEnvironment.isHeadless());
         java.util.concurrent.atomic.AtomicBoolean ran = new java.util.concurrent.atomic.AtomicBoolean();

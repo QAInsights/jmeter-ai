@@ -1131,8 +1131,8 @@ final class CommandPalette extends JDialog {
         }
 
         // Pro multi-element basket insertion
-        if (unifiedMode && !selectedBasket.isEmpty()
-                && selected != null && selected.command().isElement()) {
+        if (shouldInsertBasket(unifiedMode, selectedBasket.size(),
+                selected != null ? selected.command() : null)) {
             selectedBasket.forEach(CommandPalette::recordRecent);
             List<String> classNames = selectedBasket.stream()
                     .map(Command::elementClassName)
@@ -1161,6 +1161,10 @@ final class CommandPalette extends JDialog {
             }
             SwingUtilities.invokeLater(command.action());
         }
+    }
+
+    static boolean shouldInsertBasket(boolean unifiedMode, int basketSize, Command selected) {
+        return unifiedMode && basketSize > 0 && (selected == null || selected.isElement());
     }
 
     List<Command> visibleCommands() {
