@@ -201,9 +201,9 @@ final class CommandCenterSettingsDialog extends DsDialog {
                 summaryLabel.setText("Time saved: 0s \u00B7 Run actions with Super Key to track speedup");
             } else {
                 summaryLabel.setText(String.format(java.util.Locale.US,
-                        "%s saved \u00B7 %s faster \u00B7 %d actions",
+                        "%s saved \u00B7 %s \u00B7 %d actions",
                         CommandCenterStats.formatDuration(snap.totalSavedMs()),
-                        CommandCenterStats.formatSpeedup(snap.speedupFactor()),
+                        CommandCenterStats.formatSpeedupPhrase(snap.speedupFactor()),
                         snap.totalRuns()));
             }
         };

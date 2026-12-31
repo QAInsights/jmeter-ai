@@ -3,16 +3,21 @@ package org.qainsights.jmeter.ai.gui;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -28,6 +33,8 @@ final class CommandCenterStats {
     private static final Logger log = LoggerFactory.getLogger(CommandCenterStats.class);
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final String FILE_NAME = "superkey-stats.json";
+    private static final String LOCK_FILE_NAME = FILE_NAME + ".lock";
+    private static final Object FILE_IO_LOCK = new Object();
 
     static final long MIN_ACTUAL_MS = 250L;
     static final long MAX_ACTUAL_MS = 15_000L;
@@ -100,19 +107,38 @@ final class CommandCenterStats {
                 return "No Super Key actions recorded yet.";
             }
             return String.format(Locale.US,
-                    "Saved %s (%s faster, ~%d clicks avoided) across %d actions with Feather Wand Super Key.",
+                    "Saved %s (%s, ~%d clicks avoided) across %d actions with Feather Wand Super Key.",
                     formatDuration(totalSavedMs),
-                    formatSpeedup(speedupFactor()),
+                    formatSpeedupPhrase(speedupFactor()),
                     totalClicksSaved,
                     totalRuns);
         }
     }
+
+    private record Delta(
+            Category category,
+            int units,
+            long baselineMs,
+            long actualMs,
+            long savedMs,
+            long clicksSaved) { }
 
     private static final ExecutorService IO_EXECUTOR = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "FeatherWand-SuperKey-Stats");
         t.setDaemon(true);
         return t;
     });
+
+    static {
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            IO_EXECUTOR.shutdown();
+            try {
+                IO_EXECUTOR.awaitTermination(2, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }, "FeatherWand-SuperKey-Stats-Shutdown"));
+    }
 
     private static volatile CommandCenterStats sharedInstance;
 
@@ -128,6 +154,7 @@ final class CommandCenterStats {
 
     private long sessionRuns;
     private long sessionSavedMs;
+    private long mutationSeq;
 
     private final EnumMap<Category, long[]> categoryCounters = new EnumMap<>(Category.class);
 
@@ -155,9 +182,22 @@ final class CommandCenterStats {
         return inst;
     }
 
+    /** Package-private test seam: replaces the shared singleton and returns the previous instance. */
+    static CommandCenterStats setSharedForTest(CommandCenterStats replacement) {
+        synchronized (CommandCenterStats.class) {
+            CommandCenterStats previous = sharedInstance;
+            sharedInstance = replacement;
+            return previous;
+        }
+    }
+
     /** Warms up stats off the EDT so opening Super Key never blocks on disk I/O. */
     static void warmupAsync() {
-        IO_EXECUTOR.submit(CommandCenterStats::shared);
+        try {
+            IO_EXECUTOR.submit(CommandCenterStats::shared);
+        } catch (RejectedExecutionException ignored) {
+            // JVM shutting down.
+        }
     }
 
     /** Package-private seam for tests (synchronous persistence in a temp dir). */
@@ -185,8 +225,9 @@ final class CommandCenterStats {
         long baseline = category.baselineMsPerUnit * safeUnits;
         long saved = Math.max(0L, baseline - clampedActual);
         long clicks = (long) category.clicksPerUnit * safeUnits;
+        Delta delta = new Delta(category, safeUnits, baseline, clampedActual, saved, clicks);
 
-        Stored toSave;
+        long opSeq;
         synchronized (this) {
             totalRuns++;
             totalUnits += safeUnits;
@@ -203,14 +244,14 @@ final class CommandCenterStats {
             bucket[1] += safeUnits;
             bucket[2] += saved;
 
-            toSave = toStoredLocked();
+            opSeq = ++mutationSeq;
         }
-        scheduleSave(toSave);
+        scheduleSave(() -> persistDelta(delta, opSeq));
     }
 
     /** Resets both all-time and session statistics. */
     void reset() {
-        Stored toSave;
+        long opSeq;
         synchronized (this) {
             totalRuns = 0;
             totalUnits = 0;
@@ -225,9 +266,9 @@ final class CommandCenterStats {
                 bucket[1] = 0;
                 bucket[2] = 0;
             }
-            toSave = toStoredLocked();
+            opSeq = ++mutationSeq;
         }
-        scheduleSave(toSave);
+        scheduleSave(() -> persistReset(opSeq));
     }
 
     synchronized Snapshot snapshot() {
@@ -281,81 +322,188 @@ final class CommandCenterStats {
         return String.format(Locale.US, "%.1f\u00D7", factor);
     }
 
-    private synchronized void readFromDisk() {
+    static String formatSpeedupPhrase(double factor) {
+        String formatted = formatSpeedup(factor);
+        return factor > 1.0 ? formatted + " faster" : formatted;
+    }
+
+    private void readFromDisk() {
         if (!Files.isRegularFile(file)) {
             return;
         }
-        try {
-            Stored stored = MAPPER.readValue(file.toFile(), Stored.class);
+        synchronized (FILE_IO_LOCK) {
+            Stored stored = readStoredFile();
             if (stored == null) {
                 return;
             }
-            totalRuns = Math.max(0L, stored.totalRuns);
-            totalUnits = Math.max(0L, stored.totalUnits);
-            totalBaselineMs = Math.max(0L, stored.totalBaselineMs);
-            totalActualMs = Math.max(0L, stored.totalActualMs);
-            totalSavedMs = Math.max(0L, stored.totalSavedMs);
-            totalClicksSaved = Math.max(0L, stored.totalClicksSaved);
-            if (stored.categories != null) {
-                for (Category c : Category.values()) {
-                    StoredCategory sc = stored.categories.get(c.name());
-                    if (sc != null) {
-                        long[] bucket = categoryCounters.get(c);
-                        bucket[0] = Math.max(0L, sc.runs);
-                        bucket[1] = Math.max(0L, sc.units);
-                        bucket[2] = Math.max(0L, sc.savedMs);
-                    }
-                }
+            synchronized (this) {
+                applyStoredLocked(stored);
             }
-        } catch (Exception e) {
-            log.debug("Super Key stats file unreadable; starting fresh", e);
         }
     }
 
-    private Stored toStoredLocked() {
-        Stored s = new Stored();
-        s.totalRuns = totalRuns;
-        s.totalUnits = totalUnits;
-        s.totalBaselineMs = totalBaselineMs;
-        s.totalActualMs = totalActualMs;
-        s.totalSavedMs = totalSavedMs;
-        s.totalClicksSaved = totalClicksSaved;
-        Map<String, StoredCategory> cats = new LinkedHashMap<>();
+    private Stored readStoredFile() {
+        if (!Files.isRegularFile(file)) {
+            return null;
+        }
+        try {
+            return MAPPER.readValue(file.toFile(), Stored.class);
+        } catch (Exception e) {
+            log.debug("Super Key stats file unreadable; starting fresh", e);
+            return null;
+        }
+    }
+
+    private void applyStoredLocked(Stored stored) {
+        totalRuns = Math.max(0L, stored.totalRuns);
+        totalUnits = Math.max(0L, stored.totalUnits);
+        totalBaselineMs = Math.max(0L, stored.totalBaselineMs);
+        totalActualMs = Math.max(0L, stored.totalActualMs);
+        totalSavedMs = Math.max(0L, stored.totalSavedMs);
+        totalClicksSaved = Math.max(0L, stored.totalClicksSaved);
         for (Category c : Category.values()) {
             long[] bucket = categoryCounters.get(c);
-            StoredCategory sc = new StoredCategory();
-            sc.runs = bucket[0];
-            sc.units = bucket[1];
-            sc.savedMs = bucket[2];
-            cats.put(c.name(), sc);
+            StoredCategory sc = stored.categories != null ? stored.categories.get(c.name()) : null;
+            if (sc != null) {
+                bucket[0] = Math.max(0L, sc.runs);
+                bucket[1] = Math.max(0L, sc.units);
+                bucket[2] = Math.max(0L, sc.savedMs);
+            } else {
+                bucket[0] = 0;
+                bucket[1] = 0;
+                bucket[2] = 0;
+            }
+        }
+    }
+
+    private static Stored emptyStored() {
+        Stored s = new Stored();
+        Map<String, StoredCategory> cats = new LinkedHashMap<>();
+        for (Category c : Category.values()) {
+            cats.put(c.name(), new StoredCategory());
         }
         s.categories = cats;
         return s;
     }
 
-    private void scheduleSave(Stored snapshot) {
+    private static Stored normalizeStored(Stored raw) {
+        Stored s = emptyStored();
+        if (raw == null) {
+            return s;
+        }
+        s.totalRuns = Math.max(0L, raw.totalRuns);
+        s.totalUnits = Math.max(0L, raw.totalUnits);
+        s.totalBaselineMs = Math.max(0L, raw.totalBaselineMs);
+        s.totalActualMs = Math.max(0L, raw.totalActualMs);
+        s.totalSavedMs = Math.max(0L, raw.totalSavedMs);
+        s.totalClicksSaved = Math.max(0L, raw.totalClicksSaved);
+        if (raw.categories != null) {
+            for (Category c : Category.values()) {
+                StoredCategory src = raw.categories.get(c.name());
+                if (src != null) {
+                    StoredCategory dst = s.categories.get(c.name());
+                    dst.runs = Math.max(0L, src.runs);
+                    dst.units = Math.max(0L, src.units);
+                    dst.savedMs = Math.max(0L, src.savedMs);
+                }
+            }
+        }
+        return s;
+    }
+
+    private static void applyDelta(Stored target, Delta delta) {
+        target.totalRuns += 1;
+        target.totalUnits += delta.units();
+        target.totalBaselineMs += delta.baselineMs();
+        target.totalActualMs += delta.actualMs();
+        target.totalSavedMs += delta.savedMs();
+        target.totalClicksSaved += delta.clicksSaved();
+        StoredCategory sc = target.categories.computeIfAbsent(delta.category().name(), k -> new StoredCategory());
+        sc.runs += 1;
+        sc.units += delta.units();
+        sc.savedMs += delta.savedMs();
+    }
+
+    private void scheduleSave(Runnable persistTask) {
         if (persistAsync) {
-            IO_EXECUTOR.submit(() -> writeAtomically(snapshot));
+            try {
+                IO_EXECUTOR.submit(persistTask);
+            } catch (RejectedExecutionException e) {
+                persistTask.run();
+            }
         } else {
-            writeAtomically(snapshot);
+            persistTask.run();
         }
     }
 
-    private void writeAtomically(Stored snapshot) {
-        try {
-            Path parent = file.getParent();
-            if (parent != null) {
-                Files.createDirectories(parent);
+    private void persistDelta(Delta delta, long opSeq) {
+        withInterprocessLock(() -> {
+            Stored merged = normalizeStored(readStoredFile());
+            applyDelta(merged, delta);
+            writeAtomicallyLocked(merged);
+            synchronized (this) {
+                if (mutationSeq == opSeq) {
+                    applyStoredLocked(merged);
+                }
             }
-            Path tmp = file.resolveSibling(FILE_NAME + ".tmp");
+        });
+    }
+
+    private void persistReset(long opSeq) {
+        withInterprocessLock(() -> {
+            Stored zeroed = emptyStored();
+            writeAtomicallyLocked(zeroed);
+            synchronized (this) {
+                if (mutationSeq == opSeq) {
+                    applyStoredLocked(zeroed);
+                }
+            }
+        });
+    }
+
+    @FunctionalInterface
+    private interface IoAction {
+        void run() throws IOException;
+    }
+
+    private void withInterprocessLock(IoAction action) {
+        synchronized (FILE_IO_LOCK) {
+            try {
+                Path parent = file.getParent();
+                if (parent != null) {
+                    Files.createDirectories(parent);
+                }
+                Path lockFile = file.resolveSibling(LOCK_FILE_NAME);
+                try (FileChannel channel = FileChannel.open(
+                        lockFile, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+                        FileLock ignored = channel.lock()) {
+                    action.run();
+                }
+            } catch (IOException e) {
+                log.debug("Could not persist Super Key stats", e);
+            }
+        }
+    }
+
+    private void writeAtomicallyLocked(Stored snapshot) throws IOException {
+        Path parent = file.getParent();
+        if (parent != null) {
+            Files.createDirectories(parent);
+        }
+        Path tmp = Files.createTempFile(parent != null ? parent : Path.of("."), FILE_NAME + ".", ".tmp");
+        try {
             MAPPER.writerWithDefaultPrettyPrinter().writeValue(tmp.toFile(), snapshot);
             try {
                 Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
             } catch (AtomicMoveNotSupportedException e) {
                 Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
             }
-        } catch (IOException e) {
-            log.debug("Could not persist Super Key stats", e);
+        } finally {
+            try {
+                Files.deleteIfExists(tmp);
+            } catch (IOException ignored) {
+                // Best-effort cleanup of temp file.
+            }
         }
     }
 

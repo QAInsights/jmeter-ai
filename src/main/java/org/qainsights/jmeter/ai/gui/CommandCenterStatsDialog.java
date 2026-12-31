@@ -17,11 +17,10 @@ import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
-import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import org.qainsights.jmeter.ai.gui.ds.DsButton;
 import org.qainsights.jmeter.ai.gui.ds.DsCard;
-import org.qainsights.jmeter.ai.gui.ds.DsDescription;
+import org.qainsights.jmeter.ai.gui.ds.DsConfirm;
 import org.qainsights.jmeter.ai.gui.ds.DsDialog;
 import org.qainsights.jmeter.ai.gui.ds.DsToast;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
@@ -240,13 +239,13 @@ final class CommandCenterStatsDialog extends DsDialog {
     }
 
     private void confirmAndReset() {
-        int choice = JOptionPane.showConfirmDialog(
+        if (DsConfirm.ask(
                 this,
-                "Reset all recorded Super Key time-saved statistics?",
                 "Reset Super Key Stats",
-                JOptionPane.YES_NO_OPTION,
-                JOptionPane.WARNING_MESSAGE);
-        if (choice == JOptionPane.YES_OPTION) {
+                "Reset all recorded Super Key time-saved statistics?",
+                "Reset",
+                "Cancel",
+                true)) {
             stats.reset();
             rebuildContent();
             if (onStatsChanged != null) {
