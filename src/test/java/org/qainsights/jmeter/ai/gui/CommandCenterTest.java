@@ -267,6 +267,22 @@ class CommandCenterTest {
     }
 
     @Test
+    void configuredShortcutPrefixSeparatesRecordedKeysFromPortableValues() {
+        KeyStroke recorded = CommandCenterConfig.configuredShortcut("exact:ctrl+p", true);
+        assertNotNull(recorded);
+        assertEquals(InputEvent.CTRL_DOWN_MASK,
+                recorded.getModifiers() & InputEvent.CTRL_DOWN_MASK,
+                "Recorded values must preserve physical Control on macOS");
+        assertEquals(0, recorded.getModifiers() & InputEvent.META_DOWN_MASK);
+
+        KeyStroke portable = CommandCenterConfig.configuredShortcut("ctrl+p", true);
+        assertNotNull(portable);
+        assertEquals(InputEvent.META_DOWN_MASK,
+                portable.getModifiers() & InputEvent.META_DOWN_MASK,
+                "Plain hand-written ctrl values keep the portable Command mapping on macOS");
+    }
+
+    @Test
     void exactBuiltInAliasOutranksTitlePrefixSiblings() {
         CommandPalette.Command auth = CommandPalette.Command.element(
                 "HTTP Authorization Manager", "Config", "org.apache.jmeter.protocol.http.gui.AuthPanel",

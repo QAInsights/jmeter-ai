@@ -95,7 +95,8 @@ final class CommandCenterSettingsDialog extends DsDialog {
                 }
                 KeyStroke stroke = KeyStroke.getKeyStroke(code, mods);
                 if (stroke != null) {
-                    capturedShortcutProp = CommandCenterConfig.toPropertyString(stroke);
+                    capturedShortcutProp = CommandCenterConfig.EXACT_SHORTCUT_PREFIX
+                            + CommandCenterConfig.toPropertyString(stroke);
                     shortcutField.setText(CommandCenterConfig.formatShortcut(stroke, isMac));
                     e.consume();
                 }

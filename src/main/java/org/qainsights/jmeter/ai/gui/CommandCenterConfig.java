@@ -28,6 +28,7 @@ final class CommandCenterConfig {
     static final String STYLE_KEY = "jmeter.ai.commandcenter.style";
     static final String OPEN_MODE_KEY = "jmeter.ai.commandcenter.open_mode";
     static final String SHORTCUT_KEY = "jmeter.ai.commandcenter.shortcut";
+    static final String EXACT_SHORTCUT_PREFIX = "exact:";
     static final String ALIASES_KEY = "jmeter.ai.commandcenter.aliases";
     static final String TOOLBAR_KEY = "jmeter.ai.commandcenter.toolbar";
 
@@ -183,12 +184,9 @@ final class CommandCenterConfig {
         boolean isMac = FeatherWandToolbar.isMac();
         String configured = AiConfig.getProperty(SHORTCUT_KEY, "");
         if (configured != null && !configured.isBlank()) {
-            // The recorder writes the physical keys pressed on this machine. Do not reinterpret
-            // Control as Command on macOS (or Meta as Ctrl elsewhere); that portability rule is
-            // only for legacy SuperKey properties below.
-            KeyStroke exact = parseShortcutExact(configured);
-            if (exact != null) {
-                return exact;
+            KeyStroke configuredStroke = configuredShortcut(configured, isMac);
+            if (configuredStroke != null) {
+                return configuredStroke;
             }
             return defaultShortcut(isMac);
         }
@@ -205,6 +203,21 @@ final class CommandCenterConfig {
             return parsed;
         }
         return defaultShortcut(isMac);
+    }
+
+    /**
+     * Recorded shortcuts carry an exact prefix because they mean the physical keys pressed.
+     * Plain hand-written values remain portable: ctrl means Command on macOS and vice versa.
+     */
+    static KeyStroke configuredShortcut(String configured, boolean isMac) {
+        if (configured == null || configured.isBlank()) {
+            return null;
+        }
+        String trimmed = configured.strip();
+        if (trimmed.toLowerCase(Locale.ROOT).startsWith(EXACT_SHORTCUT_PREFIX)) {
+            return parseShortcutExact(trimmed.substring(EXACT_SHORTCUT_PREFIX.length()));
+        }
+        return parseShortcut(trimmed, isMac);
     }
 
     static KeyStroke defaultShortcut(boolean isMac) {
