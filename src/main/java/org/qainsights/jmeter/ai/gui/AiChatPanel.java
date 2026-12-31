@@ -2539,6 +2539,10 @@ public class AiChatPanel
         messageField.requestFocusInWindow();
     }
 
+    void showSettings(java.awt.Window owner) {
+        sessionMenu.showSettingsDialog(owner);
+    }
+
     void editQuickReplies(java.awt.Window owner) {
         new QuickReplyDialog(owner, messageField.getFont(), quickReplyStore,
                 replies -> transcript.setQuickReplies(replies, this::quickReply)).setVisible(true);

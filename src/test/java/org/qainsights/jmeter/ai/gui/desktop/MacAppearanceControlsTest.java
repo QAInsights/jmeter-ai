@@ -21,10 +21,12 @@ class MacAppearanceControlsTest {
             var menuBar = new JMenuBar();
             var options = menuBar.add(new JMenu("Opciones"));
             options.setName("option");
+            var palette = new JButton();
             var settings = new JButton();
-            settings.addActionListener(event -> settings.setText("opened"));
+            palette.addActionListener(event -> palette.setText("opened"));
             toolbar.addSeparator();
-            MacAppearanceControls.install(content, menuBar, toolbar, new JButton(), settings, toggle);
+            MacAppearanceControls.install(content, menuBar, toolbar, new JButton(), palette, settings, toggle);
+            assertSame(toggle.getParent(), settings.getParent());
             var dock = SidePanelDock.dock(content, new JPanel(), 0.7, 1000);
             assertSame(workspace, dock.getLeftComponent());
             assertSame(workspace, MacAppearanceControls.workspaceOf(toolbar));
@@ -44,7 +46,7 @@ class MacAppearanceControlsTest {
             assertTrue(toggle.isSelected());
             assertTrue(appearance.isEnabled());
             appearance.doClick(0);
-            assertEquals("opened", settings.getText());
+            assertEquals("opened", palette.getText());
             toggle.doClick(0);
             assertFalse(enabled.isSelected());
             assertFalse(appearance.isEnabled());
