@@ -381,7 +381,12 @@ final class CommandCenterController {
         return list;
     }
 
+    private List<CommandPalette.Command> cachedAtWorkflowCommands;
+
     private List<CommandPalette.Command> atWorkflowCommands() {
+        if (cachedAtWorkflowCommands != null) {
+            return cachedAtWorkflowCommands;
+        }
         List<CommandPalette.Command> list = new ArrayList<>();
         CommandIntellisenseProvider provider = new CommandIntellisenseProvider();
         for (String cmd : provider.getSuggestions("@")) {
@@ -404,6 +409,7 @@ final class CommandCenterController {
                         }
                     }));
         }
-        return list;
+        cachedAtWorkflowCommands = List.copyOf(list);
+        return cachedAtWorkflowCommands;
     }
 }

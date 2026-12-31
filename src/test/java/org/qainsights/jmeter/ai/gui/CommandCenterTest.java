@@ -356,6 +356,73 @@ class CommandCenterTest {
         });
     }
 
+    @Test
+    void spinnerIsWideEnoughAndControlledByKeyboardShortcuts() throws Exception {
+        CommandPalette.Command http = CommandPalette.Command.element(
+                "HTTP Request", "Sampler", "org.apache.jmeter.protocol.http.control.gui.HttpTestSampleGui",
+                "http", SettingsIcon.RUN, c -> { });
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            CommandPalette palette = new CommandPalette(null, List.of(http), true,
+                    CommandCenterConfig.DialogStyle.FLOATING_SHADOW,
+                    CommandCenterConfig.OpenMode.EXPANDED, false, null);
+            try {
+                javax.swing.JSpinner spinner = palette.countSpinner();
+                assertTrue(spinner.isVisible());
+                assertTrue(spinner.getPreferredSize().width >= 76,
+                        "Spinner must be wide enough for 1..100 digits + buttons");
+                assertEquals(1, spinner.getValue());
+
+                javax.swing.JTextField search = palette.searchField();
+                // Ctrl+Up / Ctrl+Down adjust copies directly from the search field
+                fireKey(search, java.awt.event.InputEvent.CTRL_DOWN_MASK, java.awt.event.KeyEvent.VK_UP,
+                        java.awt.event.KeyEvent.CHAR_UNDEFINED);
+                assertEquals(2, spinner.getValue());
+
+                // Ctrl+= increments and Ctrl+- decrements
+                fireKey(search, java.awt.event.InputEvent.CTRL_DOWN_MASK, java.awt.event.KeyEvent.VK_EQUALS, '=');
+                assertEquals(3, spinner.getValue());
+
+                fireKey(search, java.awt.event.InputEvent.CTRL_DOWN_MASK, java.awt.event.KeyEvent.VK_MINUS, '-');
+                assertEquals(2, spinner.getValue());
+
+                fireKey(search, java.awt.event.InputEvent.CTRL_DOWN_MASK, java.awt.event.KeyEvent.VK_DOWN,
+                        java.awt.event.KeyEvent.CHAR_UNDEFINED);
+                assertEquals(1, spinner.getValue());
+
+                // Lower bound clamped at 1
+                fireKey(search, java.awt.event.InputEvent.CTRL_DOWN_MASK, java.awt.event.KeyEvent.VK_DOWN,
+                        java.awt.event.KeyEvent.CHAR_UNDEFINED);
+                assertEquals(1, spinner.getValue());
+            } finally {
+                palette.dispose();
+            }
+        });
+    }
+
+    private static void fireKey(java.awt.Component target, int modifiers, int keyCode, char keyChar) {
+        java.awt.event.KeyEvent event = new java.awt.event.KeyEvent(
+                target, java.awt.event.KeyEvent.KEY_PRESSED, System.currentTimeMillis(),
+                modifiers, keyCode, keyChar);
+        for (java.awt.event.KeyListener listener : target.getKeyListeners()) {
+            listener.keyPressed(event);
+        }
+    }
+
+    @Test
+    void elementCommandsMemoizeByAliases() {
+        JMeterCatalogProvider.resetCache();
+        assertNull(JMeterCatalogProvider.cachedElementAliasesForTest());
+        Map<String, String> aliasesA = Map.of("api", "http request");
+        Map<String, String> aliasesB = Map.of("db", "jdbc request");
+        List<CommandPalette.Command> first = JMeterCatalogProvider.elementCommands(aliasesA);
+        assertEquals(aliasesA, JMeterCatalogProvider.cachedElementAliasesForTest());
+        List<CommandPalette.Command> second = JMeterCatalogProvider.elementCommands(Map.of("api", "http request"));
+        assertSame(first, second, "Identical aliases should reuse memoized element commands");
+        JMeterCatalogProvider.elementCommands(aliasesB);
+        assertEquals(aliasesB, JMeterCatalogProvider.cachedElementAliasesForTest(),
+                "Changed aliases should invalidate and refresh memoized element commands");
+    }
+
     private static <T> T findFirst(java.awt.Container root, Class<T> type) {
         for (java.awt.Component comp : root.getComponents()) {
             if (type.isInstance(comp)) {

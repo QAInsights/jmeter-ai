@@ -238,18 +238,55 @@ final class CommandPalette extends JDialog {
         search.setFont(UiTokens.body(search.getFont()));
         search.setBorder(BorderFactory.createEmptyBorder());
         search.setBackground(ThemeColors.popupBackground());
+        search.setForeground(ThemeColors.foreground());
+        search.setCaretColor(ThemeColors.accent());
 
         basketPill = new DsPill("", DsPill.Tone.ACCENT);
         basketPill.setVisible(false);
 
         countSpinner = new JSpinner(new SpinnerNumberModel(1, 1, 100, 1));
         countSpinner.setFont(UiTokens.mono(countSpinner.getFont()));
-        countSpinner.setToolTipText("Number of copies to insert (JMeter elements)");
+        String modHint = FeatherWandToolbar.isMac() ? "\u2318" : "Ctrl";
+        countSpinner.setToolTipText("Copies to insert (" + modHint + "+\u2191/\u2193 or Shift+Tab)");
         countSpinner.getAccessibleContext().setAccessibleName("Copies to insert");
-        countSpinner.setPreferredSize(new Dimension(48, UiTokens.COMPACT_CONTROL_HEIGHT));
+        Dimension spinnerSize = new Dimension(
+                Math.max(76, Math.round(76 * UiTokens.zoom())), UiTokens.COMPACT_CONTROL_HEIGHT);
+        countSpinner.setPreferredSize(spinnerSize);
+        countSpinner.setMinimumSize(spinnerSize);
         countSpinner.setVisible(hasElements());
         if (countSpinner.getEditor() instanceof JSpinner.DefaultEditor editor) {
-            editor.getTextField().setHorizontalAlignment(JTextField.CENTER);
+            javax.swing.JFormattedTextField tf = editor.getTextField();
+            tf.setFont(UiTokens.mono(tf.getFont()));
+            tf.setColumns(3);
+            tf.setHorizontalAlignment(JTextField.CENTER);
+            tf.setFocusTraversalKeysEnabled(false);
+            tf.addKeyListener(new KeyAdapter() {
+                @Override
+                public void keyPressed(KeyEvent e) {
+                    switch (e.getKeyCode()) {
+                        case KeyEvent.VK_ENTER -> {
+                            try {
+                                countSpinner.commitEdit();
+                            } catch (java.text.ParseException ignored) {
+                                // Keep last valid value.
+                            }
+                            runSelected();
+                            e.consume();
+                        }
+                        case KeyEvent.VK_ESCAPE -> {
+                            dispose();
+                            e.consume();
+                        }
+                        case KeyEvent.VK_TAB -> {
+                            search.requestFocusInWindow();
+                            e.consume();
+                        }
+                        default -> {
+                            // Let JSpinner handle Up/Down and digit typing natively.
+                        }
+                    }
+                }
+            });
         }
 
         JPanel trailingControls = new JPanel(new java.awt.GridBagLayout());
@@ -293,28 +330,43 @@ final class CommandPalette extends JDialog {
             }
         });
         if (unifiedMode) {
-            // Allow Tab to toggle multi-select basket items; non-element rows transfer focus explicitly.
+            // Allow Tab to toggle multi-select basket items; Shift+Tab focuses the copies spinner.
             search.setFocusTraversalKeysEnabled(false);
         }
         search.addKeyListener(new KeyAdapter() {
             @Override
             public void keyPressed(KeyEvent e) {
+                boolean modifier = e.isControlDown() || e.isMetaDown();
                 switch (e.getKeyCode()) {
                     case KeyEvent.VK_ENTER -> runSelected();
                     case KeyEvent.VK_ESCAPE -> dispose();
                     case KeyEvent.VK_DOWN -> {
-                        if (unifiedMode && gitHistoryIndex >= 0) {
+                        if (unifiedMode && modifier && adjustCount(-1)) {
+                            // Adjusted copies count via Ctrl/Cmd+Down.
+                        } else if (unifiedMode && gitHistoryIndex >= 0) {
                             navigateGitHistory(false);
                         } else {
                             move(1);
                         }
                     }
                     case KeyEvent.VK_UP -> {
-                        if (unifiedMode && (CommandCenterGitRunner.isGitQuery(search.getText())
+                        if (unifiedMode && modifier && adjustCount(1)) {
+                            // Adjusted copies count via Ctrl/Cmd+Up.
+                        } else if (unifiedMode && (CommandCenterGitRunner.isGitQuery(search.getText())
                                 || gitHistoryIndex >= 0) && list.getSelectedIndex() <= 0) {
                             navigateGitHistory(true);
                         } else {
                             move(-1);
+                        }
+                    }
+                    case KeyEvent.VK_EQUALS, KeyEvent.VK_PLUS, KeyEvent.VK_ADD -> {
+                        if (!(unifiedMode && modifier && adjustCount(1))) {
+                            return;
+                        }
+                    }
+                    case KeyEvent.VK_MINUS, KeyEvent.VK_SUBTRACT -> {
+                        if (!(unifiedMode && modifier && adjustCount(-1))) {
+                            return;
                         }
                     }
                     case KeyEvent.VK_PAGE_DOWN -> move(MAX_VISIBLE_ROWS);
@@ -324,9 +376,13 @@ final class CommandPalette extends JDialog {
                             return;
                         }
                         if (e.isShiftDown()) {
-                            search.transferFocusBackward();
+                            if (!focusCountSpinner()) {
+                                search.transferFocusBackward();
+                            }
                         } else if (!toggleSelectedInBasket()) {
-                            search.transferFocus();
+                            if (!focusCountSpinner()) {
+                                search.transferFocus();
+                            }
                         }
                     }
                     default -> {
@@ -757,6 +813,30 @@ final class CommandPalette extends JDialog {
             }
             validate();
         }
+    }
+
+    private boolean adjustCount(int delta) {
+        if (!countSpinner.isVisible() || !countSpinner.isEnabled()) {
+            return false;
+        }
+        int current = ((Number) countSpinner.getValue()).intValue();
+        int next = Math.max(1, Math.min(100, current + delta));
+        countSpinner.setValue(next);
+        return true;
+    }
+
+    private boolean focusCountSpinner() {
+        if (!countSpinner.isVisible() || !countSpinner.isEnabled()) {
+            return false;
+        }
+        if (countSpinner.getEditor() instanceof JSpinner.DefaultEditor editor) {
+            javax.swing.JFormattedTextField tf = editor.getTextField();
+            tf.requestFocusInWindow();
+            tf.selectAll();
+            return true;
+        }
+        countSpinner.requestFocusInWindow();
+        return true;
     }
 
     private boolean toggleSelectedInBasket() {

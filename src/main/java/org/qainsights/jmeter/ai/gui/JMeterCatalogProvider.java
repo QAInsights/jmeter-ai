@@ -80,13 +80,23 @@ final class JMeterCatalogProvider {
         }
     }
 
+    private record ElementCommandsCache(
+            Map<String, String> aliases, int iconSize, List<CommandPalette.Command> commands) { }
+
     private static List<ElementEntry> cachedElements;
+    private static List<ActionEntry> cachedReflectiveActions;
+    private static ElementCommandsCache cachedElementCommands;
 
     private JMeterCatalogProvider() {
     }
 
     static synchronized void resetCache() {
         cachedElements = null;
+        cachedElementCommands = null;
+    }
+
+    static synchronized Map<String, String> cachedElementAliasesForTest() {
+        return cachedElementCommands != null ? cachedElementCommands.aliases() : null;
     }
 
     /** Returns all JMeter elements registered with {@link MenuFactory}, sorted alphabetically. */
@@ -223,8 +233,12 @@ final class JMeterCatalogProvider {
         return pkg.startsWith("org.qainsights.jmeter.ai.");
     }
 
-    private static void harvestReflectiveActionNames(
-            Map<String, ActionEntry> out, Set<String> seenMenuCommands) {
+    private static synchronized List<ActionEntry> reflectiveActionNames() {
+        if (cachedReflectiveActions != null) {
+            return cachedReflectiveActions;
+        }
+        List<ActionEntry> discovered = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
         try {
             for (Field field : ActionNames.class.getDeclaredFields()) {
                 int mods = field.getModifiers();
@@ -234,17 +248,26 @@ final class JMeterCatalogProvider {
                     if (cmd == null || cmd.isBlank()
                             || IGNORED_ACTIONS.contains(cmd)
                             || MENU_SOURCE_ONLY_ACTIONS.contains(cmd)
-                            || seenMenuCommands.contains(cmd)
-                            || out.containsKey(cmd)) {
+                            || !seen.add(cmd)) {
                         continue;
                     }
-                    String title = humanizeActionCommand(cmd);
-                    out.put(cmd, new ActionEntry(title, cmd, "", null));
-                    seenMenuCommands.add(cmd);
+                    discovered.add(new ActionEntry(humanizeActionCommand(cmd), cmd, "", null));
                 }
             }
         } catch (Exception e) {
             log.debug("Could not reflectively enumerate ActionNames", e);
+        }
+        cachedReflectiveActions = List.copyOf(discovered);
+        return cachedReflectiveActions;
+    }
+
+    private static void harvestReflectiveActionNames(
+            Map<String, ActionEntry> out, Set<String> seenMenuCommands) {
+        for (ActionEntry entry : reflectiveActionNames()) {
+            if (!seenMenuCommands.contains(entry.actionCommand()) && !out.containsKey(entry.actionCommand())) {
+                out.put(entry.actionCommand(), entry);
+                seenMenuCommands.add(entry.actionCommand());
+            }
         }
     }
 
@@ -260,12 +283,17 @@ final class JMeterCatalogProvider {
     }
 
     /** Builds unified {@link CommandPalette.Command} entries for all discovered JMeter elements. */
-    static List<CommandPalette.Command> elementCommands(Map<String, String> aliases) {
+    static synchronized List<CommandPalette.Command> elementCommands(Map<String, String> aliases) {
         int iconSize = Math.round(UiTokens.COMPOSER_MENU_ICON * UiTokens.zoom());
+        Map<String, String> normalizedAliases = aliases == null ? Map.of() : aliases;
+        ElementCommandsCache cache = cachedElementCommands;
+        if (cache != null && cache.iconSize() == iconSize && cache.aliases().equals(normalizedAliases)) {
+            return cache.commands();
+        }
         List<CommandPalette.Command> out = new ArrayList<>();
         for (ElementEntry entry : discoverElements()) {
             Icon icon = WorkspaceIcons.forElementClass(entry.className(), entry.categoryKey(), iconSize);
-            String searchAliases = buildElementSearchAliases(entry, aliases);
+            String searchAliases = buildElementSearchAliases(entry, normalizedAliases);
             out.add(CommandPalette.Command.element(
                     entry.name(),
                     entry.categoryLabel(),
@@ -274,7 +302,9 @@ final class JMeterCatalogProvider {
                     icon,
                     count -> CommandCenterInjector.inject(entry.className(), count)));
         }
-        return out;
+        List<CommandPalette.Command> snapshot = List.copyOf(out);
+        cachedElementCommands = new ElementCommandsCache(Map.copyOf(normalizedAliases), iconSize, snapshot);
+        return snapshot;
     }
 
     private static String buildElementSearchAliases(ElementEntry entry, Map<String, String> aliases) {
