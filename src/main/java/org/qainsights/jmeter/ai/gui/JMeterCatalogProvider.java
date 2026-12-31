@@ -78,6 +78,8 @@ final class JMeterCatalogProvider {
 
     record ElementEntry(String name, String className, String categoryKey, String categoryLabel) { }
 
+    private record ElementSearchAliases(String searchText, List<String> primaryAliases) { }
+
     record ActionEntry(String title, String actionCommand, String shortcut, JMenuItem menuItem) {
         ActionEntry(String title, String actionCommand, String shortcut) {
             this(title, actionCommand, shortcut, null);
@@ -300,14 +302,15 @@ final class JMeterCatalogProvider {
         List<CommandPalette.Command> out = new ArrayList<>();
         for (ElementEntry entry : discoverElements()) {
             Icon icon = WorkspaceIcons.forElementClass(entry.className(), entry.categoryKey(), iconSize);
-            String searchAliases = buildElementSearchAliases(entry, normalizedAliases);
+            ElementSearchAliases searchAliases = buildElementSearchAliases(entry, normalizedAliases);
             out.add(CommandPalette.Command.element(
                     entry.name(),
                     entry.categoryLabel(),
                     entry.className(),
-                    searchAliases,
+                    searchAliases.searchText(),
                     icon,
-                    count -> CommandCenterInjector.inject(entry.className(), count)));
+                    count -> CommandCenterInjector.inject(entry.className(), count),
+                    searchAliases.primaryAliases()));
         }
         List<CommandPalette.Command> snapshot = List.copyOf(out);
         cachedElementCommands = new ElementCommandsCache(
@@ -315,7 +318,8 @@ final class JMeterCatalogProvider {
         return snapshot;
     }
 
-    private static String buildElementSearchAliases(ElementEntry entry, Map<String, String> aliases) {
+    private static ElementSearchAliases buildElementSearchAliases(ElementEntry entry, Map<String, String> aliases) {
+        List<String> primaryAliases = new ArrayList<>();
         StringBuilder primary = new StringBuilder();
         StringBuilder secondary = new StringBuilder();
         String simple = entry.className();
@@ -329,6 +333,7 @@ final class JMeterCatalogProvider {
                 String target = alias.getValue();
                 boolean exactTarget = lowerName.equals(target) || lowerSimple.equals(target);
                 if (exactTarget) {
+                    primaryAliases.add(alias.getKey());
                     primary.append(alias.getKey()).append(' ');
                 } else if (lowerName.contains(target) || lowerClass.contains(target)) {
                     secondary.append(alias.getKey()).append(' ');
@@ -342,7 +347,7 @@ final class JMeterCatalogProvider {
             sb.append(simpleName).append(' ');
         }
         sb.append(secondary);
-        return sb.toString().strip();
+        return new ElementSearchAliases(sb.toString().strip(), List.copyOf(primaryAliases));
     }
 
     /** Builds unified {@link CommandPalette.Command} entries for native JMeter GUI actions. */

@@ -225,7 +225,8 @@ public class AiMenuItem extends JMenuItem implements ActionListener {
                                 cmd.category(),
                                 cmd.aliases(),
                                 cmd.elementClassName(),
-                                cmd.elementAction());
+                                cmd.elementAction(),
+                                cmd.primaryAliases());
                     })
                     .toList();
         }

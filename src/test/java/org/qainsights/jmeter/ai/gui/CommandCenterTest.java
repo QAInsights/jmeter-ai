@@ -294,10 +294,24 @@ class CommandCenterTest {
                 "Sampler GraphQLHTTPSamplerGui http", SettingsIcon.RUN, c -> { });
         CommandPalette.Command request = CommandPalette.Command.element(
                 "HTTP Request", "Sampler", "org.apache.jmeter.protocol.http.control.gui.HttpTestSampleGui",
-                "http Sampler HttpTestSampleGui", SettingsIcon.RUN, c -> { });
+                "http Sampler HttpTestSampleGui", SettingsIcon.RUN, c -> { }, List.of("http"));
 
         List<CommandPalette.Command> ranked = CommandPalette.filter(List.of(auth, graphQl, request), "http");
         assertEquals(request, ranked.get(0), "The built-in http alias should select HTTP Request first");
+    }
+
+    @Test
+    void partialMultiWordAliasDoesNotStealExactBuiltInAlias() {
+        CommandPalette.Command auth = CommandPalette.Command.element(
+                "HTTP Authorization Manager", "Config", "org.apache.jmeter.protocol.http.gui.AuthPanel",
+                "proxy http Config AuthPanel", SettingsIcon.RUN, c -> { }, List.of("proxy http"));
+        CommandPalette.Command request = CommandPalette.Command.element(
+                "HTTP Request", "Sampler", "org.apache.jmeter.protocol.http.control.gui.HttpTestSampleGui",
+                "http Sampler HttpTestSampleGui", SettingsIcon.RUN, c -> { }, List.of("http"));
+
+        List<CommandPalette.Command> ranked = CommandPalette.filter(List.of(auth, request), "http");
+        assertEquals(request, ranked.get(0),
+                "Only a complete configured alias may receive primary-alias ranking");
     }
 
     @Test
@@ -307,7 +321,7 @@ class CommandCenterTest {
                 "thread group threadgroupgui", SettingsIcon.RUN, c -> { });
         CommandPalette.Command threadGroup = CommandPalette.Command.element(
                 "Thread Group", "Thread Group", "org.apache.jmeter.threads.gui.ThreadGroupGui",
-                "tg thread group threadgroupgui", SettingsIcon.RUN, c -> { });
+                "tg thread group threadgroupgui", SettingsIcon.RUN, c -> { }, List.of("tg"));
 
         List<CommandPalette.Command> ranked = CommandPalette.filter(List.of(setup, threadGroup), "thread");
         assertEquals(threadGroup, ranked.get(0),
@@ -321,7 +335,7 @@ class CommandCenterTest {
                 "assertion assertionresultsvisualizer", SettingsIcon.RUN, c -> { });
         CommandPalette.Command beanShellAssertion = CommandPalette.Command.element(
                 "BeanShell Assertion", "Assertion", "org.apache.jmeter.assertions.gui.BeanShellAssertionGui",
-                "assertion assertion beanshellassertiongui", SettingsIcon.RUN, c -> { });
+                "assertion assertion beanshellassertiongui", SettingsIcon.RUN, c -> { }, List.of("assertion"));
 
         List<CommandPalette.Command> ranked = CommandPalette.filter(
                 List.of(assertionResults, beanShellAssertion), "assertion");

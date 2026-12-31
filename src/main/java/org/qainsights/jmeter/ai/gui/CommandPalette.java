@@ -90,7 +90,8 @@ final class CommandPalette extends JDialog {
             String category,
             String aliases,
             String elementClassName,
-            IntConsumer elementAction) {
+            IntConsumer elementAction,
+            List<String> primaryAliases) {
 
         Command {
             title = title == null ? "" : title.strip();
@@ -99,28 +100,38 @@ final class CommandPalette extends JDialog {
             category = category == null ? "" : category.strip();
             aliases = aliases == null ? "" : aliases.strip();
             elementClassName = elementClassName == null ? "" : elementClassName.strip();
+            primaryAliases = primaryAliases == null ? List.of() : primaryAliases.stream()
+                    .filter(alias -> alias != null && !alias.isBlank())
+                    .map(alias -> alias.strip().toLowerCase(Locale.ROOT))
+                    .toList();
         }
 
         Command(String title, String shortcut, Icon icon, Runnable action) {
-            this(title, shortcut, icon, action, Kind.FEATHER_WAND, "", "", "", null);
+            this(title, shortcut, icon, action, Kind.FEATHER_WAND, "", "", "", null, List.of());
         }
 
         static Command featherWand(String title, String shortcut, String category, String aliases,
                                    Icon icon, Runnable action) {
-            return new Command(title, shortcut, icon, action, Kind.FEATHER_WAND, category, aliases, "", null);
+            return new Command(title, shortcut, icon, action, Kind.FEATHER_WAND, category, aliases, "", null,
+                    List.of());
         }
 
         static Command element(String title, String category, String className, String aliases,
                                Icon icon, IntConsumer insertWithCount) {
+            return element(title, category, className, aliases, icon, insertWithCount, List.of());
+        }
+
+        static Command element(String title, String category, String className, String aliases,
+                               Icon icon, IntConsumer insertWithCount, List<String> primaryAliases) {
             Runnable defaultRun = insertWithCount == null ? null : () -> insertWithCount.accept(1);
             return new Command(title, "", icon, defaultRun, Kind.JMETER_ELEMENT, category,
-                    aliases, className, insertWithCount);
+                    aliases, className, insertWithCount, primaryAliases);
         }
 
         static Command jmeterAction(String title, String shortcut, String actionCommand,
                                     Icon icon, Runnable action) {
             return new Command(title, shortcut, icon, action, Kind.JMETER_ACTION, "JMeter",
-                    actionCommand == null ? "" : actionCommand, "", null);
+                    actionCommand == null ? "" : actionCommand, "", null, List.of());
         }
 
         static Command planNode(String title, String category, String aliases, Icon icon, Runnable action) {
@@ -130,16 +141,16 @@ final class CommandPalette extends JDialog {
         static Command planNode(String title, String category, String aliases, Icon icon, Runnable action,
                                 String nodeIdentity) {
             return new Command(title, "", icon, action, Kind.PLAN_NODE, category, aliases,
-                    nodeIdentity == null ? "" : nodeIdentity, null);
+                    nodeIdentity == null ? "" : nodeIdentity, null, List.of());
         }
 
         static Command git(String title, String description, Icon icon, Runnable action) {
-            return new Command(title, "", icon, action, Kind.GIT, "Git", description, "", null);
+            return new Command(title, "", icon, action, Kind.GIT, "Git", description, "", null, List.of());
         }
 
         static Command askAi(String query, Icon icon, Runnable action) {
             return new Command("Ask Feather Wand: \"" + query + "\"", "", icon, action,
-                    Kind.ASK_AI, "AI", query, "", null);
+                    Kind.ASK_AI, "AI", query, "", null, List.of());
         }
 
         boolean isElement() {
@@ -693,18 +704,7 @@ final class CommandPalette extends JDialog {
             int score = score(title, needle, positions);
             boolean exactAlias = !entry.aliasesLower().isEmpty()
                     && containsExactToken(entry.aliasesLower(), needle);
-            String categoryLower = command.category().toLowerCase(Locale.ROOT);
-            String configuredPrimary = configuredPrimaryAliasesLower(entry, categoryLower);
-            boolean primaryAlias;
-            if (configuredPrimary != null) {
-                primaryAlias = containsExactToken(configuredPrimary, needle);
-            } else {
-                boolean categoryFirst = !categoryLower.isEmpty()
-                        && (entry.aliasesLower().equals(categoryLower)
-                                || entry.aliasesLower().startsWith(categoryLower + " "));
-                primaryAlias = exactAlias && !categoryFirst
-                        && startsWithExactToken(entry.aliasesLower(), needle);
-            }
+            boolean primaryAlias = command.primaryAliases().contains(needle);
             if (title.equals(needle)) {
                 score = -3;
             } else if (primaryAlias) {
@@ -736,40 +736,6 @@ final class CommandPalette extends JDialog {
         }
         scored.sort(Comparator.comparingInt(Match::score));
         return scored;
-    }
-
-    /**
-     * Extracts the exact-target aliases emitted before the category and class-name search text.
-     * Returns {@code null} when the aliases were not produced in that structured form.
-     */
-    private static String configuredPrimaryAliasesLower(IndexedCommand entry, String categoryLower) {
-        Command command = entry.command();
-        if (!command.isElement() || categoryLower.isEmpty()) {
-            return null;
-        }
-        String className = command.elementClassName();
-        int dot = className.lastIndexOf('.');
-        String simpleName = (dot >= 0 ? className.substring(dot + 1) : className).toLowerCase(Locale.ROOT);
-        if (simpleName.isEmpty()) {
-            return null;
-        }
-        int simpleAt = entry.aliasesLower().lastIndexOf(simpleName);
-        if (simpleAt <= 0) {
-            return null;
-        }
-        String beforeSimpleName = entry.aliasesLower().substring(0, simpleAt);
-        String categorySuffix = categoryLower + " ";
-        if (!beforeSimpleName.endsWith(categorySuffix)) {
-            return null;
-        }
-        return beforeSimpleName.substring(0, beforeSimpleName.length() - categorySuffix.length());
-    }
-
-    private static boolean startsWithExactToken(String text, String needle) {
-        return text != null && needle != null && !needle.isEmpty()
-                && text.startsWith(needle)
-                && (text.length() == needle.length()
-                        || !Character.isLetterOrDigit(text.charAt(needle.length())));
     }
 
     private static boolean containsExactToken(String text, String needle) {
