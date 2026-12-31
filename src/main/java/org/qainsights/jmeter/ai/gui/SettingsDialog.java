@@ -191,7 +191,10 @@ final class SettingsDialog extends DsDialog {
         sections.addListSelectionListener(event -> {
             if (sections.getSelectedValue() != null) {
                 current = sections.getSelectedValue();
-                search.setText("");
+                // A blank search restores the selection from inside its own document event, where edits are rejected.
+                if (!search.getText().isBlank()) {
+                    search.setText("");
+                }
                 applyFilter();
             }
         });

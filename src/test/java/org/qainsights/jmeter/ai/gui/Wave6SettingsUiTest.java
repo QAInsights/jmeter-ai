@@ -247,6 +247,12 @@ class Wave6SettingsUiTest {
                 dialog.searchField().setText("");
                 assertEquals(SettingsDialog.Section.PRIVACY, sections.getSelectedValue());
 
+                dialog.searchField().setText(" chime");
+                dialog.searchField().select(1, 6);
+                dialog.searchField().replaceSelection("");
+                assertEquals(SettingsDialog.Section.PRIVACY, sections.getSelectedValue());
+                assertEquals(java.util.List.of("Send anonymous usage telemetry"), dialog.visibleTitles());
+
                 dialog.searchField().setText("chime");
                 sections.setSelectedValue(SettingsDialog.Section.SPEND, false);
                 assertEquals("", dialog.searchField().getText(), "choosing a section ends the search");
