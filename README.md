@@ -17,7 +17,7 @@ Check your plan locally with [Workload Preflight](#workload-preflight), extract 
 [![Stars](https://img.shields.io/github/stars/QAInsights/jmeter-ai?style=flat-square&logo=github)](https://github.com/QAInsights/jmeter-ai)
 
 <p>
-  <a href="https://jmeter-plugins.org/wiki/PluginsManager/#installation-and-usage">
+  <a href="https://jmeter-plugins.org/?search=feather-wand-jmeter-ai-agent">
     <picture>
       <source media="(prefers-color-scheme: dark)"
               srcset="https://jmeter-plugins.org/img/badges/jmeter-plugins-manager-store-dark.svg">
