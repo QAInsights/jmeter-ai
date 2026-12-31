@@ -245,6 +245,9 @@ final class NativeEditors {
         Theme enhanced = codeTheme(area);
         enhanced.baseFont = style.codeFont();
         enhanced.bgColor = ThemeColors.codeBackground();
+        enhanced.gutterBackgroundColor = ThemeColors.codeBackground();
+        enhanced.gutterBorderColor = ThemeColors.border();
+        enhanced.lineNumberColor = ThemeColors.secondaryText(ThemeColors.codeBackground());
         enhanced.caretColor = ThemeColors.foreground();
         enhanced.currentLineHighlight = ThemeColors.subtleSurface();
         applyCodeTheme(area, enhanced);

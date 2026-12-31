@@ -250,6 +250,7 @@ final class AppearanceDialog extends DsDialog {
     }
 
     private void load(Appearance value) {
+        accent = value.accent();
         lightTheme = value.lightTheme();
         darkTheme = value.darkTheme();
         mode.setSelectedIndex(value.dark() ? 1 : 0);
@@ -265,6 +266,6 @@ final class AppearanceDialog extends DsDialog {
         results.setSelected(value.lastRun());
         aggregate.setSelected(value.lastRunAggregate());
         aggregate.setEnabled(value.lastRun());
-        select(value.accent());
+        schedulePreview();
     }
 }
