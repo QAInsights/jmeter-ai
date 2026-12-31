@@ -301,6 +301,57 @@ class CommandCenterTest {
     }
 
     @Test
+    void categoryLabelsDoNotOutrankTitlePrefixElementMatches() {
+        CommandPalette.Command setup = CommandPalette.Command.element(
+                "setUp Thread Group", "Thread Group", "org.apache.jmeter.threads.gui.ThreadGroupGui",
+                "thread group", SettingsIcon.RUN, c -> { });
+        CommandPalette.Command threadGroup = CommandPalette.Command.element(
+                "Thread Group", "Thread Group", "org.apache.jmeter.threads.gui.ThreadGroupGui",
+                "tg thread group", SettingsIcon.RUN, c -> { });
+
+        List<CommandPalette.Command> ranked = CommandPalette.filter(List.of(setup, threadGroup), "thread");
+        assertEquals(threadGroup, ranked.get(0),
+                "A category label must not outrank the exact element's title-prefix match");
+    }
+
+    @Test
+    void nonElementSelectionRunsActionInsteadOfInsertingBasket() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeFalse(java.awt.GraphicsEnvironment.isHeadless());
+        java.util.concurrent.atomic.AtomicBoolean ran = new java.util.concurrent.atomic.AtomicBoolean();
+        CommandPalette.Command element = CommandPalette.Command.element(
+                "HTTP Request", "Sampler", "org.apache.jmeter.protocol.http.control.gui.HttpTestSampleGui",
+                "http", SettingsIcon.RUN, c -> { });
+        CommandPalette.Command action = CommandPalette.Command.jmeterAction(
+                "Start", "Ctrl+R", "start", SettingsIcon.RUN, () -> ran.set(true));
+        java.lang.reflect.Field basketField = CommandPalette.class.getDeclaredField("selectedBasket");
+        basketField.setAccessible(true);
+        java.lang.reflect.Method runSelected = CommandPalette.class.getDeclaredMethod("runSelected");
+        runSelected.setAccessible(true);
+
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            CommandPalette palette = new CommandPalette(null, List.of(element, action), true,
+                    CommandCenterConfig.DialogStyle.FLOATING_SHADOW,
+                    CommandCenterConfig.OpenMode.EXPANDED, false, null);
+            try {
+                @SuppressWarnings("unchecked")
+                java.util.Set<CommandPalette.Command> basket =
+                        (java.util.Set<CommandPalette.Command>) basketField.get(palette);
+                basket.add(element);
+                javax.swing.JList<?> list = findFirst(palette, javax.swing.JList.class);
+                assertNotNull(list);
+                list.setSelectedIndex(1);
+                runSelected.invoke(palette);
+            } catch (ReflectiveOperationException e) {
+                throw new RuntimeException(e);
+            } finally {
+                palette.dispose();
+            }
+        });
+        javax.swing.SwingUtilities.invokeAndWait(() -> { });
+        assertTrue(ran.get(), "Clicking a non-element row must run that row even when the basket is nonempty");
+    }
+
+    @Test
     void recentCommandsResolveByKindIdentityBeforeTitle() throws Exception {
         org.junit.jupiter.api.Assumptions.assumeFalse(java.awt.GraphicsEnvironment.isHeadless());
         CommandPalette.Command element = CommandPalette.Command.element(

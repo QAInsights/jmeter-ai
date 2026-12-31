@@ -59,6 +59,7 @@ final class CommandCenterInjector {
                     ? plan : root;
         }
         if (startNode == null) {
+            restoreCurrentEditor(gui);
             notifyWarning(gui.getMainFrame(), "Select a Test Plan element first.");
             return false;
         }
@@ -77,11 +78,13 @@ final class CommandCenterInjector {
                 gui.updateCurrentNode();
                 TestElement probe = gui.createTestElement(className);
                 if (probe == null) {
+                    restoreCurrentEditor(gui);
                     log.warn("Could not instantiate JMeter element '{}'", className);
                     continue;
                 }
                 JMeterTreeNode parent = findValidParent(startNode, probe, MenuFactory::canAddTo);
                 if (parent == null) {
+                    restoreCurrentEditor(gui);
                     notifyWarning(gui.getMainFrame(),
                             "Cannot add " + probe.getName() + " under the current selection.");
                     continue;
@@ -92,10 +95,12 @@ final class CommandCenterInjector {
                     }
                     TestElement instance = (i == 0) ? probe : gui.createTestElement(className);
                     if (instance == null) {
+                        restoreCurrentEditor(gui);
                         continue;
                     }
                     JMeterTreeNode created = model.addComponent(instance, parent);
                     if (created == null) {
+                        restoreCurrentEditor(gui);
                         continue;
                     }
                     if (gui.getNamingPolicy() != null) {
@@ -109,6 +114,7 @@ final class CommandCenterInjector {
                     totalAdded++;
                 }
             } catch (Exception e) {
+                restoreCurrentEditor(gui);
                 log.error("Failed to inject JMeter element '{}'", className, e);
             }
         }
@@ -116,10 +122,20 @@ final class CommandCenterInjector {
         if (lastInserted != null) {
             gui.setDirty(true);
             revealAndSelect(gui, lastInserted);
+            restoreCurrentEditor(gui);
             Telemetry.record(TelemetryFeature.COMMAND_CENTER_ADD_ELEMENT);
             return totalAdded > 0;
         }
+        restoreCurrentEditor(gui);
         return false;
+    }
+
+    private static void restoreCurrentEditor(GuiPackage gui) {
+        try {
+            gui.updateCurrentGui();
+        } catch (Exception e) {
+            log.debug("Could not restore the current JMeter editor after injection", e);
+        }
     }
 
     /**

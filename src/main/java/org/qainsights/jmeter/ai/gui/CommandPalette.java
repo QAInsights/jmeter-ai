@@ -693,7 +693,12 @@ final class CommandPalette extends JDialog {
             int score = score(title, needle, positions);
             boolean exactAlias = !entry.aliasesLower().isEmpty()
                     && containsExactToken(entry.aliasesLower(), needle);
-            boolean primaryAlias = exactAlias && startsWithExactToken(entry.aliasesLower(), needle);
+            String categoryLower = command.category().toLowerCase(Locale.ROOT);
+            boolean categoryFirst = !categoryLower.isEmpty()
+                    && (entry.aliasesLower().equals(categoryLower)
+                            || entry.aliasesLower().startsWith(categoryLower + " "));
+            boolean primaryAlias = exactAlias && !categoryFirst
+                    && startsWithExactToken(entry.aliasesLower(), needle);
             if (title.equals(needle)) {
                 score = -3;
             } else if (primaryAlias) {
@@ -1106,10 +1111,10 @@ final class CommandPalette extends JDialog {
         commitCountEdit();
         int copies = ((Number) countSpinner.getValue()).intValue();
         String typed = search.getText() == null ? "" : search.getText().strip();
+        Match selected = list.getSelectedValue();
 
         // Git command execution: run concrete selected suggestion, or insert template for editing.
         if (unifiedMode && CommandCenterGitRunner.isGitQuery(typed)) {
-            Match selected = list.getSelectedValue();
             Command selectedCmd = selected != null ? selected.command() : null;
             String toRun = resolveGitCommand(typed, selectedCmd, explicitSelection);
             if (toRun == null && selectedCmd != null) {
@@ -1126,7 +1131,8 @@ final class CommandPalette extends JDialog {
         }
 
         // Pro multi-element basket insertion
-        if (unifiedMode && !selectedBasket.isEmpty()) {
+        if (unifiedMode && !selectedBasket.isEmpty()
+                && selected != null && selected.command().isElement()) {
             selectedBasket.forEach(CommandPalette::recordRecent);
             List<String> classNames = selectedBasket.stream()
                     .map(Command::elementClassName)
@@ -1139,7 +1145,6 @@ final class CommandPalette extends JDialog {
             return;
         }
 
-        Match selected = list.getSelectedValue();
         if (selected == null) {
             return;
         }
