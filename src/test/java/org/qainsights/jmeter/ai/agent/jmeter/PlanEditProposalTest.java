@@ -318,6 +318,53 @@ class PlanEditProposalTest {
         assertEquals(List.of(request), List.copyOf(notified.get(0).survivingNodes().values()));
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void batchDeletesTheExactDuplicateSiblings(boolean hasThird) {
+        var second = add(users, new HTTPSamplerProxy(), "Login");
+        var third = hasThird ? add(users, new HTTPSamplerProxy(), "Login") : null;
+        var run = new InteractivePlanReview(AgentReviewMode.FULL_AUTO, null, this::capture);
+
+        var results = run.execute(List.of(deleteCall(id(request), false), deleteCall(id(second), false)), () -> false);
+
+        assertTrue(results.get(0).isSuccess(), results.get(0)::getMessage);
+        assertTrue(results.get(1).isSuccess(), results.get(1)::getMessage);
+        assertNull(request.getParent());
+        assertNull(second.getParent());
+        assertEquals(hasThird ? 1 : 0, users.getChildCount());
+        if (hasThird) {
+            assertSame(third, users.getChildAt(0));
+        }
+    }
+
+    @Test
+    void batchReportsDescendantAlreadyRemovedWithItsAncestor() {
+        var nested = add(request, new ResponseAssertion(), "Response");
+        var run = new InteractivePlanReview(AgentReviewMode.FULL_AUTO, null, this::capture);
+
+        var results = run.execute(List.of(deleteCall(id(request), true), deleteCall(id(nested), false)), () -> false);
+
+        assertTrue(results.get(0).isSuccess(), results.get(0)::getMessage);
+        assertTrue(results.get(1).isSuccess(), results.get(1)::getMessage);
+        assertTrue(results.get(1).getData().contains("already removed from the proposal with its ancestor"));
+        assertNull(request.getParent());
+    }
+
+    @Test
+    void batchPreservesTheLookupErrorForAnUnknownId() {
+        var run = new InteractivePlanReview(AgentReviewMode.FULL_AUTO, null, this::capture);
+
+        var results = run.execute(List.of(deleteCall(id(request), false), deleteCall(id(users) + "/Missing", false)),
+                () -> false);
+
+        assertTrue(results.get(0).isSuccess(), results.get(0)::getMessage);
+        assertEquals("element_not_found", results.get(1).getErrorCode());
+    }
+
+    private static AssistantTurn.ToolCall deleteCall(String targetId, boolean force) {
+        return new AssistantTurn.ToolCall(targetId, "delete_element", Map.of("element_id", targetId, "force", force));
+    }
+
     @Test
     void batchAttributesSeparateNestedLoopPropertiesToTheirOwnCalls() {
         var loop = new LoopController();

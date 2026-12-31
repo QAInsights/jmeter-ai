@@ -77,16 +77,21 @@ public final class DeleteElementHandler {
     }
 
     private ToolResult handle(Map<String, Object> args) {
+        if (!(args.get("element_id") instanceof String id) || id.isBlank()) {
+            return ToolResult.error("invalid_parameter", "Pass a single non-empty string as 'element_id'.");
+        }
+        String elementId = id.strip();
         JMeterTreeNode root = rootSupplier.get();
         if (root == null) {
             return ToolResult.error(ERR_NO_TEST_PLAN, "No test plan is currently open.");
         }
 
-        String elementId = string(args.get("element_id"));
         JMeterTreeNode node = resolver.resolve(root, elementId);
         if (node == null) {
             return ToolResult.error(ERR_ELEMENT_NOT_FOUND,
-                    "No element with id '" + elementId + "'. Call get_tree_state to see current ids.");
+                    "No element with id '" + elementId + "'. Sibling [n] indices shift after deletions and moves. "
+                            + "Call get_tree_state (with a higher depth for nested elements) or "
+                            + "get_element_children to see current ids.");
         }
 
         if (isTopLevel(node, root)) {
@@ -124,10 +129,6 @@ public final class DeleteElementHandler {
             }
             return mutator.deleteElement(gui.getTreeModel(), node, force);
         };
-    }
-
-    private static String string(Object value) {
-        return value == null ? "" : String.valueOf(value);
     }
 
     private static boolean bool(Object value) {

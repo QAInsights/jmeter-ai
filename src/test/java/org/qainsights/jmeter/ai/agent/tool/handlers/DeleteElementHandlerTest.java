@@ -1,6 +1,7 @@
 package org.qainsights.jmeter.ai.agent.tool.handlers;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import org.apache.jmeter.config.ConfigTestElement;
@@ -77,6 +78,22 @@ class DeleteElementHandlerTest {
         assertTrue(r.isSuccess());
         assertSame(sampler, deleter.lastNode);
         assertFalse(deleter.lastForce);
+    }
+
+    @Test
+    void delete_acceptsAnIdWithSurroundingWhitespace() {
+        assertTrue(tool.execute(args("  Test Plan/Thread Group/HTTP Request  ", null)).isSuccess());
+        assertSame(sampler, deleter.lastNode);
+    }
+
+    @Test
+    void delete_rejectsBlankAndNonStringIds() {
+        for (Object id : List.of("", " \t", List.of("Test Plan/Thread Group"), Map.of("id", "Test Plan"))) {
+            ToolResult result = tool.execute(args(id, null));
+            assertEquals("invalid_parameter", result.getErrorCode());
+            assertTrue(result.getMessage().contains("single non-empty string"));
+        }
+        assertNull(deleter.lastNode);
     }
 
     @Test

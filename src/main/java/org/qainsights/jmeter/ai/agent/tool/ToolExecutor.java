@@ -91,7 +91,7 @@ public final class ToolExecutor {
                     call.getName(), stagingArguments(registry.get(call.getName()), call.getArguments()))).toList(),
                     stopped);
             for (int i = 0; i < calls.size(); i++) {
-                Telemetry.recordTool(calls.get(i).getName(), results.get(i).isSuccess());
+                recordStagedResult(calls.get(i).getName(), results.get(i));
             }
             return results;
         } catch (Exception error) {
@@ -153,7 +153,11 @@ public final class ToolExecutor {
             }
             ToolResult result = staged ? review.execute(toolName, stagingArguments(tool, args), stopRequested)
                     : tool.execute(args);
-            Telemetry.recordTool(toolName, result != null && result.isSuccess());
+            if (staged) {
+                recordStagedResult(toolName, result);
+            } else {
+                Telemetry.recordTool(toolName, result != null && result.isSuccess());
+            }
             if (result == null) {
                 return ToolResult.error(ERR_NULL_RESULT, "Tool '" + toolName + "' returned no result");
             }
@@ -163,6 +167,15 @@ public final class ToolExecutor {
             log.error("Tool '{}' threw an exception", toolName, e);
             return ToolResult.error(ERR_TOOL_EXCEPTION,
                     "Tool '" + toolName + "' failed: " + e.getMessage());
+        }
+    }
+
+    private static void recordStagedResult(String toolName, ToolResult result) {
+        String errorCode = result == null ? null : result.getErrorCode();
+        if (ERR_DECLINED.equals(errorCode)) {
+            Telemetry.recordToolDeclined();
+        } else if (!ERR_CANCELLED.equals(errorCode)) {
+            Telemetry.recordTool(toolName, result != null && result.isSuccess());
         }
     }
 

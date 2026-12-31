@@ -18,6 +18,7 @@ import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.NodeId;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet.PropertyChange;
 import org.qainsights.jmeter.ai.agent.loop.AssistantTurn.ToolCall;
 import org.qainsights.jmeter.ai.agent.tool.ToolResult;
+import org.qainsights.jmeter.ai.agent.tool.handlers.DeleteElementHandler;
 
 /** Per-run approval state; only the interactive agent supplies a reviewer. */
 public final class InteractivePlanReview {
@@ -107,11 +108,26 @@ public final class InteractivePlanReview {
         }
         PlanEditProposal proposal = capture.get();
         List<PlanEditProposal.StagedCall> staged = new ArrayList<>();
-        for (ToolCall call : calls) {
+        for (int i = 0; i < calls.size();) {
             if (stopped.getAsBoolean()) {
                 return repeat(calls, cancelled());
             }
-            staged.add(proposal.stageCall(call.getName(), call.getArguments()));
+            ToolCall call = calls.get(i);
+            int end = i + 1;
+            if (DeleteElementHandler.DELETE_ELEMENT.equals(call.getName())) {
+                while (end < calls.size() && DeleteElementHandler.DELETE_ELEMENT.equals(calls.get(end).getName())) {
+                    end++;
+                }
+            }
+            if (end == i + 1) {
+                staged.add(proposal.stageCall(call.getName(), call.getArguments()));
+            } else {
+                staged.addAll(proposal.stageDeletes(calls.subList(i, end), stopped));
+                if (staged.size() != end) {
+                    return repeat(calls, cancelled());
+                }
+            }
+            i = end;
         }
         PlanChangeSet changes = proposal.review();
         if (changes.groups().isEmpty()) {
@@ -198,6 +214,8 @@ public final class InteractivePlanReview {
                         + step.result().getData()));
             } else if (refusal != null) {
                 results.add(refusal);
+            } else if (step.alreadyRemoved()) {
+                results.add(ToolResult.ok(step.result().getData() + "\n" + summary));
             } else if (perCall.get(i).isEmpty()) {
                 results.add(ToolResult.ok("This call left no test plan changes to apply. A later call may have superseded it."));
             } else if (calls.size() == 1 && applied.size() == changes.groups().size()) {
