@@ -318,6 +318,44 @@ class CommandCenterTest {
         assertNotNull(item.getAccelerator());
     }
 
+    @Test
+    void resultsListSetsFixedCellWidthAndHeightForFastTyping() throws Exception {
+        List<CommandPalette.Command> many = new java.util.ArrayList<>(1000);
+        for (int i = 0; i < 1000; i++) {
+            many.add(CommandPalette.Command.element(
+                    "HTTP Request Sampler " + i + " — Very Long Title To Exercise Ellipsis And Highlighting",
+                    "Sampler",
+                    "org.apache.jmeter.protocol.http.control.gui.HttpTestSampleGui",
+                    "http",
+                    SettingsIcon.RUN,
+                    c -> { }));
+        }
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            CommandPalette palette = new CommandPalette(null, many, true,
+                    CommandCenterConfig.DialogStyle.FLOATING_SHADOW,
+                    CommandCenterConfig.OpenMode.EXPANDED, false, null);
+            try {
+                javax.swing.JList<?> list = findFirst(palette, javax.swing.JList.class);
+                assertNotNull(list);
+                assertTrue(list.getFixedCellHeight() > 0, "Expected fixed cell height");
+                assertTrue(list.getFixedCellWidth() > 0,
+                        "Expected fixed cell width so Swing does not measure every match on each keystroke");
+                assertTrue(list.getScrollableTracksViewportWidth(),
+                        "List must stretch to viewport width even with fixed cell width");
+
+                // Exercise typing 1-char query that matches all 1,000 items with HTML highlighting
+                long startNs = System.nanoTime();
+                palette.searchField().setText("h");
+                palette.validate();
+                long elapsedMs = (System.nanoTime() - startNs) / 1_000_000L;
+                assertEquals(1000, palette.visibleCommands().size());
+                assertTrue(elapsedMs < 500, "Typing 'h' across 1,000 matches took " + elapsedMs + " ms");
+            } finally {
+                palette.dispose();
+            }
+        });
+    }
+
     private static <T> T findFirst(java.awt.Container root, Class<T> type) {
         for (java.awt.Component comp : root.getComponents()) {
             if (type.isInstance(comp)) {

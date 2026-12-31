@@ -146,12 +146,14 @@ class CommandPaletteTest {
                 javax.swing.JScrollPane scrollPane = (javax.swing.JScrollPane)
                         ((BorderLayout) palette.getContentPane().getLayout())
                                 .getLayoutComponent(BorderLayout.CENTER);
-                javax.swing.JList<?> list = (javax.swing.JList<?>) scrollPane.getViewport().getView();
+                javax.swing.JList<Object> list = (javax.swing.JList<Object>) scrollPane.getViewport().getView();
                 assertTrue(scrollPane.getViewport().getWidth() > 0);
-                assertTrue(list.getPreferredSize().width > scrollPane.getViewport().getWidth(),
-                        "the long title must exercise the list's non-tracking preferred width");
-                assertTrue(list.getWidth() <= scrollPane.getViewport().getWidth(),
-                        "the list must not extend beyond its viewport and clip the shortcut pill");
+                java.awt.Component renderedRow = list.getCellRenderer().getListCellRendererComponent(
+                        list, list.getModel().getElementAt(0), 0, false, false);
+                assertTrue(renderedRow.getPreferredSize().width > scrollPane.getViewport().getWidth(),
+                        "the long title must exceed the viewport width so tracking is exercised");
+                assertEquals(scrollPane.getViewport().getWidth(), list.getWidth(),
+                        "the list must track its viewport width so the shortcut pill stays visible");
             } finally {
                 palette.dispose();
             }

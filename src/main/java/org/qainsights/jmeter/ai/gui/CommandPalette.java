@@ -341,6 +341,8 @@ final class CommandPalette extends JDialog {
         list.setFocusable(false);
         list.setBackground(ThemeColors.popupBackground());
         list.setFixedCellHeight(UiTokens.CONTROL_HEIGHT + UiTokens.SPACE_1);
+        // Rows stretch to the viewport; a fixed width stops Swing measuring every match.
+        list.setFixedCellWidth(1);
         list.setCellRenderer(new Row(selectedBasket));
         list.getAccessibleContext().setAccessibleName("Commands");
         list.addListSelectionListener(e -> {
