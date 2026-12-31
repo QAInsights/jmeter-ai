@@ -363,6 +363,7 @@ public class AiChatPanel
     private int agentUndoRequestIndex = -1;
     private boolean preservingUndoOnRemoval;
     private boolean opened;
+    private boolean jsr223UpdatePending;
     private Runnable togglePanelPlacement;
     private Runnable switchWorkspaceView;
     private SessionMenuButton sessionMenu;
@@ -1305,13 +1306,10 @@ public class AiChatPanel
             return;
         }
         AiService resolved = resolveAiService(selectedModel);
-        if (selectedModel != null && !selectedModel.isBlank() && resolved != null
-                && !selectedModel.startsWith(StarterAiService.MODEL_PREFIX)) {
-            int colon = selectedModel.indexOf(':');
-            String bareModel = colon >= 0 ? selectedModel.substring(colon + 1) : selectedModel;
-            JSR223ContextMenu.updateService(resolved, bareModel);
+        if (opened) {
+            updateJsr223Service(selectedModel);
         } else {
-            JSR223ContextMenu.updateService(null, null);
+            jsr223UpdatePending = true;
         }
         reasoningControls.updateForModel(selectedModel);
         refreshContextStats();
@@ -1321,6 +1319,19 @@ public class AiChatPanel
             String ollamaModelId = selectedModel.substring(7);
             ollamaService.resolveThinkingCapability(ollamaModelId,
                     () -> reasoningControls.updateForModel(selectedModel));
+        }
+    }
+
+    private void updateJsr223Service(String selectedModel) {
+        jsr223UpdatePending = false;
+        AiService resolved = resolveAiService(selectedModel);
+        if (selectedModel != null && !selectedModel.isBlank() && resolved != null
+                && !selectedModel.startsWith(StarterAiService.MODEL_PREFIX)) {
+            int colon = selectedModel.indexOf(':');
+            String bareModel = colon >= 0 ? selectedModel.substring(colon + 1) : selectedModel;
+            JSR223ContextMenu.updateService(resolved, bareModel);
+        } else {
+            JSR223ContextMenu.updateService(null, null);
         }
     }
 
@@ -3287,7 +3298,12 @@ public class AiChatPanel
     @Override
     public void addNotify() {
         super.addNotify();
-        opened = true;
+        if (!opened) {
+            opened = true;
+            if (jsr223UpdatePending) {
+                updateJsr223Service(getPickerModel());
+            }
+        }
         GuiPackage gui = GuiPackage.getInstance();
         if (smokeRuns == null) {
             smokeRuns = SmokeRunEvents.subscribe(this::appendSmokeRun);
