@@ -1,17 +1,20 @@
-## Feather Wand - JMeter AI Agent v4.2.2
+## Feather Wand - JMeter AI Agent v4.3.0
 
 ### What's new
 
-- **Agent Skills.** Teach Agent Mode reusable playbooks with `SKILL.md` files. Three built-in skills cover OAuth2 token refresh, load profile design, and Groovy JSR223 best practices, and custom skills live under `~/.jmeter-ai/skills`. The `@skills` picker inserts `@skill:<name>`, while Settings can create, edit, duplicate, disable and delete skills.
-- **Custom instructions.** Keep global agent rules in `~/.jmeter-ai/AGENTS.md` and edit them from Settings. The file reloads on every run, with a starter template and reset.
-- **Variable dependencies through MCP.** Plan Peek's static variable dependency inspection is available as the read-only `get_variable_dependencies` tool for Agent Mode, the daemon and MCP clients.
-- **A smoother guided demo.** The demo target card and **Run demo** button start the first-run Agent demo directly.
+- **Super Key.** Press **Ctrl+K** (**Cmd+K** on macOS) anywhere in JMeter to add elements, run menu actions, jump to any part of the test plan, run Git commands or start a Feather Wand workflow. Pick several elements with **Tab** and set how many copies to add. It is on by default, and Settings can turn it off or change its shortcut and style.
+- **Time saved.** Super Key estimates how much time it saves you against using the mouse, with a breakdown by category. The figures stay on your machine.
+- **27 color themes, all free.** Every JMeter Studio theme, including the nine that used to be Pro, is now in **Enhanced UI > Appearance**. The list includes Catppuccin, Dracula, Nord, Tokyo Night, Frost and Claude Code. Light and dark mode each remember their own theme, and themes switch without a restart. JMeter Studio is retired and does not need to be installed.
+- **New Settings window.** Settings is wider and grouped into Interface, Chat, Agent, Spend limits and Privacy, with search across all of them. With Enhanced UI on, a gear in the JMeter header opens it in one click.
+- **Read other chats during a run.** Open another chat while the agent or a request is still working. It is read-only until the run finishes, and **Return to running chat** takes you back.
 
 ### Improvements and fixes
 
-- **Safer skill loading.** Only a compact catalog enters the prompt. Full skills and reference files load on demand with bounded reads, path confinement, atomic writes, frontmatter preservation and protection against symlink escapes.
-- **Last run ordering.** Transaction Controller rows keep their real execution order in shuffled runs, including duplicate labels in unexecuted branches.
-- **Guided first run.** Demo activation is clearer and accessible, while custom URLs still use **Build & Run**.
-- **Telemetry stats.** The private stats dashboard includes a 30-day input, output and total token trend.
+- **Safer deletes in Agent Mode.** Deleting several elements in one plan review now removes the right ones, even when earlier deletes shift their positions.
+- **Readable themes.** Text, selections, buttons, checkboxes and code editors keep enough contrast in every theme.
 
-[Full comparison with v4.2.1](https://github.com/QAInsights/jmeter-ai/compare/v4.2.1...v4.2.2)
+### Upgrading from JMeter Studio
+
+Close JMeter, delete `jmeter-studio-oss-*.jar` from `lib/ext`, then turn on **Enhanced UI** and pick a theme under **Appearance**. The themes need Enhanced UI to be on.
+
+[Full comparison with v4.2.2](https://github.com/QAInsights/jmeter-ai/compare/v4.2.2...v4.3.0)
