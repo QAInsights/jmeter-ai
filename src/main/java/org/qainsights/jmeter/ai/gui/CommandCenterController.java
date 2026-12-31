@@ -176,8 +176,10 @@ final class CommandCenterController {
             toolbarButton = null;
             attachedToolbar = null;
         }
-        if (activePalette != null && activePalette.isDisplayable()) {
-            activePalette.dispose();
+        if (activePalette != null) {
+            if (activePalette.isDisplayable()) {
+                activePalette.dispose();
+            }
             activePalette = null;
         }
     }
@@ -300,7 +302,7 @@ final class CommandCenterController {
         }
         Component target = anchor != null ? anchor : frame;
         List<CommandPalette.Command> all = collectUnifiedCommands();
-        activePalette = CommandPalette.openUnified(
+        CommandPalette palette = CommandPalette.openUnified(
                 target,
                 all,
                 true,
@@ -308,6 +310,15 @@ final class CommandCenterController {
                 CommandCenterConfig.openMode(),
                 true,
                 AiMenuItem::prefillInChat);
+        activePalette = palette;
+        palette.addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowClosed(WindowEvent e) {
+                if (activePalette == palette) {
+                    activePalette = null;
+                }
+            }
+        });
     }
 
     /** Collects all Feather Wand, JMeter Element, JMeter Action, and Test Plan Node commands. */
