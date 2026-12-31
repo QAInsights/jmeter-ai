@@ -1,19 +1,17 @@
-## Feather Wand - JMeter AI Agent v4.2.1
+## Feather Wand - JMeter AI Agent v4.2.2
 
 ### What's new
 
-- **A better Last run table.** The Enhanced UI footer now clears or aggregates results, shows richer visuals, and lists Transaction Controllers alongside samplers.
-- **Mac appearance, tuned.** Appearance controls preview the JMeter theme live and stay at the top right above a docked chat. The full-width Mac toolbar hides while Agent View detaches the workspace, and native Add menu entries match the Enhanced UI tree icons.
-- **Accent-aware icons.** Settings and quick replies pick up your accent color, with a new Record pill.
-- **Stronger auto-correlation.** Correlation now handles numeric IDs, built-in patterns, JSON extractors, and reuse across headers or the raw body.
+- **Agent Skills.** Teach Agent Mode reusable playbooks with `SKILL.md` files. Three built-in skills cover OAuth2 token refresh, load profile design, and Groovy JSR223 best practices, and custom skills live under `~/.jmeter-ai/skills`. The `@skills` picker inserts `@skill:<name>`, while Settings can create, edit, duplicate, disable and delete skills.
+- **Custom instructions.** Keep global agent rules in `~/.jmeter-ai/AGENTS.md` and edit them from Settings. The file reloads on every run, with a starter template and reset.
+- **Variable dependencies through MCP.** Plan Peek's static variable dependency inspection is available as the read-only `get_variable_dependencies` tool for Agent Mode, the daemon and MCP clients.
+- **A smoother guided demo.** The demo target card and **Run demo** button start the first-run Agent demo directly.
 
 ### Improvements and fixes
 
-- **Footer layout.** The expanded footer is capped relative to the workspace so its header stays visible, never overlaps the results header on narrow widths, and scrolls horizontally when the table columns are wider.
-- **Keyboard navigation.** Row navigation and the Shift+F10 context menu shortcut work in the Last run table again, and row actions keep table focus.
-- **Fresh results.** Stale footer results clear when you switch or close test plans, redacted sampler and transaction labels locate correctly in the tree, and aggregate history survives the first save of an untitled plan.
-- **Save handling.** The saved TestPlanContext is captured synchronously, the active plan rebinds on Save As, and the context menu no longer erases results.
-- **Theme refresh.** Last run components pick up light or dark switches immediately, Appearance opens centered over Settings, and About recenters on opening.
-- **Error detail.** A soft-failure response code is no longer cited as the JMeter error detail.
+- **Safer skill loading.** Only a compact catalog enters the prompt. Full skills and reference files load on demand with bounded reads, path confinement, atomic writes, frontmatter preservation and protection against symlink escapes.
+- **Last run ordering.** Transaction Controller rows keep their real execution order in shuffled runs, including duplicate labels in unexecuted branches.
+- **Guided first run.** Demo activation is clearer and accessible, while custom URLs still use **Build & Run**.
+- **Telemetry stats.** The private stats dashboard includes a 30-day input, output and total token trend.
 
-[Full comparison with v4.2.0](https://github.com/QAInsights/jmeter-ai/compare/v4.2.0...v4.2.1)
+[Full comparison with v4.2.1](https://github.com/QAInsights/jmeter-ai/compare/v4.2.1...v4.2.2)
