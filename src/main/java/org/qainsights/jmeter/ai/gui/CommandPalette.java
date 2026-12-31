@@ -1076,6 +1076,9 @@ final class CommandPalette extends JDialog {
                 }
             }
         }
+        if (isGitTemplate(typed)) {
+            return null;
+        }
         return typed;
     }
 

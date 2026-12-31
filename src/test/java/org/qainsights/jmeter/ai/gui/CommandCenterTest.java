@@ -372,6 +372,8 @@ class CommandCenterTest {
         assertNull(CommandPalette.resolveGitCommand("git switch", template));
         assertEquals("git status -s", CommandPalette.resolveGitCommand("git status -s", concrete, false));
         assertEquals("git jmeter-snapshot", CommandPalette.resolveGitCommand("git status -s", concrete, true));
+        assertNull(CommandPalette.resolveGitCommand("git switch <branch>", template, false),
+                "Re-submitting an unedited template must keep it for editing instead of executing placeholders");
         assertTrue(CommandPalette.isGitTemplate("git commit -m \"message\""));
     }
 
