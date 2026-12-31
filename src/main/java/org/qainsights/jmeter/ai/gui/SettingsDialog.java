@@ -3,23 +3,34 @@ package org.qainsights.jmeter.ai.gui;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
+import java.awt.Container;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
+import java.awt.Graphics2D;
 import java.awt.Graphics;
 import java.awt.GraphicsConfiguration;
 import java.awt.GraphicsEnvironment;
+import java.awt.GridBagConstraints;
+import java.awt.GridBagLayout;
 import java.awt.Insets;
 import java.awt.Point;
 import java.awt.Rectangle;
+import java.awt.RenderingHints;
 import java.awt.Toolkit;
 import java.awt.Window;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
@@ -29,12 +40,15 @@ import javax.swing.JCheckBox;
 import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
+import javax.swing.JList;
 import javax.swing.JMenu;
 import javax.swing.JMenuItem;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
-import javax.swing.Scrollable;
+import javax.swing.ListCellRenderer;
+import javax.swing.ListSelectionModel;
 import javax.swing.ScrollPaneConstants;
+import javax.swing.Scrollable;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 import javax.swing.event.DocumentEvent;
@@ -50,25 +64,48 @@ import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 
 /**
- * Searchable list of Feather Wand preferences. Each change is saved to {@code user.properties} at once.
+ * Feather Wand preferences, one section at a time; search looks across all sections. Each change is saved to
+ * {@code user.properties} at once.
  * <p>
  * Rows are built from the same menu items {@link PreferencesMenuBuilder} creates, so saving, telemetry and
  * the revert on a failed save stay in one place.
  */
 final class SettingsDialog extends DsDialog {
 
-    /**
-     * One preference row. {@code keywords} adds searchable text that is not shown, such as choice labels.
-     * Rows with a {@code group} sit under a collapsed heading at the end of the list.
-     */
-    record Setting(String title, String description, String keywords, JComponent control,
-                   Icon icon, String group, JComponent footer) {
-        Setting(String title, String description, String keywords, JComponent control, Icon icon) {
-            this(title, description, keywords, control, icon, null, null);
+    /** The sections, in the order the list shows them. */
+    enum Section {
+        INTERFACE("Interface", SettingsIcon.SCREEN, ""),
+        CHAT("Chat", SettingsIcon.CHAT, ""),
+        AGENT("Agent", SettingsIcon.AGENT, ""),
+        SPEND("Spend limits", SettingsIcon.WALLET,
+                "Estimates use list prices and can differ from your provider\u2019s bill. "
+                        + "At a limit, requests stop until you choose to continue."),
+        PRIVACY("Privacy", SettingsIcon.PRIVACY, "");
+
+        final String title;
+        final Icon icon;
+        final String note;
+
+        Section(String title, Icon icon, String note) {
+            this.title = title;
+            this.icon = icon;
+            this.note = note;
+        }
+
+        @Override public String toString() {
+            return title;
+        }
+    }
+
+    /** One preference row. {@code keywords} adds searchable text that is not shown, such as choice labels. */
+    record Setting(Section section, String title, String description, String keywords, JComponent control,
+                   JComponent footer) {
+        Setting(Section section, String title, String description, String keywords, JComponent control) {
+            this(section, title, description, keywords, control, null);
         }
 
         boolean matches(String query) {
-            String haystack = (title + ' ' + description + ' ' + keywords).toLowerCase(Locale.ROOT);
+            String haystack = (section.title + ' ' + title + ' ' + description + ' ' + keywords).toLowerCase(Locale.ROOT);
             for (String word : query.toLowerCase(Locale.ROOT).strip().split("\\s+")) {
                 if (!haystack.contains(word)) {
                     return false;
@@ -78,43 +115,17 @@ final class SettingsDialog extends DsDialog {
         }
     }
 
-    static final String PRIVACY_GROUP = "Privacy";
-
-    private static final int WIDTH = 520;
-    private static final int HEIGHT = 620;
-
-    /** A collapsed heading and the rows under it. */
-    private static final class Group {
-        final QuietButton header;
-        final JPanel body = new JPanel();
-        final List<Integer> rowIndexes = new ArrayList<>();
-        boolean expanded;
-        /** Closed by the user while a search had opened it; reset when the search is cleared. */
-        boolean closedInSearch;
-
-        Group(String name) {
-            // Darklaf skips the button's own icon and text if it has child components.
-            header = new QuietButton(name, QuietButton.Kind.GHOST) {
-                @Override protected void paintComponent(Graphics graphics) {
-                    super.paintComponent(graphics);
-                    Icon chevron = isSelected() ? SettingsIcon.EXPANDED : SettingsIcon.COLLAPSED;
-                    chevron.paintIcon(this, graphics, getWidth() - getInsets().right - chevron.getIconWidth(),
-                            (getHeight() - chevron.getIconHeight()) / 2);
-                }
-            };
-            header.setIcon(PRIVACY_GROUP.equals(name) ? SettingsIcon.PRIVACY : SettingsIcon.WALLET);
-            header.setIconTextGap(UiTokens.SPACE_3);
-            header.setHorizontalAlignment(JLabel.LEADING);
-            body.setLayout(new BoxLayout(body, BoxLayout.Y_AXIS));
-            body.setOpaque(false);
-            body.setAlignmentX(Component.LEFT_ALIGNMENT);
-            body.setVisible(false);
-        }
-    }
+    private static final int WIDTH = 780;
+    private static final int HEIGHT = 560;
+    private static final int SECTION_LIST_WIDTH = 200;
+    private static final int SEARCH_WIDTH = 280;
 
     private final List<Setting> settings;
-    private final List<JComponent> rows = new ArrayList<>();
-    private final java.util.Map<String, Group> groups = new java.util.LinkedHashMap<>();
+    private final List<Row> rows = new ArrayList<>();
+    private final Map<Section, JComponent> panels = new EnumMap<>(Section.class);
+    private final JList<Section> sections;
+    private final JScrollPane scroll;
+    private Section current;
     private final PlaceholderTextField search = new PlaceholderTextField();
     private final JLabel empty = new JLabel("No matching setting");
 
@@ -124,8 +135,8 @@ final class SettingsDialog extends DsDialog {
 
     /** {@code source} receives this dialog, so a notice about a failed save shows on it and not behind it. */
     SettingsDialog(Window owner, Function<Component, List<Setting>> source) {
-        super(owner, "Settings", "Changes are saved to user.properties as you make them",
-                null, false, false);
+        super(owner, "Settings", null, null, false, false);
+        dialogHeader().setIcon(null);
         this.settings = List.copyOf(source.apply(this));
 
         search.setPlaceholder("Search settings");
@@ -150,52 +161,43 @@ final class SettingsDialog extends DsDialog {
         JPanel list = new JPanel();
         list.setLayout(new BoxLayout(list, BoxLayout.Y_AXIS));
         list.setOpaque(false);
+        list.setBorder(BorderFactory.createEmptyBorder(
+                UiTokens.SPACE_5, UiTokens.SPACE_6, UiTokens.SPACE_1, UiTokens.SPACE_5));
+        Map<Section, DsCard> cards = new EnumMap<>(Section.class);
         for (Setting setting : this.settings) {
-            JComponent row = row(setting);
+            Row row = new Row(setting);
             rows.add(row);
-            if (setting.group() == null) {
-                list.add(row);
-            } else {
-                groups.computeIfAbsent(setting.group(), Group::new).rowIndexes.add(rows.size() - 1);
-            }
+            cards.computeIfAbsent(setting.section(), section -> card()).body().add(row);
         }
-        groups.forEach((name, group) -> {
-            group.rowIndexes.forEach(index -> group.body.add(rows.get(index)));
-            group.header.setAlignmentX(Component.LEFT_ALIGNMENT);
-            group.header.getAccessibleContext().setAccessibleName(name);
-            group.header.addActionListener(e -> {
-                boolean open = !group.body.isVisible();
-                group.expanded = open;
-                group.closedInSearch = !open;
-                applyFilter();
-                if (open) {
-                    SwingUtilities.invokeLater(() -> group.body.scrollRectToVisible(
-                            new Rectangle(0, 0, group.body.getWidth(), group.body.getHeight())));
-                }
-            });
-            JPanel heading = new JPanel(new BorderLayout());
-            heading.setOpaque(false);
-            heading.setAlignmentX(Component.LEFT_ALIGNMENT);
-            heading.setBorder(BorderFactory.createEmptyBorder(UiTokens.SPACE_1, 0, UiTokens.SPACE_1, 0));
-            heading.add(group.header);
-            list.add(heading);
-            list.add(group.body);
+        cards.forEach((section, card) -> {
+            JComponent panel = sectionPanel(section, card);
+            panels.put(section, panel);
+            list.add(panel);
         });
         empty.setFont(UiTokens.body(empty.getFont()));
-        empty.setForeground(ThemeColors.secondaryText(ThemeColors.surface()));
-        empty.setBorder(BorderFactory.createEmptyBorder(UiTokens.SPACE_3, 0, 0, 0));
+        empty.setForeground(ThemeColors.secondaryText(ThemeColors.canvas()));
         empty.setAlignmentX(Component.LEFT_ALIGNMENT);
         empty.setVisible(false);
         list.add(empty);
-        list.add(Box.createVerticalGlue());
 
         JPanel top = new ViewportWidthPanel();
         top.setOpaque(false);
         top.add(list, BorderLayout.NORTH);
-        JScrollPane scroll = DsScrollPane.style(new JScrollPane(top), false);
+        scroll = DsScrollPane.style(new JScrollPane(top), false);
         scroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
         scroll.setOpaque(false);
         scroll.getViewport().setOpaque(false);
+        sections = new SectionList(cards.keySet().toArray(Section[]::new));
+        sections.addListSelectionListener(event -> {
+            if (sections.getSelectedValue() != null) {
+                current = sections.getSelectedValue();
+                // A blank search restores the selection from inside its own document event, where edits are rejected.
+                if (!search.getText().isBlank()) {
+                    search.setText("");
+                }
+                applyFilter();
+            }
+        });
         addWindowListener(new WindowAdapter() {
             @Override
             public void windowOpened(WindowEvent event) {
@@ -203,52 +205,82 @@ final class SettingsDialog extends DsDialog {
             }
         });
 
-        DsButton close = new DsButton("Close", DsButton.Kind.PRIMARY).compact();
+        DsButton close = new DsButton("Close", DsButton.Kind.PRIMARY);
         close.addActionListener(e -> dispose());
-        JPanel footer = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
+        JLabel saved = new JLabel("Changes are saved as you make them") {
+            @Override public void updateUI() {
+                super.updateUI();
+                setFont(UiTokens.caption(UIManager.getFont("Label.font")));
+                setForeground(ThemeColors.secondaryText(ThemeColors.canvas()));
+            }
+        };
+        JPanel footer = new JPanel(new BorderLayout()) {
+            @Override public void updateUI() {
+                super.updateUI();
+                setBorder(BorderFactory.createCompoundBorder(
+                        BorderFactory.createMatteBorder(1, 0, 0, 0, ThemeColors.separator()),
+                        BorderFactory.createEmptyBorder(
+                                UiTokens.SPACE_2, UiTokens.SPACE_4, UiTokens.SPACE_2, UiTokens.SPACE_4)));
+            }
+        };
         footer.setOpaque(false);
-        footer.add(close);
+        footer.add(saved, BorderLayout.CENTER);
+        footer.add(close, BorderLayout.EAST);
 
-        JPanel content = new JPanel(new BorderLayout(0, UiTokens.SPACE_3));
-        content.setOpaque(false);
-        content.setBorder(BorderFactory.createEmptyBorder(
-                UiTokens.SPACE_4, UiTokens.SPACE_4, UiTokens.SPACE_3, UiTokens.SPACE_4));
-        DsField searchBox = new DsField(search);
+        DsField searchBox = new DsField(search) {
+            @Override public Dimension getPreferredSize() {
+                return new Dimension(Math.round(SEARCH_WIDTH * UiTokens.zoom()), super.getPreferredSize().height);
+            }
+        };
         searchBox.add(new JLabel(SettingsIcon.SEARCH), BorderLayout.WEST);
-        content.add(searchBox, BorderLayout.NORTH);
-        content.add(scroll, BorderLayout.CENTER);
-        content.add(footer, BorderLayout.SOUTH);
-        bodyPanel().add(content, BorderLayout.CENTER);
+        dialogHeader().addTrailingAction(searchBox);
+        bodyPanel().add(sections, BorderLayout.WEST);
+        bodyPanel().add(scroll, BorderLayout.CENTER);
+        bodyPanel().add(footer, BorderLayout.SOUTH);
 
-        setMinimumSize(new Dimension(380, 320));
+        setMinimumSize(new Dimension(560, 320));
         Rectangle usable = usableBounds(owner);
         setSize(sizeFor(UiTokens.zoom(), usable));
-        growToFit(scroll, usable);
+        growToFit(usable);
         setLocationRelativeTo(owner);
         setLocation(locationWithin(getBounds(), usable));
         SwingUtilities.invokeLater(search::requestFocusInWindow);
     }
 
-    /** Grows the dialog so the list needs no scroll bar, as far as the screen allows. */
-    private void growToFit(JScrollPane scroll, Rectangle usable) {
-        // Lay out for real, as pack() would; two passes because wrapped descriptions only know their
-        // height once they know their width.
+    /** Grows the dialog so the longest section needs no scroll bar, as far as the screen allows. */
+    private void growToFit(Rectangle usable) {
+        // Lay out for real, as pack() would.
         if (!isDisplayable()) {
             addNotify();
         }
-        validate();
-        for (int pass = 0; pass < 2; pass++) {
-            scroll.getViewport().getView().invalidate();
-            validate();
+        for (Section section : panels.keySet()) {
+            sections.setSelectedValue(section, false);
             int missing = scroll.getViewport().getView().getPreferredSize().height
                     - scroll.getViewport().getExtentSize().height;
-            if (missing <= 0) {
-                return;
+            if (missing > 0) {
+                int height = getHeight() + missing;
+                setSize(getWidth(), usable == null ? height : Math.min(height, usable.height));
             }
-            int height = getHeight() + missing;
-            setSize(getWidth(), usable == null ? height : Math.min(height, usable.height));
+        }
+        sections.setSelectedIndex(0);
+    }
+
+    /** Wrapped descriptions only know their height once they know their width, so lay out until both agree. */
+    private void settle() {
+        for (int pass = 0; pass < 2; pass++) {
+            validate();
+            invalidateAll(scroll);
         }
         validate();
+    }
+
+    private static void invalidateAll(Component component) {
+        component.invalidate();
+        if (component instanceof Container container) {
+            for (Component child : container.getComponents()) {
+                invalidateAll(child);
+            }
+        }
     }
 
     static Dimension sizeFor(float scale, Rectangle usable) {
@@ -326,13 +358,11 @@ final class SettingsDialog extends DsDialog {
             if (component instanceof JMenu choices) {
                 out.add(choice(choices));
             } else if (component instanceof JCheckBoxMenuItem item) {
-                out.add(toggle(item));
+                out.add(toggle(item, item.getIcon() == SettingsIcon.MOTION ? Section.INTERFACE : Section.CHAT));
             }
         }
         if (telemetry != null) {
-            Setting row = toggle(telemetry);
-            out.add(new Setting(row.title(), row.description(), row.keywords(), row.control(),
-                    SettingsIcon.PRIVACY, PRIVACY_GROUP, null));
+            out.add(toggle(telemetry, Section.PRIVACY));
         }
         return out;
     }
@@ -341,60 +371,53 @@ final class SettingsDialog extends DsDialog {
             "https://chromewebstore.google.com/detail/prompticon/niofgdlmoogjllonnpdhmajdginmcnke";
 
     static Setting quickReplies(Runnable edit) {
-        DsButton customize = accentButton("Customize…", SettingsIcon.EDIT);
-        customize.addActionListener(event -> edit.run());
+        DsButton install = new DsButton("Get Prompticon for browser chats", DsButton.Kind.GHOST) {
+            @Override public Color getForeground() {
+                return ThemeColors.readable(ThemeColors.accent(), ThemeColors.surface());
+            }
 
-        DsCard card = new DsCard().setRadius(UiTokens.RADIUS_SMALL);
-        card.setBorder(BorderFactory.createEmptyBorder(
-                UiTokens.SPACE_2, UiTokens.SPACE_3, UiTokens.SPACE_1, UiTokens.SPACE_3));
-        card.setBodyLayout(new BorderLayout(UiTokens.SPACE_2, 0));
-        card.body().add(new JLabel(BrandLogo.icon("prompticon",
-                Math.round(UiTokens.COMPACT_CONTROL_HEIGHT * UiTokens.zoom()))), BorderLayout.WEST);
-
-        JPanel details = new JPanel(new BorderLayout());
-        details.setOpaque(false);
-        details.add(description("Want quick replies in your favorite AI chat?"), BorderLayout.CENTER);
-        DsButton install = accentButton("Install Prompticon", SettingsIcon.EXTERNAL).compact();
+            @Override public Insets getInsets() {
+                Insets insets = super.getInsets();
+                insets.left = 0;
+                return insets;
+            }
+        }.compact();
+        install.setIcon(SettingsIcon.EXTERNAL);
         install.setHorizontalTextPosition(JLabel.LEADING);
         install.setToolTipText(PROMPTICON_URL);
         install.addActionListener(event -> MarkdownLinkSupport.openUrl(PROMPTICON_URL));
         JPanel links = new JPanel(new FlowLayout(FlowLayout.LEADING, 0, 0));
         links.setOpaque(false);
         links.add(install);
-        details.add(links, BorderLayout.SOUTH);
-        card.body().add(details, BorderLayout.CENTER);
-        return new Setting("Quick replies", "Choose up to seven shortcuts and whether to send immediately.",
+        return new Setting(Section.CHAT, "Quick replies",
+                "Choose up to seven shortcuts and whether to send immediately.",
                 "message prompt icon hover shortcuts draft edit send immediately install prompticon favorite AI chat",
-                customize, SettingsIcon.REPLIES, null, card);
+                button("Customize…", edit), links);
     }
 
     /** Row for the global AGENTS.md instructions; {@code edit} opens the editor dialog. */
     static Setting customInstructions(Runnable edit) {
-        DsButton customize = accentButton("Edit…", SettingsIcon.EDIT);
-        customize.addActionListener(event -> edit.run());
-        return new Setting("Custom instructions (AGENTS.md)",
-                "Extra instructions the agent follows in every conversation. Edit here or in any text editor.",
+        return new Setting(Section.AGENT, "Custom instructions (AGENTS.md)",
+                "Extra instructions the agent follows in every conversation.",
                 "agents md markdown instructions customize rules preferences persona style",
-                customize, SettingsIcon.MARKDOWN);
+                button("Edit…", edit));
     }
 
     /** Row for Agent Mode skills (SKILL.md); {@code manage} opens the manager dialog. */
     static Setting skills(Runnable manage) {
-        DsButton button = accentButton("Manage…", SettingsIcon.EDIT);
-        button.addActionListener(event -> manage.run());
-        return new Setting("Skills (SKILL.md)",
-                "On-demand playbooks the agent loads when relevant. Manage built-in and custom skills.",
+        return new Setting(Section.AGENT, "Skills (SKILL.md)",
+                "Playbooks the agent loads when relevant.",
                 "skills skill md playbook instructions references workflow @skills",
-                button, SettingsIcon.BOOK);
+                button("Manage…", manage));
     }
 
     /** Row for Super Key with Customize… dialog and live enable toggle. */
     static Setting commandCenter(Component dialogParent, java.nio.file.Path propertiesPath) {
-        JPanel controls = new JPanel(new FlowLayout(FlowLayout.TRAILING, UiTokens.SPACE_1, 0));
+        JPanel controls = new JPanel(new FlowLayout(FlowLayout.TRAILING, 0, 0));
         controls.setOpaque(false);
 
         boolean initialEnabled = CommandCenterConfig.isEnabled();
-        DsButton customize = new DsButton("Customize\u2026", DsButton.Kind.OUTLINED).compact();
+        DsButton customize = new DsButton("Customize\u2026", DsButton.Kind.OUTLINED);
         customize.setEnabled(initialEnabled);
         customize.addActionListener(event -> {
             Window owner = dialogParent instanceof Window w
@@ -431,49 +454,43 @@ final class SettingsDialog extends DsDialog {
         });
 
         controls.add(customize);
+        controls.add(Box.createHorizontalStrut(UiTokens.SPACE_3));
         controls.add(enabledBox);
         return new Setting(
+                Section.INTERFACE,
                 "Super Key",
-                "Search and add JMeter elements, run actions, Git commands, and Feather Wand tools ("
+                "Search and add elements, run actions and Git commands ("
                         + CommandCenterConfig.shortcutHint() + ").",
                 "superkey super key command center palette spotlight shortcut ctrl+k cmd+k elements actions git sharp pill floating shadow blank recent expanded",
-                controls,
-                SettingsIcon.SEARCH);
+                controls);
     }
 
-    private static DsButton accentButton(String text, Icon icon) {
-        DsButton button = new DsButton(text, DsButton.Kind.GHOST) {
-            @Override public Color getForeground() {
-                return ThemeColors.readable(ThemeColors.accent(), ThemeColors.surface());
-            }
-        };
-        button.setIcon(icon);
+    private static DsButton button(String text, Runnable action) {
+        DsButton button = new DsButton(text, DsButton.Kind.OUTLINED);
+        button.addActionListener(event -> action.run());
         return button;
     }
-
-    static final String SPEND_GROUP = "Spend limits";
 
     /** Rows for the estimated-spend limits in USD; an empty field turns that limit off. */
     static List<Setting> spendLimits(Component dialogParent, java.nio.file.Path propertiesPath) {
         return List.of(
-                spendLimit(dialogParent, propertiesPath, "Limit per conversation (USD)",
-                        org.qainsights.jmeter.ai.service.usage.SpendGuard.CONVERSATION_LIMIT_KEY,
-                        "Estimated spend allowed in one conversation. Leave empty for no limit."),
-                spendLimit(dialogParent, propertiesPath, "Limit per day (USD)",
+                spendLimit(dialogParent, propertiesPath, "Per conversation",
+                        org.qainsights.jmeter.ai.service.usage.SpendGuard.CONVERSATION_LIMIT_KEY, ""),
+                spendLimit(dialogParent, propertiesPath, "Per day",
                         org.qainsights.jmeter.ai.service.usage.SpendGuard.DAY_LIMIT_KEY,
-                        "Estimated spend allowed per day across all conversations. At the limit, requests "
-                                + "stop until you choose to continue."),
-                spendLimit(dialogParent, propertiesPath, "Limit per month (USD)",
+                        "Across all conversations."),
+                spendLimit(dialogParent, propertiesPath, "Per month",
                         org.qainsights.jmeter.ai.service.usage.SpendGuard.MONTH_LIMIT_KEY,
-                        "Estimated spend allowed per calendar month. Spend is priced at list prices and "
-                                + "can differ from your provider's bill."));
+                        "Calendar month."));
     }
 
     private static Setting spendLimit(Component dialogParent, java.nio.file.Path propertiesPath,
                                       String title, String key, String description) {
-        javax.swing.JTextField field = new javax.swing.JTextField(6);
+        PlaceholderTextField field = new PlaceholderTextField();
+        field.setColumns(7);
+        field.setPlaceholder("No limit");
         field.setText(org.qainsights.jmeter.ai.utils.AiConfig.getProperty(key, "").trim());
-        field.getAccessibleContext().setAccessibleName(title);
+        field.getAccessibleContext().setAccessibleName("Limit " + title.toLowerCase(Locale.ROOT) + " in USD");
         Runnable save = () -> {
             String previous = org.qainsights.jmeter.ai.utils.AiConfig.getProperty(key, "").trim();
             String value = field.getText().trim();
@@ -510,11 +527,12 @@ final class SettingsDialog extends DsDialog {
                 save.run();
             }
         });
-        return new Setting(title, description, "spend budget cost limit cap dollars", new DsField(field),
-                SettingsIcon.WALLET, SPEND_GROUP, null);
+        DsField box = new DsField(field);
+        box.add(new JLabel("$"), BorderLayout.WEST);
+        return new Setting(Section.SPEND, title, description, "budget cost cap dollars USD", box);
     }
 
-    private static Setting toggle(JCheckBoxMenuItem item) {
+    private static Setting toggle(JCheckBoxMenuItem item, Section section) {
         JCheckBox box = new DsCheckBox();
         box.setSelected(item.isSelected());
         box.setEnabled(item.isEnabled());
@@ -526,7 +544,7 @@ final class SettingsDialog extends DsDialog {
             // A failed save reverts the item, so read the result back.
             box.setSelected(item.isSelected());
         });
-        return new Setting(item.getText(), text(item.getToolTipText()), "", box, item.getIcon());
+        return new Setting(section, item.getText(), sentence(item.getToolTipText()), "", box);
     }
 
     private static Setting choice(JMenu choices) {
@@ -556,16 +574,18 @@ final class SettingsDialog extends DsDialog {
         });
         StringBuilder keywords = new StringBuilder();
         options.forEach(option -> keywords.append(option.getText()).append(' '));
-        return new Setting(choices.getText(), text(choices.getToolTipText()), keywords.toString(),
-                new DsField(combo), choices.getIcon());
+        return new Setting(choices.getIcon() == SettingsIcon.AGENT ? Section.AGENT : Section.CHAT,
+                choices.getText(), sentence(choices.getToolTipText()), keywords.toString(), new DsField(combo));
     }
 
     private static void selectCurrent(FieldComboBox<JMenuItem> combo, List<JMenuItem> options) {
         options.stream().filter(JMenuItem::isSelected).findFirst().ifPresent(combo::setSelectedItem);
     }
 
-    private static String text(String value) {
-        return value == null ? "" : value.strip();
+    /** Menu tooltips have no final period; descriptions here do. */
+    private static String sentence(String value) {
+        String text = value == null ? "" : value.strip();
+        return text.isEmpty() || text.endsWith(".") ? text : text + '.';
     }
 
     private static DsDescription description(String text) {
@@ -579,91 +599,217 @@ final class SettingsDialog extends DsDialog {
         return description;
     }
 
-    private static JComponent row(Setting setting) {
-        JLabel title = new JLabel(setting.title()) {
+    private static DsCard card() {
+        DsCard card = new DsCard();
+        card.setBorder(BorderFactory.createEmptyBorder(1, UiTokens.SPACE_4, 1, UiTokens.SPACE_4));
+        card.body().setLayout(new BoxLayout(card.body(), BoxLayout.Y_AXIS));
+        return card;
+    }
+
+    private static JComponent sectionPanel(Section section, DsCard card) {
+        JLabel title = new JLabel(section.title) {
             @Override public void updateUI() {
                 super.updateUI();
-                setFont(UiTokens.button(UIManager.getFont("Label.font")));
+                setFont(UiTokens.heading(UIManager.getFont("Label.font")));
                 setForeground(ThemeColors.foreground());
             }
         };
-
-        JPanel words = new JPanel(new BorderLayout(0, UiTokens.SPACE_1));
-        words.setOpaque(false);
-        words.add(title, BorderLayout.NORTH);
-        if (!setting.description().isEmpty()) {
-            words.add(description(setting.description()), BorderLayout.CENTER);
+        JPanel heading = new JPanel(new BorderLayout(0, UiTokens.SPACE_1));
+        heading.setOpaque(false);
+        heading.add(title, BorderLayout.NORTH);
+        if (!section.note.isEmpty()) {
+            heading.add(description(section.note), BorderLayout.CENTER);
         }
-
-        JPanel control = new JPanel(new BorderLayout());
-        control.setOpaque(false);
-        control.add(setting.control(), BorderLayout.NORTH);
-
-        JPanel row = new JPanel(new BorderLayout(UiTokens.SPACE_3, 0)) {
-            @Override public void updateUI() {
-                super.updateUI();
-                setBorder(BorderFactory.createCompoundBorder(
-                        BorderFactory.createMatteBorder(0, 0, 1, 0, ThemeColors.separator()),
-                        BorderFactory.createEmptyBorder(UiTokens.SPACE_3, 0, UiTokens.SPACE_3, 0)));
-            }
-        };
-        row.setOpaque(false);
-        row.setAlignmentX(Component.LEFT_ALIGNMENT);
-        JLabel symbol = new JLabel(setting.icon());
-        symbol.setVerticalAlignment(JLabel.TOP);
-        row.add(symbol, BorderLayout.WEST);
-        JPanel content = new JPanel(new BorderLayout(UiTokens.SPACE_3, UiTokens.SPACE_2));
-        content.setOpaque(false);
-        // Stack the control below the description when zoom or a narrow window would clip the title.
-        BorderLayout preferenceLayout = new BorderLayout(UiTokens.SPACE_3, UiTokens.SPACE_2);
-        JPanel preference = new JPanel(preferenceLayout) {
-            @Override public void doLayout() {
-                int required = title.getPreferredSize().width + preferenceLayout.getHgap()
-                        + control.getPreferredSize().width;
-                String position = getWidth() < required ? BorderLayout.SOUTH : BorderLayout.EAST;
-                if (!position.equals(preferenceLayout.getConstraints(control))) {
-                    preferenceLayout.removeLayoutComponent(control);
-                    preferenceLayout.addLayoutComponent(control, position);
-                    revalidate();
-                }
-                super.doLayout();
-            }
-        };
-        preference.setOpaque(false);
-        preference.add(words, BorderLayout.CENTER);
-        preference.add(control, BorderLayout.EAST);
-        content.add(preference, BorderLayout.CENTER);
-        if (setting.footer() != null) {
-            content.add(setting.footer(), BorderLayout.SOUTH);
-        }
-        row.add(content, BorderLayout.CENTER);
-        return row;
+        JPanel panel = new JPanel(new BorderLayout(0, UiTokens.SPACE_3));
+        panel.setOpaque(false);
+        panel.setAlignmentX(Component.LEFT_ALIGNMENT);
+        panel.setBorder(BorderFactory.createEmptyBorder(0, 0, UiTokens.SPACE_4, 0));
+        panel.add(heading, BorderLayout.NORTH);
+        panel.add(card, BorderLayout.CENTER);
+        return panel;
     }
 
+    private static final class Row extends JPanel {
+        final Setting setting;
+        private boolean divided;
+
+        Row(Setting setting) {
+            super(new BorderLayout(0, 0));
+            this.setting = setting;
+            setOpaque(false);
+            setAlignmentX(Component.LEFT_ALIGNMENT);
+            JLabel title = new JLabel(setting.title()) {
+                @Override public void updateUI() {
+                    super.updateUI();
+                    setFont(UiTokens.button(UIManager.getFont("Label.font")));
+                    setForeground(ThemeColors.foreground());
+                }
+            };
+            JPanel words = new JPanel(new BorderLayout(0, UiTokens.SPACE_1));
+            words.setOpaque(false);
+            words.add(title, setting.description().isEmpty() ? BorderLayout.CENTER : BorderLayout.NORTH);
+            if (!setting.description().isEmpty()) {
+                words.add(description(setting.description()), BorderLayout.CENTER);
+            }
+            if (setting.footer() != null) {
+                words.add(setting.footer(), BorderLayout.SOUTH);
+            }
+
+            JPanel control = new JPanel(new GridBagLayout());
+            control.setOpaque(false);
+            GridBagConstraints leading = new GridBagConstraints();
+            leading.weightx = 1;
+            leading.anchor = GridBagConstraints.LINE_START;
+            control.add(setting.control(), leading);
+
+            // Stack the control below the description when zoom or a narrow window would clip the title.
+            BorderLayout layout = new BorderLayout(UiTokens.SPACE_6, UiTokens.SPACE_2);
+            JPanel preference = new JPanel(layout) {
+                @Override public void doLayout() {
+                    int required = title.getPreferredSize().width + layout.getHgap()
+                            + control.getPreferredSize().width;
+                    String position = getWidth() < required ? BorderLayout.SOUTH : BorderLayout.EAST;
+                    if (!position.equals(layout.getConstraints(control))) {
+                        layout.removeLayoutComponent(control);
+                        layout.addLayoutComponent(control, position);
+                        revalidate();
+                    }
+                    super.doLayout();
+                }
+            };
+            preference.setOpaque(false);
+            preference.add(words, BorderLayout.CENTER);
+            preference.add(control, BorderLayout.EAST);
+            add(preference, BorderLayout.CENTER);
+        }
+
+        /** Every visible row but the first in its card has a line above it. */
+        void setDivided(boolean divided) {
+            this.divided = divided;
+            updateDivider();
+        }
+
+        private void updateDivider() {
+            setBorder(BorderFactory.createCompoundBorder(
+                    BorderFactory.createMatteBorder(divided ? 1 : 0, 0, 0, 0, ThemeColors.separator()),
+                    BorderFactory.createEmptyBorder(UiTokens.SPACE_3, 0, UiTokens.SPACE_3, 0)));
+        }
+
+        @Override public void updateUI() {
+            super.updateUI();
+            updateDivider();
+        }
+    }
+
+    /** The section names at the left. A list gives arrow keys, Home, End and typing to select. */
+    private static final class SectionList extends JList<Section> {
+        private int hovered = -1;
+
+        SectionList(Section[] values) {
+            super(values);
+            setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+            getAccessibleContext().setAccessibleName("Settings sections");
+            setCellRenderer(new SectionRenderer());
+            MouseAdapter hover = new MouseAdapter() {
+                @Override public void mouseMoved(MouseEvent event) {
+                    int index = locationToIndex(event.getPoint());
+                    hover(index >= 0 && getCellBounds(index, index).contains(event.getPoint()) ? index : -1);
+                }
+
+                @Override public void mouseExited(MouseEvent event) {
+                    hover(-1);
+                }
+            };
+            addMouseListener(hover);
+            addMouseMotionListener(hover);
+        }
+
+        private void hover(int index) {
+            if (hovered != index) {
+                hovered = index;
+                repaint();
+            }
+        }
+
+        @Override public void updateUI() {
+            super.updateUI();
+            setBackground(ThemeColors.subtleSurface());
+            setBorder(BorderFactory.createCompoundBorder(
+                    BorderFactory.createMatteBorder(0, 0, 0, 1, ThemeColors.separator()),
+                    BorderFactory.createEmptyBorder(
+                            UiTokens.SPACE_3, UiTokens.SPACE_2, UiTokens.SPACE_3, UiTokens.SPACE_2)));
+        }
+
+        @Override public Dimension getPreferredSize() {
+            Dimension size = super.getPreferredSize();
+            return new Dimension(Math.max(Math.round(SECTION_LIST_WIDTH * UiTokens.zoom()), size.width), size.height);
+        }
+    }
+
+    private static final class SectionRenderer extends JLabel implements ListCellRenderer<Section> {
+        private Color fill;
+        private boolean focused;
+
+        SectionRenderer() {
+            setIconTextGap(UiTokens.SPACE_3);
+            setBorder(BorderFactory.createEmptyBorder(
+                    UiTokens.SPACE_2 + 1, UiTokens.SPACE_3, UiTokens.SPACE_2 + 1, UiTokens.SPACE_3));
+        }
+
+        @Override public Component getListCellRendererComponent(
+                JList<? extends Section> list, Section value, int index, boolean selected, boolean focus) {
+            setText(value.title);
+            setIcon(value.icon);
+            fill = selected ? ThemeColors.accentSoft()
+                    : ((SectionList) list).hovered == index ? ThemeColors.hoverBackground() : null;
+            focused = selected && focus;
+            Color background = fill == null ? list.getBackground() : fill;
+            setForeground(ThemeColors.readable(
+                    selected ? ThemeColors.accent() : ThemeColors.foreground(), background));
+            java.awt.Font base = UIManager.getFont("Label.font");
+            setFont(selected ? UiTokens.button(base) : UiTokens.body(base));
+            return this;
+        }
+
+        @Override protected void paintComponent(Graphics graphics) {
+            Graphics2D g = (Graphics2D) graphics.create();
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            int arc = UiTokens.RADIUS_SMALL;
+            if (fill != null) {
+                g.setColor(fill);
+                g.fillRoundRect(0, 1, getWidth(), getHeight() - 2, arc, arc);
+            }
+            if (focused) {
+                g.setColor(ThemeColors.focusRing());
+                g.drawRoundRect(0, 1, getWidth() - 1, getHeight() - 3, arc, arc);
+            }
+            g.dispose();
+            super.paintComponent(graphics);
+        }
+    }
+
+    /** Shows the selected section, or every match while searching. */
     private void applyFilter() {
         String query = search.getText();
         boolean searching = !query.isBlank();
-        boolean any = false;
-        for (int i = 0; i < rows.size(); i++) {
-            boolean visible = settings.get(i).matches(query);
-            rows.get(i).setVisible(visible);
-            any |= visible && settings.get(i).group() == null;
+        if (searching) {
+            sections.clearSelection();
+        } else if (sections.getSelectedValue() != current) {
+            sections.setSelectedValue(current, true);
+            return;
         }
-        for (Group group : groups.values()) {
-            boolean match = group.rowIndexes.stream().anyMatch(index -> rows.get(index).isVisible());
-            group.header.getParent().setVisible(!searching || match);
-            if (!searching) {
-                group.closedInSearch = false;
+        Set<Section> shown = EnumSet.noneOf(Section.class);
+        for (Row row : rows) {
+            boolean visible = searching ? row.setting.matches(query) : row.setting.section() == current;
+            row.setVisible(visible);
+            if (visible) {
+                row.setDivided(!shown.add(row.setting.section()));
             }
-            // A search opens the group so its matches show; clearing the search restores the user's choice.
-            boolean open = searching ? match && !group.closedInSearch : group.expanded;
-            group.body.setVisible(open);
-            group.header.setSelected(open);
-            group.header.getAccessibleContext().setAccessibleDescription(open ? "Expanded" : "Collapsed");
-            any |= searching && match;
         }
-        empty.setVisible(!any);
-        bodyPanel().revalidate();
+        panels.forEach((section, panel) -> panel.setVisible(shown.contains(section)));
+        empty.setVisible(shown.isEmpty());
+        settle();
+        scroll.getViewport().setViewPosition(new Point(0, 0));
         bodyPanel().repaint();
     }
 
@@ -672,22 +818,14 @@ final class SettingsDialog extends DsDialog {
     }
 
     List<String> visibleTitles() {
-        List<String> out = new ArrayList<>();
-        for (int i = 0; i < rows.size(); i++) {
-            String group = settings.get(i).group();
-            if (rows.get(i).isVisible() && (group == null || groups.get(group).body.isVisible())) {
-                out.add(settings.get(i).title());
-            }
-        }
-        return out;
+        return rows.stream().filter(Component::isVisible).map(row -> row.setting.title()).toList();
     }
 
-    DsButton groupHeader(String name) {
-        return groups.get(name).header;
+    JList<Section> sectionList() {
+        return sections;
     }
 
     boolean needsScrolling() {
-        JScrollPane scroll = (JScrollPane) SwingUtilities.getAncestorOfClass(JScrollPane.class, rows.get(0));
         return scroll.getViewport().getView().getPreferredSize().height > scroll.getViewport().getExtentSize().height;
     }
 

@@ -189,7 +189,7 @@ class SessionMenuButton extends QuietButton {
         item.setEnabled(!environmentOptOut);
         item.setToolTipText(environmentOptOut
                 ? "Disabled by DO_NOT_TRACK or FEATHER_WAND_TELEMETRY."
-                : "Anonymous daily usage counts only; never prompts, API keys, or test plans. Saved to user.properties.");
+                : "Daily usage counts only. Never prompts, API keys or test plans.");
         item.addActionListener(e -> applyTelemetryPreference(item.isSelected(), noticeParent));
         return item;
     }
@@ -239,9 +239,9 @@ class SessionMenuButton extends QuietButton {
             var desktop = org.qainsights.jmeter.ai.gui.desktop.EnhancedUi.current();
             int topIndex = 0;
             if (desktop != null) {
-                rows.add(topIndex++, new SettingsDialog.Setting("Enhanced UI",
-                        "Refresh JMeter’s workspace, editors and menus immediately.",
-                        "appearance theme font zoom dark light accent density", desktop.controls(), SettingsIcon.SCREEN));
+                rows.add(topIndex++, new SettingsDialog.Setting(SettingsDialog.Section.INTERFACE, "Enhanced UI",
+                        "Refresh JMeter’s workspace, editors and menus.",
+                        "appearance theme font zoom dark light accent density", desktop.controls()));
             }
             rows.add(topIndex, SettingsDialog.commandCenter(dialog, UserPropertiesWriter.resolve()));
             if (dialogParent instanceof AiChatPanel chat) {

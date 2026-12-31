@@ -142,10 +142,8 @@ class SessionMenuButtonTest {
             AtomicInteger edits = new AtomicInteger();
             var row = SettingsDialog.quickReplies(edits::incrementAndGet);
             assertTrue(row.matches("prompticon"));
-            assertSame(SettingsIcon.REPLIES, row.icon());
             DsButton customize = assertInstanceOf(DsButton.class, row.control());
-            assertSame(SettingsIcon.EDIT, customize.getIcon());
-            DsButton install = findButton(row.footer(), "Install Prompticon");
+            DsButton install = findButton(row.footer(), "Get Prompticon for browser chats");
             assertSame(SettingsIcon.EXTERNAL, install.getIcon());
             try (var links = mockStatic(MarkdownLinkSupport.class)) {
                 customize.doClick(0);
@@ -164,9 +162,7 @@ class SessionMenuButtonTest {
             AtomicInteger edits = new AtomicInteger();
             var row = SettingsDialog.customInstructions(edits::incrementAndGet);
             assertTrue(row.matches("agents md"));
-            assertSame(SettingsIcon.MARKDOWN, row.icon());
             DsButton edit = assertInstanceOf(DsButton.class, row.control());
-            assertSame(SettingsIcon.EDIT, edit.getIcon());
             edit.doClick(0);
             assertEquals(1, edits.get());
         });
@@ -179,9 +175,7 @@ class SessionMenuButtonTest {
             var row = SettingsDialog.skills(opens::incrementAndGet);
             assertTrue(row.matches("skills"));
             assertTrue(row.matches("@skills"));
-            assertSame(SettingsIcon.BOOK, row.icon());
             DsButton manage = assertInstanceOf(DsButton.class, row.control());
-            assertSame(SettingsIcon.EDIT, manage.getIcon());
             manage.doClick(0);
             assertEquals(1, opens.get());
         });

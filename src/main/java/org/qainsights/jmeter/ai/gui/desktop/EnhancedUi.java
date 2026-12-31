@@ -140,11 +140,11 @@ public final class EnhancedUi {
     }
 
     public JComponent controls() {
-        var panel = new JPanel(new FlowLayout(FlowLayout.TRAILING, UiTokens.SPACE_1, 0));
+        var panel = new JPanel(new FlowLayout(FlowLayout.TRAILING, 0, 0));
         panel.setOpaque(false);
         var check = new DsCheckBox("", workspace != null);
         check.getAccessibleContext().setAccessibleName("Enhanced UI");
-        var edit = new DsButton("Appearance…", DsButton.Kind.OUTLINED).compact();
+        var edit = new DsButton("Appearance…", DsButton.Kind.OUTLINED);
         edit.setEnabled(check.isSelected());
         edit.addActionListener(event -> edit(SwingUtilities.getWindowAncestor(edit)));
         check.addActionListener(event -> change(check.isSelected(), appearance, true));
@@ -163,6 +163,7 @@ public final class EnhancedUi {
             }
         });
         panel.add(edit);
+        panel.add(Box.createHorizontalStrut(UiTokens.SPACE_3));
         panel.add(check);
         return panel;
     }

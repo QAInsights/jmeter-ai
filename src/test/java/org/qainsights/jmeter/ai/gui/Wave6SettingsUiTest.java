@@ -14,7 +14,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.qainsights.jmeter.ai.claudecode.ClaudeCodeCliProvider;
 import org.qainsights.jmeter.ai.codex.CodexCliProvider;
-import org.qainsights.jmeter.ai.gui.ds.DsButton;
 import org.qainsights.jmeter.ai.service.ProviderSetupOption;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -29,9 +28,9 @@ class Wave6SettingsUiTest {
 
     @Test
     void settingsDialogSizeScalesAndClampsToUsableBounds() {
-        Dimension scaled = SettingsDialog.sizeFor(1.5f, new Rectangle(0, 0, 1_000, 1_100));
-        assertEquals(new Dimension(780, 930), scaled);
-        assertEquals(new Dimension(780, 930), SettingsDialog.sizeFor(1.5f, null));
+        Dimension scaled = SettingsDialog.sizeFor(1.5f, new Rectangle(0, 0, 1_600, 1_100));
+        assertEquals(new Dimension(1_170, 840), scaled);
+        assertEquals(new Dimension(1_170, 840), SettingsDialog.sizeFor(1.5f, null));
         assertEquals(new Dimension(700, 800),
                 SettingsDialog.sizeFor(1.5f, new Rectangle(0, 0, 700, 800)));
     }
@@ -95,7 +94,7 @@ class Wave6SettingsUiTest {
         JMenu menu = PreferencesMenuBuilder.build(null, props);
         assertEquals(7, menu.getItemCount());
 
-        JCheckBoxMenuItem chime = (JCheckBoxMenuItem) menu.getItem(3);
+        JCheckBoxMenuItem chime = (JCheckBoxMenuItem) menu.getItem(4);
         assertEquals("Response chime", chime.getText());
         assertFalse(chime.isSelected());
 
@@ -152,15 +151,12 @@ class Wave6SettingsUiTest {
             javax.swing.SwingUtilities.invokeAndWait(() -> {
                 java.util.List<SettingsDialog.Setting> settings =
                         SettingsDialog.fromMenu(PreferencesMenuBuilder.build(null, props), null);
-                assertEquals(java.util.List.of("Stream responses", "Default agent mode", "Restore last chat on open",
-                                "Response chime", "Suggest next message", "Reduce motion", "Message delivery"),
+                assertEquals(java.util.List.of("Stream responses", "Default agent mode", "Suggest next message",
+                                "Restore last chat on open", "Response chime", "Reduce motion", "Message delivery"),
                         settings.stream().map(SettingsDialog.Setting::title).toList());
-                settings.forEach(setting -> {
-                    assertFalse(setting.description().isEmpty(), setting.title());
-                    assertTrue(setting.icon() instanceof SettingsIcon, setting.title());
-                });
+                settings.forEach(setting -> assertTrue(setting.description().endsWith("."), setting.title()));
 
-                javax.swing.JCheckBox chime = (javax.swing.JCheckBox) settings.get(3).control();
+                javax.swing.JCheckBox chime = (javax.swing.JCheckBox) settings.get(4).control();
                 assertFalse(chime.isSelected());
                 chime.doClick(0);
                 assertTrue(chime.isSelected());
@@ -179,7 +175,8 @@ class Wave6SettingsUiTest {
                 });
                 try {
                     assertSame(dialog, noticeParent[0], "save notices must show on the dialog, not behind it");
-                    dialog.setSize(380, 320);
+                    dialog.sectionList().setSelectedValue(SettingsDialog.Section.CHAT, false);
+                    dialog.setSize(560, 320);
                     dialog.validate();
                     java.awt.Container row = chime.getParent().getParent();
                     var words = (java.awt.Container) row.getComponent(0);
@@ -194,7 +191,7 @@ class Wave6SettingsUiTest {
                             "rows must not grow wider than the viewport");
                     assertTrue(javax.swing.SwingUtilities.convertRectangle(chime.getParent(), chime.getBounds(),
                             viewport).getMaxX() <= viewport.getWidth(), "the control stays inside the viewport");
-                    assertEquals(7, dialog.visibleTitles().size());
+                    assertEquals(5, dialog.visibleTitles().size());
                     dialog.searchField().setText("chime");
                     assertEquals(java.util.List.of("Response chime"), dialog.visibleTitles());
                     dialog.searchField().setText("send immediately");
@@ -216,7 +213,7 @@ class Wave6SettingsUiTest {
     }
 
     @Test
-    void telemetrySitsUnderACollapsedPrivacyHeadingThatSearchOpens() throws Exception {
+    void sectionsShowOneAtATimeAndSearchLooksAcrossThem() throws Exception {
         org.junit.jupiter.api.Assumptions.assumeFalse(java.awt.GraphicsEnvironment.isHeadless());
         Path props = tempDir.resolve("user.properties");
         Files.writeString(props, "");
@@ -225,40 +222,41 @@ class Wave6SettingsUiTest {
         }
         javax.swing.SwingUtilities.invokeAndWait(() -> {
             JCheckBoxMenuItem telemetry = new JCheckBoxMenuItem("Send anonymous usage telemetry", true);
-            telemetry.setToolTipText("Anonymous daily usage counts only.");
-            java.util.List<SettingsDialog.Setting> settings =
-                    SettingsDialog.fromMenu(PreferencesMenuBuilder.build(null, props), telemetry);
-            assertEquals(SettingsDialog.PRIVACY_GROUP, settings.get(settings.size() - 1).group());
-
+            telemetry.setToolTipText("Daily usage counts only.");
+            java.util.List<SettingsDialog.Setting> settings = new java.util.ArrayList<>(
+                    SettingsDialog.fromMenu(PreferencesMenuBuilder.build(null, props), telemetry));
+            settings.addAll(SettingsDialog.spendLimits(null, props));
             SettingsDialog dialog = new SettingsDialog(null, settings);
             try {
-                assertEquals(7, dialog.visibleTitles().size());
-                assertFalse(dialog.visibleTitles().contains("Send anonymous usage telemetry"));
-                assertFalse(dialog.needsScrolling(), "the collapsed list fits without a scroll bar");
+                var sections = dialog.sectionList();
+                assertEquals(SettingsDialog.Section.values().length, sections.getModel().getSize());
+                assertEquals(SettingsDialog.Section.INTERFACE, sections.getSelectedValue());
+                assertEquals(java.util.List.of("Reduce motion"), dialog.visibleTitles());
+                assertTrue(dialog.getHeight() <= 700 * org.qainsights.jmeter.ai.gui.theme.UiTokens.zoom(),
+                        "the dialog grows only as far as its text needs");
+                for (SettingsDialog.Section section : SettingsDialog.Section.values()) {
+                    sections.setSelectedValue(section, false);
+                    dialog.validate();
+                    assertFalse(dialog.needsScrolling(), section + " fits without a scroll bar");
+                }
+                assertEquals(java.util.List.of("Send anonymous usage telemetry"), dialog.visibleTitles());
 
-                dialog.searchField().setText("telemetry");
-                assertEquals(java.util.List.of("Send anonymous usage telemetry"), dialog.visibleTitles());
-                assertFalse(dialog.isEmptyStateVisible());
-                DsButton privacy = dialog.groupHeader(SettingsDialog.PRIVACY_GROUP);
-                assertEquals("Privacy", privacy.getText());
-                assertSame(SettingsIcon.PRIVACY, privacy.getIcon());
-                assertTrue(privacy.isSelected(), "the heading shows the group is open");
-                privacy.doClick(0);
-                assertEquals(java.util.List.of(), dialog.visibleTitles(), "clicking closes it during a search");
-                assertFalse(privacy.isSelected());
-                privacy.doClick(0);
-                assertEquals(java.util.List.of("Send anonymous usage telemetry"), dialog.visibleTitles());
-                privacy.doClick(0);
-                dialog.searchField().setText("chime");
-                assertEquals(java.util.List.of("Response chime"), dialog.visibleTitles());
-                assertFalse(dialog.groupHeader(SettingsDialog.PRIVACY_GROUP).getParent().isVisible());
+                dialog.searchField().setText("per day");
+                assertEquals(java.util.List.of("Per day"), dialog.visibleTitles());
+                assertTrue(sections.isSelectionEmpty(), "no section is current while searching");
                 dialog.searchField().setText("");
-                assertEquals(7, dialog.visibleTitles().size());
+                assertEquals(SettingsDialog.Section.PRIVACY, sections.getSelectedValue());
 
-                dialog.groupHeader(SettingsDialog.PRIVACY_GROUP).doClick(0);
-                assertEquals(8, dialog.visibleTitles().size());
-                dialog.groupHeader(SettingsDialog.PRIVACY_GROUP).doClick(0);
-                assertEquals(7, dialog.visibleTitles().size());
+                dialog.searchField().setText(" chime");
+                dialog.searchField().select(1, 6);
+                dialog.searchField().replaceSelection("");
+                assertEquals(SettingsDialog.Section.PRIVACY, sections.getSelectedValue());
+                assertEquals(java.util.List.of("Send anonymous usage telemetry"), dialog.visibleTitles());
+
+                dialog.searchField().setText("chime");
+                sections.setSelectedValue(SettingsDialog.Section.SPEND, false);
+                assertEquals("", dialog.searchField().getText(), "choosing a section ends the search");
+                assertEquals(java.util.List.of("Per conversation", "Per day", "Per month"), dialog.visibleTitles());
             } finally {
                 dialog.dispose();
             }
