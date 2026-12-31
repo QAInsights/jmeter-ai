@@ -29,6 +29,7 @@ import org.apache.jmeter.visualizers.SearchTreePanel;
 import org.apache.jmeter.visualizers.ViewResultsFullVisualizer;
 import org.apache.jorphan.gui.ui.TextComponentUI;
 import org.fife.ui.rsyntaxtextarea.RSyntaxTextArea;
+import org.fife.ui.rsyntaxtextarea.Style;
 import org.fife.ui.rsyntaxtextarea.SyntaxScheme;
 import org.fife.ui.rsyntaxtextarea.Theme;
 import org.qainsights.jmeter.ai.gui.BrandLogo;
@@ -250,6 +251,7 @@ final class NativeEditors {
         enhanced.lineNumberColor = ThemeColors.secondaryText(ThemeColors.codeBackground());
         enhanced.caretColor = ThemeColors.foreground();
         enhanced.currentLineHighlight = ThemeColors.subtleSurface();
+        readableCode(enhanced);
         applyCodeTheme(area, enhanced);
         // JMeter reapplies the native syntax theme when docking refreshes the
         // editor. Wait for that update (including native zoom) to finish.
@@ -268,6 +270,27 @@ final class NativeEditors {
             original.apply(area);
             area.setForeground(foreground);
         });
+    }
+
+    /** The stock syntax palettes assume their own background. Fit them to the active theme. */
+    static void readableCode(Theme theme) {
+        Color background = theme.bgColor;
+        theme.scheme = (SyntaxScheme) theme.scheme.clone();
+        for (Style token : theme.scheme.getStyles()) {
+            if (token != null && token.foreground != null) {
+                token.foreground = ThemeColors.readable(token.foreground,
+                        token.background != null ? token.background : background);
+            }
+        }
+        Color selection = ThemeColors.themeColor("TextArea.selectionBackground", ThemeColors.accent());
+        Color text = ThemeColors.foreground();
+        for (int step = 1; step <= 20 && ThemeColors.contrastRatio(selection, background) < 1.5; step++) {
+            selection = ThemeColors.blend(selection, text, 0.95f);
+        }
+        theme.selectionBG = selection;
+        theme.useSelectionFG = true;
+        theme.selectionFG = ThemeColors.readable(
+                ThemeColors.themeColor("TextArea.selectionForeground", text), selection);
     }
 
     private static void applyCodeTheme(RSyntaxTextArea area, Theme enhanced) {

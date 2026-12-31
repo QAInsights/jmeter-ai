@@ -5,6 +5,8 @@ import java.util.HashSet;
 import java.util.Map;
 import javax.swing.LookAndFeel;
 import javax.swing.UIManager;
+import org.fife.ui.rsyntaxtextarea.Style;
+import org.fife.ui.rsyntaxtextarea.Theme;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -43,6 +45,25 @@ class WorkspaceThemeTest {
         readable("Component.borderColor", "Panel.background", 1.5);
         for (String surface : new String[]{"Panel.background", "TextPane.background", "Tree.background"}) {
             readable("FeatherWand.accent", surface, 4.5);
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(WorkspaceTheme.class)
+    void codeStaysReadableInEveryTheme(WorkspaceTheme theme) throws Exception {
+        apply(theme, ThemeColors.ACCENT_PRESETS.get(0));
+        String file = "/org/fife/ui/rsyntaxtextarea/themes/" + (theme.dark ? "dark" : "default") + ".xml";
+        try (var stream = Theme.class.getResourceAsStream(file)) {
+            Theme code = Theme.load(stream);
+            code.bgColor = ThemeColors.codeBackground();
+            NativeEditors.readableCode(code);
+            for (Style token : code.scheme.getStyles()) {
+                if (token == null || token.foreground == null) continue;
+                Color fill = token.background != null ? token.background : code.bgColor;
+                assertTrue(ThemeColors.contrastRatio(token.foreground, fill) >= 4.5, token.toString());
+            }
+            assertTrue(ThemeColors.contrastRatio(code.selectionBG, code.bgColor) >= 1.5, "selection is visible");
+            assertTrue(ThemeColors.contrastRatio(code.selectionFG, code.selectionBG) >= 4.5, "selected text");
         }
     }
 
