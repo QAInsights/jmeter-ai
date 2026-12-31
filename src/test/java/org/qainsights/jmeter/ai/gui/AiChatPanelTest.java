@@ -3973,6 +3973,178 @@ class AiChatPanelTest {
         }
     }
 
+    @Test
+    void backgroundRunWithUndoDoesNotAutoPromoteAndPreservesUndo() throws Exception {
+        AiChatPanel panel = callOnEdtWithPanelConfig(() -> {
+            AiChatPanel p = new AiChatPanel();
+            ConversationStore store = (ConversationStore) panelField(p, "sessionStore");
+            org.qainsights.jmeter.ai.service.session.ConversationSession sessionA =
+                    org.qainsights.jmeter.ai.service.session.ConversationSession.fromHistory(
+                            "session-a-undo-test", 1_000L, "openai:gpt-5.1",
+                            List.of("Question in A", "Answer in A"),
+                            List.of(1_000L, 2_000L),
+                            List.of());
+            store.save(sessionA);
+
+            p.addUserToConversationHistory("Edit plan in session B");
+            p.setInputEnabled(false);
+            p.setCancelHandle(() -> {});
+            return p;
+        });
+
+        String sessionBId = callOnEdt(panel::currentSessionId);
+        try {
+            callOnEdt(() -> {
+                panel.openRecentSession("session-a-undo-test");
+                return null;
+            });
+            waitUntilEdt(() -> panel.isViewingOtherSession());
+
+            callOnEdt(() -> {
+                panel.appendAgentUndoFooter("Changed 1 element", () -> true, () -> {});
+                panel.hideStopButton();
+                panel.requestFinished(true);
+                return null;
+            });
+            // Pump EDT to let requestFinished invokeLater settle
+            callOnEdt(() -> null);
+
+            callOnEdt(() -> {
+                assertTrue(panel.isViewingOtherSession());
+                assertEquals(sessionBId, panel.currentSessionId());
+                assertNotNull(panelField(panel, "lastAgentUndo"));
+
+                javax.swing.JLabel bannerLabel = (javax.swing.JLabel) panelField(panel, "viewOnlyBannerLabel");
+                assertTrue(bannerLabel.getText().contains("Finished"));
+                assertTrue(bannerLabel.getText().contains("Undo available"));
+                QuietButton openBtn = (QuietButton) panelField(panel, "openPreviewedButton");
+                assertTrue(openBtn.isVisible());
+
+                // Returning to session B keeps Undo intact
+                panel.exitViewOnlySession();
+                assertFalse(panel.isViewingOtherSession());
+                assertEquals(sessionBId, panel.currentSessionId());
+                assertNotNull(panelField(panel, "lastAgentUndo"));
+                return null;
+            });
+        } finally {
+            ConversationStore store = (ConversationStore) panelField(panel, "sessionStore");
+            store.deletePermanently("session-a-undo-test");
+            store.deletePermanently(sessionBId);
+        }
+    }
+
+    @Test
+    void backgroundRunWithUnsentDraftDoesNotAutoPromote() throws Exception {
+        AiChatPanel panel = callOnEdtWithPanelConfig(() -> {
+            AiChatPanel p = new AiChatPanel();
+            ConversationStore store = (ConversationStore) panelField(p, "sessionStore");
+            org.qainsights.jmeter.ai.service.session.ConversationSession sessionA =
+                    org.qainsights.jmeter.ai.service.session.ConversationSession.fromHistory(
+                            "session-a-draft-test", 1_000L, "openai:gpt-5.1",
+                            List.of("Question in A", "Answer in A"),
+                            List.of(1_000L, 2_000L),
+                            List.of());
+            store.save(sessionA);
+
+            p.addUserToConversationHistory("Run in session B");
+            javax.swing.text.JTextComponent messageField =
+                    (javax.swing.text.JTextComponent) panelField(p, "messageField");
+            messageField.setText("Draft follow-up for B");
+            p.setInputEnabled(false);
+            p.setCancelHandle(() -> {});
+            return p;
+        });
+
+        String sessionBId = callOnEdt(panel::currentSessionId);
+        try {
+            callOnEdt(() -> {
+                panel.openRecentSession("session-a-draft-test");
+                return null;
+            });
+            waitUntilEdt(() -> panel.isViewingOtherSession());
+
+            callOnEdt(() -> {
+                panel.hideStopButton();
+                panel.requestFinished(true);
+                return null;
+            });
+            callOnEdt(() -> null);
+
+            callOnEdt(() -> {
+                assertTrue(panel.isViewingOtherSession());
+                assertEquals(sessionBId, panel.currentSessionId());
+                QuietButton openBtn = (QuietButton) panelField(panel, "openPreviewedButton");
+                assertTrue(openBtn.isVisible());
+                return null;
+            });
+        } finally {
+            ConversationStore store = (ConversationStore) panelField(panel, "sessionStore");
+            store.deletePermanently("session-a-draft-test");
+            store.deletePermanently(sessionBId);
+        }
+    }
+
+    @Test
+    void promotionPreservesMetadataEditsAndDisplayedExportUsesPreviewSession() throws Exception {
+        AiChatPanel panel = callOnEdtWithPanelConfig(() -> {
+            AiChatPanel p = new AiChatPanel();
+            ConversationStore store = (ConversationStore) panelField(p, "sessionStore");
+            org.qainsights.jmeter.ai.service.session.ConversationSession sessionA =
+                    org.qainsights.jmeter.ai.service.session.ConversationSession.fromHistory(
+                            "session-a-meta-test", 1_000L, "openai:gpt-5.1",
+                            List.of("Question in A", "Answer in A"),
+                            List.of(1_000L, 2_000L),
+                            List.of());
+            store.save(sessionA);
+
+            p.addUserToConversationHistory("Run in session B");
+            p.setInputEnabled(false);
+            p.setCancelHandle(() -> {});
+            return p;
+        });
+
+        String sessionBId = callOnEdt(panel::currentSessionId);
+        try {
+            callOnEdt(() -> {
+                panel.openRecentSession("session-a-meta-test");
+                return null;
+            });
+            waitUntilEdt(() -> panel.isViewingOtherSession());
+
+            // Simulate sidebar rename while previewing A
+            ConversationStore store = (ConversationStore) panelField(panel, "sessionStore");
+            store.rename("session-a-meta-test", "Renamed Session A");
+
+            callOnEdt(() -> {
+                // Header export should export the displayed preview session with latest metadata
+                var exported = panel.buildDisplayedSession();
+                assertEquals("session-a-meta-test", exported.id());
+                assertEquals("Renamed Session A", exported.title());
+
+                // Menu command while previewing shows visible notice in preview transcript
+                panel.runCommand("@load");
+                return null;
+            });
+
+            callOnEdt(() -> {
+                panel.hideStopButton();
+                panel.requestFinished(true);
+                return null;
+            });
+            waitUntilEdt(() -> !panel.isViewingOtherSession() && "session-a-meta-test".equals(panel.currentSessionId()));
+
+            callOnEdt(() -> {
+                assertEquals("Renamed Session A", panel.buildSession().title());
+                return null;
+            });
+        } finally {
+            ConversationStore store = (ConversationStore) panelField(panel, "sessionStore");
+            store.deletePermanently("session-a-meta-test");
+            store.deletePermanently(sessionBId);
+        }
+    }
+
     private static <T> T callOnEdt(ThrowingSupplier<T> action) throws Exception {
         AtomicReference<T> result = new AtomicReference<>();
         AtomicReference<Throwable> failure = new AtomicReference<>();

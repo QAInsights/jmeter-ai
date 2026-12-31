@@ -369,6 +369,7 @@ public class AiChatPanel
     private JPanel viewOnlyBanner;
     private JLabel viewOnlyBannerLabel;
     private QuietButton returnToRunningButton;
+    private QuietButton openPreviewedButton;
     private ConversationSession previewSession;
     private TranscriptView previewTranscript;
     private AttachmentRegistry previewAttachmentRegistry;
@@ -624,6 +625,7 @@ public class AiChatPanel
         if (id == null) {
             return;
         }
+        int generation = ++previewLoadGeneration;
         String origin = conversationTracker.sessionId();
         if (id.equals(origin)) {
             if (isViewingOtherSession()) {
@@ -632,9 +634,11 @@ public class AiChatPanel
             return;
         }
         if (previewSession != null && id.equals(previewSession.id())) {
+            if (!isRequestBusy() && !submissions.hasPending()) {
+                openPreviewedSessionExplicitly();
+            }
             return;
         }
-        int generation = ++previewLoadGeneration;
         CompletableFuture.supplyAsync(() -> sessionStore.load(id).orElse(null), SESSION_IO_EXECUTOR)
                 .whenComplete((session, error) -> SwingUtilities.invokeLater(() -> {
                     if (error != null) {
@@ -705,25 +709,84 @@ public class AiChatPanel
         updateViewOnlyBanner();
     }
 
+    private boolean hasPendingRunUndo() {
+        return lastAgentUndo != null || (transcript != null && transcript.hasAvailablePlanReviewUndo());
+    }
+
+    private boolean hasUnsentDraft() {
+        return (attachmentBar != null && attachmentBar.hasAttachments())
+                || (messageField != null && !composerText().isBlank());
+    }
+
+    void openPreviewedSessionExplicitly() {
+        if (!isViewingOtherSession() || isRequestBusy() || submissions.hasPending()) {
+            return;
+        }
+        int scrollY = transcriptScrollPane != null
+                ? transcriptScrollPane.getVerticalScrollBar().getValue() : 0;
+        promotePreviewSessionAsync(previewSession.id(), scrollY, true);
+    }
+
     private void onBackgroundRunSettled() {
         if (!isRequestBusy() && !submissions.hasPending() && isViewingOtherSession()) {
-            ConversationSession target = previewSession;
-            int scrollY = transcriptScrollPane != null
-                    ? transcriptScrollPane.getVerticalScrollBar().getValue() : 0;
-            clearViewOnlySession(true);
-            if (target != null && !attachmentBar.hasAttachments()) {
-                restoreSession(target);
-                if (transcriptScrollPane != null && scrollY > 0) {
-                    SwingUtilities.invokeLater(() -> {
-                        if (transcriptScrollPane != null) {
-                            transcriptScrollPane.getVerticalScrollBar().setValue(scrollY);
-                        }
-                    });
-                }
+            if (!hasPendingRunUndo() && !hasUnsentDraft()) {
+                int scrollY = transcriptScrollPane != null
+                        ? transcriptScrollPane.getVerticalScrollBar().getValue() : 0;
+                promotePreviewSessionAsync(previewSession.id(), scrollY, false);
+                syncRunningSessionIndicators();
+                return;
             }
-            setInputEnabled(!inputBlocked, false);
         }
         syncRunningSessionIndicators();
+    }
+
+    private void promotePreviewSessionAsync(String targetId, int scrollY, boolean confirmAttachments) {
+        String origin = conversationTracker.sessionId();
+        int generation = ++previewLoadGeneration;
+        CompletableFuture.supplyAsync(() -> sessionStore.load(targetId).orElse(null), SESSION_IO_EXECUTOR)
+                .whenComplete((fresh, error) -> SwingUtilities.invokeLater(() -> {
+                    if (error != null) {
+                        log.debug("Could not reload previewed session {} before promotion", targetId, error);
+                    }
+                    if (generation != previewLoadGeneration
+                            || !origin.equals(conversationTracker.sessionId())
+                            || isRequestBusy()
+                            || submissions.hasPending()
+                            || previewSession == null
+                            || !targetId.equals(previewSession.id())) {
+                        return;
+                    }
+                    if (!confirmAttachments && (hasPendingRunUndo() || hasUnsentDraft())) {
+                        syncRunningSessionIndicators();
+                        return;
+                    }
+                    if (confirmAttachments && attachmentBar.hasAttachments()
+                            && !DsConfirm.ask(AiChatPanel.this, "Open recent chat",
+                                    "You have attached files not yet sent. Clear them and open this chat?",
+                                    "Clear and open", "Cancel", false)) {
+                        return;
+                    }
+                    if (generation != previewLoadGeneration
+                            || !origin.equals(conversationTracker.sessionId())
+                            || isRequestBusy()
+                            || submissions.hasPending()
+                            || previewSession == null
+                            || !targetId.equals(previewSession.id())) {
+                        return;
+                    }
+                    ConversationSession toRestore = fresh != null ? fresh : previewSession;
+                    clearViewOnlySession(true);
+                    restoreSession(toRestore);
+                    if (transcriptScrollPane != null && scrollY > 0) {
+                        SwingUtilities.invokeLater(() -> {
+                            if (transcriptScrollPane != null) {
+                                transcriptScrollPane.getVerticalScrollBar().setValue(scrollY);
+                            }
+                        });
+                    }
+                    setInputEnabled(!inputBlocked, false);
+                    syncRunningSessionIndicators();
+                }));
     }
 
     private boolean isRunningNeedsInput() {
@@ -750,10 +813,28 @@ public class AiChatPanel
             String runningTitle = conversationTracker.title();
             String runningName = runningTitle == null || runningTitle.isBlank()
                     ? "another chat" : "\"" + runningTitle + "\"";
-            String prefix = isRunningNeedsInput()
-                    ? "Read-only \u00B7 Waiting for your input in "
-                    : "Read-only \u00B7 Running in ";
-            viewOnlyBannerLabel.setText(prefix + runningName);
+            boolean finishedIdle = !isRequestBusy() && !submissions.hasPending();
+            if (finishedIdle) {
+                String suffix = hasPendingRunUndo() ? " (Undo available)" : "";
+                viewOnlyBannerLabel.setText("Read-only \u00B7 Finished in " + runningName + suffix);
+                if (returnToRunningButton != null) {
+                    returnToRunningButton.setText("Return to chat");
+                }
+                if (openPreviewedButton != null) {
+                    openPreviewedButton.setVisible(true);
+                }
+            } else {
+                String prefix = isRunningNeedsInput()
+                        ? "Read-only \u00B7 Waiting for your input in "
+                        : "Read-only \u00B7 Running in ";
+                viewOnlyBannerLabel.setText(prefix + runningName);
+                if (returnToRunningButton != null) {
+                    returnToRunningButton.setText("Return to running chat");
+                }
+                if (openPreviewedButton != null) {
+                    openPreviewedButton.setVisible(false);
+                }
+            }
             viewOnlyBannerLabel.setToolTipText(viewOnlyBannerLabel.getText());
         }
         viewOnlyBanner.setVisible(show);
@@ -773,6 +854,14 @@ public class AiChatPanel
     /** Snapshots the current conversation for saving/exporting (package-private for tests). */
     ConversationSession buildSession() {
         return conversationTracker.snapshot(modelSelectorPanel.getSelectedModel(), attachmentRegistry.all());
+    }
+
+    /** Returns the session currently displayed in the viewport for header export actions. */
+    ConversationSession buildDisplayedSession() {
+        if (previewSession != null) {
+            return sessionStore.load(previewSession.id()).orElse(previewSession);
+        }
+        return buildSession();
     }
 
     /** The model id carried by a restored session, or null (package-private for tests). */
@@ -1314,12 +1403,25 @@ public class AiChatPanel
         viewOnlyBannerLabel.setForeground(ThemeColors.foreground());
         viewOnlyBanner.add(viewOnlyBannerLabel, BorderLayout.CENTER);
 
+        JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, UiTokens.SPACE_1, 0));
+        actions.setOpaque(false);
+
+        openPreviewedButton = new QuietButton("Open this chat");
+        openPreviewedButton.setFont(UiTokens.caption(font));
+        openPreviewedButton.setForeground(ThemeColors.secondaryText());
+        openPreviewedButton.setToolTipText("Switch to this chat and enable editing");
+        openPreviewedButton.addActionListener(e -> openPreviewedSessionExplicitly());
+        openPreviewedButton.setVisible(false);
+        actions.add(openPreviewedButton);
+
         returnToRunningButton = new QuietButton("Return to running chat");
         returnToRunningButton.setFont(UiTokens.caption(font).deriveFont(Font.BOLD));
         returnToRunningButton.setForeground(ThemeColors.accent());
         returnToRunningButton.setToolTipText("Switch back to the chat that is currently running");
         returnToRunningButton.addActionListener(e -> exitViewOnlySession());
-        viewOnlyBanner.add(returnToRunningButton, BorderLayout.EAST);
+        actions.add(returnToRunningButton);
+
+        viewOnlyBanner.add(actions, BorderLayout.EAST);
 
         viewOnlyBanner.setVisible(false);
         return viewOnlyBanner;
@@ -1996,7 +2098,7 @@ public class AiChatPanel
         panel.add(recordingControl);
 
         sessionMenu = new SessionMenuButton(
-                this, this::buildSession, this::openProviderSetup,
+                this, this::buildDisplayedSession, this::openProviderSetup,
                 new SessionMenuButton.ExtraActions(
                         this::openHelpLink,
                         this::openWhatsNewLink,
@@ -3608,6 +3710,9 @@ public class AiChatPanel
             // Fill available Chat slots without bypassing the head of the queue.
         }
         refreshQueueControls();
+        if (!isRequestBusy() && !submissions.hasPending() && isViewingOtherSession()) {
+            onBackgroundRunSettled();
+        }
     }
 
     private boolean dispatchNextQueuedChat() {
@@ -4193,6 +4298,10 @@ public class AiChatPanel
             return;
         }
         runOnEdt(() -> {
+            if (isViewingOtherSession()) {
+                appendVisibleBusyMessage("Return to the running chat before running commands.");
+                return;
+            }
             if (canSubmit()) {
                 submit(captureSubmission(command.trim(), command.trim(), List.of(), null));
             }
@@ -4270,6 +4379,7 @@ public class AiChatPanel
     @Override
     public void appendQuestionCard(QuestionCard card) {
         activeQuestion = card;
+        card.onSettled(this::syncRunningSessionIndicators);
         transcript.addQuestionCard(card);
         syncRunningSessionIndicators();
     }
@@ -4435,6 +4545,9 @@ public class AiChatPanel
         }
         if (returnToRunningButton != null) {
             returnToRunningButton.setFont(UiTokens.caption(newMessageFont).deriveFont(Font.BOLD));
+        }
+        if (openPreviewedButton != null) {
+            openPreviewedButton.setFont(UiTokens.caption(newMessageFont));
         }
         messageField.setFont(newMessageFont);
         queueStrip.applyFont(newMessageFont);
@@ -5017,6 +5130,9 @@ public class AiChatPanel
         }
         if (returnToRunningButton != null) {
             returnToRunningButton.setForeground(ThemeColors.accent());
+        }
+        if (openPreviewedButton != null) {
+            openPreviewedButton.setForeground(ThemeColors.secondaryText());
         }
 
         // Re-theme the composer and its animated border so they never keep

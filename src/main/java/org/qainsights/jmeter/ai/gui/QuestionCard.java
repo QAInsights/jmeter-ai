@@ -54,6 +54,7 @@ final class QuestionCard extends DsCard {
     private final DsPill status = new DsPill("Waiting for you", DsPill.Tone.ACCENT);
     private final List<WrapText> primaryTexts = new ArrayList<>();
     private final List<WrapText> secondaryTexts = new ArrayList<>();
+    private final List<Runnable> settledListeners = new ArrayList<>();
     private Font baseFont;
     private boolean pending = true;
 
@@ -88,6 +89,26 @@ final class QuestionCard extends DsCard {
         return pending;
     }
 
+    void onSettled(Runnable listener) {
+        if (listener == null) {
+            return;
+        }
+        if (!pending) {
+            listener.run();
+        } else {
+            settledListeners.add(listener);
+        }
+    }
+
+    private void notifySettled() {
+        if (settledListeners.isEmpty()) {
+            return;
+        }
+        List<Runnable> listeners = List.copyOf(settledListeners);
+        settledListeners.clear();
+        listeners.forEach(Runnable::run);
+    }
+
     /** Uses text typed in the chat composer as the free-form answer and submits the card. */
     boolean answerWithText(String text) {
         if (!pending || text == null || text.isBlank()) {
@@ -108,6 +129,7 @@ final class QuestionCard extends DsCard {
         if (pending) {
             collapse(skipAll(), "Stopped", DsPill.Tone.NEUTRAL);
             Telemetry.record(TelemetryFeature.ASK_USER_STOPPED);
+            notifySettled();
         }
     }
 
@@ -116,6 +138,7 @@ final class QuestionCard extends DsCard {
         if (pending) {
             pending = false;
             onAnswer.accept(skipAll());
+            notifySettled();
         }
     }
 
@@ -138,6 +161,7 @@ final class QuestionCard extends DsCard {
         collapse(answers, label, tone);
         Telemetry.record(feature);
         onAnswer.accept(answers);
+        notifySettled();
     }
 
     private void collapse(List<Answer> answers, String label, DsPill.Tone tone) {
