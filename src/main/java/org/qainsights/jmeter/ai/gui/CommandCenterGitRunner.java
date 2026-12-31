@@ -34,7 +34,9 @@ import org.apache.jmeter.gui.tree.JMeterTreeModel;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.apache.jmeter.save.SaveService;
 import org.apache.jmeter.services.FileServer;
+import org.apache.jmeter.testelement.TestElement;
 import org.apache.jorphan.collections.HashTree;
+import org.apache.jorphan.collections.ListedHashTree;
 import org.qainsights.jmeter.ai.gui.ds.DsButton;
 import org.qainsights.jmeter.ai.gui.ds.DsDialog;
 import org.qainsights.jmeter.ai.gui.ds.DsScrollPane;
@@ -246,6 +248,8 @@ final class CommandCenterGitRunner {
         return new File(System.getProperty("user.dir", "."));
     }
 
+    private record TestPlanRootState(TestElement element, boolean matchesFile) { }
+
     /** Executes a {@code git ...} command asynchronously and displays output in a Feather Wand dialog. */
     static void runAsync(Component owner, String rawCommand) {
         if (rawCommand == null || rawCommand.isBlank()) {
@@ -253,12 +257,20 @@ final class CommandCenterGitRunner {
         }
         String command = rawCommand.strip();
         String activePlanBefore = currentTestPlanFile();
+        TestElement planRootElementBefore = shouldReloadTestPlan(command)
+                ? captureTestPlanRootElement()
+                : null;
         File capturedStartDir = resolveStartDirectory();
         recordHistory(command);
         EXECUTOR.submit(() -> {
+            TestPlanRootState planRootBefore = planRootElementBefore == null
+                    ? null
+                    : new TestPlanRootState(
+                            planRootElementBefore,
+                            testPlanRootMatchesFile(activePlanBefore, planRootElementBefore));
             CommandResult result = execute(command, capturedStartDir);
             if (result.success() && shouldReloadTestPlan(command)) {
-                reloadTestPlanSilently(activePlanBefore);
+                reloadTestPlanSilently(activePlanBefore, planRootBefore);
             }
             SwingUtilities.invokeLater(() -> showResultDialog(owner, command, result));
         });
@@ -432,7 +444,80 @@ final class CommandCenterGitRunner {
                 || "merge".equals(sub) || "restore".equals(sub) || "reset".equals(sub);
     }
 
-    private static void reloadTestPlanSilently(String expectedPlanPath) {
+    private static TestElement captureTestPlanRootElement() {
+        try {
+            GuiPackage gui = GuiPackage.getInstance();
+            if (gui == null) {
+                return null;
+            }
+            gui.updateCurrentNode();
+            JMeterTreeNode root = testPlanRootNode(gui);
+            return root == null ? null : (TestElement) root.getTestElement().clone();
+        } catch (Exception e) {
+            log.debug("Could not capture pre-Git test plan root state", e);
+            return null;
+        }
+    }
+
+    private static boolean testPlanRootMatchesFile(String planPath, TestElement rootElement) {
+        try {
+            if (planPath == null || planPath.isBlank() || rootElement == null) {
+                return false;
+            }
+            File file = new File(planPath);
+            if (!file.isFile()) {
+                return false;
+            }
+            HashTree diskTree = SaveService.loadTree(file);
+            Object diskRoot = diskTree != null && diskTree.getArray().length > 0
+                    ? diskTree.getArray()[0]
+                    : null;
+            TestElement diskElement = testElementForTreeKey(diskRoot);
+            return diskElement != null && diskElement.equals(rootElement);
+        } catch (Exception e) {
+            log.debug("Could not compare pre-Git test plan root with its file", e);
+            return false;
+        }
+    }
+
+    private static TestElement testElementForTreeKey(Object key) {
+        if (key instanceof JMeterTreeNode node) {
+            return node.getTestElement();
+        }
+        return key instanceof TestElement element ? element : null;
+    }
+
+    private static JMeterTreeNode testPlanRootNode(GuiPackage gui) {
+        JMeterTreeModel model = gui.getTreeModel();
+        if (model == null || model.getTestPlan() == null || model.getTestPlan().getArray().length == 0) {
+            return null;
+        }
+        Object root = model.getTestPlan().getArray()[0];
+        return root instanceof JMeterTreeNode node ? node : null;
+    }
+
+    /**
+     * JMeter's loaded-tree dirty baseline omits the replacement TestPlan root node. Seed only that
+     * root when it matched the pre-Git file and stayed unchanged while Git ran; child nodes keep
+     * their original baselines, so real unsaved edits still block replacement.
+     */
+    private static void seedCleanTestPlanRootBaseline(GuiPackage gui, TestPlanRootState before) {
+        if (before == null || !before.matchesFile()) {
+            return;
+        }
+        JMeterTreeNode root = testPlanRootNode(gui);
+        if (root == null || !before.element().equals(root.getTestElement())) {
+            return;
+        }
+        ListedHashTree rootOnly = new ListedHashTree(root);
+        org.apache.jmeter.gui.action.ActionRouter.getInstance().doActionNow(
+                new java.awt.event.ActionEvent(
+                        rootOnly,
+                        java.awt.event.ActionEvent.ACTION_PERFORMED,
+                        org.apache.jmeter.gui.action.ActionNames.SUB_TREE_LOADED));
+    }
+
+    private static void reloadTestPlanSilently(String expectedPlanPath, TestPlanRootState planRootBefore) {
         if (expectedPlanPath == null || expectedPlanPath.isBlank()) {
             return;
         }
@@ -453,6 +538,7 @@ final class CommandCenterGitRunner {
                 // Flush active editor and run JMeter's real CHECK_DIRTY comparison on the EDT
                 // before deciding whether the plan is clean enough to replace safely.
                 gui.updateCurrentNode();
+                seedCleanTestPlanRootBaseline(gui, planRootBefore);
                 org.apache.jmeter.gui.action.ActionRouter.getInstance().doActionNow(
                         new java.awt.event.ActionEvent(
                                 gui.getMainFrame() != null ? gui.getMainFrame() : new Object(),
