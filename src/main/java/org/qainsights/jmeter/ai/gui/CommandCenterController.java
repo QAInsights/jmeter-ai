@@ -48,6 +48,8 @@ final class CommandCenterController {
     private final Runnable toggleFeatherWand;
     private final Runnable toggleAgentView;
 
+    private static volatile javax.swing.JMenuItem searchMenuItem;
+
     private boolean enabled;
     private KeyEventDispatcher keyDispatcher;
     private JButton toolbarButton;
@@ -69,6 +71,29 @@ final class CommandCenterController {
                 detach();
             }
         });
+    }
+
+    static void registerSearchMenuItem(javax.swing.JMenuItem item) {
+        searchMenuItem = item;
+        CommandCenterController controller = current();
+        syncSearchMenuItem(controller != null ? controller.isEnabled() : CommandCenterConfig.isEnabled());
+    }
+
+    static void syncSearchMenuItem(boolean active) {
+        javax.swing.JMenuItem item = searchMenuItem;
+        if (item == null) {
+            return;
+        }
+        Runnable apply = () -> {
+            item.setVisible(active);
+            item.setEnabled(active);
+            item.setAccelerator(active ? CommandCenterConfig.globalShortcut() : null);
+        };
+        if (SwingUtilities.isEventDispatchThread()) {
+            apply.run();
+        } else {
+            SwingUtilities.invokeLater(apply);
+        }
     }
 
     static CommandCenterController install(
@@ -109,10 +134,8 @@ final class CommandCenterController {
             SwingUtilities.invokeLater(() -> setEnabled(enable));
             return;
         }
-        if (this.enabled == enable) {
-            return;
-        }
         this.enabled = enable;
+        syncSearchMenuItem(enable);
         if (enable) {
             installKeyDispatcher();
             if (CommandCenterConfig.isToolbarButtonEnabled()
@@ -174,13 +197,16 @@ final class CommandCenterController {
         manager.addKeyEventDispatcher(keyDispatcher);
     }
 
-    private boolean isManagedWindow(Window focused) {
+    boolean isManagedWindow(Window focused) {
+        if (focused == null || focused instanceof CommandPalette) {
+            return false;
+        }
         if (focused == frame) {
             return true;
         }
-        // Also allow launching from the floating Feather Wand window, but not from modal dialogs or the palette itself.
-        return !(focused instanceof CommandPalette) && focused.getOwner() == frame
-                && "Feather Wand".equals(focused instanceof java.awt.Dialog d ? d.getTitle() : "");
+        return focused instanceof javax.swing.RootPaneContainer rpc
+                && rpc.getRootPane() != null
+                && Boolean.TRUE.equals(rpc.getRootPane().getClientProperty(FeatherWandWindow.FLOATING_WINDOW_KEY));
     }
 
     static boolean matches(KeyStroke pressed, KeyStroke target) {
@@ -248,6 +274,9 @@ final class CommandCenterController {
 
     /** Opens the unified Command Center anchored to {@code anchor} (or the main JMeter frame). */
     void open(Component anchor) {
+        if (!enabled) {
+            return;
+        }
         if (activePalette != null && activePalette.isDisplayable()) {
             activePalette.dispose();
             activePalette = null;

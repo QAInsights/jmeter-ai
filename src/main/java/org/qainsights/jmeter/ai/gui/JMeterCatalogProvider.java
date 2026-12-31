@@ -68,9 +68,17 @@ final class JMeterCatalogProvider {
             new CategorySpec(MenuFactory.FRAGMENTS, "Fragment"),
             new CategorySpec(MenuFactory.NON_TEST_ELEMENTS, "Non-Test"));
 
+    /** Parameterized actions that require a specific JMenuItem source (never invoke reflectively without one). */
+    private static final Set<String> MENU_SOURCE_ONLY_ACTIONS = Set.of(
+            "open_recent", "remote_start", "remote_stop", "remote_shut", "remote_exit");
+
     record ElementEntry(String name, String className, String categoryKey, String categoryLabel) { }
 
-    record ActionEntry(String title, String actionCommand, String shortcut) { }
+    record ActionEntry(String title, String actionCommand, String shortcut, JMenuItem menuItem) {
+        ActionEntry(String title, String actionCommand, String shortcut) {
+            this(title, actionCommand, shortcut, null);
+        }
+    }
 
     private static List<ElementEntry> cachedElements;
 
@@ -124,57 +132,90 @@ final class JMeterCatalogProvider {
     }
 
     /**
-     * Harvests native JMeter GUI actions from the live {@link JMenuBar} (preserving localized labels
-     * and real accelerators) and supplements with remaining {@link ActionNames} constants.
+     * Harvests native JMeter GUI actions from the live {@link JMenuBar} (preserving localized labels,
+     * real accelerators, and {@link JMenuItem} targets for recent files / remote hosts) and
+     * supplements only with {@link ActionNames} constants not present anywhere in the menu bar.
      */
     static List<ActionEntry> discoverActions(MainFrame mainFrame) {
-        Map<String, ActionEntry> byCommand = new LinkedHashMap<>();
+        return discoverActions(mainFrame != null ? mainFrame.getJMenuBar() : null);
+    }
+
+    static List<ActionEntry> discoverActions(JMenuBar menuBar) {
+        Map<String, ActionEntry> entries = new LinkedHashMap<>();
+        Set<String> seenMenuCommands = new HashSet<>();
         boolean isMac = FeatherWandToolbar.isMac();
-        if (mainFrame != null && mainFrame.getJMenuBar() != null) {
-            harvestMenuBar(mainFrame.getJMenuBar(), byCommand, isMac);
+        if (menuBar != null) {
+            harvestMenuBar(menuBar, entries, seenMenuCommands, isMac);
         }
-        harvestReflectiveActionNames(byCommand);
-        List<ActionEntry> sorted = new ArrayList<>(byCommand.values());
+        harvestReflectiveActionNames(entries, seenMenuCommands);
+        List<ActionEntry> sorted = new ArrayList<>(entries.values());
         sorted.sort(Comparator.comparing(ActionEntry::title, String.CASE_INSENSITIVE_ORDER));
         return sorted;
     }
 
-    private static void harvestMenuBar(JMenuBar bar, Map<String, ActionEntry> out, boolean isMac) {
+    private static void harvestMenuBar(
+            JMenuBar bar, Map<String, ActionEntry> out, Set<String> seenMenuCommands, boolean isMac) {
         for (int i = 0; i < bar.getMenuCount(); i++) {
             JMenu top = bar.getMenu(i);
             if (top == null) {
                 continue;
             }
-            harvestMenu(top, out, isMac);
+            harvestMenu(top, "", out, seenMenuCommands, isMac);
         }
     }
 
-    private static void harvestMenu(JMenu menu, Map<String, ActionEntry> out, boolean isMac) {
+    private static void harvestMenu(
+            JMenu menu, String submenuPrefix, Map<String, ActionEntry> out,
+            Set<String> seenMenuCommands, boolean isMac) {
         for (Component child : menu.getMenuComponents()) {
             if (child instanceof JMenu sub) {
                 // Skip Look & Feel / Language submenus that flood the palette with 50+ items.
                 String cmd = sub.getActionCommand();
                 if (!"laf".equalsIgnoreCase(cmd) && !"change_language".equalsIgnoreCase(cmd)) {
-                    harvestMenu(sub, out, isMac);
+                    String subName = cleanMenuText(sub.getText());
+                    String nextPrefix = subName.isEmpty() ? submenuPrefix
+                            : (submenuPrefix.isEmpty() ? subName + ": " : submenuPrefix + subName + ": ");
+                    harvestMenu(sub, nextPrefix, out, seenMenuCommands, isMac);
                 }
-            } else if (child instanceof JMenuItem item && item.isEnabled()) {
+            } else if (child instanceof JMenuItem item) {
                 String cmd = item.getActionCommand();
-                String text = item.getText();
-                if (cmd == null || cmd.isBlank() || text == null || text.isBlank()) {
+                if (cmd == null || cmd.isBlank()) {
                     continue;
                 }
-                if (IGNORED_ACTIONS.contains(cmd) || isFeatherWandMenuItem(item)) {
+                // Record every menu-bar command (enabled OR disabled) so reflective discovery
+                // never re-adds a command that JMeter intentionally disabled (e.g. Start while running).
+                seenMenuCommands.add(cmd);
+                if (!item.isEnabled()) {
+                    continue;
+                }
+                String text = cleanMenuText(item.getText());
+                if (text.isEmpty() || IGNORED_ACTIONS.contains(cmd) || isFeatherWandMenuItem(item)) {
                     continue;
                 }
                 KeyStroke accel = item.getAccelerator();
                 String shortcut = accel != null ? CommandCenterConfig.formatShortcut(accel, isMac) : "";
-                String cleaned = text.strip();
-                if (cleaned.endsWith("...") || cleaned.endsWith("\u2026")) {
-                    cleaned = cleaned.replaceAll("(\\.\\.\\.|\\u2026)$", "").strip();
-                }
-                out.putIfAbsent(cmd, new ActionEntry(cleaned, cmd, shortcut));
+                boolean parameterized = MENU_SOURCE_ONLY_ACTIONS.contains(cmd)
+                        || (!submenuPrefix.isEmpty() && item.getName() != null && !item.getName().isBlank());
+                String displayTitle = parameterized && !submenuPrefix.isEmpty()
+                        ? submenuPrefix + text
+                        : text;
+                String identity = parameterized
+                        ? cmd + "::" + (item.getName() != null ? item.getName() : "") + "::" + displayTitle
+                        : cmd;
+                out.putIfAbsent(identity, new ActionEntry(displayTitle, cmd, shortcut, item));
             }
         }
+    }
+
+    private static String cleanMenuText(String text) {
+        if (text == null || text.isBlank()) {
+            return "";
+        }
+        String cleaned = text.strip();
+        if (cleaned.endsWith("...") || cleaned.endsWith("\u2026")) {
+            cleaned = cleaned.replaceAll("(\\.\\.\\.|\\u2026)$", "").strip();
+        }
+        return cleaned;
     }
 
     private static boolean isFeatherWandMenuItem(JMenuItem item) {
@@ -182,20 +223,24 @@ final class JMeterCatalogProvider {
         return pkg.startsWith("org.qainsights.jmeter.ai.");
     }
 
-    private static void harvestReflectiveActionNames(Map<String, ActionEntry> out) {
+    private static void harvestReflectiveActionNames(
+            Map<String, ActionEntry> out, Set<String> seenMenuCommands) {
         try {
-            Set<String> seen = new HashSet<>(out.keySet());
             for (Field field : ActionNames.class.getDeclaredFields()) {
                 int mods = field.getModifiers();
                 if (Modifier.isPublic(mods) && Modifier.isStatic(mods) && Modifier.isFinal(mods)
                         && field.getType() == String.class) {
                     String cmd = (String) field.get(null);
-                    if (cmd == null || cmd.isBlank() || IGNORED_ACTIONS.contains(cmd) || seen.contains(cmd)) {
+                    if (cmd == null || cmd.isBlank()
+                            || IGNORED_ACTIONS.contains(cmd)
+                            || MENU_SOURCE_ONLY_ACTIONS.contains(cmd)
+                            || seenMenuCommands.contains(cmd)
+                            || out.containsKey(cmd)) {
                         continue;
                     }
                     String title = humanizeActionCommand(cmd);
-                    out.put(cmd, new ActionEntry(title, cmd, ""));
-                    seen.add(cmd);
+                    out.put(cmd, new ActionEntry(title, cmd, "", null));
+                    seenMenuCommands.add(cmd);
                 }
             }
         } catch (Exception e) {
@@ -269,11 +314,19 @@ final class JMeterCatalogProvider {
                     icon,
                     () -> {
                         try {
-                            ActionRouter.getInstance().doActionNow(
-                                    new ActionEvent(
-                                            mainFrame != null ? mainFrame : new Object(),
-                                            ActionEvent.ACTION_PERFORMED,
-                                            entry.actionCommand()));
+                            if (entry.menuItem() != null) {
+                                // Re-check enabled state at execution time and click the real JMenuItem
+                                // so LoadRecentProject / RemoteStart receive their expected event source.
+                                if (entry.menuItem().isEnabled()) {
+                                    entry.menuItem().doClick(0);
+                                }
+                            } else {
+                                ActionRouter.getInstance().doActionNow(
+                                        new ActionEvent(
+                                                mainFrame != null ? mainFrame : new Object(),
+                                                ActionEvent.ACTION_PERFORMED,
+                                                entry.actionCommand()));
+                            }
                         } catch (Exception e) {
                             log.warn("Failed to run JMeter action '{}'", entry.actionCommand(), e);
                         }

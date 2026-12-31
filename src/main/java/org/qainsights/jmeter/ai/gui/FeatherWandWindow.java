@@ -174,10 +174,13 @@ final class FeatherWandWindow {
         }
     }
 
+    static final String FLOATING_WINDOW_KEY = "feather-wand-floating-window";
+
     private void popOut() {
         floating = new JDialog(main, "Feather Wand", Dialog.ModalityType.MODELESS);
         floating.setUndecorated(false);
         floating.getRootPane().setWindowDecorationStyle(JRootPane.NONE);
+        floating.getRootPane().putClientProperty(FLOATING_WINDOW_KEY, Boolean.TRUE);
         floating.setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
         floating.setContentPane(panel);
         panel.configurePanelPlacement(this::togglePlacement, this::toggleView, true);

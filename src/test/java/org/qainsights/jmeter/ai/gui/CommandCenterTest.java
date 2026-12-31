@@ -180,6 +180,92 @@ class CommandCenterTest {
         assertEquals("Zoom In", JMeterCatalogProvider.humanizeActionCommand("zoom_in"));
     }
 
+    @Test
+    void disabledMenuActionIsNotReAddedReflectively() {
+        javax.swing.JMenuBar bar = new javax.swing.JMenuBar();
+        javax.swing.JMenu run = new javax.swing.JMenu("Run");
+        javax.swing.JMenuItem start = new javax.swing.JMenuItem("Start");
+        start.setActionCommand(org.apache.jmeter.gui.action.ActionNames.ACTION_START);
+        start.setEnabled(false);
+        javax.swing.JMenuItem stop = new javax.swing.JMenuItem("Stop");
+        stop.setActionCommand(org.apache.jmeter.gui.action.ActionNames.ACTION_STOP);
+        stop.setEnabled(true);
+        run.add(start);
+        run.add(stop);
+        bar.add(run);
+
+        List<JMeterCatalogProvider.ActionEntry> actions = JMeterCatalogProvider.discoverActions(bar);
+        assertFalse(actions.stream().anyMatch(
+                a -> org.apache.jmeter.gui.action.ActionNames.ACTION_START.equals(a.actionCommand())),
+                "Disabled Start menu item must not be re-added by reflective discovery");
+        assertTrue(actions.stream().anyMatch(
+                a -> org.apache.jmeter.gui.action.ActionNames.ACTION_STOP.equals(a.actionCommand())));
+    }
+
+    @Test
+    void recentFilesAndRemoteHostsPreserveDistinctMenuItems() {
+        javax.swing.JMenuBar bar = new javax.swing.JMenuBar();
+        javax.swing.JMenu file = new javax.swing.JMenu("File");
+        javax.swing.JMenu recent = new javax.swing.JMenu("Open Recent");
+        javax.swing.JMenuItem planA = new javax.swing.JMenuItem("plan-a.jmx");
+        planA.setName("0");
+        planA.setActionCommand("open_recent");
+        javax.swing.JMenuItem planB = new javax.swing.JMenuItem("plan-b.jmx");
+        planB.setName("1");
+        planB.setActionCommand("open_recent");
+        recent.add(planA);
+        recent.add(planB);
+        file.add(recent);
+        bar.add(file);
+
+        List<JMeterCatalogProvider.ActionEntry> actions = JMeterCatalogProvider.discoverActions(bar);
+        List<JMeterCatalogProvider.ActionEntry> recents = actions.stream()
+                .filter(a -> "open_recent".equals(a.actionCommand()))
+                .toList();
+        assertEquals(2, recents.size());
+        assertSame(planA, recents.get(0).menuItem());
+        assertSame(planB, recents.get(1).menuItem());
+        assertEquals("Open Recent: plan-a.jmx", recents.get(0).title());
+        assertEquals("Open Recent: plan-b.jmx", recents.get(1).title());
+    }
+
+    @Test
+    void gitSuggestionResolutionRunsConcreteCommandAndDetectsTemplates() {
+        CommandPalette.Command concrete = CommandPalette.Command.git(
+                "git jmeter-snapshot — Commit snapshot", "git jmeter-snapshot", SettingsIcon.SERVER, () -> { });
+        CommandPalette.Command template = CommandPalette.Command.git(
+                "git switch <branch> — Switch branch", "git switch <branch>", SettingsIcon.SERVER, () -> { });
+
+        assertEquals("git jmeter-snapshot", CommandPalette.resolveGitCommand("git jmeter", concrete));
+        assertNull(CommandPalette.resolveGitCommand("git switch", template));
+        assertTrue(CommandPalette.isGitTemplate("git commit -m \"message\""));
+    }
+
+    @Test
+    void gitProcessTimesOutCleanlyWithoutBlocking() {
+        CommandCenterGitRunner.CommandResult res = CommandCenterGitRunner.runProcess(
+                tempDir.toFile(), List.of("sh", "-c", "sleep 5"), 1);
+        assertFalse(res.success());
+        assertTrue(res.output().contains("timed out"));
+    }
+
+    @Test
+    void searchMenuItemSyncsLiveEnableToggle() throws Exception {
+        javax.swing.JMenuItem item = new javax.swing.JMenuItem("Command Center (Super Key)");
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            CommandCenterController.registerSearchMenuItem(item);
+            CommandCenterController.syncSearchMenuItem(false);
+        });
+        assertFalse(item.isVisible());
+        assertFalse(item.isEnabled());
+        assertNull(item.getAccelerator());
+
+        javax.swing.SwingUtilities.invokeAndWait(() -> CommandCenterController.syncSearchMenuItem(true));
+        assertTrue(item.isVisible());
+        assertTrue(item.isEnabled());
+        assertNotNull(item.getAccelerator());
+    }
+
     private static <T> T findFirst(java.awt.Container root, Class<T> type) {
         for (java.awt.Component comp : root.getComponents()) {
             if (type.isInstance(comp)) {

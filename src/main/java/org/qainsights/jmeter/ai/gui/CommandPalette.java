@@ -243,6 +243,10 @@ final class CommandPalette extends JDialog {
                 refresh();
             }
         });
+        if (unifiedMode) {
+            // Allow Tab to toggle multi-select basket items; non-element rows transfer focus explicitly.
+            search.setFocusTraversalKeysEnabled(false);
+        }
         search.addKeyListener(new KeyAdapter() {
             @Override
             public void keyPressed(KeyEvent e) {
@@ -267,10 +271,14 @@ final class CommandPalette extends JDialog {
                     case KeyEvent.VK_PAGE_DOWN -> move(MAX_VISIBLE_ROWS);
                     case KeyEvent.VK_PAGE_UP -> move(-MAX_VISIBLE_ROWS);
                     case KeyEvent.VK_TAB -> {
-                        if (unifiedMode && toggleSelectedInBasket()) {
-                            e.consume();
+                        if (!unifiedMode) {
+                            return;
                         }
-                        return;
+                        if (e.isShiftDown()) {
+                            search.transferFocusBackward();
+                        } else if (!toggleSelectedInBasket()) {
+                            search.transferFocus();
+                        }
                     }
                     default -> {
                         return;
@@ -680,21 +688,48 @@ final class CommandPalette extends JDialog {
         list.ensureIndexIsVisible(index);
     }
 
+    /**
+     * Resolves what to do when activating a Git suggestion row:
+     * returns the concrete command to run, or {@code null} if the suggestion is a template with
+     * placeholders that should be inserted into the search box for editing.
+     */
+    static String resolveGitCommand(String typed, Command selectedCommand) {
+        if (selectedCommand != null && selectedCommand.kind() == Kind.GIT) {
+            String candidate = selectedCommand.aliases();
+            if (isGitTemplate(candidate)) {
+                return null;
+            }
+            if (!candidate.isEmpty()) {
+                return candidate;
+            }
+        }
+        return typed;
+    }
+
+    static boolean isGitTemplate(String command) {
+        return command != null && (command.contains("<") || command.contains("\"message\""));
+    }
+
     private void runSelected() {
         int copies = (Integer) countSpinner.getValue();
         String typed = search.getText() == null ? "" : search.getText().strip();
 
-        // Direct custom git command execution (e.g. "git commit -m 'fix'")
-        if (unifiedMode && typed.toLowerCase(Locale.ROOT).startsWith("git ") && typed.length() > 4) {
+        // Git command execution: run concrete selected suggestion, or insert template for editing.
+        if (unifiedMode && CommandCenterGitRunner.isGitQuery(typed)) {
             Match selected = list.getSelectedValue();
-            boolean isPlaceholder = selected != null && selected.command().aliases().contains("<");
-            String toRun = (selected != null && !isPlaceholder && selected.command().kind() == Kind.GIT
-                    && selected.command().aliases().equalsIgnoreCase(typed))
-                    ? selected.command().aliases()
-                    : typed;
-            dispose();
-            SwingUtilities.invokeLater(() -> CommandCenterGitRunner.runAsync(getOwner(), toRun));
-            return;
+            Command selectedCmd = selected != null ? selected.command() : null;
+            String toRun = resolveGitCommand(typed, selectedCmd);
+            if (toRun == null && selectedCmd != null) {
+                search.setText(selectedCmd.aliases());
+                search.setCaretPosition(search.getText().length());
+                search.requestFocusInWindow();
+                return;
+            }
+            if (toRun != null && toRun.toLowerCase(Locale.ROOT).startsWith("git ") && toRun.length() > 4) {
+                dispose();
+                SwingUtilities.invokeLater(() -> CommandCenterGitRunner.runAsync(getOwner(), toRun));
+                return;
+            }
         }
 
         // Pro multi-element basket insertion
@@ -781,6 +816,10 @@ final class CommandPalette extends JDialog {
             Command value = match.command();
             boolean inBasket = basket.contains(value);
             title.setIcon(value.icon());
+            boolean useHtmlHighlight = !inBasket && !match.positions().isEmpty();
+            // Disable Swing HTML parsing for all plain-text titles so untrusted test plan names
+            // (e.g. "<html><img src=...>") can never trigger HTML rendering or external requests.
+            title.putClientProperty("html.disable", useHtmlHighlight ? Boolean.FALSE : Boolean.TRUE);
             String rendered = inBasket ? "\u2713 " + value.title() : match.displayTitle();
             title.setText(rendered);
             title.setForeground(inBasket ? ThemeColors.accent() : ThemeColors.foreground());
@@ -793,8 +832,8 @@ final class CommandPalette extends JDialog {
             keycap.setText(value.shortcut());
             keycap.setVisible(!value.shortcut().isEmpty());
 
-            if (!inBasket && !match.positions().isEmpty() && list.getWidth() > 0
-                    && getPreferredSize().width > list.getWidth()) {
+            if (useHtmlHighlight && list.getWidth() > 0 && getPreferredSize().width > list.getWidth()) {
+                title.putClientProperty("html.disable", Boolean.TRUE);
                 title.setText(value.title());
             }
             getAccessibleContext().setAccessibleName(

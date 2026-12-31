@@ -88,18 +88,18 @@ public class AiMenuCreator implements MenuCreator {
                 return new JMenuItem[0];
             }
         } else if (location == MENU_LOCATION.SEARCH) {
-            if (!CommandCenterConfig.isEnabled() || CommandCenterConfig.isStandaloneSuperKeyPresent()) {
+            if (CommandCenterConfig.isStandaloneSuperKeyPresent()) {
                 return new JMenuItem[0];
             }
             JMenuItem item = new JMenuItem("Command Center (Super Key)");
             item.setActionCommand(CommandCenterController.ACTION_CMD);
-            item.setAccelerator(CommandCenterConfig.globalShortcut());
             item.addActionListener(e -> {
                 CommandCenterController controller = CommandCenterController.current();
-                if (controller != null) {
+                if (controller != null && controller.isEnabled()) {
                     controller.open(null);
                 }
             });
+            CommandCenterController.registerSearchMenuItem(item);
             return new JMenuItem[] { item };
         } else {
             return new JMenuItem[0];

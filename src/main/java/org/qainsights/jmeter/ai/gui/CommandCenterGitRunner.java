@@ -230,14 +230,24 @@ final class CommandCenterGitRunner {
             return;
         }
         String command = rawCommand.strip();
+        String activePlanBefore = currentTestPlanFile();
         recordHistory(command);
         EXECUTOR.submit(() -> {
             CommandResult result = execute(command);
             if (result.success() && shouldReloadTestPlan(command)) {
-                reloadTestPlanSilently();
+                reloadTestPlanSilently(activePlanBefore);
             }
             SwingUtilities.invokeLater(() -> showResultDialog(owner, command, result));
         });
+    }
+
+    private static String currentTestPlanFile() {
+        try {
+            GuiPackage gui = GuiPackage.getInstance();
+            return gui == null ? null : gui.getTestPlanFile();
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     record CommandResult(boolean success, String output) { }
@@ -305,30 +315,55 @@ final class CommandCenterGitRunner {
         }
     }
 
-    private static CommandResult runProcess(File workDir, List<String> args) {
+    static CommandResult runProcess(File workDir, List<String> args) {
+        return runProcess(workDir, args, TIMEOUT_SECONDS);
+    }
+
+    static CommandResult runProcess(File workDir, List<String> args, long timeoutSeconds) {
         try {
             ProcessBuilder pb = new ProcessBuilder(args);
             pb.directory(workDir);
             pb.redirectErrorStream(true);
+            pb.environment().put("GIT_TERMINAL_PROMPT", "0");
             Process process = pb.start();
+            // Close stdin immediately so non-interactive git commands never block waiting for input.
+            try {
+                process.getOutputStream().close();
+            } catch (Exception ignored) {
+            }
+
             StringBuilder out = new StringBuilder();
-            try (BufferedReader reader = new BufferedReader(
-                    new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
-                String line;
-                while ((line = reader.readLine()) != null) {
-                    if (out.length() > 0) {
-                        out.append('\n');
+            Thread drainer = new Thread(() -> {
+                try (BufferedReader reader = new BufferedReader(
+                        new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = reader.readLine()) != null) {
+                        synchronized (out) {
+                            if (out.length() > 0) {
+                                out.append('\n');
+                            }
+                            out.append(line);
+                        }
                     }
-                    out.append(line);
+                } catch (Exception ignored) {
                 }
-            }
-            boolean finished = process.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            }, "FeatherWand-Git-Output");
+            drainer.setDaemon(true);
+            drainer.start();
+
+            boolean finished = process.waitFor(timeoutSeconds, TimeUnit.SECONDS);
             if (!finished) {
+                process.descendants().forEach(ProcessHandle::destroyForcibly);
                 process.destroyForcibly();
-                return new CommandResult(false, "Git command timed out after " + TIMEOUT_SECONDS + "s.");
+                drainer.join(1000);
+                return new CommandResult(false, "Git command timed out after " + timeoutSeconds + "s.");
             }
+            drainer.join(2000);
             int code = process.exitValue();
-            String text = out.toString().strip();
+            String text;
+            synchronized (out) {
+                text = out.toString().strip();
+            }
             if (text.isEmpty()) {
                 text = code == 0 ? "Done (no output)." : "Git exited with code " + code + ".";
             }
@@ -348,27 +383,42 @@ final class CommandCenterGitRunner {
                 || "merge".equals(sub) || "restore".equals(sub) || "reset".equals(sub);
     }
 
-    private static void reloadTestPlanSilently() {
-        GuiPackage gui = GuiPackage.getInstance();
-        if (gui == null || gui.isDirty()) {
-            return;
-        }
-        String path = gui.getTestPlanFile();
-        if (path == null || path.isBlank()) {
-            return;
-        }
-        File file = new File(path);
-        if (!file.isFile()) {
-            return;
-        }
-        try {
-            String base = FileServer.getFileServer().getBaseDir();
-            FileServer.getFileServer().setBasedir(base);
-        } catch (IllegalStateException running) {
+    private static void reloadTestPlanSilently(String expectedPlanPath) {
+        if (expectedPlanPath == null || expectedPlanPath.isBlank()) {
             return;
         }
         SwingUtilities.invokeLater(() -> {
             try {
+                GuiPackage gui = GuiPackage.getInstance();
+                if (gui == null) {
+                    return;
+                }
+                String currentPath = gui.getTestPlanFile();
+                if (!expectedPlanPath.equals(currentPath)) {
+                    return;
+                }
+                File file = new File(currentPath);
+                if (!file.isFile()) {
+                    return;
+                }
+                // Flush active editor and run JMeter's real CHECK_DIRTY comparison on the EDT
+                // before deciding whether the plan is clean enough to replace safely.
+                gui.updateCurrentNode();
+                org.apache.jmeter.gui.action.ActionRouter.getInstance().doActionNow(
+                        new java.awt.event.ActionEvent(
+                                gui.getMainFrame() != null ? gui.getMainFrame() : new Object(),
+                                java.awt.event.ActionEvent.ACTION_PERFORMED,
+                                org.apache.jmeter.gui.action.ActionNames.CHECK_DIRTY));
+                if (gui.isDirty()) {
+                    log.info("Skipping test plan auto-reload after Git command because unsaved edits exist");
+                    return;
+                }
+                try {
+                    String base = FileServer.getFileServer().getBaseDir();
+                    FileServer.getFileServer().setBasedir(base);
+                } catch (IllegalStateException running) {
+                    return;
+                }
                 HashTree loaded = SaveService.loadTree(file);
                 if (loaded == null) {
                     return;
