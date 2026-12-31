@@ -396,6 +396,24 @@ class CommandCenterTest {
     }
 
     @Test
+    void enabledTrueRepresentationDoesNotCountAsAGitReloadEdit() {
+        org.apache.jmeter.threads.ThreadGroup explicit = new org.apache.jmeter.threads.ThreadGroup();
+        org.apache.jmeter.threads.ThreadGroup implicit = new org.apache.jmeter.threads.ThreadGroup();
+        explicit.setProperty(new org.apache.jmeter.testelement.property.BooleanProperty(
+                org.apache.jmeter.testelement.TestElement.ENABLED, true));
+
+        assertFalse(explicit.equals(implicit));
+        assertTrue(CommandCenterGitRunner.equalsIgnoringEnabledRepresentation(explicit, implicit));
+        assertTrue(CommandCenterGitRunner.equalsIgnoringEnabledRepresentation(implicit, explicit));
+
+        org.apache.jmeter.threads.ThreadGroup disabled = new org.apache.jmeter.threads.ThreadGroup();
+        disabled.setProperty(new org.apache.jmeter.testelement.property.BooleanProperty(
+                org.apache.jmeter.testelement.TestElement.ENABLED, false));
+        assertFalse(CommandCenterGitRunner.equalsIgnoringEnabledRepresentation(disabled, implicit),
+                "A real enabled-state change must still count as an edit");
+    }
+
+    @Test
     void gitProcessTimesOutCleanlyWithoutBlocking() {
         CommandCenterGitRunner.CommandResult res = CommandCenterGitRunner.runProcess(
                 tempDir.toFile(), List.of("sh", "-c", "sleep 5"), 1);

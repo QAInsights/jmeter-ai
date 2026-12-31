@@ -517,6 +517,73 @@ final class CommandCenterGitRunner {
                         org.apache.jmeter.gui.action.ActionNames.SUB_TREE_LOADED));
     }
 
+    /**
+     * JMeter writeback can remove an explicit {@code TestElement.enabled=true} property even though
+     * the element is still enabled. Treat that representation-only difference as clean, while every
+     * missing node or real property/value difference remains a user edit that blocks replacement.
+     */
+    private static boolean hasOnlyBenignDirtyDifferences(GuiPackage gui) {
+        try {
+            org.apache.jmeter.gui.action.Command command = org.apache.jmeter.gui.action.ActionRouter.getInstance()
+                    .getAction(org.apache.jmeter.gui.action.ActionNames.CHECK_DIRTY,
+                            "org.apache.jmeter.gui.action.CheckDirty");
+            if (command == null) {
+                return false;
+            }
+            java.lang.reflect.Field field = command.getClass().getDeclaredField("previousGuiItems");
+            field.setAccessible(true);
+            java.util.Map<?, ?> baseline = (java.util.Map<?, ?>) field.get(command);
+            boolean[] onlyBenign = {true};
+            gui.getTreeModel().getTestPlan().traverse(new org.apache.jorphan.collections.HashTreeTraverser() {
+                @Override
+                public void addNode(Object node, HashTree subTree) {
+                    if (!onlyBenign[0] || !(node instanceof JMeterTreeNode treeNode)) {
+                        return;
+                    }
+                    Object saved = baseline.get(treeNode);
+                    if (!(saved instanceof TestElement savedElement)
+                            || !equalsIgnoringEnabledRepresentation(savedElement, treeNode.getTestElement())) {
+                        onlyBenign[0] = false;
+                    }
+                }
+
+                @Override
+                public void subtractNode() {
+                }
+
+                @Override
+                public void processPath() {
+                }
+            });
+            return onlyBenign[0];
+        } catch (Exception e) {
+            log.debug("Could not inspect dirty baseline differences", e);
+            return false;
+        }
+    }
+
+    static boolean equalsIgnoringEnabledRepresentation(TestElement baseline, TestElement current) {
+        if (baseline == null || current == null) {
+            return false;
+        }
+        if (baseline.equals(current)) {
+            return true;
+        }
+        TestElement normalizedBaseline = (TestElement) baseline.clone();
+        TestElement normalizedCurrent = (TestElement) current.clone();
+        removeEnabledTrue(normalizedBaseline);
+        removeEnabledTrue(normalizedCurrent);
+        return normalizedBaseline.equals(normalizedCurrent);
+    }
+
+    private static void removeEnabledTrue(TestElement element) {
+        org.apache.jmeter.testelement.property.JMeterProperty enabled =
+                element.getPropertyOrNull(TestElement.ENABLED);
+        if (enabled != null && Boolean.TRUE.equals(enabled.getObjectValue())) {
+            element.removeProperty(TestElement.ENABLED);
+        }
+    }
+
     private static void reloadTestPlanSilently(String expectedPlanPath, TestPlanRootState planRootBefore) {
         if (expectedPlanPath == null || expectedPlanPath.isBlank()) {
             return;
@@ -544,7 +611,7 @@ final class CommandCenterGitRunner {
                                 gui.getMainFrame() != null ? gui.getMainFrame() : new Object(),
                                 java.awt.event.ActionEvent.ACTION_PERFORMED,
                                 org.apache.jmeter.gui.action.ActionNames.CHECK_DIRTY));
-                if (gui.isDirty()) {
+                if (gui.isDirty() && !hasOnlyBenignDirtyDifferences(gui)) {
                     log.info("Skipping test plan auto-reload after Git command because unsaved edits exist");
                     return;
                 }
