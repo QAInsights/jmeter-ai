@@ -68,7 +68,7 @@ import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
 final class CommandPalette extends JDialog {
 
     private static final Pattern GIT_TEMPLATE_PLACEHOLDER =
-            Pattern.compile("(?<!\\S)<[A-Za-z][A-Za-z0-9_-]*>(?!\\S)");
+            Pattern.compile("<[A-Za-z][A-Za-z0-9_-]*>");
 
     enum Kind {
         FEATHER_WAND,
@@ -1093,8 +1093,15 @@ final class CommandPalette extends JDialog {
     }
 
     static boolean isGitTemplate(String command) {
-        return command != null && (GIT_TEMPLATE_PLACEHOLDER.matcher(command).find()
-                || command.contains("\"message\""));
+        if (command == null) {
+            return false;
+        }
+        for (String token : CommandCenterGitRunner.tokenize(command)) {
+            if (GIT_TEMPLATE_PLACEHOLDER.matcher(token).matches()) {
+                return true;
+            }
+        }
+        return command.contains("\"message\"");
     }
 
     private void runSelected() {
