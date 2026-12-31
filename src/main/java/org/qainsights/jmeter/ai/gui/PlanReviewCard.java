@@ -555,6 +555,10 @@ final class PlanReviewCard extends DsCard {
         actions.repaint();
     }
 
+    boolean hasUndoAvailable() {
+        return undoButton.getParent() != null;
+    }
+
     private void collapse(String title, java.util.function.Supplier<java.awt.Color> status) {
         stopWaiting();
         setTitle(title);

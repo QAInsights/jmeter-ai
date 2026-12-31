@@ -119,6 +119,11 @@ public final class ConversationTracker {
         return sessionId;
     }
 
+    /** The current title of the active session, or empty if untitled. */
+    public synchronized String title() {
+        return title;
+    }
+
     /** The live history list (legacy contract - see class javadoc). */
     public List<String> history() {
         return history;

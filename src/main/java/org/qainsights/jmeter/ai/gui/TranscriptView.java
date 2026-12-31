@@ -633,6 +633,15 @@ class TranscriptView extends JPanel implements javax.swing.Scrollable {
         relayout(card);
     }
 
+    boolean hasAvailablePlanReviewUndo() {
+        for (Component child : getComponents()) {
+            if (child instanceof PlanReviewCard card && card.hasUndoAvailable()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     void addQuestionCard(QuestionCard card) {
         dismissWelcome();
         card.applyFont(baseFont);
