@@ -21,6 +21,7 @@ import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import javax.swing.BorderFactory;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
@@ -62,6 +63,14 @@ final class CommandCenterGitRunner {
         t.setDaemon(true);
         return t;
     });
+    private static final AtomicBoolean CLEAN_PLAN_TRACKING_REGISTERED = new AtomicBoolean();
+    private static volatile CleanTestPlanBaseline cleanTestPlanBaseline;
+
+    private record CleanTestPlanBaseline(
+            String path,
+            long lastModified,
+            long length,
+            HashTree tree) { }
 
     record GitSuggestion(String command, String description) {
         String displayText() {
@@ -265,13 +274,105 @@ final class CommandCenterGitRunner {
                     ? null
                     : new TestPlanSnapshot(
                             planTreeBefore,
-                            testPlanMatchesFile(activePlanBefore, planTreeBefore));
+                            testPlanUnmodifiedSinceLoad(activePlanBefore, planTreeBefore));
             CommandResult result = execute(command, capturedStartDir);
             if (result.success() && shouldReloadTestPlan(command)) {
                 reloadTestPlanSilently(activePlanBefore, planBefore);
             }
             SwingUtilities.invokeLater(() -> showResultDialog(owner, command, result));
         });
+    }
+
+    /** Tracks JMeter's post-load/save plan state so GUI writeback defaults are not mistaken for edits. */
+    static void registerCleanPlanTracking() {
+        if (!CLEAN_PLAN_TRACKING_REGISTERED.compareAndSet(false, true)) {
+            return;
+        }
+        try {
+            GuiPackage gui = GuiPackage.getInstance();
+            if (gui == null) {
+                CLEAN_PLAN_TRACKING_REGISTERED.set(false);
+                return;
+            }
+            gui.addTestPlanListener(new org.apache.jmeter.gui.TestPlanListener() {
+                @Override
+                public void beforeTestPlanCleared() {
+                    cleanTestPlanBaseline = null;
+                }
+
+                @Override
+                public void afterTestPlanCleared() {
+                    if (gui.getTestPlanFile() == null) {
+                        cleanTestPlanBaseline = null;
+                    }
+                }
+
+                @Override
+                public void testPlanLoaded() {
+                    // Startup sets the file name before inserting the loaded tree; SUB_TREE_LOADED
+                    // is the reliable completion signal and is handled below.
+                }
+            });
+            org.apache.jmeter.gui.action.ActionRouter router = org.apache.jmeter.gui.action.ActionRouter.getInstance();
+            router.addPreActionListener(
+                    org.apache.jmeter.gui.action.Save.class,
+                    event -> {
+                        if (org.apache.jmeter.gui.action.ActionNames.SAVE.equals(event.getActionCommand())
+                                || org.apache.jmeter.gui.action.ActionNames.SAVE_ALL_AS
+                                        .equals(event.getActionCommand())) {
+                            cleanTestPlanBaseline = null;
+                        }
+                    });
+            router.addPostActionListener(
+                    org.apache.jmeter.gui.action.CheckDirty.class,
+                    event -> {
+                        if (org.apache.jmeter.gui.action.ActionNames.SUB_TREE_SAVED.equals(event.getActionCommand())
+                                || org.apache.jmeter.gui.action.ActionNames.SUB_TREE_LOADED
+                                        .equals(event.getActionCommand())) {
+                            // Loading queues an EDIT for the Test Plan before this event and a second
+                            // EDIT for the first child after it. The nested invokeLater therefore runs
+                            // after both selection writebacks instead of between them.
+                            SwingUtilities.invokeLater(() -> SwingUtilities.invokeLater(
+                                    () -> captureCleanTestPlanBaseline(GuiPackage.getInstance())));
+                        }
+                    });
+        } catch (RuntimeException e) {
+            CLEAN_PLAN_TRACKING_REGISTERED.set(false);
+            log.debug("Could not register clean test plan tracking", e);
+        }
+    }
+
+    private static void captureCleanTestPlanBaseline(GuiPackage gui) {
+        if (gui == null || gui.getTreeModel() == null) {
+            cleanTestPlanBaseline = null;
+            return;
+        }
+        String path = gui.getTestPlanFile();
+        if (path == null || path.isBlank()) {
+            cleanTestPlanBaseline = null;
+            return;
+        }
+        File file = new File(path);
+        cleanTestPlanBaseline = new CleanTestPlanBaseline(
+                path,
+                file.isFile() ? file.lastModified() : -1L,
+                file.isFile() ? file.length() : -1L,
+                snapshotTestPlanTree(gui));
+    }
+
+    private static boolean testPlanUnmodifiedSinceLoad(String planPath, HashTree currentTree) {
+        CleanTestPlanBaseline baseline = cleanTestPlanBaseline;
+        if (baseline != null && baseline.path().equals(planPath) && baselineFileUnchanged(baseline)) {
+            return testPlanTreesEquivalent(baseline.tree(), currentTree);
+        }
+        return testPlanMatchesFile(planPath, currentTree);
+    }
+
+    private static boolean baselineFileUnchanged(CleanTestPlanBaseline baseline) {
+        File file = new File(baseline.path());
+        return file.isFile()
+                && file.lastModified() == baseline.lastModified()
+                && file.length() == baseline.length();
     }
 
     private static String currentTestPlanFile() {
@@ -620,6 +721,7 @@ final class CommandCenterGitRunner {
                                 org.apache.jmeter.gui.action.ActionNames.ADD_ALL));
                 gui.setTestPlanFile(file.getAbsolutePath());
                 gui.setDirty(false);
+                captureCleanTestPlanBaseline(gui);
                 if (gui.getTreeListener() != null) {
                     JTree tree = gui.getTreeListener().getJTree();
                     if (tree != null && tree.getRowCount() > 0) {

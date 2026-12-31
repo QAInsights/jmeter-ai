@@ -112,6 +112,7 @@ final class CommandCenterController {
                 frame, chatCommandsSupplier, toggleFeatherWand, toggleAgentView);
         frame.getRootPane().putClientProperty(CLIENT_KEY, controller);
         controller.setEnabled(CommandCenterConfig.isEnabled());
+        CommandCenterGitRunner.registerCleanPlanTracking();
         // Pre-warm JMeter element discovery off the EDT so the first Ctrl+K opens instantaneously.
         Thread warm = new Thread(JMeterCatalogProvider::discoverElements, "FeatherWand-CommandCenter-Warmup");
         warm.setDaemon(true);
