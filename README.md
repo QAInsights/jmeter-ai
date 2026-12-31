@@ -16,6 +16,17 @@ Check your plan locally with [Workload Preflight](#workload-preflight), extract 
 [![License](https://img.shields.io/badge/license-MIT-green?style=flat-square)](LICENSE)
 [![Stars](https://img.shields.io/github/stars/QAInsights/jmeter-ai?style=flat-square&logo=github)](https://github.com/QAInsights/jmeter-ai)
 
+<p>
+  <a href="https://jmeter-plugins.org/wiki/PluginsManager/#installation-and-usage">
+    <picture>
+      <source media="(prefers-color-scheme: dark)"
+              srcset="https://jmeter-plugins.org/img/badges/jmeter-plugins-manager-store-dark.svg">
+      <img src="https://jmeter-plugins.org/img/badges/jmeter-plugins-manager-store-light.svg"
+           alt="Download from JMeter Plugins Manager" width="280" height="56">
+    </picture>
+  </a>
+</p>
+
 [Features](#-features) · [Install](#-installation) · [Configure](#%EF%B8%8F-configuration) · [Commands](#-special-commands) · [Changelog](https://github.com/QAInsights/jmeter-ai/releases)
 
 </div>
