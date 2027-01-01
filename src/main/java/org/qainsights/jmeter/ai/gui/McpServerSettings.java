@@ -83,16 +83,24 @@ final class McpServerSettings {
                     } catch (IOException | RuntimeException ex) {
                         boolean restored = SettingsControls.save(dialog, propertiesPath,
                                 FeatherWandMcpServer.PORT_KEY, goodPort[0]);
+                        boolean backUp = false;
+                        String recovery = restored ? null : "the previous port could not be restored";
                         if (restored) {
                             portField[0].setText(goodPort[0]);
                             try {
                                 FeatherWandMcpServer.startManually();
+                                backUp = true;
                             } catch (IOException | RuntimeException restart) {
-                                ex.addSuppressed(restart);
+                                recovery = "restarting on the previous port failed: " + restart.getMessage();
                             }
                         }
-                        DsToast.error(dialog, "The MCP server could not restart on the new port, so it "
-                                + "stayed on port " + goodPort[0] + ".\n" + ex.getMessage());
+                        if (backUp) {
+                            DsToast.error(dialog, "The MCP server could not restart on the new port, so it "
+                                    + "stayed on port " + goodPort[0] + ".\n" + ex.getMessage());
+                        } else {
+                            DsToast.error(dialog, "The MCP server is stopped: it could not restart on the new "
+                                    + "port and " + recovery + ".\n" + ex.getMessage());
+                        }
                     }
                     refresh.run();
                 });
