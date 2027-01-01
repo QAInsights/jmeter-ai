@@ -156,6 +156,10 @@ final class SettingsDialog extends DsDialog {
     private boolean sidebarCollapsed;
     private DsButton sidebarToggle;
     private Timer sidebarAnimation;
+    /** A drag or width transition already has a layout waiting, so later pixels reuse it. */
+    private boolean sidebarLayoutQueued;
+    /** Wrapping text already asked for one follow-up pass, so each row does not schedule its own. */
+    private boolean contentReflowQueued;
 
     SettingsDialog(Window owner, List<Setting> settings) {
         this(owner, parent -> settings);
@@ -235,6 +239,11 @@ final class SettingsDialog extends DsDialog {
             @Override
             public void windowOpened(WindowEvent event) {
                 SwingUtilities.invokeLater(() -> scroll.getViewport().setViewPosition(new Point(0, 0)));
+            }
+
+            @Override
+            public void windowClosing(WindowEvent event) {
+                persistSidebar();
             }
         });
 
@@ -350,7 +359,7 @@ final class SettingsDialog extends DsDialog {
                 if (width != sidebarWidth) {
                     sidebarWidth = width;
                     sections.expandedWidth = width;
-                    sections.revalidate();
+                    scheduleSidebarLayout();
                 }
             }
 
@@ -386,22 +395,57 @@ final class SettingsDialog extends DsDialog {
             sections.collapsed = collapsed;
             sections.animatedWidth = null;
             sections.revalidate();
+            persistSidebar();
         } else {
             long start = System.nanoTime();
             sidebarAnimation = new Timer(15, event -> {
                 float fraction = Math.min(1f, (System.nanoTime() - start) / (duration * 1_000_000f));
-                sections.displayWidth(Math.round(from + (to - from) * fraction));
+                sections.animatedWidth = Math.round(from + (to - from) * fraction);
                 if (fraction >= 1f) {
                     sidebarAnimation.stop();
                     sections.animatedWidth = null;
                     sections.collapsed = collapsed;
-                    sections.revalidate();
+                    persistSidebar();
                 }
+                scheduleSidebarLayout();
             });
             sidebarAnimation.start();
         }
         updateSidebarToggleText();
-        persistSidebar();
+    }
+
+    /** Lays the sidebar out once per event batch, so a drag does not reflow the form on every pixel. */
+    private void scheduleSidebarLayout() {
+        if (sidebarLayoutQueued) {
+            return;
+        }
+        sidebarLayoutQueued = true;
+        SwingUtilities.invokeLater(() -> {
+            sidebarLayoutQueued = false;
+            if (isDisplayable()) {
+                sections.revalidate();
+            }
+        });
+    }
+
+    /** One follow-up pass after wrapping text or a stacked control changes height. */
+    private void scheduleContentReflow() {
+        if (contentReflowQueued) {
+            return;
+        }
+        contentReflowQueued = true;
+        SwingUtilities.invokeLater(() -> {
+            contentReflowQueued = false;
+            if (isDisplayable()) {
+                scroll.revalidate();
+            }
+        });
+    }
+
+    private static void queueContentReflow(Component component) {
+        if (SwingUtilities.getAncestorOfClass(SettingsDialog.class, component) instanceof SettingsDialog dialog) {
+            dialog.scheduleContentReflow();
+        }
     }
 
     private void persistSidebar() {
@@ -820,10 +864,19 @@ final class SettingsDialog extends DsDialog {
 
     private static DsDescription description(String text) {
         DsDescription description = new DsDescription(text);
-        // BoxLayout caches row heights. Recalculate after the text wraps at a new width.
+        // BoxLayout caches row heights. One shared pass runs after the text wraps at a new width.
         description.addComponentListener(new ComponentAdapter() {
+            private int laidOutWidth = -1;
+
             @Override public void componentResized(ComponentEvent event) {
-                description.revalidate();
+                int width = description.getWidth();
+                if (width <= 0 || width == laidOutWidth) {
+                    return;
+                }
+                laidOutWidth = width;
+                if (description.getPreferredSize().height != description.getHeight()) {
+                    queueContentReflow(description);
+                }
             }
         });
         return description;
@@ -902,7 +955,7 @@ final class SettingsDialog extends DsDialog {
                     if (!position.equals(layout.getConstraints(control))) {
                         layout.removeLayoutComponent(control);
                         layout.addLayoutComponent(control, position);
-                        revalidate();
+                        queueContentReflow(this);
                     }
                     super.doLayout();
                 }
@@ -963,9 +1016,22 @@ final class SettingsDialog extends DsDialog {
         }
 
         private void hover(int index) {
-            if (hovered != index) {
-                hovered = index;
-                repaint();
+            if (hovered == index) {
+                return;
+            }
+            int previous = hovered;
+            hovered = index;
+            repaintIndex(previous);
+            repaintIndex(index);
+        }
+
+        private void repaintIndex(int index) {
+            if (index < 0) {
+                return;
+            }
+            Rectangle bounds = getCellBounds(index, index);
+            if (bounds != null) {
+                repaint(bounds);
             }
         }
 
@@ -990,12 +1056,6 @@ final class SettingsDialog extends DsDialog {
             }
             int index = locationToIndex(event.getPoint());
             return index >= 0 && index < getModel().getSize() ? getModel().getElementAt(index).title : null;
-        }
-
-        /** Sets the width mid-transition. */
-        void displayWidth(int width) {
-            animatedWidth = width;
-            revalidate();
         }
 
         @Override public Dimension getPreferredSize() {
