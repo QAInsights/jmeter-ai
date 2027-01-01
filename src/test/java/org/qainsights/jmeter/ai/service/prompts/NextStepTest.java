@@ -117,6 +117,63 @@ class NextStepTest {
     }
 
     @Test
+    void keepsTextWhenTheAnswerMentionsAClosingTag() {
+        String answer = "<next>value</next>\nClose it with </next>";
+        assertEquals(new NextStep.Reply(answer, List.of("Run it")),
+                NextStep.parse(answer + "\n<next>Run it</next>"));
+    }
+
+    @Test
+    void keepsTagsInsideCodeBlocks() {
+        for (String answer : List.of("XML example:\n\n    <next>5</next>", "Example:\n```xml\n<next>5</next>",
+                "1. Example\n\n   ~~~\n   <next>5</next>")) {
+            assertEquals(new NextStep.Reply(answer, List.of("Run it")),
+                    NextStep.parse(answer + "\n\n<next>Run it</next>"), answer);
+        }
+    }
+
+    @Test
+    void readsTagsSeparatedByAnyLineBreak() {
+        assertEquals(new NextStep.Reply("Done.", List.of("Run it", "Save")),
+                NextStep.parse("Done.\u2028<next>Run it</next>\u2028<next>Save</next>"));
+        assertStreams("Done.\u2028", "Done.\u2028<next>Run it</next>\u2028<next>Save</next>");
+    }
+
+    @Test
+    void streamPairsAClosingTagWithTheNearestOpeningTag() {
+        String code = "Example:\n```xml\n<next>\n```\n";
+        assertStreams(code, code + "<next>Run it</next>\n<next>Save</next>");
+        assertStreams("Type <next> here.\n", "Type <next> here.\n<next>A</next>\n<next>B</next>");
+    }
+
+    @Test
+    void streamShowsTagsInsideCodeBlocksAsParseDoes() {
+        for (String answer : List.of("XML example:\n\n    <next>5</next>", "Example:\n```xml\n<next>5</next>",
+                "1. Example\n\n   ~~~\n   <next>5</next>")) {
+            String reply = answer + "\n\n<next>Run it</next>";
+            assertEquals(answer, NextStep.parse(reply).text());
+            assertStreams(answer + "\n\n", reply);
+        }
+    }
+
+    @Test
+    void tagsMayBeIndentedWithSpacesOrTabs() {
+        for (String indent : List.of("  ", "\t")) {
+            String reply = "Done.\n" + indent + "<next>Run it</next>\n" + indent + "<next>Save</next>";
+            assertEquals(new NextStep.Reply("Done.", List.of("Run it", "Save")), NextStep.parse(reply));
+            assertStreams("Done.\n" + indent, reply);
+        }
+    }
+
+    @Test
+    void streamExtendsARunOnlyToATagThatStartsItsLine() {
+        String answer = "<next>x</next>\n\u3000";
+        assertEquals(new NextStep.Reply("<next>x</next>", List.of("Run it")),
+                NextStep.parse(answer + "<next>Run it</next>"));
+        assertStreams(answer, answer + "<next>Run it</next>");
+    }
+
+    @Test
     void hidesEveryTagWhenSwitchedOff() {
         JMeterUtils.setProperty(NextStep.ENABLED_KEY, "false");
         assertEquals(new NextStep.Reply("Done.", List.of()),

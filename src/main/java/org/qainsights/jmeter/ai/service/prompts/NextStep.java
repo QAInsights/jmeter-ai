@@ -4,6 +4,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
 import org.commonmark.node.FencedCodeBlock;
+import org.commonmark.node.IndentedCodeBlock;
+import org.commonmark.node.Node;
 import org.commonmark.parser.Parser;
 import org.qainsights.jmeter.ai.utils.AiConfig;
 
@@ -11,7 +13,8 @@ import org.qainsights.jmeter.ai.utils.AiConfig;
  * The message the user is likely to send next, written by the model at the end of its reply inside a
  * {@code <next>} tag. The tag is removed before the reply is shown or stored, and its content is offered
  * in the chat input. Some models write one tag for each suggestion, so consecutive tags at the end of a
- * reply are treated alike when each one starts on its own line.
+ * reply are treated alike when each one starts on its own line. An earlier tag inside a Markdown code block
+ * stays in the reply, so after an unclosed code fence only the last tag is removed.
  */
 public final class NextStep {
 
@@ -98,7 +101,9 @@ public final class NextStep {
                 break;
             }
             String previous = answer.substring(previousOpen + OPEN.length(), previousClose);
-            if (isMarkup(previous)) {
+            // A second closing tag means the answer mentions one. Markup and code are XML examples.
+            if (indexOf(previous, CLOSE, 0) >= 0 || isMarkup(previous)
+                    || endsInCodeBlock(answer.substring(0, previousOpen + OPEN.length()))) {
                 break;
             }
             contents.add(0, previous);
@@ -132,7 +137,7 @@ public final class NextStep {
      * Whether only indentation precedes {@code index} on its line. {@code atStart} answers for the first
      * line of {@code text}.
      */
-    private static boolean startsLine(String text, int index, boolean atStart) {
+    private static boolean startsLine(CharSequence text, int index, boolean atStart) {
         int before = index;
         while (before > 0 && (text.charAt(before - 1) == ' ' || text.charAt(before - 1) == '\t')) {
             before--;
@@ -140,7 +145,30 @@ public final class NextStep {
         if (before == 0) {
             return atStart;
         }
-        return text.charAt(before - 1) == '\n' || text.charAt(before - 1) == '\r';
+        return isLineBreak(text.charAt(before - 1));
+    }
+
+    /** The characters that {@code \\R} matches. */
+    private static boolean isLineBreak(char c) {
+        return "\n\r\u000B\f\u0085\u2028\u2029".indexOf(c) >= 0;
+    }
+
+    private static boolean endsInCodeBlock(String markdown) {
+        for (Node node = MARKDOWN_PARSER.parse(markdown); node != null; node = node.getLastChild()) {
+            if (node instanceof FencedCodeBlock || node instanceof IndentedCodeBlock) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static int indexOf(String text, String tag, int from) {
+        for (int index = from; index <= text.length() - tag.length(); index++) {
+            if (text.regionMatches(true, index, tag, 0, tag.length())) {
+                return index;
+            }
+        }
+        return -1;
     }
 
     /** A tag before the last one that holds markup is part of an XML example, not a suggestion. */
@@ -151,7 +179,7 @@ public final class NextStep {
     /** Removes the tags from a reply that arrives in pieces, so they never show while streaming. */
     public static final class StreamFilter {
         private final StringBuilder held = new StringBuilder();
-        private boolean atLineStart = true;
+        private final StringBuilder released = new StringBuilder();
 
         /** The part of the stream so far that can be shown now that {@code token} has arrived. */
         public String accept(String token) {
@@ -184,8 +212,8 @@ public final class NextStep {
         }
 
         /**
-         * Follows the run of tags that starts at {@code tag}. Returns where the run ends when it turns out
-         * to belong to the answer, or -1 while it may still be the hidden end of the reply.
+         * Follows the run of tags that starts at {@code tag}. Returns how much of {@code text} turns out to
+         * belong to the answer, or -1 while the run may still be the hidden end of the reply.
          */
         private int endOfAnswerTags(String text, int tag) {
             while (true) {
@@ -193,20 +221,25 @@ public final class NextStep {
                 if (close < 0) {
                     return -1;
                 }
+                int inner = indexOf(text, OPEN, tag + OPEN.length());
+                if (inner >= 0 && inner < close) {
+                    // As in parse, a closing tag pairs with the nearest opening tag.
+                    return inner;
+                }
                 int end = close + CLOSE.length();
                 int next = end;
-                boolean newLine = false;
                 while (next < text.length() && Character.isWhitespace(text.charAt(next))) {
-                    newLine |= text.charAt(next) == '\n' || text.charAt(next) == '\r';
                     next++;
                 }
                 if (next == text.length()) {
                     return -1;
                 }
                 int length = Math.min(OPEN.length(), text.length() - next);
-                if (!newLine || !OPEN.regionMatches(true, 0, text, next, length)
-                        || !startsLine(text, tag, atLineStart)
-                        || isMarkup(text.substring(tag + OPEN.length(), close))) {
+                // The same conditions parse puts on a tag before the last one.
+                if (!OPEN.regionMatches(true, 0, text, next, length) || !startsLine(text, next, false)
+                        || !startsLine(text, tag, startsLine(released, released.length(), true))
+                        || isMarkup(text.substring(tag + OPEN.length(), close))
+                        || endsInCodeBlock(released + text.substring(0, tag + OPEN.length()))) {
                     return end;
                 }
                 if (length < OPEN.length()) {
@@ -219,17 +252,8 @@ public final class NextStep {
         private void release(StringBuilder shown, int length) {
             String part = held.substring(0, length);
             shown.append(part);
+            released.append(part);
             held.delete(0, length);
-            atLineStart = startsLine(part, part.length(), atLineStart);
-        }
-
-        private static int indexOf(String text, String tag, int from) {
-            for (int index = from; index <= text.length() - tag.length(); index++) {
-                if (text.regionMatches(true, index, tag, 0, tag.length())) {
-                    return index;
-                }
-            }
-            return -1;
         }
     }
 }
