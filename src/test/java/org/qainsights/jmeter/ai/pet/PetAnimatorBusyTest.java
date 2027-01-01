@@ -74,6 +74,25 @@ class PetAnimatorBusyTest {
     }
 
     @Test
+    void chatChangesDoNotRestartActiveTestAnimation() {
+        PetAnimator animator = newAnimator();
+        animator.onTestStarted();
+        runOutOneShot(animator);
+        animator.tick();
+        animator.tick();
+        int frameBefore = animator.frameIndex();
+
+        animator.onBusyStarted();
+        assertEquals(PetState.RUNNING, animator.currentState());
+        assertEquals(frameBefore, animator.frameIndex(),
+                "chat starting must not restart uninterrupted test execution");
+        animator.onBusyEnded();
+        assertEquals(PetState.RUNNING, animator.currentState());
+        assertEquals(frameBefore, animator.frameIndex(),
+                "chat finishing must not restart uninterrupted test execution");
+    }
+
+    @Test
     void dragIsNotInterruptedByChatBusyChanges() {
         PetAnimator animator = newAnimator();
         animator.onDragStarted();

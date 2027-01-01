@@ -120,7 +120,7 @@ public final class PetAnimator {
     }
 
     private void enterBaseUnlessOneShot() {
-        if (!dragging && currentState.isLooping()) {
+        if (!dragging && currentState.isLooping() && currentState != baseState) {
             enterState(baseState);
         }
     }
