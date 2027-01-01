@@ -116,6 +116,15 @@ public final class FeatherWandMcpServer {
     }
 
     private static ToolConfirmationGate destructiveGate() {
-        return confirmsDestructive() ? new SwingToolConfirmationGate(false) : null;
+        return destructiveGate(new SwingToolConfirmationGate(false));
+    }
+
+    /**
+     * A gate that reads the configured review mode on every call, so switching between
+     * Full auto and a confirming mode takes effect while the server keeps running, instead of
+     * only when it restarts. In Full auto the call proceeds without a prompt.
+     */
+    static ToolConfirmationGate destructiveGate(ToolConfirmationGate swingGate) {
+        return (toolName, arguments) -> !confirmsDestructive() || swingGate.confirm(toolName, arguments);
     }
 }

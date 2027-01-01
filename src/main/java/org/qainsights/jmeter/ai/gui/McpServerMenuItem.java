@@ -78,6 +78,7 @@ public class McpServerMenuItem extends JMenuItem {
         private final JButton toggle = new QuietButton("Start server", QuietButton.Kind.PRIMARY);
         private final DsCheckBox autoStart = new DsCheckBox("Start automatically when JMeter launches");
         private final JTabbedPane clients = new JTabbedPane();
+        private final JLabel note = new JLabel();
         private boolean syncingAutoStart;
 
         McpServerDialog(Window owner) {
@@ -115,12 +116,6 @@ public class McpServerMenuItem extends JMenuItem {
                     + " in user.properties so external AI tools can connect as soon as JMeter opens.");
             autoStart.addActionListener(e -> onAutoStartToggled());
 
-            JLabel note = new JLabel("<html>Only this computer can connect, and every request needs the token. "
-                    + (FeatherWandMcpServer.confirmsDestructive()
-                            ? "Delete, move, open and correlation edits still ask you in JMeter first."
-                            : "Delete, move, open and correlation edits run without asking, because "
-                                    + AgentReviewMode.KEY + "=full-auto.")
-                    + "</html>");
             note.setFont(UiTokens.caption(note.getFont()));
             note.setForeground(ThemeColors.secondaryText());
 
@@ -201,6 +196,7 @@ public class McpServerMenuItem extends JMenuItem {
                 UserPropertiesWriter.apply(userPropertiesPath, values);
                 return true;
             } catch (IOException e) {
+                UserPropertiesWriter.applyInMemory(values);
                 log.warn("Could not persist MCP auto-start preference to {}", userPropertiesPath, e);
                 return false;
             }
@@ -226,6 +222,12 @@ public class McpServerMenuItem extends JMenuItem {
             status.setText(running ? "\u25CF  Running at " + url : "\u25CF  Stopped");
             status.setForeground(running ? ThemeColors.success() : ThemeColors.secondaryText());
             toggle.setText(running ? "Stop server" : "Start server");
+            note.setText("<html>Only this computer can connect, and every request needs the token. "
+                    + (FeatherWandMcpServer.confirmsDestructive()
+                            ? "Delete, move, open and correlation edits still ask you in JMeter first."
+                            : "Delete, move, open and correlation edits run without asking, because "
+                                    + AgentReviewMode.KEY + "=full-auto.")
+                    + "</html>");
 
             syncingAutoStart = true;
             try {
