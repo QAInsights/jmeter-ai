@@ -82,21 +82,19 @@ public final class UiTokens {
     }
 
     public static Font title(Font base) {
-        return TextRendering.kerned(font(base, Font.BOLD, 3f));
+        return font(base, Font.BOLD, 3f);
     }
 
     public static Font heading(Font base) {
-        return TextRendering.kerned(font(base, Font.BOLD, 1f));
+        return font(base, Font.BOLD, 1f);
     }
 
-    // Headings and labels kern their letter pairs. Body text does not, because Swing text fields
-    // place the caret from unkerned widths and would drift from the painted letters.
     public static Font body(Font base) {
         return font(base, Font.PLAIN, 0f);
     }
 
     public static Font label(Font base) {
-        return TextRendering.kerned(font(base, Font.BOLD, -1f));
+        return font(base, Font.BOLD, -1f);
     }
 
     /** Standard button text: body size, bold, so actions never read smaller than the copy around them. */

@@ -24,6 +24,7 @@ import javax.swing.KeyStroke;
 import javax.swing.SwingConstants;
 import javax.swing.UIManager;
 import org.qainsights.jmeter.ai.gui.ActionIcons;
+import org.qainsights.jmeter.ai.gui.theme.TextRendering;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 
@@ -115,7 +116,43 @@ public class DsPill extends JLabel {
     @Override
     public Dimension getPreferredSize() {
         Dimension preferred = super.getPreferredSize();
-        return new Dimension(preferred.width, Math.max(UiTokens.PILL_HEIGHT, preferred.height));
+        int width = preferred.width;
+        if (paintsOwnText() && !isPreferredSizeSet()) {
+            java.awt.Insets insets = getInsets();
+            width = insets.left + insets.right + TextRendering.width(getText(), getFont());
+        }
+        return new Dimension(width, Math.max(UiTokens.PILL_HEIGHT, preferred.height));
+    }
+
+    // Swing's label UI reports minimum and maximum from its own text width, which layouts such as
+    // BoxLayout then use to squeeze the pill below the width its tracked label needs.
+    @Override
+    public Dimension getMinimumSize() {
+        Dimension minimum = super.getMinimumSize();
+        if (paintsOwnText() && !isMinimumSizeSet()) {
+            return new Dimension(Math.max(minimum.width, getPreferredSize().width), minimum.height);
+        }
+        return minimum;
+    }
+
+    @Override
+    public Dimension getMaximumSize() {
+        Dimension maximum = super.getMaximumSize();
+        if (paintsOwnText() && !isMaximumSizeSet()) {
+            return new Dimension(Math.max(maximum.width, getPreferredSize().width), maximum.height);
+        }
+        return maximum;
+    }
+
+    /**
+     * Plain-text pills draw their label through {@link TextRendering}, with its letter spacing and
+     * fractional metrics. Swing would place the tracked glyphs on whole pixels and open one gap more
+     * than the others. Pills with an icon, monospaced pills and disabled pills stay with Swing.
+     */
+    private boolean paintsOwnText() {
+        String text = getText();
+        return !monoFont && getIcon() == null && isEnabled() && text != null && !text.isEmpty()
+                && getFont() != null && !javax.swing.plaf.basic.BasicHTML.isHTMLString(text);
     }
 
     @Override
@@ -145,7 +182,23 @@ public class DsPill extends JLabel {
         } finally {
             g2.dispose();
         }
-        super.paintComponent(graphics);
+        if (!paintsOwnText()) {
+            super.paintComponent(graphics);
+            return;
+        }
+        java.awt.font.TextLayout layout = TextRendering.layout(getText(), getFont(), getForeground());
+        java.awt.Insets insets = getInsets();
+        java.awt.FontMetrics metrics = getFontMetrics(getFont());
+        int innerHeight = getHeight() - insets.top - insets.bottom;
+        float x = insets.left + (getWidth() - insets.left - insets.right - layout.getAdvance()) / 2f;
+        float baseline = insets.top + (innerHeight - metrics.getHeight()) / 2f + metrics.getAscent();
+        Graphics2D text = (Graphics2D) graphics.create();
+        try {
+            TextRendering.applyTextHints(text);
+            layout.draw(text, x, baseline);
+        } finally {
+            text.dispose();
+        }
     }
 
     private void configure() {

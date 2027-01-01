@@ -1383,7 +1383,7 @@ final class CommandPalette extends JDialog {
             if (text == null || text.isEmpty() || getFont() == null) {
                 return null;
             }
-            java.awt.Font font = org.qainsights.jmeter.ai.gui.theme.TextRendering.kerned(getFont());
+            java.awt.Font font = getFont();
             Color foreground = getForeground();
             Color accent = ThemeColors.accent();
             Object antialiasing = org.qainsights.jmeter.ai.gui.theme.TextRendering.desktopTextAntialiasing();

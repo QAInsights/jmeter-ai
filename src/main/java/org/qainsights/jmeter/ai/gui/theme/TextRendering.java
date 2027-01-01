@@ -54,16 +54,28 @@ public final class TextRendering {
         g2.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON);
     }
 
-    /** Turns on the font's pair kerning (Java leaves it off unless asked). */
-    public static Font kerned(Font font) {
+    /**
+     * Letter spacing for text laid out here, as a fraction of the point size (0.02 = 2% of an em,
+     * about 0.3 px at 14 pt). The bundled interface fonts are spaced tight; at UI sizes their letters
+     * crowd. Measured on "HTTP Request Defaults" in Geist at 14 pt: 152 px with Swing's default
+     * metrics, 148 px with pair kerning, 157 px with this tracking (Inter: 153, 154 and 160 px).
+     *
+     * <p>Only text painted through this class is tracked, because it is laid out with fractional
+     * metrics. Swing's own labels and text fields place glyphs on whole pixels, so the same tracking
+     * there rounds unevenly (one gap in "Sampler" opens by a pixel, the rest do not).
+     */
+    public static final float UI_TRACKING = 0.02f;
+
+    /** Adds {@link #UI_TRACKING} letter spacing to a font. */
+    public static Font tracked(Font font) {
         if (font == null) {
             return null;
         }
-        Object kerning = font.getAttributes().get(TextAttribute.KERNING);
-        if (TextAttribute.KERNING_ON.equals(kerning)) {
+        Object tracking = font.getAttributes().get(TextAttribute.TRACKING);
+        if (tracking instanceof Number number && number.floatValue() == UI_TRACKING) {
             return font;
         }
-        return font.deriveFont(Map.of(TextAttribute.KERNING, TextAttribute.KERNING_ON));
+        return font.deriveFont(Map.of(TextAttribute.TRACKING, UI_TRACKING));
     }
 
     /** One line in one font and color. Returns {@code null} for empty text. */
@@ -80,6 +92,9 @@ public final class TextRendering {
         if (text == null || text.isEmpty() || font == null) {
             return null;
         }
+        // A FONT attribute overrides every other font attribute, so the tracking goes on the fonts.
+        font = tracked(font);
+        emphasisFont = tracked(emphasisFont != null ? emphasisFont : font);
         AttributedString styled = new AttributedString(text);
         styled.addAttribute(TextAttribute.FONT, font);
         if (color != null) {
@@ -89,7 +104,7 @@ public final class TextRendering {
             int len = text.length();
             for (int i = emphasis.nextSetBit(0); i >= 0 && i < len; ) {
                 int end = Math.min(len, emphasis.nextClearBit(i));
-                styled.addAttribute(TextAttribute.FONT, emphasisFont != null ? emphasisFont : font, i, end);
+                styled.addAttribute(TextAttribute.FONT, emphasisFont, i, end);
                 if (emphasisColor != null) {
                     styled.addAttribute(TextAttribute.FOREGROUND, emphasisColor, i, end);
                 }

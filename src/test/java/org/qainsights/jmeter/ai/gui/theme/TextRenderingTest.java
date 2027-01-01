@@ -53,19 +53,30 @@ class TextRenderingTest {
     }
 
     @Test
-    void kernedTurnsOnPairKerningOnce() {
-        Font kerned = TextRendering.kerned(FONT);
-        assertEquals(TextAttribute.KERNING_ON, kerned.getAttributes().get(TextAttribute.KERNING));
-        assertSame(kerned, TextRendering.kerned(kerned));
-        assertEquals(FONT.getSize2D(), kerned.getSize2D());
-        assertNull(TextRendering.kerned(null));
+    void trackedAddsTheUiLetterSpacingOnce() {
+        Font tracked = TextRendering.tracked(FONT);
+        assertEquals(TextRendering.UI_TRACKING, tracked.getAttributes().get(TextAttribute.TRACKING));
+        assertSame(tracked, TextRendering.tracked(tracked));
+        assertEquals(FONT.getSize2D(), tracked.getSize2D());
+        assertNull(TextRendering.tracked(null));
+        String text = "HTTP Request Defaults";
+        assertEquals(TextRendering.width(text, FONT), TextRendering.width(text, tracked),
+                "layouts track every font, so a pre-tracked font measures the same");
     }
 
     @Test
-    void headingsKernButBodyTextDoesNot() {
-        assertEquals(TextAttribute.KERNING_ON, UiTokens.heading(FONT).getAttributes().get(TextAttribute.KERNING));
-        // Swing text fields place the caret from unkerned widths, so body text stays unkerned.
-        Object bodyKerning = UiTokens.body(FONT).getAttributes().get(TextAttribute.KERNING);
-        assertTrue(bodyKerning == null || Integer.valueOf(0).equals(bodyKerning));
+    void layoutsAreTrackedButSwingPaintedStylesAreNot() {
+        String text = "HTTP Request Defaults";
+        TextLayout plain = new TextLayout(text, FONT, TextRendering.fontRenderContext());
+        assertTrue(TextRendering.layout(text, FONT, Color.BLACK).getAdvance() > plain.getAdvance(),
+                "self-painted lines get the UI letter spacing");
+        for (Font font : new Font[] {UiTokens.title(FONT), UiTokens.heading(FONT), UiTokens.body(FONT),
+                UiTokens.label(FONT), UiTokens.button(FONT), UiTokens.compactButton(FONT), UiTokens.caption(FONT)}) {
+            // Swing places glyphs on whole pixels, where tracking rounds into uneven gaps, and pair
+            // kerning moves the caret off the painted letters in text fields.
+            assertNull(font.getAttributes().get(TextAttribute.TRACKING), font.toString());
+            Object kerning = font.getAttributes().get(TextAttribute.KERNING);
+            assertTrue(kerning == null || Integer.valueOf(0).equals(kerning), font.toString());
+        }
     }
 }

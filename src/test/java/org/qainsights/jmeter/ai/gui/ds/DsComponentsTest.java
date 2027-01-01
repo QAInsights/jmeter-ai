@@ -30,6 +30,21 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class DsComponentsTest {
 
     @Test
+    void plainPillIsSizedForTheTrackedLabelItPaints() {
+        DsPill pill = new DsPill("Sampler", DsPill.Tone.SUCCESS);
+        java.awt.Insets insets = pill.getInsets();
+        assertEquals(insets.left + insets.right
+                        + org.qainsights.jmeter.ai.gui.theme.TextRendering.width("Sampler", pill.getFont()),
+                pill.getPreferredSize().width);
+
+        BufferedImage image = new BufferedImage(120, 30, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = image.createGraphics();
+        pill.setSize(pill.getPreferredSize());
+        pill.paint(g);
+        g.dispose();
+    }
+
+    @Test
     void dsButtonSupportsAllKindsCompactAndIconOnly() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             for (DsButton.Kind kind : DsButton.Kind.values()) {

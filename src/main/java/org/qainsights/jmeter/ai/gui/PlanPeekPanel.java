@@ -2743,9 +2743,8 @@ final class PlanPeekPanel extends JPanel {
         }
 
         /**
-         * Reserves room for the wider of Swing's width and the search layout's width, so the name
-         * keeps its ending when a search switches it to {@link #paintHighlightedLine} and the row
-         * does not change size as the query changes.
+         * Sized for the width {@link #paintHighlightedLine} paints, which every name uses, with or
+         * without a search, so the name keeps its ending and does not shift as the query changes.
          */
         @Override
         public Dimension getPreferredSize() {
@@ -2756,7 +2755,7 @@ final class PlanPeekPanel extends JPanel {
             }
             int swingWidth = SwingUtilities.computeStringWidth(getFontMetrics(getFont()), text);
             int layoutWidth = TextRendering.width(text, getFont());
-            return new Dimension(base.width + Math.max(0, layoutWidth - swingWidth), base.height);
+            return new Dimension(Math.max(0, base.width - swingWidth + layoutWidth), base.height);
         }
 
         @Override
@@ -2769,19 +2768,13 @@ final class PlanPeekPanel extends JPanel {
             Graphics2D g2 = (Graphics2D) graphics.create();
             try {
                 Insets insets = getInsets();
-                float width;
-                if (highlightQuery.isEmpty()) {
-                    super.paintComponent(graphics);
-                    width = getFontMetrics(getFont()).stringWidth(text);
-                } else {
-                    // With a search active, paint the line once from a single layout (see paintHighlightedLine).
-                    if (isOpaque()) {
-                        g2.setColor(getBackground());
-                        g2.fillRect(0, 0, getWidth(), getHeight());
-                    }
-                    width = paintHighlightedLine(g2, text, highlightQuery, getFont(), getForeground(),
-                            insets.left, getHeight());
+                // Paint the line once from a single layout (see paintHighlightedLine), search or not.
+                if (isOpaque()) {
+                    g2.setColor(getBackground());
+                    g2.fillRect(0, 0, getWidth(), getHeight());
                 }
+                float width = paintHighlightedLine(g2, text, highlightQuery, getFont(), getForeground(),
+                        insets.left, getHeight());
                 if (strikethrough) {
                     g2.setColor(getForeground());
                     FontMetrics metrics = g2.getFontMetrics(getFont());
