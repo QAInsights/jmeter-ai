@@ -21,6 +21,19 @@ class AppearanceTest {
     }
 
     @Test
+    void everyInterfaceFamilyHasARealBoldFace() {
+        var properties = Appearance.defaults(false).properties(true);
+        for (String family : Appearance.INTERFACE_FONTS) {
+            properties.put(Appearance.PREFIX + ".font", family);
+            java.awt.Font bold = Appearance.read(properties::get, false).font().deriveFont(java.awt.Font.BOLD);
+            // A synthesized bold keeps the Regular face's name; a real one is its own face.
+            assertEquals(family + " Bold", bold.getFontName(java.util.Locale.ROOT),
+                    family + " should resolve bold to its bundled Bold face");
+            assertEquals(family, bold.getFamily(java.util.Locale.ROOT));
+        }
+    }
+
+    @Test
     void modeChangePersistsAndRetainsTheOtherPreferences() {
         var light = new Appearance(false, ThemeColors.ACCENT_PRESETS.get(2), "Google Sans", 15, "Geist Mono", 16,
                 120, false, false, true, false, true, WorkspaceTheme.AURA_LIGHT, WorkspaceTheme.NORD);

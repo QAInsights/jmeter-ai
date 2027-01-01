@@ -121,18 +121,29 @@ record Appearance(boolean dark, Color accent, String family, int size, String ed
 
     // Register only on first use. Swing's StyleContext provides composite font
     // fallback for localized menus and test plans that mix writing systems.
+    //
+    // Each interface family also ships a real Bold face. Java cannot pick a weight from a variable
+    // font and has no bold for a Regular-only family, so without it every bold label is smeared
+    // from Regular: heavier strokes with Regular spacing, which makes letters crowd together.
     private static final class Fonts {
         static final StyleContext CONTEXT = new StyleContext();
 
         static {
             var environment = GraphicsEnvironment.getLocalGraphicsEnvironment();
             for (String family : Stream.concat(INTERFACE_FONTS.stream(), EDITOR_FONTS.stream()).toList()) {
-                String path = "/org/qainsights/jmeter/ai/fonts/" + family.replace(" ", "") + ".ttf";
-                try (var stream = Appearance.class.getResourceAsStream(path)) {
-                    if (stream != null) environment.registerFont(Font.createFont(Font.TRUETYPE_FONT, stream));
-                } catch (IOException | java.awt.FontFormatException ignored) {
-                    // Swing falls back to the installed family or the platform default.
+                for (String face : List.of("", "-Bold")) {
+                    register(environment, "/org/qainsights/jmeter/ai/fonts/" + family.replace(" ", "") + face + ".ttf");
                 }
+            }
+        }
+
+        private static void register(GraphicsEnvironment environment, String path) {
+            try (var stream = Appearance.class.getResourceAsStream(path)) {
+                // registerFont returns false when the same face is already installed (for example
+                // Inter on a developer's Windows or Mac); Swing then uses the installed copy.
+                if (stream != null) environment.registerFont(Font.createFont(Font.TRUETYPE_FONT, stream));
+            } catch (IOException | java.awt.FontFormatException ignored) {
+                // Swing falls back to the installed family or the platform default.
             }
         }
     }

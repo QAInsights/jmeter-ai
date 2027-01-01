@@ -21,6 +21,7 @@ import javax.swing.JToolTip;
 import javax.swing.SwingUtilities;
 import javax.swing.ToolTipManager;
 import org.qainsights.jmeter.ai.gui.BrandLogo;
+import org.qainsights.jmeter.ai.gui.theme.TextRendering;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 
 /**
@@ -144,8 +145,9 @@ public class TokenPill extends JComponent {
     @Override
     public Dimension getPreferredSize() {
         FontMetrics metrics = getFontMetrics(getFont());
+        // Measure the label the same way it is painted, so the pill neither clips nor pads it.
         int width = LEADING_PADDING + ICON_SIZE + ICON_GAP
-                + metrics.stringWidth(token.label()) + TRAILING_PADDING;
+                + TextRendering.width(token.label(), getFont()) + TRAILING_PADDING;
         int height = Math.max(MIN_HEIGHT, metrics.getHeight() + 4);
         return new Dimension(width, height);
     }
@@ -239,10 +241,10 @@ public class TokenPill extends JComponent {
         Graphics2D g2 = (Graphics2D) graphics.create();
         try {
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
             g2.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
-            g2.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON);
             g2.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+            // Desktop text antialiasing (ClearType on Windows) with fractional metrics, matching getPreferredSize.
+            TextRendering.applyTextHints(g2);
 
             int width = getWidth();
             int height = getHeight();
@@ -276,7 +278,10 @@ public class TokenPill extends JComponent {
             g2.setColor(foreground);
             int labelX = iconX + ICON_SIZE + ICON_GAP;
             int labelY = getBaseline(width, height);
-            g2.drawString(token.label(), labelX, labelY);
+            java.awt.font.TextLayout label = TextRendering.layout(token.label(), labelFont, foreground);
+            if (label != null) {
+                label.draw(g2, labelX, labelY);
+            }
         } finally {
             g2.dispose();
         }
