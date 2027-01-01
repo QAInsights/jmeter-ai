@@ -80,4 +80,41 @@ class PetBootstrapTest {
         // JVM; either way the lookup must not throw.
         assertDoesNotThrow(PetBootstrap::findMainFrameLayeredPane);
     }
+
+    @Test
+    void should_cancelDeferredChange_when_revertingToRunningPet() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        if (org.apache.jmeter.util.JMeterUtils.getJMeterProperties() == null) {
+            java.nio.file.Path props = java.nio.file.Files.createTempFile("pet-bootstrap", ".properties");
+            org.apache.jmeter.util.JMeterUtils.loadJMeterProperties(props.toString());
+        }
+        PetBootstrap.resetForTest();
+        // Synthetic sheet so the running pet needs no real spritesheet on disk.
+        assertTrue(PetBootstrap.start(PetConfig.parse("true", "quill", "1.0"),
+                name -> PetTestSupport.uniformSheet(4)));
+        PetAnimator before = PetBootstrap.animator();
+        PetTestMonitor monitor = sharedMonitor();
+        monitor.testStarted();
+        try {
+            org.apache.jmeter.util.JMeterUtils.setProperty("jmeter.pet.enable", "true");
+            org.apache.jmeter.util.JMeterUtils.setProperty("jmeter.pet.name", "glim");
+            org.apache.jmeter.util.JMeterUtils.setProperty("jmeter.pet.scale", "1.0");
+            PetBootstrap.applyConfig(); // run active: the glim change is deferred
+            org.apache.jmeter.util.JMeterUtils.setProperty("jmeter.pet.name", "quill");
+            PetBootstrap.applyConfig(); // back to the running pet: cancels the deferral
+            PetBootstrap.runEnded(monitor);
+            assertSame(before, PetBootstrap.animator(),
+                    "reverting to the running pet must not apply the stale deferred choice");
+        } finally {
+            monitor.retire();
+            PetBootstrap.resetForTest();
+            org.apache.jmeter.util.JMeterUtils.setProperty("jmeter.pet.enable", "false");
+        }
+    }
+
+    private static PetTestMonitor sharedMonitor() throws Exception {
+        java.lang.reflect.Field field = PetBootstrap.class.getDeclaredField("sharedMonitor");
+        field.setAccessible(true);
+        return (PetTestMonitor) field.get(null);
+    }
 }

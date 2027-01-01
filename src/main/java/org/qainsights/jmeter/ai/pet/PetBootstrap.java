@@ -87,6 +87,9 @@ public final class PetBootstrap {
                 }
                 stop();
                 start(config, PetSpriteSheet::load);
+            } else if (config.isEnabled() && sameConfig) {
+                // Reverting to the running pet cancels a change deferred earlier in this run.
+                pendingConfig = null;
             } else if (!config.isEnabled() && running) {
                 stop();
             }
