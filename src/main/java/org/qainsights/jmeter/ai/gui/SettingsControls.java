@@ -161,6 +161,16 @@ final class SettingsControls {
     static <T> FieldComboBox<T> choiceCombo(Component noticeParent, Path propertiesPath, String key,
                                             String defaultValue, T[] items, Function<T, String> labeler,
                                             Function<T, String> valueOf, Runnable afterSave) {
+        return choiceCombo(noticeParent, propertiesPath, key, defaultValue, items, labeler, valueOf, afterSave, null);
+    }
+
+    /**
+     * A combo bound to a property, with an optional validation error that blocks saving.
+     */
+    static <T> FieldComboBox<T> choiceCombo(Component noticeParent, Path propertiesPath, String key,
+                                            String defaultValue, T[] items, Function<T, String> labeler,
+                                            Function<T, String> valueOf, Runnable afterSave,
+                                            Function<T, String> validate) {
         FieldComboBox<T> combo = new FieldComboBox<>(items, labeler);
         selectConfigured(combo, key, defaultValue, valueOf);
         boolean[] syncing = {false};
@@ -175,6 +185,17 @@ final class SettingsControls {
             String configured = read(key, defaultValue).trim();
             String value = valueOf.apply(selected);
             if (value.equals(configured)) {
+                return;
+            }
+            String error = validate == null ? null : validate.apply(selected);
+            if (error != null) {
+                DsToast.error(noticeParent, error);
+                syncing[0] = true;
+                try {
+                    selectConfigured(combo, key, defaultValue, valueOf);
+                } finally {
+                    syncing[0] = false;
+                }
                 return;
             }
             if (save(noticeParent, propertiesPath, key, value)) {

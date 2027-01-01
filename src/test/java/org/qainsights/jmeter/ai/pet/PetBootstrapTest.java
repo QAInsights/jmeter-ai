@@ -5,9 +5,11 @@ import java.io.IOException;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import javax.imageio.ImageIO;
 import javax.swing.JLayeredPane;
 import javax.swing.SwingUtilities;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
@@ -15,6 +17,9 @@ import static org.junit.jupiter.api.Assumptions.assumeFalse;
  * Unit tests for {@link PetBootstrap}.
  */
 class PetBootstrapTest {
+
+    @TempDir
+    java.nio.file.Path tempDir;
 
     @Test
     void should_notStart_when_disabled() {
@@ -45,11 +50,37 @@ class PetBootstrapTest {
         assumeFalse(GraphicsEnvironment.isHeadless());
         boolean started = PetBootstrap.start(
                 PetConfig.parse("true", "monkey", "0.5"),
-                name -> {
-                    assertEquals("monkey", name);
+                config -> {
+                    assertEquals("monkey", config.getPetName());
                     return PetTestSupport.uniformSheet(4);
                 });
         assertTrue(started);
+    }
+
+    @Test
+    void should_fallBackToDefaultPetLoader_when_customAtlasFails() {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        AtomicInteger customLoads = new AtomicInteger();
+        AtomicInteger fallbackLoads = new AtomicInteger();
+        PetBootstrap.resetForTest();
+        try {
+            boolean started = PetBootstrap.start(
+                    PetConfig.parse("true", "custom", "0.5", "/missing/atlas.png"),
+                    config -> {
+                        if (config.isCustom()) {
+                            customLoads.incrementAndGet();
+                            throw new IOException("missing custom atlas");
+                        }
+                        assertEquals(PetConfig.DEFAULT_PET, config.getPetName());
+                        fallbackLoads.incrementAndGet();
+                        return PetTestSupport.uniformSheet(4);
+                    });
+            assertTrue(started);
+            assertEquals(1, customLoads.get());
+            assertEquals(1, fallbackLoads.get());
+        } finally {
+            PetBootstrap.resetForTest();
+        }
     }
 
     @Test
@@ -117,6 +148,104 @@ class PetBootstrapTest {
     }
 
     @Test
+    void shouldRestartLivePet_when_customAtlasPathChanges() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        if (org.apache.jmeter.util.JMeterUtils.getJMeterProperties() == null) {
+            java.nio.file.Path props = java.nio.file.Files.createTempFile("pet-bootstrap", ".properties");
+            org.apache.jmeter.util.JMeterUtils.loadJMeterProperties(props.toString());
+        }
+        java.nio.file.Path atlas = tempDir.resolve("custom-atlas.png");
+        assertTrue(ImageIO.write(PetTestSupport.uniformAtlas(3), "png", atlas.toFile()));
+        PetBootstrap.resetForTest();
+        assertTrue(PetBootstrap.start(PetConfig.parse("true", "custom", "1.0", "/missing/old-atlas.png"),
+                config -> PetTestSupport.uniformSheet(4)));
+        PetAnimator before = PetBootstrap.animator();
+        Map<String, String> savedProperties = petPropertySnapshot();
+        try {
+            org.apache.jmeter.util.JMeterUtils.setProperty("jmeter.pet.enable", "true");
+            org.apache.jmeter.util.JMeterUtils.setProperty("jmeter.pet.name", "custom");
+            org.apache.jmeter.util.JMeterUtils.setProperty("jmeter.pet.scale", "1.0");
+            org.apache.jmeter.util.JMeterUtils.setProperty(PetConfig.CUSTOM_PATH_PROPERTY, atlas.toString());
+            PetBootstrap.applyConfig();
+            PetAnimator replacement = PetBootstrap.animator();
+            assertNotNull(replacement, "the replacement pet is still running");
+            assertNotSame(before, replacement,
+                    "a custom atlas path change replaces the live pet without a restart");
+        } finally {
+            PetBootstrap.resetForTest();
+            restorePetProperties(savedProperties);
+        }
+    }
+
+    @Test
+    void shouldUsePrevalidatedSheet_when_applyingCustomConfig() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        if (org.apache.jmeter.util.JMeterUtils.getJMeterProperties() == null) {
+            java.nio.file.Path props = java.nio.file.Files.createTempFile("pet-bootstrap", ".properties");
+            org.apache.jmeter.util.JMeterUtils.loadJMeterProperties(props.toString());
+        }
+        PetBootstrap.resetForTest();
+        Map<String, String> savedProperties = petPropertySnapshot();
+        try {
+            org.apache.jmeter.util.JMeterUtils.setProperty("jmeter.pet.enable", "true");
+            org.apache.jmeter.util.JMeterUtils.setProperty("jmeter.pet.name", "custom");
+            org.apache.jmeter.util.JMeterUtils.setProperty("jmeter.pet.scale", "1.0");
+            org.apache.jmeter.util.JMeterUtils.setProperty(PetConfig.CUSTOM_PATH_PROPERTY, "/missing/atlas.png");
+            PetSpriteSheet preloaded = PetSpriteSheet.fromImage(
+                    PetTestSupport.atlasWithFrameCounts(3, 3, 3, 3, 0, 3, 3, 3, 3));
+
+            PetBootstrap.applyConfig(preloaded);
+            PetAnimator animator = PetBootstrap.animator();
+            assertNotNull(animator, "the prevalidated sheet starts without reading the missing path");
+            synchronized (animator) {
+                animator.onBusyStarted();
+                assertEquals(PetState.REVIEW, animator.currentState(),
+                        "the prevalidated sheet has no jumping row, so review starts immediately");
+            }
+        } finally {
+            PetBootstrap.resetForTest();
+            restorePetProperties(savedProperties);
+        }
+    }
+
+    @Test
+    void shouldRestartLivePet_when_customAtlasReloadIsRequested() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        if (org.apache.jmeter.util.JMeterUtils.getJMeterProperties() == null) {
+            java.nio.file.Path props = java.nio.file.Files.createTempFile("pet-bootstrap", ".properties");
+            org.apache.jmeter.util.JMeterUtils.loadJMeterProperties(props.toString());
+        }
+        java.nio.file.Path atlas = tempDir.resolve("custom-atlas.png");
+        assertTrue(ImageIO.write(PetTestSupport.uniformAtlas(3), "png", atlas.toFile()));
+        PetBootstrap.resetForTest();
+        assertTrue(PetBootstrap.start(PetConfig.parse("true", "custom", "1.0", atlas.toString()),
+                config -> PetTestSupport.uniformSheet(4)));
+        PetAnimator before = PetBootstrap.animator();
+        Map<String, String> savedProperties = petPropertySnapshot();
+        try {
+            assertTrue(ImageIO.write(PetTestSupport.atlasWithFrameCounts(3, 3, 3, 3, 0, 3, 3, 3, 3),
+                    "png", atlas.toFile()));
+            org.apache.jmeter.util.JMeterUtils.setProperty("jmeter.pet.enable", "true");
+            org.apache.jmeter.util.JMeterUtils.setProperty("jmeter.pet.name", "custom");
+            org.apache.jmeter.util.JMeterUtils.setProperty("jmeter.pet.scale", "1.0");
+            org.apache.jmeter.util.JMeterUtils.setProperty(PetConfig.CUSTOM_PATH_PROPERTY, atlas.toString());
+            PetBootstrap.reloadConfig();
+            PetAnimator replacement = PetBootstrap.animator();
+            assertNotNull(replacement, "the reloaded pet is still running");
+            assertNotSame(before, replacement,
+                    "explicitly committing the same atlas path reloads the live pet artwork");
+            synchronized (replacement) {
+                replacement.onBusyStarted();
+                assertEquals(PetState.REVIEW, replacement.currentState(),
+                        "the edited atlas has no jumping row, so review starts immediately");
+            }
+        } finally {
+            PetBootstrap.resetForTest();
+            restorePetProperties(savedProperties);
+        }
+    }
+
+    @Test
     void should_finishDeferredRestartBeforeTestEndReturns_andKeepChatBusy() throws Exception {
         assumeFalse(GraphicsEnvironment.isHeadless());
         if (org.apache.jmeter.util.JMeterUtils.getJMeterProperties() == null) {
@@ -153,7 +282,8 @@ class PetBootstrapTest {
 
     private static Map<String, String> petPropertySnapshot() {
         Map<String, String> saved = new LinkedHashMap<>();
-        for (String key : new String[] {"jmeter.pet.enable", "jmeter.pet.name", "jmeter.pet.scale"}) {
+        for (String key : new String[] {
+                "jmeter.pet.enable", "jmeter.pet.name", "jmeter.pet.scale", PetConfig.CUSTOM_PATH_PROPERTY}) {
             saved.put(key, org.apache.jmeter.util.JMeterUtils.getProperty(key));
         }
         return saved;

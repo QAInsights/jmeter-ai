@@ -37,8 +37,8 @@ public final class PetView extends JComponent {
         this.sheet = sheet;
         this.animator = animator;
         this.timing = timing;
-        int width = Math.max(1, (int) Math.round(sheet.contentWidth() * scale));
-        int height = Math.max(1, (int) Math.round(sheet.contentHeight() * scale));
+        int width = Math.max(1, (int) Math.round(sheet.displayContentWidth() * scale));
+        int height = Math.max(1, (int) Math.round(sheet.displayContentHeight() * scale));
         setPreferredSize(new Dimension(width, height));
         setSize(width, height);
         setOpaque(false);

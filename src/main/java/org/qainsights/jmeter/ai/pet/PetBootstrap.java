@@ -82,22 +82,43 @@ public final class PetBootstrap {
      * and restarts it when the pet or its scale changed. Called when Settings saves a pet value,
      * so a change takes effect without a JMeter restart.
      */
-    public static synchronized void applyConfig() {
+    public static void applyConfig() {
+        applyConfig(false, null);
+    }
+
+    /** Reloads the live pet even when its saved configuration values are unchanged. */
+    public static void reloadConfig() {
+        applyConfig(true, null);
+    }
+
+    /** Applies the live configuration using an already validated custom sheet when it matches. */
+    public static void applyConfig(PetSpriteSheet preloadedCustomSheet) {
+        applyConfig(false, preloadedCustomSheet);
+    }
+
+    /** Reloads the live pet using an already validated custom sheet when it matches. */
+    public static void reloadConfig(PetSpriteSheet preloadedCustomSheet) {
+        applyConfig(true, preloadedCustomSheet);
+    }
+
+    private static synchronized void applyConfig(boolean forceReload, PetSpriteSheet preloadedCustomSheet) {
         PetConfig config = PetConfig.fromJMeterProperties();
+        SheetLoader sheetLoader = sheetLoader(preloadedCustomSheet, config.getCustomPath());
         boolean running = sharedAnimator != null;
-        boolean sameConfig = running && runningConfig != null
+        boolean sameConfig = !forceReload && running && runningConfig != null
                 && runningConfig.getPetName().equals(config.getPetName())
+                && runningConfig.getCustomPath().equals(config.getCustomPath())
                 && runningConfig.getScale() == config.getScale();
         try {
             if (config.isEnabled() && !running) {
-                start(config, PetSpriteSheet::load);
+                start(config, sheetLoader);
             } else if (config.isEnabled() && !sameConfig) {
                 if (sharedMonitor != null && sharedMonitor.isRunActive()) {
                     pendingConfig = config;
                     log.info("Pet change waits until the current test run ends.");
                     return;
                 }
-                restart(config, PetSpriteSheet::load);
+                restart(config, sheetLoader);
             } else if (config.isEnabled() && sameConfig) {
                 // Reverting to the running pet cancels a change deferred earlier in this run.
                 pendingConfig = null;
@@ -148,6 +169,7 @@ public final class PetBootstrap {
     private static boolean sameConfig(PetConfig left, PetConfig right) {
         return left.isEnabled() == right.isEnabled()
                 && left.getPetName().equals(right.getPetName())
+                && left.getCustomPath().equals(right.getCustomPath())
                 && left.getScale() == right.getScale();
     }
 
@@ -183,9 +205,35 @@ public final class PetBootstrap {
         log.info("Pet stopped.");
     }
 
-    /** Loads a pet spritesheet by name; indirection point for tests. */
+    /** Loads the spritesheet selected by a pet configuration; indirection point for tests. */
     interface SheetLoader {
-        PetSpriteSheet load(String petName) throws IOException;
+        PetSpriteSheet load(PetConfig config) throws IOException;
+    }
+
+    private static SheetLoader sheetLoader(PetSpriteSheet preloadedCustomSheet, String preloadedPath) {
+        if (preloadedCustomSheet == null) {
+            return PetSpriteSheet::load;
+        }
+        return config -> {
+            if (config.isCustom() && config.getCustomPath().equals(preloadedPath)) {
+                return preloadedCustomSheet;
+            }
+            return PetSpriteSheet.load(config);
+        };
+    }
+
+    private static PetSpriteSheet loadSheet(PetConfig config, SheetLoader sheetLoader) throws IOException {
+        try {
+            return sheetLoader.load(config);
+        } catch (IOException e) {
+            if (!config.isCustom()) {
+                throw e;
+            }
+            log.warn("Custom pet atlas could not be loaded; falling back to '{}': {}",
+                    PetConfig.DEFAULT_PET, e.toString());
+            return sheetLoader.load(PetConfig.parse("true", PetConfig.DEFAULT_PET,
+                    Double.toString(config.getScale()), ""));
+        }
     }
 
     /**
@@ -202,7 +250,7 @@ public final class PetBootstrap {
         }
         PetSpriteSheet sheet;
         try {
-            sheet = sheetLoader.load(config.getPetName());
+            sheet = loadSheet(config, sheetLoader);
         } catch (IOException e) {
             log.warn("Pet '{}' could not be loaded: {}", config.getPetName(), e.toString());
             return false;

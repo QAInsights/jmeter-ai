@@ -3,6 +3,11 @@ package org.qainsights.jmeter.ai.pet;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.PushbackInputStream;
+import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.Map;
 import javax.imageio.ImageIO;
@@ -19,9 +24,14 @@ record FrameBounds(int x, int y, int width, int height) {}
 public final class PetSpriteSheet {
 
     public static final int COLS = 8;
+    static final int STANDARD_CELL_WIDTH = 192;
+    static final int STANDARD_CELL_HEIGHT = 208;
     /** Alpha values at or below this threshold count as transparent. */
     static final int ALPHA_THRESHOLD = 16;
     private static final String RESOURCE_PATTERN = "/org/qainsights/jmeter/ai/pet/%s/spritesheet.png";
+    private static final byte[] PNG_SIGNATURE = {
+            (byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A
+    };
 
     private final BufferedImage atlas;
     private final int cellWidth;
@@ -32,9 +42,17 @@ public final class PetSpriteSheet {
     private final int contentY;
     private final int contentWidth;
     private final int contentHeight;
+    private final double displayWidthScale;
+    private final double displayHeightScale;
 
     private PetSpriteSheet(BufferedImage atlas) {
+        this(atlas, 1.0, 1.0);
+    }
+
+    private PetSpriteSheet(BufferedImage atlas, double displayWidthScale, double displayHeightScale) {
         this.atlas = atlas;
+        this.displayWidthScale = displayWidthScale;
+        this.displayHeightScale = displayHeightScale;
         this.cellWidth = atlas.getWidth() / COLS;
         this.cellHeight = atlas.getHeight() / PetState.ROW_COUNT;
         this.frameCounts = detectFrameCounts();
@@ -46,6 +64,11 @@ public final class PetSpriteSheet {
         this.contentHeight = bounds[3];
     }
 
+    /** Loads the bundled or custom spritesheet selected by this configuration. */
+    public static PetSpriteSheet load(PetConfig config) throws IOException {
+        return config.isCustom() ? loadCustom(config.getCustomPath()) : load(config.getPetName());
+    }
+
     /** Loads the bundled spritesheet for the given pet name from plugin resources. */
     public static PetSpriteSheet load(String petName) throws IOException {
         String resource = String.format(RESOURCE_PATTERN, petName);
@@ -55,6 +78,82 @@ public final class PetSpriteSheet {
             }
             return fromImage(ImageIO.read(in));
         }
+    }
+
+    /** Loads and validates a user-supplied transparent PNG pet atlas. */
+    public static PetSpriteSheet loadCustom(String rawPath) throws IOException {
+        String value = rawPath == null ? "" : rawPath.trim();
+        if (value.isEmpty()) {
+            throw new IOException("Choose a custom pet atlas PNG first.");
+        }
+        Path path;
+        try {
+            path = Path.of(value);
+        } catch (InvalidPathException e) {
+            throw new IOException("Pet atlas path is invalid.", e);
+        }
+        if (!path.isAbsolute()) {
+            throw new IOException("Pet atlas path must be absolute.");
+        }
+        if (!Files.isRegularFile(path)) {
+            throw new IOException("Pet atlas file does not exist: " + path);
+        }
+        BufferedImage image;
+        try (PushbackInputStream in = new PushbackInputStream(Files.newInputStream(path), PNG_SIGNATURE.length)) {
+            byte[] signature = in.readNBytes(PNG_SIGNATURE.length);
+            if (!Arrays.equals(signature, PNG_SIGNATURE)) {
+                throw new IOException("Pet atlas must be a PNG image: " + path);
+            }
+            in.unread(signature);
+            image = ImageIO.read(in);
+        }
+        if (image == null) {
+            throw new IOException("Pet atlas is not a readable PNG image: " + path);
+        }
+        validateCustomImage(image);
+        PetSpriteSheet sheet = new PetSpriteSheet(image,
+                STANDARD_CELL_WIDTH / (double) (image.getWidth() / COLS),
+                STANDARD_CELL_HEIGHT / (double) (image.getHeight() / PetState.ROW_COUNT));
+        if (sheet.frameCount(PetState.IDLE) == 0) {
+            throw new IOException("Pet atlas needs at least one non-transparent idle frame.");
+        }
+        return sheet;
+    }
+
+    /** Validates a custom atlas without retaining the decoded image. */
+    public static void validateCustomAtlas(String rawPath) throws IOException {
+        loadCustom(rawPath);
+    }
+
+    private static void validateCustomImage(BufferedImage image) throws IOException {
+        if (image.getWidth() % COLS != 0 || image.getHeight() % PetState.ROW_COUNT != 0) {
+            throw new IOException("Pet atlas must divide evenly into 8 columns and 9 rows.");
+        }
+        if (image.getWidth() / COLS < 16 || image.getHeight() / PetState.ROW_COUNT < 16) {
+            throw new IOException("Pet atlas cells must be at least 16 x 16 pixels.");
+        }
+        if (!hasTransparentPixel(image)) {
+            throw new IOException("Pet atlas must use transparency around the mascot.");
+        }
+    }
+
+    private static boolean hasTransparentPixel(BufferedImage image) {
+        for (int y = 0; y < image.getHeight(); y++) {
+            for (int x = 0; x < image.getWidth(); x++) {
+                if (((image.getRGB(x, y) >>> 24) & 0xFF) <= ALPHA_THRESHOLD) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    double displayContentWidth() {
+        return contentWidth * displayWidthScale;
+    }
+
+    double displayContentHeight() {
+        return contentHeight * displayHeightScale;
     }
 
     /** Builds a sheet from an in-memory atlas image (used by tests and custom loads). */
