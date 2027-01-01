@@ -1458,18 +1458,24 @@ A draggable animated companion that lives on the JMeter canvas and reacts to you
 
 </div>
 
-**Available pets:** `quill` (default), `glim`, `peacock`, `monkey`
+**Available pets:** `quill` (default), `glim`, `peacock`, `monkey`, `custom`
 
 ```properties
 # Enable the companion pet (off by default)
 jmeter.pet.enable=true
 
-# Which pet to show: quill, glim, peacock, or monkey
+# Which pet to show: quill, glim, peacock, monkey, or custom
 jmeter.pet.name=quill
+
+# Absolute path to a transparent PNG pet atlas when using the custom pet
+# Export one from https://robots.dosa.dev/ using Download for Feather Wand
+#jmeter.pet.custom.path=/path/to/spritesheet.png
 
 # Render scale (0.25 - 2.0); 0.5 shows the pet at about 96x104 pixels
 jmeter.pet.scale=0.5
 ```
+
+Use `custom` with `jmeter.pet.custom.path` for your own mascot. The easiest source is **Download for Feather Wand** on [robots.dosa.dev](https://robots.dosa.dev/). A custom PNG uses the same 8-column × 9-row atlas contract described below; if it cannot be loaded, Feather Wand falls back to Quill.
 
 See [Pet settings](docs/configuration.md#pet-settings) for the available properties and defaults.
 

@@ -2,13 +2,20 @@ package org.qainsights.jmeter.ai.pet;
 
 import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import javax.imageio.ImageIO;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Unit tests for {@link PetSpriteSheet}.
  */
 class PetSpriteSheetTest {
+
+    @TempDir
+    Path tempDir;
 
     @Test
     void should_deriveCellSizeFromAtlas_when_sliced() throws IOException {
@@ -137,6 +144,79 @@ class PetSpriteSheetTest {
         assertEquals(6, sheet.frameCount(PetState.WAITING));
         assertEquals(6, sheet.frameCount(PetState.RUNNING));
         assertEquals(6, sheet.frameCount(PetState.REVIEW));
+    }
+
+    @Test
+    void should_loadCustomAtlas_when_fileMatchesPetContract() throws IOException {
+        Path file = writePng(PetTestSupport.atlasWithFrameCounts(6, 8, 8, 4, 5, 4, 4, 6, 6));
+        PetSpriteSheet sheet = PetSpriteSheet.loadCustom(file.toString());
+        assertEquals(PetTestSupport.CELL_W, sheet.cellWidth());
+        assertEquals(PetTestSupport.CELL_H, sheet.cellHeight());
+        assertEquals(6, sheet.frameCount(PetState.IDLE));
+        assertEquals(8, sheet.frameCount(PetState.RUNNING_LEFT));
+    }
+
+    @Test
+    void should_loadCustomAtlas_when_configurationSelectsCustomPet() throws IOException {
+        Path file = writePng(PetTestSupport.uniformAtlas(3));
+        PetConfig config = PetConfig.parse("true", "custom", "0.5", file.toString());
+        PetSpriteSheet sheet = PetSpriteSheet.load(config);
+        assertEquals(3, sheet.frameCount(PetState.IDLE));
+    }
+
+    @Test
+    void should_rejectCustomAtlas_when_pathIsBlankRelativeOrMissing() {
+        assertThrows(IOException.class, () -> PetSpriteSheet.loadCustom(""));
+        assertThrows(IOException.class, () -> PetSpriteSheet.loadCustom("atlas.png"));
+        assertThrows(IOException.class, () -> PetSpriteSheet.loadCustom(tempDir.resolve("missing.png").toString()));
+    }
+
+    @Test
+    void should_rejectCustomAtlas_when_fileIsNotReadableImage() throws IOException {
+        Path file = tempDir.resolve("not-an-image.png");
+        Files.writeString(file, "not a png");
+        assertThrows(IOException.class, () -> PetSpriteSheet.loadCustom(file.toString()));
+    }
+
+    @Test
+    void should_rejectCustomAtlas_when_imageIsNotPng() throws IOException {
+        BufferedImage image = PetTestSupport.uniformAtlas(2);
+        Path file = tempDir.resolve("atlas.gif");
+        assertTrue(ImageIO.write(image, "gif", file.toFile()));
+        IOException error = assertThrows(IOException.class, () -> PetSpriteSheet.loadCustom(file.toString()));
+        assertTrue(error.getMessage().contains("PNG"));
+    }
+
+    @Test
+    void should_rejectCustomAtlas_when_dimensionsDoNotDivideIntoGrid() throws IOException {
+        BufferedImage image = new BufferedImage(
+                PetSpriteSheet.COLS * 16 + 1, PetState.ROW_COUNT * 20, BufferedImage.TYPE_INT_ARGB);
+        Path file = writePng(image);
+        IOException error = assertThrows(IOException.class, () -> PetSpriteSheet.loadCustom(file.toString()));
+        assertTrue(error.getMessage().contains("8 columns and 9 rows"));
+    }
+
+    @Test
+    void should_rejectCustomAtlas_when_imageHasNoTransparency() throws IOException {
+        BufferedImage image = new BufferedImage(
+                PetSpriteSheet.COLS * 16, PetState.ROW_COUNT * 20, BufferedImage.TYPE_INT_RGB);
+        Path file = writePng(image);
+        IOException error = assertThrows(IOException.class, () -> PetSpriteSheet.loadCustom(file.toString()));
+        assertTrue(error.getMessage().contains("transparency"));
+    }
+
+    @Test
+    void should_rejectCustomAtlas_when_idleRowIsEmpty() throws IOException {
+        BufferedImage image = PetTestSupport.atlasWithFrameCounts(0, 0, 0, 0, 0, 0, 0, 0, 0);
+        Path file = writePng(image);
+        IOException error = assertThrows(IOException.class, () -> PetSpriteSheet.loadCustom(file.toString()));
+        assertTrue(error.getMessage().contains("idle frame"));
+    }
+
+    private Path writePng(BufferedImage image) throws IOException {
+        Path file = tempDir.resolve("atlas-" + System.nanoTime() + ".png");
+        assertTrue(ImageIO.write(image, "png", file.toFile()));
+        return file;
     }
 
     @Test

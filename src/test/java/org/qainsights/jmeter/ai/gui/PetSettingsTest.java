@@ -1,0 +1,184 @@
+package org.qainsights.jmeter.ai.gui;
+
+import java.awt.Component;
+import java.awt.GraphicsEnvironment;
+import java.awt.Window;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import javax.swing.JFrame;
+import javax.swing.JPanel;
+import javax.swing.SwingUtilities;
+import org.apache.jmeter.util.JMeterUtils;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.qainsights.jmeter.ai.gui.ds.DsField;
+import org.qainsights.jmeter.ai.pet.PetConfig;
+import org.qainsights.jmeter.ai.pet.PetSpriteSheet;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** Persistence and validation behavior of the custom pet atlas settings rows. */
+class PetSettingsTest {
+
+    @TempDir
+    Path tempDir;
+
+    private Path newProps() throws Exception {
+        Path props = tempDir.resolve("user.properties");
+        Files.writeString(props, "");
+        if (JMeterUtils.getJMeterProperties() == null) {
+            JMeterUtils.loadJMeterProperties(props.toString());
+        }
+        return props;
+    }
+
+    @Test
+    void should_saveValidAtlasAndSelectCustomPet_when_pathCommits() throws Exception {
+        Path props = newProps();
+        Path atlas = copyBundledAtlas();
+        removePetProperties();
+        Component parent = noticeParent();
+        try {
+            try {
+                List<SettingsDialog.Setting> rows = PetSettings.rows(parent, props);
+                PlaceholderTextField atlasField = atlasField(rows);
+
+                SwingUtilities.invokeAndWait(() -> {
+                    atlasField.setText(atlas.toString());
+                    atlasField.postActionEvent();
+                });
+
+                String saved = Files.readString(props);
+                assertTrue(saved.contains(PetConfig.CUSTOM_PATH_PROPERTY + "=" + atlas));
+                assertTrue(saved.contains(PetSettings.NAME_KEY + "=" + PetConfig.CUSTOM_PET));
+                assertEquals(atlas.toString(), JMeterUtils.getProperty(PetConfig.CUSTOM_PATH_PROPERTY));
+                assertEquals(PetConfig.CUSTOM_PET, JMeterUtils.getProperty(PetSettings.NAME_KEY));
+
+                SwingUtilities.invokeAndWait(() -> {
+                    atlasField.setText("");
+                    atlasField.postActionEvent();
+                });
+                assertEquals(PetConfig.DEFAULT_PET, JMeterUtils.getProperty(PetSettings.NAME_KEY));
+            } finally {
+                disposeNoticeParent(parent);
+            }
+        } finally {
+            removePetProperties();
+        }
+    }
+
+    @Test
+    void should_rejectInvalidAtlasWithoutSaving_when_pathCommits() throws Exception {
+        Path props = newProps();
+        Path invalid = tempDir.resolve("invalid.png");
+        Files.writeString(invalid, "not a png");
+        removePetProperties();
+        try {
+            Component parent = noticeParent();
+            try {
+                List<SettingsDialog.Setting> rows = PetSettings.rows(parent, props);
+                PlaceholderTextField atlasField = atlasField(rows);
+
+                SwingUtilities.invokeAndWait(() -> {
+                    atlasField.setText(invalid.toString());
+                    atlasField.postActionEvent();
+                });
+
+                assertEquals("", atlasField.getText());
+            } finally {
+                disposeNoticeParent(parent);
+            }
+            assertFalse(Files.readString(props).contains(PetConfig.CUSTOM_PATH_PROPERTY + "=" + invalid));
+            assertFalse(PetConfig.CUSTOM_PET.equals(JMeterUtils.getProperty(PetSettings.NAME_KEY)));
+        } finally {
+            removePetProperties();
+        }
+    }
+
+    @Test
+    void should_keepConfiguredPet_when_customIsChosenWithoutValidAtlas() throws Exception {
+        Path props = newProps();
+        removePetProperties();
+        try {
+            Component parent = noticeParent();
+            try {
+                List<SettingsDialog.Setting> rows = PetSettings.rows(parent, props);
+                SettingsDialog.Setting petRow = rows.stream()
+                        .filter(row -> "Pet".equals(row.title()))
+                        .findFirst()
+                        .orElseThrow();
+                FieldComboBox<?> rawCombo = (FieldComboBox<?>) ((DsField) petRow.control()).control();
+                @SuppressWarnings("unchecked")
+                FieldComboBox<String> combo = (FieldComboBox<String>) rawCombo;
+
+                SwingUtilities.invokeAndWait(() -> combo.setSelectedItem(PetConfig.CUSTOM_PET));
+
+                assertEquals(PetConfig.DEFAULT_PET, combo.getSelectedItem());
+                assertFalse(PetConfig.CUSTOM_PET.equals(JMeterUtils.getProperty(PetSettings.NAME_KEY)));
+            } finally {
+                disposeNoticeParent(parent);
+            }
+        } finally {
+            removePetProperties();
+        }
+    }
+
+    private static Component noticeParent() throws Exception {
+        if (GraphicsEnvironment.isHeadless()) {
+            return null;
+        }
+        Component[] parent = new Component[1];
+        SwingUtilities.invokeAndWait(() -> {
+            JFrame frame = new JFrame();
+            JPanel content = new JPanel();
+            frame.setContentPane(content);
+            frame.setSize(320, 200);
+            frame.setVisible(true);
+            parent[0] = content;
+        });
+        return parent[0];
+    }
+
+    private static void disposeNoticeParent(Component parent) throws Exception {
+        if (parent == null) {
+            return;
+        }
+        SwingUtilities.invokeAndWait(() -> {
+            Window window = SwingUtilities.getWindowAncestor(parent);
+            if (window != null) {
+                window.dispose();
+            }
+        });
+    }
+
+    private static PlaceholderTextField atlasField(List<SettingsDialog.Setting> rows) {
+        SettingsDialog.Setting row = rows.stream()
+                .filter(setting -> "Custom pet atlas".equals(setting.title()))
+                .findFirst()
+                .orElseThrow();
+        return (PlaceholderTextField) ((DsField) row.control()).control();
+    }
+
+    private Path copyBundledAtlas() throws Exception {
+        Path target = tempDir.resolve("custom-atlas.png");
+        try (InputStream in = PetSpriteSheet.class.getResourceAsStream(
+                "/org/qainsights/jmeter/ai/pet/quill/spritesheet.png")) {
+            assertNotNull(in);
+            Files.copy(in, target);
+        }
+        return target;
+    }
+
+    private static void removePetProperties() {
+        if (JMeterUtils.getJMeterProperties() == null) {
+            return;
+        }
+        JMeterUtils.getJMeterProperties().remove(PetSettings.NAME_KEY);
+        JMeterUtils.getJMeterProperties().remove(PetConfig.CUSTOM_PATH_PROPERTY);
+    }
+}

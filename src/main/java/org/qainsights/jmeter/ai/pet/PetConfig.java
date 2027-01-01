@@ -12,6 +12,7 @@ import org.slf4j.LoggerFactory;
  * <ul>
  *   <li>{@code jmeter.pet.enable} - feature gate, default {@code false}</li>
  *   <li>{@code jmeter.pet.name} - one of {@link #ALLOWED_PETS}, default {@code quill}</li>
+ *   <li>{@code jmeter.pet.custom.path} - PNG atlas used when the pet is {@code custom}</li>
  *   <li>{@code jmeter.pet.scale} - render scale, default {@code 0.5}, clamped to [0.25, 2.0]</li>
  * </ul>
  * Invalid values never fail: they log a warning and fall back to defaults.
@@ -19,8 +20,10 @@ import org.slf4j.LoggerFactory;
 public final class PetConfig {
     private static final Logger log = LoggerFactory.getLogger(PetConfig.class);
 
+    public static final String CUSTOM_PET = "custom";
     public static final List<String> ALLOWED_PETS =
-            Arrays.asList("quill", "glim", "peacock", "monkey");
+            Arrays.asList("quill", "glim", "peacock", "monkey", CUSTOM_PET);
+    public static final String CUSTOM_PATH_PROPERTY = "jmeter.pet.custom.path";
     public static final String DEFAULT_PET = "quill";
     public static final double DEFAULT_SCALE = 0.5;
     public static final double MIN_SCALE = 0.25;
@@ -28,11 +31,13 @@ public final class PetConfig {
 
     private final boolean enabled;
     private final String petName;
+    private final String customPath;
     private final double scale;
 
-    private PetConfig(boolean enabled, String petName, double scale) {
+    private PetConfig(boolean enabled, String petName, String customPath, double scale) {
         this.enabled = enabled;
         this.petName = petName;
+        this.customPath = customPath;
         this.scale = scale;
     }
 
@@ -41,13 +46,20 @@ public final class PetConfig {
         return parse(
                 AiConfig.getProperty("jmeter.pet.enable", "false"),
                 AiConfig.getProperty("jmeter.pet.name", DEFAULT_PET),
-                AiConfig.getProperty("jmeter.pet.scale", String.valueOf(DEFAULT_SCALE)));
+                AiConfig.getProperty("jmeter.pet.scale", String.valueOf(DEFAULT_SCALE)),
+                AiConfig.getProperty(CUSTOM_PATH_PROPERTY, ""));
     }
 
     /** Parses raw property values, falling back to safe defaults on invalid input. */
     static PetConfig parse(String enabledRaw, String nameRaw, String scaleRaw) {
+        return parse(enabledRaw, nameRaw, scaleRaw, "");
+    }
+
+    /** Parses raw property values, falling back to safe defaults on invalid input. */
+    static PetConfig parse(String enabledRaw, String nameRaw, String scaleRaw, String customPathRaw) {
         boolean enabled = Boolean.parseBoolean(enabledRaw == null ? "" : enabledRaw.trim());
-        return new PetConfig(enabled, parseName(nameRaw), parseScale(scaleRaw));
+        String customPath = customPathRaw == null ? "" : customPathRaw.trim();
+        return new PetConfig(enabled, parseName(nameRaw), customPath, parseScale(scaleRaw));
     }
 
     private static String parseName(String raw) {
@@ -78,6 +90,14 @@ public final class PetConfig {
 
     public String getPetName() {
         return petName;
+    }
+
+    public boolean isCustom() {
+        return CUSTOM_PET.equals(petName);
+    }
+
+    public String getCustomPath() {
+        return customPath;
     }
 
     public double getScale() {

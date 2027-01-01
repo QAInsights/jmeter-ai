@@ -13,6 +13,7 @@ class PetConfigTest {
         PetConfig config = PetConfig.parse(null, null, null);
         assertFalse(config.isEnabled());
         assertEquals("quill", config.getPetName());
+        assertEquals("", config.getCustomPath());
         assertEquals(0.5, config.getScale());
     }
 
@@ -35,6 +36,13 @@ class PetConfigTest {
     void should_normalizeCaseAndWhitespace_when_parsingName() {
         assertEquals("monkey", PetConfig.parse("true", "  Monkey ", "0.5").getPetName());
         assertEquals("peacock", PetConfig.parse("true", "PEACOCK", "0.5").getPetName());
+    }
+
+    @Test
+    void should_trimCustomPath_when_parsingConfiguration() {
+        PetConfig config = PetConfig.parse("true", "custom", "0.5", "  /tmp/pet.png  ");
+        assertTrue(config.isCustom());
+        assertEquals("/tmp/pet.png", config.getCustomPath());
     }
 
     @Test

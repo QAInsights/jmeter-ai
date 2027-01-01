@@ -435,8 +435,11 @@ See [Enhanced UI](../README.md#-enhanced-ui). The **Appearance** window saves th
 | Property | Description | Default |
 |----------|-------------|---------|
 | `jmeter.pet.enable` | Show the companion pet on the canvas | `false` |
-| `jmeter.pet.name` | Which pet sprite to display (one of `quill`, `glim`, `peacock`, `monkey`) | `quill` |
+| `jmeter.pet.name` | Which pet sprite to display (one of `quill`, `glim`, `peacock`, `monkey`, `custom`) | `quill` |
+| `jmeter.pet.custom.path` | Absolute path to a transparent PNG atlas when using the `custom` pet | empty |
 | `jmeter.pet.scale` | Render scale, clamped to `[0.25, 2.0]` | `0.5` |
+
+A custom atlas must be a transparent PNG whose dimensions divide evenly into 8 columns and 9 rows, with at least one non-transparent idle frame. If a configured custom atlas cannot be loaded, the pet falls back to `quill` without changing the saved preference.
 
 ## Provider API quick setup
 

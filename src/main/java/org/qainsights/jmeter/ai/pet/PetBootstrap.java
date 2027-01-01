@@ -87,6 +87,7 @@ public final class PetBootstrap {
         boolean running = sharedAnimator != null;
         boolean sameConfig = running && runningConfig != null
                 && runningConfig.getPetName().equals(config.getPetName())
+                && runningConfig.getCustomPath().equals(config.getCustomPath())
                 && runningConfig.getScale() == config.getScale();
         try {
             if (config.isEnabled() && !running) {
@@ -148,6 +149,7 @@ public final class PetBootstrap {
     private static boolean sameConfig(PetConfig left, PetConfig right) {
         return left.isEnabled() == right.isEnabled()
                 && left.getPetName().equals(right.getPetName())
+                && left.getCustomPath().equals(right.getCustomPath())
                 && left.getScale() == right.getScale();
     }
 
@@ -183,9 +185,23 @@ public final class PetBootstrap {
         log.info("Pet stopped.");
     }
 
-    /** Loads a pet spritesheet by name; indirection point for tests. */
+    /** Loads the spritesheet selected by a pet configuration; indirection point for tests. */
     interface SheetLoader {
-        PetSpriteSheet load(String petName) throws IOException;
+        PetSpriteSheet load(PetConfig config) throws IOException;
+    }
+
+    private static PetSpriteSheet loadSheet(PetConfig config, SheetLoader sheetLoader) throws IOException {
+        try {
+            return sheetLoader.load(config);
+        } catch (IOException e) {
+            if (!config.isCustom()) {
+                throw e;
+            }
+            log.warn("Custom pet atlas could not be loaded; falling back to '{}': {}",
+                    PetConfig.DEFAULT_PET, e.toString());
+            return sheetLoader.load(PetConfig.parse("true", PetConfig.DEFAULT_PET,
+                    Double.toString(config.getScale()), ""));
+        }
     }
 
     /**
@@ -202,7 +218,7 @@ public final class PetBootstrap {
         }
         PetSpriteSheet sheet;
         try {
-            sheet = sheetLoader.load(config.getPetName());
+            sheet = loadSheet(config, sheetLoader);
         } catch (IOException e) {
             log.warn("Pet '{}' could not be loaded: {}", config.getPetName(), e.toString());
             return false;
