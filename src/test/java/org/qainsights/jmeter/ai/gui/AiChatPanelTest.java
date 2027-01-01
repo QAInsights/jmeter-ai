@@ -244,6 +244,7 @@ class AiChatPanelTest {
                 recording.startSession(new org.qainsights.jmeter.ai.record.SessionConfig("", "https://example.test",
                         "chromium"), "command-recording");
                 panel.runCommand("@code");
+                assertTrue(hasNote(panel, "@code command is disabled"), "the command itself must run");
                 assertEquals(0, routers.constructed().size(), "A command must not start Record Mode");
                 assertEquals(RecordingSessionState.ARMED, recording.getSnapshot().state());
             } finally {
@@ -3353,6 +3354,16 @@ class AiChatPanelTest {
         } finally {
             panel.cleanup();
         }
+    }
+
+    private static boolean hasNote(java.awt.Container root, String text) {
+        for (var child : root.getComponents()) {
+            if ((child instanceof javax.swing.JTextArea note && note.getText().contains(text))
+                    || (child instanceof java.awt.Container container && hasNote(container, text))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean hasLabel(java.awt.Container root, String text) {
