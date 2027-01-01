@@ -82,13 +82,21 @@ public final class PetBootstrap {
      * and restarts it when the pet or its scale changed. Called when Settings saves a pet value,
      * so a change takes effect without a JMeter restart.
      */
-    public static synchronized void applyConfig() {
+    public static void applyConfig() {
+        applyConfig(false);
+    }
+
+    /** Reloads the live pet even when its saved configuration values are unchanged. */
+    public static void reloadConfig() {
+        applyConfig(true);
+    }
+
+    private static synchronized void applyConfig(boolean forceReload) {
         PetConfig config = PetConfig.fromJMeterProperties();
         boolean running = sharedAnimator != null;
-        boolean sameConfig = running && runningConfig != null
+        boolean sameConfig = !forceReload && running && runningConfig != null
                 && runningConfig.getPetName().equals(config.getPetName())
                 && runningConfig.getCustomPath().equals(config.getCustomPath())
-                && runningConfig.getCustomFileStamp().equals(config.getCustomFileStamp())
                 && runningConfig.getScale() == config.getScale();
         try {
             if (config.isEnabled() && !running) {
@@ -151,7 +159,6 @@ public final class PetBootstrap {
         return left.isEnabled() == right.isEnabled()
                 && left.getPetName().equals(right.getPetName())
                 && left.getCustomPath().equals(right.getCustomPath())
-                && left.getCustomFileStamp().equals(right.getCustomFileStamp())
                 && left.getScale() == right.getScale();
     }
 

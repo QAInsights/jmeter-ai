@@ -112,7 +112,7 @@ final class PetSettings {
                     DsToast.error(dialog, error);
                     return;
                 }
-                PetBootstrap.applyConfig();
+                PetBootstrap.reloadConfig();
                 return;
             }
         }
