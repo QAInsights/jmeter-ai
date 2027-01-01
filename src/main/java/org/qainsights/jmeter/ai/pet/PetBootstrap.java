@@ -147,8 +147,8 @@ public final class PetBootstrap {
                 && left.getScale() == right.getScale();
     }
 
-    /** Replaces the running pet, preserving an in-flight chat review state. Caller holds the class lock. */
-    private static void restart(PetConfig config, SheetLoader sheetLoader) {
+    /** Replaces the running pet under the same class lock used by chat activity callbacks. */
+    private static synchronized void restart(PetConfig config, SheetLoader sheetLoader) {
         boolean resumeChatBusy = sharedAnimator != null && sharedAnimator.isChatBusy();
         stop();
         if (start(config, sheetLoader) && resumeChatBusy && sharedAnimator != null) {

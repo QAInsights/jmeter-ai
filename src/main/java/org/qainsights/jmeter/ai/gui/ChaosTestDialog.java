@@ -473,8 +473,10 @@ final class ChaosTestDialog extends DsDialog {
             if (kubectlChanged) {
                 // A different kubectl binary can select a different cluster/configuration. Apps
                 // from the old connection are invalid until detection and loading complete.
+                request++;
                 context = "";
                 setup.clearApps();
+                say("");
             }
         }
         if (!policy.enabled() || policy.namespaces().isEmpty()) {

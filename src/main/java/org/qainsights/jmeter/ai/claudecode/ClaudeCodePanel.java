@@ -137,7 +137,8 @@ public class ClaudeCodePanel extends JPanel {
         // picker. Rebuilding a live terminal would start a second PTY and leave the first one
         // running; restartAfterDetection means Stop already ended that session.
         if (terminalWidget != null) {
-            if (restartAfterDetection && selectedCli != null) {
+            if (restartAfterDetection) {
+                closeTerminalWidget();
                 rebuildBody();
                 return;
             }
@@ -627,7 +628,7 @@ public class ClaudeCodePanel extends JPanel {
                 return;
             }
             // Recreate the terminal widget
-            remove(terminalWidget.getComponent());
+            closeTerminalWidget();
             terminalWidget = createTerminalWidget();
             add(terminalWidget.getComponent(), BorderLayout.CENTER);
             revalidate();
@@ -761,6 +762,16 @@ public class ClaudeCodePanel extends JPanel {
                 .findFirst()
                 .orElse(null);
         refreshPicker(availableClis);
+    }
+
+    /** Releases a terminal that is being replaced; the session process is already stopped. */
+    private void closeTerminalWidget() {
+        if (terminalWidget == null) {
+            return;
+        }
+        terminalWidget.close();
+        remove(terminalWidget.getComponent());
+        terminalWidget = null;
     }
 
     /** Replaces the initial detecting placeholder once Stop means no result will be applied. */
