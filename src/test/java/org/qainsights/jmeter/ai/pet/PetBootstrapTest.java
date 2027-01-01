@@ -62,6 +62,7 @@ class PetBootstrapTest {
         assumeFalse(GraphicsEnvironment.isHeadless());
         AtomicInteger customLoads = new AtomicInteger();
         AtomicInteger fallbackLoads = new AtomicInteger();
+        PetBootstrap.resetForTest();
         try {
             boolean started = PetBootstrap.start(
                     PetConfig.parse("true", "custom", "0.5", "/missing/atlas.png"),
@@ -166,7 +167,9 @@ class PetBootstrapTest {
             org.apache.jmeter.util.JMeterUtils.setProperty("jmeter.pet.scale", "1.0");
             org.apache.jmeter.util.JMeterUtils.setProperty(PetConfig.CUSTOM_PATH_PROPERTY, atlas.toString());
             PetBootstrap.applyConfig();
-            assertNotSame(before, PetBootstrap.animator(),
+            PetAnimator replacement = PetBootstrap.animator();
+            assertNotNull(replacement, "the replacement pet is still running");
+            assertNotSame(before, replacement,
                     "a custom atlas path change replaces the live pet without a restart");
         } finally {
             PetBootstrap.resetForTest();
@@ -189,14 +192,22 @@ class PetBootstrapTest {
         PetAnimator before = PetBootstrap.animator();
         Map<String, String> savedProperties = petPropertySnapshot();
         try {
-            assertTrue(ImageIO.write(PetTestSupport.uniformAtlas(4), "png", atlas.toFile()));
+            assertTrue(ImageIO.write(PetTestSupport.atlasWithFrameCounts(3, 3, 3, 3, 0, 3, 3, 3, 3),
+                    "png", atlas.toFile()));
             org.apache.jmeter.util.JMeterUtils.setProperty("jmeter.pet.enable", "true");
             org.apache.jmeter.util.JMeterUtils.setProperty("jmeter.pet.name", "custom");
             org.apache.jmeter.util.JMeterUtils.setProperty("jmeter.pet.scale", "1.0");
             org.apache.jmeter.util.JMeterUtils.setProperty(PetConfig.CUSTOM_PATH_PROPERTY, atlas.toString());
             PetBootstrap.reloadConfig();
-            assertNotSame(before, PetBootstrap.animator(),
+            PetAnimator replacement = PetBootstrap.animator();
+            assertNotNull(replacement, "the reloaded pet is still running");
+            assertNotSame(before, replacement,
                     "explicitly committing the same atlas path reloads the live pet artwork");
+            synchronized (replacement) {
+                replacement.onBusyStarted();
+                assertEquals(PetState.REVIEW, replacement.currentState(),
+                        "the edited atlas has no jumping row, so review starts immediately");
+            }
         } finally {
             PetBootstrap.resetForTest();
             restorePetProperties(savedProperties);
