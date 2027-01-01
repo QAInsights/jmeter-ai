@@ -8,6 +8,8 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Properties;
+import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.JFrame;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
@@ -50,7 +52,7 @@ class PetSettingsTest {
         Component parent = noticeParent();
         try {
             try {
-                List<SettingsDialog.Setting> rows = PetSettings.rows(parent, props);
+                List<SettingsDialog.Setting> rows = rowsOnEdt(parent, props);
                 PlaceholderTextField atlasField = atlasField(rows);
 
                 SwingUtilities.invokeAndWait(() -> {
@@ -58,9 +60,9 @@ class PetSettingsTest {
                     atlasField.postActionEvent();
                 });
 
-                String saved = Files.readString(props);
-                assertTrue(saved.contains(PetConfig.CUSTOM_PATH_PROPERTY + "=" + atlas));
-                assertTrue(saved.contains(PetSettings.NAME_KEY + "=" + PetConfig.CUSTOM_PET));
+                Properties saved = loadSaved(props);
+                assertEquals(atlas.toString(), saved.getProperty(PetConfig.CUSTOM_PATH_PROPERTY));
+                assertEquals(PetConfig.CUSTOM_PET, saved.getProperty(PetSettings.NAME_KEY));
                 assertEquals(atlas.toString(), JMeterUtils.getProperty(PetConfig.CUSTOM_PATH_PROPERTY));
                 assertEquals(PetConfig.CUSTOM_PET, JMeterUtils.getProperty(PetSettings.NAME_KEY));
 
@@ -69,6 +71,8 @@ class PetSettingsTest {
                     atlasField.postActionEvent();
                 });
                 assertEquals(PetConfig.DEFAULT_PET, JMeterUtils.getProperty(PetSettings.NAME_KEY));
+                assertEquals("", JMeterUtils.getProperty(PetConfig.CUSTOM_PATH_PROPERTY));
+                assertEquals("", loadSaved(props).getProperty(PetConfig.CUSTOM_PATH_PROPERTY));
             } finally {
                 disposeNoticeParent(parent);
             }
@@ -87,7 +91,7 @@ class PetSettingsTest {
         try {
             Component parent = noticeParent();
             try {
-                List<SettingsDialog.Setting> rows = PetSettings.rows(parent, props);
+                List<SettingsDialog.Setting> rows = rowsOnEdt(parent, props);
                 PlaceholderTextField atlasField = atlasField(rows);
                 assertEquals(atlas.toString(), atlasField.getText());
 
@@ -130,7 +134,7 @@ class PetSettingsTest {
 
             Component parent = noticeParent();
             try {
-                List<SettingsDialog.Setting> rows = PetSettings.rows(parent, props);
+                List<SettingsDialog.Setting> rows = rowsOnEdt(parent, props);
                 PlaceholderTextField atlasField = atlasField(rows);
                 assertEquals(atlas.toString(), atlasField.getText());
                 SwingUtilities.invokeAndWait(atlasField::postActionEvent);
@@ -156,7 +160,7 @@ class PetSettingsTest {
         try {
             Component parent = noticeParent();
             try {
-                List<SettingsDialog.Setting> rows = PetSettings.rows(parent, props);
+                List<SettingsDialog.Setting> rows = rowsOnEdt(parent, props);
                 PlaceholderTextField atlasField = atlasField(rows);
 
                 SwingUtilities.invokeAndWait(() -> {
@@ -182,7 +186,7 @@ class PetSettingsTest {
         try {
             Component parent = noticeParent();
             try {
-                List<SettingsDialog.Setting> rows = PetSettings.rows(parent, props);
+                List<SettingsDialog.Setting> rows = rowsOnEdt(parent, props);
                 SettingsDialog.Setting petRow = rows.stream()
                         .filter(row -> "Pet".equals(row.title()))
                         .findFirst()
@@ -247,6 +251,20 @@ class PetSettingsTest {
             Files.copy(in, target);
         }
         return target;
+    }
+
+    private static List<SettingsDialog.Setting> rowsOnEdt(Component parent, Path props) throws Exception {
+        AtomicReference<List<SettingsDialog.Setting>> rows = new AtomicReference<>();
+        SwingUtilities.invokeAndWait(() -> rows.set(PetSettings.rows(parent, props)));
+        return rows.get();
+    }
+
+    private static Properties loadSaved(Path props) throws Exception {
+        Properties saved = new Properties();
+        try (InputStream in = Files.newInputStream(props)) {
+            saved.load(in);
+        }
+        return saved;
     }
 
     private static void restoreProperty(String key, String value) {
