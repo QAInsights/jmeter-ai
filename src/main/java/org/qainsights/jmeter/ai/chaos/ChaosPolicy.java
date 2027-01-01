@@ -9,9 +9,9 @@ import org.qainsights.jmeter.ai.utils.AiConfig;
 /** Where faults may be injected. Nothing is allowed until the user opts in. */
 public record ChaosPolicy(boolean enabled, Set<String> namespaces, boolean allowProduction) {
 
-    static final String ENABLED_KEY = "jmeter.ai.chaos.enabled";
-    static final String NAMESPACES_KEY = "jmeter.ai.chaos.namespaces";
-    static final String ALLOW_PRODUCTION_KEY = "jmeter.ai.chaos.allow.production";
+    public static final String ENABLED_KEY = "jmeter.ai.chaos.enabled";
+    public static final String NAMESPACES_KEY = "jmeter.ai.chaos.namespaces";
+    public static final String ALLOW_PRODUCTION_KEY = "jmeter.ai.chaos.allow.production";
 
     private static final Pattern PRODUCTION = Pattern.compile(
             "(?<![a-z0-9])(?<!non[-_])(prod|production|prd|live)[0-9]*(?![a-z0-9])", Pattern.CASE_INSENSITIVE);

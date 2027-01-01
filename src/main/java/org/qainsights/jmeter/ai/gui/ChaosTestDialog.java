@@ -76,8 +76,6 @@ final class ChaosTestDialog extends DsDialog {
     private static final int HEIGHT = 720;
     private static final int NAME_COLUMN_WIDTH = 180;
     private static final int REFRESH_MILLIS = 1000;
-    static final String TURN_ON = "jmeter.ai.chaos.enabled=true\njmeter.ai.chaos.namespaces=staging";
-
     private static ChaosTestDialog open;
 
     private enum View { OFF, SETUP, REVIEW, RUN }
@@ -122,10 +120,15 @@ final class ChaosTestDialog extends DsDialog {
 
     /** Opens the window, or brings the open one to the front with the request filled in. */
     static void open(ChaosRequest request) {
+        ChaosPolicy current = ChaosPolicy.fromProperties();
+        if (open != null && open.isDisplayable() && !open.running() && !open.policy.equals(current)) {
+            // Settings may have changed since the window was built; rebuild so the new policy applies.
+            open.dispose();
+            open = null;
+        }
         if (open == null || !open.isDisplayable()) {
             GuiPackage gui = GuiPackage.getInstance();
-            open = new ChaosTestDialog(gui == null ? null : gui.getMainFrame(), ChaosPolicy.fromProperties(),
-                    new ChaosMesh());
+            open = new ChaosTestDialog(gui == null ? null : gui.getMainFrame(), current, new ChaosMesh());
         }
         open.prefill(request);
         open.setVisible(true);
@@ -213,12 +216,16 @@ final class ChaosTestDialog extends DsDialog {
         JPanel page = column();
         DsCard card = new DsCard(DsCard.Variant.SUBTLE, "Chaos testing is off", null);
         card.setBodyLayout(new BorderLayout(0, UiTokens.SPACE_3));
-        card.body().add(styles.text("A chaos test breaks part of a running app on purpose. Add these lines to "
-                + "user.properties, list the namespaces where that is allowed, then restart JMeter.",
+        card.body().add(styles.text("A chaos test breaks part of a running app on purpose. Turn it on in "
+                + "Settings, list the namespaces where that is allowed, and come straight back.",
                 ThemeColors::foreground), BorderLayout.NORTH);
-        JTextArea lines = styles.style(ConnectorsDialog.wrappingText(TURN_ON), UiTokens::mono, ThemeColors::foreground);
-        lines.setFocusable(true);
-        card.body().add(lines, BorderLayout.CENTER);
+        DsButton openSettings = new DsButton("Open Settings", DsButton.Kind.PRIMARY).compact();
+        openSettings.addActionListener(event ->
+                SettingsLauncher.open(this, SettingsDialog.Section.CHAOS));
+        JPanel actions = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        actions.setOpaque(false);
+        actions.add(openSettings);
+        card.body().add(actions, BorderLayout.CENTER);
         page.add(card);
         return page;
     }
