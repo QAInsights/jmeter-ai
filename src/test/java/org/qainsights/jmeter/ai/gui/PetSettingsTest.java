@@ -2,6 +2,7 @@ package org.qainsights.jmeter.ai.gui;
 
 import java.awt.Component;
 import java.awt.GraphicsEnvironment;
+import java.awt.event.FocusEvent;
 import java.awt.Window;
 import java.io.InputStream;
 import java.nio.file.Files;
@@ -64,6 +65,39 @@ class PetSettingsTest {
                     atlasField.postActionEvent();
                 });
                 assertEquals(PetConfig.DEFAULT_PET, JMeterUtils.getProperty(PetSettings.NAME_KEY));
+            } finally {
+                disposeNoticeParent(parent);
+            }
+        } finally {
+            removePetProperties();
+        }
+    }
+
+    @Test
+    void should_notSwitchPet_when_savedAtlasFieldLosesFocusWithoutEdits() throws Exception {
+        Path props = newProps();
+        Path atlas = copyBundledAtlas();
+        removePetProperties();
+        JMeterUtils.setProperty(PetConfig.CUSTOM_PATH_PROPERTY, atlas.toString());
+        JMeterUtils.setProperty(PetSettings.NAME_KEY, PetConfig.DEFAULT_PET);
+        try {
+            Component parent = noticeParent();
+            try {
+                List<SettingsDialog.Setting> rows = PetSettings.rows(parent, props);
+                PlaceholderTextField atlasField = atlasField(rows);
+                assertEquals(atlas.toString(), atlasField.getText());
+
+                SwingUtilities.invokeAndWait(() -> {
+                    FocusEvent focusLost = new FocusEvent(atlasField, FocusEvent.FOCUS_LOST);
+                    for (java.awt.event.FocusListener listener : atlasField.getFocusListeners()) {
+                        listener.focusLost(focusLost);
+                    }
+                });
+                assertEquals(PetConfig.DEFAULT_PET, JMeterUtils.getProperty(PetSettings.NAME_KEY));
+                assertFalse(Files.readString(props).contains(PetSettings.NAME_KEY + "=" + PetConfig.CUSTOM_PET));
+
+                SwingUtilities.invokeAndWait(atlasField::postActionEvent);
+                assertEquals(PetConfig.CUSTOM_PET, JMeterUtils.getProperty(PetSettings.NAME_KEY));
             } finally {
                 disposeNoticeParent(parent);
             }

@@ -72,12 +72,11 @@ final class PetSettings {
         field.setText(SettingsControls.read(CUSTOM_PATH_KEY, "").trim());
         field.setPlaceholder("/path/to/spritesheet.png");
         field.getAccessibleContext().setAccessibleName("Custom pet atlas path");
-        Runnable commit = () -> commitCustomAtlas(dialog, propertiesPath, field, petChoice);
-        field.addActionListener(event -> commit.run());
+        field.addActionListener(event -> commitCustomAtlas(dialog, propertiesPath, field, petChoice, true));
         field.addFocusListener(new FocusAdapter() {
             @Override
             public void focusLost(FocusEvent event) {
-                commit.run();
+                commitCustomAtlas(dialog, propertiesPath, field, petChoice, false);
             }
         });
 
@@ -93,17 +92,29 @@ final class PetSettings {
         chooser.setFileFilter(new FileNameExtensionFilter("PNG images", "png"));
         if (chooser.showOpenDialog(dialog) == JFileChooser.APPROVE_OPTION) {
             field.setText(chooser.getSelectedFile().getAbsolutePath());
-            commitCustomAtlas(dialog, propertiesPath, field, petChoice);
+            commitCustomAtlas(dialog, propertiesPath, field, petChoice, true);
         }
     }
 
     private static void commitCustomAtlas(Component dialog, Path propertiesPath, PlaceholderTextField field,
-                                          FieldComboBox<String> petChoice) {
+                                          FieldComboBox<String> petChoice, boolean explicit) {
         String configured = SettingsControls.read(CUSTOM_PATH_KEY, "").trim();
         String value = field.getText().trim();
         String currentPet = SettingsControls.read(NAME_KEY, PetConfig.DEFAULT_PET).trim();
-        if (value.equals(configured) && (value.isEmpty() || PetConfig.CUSTOM_PET.equalsIgnoreCase(currentPet))) {
-            return;
+        boolean customActive = PetConfig.CUSTOM_PET.equalsIgnoreCase(currentPet);
+        if (value.equals(configured)) {
+            if (value.isEmpty() || !explicit) {
+                return;
+            }
+            if (customActive) {
+                String error = validateCustomAtlas(value);
+                if (error != null) {
+                    DsToast.error(dialog, error);
+                    return;
+                }
+                PetBootstrap.applyConfig();
+                return;
+            }
         }
         String error = validateCustomAtlas(value);
         if (error != null) {
@@ -116,7 +127,7 @@ final class PetSettings {
         values.put(CUSTOM_PATH_KEY, value);
         if (!value.isEmpty()) {
             values.put(NAME_KEY, PetConfig.CUSTOM_PET);
-        } else if (PetConfig.CUSTOM_PET.equalsIgnoreCase(currentPet)) {
+        } else if (customActive) {
             values.put(NAME_KEY, PetConfig.DEFAULT_PET);
         }
         if (SettingsControls.save(dialog, propertiesPath, values)) {
