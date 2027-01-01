@@ -417,6 +417,10 @@ final class ChaosTestDialog extends DsDialog {
         if (!adoptSettings()) {
             return;
         }
+        if (reviewed == null) {
+            show(View.SETUP);
+            return;
+        }
         test = new ChaosTest(reviewed.levels(), reviewed.experiments(), mesh, load);
         verdict = null;
         resultPage.removeAll();
@@ -452,9 +456,17 @@ final class ChaosTestDialog extends DsDialog {
         ChaosPolicy now = ChaosPolicy.fromProperties();
         String kubectl = AiConfig.getProperty(ChaosMesh.KUBECTL_KEY, "").trim();
         if (!now.equals(policy) || !kubectl.equals(meshKubectl)) {
+            List<String> before = policy.namespaces().stream().sorted().toList();
             policy = now;
             meshKubectl = kubectl;
             mesh = new ChaosMesh();
+            // The stored review was computed against the previous mesh; require a fresh review.
+            reviewed = null;
+            show(View.SETUP);
+            List<String> after = now.namespaces().stream().sorted().toList();
+            if (!after.equals(before)) {
+                setup.setNamespaces(after);
+            }
         }
         if (!policy.enabled() || policy.namespaces().isEmpty()) {
             show(View.OFF);

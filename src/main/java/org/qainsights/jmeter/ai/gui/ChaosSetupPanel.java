@@ -209,6 +209,18 @@ final class ChaosSetupPanel extends JPanel {
         return (String) namespace.getSelectedItem();
     }
 
+    /** Replaces the allowed namespaces, keeping the current choice only while it is still allowed. */
+    void setNamespaces(List<String> names) {
+        String before = namespace();
+        namespace.removeAllItems();
+        names.forEach(namespace::addItem);
+        if (before != null && names.contains(before)) {
+            namespace.setSelectedItem(before);
+        } else if (!names.isEmpty()) {
+            namespace.setSelectedIndex(0);
+        }
+    }
+
     void showApps(List<ChaosApp> apps) {
         ChaosApp before = (ChaosApp) app.getSelectedItem();
         String wanted = !wantedApp.isEmpty() || before == null ? wantedApp : before.value();
