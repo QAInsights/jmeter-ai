@@ -59,13 +59,24 @@ public final class HeaderShortcutMenu extends javax.swing.JPanel {
 
     /** Refreshes icons, accessible names and state colors after a theme or zoom change. */
     public void refreshTheme() {
+        int side = Math.round(UiTokens.HEADER_CONTROL_HEIGHT * UiTokens.zoom());
         buttons.forEach((shortcut, button) -> {
+            button.iconOnly(side);
             button.setIcon(shortcut.icon(HeaderShortcut.ICON_SIZE));
             button.setToolTipText(shortcut.tooltip());
             button.getAccessibleContext().setAccessibleName(shortcut.tooltip());
         });
         revalidate();
         repaint();
+    }
+
+    /** A native look-and-feel change reaches this group only here; its icons carry theme colors. */
+    @Override public void updateUI() {
+        super.updateUI();
+        // The superclass constructor calls this before the buttons exist.
+        if (buttons != null) {
+            refreshTheme();
+        }
     }
 
     /** The icon shown for {@code shortcut}, or null when it is hidden. */

@@ -87,7 +87,7 @@ final class HeaderShortcutDragList extends JPanel {
         }
         int grabOffset = pressed.y - rowTop(startIndex);
         ghostY = Math.max(0, Math.min(at.y - grabOffset, getHeight() - source.getHeight()));
-        int target = slotFor(ghostY + source.getHeight() / 2);
+        int target = slotFor(ghostY);
         if (target != getComponentZOrder(source)) {
             setComponentZOrder(source, target);
             revalidate();
@@ -157,8 +157,11 @@ final class HeaderShortcutDragList extends JPanel {
         return top;
     }
 
-    /** The index whose slot contains {@code centre}; based on the other rows so it cannot oscillate. */
-    private int slotFor(int centre) {
+    /**
+     * The slot nearest to a floating row whose top is {@code rowTop}: the row moves on once it is past
+     * half of its neighbour. Based on the other rows only, so the answer cannot oscillate.
+     */
+    private int slotFor(int rowTop) {
         int top = 0;
         int slot = 0;
         for (int i = 0; i < getComponentCount(); i++) {
@@ -166,7 +169,7 @@ final class HeaderShortcutDragList extends JPanel {
                 continue;
             }
             int height = getComponent(i).getHeight();
-            if (centre <= top + height / 2) {
+            if (rowTop <= top + height / 2) {
                 break;
             }
             top += height;

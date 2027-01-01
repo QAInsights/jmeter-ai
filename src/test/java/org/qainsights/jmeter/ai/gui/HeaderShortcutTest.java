@@ -7,14 +7,18 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
 import javax.swing.SwingUtilities;
+import javax.swing.UIManager;
 import org.apache.jmeter.util.JMeterUtils;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 import org.mockito.MockedStatic;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mockStatic;
 
@@ -34,9 +38,28 @@ class HeaderShortcutTest {
         return props;
     }
 
+    private String previousOrder;
+    private String previousHidden;
+
+    @BeforeEach
+    void rememberHeaderLayout() throws Exception {
+        properties();
+        previousOrder = JMeterUtils.getJMeterProperties().getProperty(HeaderShortcut.ORDER_KEY);
+        previousHidden = JMeterUtils.getJMeterProperties().getProperty(HeaderShortcut.HIDDEN_KEY);
+    }
+
     @AfterEach
-    void restoreDefaultHeaderLayout() throws Exception {
-        HeaderShortcut.save(null, properties(), HeaderShortcut.State.defaults());
+    void restoreHeaderLayout() {
+        restore(HeaderShortcut.ORDER_KEY, previousOrder);
+        restore(HeaderShortcut.HIDDEN_KEY, previousHidden);
+    }
+
+    private static void restore(String key, String value) {
+        if (value == null) {
+            JMeterUtils.getJMeterProperties().remove(key);
+        } else {
+            JMeterUtils.getJMeterProperties().setProperty(key, value);
+        }
     }
 
     @Test
@@ -113,54 +136,42 @@ class HeaderShortcutTest {
     @Test
     void settingsEditorPersistsReorderingAndVisibility() throws Exception {
         Path props = properties();
-        HeaderShortcut.State previous = HeaderShortcut.load();
-        try {
-            assertTrue(HeaderShortcut.save(null, props, HeaderShortcut.State.defaults()));
-            SettingsDialog.Setting setting = HeaderShortcutSettings.setting(null, props);
-            HeaderShortcutSettings.Editor editor =
-                    (HeaderShortcutSettings.Editor) setting.footer();
-            assertEquals(HeaderShortcut.State.defaults(), editor.state());
+        assertTrue(HeaderShortcut.save(null, props, HeaderShortcut.State.defaults()));
+        SettingsDialog.Setting setting = HeaderShortcutSettings.setting(null, props);
+        HeaderShortcutSettings.Editor editor = (HeaderShortcutSettings.Editor) setting.footer();
+        assertEquals(HeaderShortcut.State.defaults(), editor.state());
 
-            editor.move(HeaderShortcut.CLI, 2);
-            assertEquals(List.of(
-                    HeaderShortcut.MCP,
-                    HeaderShortcut.CHAOS,
-                    HeaderShortcut.CLI,
-                    HeaderShortcut.WORKLOAD,
-                    HeaderShortcut.ENHANCED_UI,
-                    HeaderShortcut.THEME,
-                    HeaderShortcut.APPEARANCE,
-                    HeaderShortcut.SETTINGS), editor.state().order());
+        editor.move(HeaderShortcut.CLI, 2);
+        assertEquals(List.of(
+                HeaderShortcut.MCP,
+                HeaderShortcut.CHAOS,
+                HeaderShortcut.CLI,
+                HeaderShortcut.WORKLOAD,
+                HeaderShortcut.ENHANCED_UI,
+                HeaderShortcut.THEME,
+                HeaderShortcut.APPEARANCE,
+                HeaderShortcut.SETTINGS), editor.state().order());
 
-            editor.setVisible(HeaderShortcut.MCP, false);
-            assertFalse(editor.state().isVisible(HeaderShortcut.MCP));
-            assertFalse(HeaderShortcut.load().isVisible(HeaderShortcut.MCP));
-            assertTrue(Files.readString(props).contains(HeaderShortcut.HIDDEN_KEY + "=mcp"));
-        } finally {
-            HeaderShortcut.save(null, props, previous);
-        }
+        editor.setVisible(HeaderShortcut.MCP, false);
+        assertFalse(editor.state().isVisible(HeaderShortcut.MCP));
+        assertFalse(HeaderShortcut.load().isVisible(HeaderShortcut.MCP));
+        assertTrue(Files.readString(props).contains(HeaderShortcut.HIDDEN_KEY + "=mcp"));
     }
 
     @Test
     void menuBarAndSettingsUseTheSameSizedIcons() throws Exception {
         Path props = properties();
-        HeaderShortcut.State previous = HeaderShortcut.load();
-        try {
-            assertTrue(HeaderShortcut.save(null, props, HeaderShortcut.State.defaults()));
-            HeaderShortcutMenu menu = new HeaderShortcutMenu(null, () -> { });
-            SettingsDialog.Setting setting = HeaderShortcutSettings.setting(null, props);
-            HeaderShortcutSettings.Editor editor =
-                    (HeaderShortcutSettings.Editor) setting.footer();
+        assertTrue(HeaderShortcut.save(null, props, HeaderShortcut.State.defaults()));
+        HeaderShortcutMenu menu = new HeaderShortcutMenu(null, () -> { });
+        SettingsDialog.Setting setting = HeaderShortcutSettings.setting(null, props);
+        HeaderShortcutSettings.Editor editor = (HeaderShortcutSettings.Editor) setting.footer();
 
-            for (HeaderShortcut shortcut : HeaderShortcut.values()) {
-                javax.swing.Icon menuIcon = menu.iconFor(shortcut);
-                javax.swing.Icon settingsIcon = editor.rowIcon(shortcut);
-                assertTrue(menuIcon != null && settingsIcon != null, shortcut.title());
-                assertEquals(menuIcon.getIconWidth(), settingsIcon.getIconWidth(), shortcut.title());
-                assertEquals(menuIcon.getIconHeight(), settingsIcon.getIconHeight(), shortcut.title());
-            }
-        } finally {
-            HeaderShortcut.save(null, props, previous);
+        for (HeaderShortcut shortcut : HeaderShortcut.values()) {
+            javax.swing.Icon menuIcon = menu.iconFor(shortcut);
+            javax.swing.Icon settingsIcon = editor.rowIcon(shortcut);
+            assertTrue(menuIcon != null && settingsIcon != null, shortcut.title());
+            assertEquals(menuIcon.getIconWidth(), settingsIcon.getIconWidth(), shortcut.title());
+            assertEquals(menuIcon.getIconHeight(), settingsIcon.getIconHeight(), shortcut.title());
         }
     }
 
@@ -252,6 +263,86 @@ class HeaderShortcutTest {
             assertEquals(Cursor.MOVE_CURSOR, titleLabel(row, "CLI").getCursor().getType());
             assertEquals(Cursor.HAND_CURSOR, checkbox.getCursor().getType());
             assertEquals(Cursor.DEFAULT_CURSOR, checkbox.getParent().getCursor().getType());
+        });
+    }
+
+    @Test
+    void aShortDragDownKeepsTheRowInItsSlot() throws Exception {
+        Path props = properties();
+        assertTrue(HeaderShortcut.save(null, props, HeaderShortcut.State.defaults()));
+        SwingUtilities.invokeAndWait(() -> {
+            HeaderShortcutSettings.Editor editor = laidOutEditor(props);
+            javax.swing.JComponent row = editor.row(0);
+            javax.swing.JLabel title = titleLabel(row, "CLI");
+            int next = editor.row(1).getHeight();
+
+            mouse(title, MouseEvent.MOUSE_PRESSED, 0);
+            mouse(title, MouseEvent.MOUSE_DRAGGED, next / 4);
+            assertEquals(0, editor.dragList().getComponentZOrder(row), "a quarter row is not a move");
+            mouse(title, MouseEvent.MOUSE_DRAGGED, next / 2 + 2);
+            assertEquals(1, editor.dragList().getComponentZOrder(row), "past half a row moves one slot");
+            editor.dragList().cancel();
+        });
+    }
+
+    @Test
+    void buttonsFollowTheUiZoom() throws Exception {
+        Path props = properties();
+        assertTrue(HeaderShortcut.save(null, props, HeaderShortcut.State.defaults()));
+        SwingUtilities.invokeAndWait(() -> {
+            Object previous = UIManager.get("FeatherWand.zoom");
+            try {
+                UIManager.put("FeatherWand.zoom", 100);
+                HeaderShortcutMenu menu = new HeaderShortcutMenu(null, () -> { });
+                UIManager.put("FeatherWand.zoom", 130);
+                menu.refreshTheme();
+                int side = Math.round(UiTokens.HEADER_CONTROL_HEIGHT * 1.3f);
+                for (java.awt.Component button : menu.getComponents()) {
+                    assertEquals(new java.awt.Dimension(side, side), button.getPreferredSize());
+                    assertEquals(new java.awt.Dimension(side, side), button.getMaximumSize());
+                }
+            } finally {
+                UIManager.put("FeatherWand.zoom", previous);
+            }
+        });
+    }
+
+    @Test
+    void iconsAreRedrawnWhenTheLookAndFeelChanges() throws Exception {
+        Path props = properties();
+        assertTrue(HeaderShortcut.save(null, props, HeaderShortcut.State.defaults()));
+        SwingUtilities.invokeAndWait(() -> {
+            HeaderShortcutMenu menu = new HeaderShortcutMenu(null, () -> { });
+            javax.swing.Icon before = menu.iconFor(HeaderShortcut.CLI);
+            SwingUtilities.updateComponentTreeUI(menu);
+            assertNotSame(before, menu.iconFor(HeaderShortcut.CLI));
+        });
+    }
+
+    @Test
+    void previewUsesItsWholeWidthForMenusWhenNothingIsEnabled() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            HeaderShortcutPreview preview = new HeaderShortcutPreview();
+            HeaderShortcut.State none = HeaderShortcut.State.defaults();
+            for (HeaderShortcut shortcut : HeaderShortcut.values()) {
+                none = none.withVisibility(shortcut, false);
+            }
+            preview.refresh(none);
+            preview.setSize(360, preview.getPreferredSize().height);
+            var image = new java.awt.image.BufferedImage(
+                    preview.getWidth(), preview.getHeight(), java.awt.image.BufferedImage.TYPE_INT_RGB);
+            var graphics = image.createGraphics();
+            preview.paint(graphics);
+            graphics.dispose();
+
+            int background = image.getRGB(preview.getWidth() - 10, preview.getHeight() / 2);
+            boolean textPastTheMiddle = false;
+            for (int x = preview.getWidth() / 2 + 10; x < preview.getWidth() - 10; x++) {
+                for (int y = 6; y < preview.getHeight() - 6; y++) {
+                    textPastTheMiddle |= image.getRGB(x, y) != background;
+                }
+            }
+            assertTrue(textPastTheMiddle, "menu labels stop at the middle");
         });
     }
 

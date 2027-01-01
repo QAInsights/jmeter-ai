@@ -55,12 +55,37 @@ class MacAppearanceControlsTest {
             SidePanelDock.undock(dock);
             assertTrue(SwingUtilities.isDescendingFrom(toggle, content));
             assertSame(content, workspace.getParent());
-            var header = toolbar.getParent();
-            assertTrue(header.isVisible());
+            toolbar.setVisible(true);
             content.remove(workspace);
-            assertFalse(header.isVisible());
+            assertFalse(toolbar.isVisible());
             content.add(workspace, BorderLayout.CENTER);
-            assertTrue(header.isVisible());
+            assertTrue(toolbar.isVisible());
+        });
+    }
+
+    @Test
+    void shortcutsStayWhenAgentViewDetachesTheEditor() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            var toolbar = new JToolBar();
+            var content = new JPanel(new BorderLayout());
+            var workspace = new JPanel(new BorderLayout());
+            workspace.add(toolbar, BorderLayout.NORTH);
+            content.add(workspace, BorderLayout.CENTER);
+            var shortcuts = new JPanel();
+            MacAppearanceControls.install(content, new JMenuBar(), toolbar, new JButton(), new JButton(),
+                    new JButton(), new JToggleButton(), shortcuts);
+            var header = toolbar.getParent();
+
+            content.remove(workspace);
+            assertTrue(header.isVisible() && shortcuts.getParent().isVisible() && shortcuts.isVisible());
+            assertFalse(toolbar.isVisible(), "editor commands leave with the editor");
+            content.add(workspace, BorderLayout.CENTER);
+            assertTrue(toolbar.isVisible());
+
+            toolbar.setVisible(false);
+            content.remove(workspace);
+            content.add(workspace, BorderLayout.CENTER);
+            assertFalse(toolbar.isVisible(), "a toolbar that was hidden stays hidden");
         });
     }
 }

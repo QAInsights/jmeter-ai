@@ -96,7 +96,7 @@ public final class EnhancedUi {
 
     /** Toggles the enhanced workspace for the menu-bar shortcut. */
     public void toggleEnabledFromShortcut() {
-        change(workspace == null, appearance, true);
+        change(workspace == null, latest(), true);
     }
 
     /**
@@ -104,12 +104,17 @@ public final class EnhancedUi {
      * switch also turns it on because its appearance controls own that setting.
      */
     public void toggleModeFromShortcut() {
-        Appearance base = appearance;
+        Appearance base = latest();
         boolean resolvedDark = isDark();
         if (base.dark() != resolvedDark) {
             base = base.toggleMode();
         }
         change(true, base.toggleMode(), true);
+    }
+
+    /** Includes a zoom step still waiting for its timer, which {@link #change} would otherwise drop. */
+    private Appearance latest() {
+        return zoomTimer.isRunning() ? pendingZoom : appearance;
     }
 
     /** Opens the Appearance dialog for the menu-bar shortcut. */

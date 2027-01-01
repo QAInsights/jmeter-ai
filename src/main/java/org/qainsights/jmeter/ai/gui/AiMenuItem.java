@@ -242,8 +242,15 @@ public class AiMenuItem extends JMenuItem implements ActionListener {
     }
 
     private void showSettings(SettingsDialog.Section section) {
-        if (chatWindow() != null) {
-            currentChatPanel.showSettings(GuiPackage.getInstance().getMainFrame(), section);
+        GuiPackage gui = GuiPackage.getInstance();
+        if (gui == null || gui.getMainFrame() == null) {
+            return;
+        }
+        // Creating the panel loads providers, models and sessions, which Settings does not need.
+        if (currentChatPanel != null) {
+            currentChatPanel.showSettings(gui.getMainFrame(), section);
+        } else {
+            SettingsLauncher.open(gui.getMainFrame(), section);
         }
     }
 

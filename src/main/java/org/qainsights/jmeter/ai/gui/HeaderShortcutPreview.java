@@ -90,7 +90,7 @@ final class HeaderShortcutPreview extends JPanel {
             g.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, arc, arc);
 
             int[] positions = iconPositions();
-            paintMenus(g, positions.length == 0 ? getWidth() / 2 : positions[0] - UiTokens.SPACE_4);
+            paintMenus(g, positions.length == 0 ? getWidth() - UiTokens.SPACE_3 : positions[0] - UiTokens.SPACE_4);
             for (int index = 0; index < positions.length; index++) {
                 Icon icon = shortcuts.get(index).icon(HeaderShortcut.ICON_SIZE);
                 icon.paintIcon(this, g, positions[index], (getHeight() - icon.getIconHeight()) / 2);

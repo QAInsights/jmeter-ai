@@ -235,6 +235,24 @@ class AiChatPanelTest {
     }
 
     @Test
+    void commandsFromMenusAndIconsAreNeverTakenAsTheRecordingBrief() throws Exception {
+        onEdtWithPanelConfig(() -> {
+            var recording = RecordingSessionController.getInstance();
+            try (var routers = mockConstruction(RecordingPromptRouter.class,
+                    (router, context) -> when(router.route(anyString(), any())).thenReturn(true))) {
+                AiChatPanel panel = queueTestPanel();
+                recording.startSession(new org.qainsights.jmeter.ai.record.SessionConfig("", "https://example.test",
+                        "chromium"), "command-recording");
+                panel.runCommand("@code");
+                assertEquals(0, routers.constructed().size(), "A command must not start Record Mode");
+                assertEquals(RecordingSessionState.ARMED, recording.getSnapshot().state());
+            } finally {
+                recording.resetToOff();
+            }
+        });
+    }
+
+    @Test
     void explainRunsTheAgentWhileRecordModeIsArmed() throws Exception {
         onEdtWithPanelConfig(() -> {
             var recording = RecordingSessionController.getInstance();
