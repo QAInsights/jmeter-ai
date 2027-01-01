@@ -39,6 +39,14 @@ final class MarkdownLinkSupport {
             public String getToolTipText(MouseEvent event) {
                 return urlAt(this, event.getPoint());
             }
+
+            @Override
+            public String getSelectedText() {
+                // The renderer stores no-break spaces at styled-run edges so they keep a
+                // visible width; copied text must use ordinary spaces so shells split it.
+                String selected = super.getSelectedText();
+                return selected == null ? null : selected.replace('\u00A0', ' ');
+            }
         };
         ToolTipManager.sharedInstance().registerComponent(pane);
         MouseAdapter handler = new MouseAdapter() {
