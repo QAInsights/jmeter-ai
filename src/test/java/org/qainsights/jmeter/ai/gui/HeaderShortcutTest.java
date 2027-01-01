@@ -10,7 +10,6 @@ import org.apache.jmeter.util.JMeterUtils;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 import org.mockito.MockedStatic;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -116,7 +115,7 @@ class HeaderShortcutTest {
         HeaderShortcut.State previous = HeaderShortcut.load();
         try {
             assertTrue(HeaderShortcut.save(null, props, HeaderShortcut.State.defaults()));
-            SettingsDialog.Setting setting = HeaderShortcutSettings.setting(null, null, props);
+            SettingsDialog.Setting setting = HeaderShortcutSettings.setting(null, props);
             HeaderShortcutSettings.Editor editor =
                     (HeaderShortcutSettings.Editor) setting.footer();
             assertEquals(HeaderShortcut.State.defaults(), editor.state());
@@ -148,12 +147,12 @@ class HeaderShortcutTest {
         try {
             assertTrue(HeaderShortcut.save(null, props, HeaderShortcut.State.defaults()));
             HeaderShortcutMenu menu = new HeaderShortcutMenu(null, () -> { });
-            SettingsDialog.Setting setting = HeaderShortcutSettings.setting(null, null, props);
+            SettingsDialog.Setting setting = HeaderShortcutSettings.setting(null, props);
             HeaderShortcutSettings.Editor editor =
                     (HeaderShortcutSettings.Editor) setting.footer();
 
             for (HeaderShortcut shortcut : HeaderShortcut.values()) {
-                javax.swing.Icon menuIcon = menu.bar().iconFor(shortcut);
+                javax.swing.Icon menuIcon = menu.iconFor(shortcut);
                 javax.swing.Icon settingsIcon = editor.rowIcon(shortcut);
                 assertTrue(menuIcon != null && settingsIcon != null, shortcut.title());
                 assertEquals(menuIcon.getIconWidth(), settingsIcon.getIconWidth(), shortcut.title());
@@ -165,27 +164,29 @@ class HeaderShortcutTest {
     }
 
     @Test
-    void headerBarMovesOverflowIntoMoreAndRestoresItWhenSpaceAllows() {
-        HeaderShortcutBar bar = new HeaderShortcutBar(ignored -> { }, HeaderShortcut.State.defaults());
-        try {
-            assertEquals(UiTokens.HEADER_CONTROL_HEIGHT, bar.minimumWidth());
+    void menuBarShowsExactlyTheEnabledToolsAndNeverStretches() throws Exception {
+        Path props = properties();
+        assertTrue(HeaderShortcut.save(null, props,
+                HeaderShortcut.State.defaults().withVisibility(HeaderShortcut.MCP, false)));
+        SwingUtilities.invokeAndWait(() -> {
+            HeaderShortcutMenu menu = new HeaderShortcutMenu(null, () -> { });
+            assertEquals(HeaderShortcut.values().length - 1, menu.getComponentCount());
+            assertEquals(null, menu.iconFor(HeaderShortcut.MCP));
 
-            bar.fitToWidth(0);
-            assertEquals(0, bar.visibleShortcutCount());
-            assertEquals(8, bar.overflowCount());
+            // As installed in JMeter: the glue, not the group, must take all the spare width,
+            // or the title bar pushes the last icons off the edge.
+            javax.swing.JMenuBar bar = new javax.swing.JMenuBar();
+            bar.add(new javax.swing.JMenu("File"));
+            java.awt.Component glue = bar.add(javax.swing.Box.createHorizontalGlue());
+            bar.add(menu);
+            bar.setSize(1_000, 30);
+            bar.doLayout();
 
-            bar.fitToWidth(60);
-            assertEquals(1, bar.visibleShortcutCount());
-            assertEquals(7, bar.overflowCount());
-
-            bar.fitToWidth(1_000);
-            assertEquals(8, bar.visibleShortcutCount());
-            assertEquals(0, bar.overflowCount());
-        } finally {
-            // No listeners or timers to release.
-        }
+            assertEquals(menu.getPreferredSize().width, menu.getWidth());
+            assertTrue(glue.getWidth() > 500, "glue width " + glue.getWidth());
+            assertTrue(menu.getX() + menu.getWidth() <= bar.getWidth());
+        });
     }
-
     @Test
     void cliShortcutTogglesTheTerminal() {
         try (MockedStatic<org.qainsights.jmeter.ai.claudecode.ClaudeCodeMenuItem> cli =
@@ -242,7 +243,7 @@ class HeaderShortcutTest {
 
     private static HeaderShortcutSettings.Editor laidOutEditor(Path props) {
         HeaderShortcutSettings.Editor editor =
-                (HeaderShortcutSettings.Editor) HeaderShortcutSettings.setting(null, null, props).footer();
+                (HeaderShortcutSettings.Editor) HeaderShortcutSettings.setting(null, props).footer();
         editor.setSize(500, 900);
         layout(editor);
         return editor;

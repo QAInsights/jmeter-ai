@@ -40,8 +40,8 @@ final class HeaderShortcutSettings {
     private HeaderShortcutSettings() {
     }
 
-    static SettingsDialog.Setting setting(Component dialog, Component chatParent, Path propertiesPath) {
-        Editor editor = new Editor(dialog, chatParent, propertiesPath);
+    static SettingsDialog.Setting setting(Component dialog, Path propertiesPath) {
+        Editor editor = new Editor(dialog, propertiesPath);
         JPanel spacer = new JPanel();
         spacer.setOpaque(false);
         spacer.setPreferredSize(new Dimension(0, 0));
@@ -67,7 +67,7 @@ final class HeaderShortcutSettings {
                 new HeaderShortcutDragList(this::previewOrder, this::dropOrder);
         private HeaderShortcut.State state = HeaderShortcut.load();
 
-        Editor(Component dialog, Component chatParent, Path propertiesPath) {
+        Editor(Component dialog, Path propertiesPath) {
             this.dialog = dialog;
             this.propertiesPath = propertiesPath;
             setOpaque(false);

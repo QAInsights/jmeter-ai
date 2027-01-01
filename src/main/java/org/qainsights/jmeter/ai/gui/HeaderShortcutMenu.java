@@ -1,62 +1,77 @@
 package org.qainsights.jmeter.ai.gui;
 
-import java.awt.BorderLayout;
 import java.awt.Component;
+import java.awt.Dimension;
+import java.awt.FlowLayout;
 import java.awt.Window;
+import java.util.EnumMap;
+import java.util.Map;
+import javax.swing.Icon;
 import javax.swing.SwingUtilities;
 import org.qainsights.jmeter.ai.chaos.ChaosRequest;
 import org.qainsights.jmeter.ai.claudecode.ClaudeCodeMenuItem;
 import org.qainsights.jmeter.ai.gui.desktop.EnhancedUi;
+import org.qainsights.jmeter.ai.gui.ds.DsButton;
 import org.qainsights.jmeter.ai.gui.ds.DsToast;
+import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 
 /**
- * The configurable Feather Wand shortcuts hosted by the main JMeter menu bar.
- * This is deliberately separate from the chat header: the menu bar is the
- * primary top-right shortcut location and remains available when chat is closed.
+ * The configurable Feather Wand shortcuts hosted by the main JMeter menu bar, in the user's order.
+ * The menu bar is the primary top-right shortcut location and remains available when chat is closed.
  */
 public final class HeaderShortcutMenu extends javax.swing.JPanel {
     private final Component owner;
     private final Runnable showSettings;
-    private final HeaderShortcutBar bar;
+    private final Map<HeaderShortcut, DsButton> buttons = new EnumMap<>(HeaderShortcut.class);
 
     public HeaderShortcutMenu(Component owner, Runnable showSettings) {
-        super(new BorderLayout());
+        super(new FlowLayout(FlowLayout.RIGHT, UiTokens.HEADER_ACTION_GAP, 0));
         this.owner = owner;
         this.showSettings = showSettings;
         setOpaque(false);
-        bar = new HeaderShortcutBar(this::activate);
-        add(bar, BorderLayout.CENTER);
+        refreshFromPreferences();
+    }
+
+    /**
+     * The group must never stretch. A menu bar shares spare width between everything that can grow,
+     * and the title bar needs that spare width in the glue for the window title. When the group took
+     * it instead, FlatLaf pushed the group right to make room and the last icons were cut off.
+     */
+    @Override public Dimension getMaximumSize() {
+        return getPreferredSize();
     }
 
     /** Re-reads the saved order and visibility, then reflows the menu bar. */
     public void refreshFromPreferences() {
-        bar.refreshFromPreferences();
+        HeaderShortcut.State state = HeaderShortcut.load();
+        removeAll();
+        buttons.clear();
+        for (HeaderShortcut shortcut : state.visible()) {
+            DsButton button = new DsButton("", DsButton.Kind.GHOST);
+            button.iconOnly(UiTokens.HEADER_CONTROL_HEIGHT);
+            button.addActionListener(event -> activate(shortcut));
+            buttons.put(shortcut, button);
+            add(button);
+        }
+        setVisible(!buttons.isEmpty());
+        refreshTheme();
     }
 
-    /** Refreshes icons and accessible names after a theme or zoom change. */
+    /** Refreshes icons, accessible names and state colors after a theme or zoom change. */
     public void refreshTheme() {
-        bar.refreshTheme();
+        buttons.forEach((shortcut, button) -> {
+            button.setIcon(shortcut.icon(HeaderShortcut.ICON_SIZE));
+            button.setToolTipText(shortcut.tooltip());
+            button.getAccessibleContext().setAccessibleName(shortcut.tooltip());
+        });
+        revalidate();
+        repaint();
     }
 
-    /** Fits the configured tools into the width the menu bar can spare. */
-    public void fitToWidth(int availableWidth) {
-        bar.fitToWidth(availableWidth);
-    }
-
-    public int minimumWidth() {
-        return bar.minimumWidth();
-    }
-
-    public int preferredWidth() {
-        return bar.getPreferredSize().width;
-    }
-
-    public void dispose() {
-        // The bar owns no listeners or timers.
-    }
-
-    HeaderShortcutBar bar() {
-        return bar;
+    /** The icon shown for {@code shortcut}, or null when it is hidden. */
+    Icon iconFor(HeaderShortcut shortcut) {
+        DsButton button = buttons.get(shortcut);
+        return button == null ? null : button.getIcon();
     }
 
     void activate(HeaderShortcut shortcut) {

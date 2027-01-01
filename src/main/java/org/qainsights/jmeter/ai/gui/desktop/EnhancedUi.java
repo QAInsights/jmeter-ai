@@ -72,7 +72,6 @@ public final class EnhancedUi {
         if (frame.getRootPane().getClientProperty(KEY) == null) {
             EnhancedUi ui = new EnhancedUi(frame, showSettings, showHeaderShortcuts);
             frame.getRootPane().putClientProperty(KEY, ui);
-            ui.refreshShortcuts();
             if (JMeterUtils.getPropDefault(Appearance.PREFIX, false)) {
                 ui.change(true, ui.appearance, false);
             }
@@ -134,19 +133,7 @@ public final class EnhancedUi {
 
     /** Re-reads the configurable menu-bar shortcuts after Settings saves them. */
     public void refreshShortcuts() {
-        if (shortcuts != null) {
-            shortcuts.refreshFromPreferences();
-            shortcuts.refreshTheme();
-            fitShortcuts();
-        }
-    }
-
-    private void fitShortcuts() {
-        if (shortcuts != null) {
-            // The user's enabled shortcuts stay visible; Settings is the place
-            // to remove any that do not fit their workflow or window.
-            shortcuts.fitToWidth(Integer.MAX_VALUE);
-        }
+        shortcuts.refreshFromPreferences();
     }
 
     private EnhancedUi(MainFrame frame, Runnable showSettings, Runnable showHeaderShortcuts) {
@@ -167,7 +154,6 @@ public final class EnhancedUi {
         shortcuts.refreshTheme();
         var menu = frame.getJMenuBar();
         if (SystemInfo.isMacOS || Boolean.getBoolean("apple.laf.useScreenMenuBar")) {
-            shortcuts.fitToWidth(Integer.MAX_VALUE);
             MacAppearanceControls.install(frame.getContentPane(), menu, GuiPackage.getInstance().getMainToolbar(),
                     mode, palette, settings, toggle, shortcuts);
         } else {
@@ -175,7 +161,6 @@ public final class EnhancedUi {
             menu.add(shortcuts);
             menu.add(Box.createHorizontalStrut(UiTokens.SPACE_2));
             menu.revalidate();
-            fitShortcuts();
         }
         // JMeter installs the selected native theme even if the user declines
         // its restart prompt. Release our decorations before that happens.
@@ -187,7 +172,6 @@ public final class EnhancedUi {
             @Override public void windowClosed(WindowEvent event) {
                 ActionRouter.getInstance().removePreActionListener(LookAndFeelCommand.class, nativeTheme);
                 removeStateListener(shortcutsListener);
-                shortcuts.dispose();
                 results.close();
                 change(false, appearance, false);
             }
