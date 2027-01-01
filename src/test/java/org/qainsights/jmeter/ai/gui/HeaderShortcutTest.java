@@ -1,5 +1,6 @@
 package org.qainsights.jmeter.ai.gui;
 
+import java.awt.Cursor;
 import java.awt.event.MouseEvent;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -239,6 +240,34 @@ class HeaderShortcutTest {
             assertEquals(0, editor.dragList().getComponentZOrder(row));
             assertEquals(HeaderShortcut.State.defaults(), editor.state());
         });
+    }
+
+    @Test
+    void onlyTheDraggablePartsOfARowShowTheMoveCursor() throws Exception {
+        Path props = properties();
+        SwingUtilities.invokeAndWait(() -> {
+            javax.swing.JComponent row = laidOutEditor(props).row(0);
+            javax.swing.JCheckBox checkbox = find(row, javax.swing.JCheckBox.class);
+
+            assertEquals(Cursor.MOVE_CURSOR, titleLabel(row, "CLI").getCursor().getType());
+            assertEquals(Cursor.HAND_CURSOR, checkbox.getCursor().getType());
+            assertEquals(Cursor.DEFAULT_CURSOR, checkbox.getParent().getCursor().getType());
+        });
+    }
+
+    private static <T> T find(java.awt.Container parent, Class<T> type) {
+        for (java.awt.Component child : parent.getComponents()) {
+            if (type.isInstance(child)) {
+                return type.cast(child);
+            }
+            if (child instanceof java.awt.Container container) {
+                T found = find(container, type);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
     }
 
     private static HeaderShortcutSettings.Editor laidOutEditor(Path props) {

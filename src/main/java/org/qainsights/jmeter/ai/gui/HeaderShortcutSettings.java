@@ -261,6 +261,9 @@ final class HeaderShortcutSettings {
 
             JPanel controls = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
             controls.setOpaque(false);
+            // Children inherit the row's move cursor, which would promise a drag the controls do not do.
+            controls.setCursor(Cursor.getDefaultCursor());
+            visible.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             configureOrderButton(up, true);
             configureOrderButton(down, false);
             controls.add(up);
