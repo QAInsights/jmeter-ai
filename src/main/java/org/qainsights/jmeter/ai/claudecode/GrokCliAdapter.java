@@ -4,6 +4,8 @@ import org.qainsights.jmeter.ai.utils.AiConfig;
 
 public class GrokCliAdapter extends BaseCliAdapter {
 
+    public static final String PATH_KEY = "jmeter.ai.terminal.grok.path";
+
     @Override
     public String getName() {
         return "Grok CLI";
@@ -11,7 +13,7 @@ public class GrokCliAdapter extends BaseCliAdapter {
 
     @Override
     public boolean detect() {
-        detectedPath = findOnPath("grok");
+        detectedPath = findConfiguredOrOnPath("grok", PATH_KEY);
         return detectedPath != null;
     }
 

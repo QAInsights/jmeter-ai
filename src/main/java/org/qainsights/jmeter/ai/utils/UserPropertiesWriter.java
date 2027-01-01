@@ -44,6 +44,34 @@ public final class UserPropertiesWriter {
     }
 
     public static synchronized void apply(Path path, LinkedHashMap<String, String> values) throws IOException {
+        LinkedHashMap<String, String> properties = validated(path, values);
+        // All or nothing: the live properties change only when the file write succeeds, so a
+        // failed save never leaves the session running on values the file does not have.
+        write(path, properties);
+        setRuntimeProperties(properties);
+    }
+
+    /**
+     * Writes {@code values}, and when the file cannot be written still applies them in memory
+     * before throwing. The fallback stays inside this lock so a concurrent successful save cannot
+     * be overwritten by an older failed request.
+     */
+    public static synchronized void applyKeepingSession(Path path, LinkedHashMap<String, String> values)
+            throws IOException {
+        LinkedHashMap<String, String> properties = validated(path, values);
+        try {
+            write(path, properties);
+        } catch (IOException failure) {
+            setRuntimeProperties(properties);
+            throw failure;
+        } catch (SecurityException failure) {
+            setRuntimeProperties(properties);
+            throw new IOException("Could not write the properties file", failure);
+        }
+        setRuntimeProperties(properties);
+    }
+
+    private static LinkedHashMap<String, String> validated(Path path, LinkedHashMap<String, String> values) {
         if (path == null || values == null) {
             throw new IllegalArgumentException("A path and properties are required");
         }
@@ -61,14 +89,16 @@ public final class UserPropertiesWriter {
                 throw new IllegalArgumentException("Property values cannot contain line breaks");
             }
         }
+        return properties;
+    }
 
-        try {
-            write(path, properties);
-        } catch (IOException e) {
-            setRuntimeProperties(properties);
-            throw e;
-        }
-        setRuntimeProperties(properties);
+    /**
+     * Sets the values only in JMeter's live properties; nothing is written to disk. Callers that
+     * deliberately fall back to a session-only change when the file cannot be written use this in
+     * their catch block, so that fallback is a choice rather than a side effect.
+     */
+    public static void applyInMemory(LinkedHashMap<String, String> values) {
+        setRuntimeProperties(values);
     }
 
     public static String propertyLines(LinkedHashMap<String, String> values) {

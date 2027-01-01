@@ -4071,15 +4071,7 @@ public class AiChatPanel
 
     /** Lets the pet know the AI is (or is no longer) thinking; no-op when the pet is off. */
     private void setPetBusy(boolean busy) {
-        org.qainsights.jmeter.ai.pet.PetAnimator animator =
-                org.qainsights.jmeter.ai.pet.PetBootstrap.animator();
-        if (animator != null) {
-            if (busy) {
-                animator.onBusyStarted();
-            } else {
-                animator.onBusyEnded();
-            }
-        }
+        org.qainsights.jmeter.ai.pet.PetBootstrap.setChatBusy(busy);
     }
 
     @Override

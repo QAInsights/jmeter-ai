@@ -88,6 +88,10 @@ enum SettingsIcon implements Icon {
     EXTERNAL(null, path(5, 15, 15, 5, MOVE_TO, 6, 5, 15, 5, 15, 14)),
     EARLIER(path(8, 5, 3, 10, 8, 15, MOVE_TO, 3, 10, 17, 10), null),
     LATER(path(12, 5, 17, 10, 12, 15, MOVE_TO, 3, 10, 17, 10), null),
+    TERMINAL(rect(1.5, 2.5, 17, 15), join(path(5, 7, 8.5, 10, 5, 13), path(11, 13, 15, 13))),
+    LINK(join(circle(7, 10, 4.5), circle(13, 10, 4.5)), path(8.5, 10, 11.5, 10)),
+    BOLT(path(11, 1.5, 4.5, 11, 9, 11, 8, 18.5, 15.5, 8, 10.5, 8, CLOSE_PATH), null),
+    RECORD(circle(10, 10, 7.5), circle(10, 10, 3)),
     REMOVE(path(3, 5, 17, 5, MOVE_TO, 7.5, 5, 7.5, 2.5, 12.5, 2.5, 12.5, 5, MOVE_TO, 5, 5, 6, 17,
             14, 17, 15, 5, MOVE_TO, 8.5, 8.5, 8.5, 14, MOVE_TO, 11.5, 8.5, 11.5, 14), null);
 

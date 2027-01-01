@@ -65,6 +65,7 @@ import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 import org.qainsights.jmeter.ai.smoke.RunPhasesSnapshot;
 import org.qainsights.jmeter.ai.telemetry.Telemetry;
 import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
+import org.qainsights.jmeter.ai.utils.AiConfig;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -76,14 +77,14 @@ final class ChaosTestDialog extends DsDialog {
     private static final int HEIGHT = 720;
     private static final int NAME_COLUMN_WIDTH = 180;
     private static final int REFRESH_MILLIS = 1000;
-    static final String TURN_ON = "jmeter.ai.chaos.enabled=true\njmeter.ai.chaos.namespaces=staging";
-
     private static ChaosTestDialog open;
 
     private enum View { OFF, SETUP, REVIEW, RUN }
 
-    private final ChaosPolicy policy;
-    private final ChaosMesh mesh;
+    private ChaosPolicy policy;
+    private ChaosMesh mesh;
+    /** The kubectl path captured when {@link #mesh} was built. Empty means PATH lookup. */
+    private String meshKubectl = "";
     private final ChaosStyles styles = new ChaosStyles();
     private final ExecutorService cluster = Executors.newSingleThreadExecutor(runnable -> {
         Thread thread = new Thread(runnable, "chaos-cluster");
@@ -122,10 +123,17 @@ final class ChaosTestDialog extends DsDialog {
 
     /** Opens the window, or brings the open one to the front with the request filled in. */
     static void open(ChaosRequest request) {
+        ChaosPolicy current = ChaosPolicy.fromProperties();
+        String kubectl = AiConfig.getProperty(ChaosMesh.KUBECTL_KEY, "").trim();
+        if (open != null && open.isDisplayable() && !open.running()
+                && (!open.policy.equals(current) || !open.meshKubectl.equals(kubectl))) {
+            // Settings may have changed since the window was built; rebuild so the new policy applies.
+            open.dispose();
+            open = null;
+        }
         if (open == null || !open.isDisplayable()) {
             GuiPackage gui = GuiPackage.getInstance();
-            open = new ChaosTestDialog(gui == null ? null : gui.getMainFrame(), ChaosPolicy.fromProperties(),
-                    new ChaosMesh());
+            open = new ChaosTestDialog(gui == null ? null : gui.getMainFrame(), current, new ChaosMesh());
         }
         open.prefill(request);
         open.setVisible(true);
@@ -143,7 +151,9 @@ final class ChaosTestDialog extends DsDialog {
         });
         this.policy = policy;
         this.mesh = mesh;
-        setup = new ChaosSetupPanel(styles, policy.namespaces().stream().sorted().toList(), this::loadApps);
+        this.meshKubectl = AiConfig.getProperty(ChaosMesh.KUBECTL_KEY, "").trim();
+        setup = new ChaosSetupPanel(styles, policy.namespaces().stream().sorted().toList(),
+                ignored -> loadApps());
 
         body.setOpaque(false);
         body.add(scroll(offPage()), View.OFF.name());
@@ -213,12 +223,18 @@ final class ChaosTestDialog extends DsDialog {
         JPanel page = column();
         DsCard card = new DsCard(DsCard.Variant.SUBTLE, "Chaos testing is off", null);
         card.setBodyLayout(new BorderLayout(0, UiTokens.SPACE_3));
-        card.body().add(styles.text("A chaos test breaks part of a running app on purpose. Add these lines to "
-                + "user.properties, list the namespaces where that is allowed, then restart JMeter.",
+        card.body().add(styles.text("A chaos test breaks part of a running app on purpose. Turn it on in "
+                + "Settings, list the namespaces where that is allowed, and come straight back.",
                 ThemeColors::foreground), BorderLayout.NORTH);
-        JTextArea lines = styles.style(ConnectorsDialog.wrappingText(TURN_ON), UiTokens::mono, ThemeColors::foreground);
-        lines.setFocusable(true);
-        card.body().add(lines, BorderLayout.CENTER);
+        DsButton openSettings = new DsButton("Open Settings", DsButton.Kind.PRIMARY).compact();
+        openSettings.addActionListener(event -> {
+            SettingsLauncher.open(this, SettingsDialog.Section.CHAOS);
+            SettingsLauncher.whenClosed(this::reconcileAfterSettings);
+        });
+        JPanel actions = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        actions.setOpaque(false);
+        actions.add(openSettings);
+        card.body().add(actions, BorderLayout.CENTER);
         page.add(card);
         return page;
     }
@@ -261,23 +277,27 @@ final class ChaosTestDialog extends DsDialog {
         setup.prefill(wanted);
         say(wanted.unread().isEmpty() ? "" : "Not understood: \"" + wanted.unread() + "\". Check the settings below.");
         if (!context.isEmpty()) {
-            loadApps(setup.namespace());
+            loadApps();
         }
     }
 
     private void checkCluster() {
+        if (!adoptSettings()) {
+            return;
+        }
         clusterLabel.setText("Checking the cluster...");
         ask(mesh::currentContext, name -> {
             context = name;
             clusterLabel.setText("Cluster: " + name);
-            loadApps(setup.namespace());
+            loadApps();
         });
     }
 
-    private void loadApps(String namespace) {
-        if (context.isEmpty()) {
+    private void loadApps() {
+        if (!adoptSettings() || context.isEmpty()) {
             return;
         }
+        String namespace = setup.namespace();
         String asked = context;
         ask(() -> mesh.apps(asked, namespace), (List<ChaosApp> apps) -> {
             setup.showApps(apps);
@@ -336,6 +356,9 @@ final class ChaosTestDialog extends DsDialog {
 
     private void review() {
         say("");
+        if (!adoptSettings()) {
+            return;
+        }
         if (context.isEmpty()) {
             checkCluster();
             return;
@@ -393,6 +416,13 @@ final class ChaosTestDialog extends DsDialog {
     }
 
     void start(LoadRun load) {
+        if (!adoptSettings()) {
+            return;
+        }
+        if (reviewed == null) {
+            show(View.SETUP);
+            return;
+        }
         test = new ChaosTest(reviewed.levels(), reviewed.experiments(), mesh, load);
         verdict = null;
         resultPage.removeAll();
@@ -415,6 +445,66 @@ final class ChaosTestDialog extends DsDialog {
 
     private boolean running() {
         return test != null && verdict == null;
+    }
+
+    /**
+     * Picks up a kubectl path or policy saved while this window was open. Returns false when chaos
+     * is off, after moving the window to that page, so a review cannot start on the old policy.
+     */
+    private boolean adoptSettings() {
+        if (running()) {
+            return true;
+        }
+        ChaosPolicy now = ChaosPolicy.fromProperties();
+        String kubectl = AiConfig.getProperty(ChaosMesh.KUBECTL_KEY, "").trim();
+        boolean kubectlChanged = !kubectl.equals(meshKubectl);
+        if (!now.equals(policy) || kubectlChanged) {
+            List<String> before = policy.namespaces().stream().sorted().toList();
+            policy = now;
+            meshKubectl = kubectl;
+            mesh = new ChaosMesh();
+            // The stored review was computed against the previous mesh; require a fresh review.
+            reviewed = null;
+            show(View.SETUP);
+            List<String> after = now.namespaces().stream().sorted().toList();
+            if (!after.equals(before)) {
+                setup.setNamespaces(after);
+            }
+            if (kubectlChanged) {
+                // A different kubectl binary can select a different cluster/configuration. Apps
+                // from the old connection are invalid until detection and loading complete.
+                request++;
+                context = "";
+                setup.clearApps();
+                say("");
+            }
+        }
+        if (!policy.enabled() || policy.namespaces().isEmpty()) {
+            show(View.OFF);
+            return false;
+        }
+        if (kubectlChanged) {
+            checkCluster();
+            return false;
+        }
+        return true;
+    }
+
+    /** Rebuilds an idle window after Settings closes so the off page and the setup page stay current. */
+    private void reconcileAfterSettings() {
+        if (!isDisplayable() || running()) {
+            return;
+        }
+        ChaosPolicy now = ChaosPolicy.fromProperties();
+        String kubectl = AiConfig.getProperty(ChaosMesh.KUBECTL_KEY, "").trim();
+        if (now.equals(policy) && kubectl.equals(meshKubectl)) {
+            return;
+        }
+        dispose();
+        if (open == this) {
+            open = null;
+        }
+        ChaosTestDialog.open(ChaosRequest.parse(""));
     }
 
     private void showProgress() {

@@ -4,6 +4,8 @@ import org.qainsights.jmeter.ai.utils.AiConfig;
 
 public class OpenAiCodexCliAdapter extends BaseCliAdapter {
 
+    public static final String PATH_KEY = "jmeter.ai.terminal.codex.path";
+
     @Override
     public String getName() {
         return "OpenAI Codex CLI";
@@ -11,7 +13,7 @@ public class OpenAiCodexCliAdapter extends BaseCliAdapter {
 
     @Override
     public boolean detect() {
-        detectedPath = findOnPath("codex");
+        detectedPath = findConfiguredOrOnPath("codex", PATH_KEY);
         return detectedPath != null;
     }
 

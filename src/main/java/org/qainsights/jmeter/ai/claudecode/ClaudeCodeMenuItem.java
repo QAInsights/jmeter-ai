@@ -26,6 +26,12 @@ import java.awt.event.ActionListener;
 public class ClaudeCodeMenuItem extends JMenuItem implements ActionListener {
     private static final Logger log = LoggerFactory.getLogger(ClaudeCodeMenuItem.class);
 
+    /**
+     * The menu item that owns the terminal session. Run-menu rebuilds construct new items,
+     * but the open panel stays on this one so Settings does not start a second session.
+     */
+    private static volatile ClaudeCodeMenuItem sessionOwner;
+
     private ClaudeCodePanel currentPanel;
     private JSplitPane splitPane;
     private final JComponent parent;
@@ -34,7 +40,38 @@ public class ClaudeCodeMenuItem extends JMenuItem implements ActionListener {
         super("AI CLI Terminal", getClaudeCodeIcon(16));
         this.parent = parent;
         addActionListener(this);
+        if (sessionOwner == null) {
+            sessionOwner = this;
+        }
         addToolbarIcon();
+    }
+
+    /** Toggles the terminal panel, for entry points other than the Run menu (Settings, palette). */
+    public static void toggleTerminal() {
+        ClaudeCodeMenuItem item = sessionOwner;
+        if (item != null) {
+            item.actionPerformed(new ActionEvent(item, ActionEvent.ACTION_PERFORMED, "toggle_claude_code_panel"));
+        }
+    }
+
+    /**
+     * Opens the terminal panel when hidden, or brings it forward when already open. Unlike
+     * {@link #toggleTerminal()} this never closes an open panel, which matches what an
+     * "Open…" button in Settings promises.
+     */
+    public static void openOrFocusTerminal() {
+        ClaudeCodeMenuItem item = sessionOwner;
+        if (item != null) {
+            item.openOrFocusPanel();
+        }
+    }
+
+    /** Refreshes the CLI list of an open panel, after enablement changes in Settings. */
+    public static void refreshOpenPanel() {
+        ClaudeCodeMenuItem item = sessionOwner;
+        if (item != null && item.currentPanel != null) {
+            item.currentPanel.refreshAvailableClis();
+        }
     }
 
     /**
@@ -121,9 +158,28 @@ public class ClaudeCodeMenuItem extends JMenuItem implements ActionListener {
         Telemetry.record(TelemetryFeature.AI_TERMINAL_TOGGLE);
         log.debug("Claude Code action: {}", e.getActionCommand());
         try {
-            toggleClaudeCodePanel();
+            ClaudeCodeMenuItem owner = sessionOwner != null ? sessionOwner : this;
+            owner.toggleClaudeCodePanel();
         } catch (Exception err) {
             log.error("Error toggling Claude Code panel", err);
+        }
+    }
+
+    /** Shows the panel when hidden and focuses the main window either way. */
+    private void openOrFocusPanel() {
+        GuiPackage guiPackage = GuiPackage.getInstance();
+        if (guiPackage == null) {
+            return;
+        }
+        MainFrame mainFrame = guiPackage.getMainFrame();
+        boolean showing = currentPanel != null && splitPane != null && splitPane.isShowing();
+        if (!showing) {
+            toggleClaudeCodePanel();
+        }
+        mainFrame.toFront();
+        mainFrame.requestFocus();
+        if (currentPanel != null && splitPane != null) {
+            currentPanel.focusTerminal();
         }
     }
 

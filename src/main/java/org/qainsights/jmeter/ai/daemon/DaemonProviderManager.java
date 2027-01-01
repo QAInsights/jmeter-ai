@@ -312,10 +312,10 @@ public final class DaemonProviderManager {
         String persistenceWarning = null;
         if (!values.isEmpty()) {
             try {
-                UserPropertiesWriter.apply(userPropertiesPath, values);
+                UserPropertiesWriter.applyKeepingSession(userPropertiesPath, values);
             } catch (IOException e) {
-                // UserPropertiesWriter.apply still updates runtime properties on IOException;
-                // reload services so live clients stay consistent and report the partial save.
+                // The session-only values were applied inside the writer's lock, before it
+                // released that lock, so a newer successful save cannot be overwritten here.
                 persisted = false;
                 persistenceWarning = "Applied for this session only (could not write "
                         + userPropertiesPath + ": " + e.getMessage() + ")";
@@ -365,8 +365,10 @@ public final class DaemonProviderManager {
         String warning = null;
         if (!values.isEmpty()) {
             try {
-                UserPropertiesWriter.apply(userPropertiesPath, values);
+                UserPropertiesWriter.applyKeepingSession(userPropertiesPath, values);
             } catch (IOException e) {
+                // The session-only values were applied inside the writer's lock, so a newer
+                // successful save cannot be overwritten by this older failed request.
                 persisted = false;
                 warning = "Applied for this session only (could not write " + userPropertiesPath + ": " + e.getMessage() + ")";
             }

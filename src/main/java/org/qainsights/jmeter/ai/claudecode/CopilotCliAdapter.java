@@ -4,6 +4,8 @@ import org.qainsights.jmeter.ai.utils.AiConfig;
 
 public class CopilotCliAdapter extends BaseCliAdapter {
 
+    public static final String PATH_KEY = "jmeter.ai.terminal.copilot.path";
+
     @Override
     public String getName() {
         return "GitHub Copilot CLI";
@@ -11,7 +13,7 @@ public class CopilotCliAdapter extends BaseCliAdapter {
 
     @Override
     public boolean detect() {
-        detectedPath = findOnPath("copilot");
+        detectedPath = findConfiguredOrOnPath("copilot", PATH_KEY);
         return detectedPath != null;
     }
 

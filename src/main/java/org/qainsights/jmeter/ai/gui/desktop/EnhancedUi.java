@@ -11,6 +11,7 @@ import java.awt.event.ItemListener;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.io.IOException;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import javax.swing.*;
 import org.apache.jmeter.gui.GuiPackage;
@@ -223,9 +224,11 @@ public final class EnhancedUi {
     }
 
     private void saveAppearance() {
+        LinkedHashMap<String, String> properties = appearance.properties(workspace != null);
         try {
-            UserPropertiesWriter.apply(UserPropertiesWriter.resolve(), appearance.properties(workspace != null));
+            UserPropertiesWriter.apply(UserPropertiesWriter.resolve(), properties);
         } catch (IOException | RuntimeException failure) {
+            UserPropertiesWriter.applyInMemory(properties);
             log.warn("Could not save JMeter appearance", failure);
             DsToast.warning(frame, "Appearance applies to this session. Could not save user.properties.");
         }

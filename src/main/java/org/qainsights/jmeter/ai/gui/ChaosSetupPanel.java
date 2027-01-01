@@ -10,7 +10,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.Consumer;
+import javax.swing.DefaultComboBoxModel;
 import javax.swing.JComponent;
 import javax.swing.JFileChooser;
 import javax.swing.JLabel;
@@ -60,6 +62,8 @@ final class ChaosSetupPanel extends JPanel {
 
     private final ChaosStyles styles;
     private final FieldComboBox<String> namespace;
+    private final Consumer<String> onNamespace;
+    private boolean namespaceEventsMuted;
     private final FieldComboBox<ChaosApp> app = new FieldComboBox<>(ChaosApp::toString);
     private final FieldComboBox<ChaosPreset> preset =
             new FieldComboBox<>(ChaosPreset.values(), ChaosPreset::toString);
@@ -100,8 +104,13 @@ final class ChaosSetupPanel extends JPanel {
         super(new GridBagLayout());
         this.styles = styles;
         setOpaque(false);
+        this.onNamespace = onNamespace;
         namespace = new FieldComboBox<>(namespaces.toArray(String[]::new), name -> name);
-        namespace.addActionListener(event -> onNamespace.accept(namespace()));
+        namespace.addActionListener(event -> {
+            if (!namespaceEventsMuted) {
+                onNamespace.accept(namespace());
+            }
+        });
         app.addActionListener(event -> showContainers());
         preset.addActionListener(event -> showPreset(true));
         goal.addActionListener(event -> showGoal());
@@ -207,6 +216,32 @@ final class ChaosSetupPanel extends JPanel {
 
     String namespace() {
         return (String) namespace.getSelectedItem();
+    }
+
+    /** Replaces the allowed namespaces, keeping the current choice only while it is still allowed. */
+    void setNamespaces(List<String> names) {
+        String before = namespace();
+        namespaceEventsMuted = true;
+        try {
+            namespace.setModel(new DefaultComboBoxModel<>(names.toArray(String[]::new)));
+            if (before != null && names.contains(before)) {
+                namespace.setSelectedItem(before);
+            } else if (!names.isEmpty()) {
+                namespace.setSelectedIndex(0);
+            }
+        } finally {
+            namespaceEventsMuted = false;
+        }
+        String after = namespace();
+        if (!Objects.equals(before, after)) {
+            onNamespace.accept(after);
+        }
+    }
+
+    /** Removes apps loaded from a cluster whose connection is no longer current. */
+    void clearApps() {
+        app.removeAllItems();
+        showContainers();
     }
 
     void showApps(List<ChaosApp> apps) {

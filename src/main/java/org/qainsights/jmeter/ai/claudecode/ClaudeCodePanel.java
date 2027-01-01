@@ -56,6 +56,12 @@ public class ClaudeCodePanel extends JPanel {
     private final AtomicReference<PtyProcess> contextWriteProcess = new AtomicReference<>();
     private final Object sessionLock = new Object();
     private volatile long sessionGeneration;
+    /** Bumped when a detection result must be ignored, including after Stop. */
+    private long detectionGeneration;
+    /** True while the CLI picker is being rebuilt, so that does not restart the session. */
+    private boolean suppressCliSelection;
+    /** Restart was requested while detection must first choose an enabled CLI. */
+    private boolean startAfterDetection;
     private boolean shuttingDown;
     private Timer fileWatchTimer;
     private volatile JMeterActionBridge actionBridge;
@@ -72,12 +78,117 @@ public class ClaudeCodePanel extends JPanel {
         setPreferredSize(new Dimension(600, 600));
         setMinimumSize(new Dimension(400, 300));
 
-        availableClis = detectAvailableClis();
-        if (!availableClis.isEmpty()) {
-            selectedCli = availableClis.get(0);
-        }
+        // Detection spawns one process per CLI, so it must not run on the EDT.
+        availableClis = List.of();
+        add(createHeaderPanel(), BorderLayout.NORTH);
 
-        // Header panel
+        JLabel detecting = new JLabel("Detecting AI CLIs…", SwingConstants.CENTER);
+        detecting.setForeground(ThemeColors.secondaryText());
+        detecting.setFont(UiTokens.body(detecting.getFont()));
+        add(detecting, BorderLayout.CENTER);
+
+        detectAsync();
+    }
+
+    /**
+     * Re-detects CLIs in the background and updates the picker. A running session is left alone:
+     * newly enabled CLIs appear in the picker, and a disabled CLI keeps running until it is stopped.
+     * When the panel had no CLI at all and one is now available, the terminal is built and started.
+     */
+    public void refreshAvailableClis() {
+        detectAsync();
+    }
+
+    private void detectAsync() {
+        long generation = ++detectionGeneration;
+        new SwingWorker<List<AiCliAdapter>, Void>() {
+            @Override
+            protected List<AiCliAdapter> doInBackground() {
+                return detectAvailableClis();
+            }
+
+            @Override
+            protected void done() {
+                if (generation != detectionGeneration) {
+                    return;
+                }
+                try {
+                    applyDetectedClis(get());
+                } catch (Exception ex) {
+                    if (generation == detectionGeneration) {
+                        log.warn("CLI detection failed", ex);
+                    }
+                }
+            }
+        }.execute();
+    }
+
+    private void applyDetectedClis(List<AiCliAdapter> detected) {
+        availableClis = detected;
+        if (selectedCli == null) {
+            selectedCli = detected.stream()
+                    .filter(AiCliAdapter::isEnabled)
+                    .findFirst()
+                    .orElse(null);
+        }
+        boolean restartAfterDetection = startAfterDetection;
+        startAfterDetection = false;
+        // A terminal already exists: a late or overlapping detection must only refresh the
+        // picker. Rebuilding a live terminal would start a second PTY and leave the first one
+        // running; restartAfterDetection means Stop already ended that session.
+        if (terminalWidget != null) {
+            if (restartAfterDetection) {
+                closeTerminalWidget();
+                rebuildBody();
+                return;
+            }
+            refreshPicker(detected);
+            revalidate();
+            repaint();
+            return;
+        }
+        rebuildBody();
+    }
+
+    /**
+     * Replaces the picker contents without firing a selection change. The running CLI stays
+     * selected even when it was just disabled, until the user stops that session.
+     */
+    private void refreshPicker(List<AiCliAdapter> detected) {
+        if (cliComboBox == null) {
+            return;
+        }
+        AiCliAdapter current = selectedCli != null ? selectedCli : (AiCliAdapter) cliComboBox.getSelectedItem();
+        suppressCliSelection = true;
+        try {
+            cliComboBox.removeAllItems();
+            boolean found = false;
+            for (AiCliAdapter adapter : detected) {
+                cliComboBox.addItem(adapter);
+                if (current != null && adapter.getName().equals(current.getName())) {
+                    found = true;
+                }
+            }
+            if (current != null && !found) {
+                cliComboBox.addItem(current);
+            }
+            if (current != null) {
+                for (int i = 0; i < cliComboBox.getItemCount(); i++) {
+                    if (cliComboBox.getItemAt(i).getName().equals(current.getName())) {
+                        cliComboBox.setSelectedIndex(i);
+                        break;
+                    }
+                }
+            }
+        } finally {
+            suppressCliSelection = false;
+        }
+    }
+
+    /** Rebuilds header and body from the detected CLIs, starting a session when one is available. */
+    private void rebuildBody() {
+        removeAll();
+        cliComboBox = null;
         add(createHeaderPanel(), BorderLayout.NORTH);
 
         if (availableClis.isEmpty()) {
@@ -102,6 +213,8 @@ public class ClaudeCodePanel extends JPanel {
             // Start Claude Code in the terminal
             startClaudeCode();
         }
+        revalidate();
+        repaint();
     }
 
     public void focusTerminal() {
@@ -160,8 +273,11 @@ public class ClaudeCodePanel extends JPanel {
                 cliComboBox.setSelectedItem(selectedCli);
             }
             cliComboBox.addActionListener(e -> {
+                if (suppressCliSelection) {
+                    return;
+                }
                 AiCliAdapter newSelected = (AiCliAdapter) cliComboBox.getSelectedItem();
-                if (newSelected != null && !newSelected.equals(selectedCli)) {
+                if (newSelected != null && !sameCli(newSelected, selectedCli)) {
                     selectedCli = newSelected;
                     restartClaudeCode();
                 }
@@ -267,6 +383,13 @@ public class ClaudeCodePanel extends JPanel {
         return button;
     }
 
+    private static boolean sameCli(AiCliAdapter left, AiCliAdapter right) {
+        if (left == right) {
+            return true;
+        }
+        return left != null && right != null && left.getName().equals(right.getName());
+    }
+
     /**
      * Starts Claude Code in the JediTerm terminal via a PTY process.
      */
@@ -284,7 +407,8 @@ public class ClaudeCodePanel extends JPanel {
         String planPath = planFile == null ? null : planFile.getPath();
         File planDirectory = planFile != null && planFile.isFile() ? planFile.getParentFile() : null;
         String workingDirectory = planDirectory == null ? null : planDirectory.getPath();
-        String prompt = adapter == null ? null : buildSystemPrompt(TestPlanSerializer.serializeTestPlan(), planPath);
+        String prompt = adapter == null ? null
+                : buildSystemPrompt(adapter, TestPlanSerializer.serializeTestPlan(), planPath);
         new SwingWorker<Void, Void>() {
             @Override
             protected Void doInBackground() {
@@ -484,14 +608,27 @@ public class ClaudeCodePanel extends JPanel {
      */
     private void restartClaudeCode() {
         stopClaudeCode();
+        if (terminalWidget == null) {
+            // Stop may have interrupted the first detection before a terminal existed;
+            // redetect instead of trying to recreate a widget that was never built.
+            detectAsync();
+            return;
+        }
+        if (selectedCli == null || !selectedCli.isEnabled()) {
+            // Stop invalidates any in-flight detection. Detect again so Restart cannot carry a
+            // disabled adapter into the new terminal or leave an enabled CLI unselected.
+            startAfterDetection = true;
+            detectAsync();
+            return;
+        }
         long generation = sessionGeneration;
         // Small delay to let the old process die
         Timer timer = new Timer(500, e -> {
-            if (generation != sessionGeneration) {
+            if (generation != sessionGeneration || terminalWidget == null) {
                 return;
             }
             // Recreate the terminal widget
-            remove(terminalWidget.getComponent());
+            closeTerminalWidget();
             terminalWidget = createTerminalWidget();
             add(terminalWidget.getComponent(), BorderLayout.CENTER);
             revalidate();
@@ -505,10 +642,10 @@ public class ClaudeCodePanel extends JPanel {
     /**
      * Builds the system prompt with test plan context.
      */
-    private String buildSystemPrompt(String testPlanContext, String testPlanFilePath) {
+    private String buildSystemPrompt(AiCliAdapter adapter, String testPlanContext, String testPlanFilePath) {
         StringBuilder sb = new StringBuilder();
 
-        sb.append(getDefaultPromptFromProperties()).append("\n");
+        sb.append(defaultPromptFor(adapter)).append("\n");
 
         if (testPlanFilePath != null && !testPlanFilePath.isEmpty()) {
             sb.append("IMPORTANT: The JMeter test plan file is located at: ").append(testPlanFilePath).append("\n");
@@ -559,12 +696,21 @@ public class ClaudeCodePanel extends JPanel {
         return sb.toString();
     }
 
-    private String getDefaultPromptFromProperties() {
-        String getPromptFromProperty = AiConfig.getProperty("jmeter.ai.terminal.claudecode.prompt", "");
-        if (getPromptFromProperty != null && !getPromptFromProperty.isEmpty()) {
+    /**
+     * The starter prompt for {@code adapter}. Each CLI reads its own
+     * {@code jmeter.ai.terminal.<cli>.prompt} key (derived from its enablement key); when unset,
+     * the built-in Feather Wand prompt is used, as before.
+     */
+    private static String defaultPromptFor(AiCliAdapter adapter) {
+        String enableKey = adapter.enablementProperty();
+        String promptKey = enableKey.endsWith(".enabled")
+                ? enableKey.substring(0, enableKey.length() - ".enabled".length()) + ".prompt"
+                : "";
+        String prompt = promptKey.isEmpty() ? "" : AiConfig.getProperty(promptKey, "");
+        if (prompt != null && !prompt.isEmpty()) {
             log.info("The (stripped for brevity) prompt is {}",
-                    getPromptFromProperty.substring(0, Math.min(25, getPromptFromProperty.length())));
-            return getPromptFromProperty;
+                    prompt.substring(0, Math.min(25, prompt.length())));
+            return prompt;
         }
 
         return """
@@ -585,17 +731,65 @@ public class ClaudeCodePanel extends JPanel {
      * Stops the Claude Code process.
      */
     public void stopClaudeCode() {
+        detectionGeneration++;
+        startAfterDetection = false;
         synchronized (sessionLock) {
             long generation = ++sessionGeneration;
             cleanupSession();
+            clearUnavailableSelection();
             updateSessionUi(generation, () -> {
+                if (terminalWidget == null) {
+                    showStoppedBeforeDetection();
+                }
                 statusLabel.setText("\u25CF Stopped");
                 statusLabel.setForeground(ThemeColors.error());
             });
         }
     }
 
+    /** A stopped CLI that is no longer enabled must not be restarted by the stale picker entry. */
+    private void clearUnavailableSelection() {
+        if (selectedCli == null) {
+            return;
+        }
+        boolean stillAvailable = selectedCli.isEnabled() && availableClis.stream()
+                .anyMatch(cli -> sameCli(cli, selectedCli));
+        if (stillAvailable) {
+            return;
+        }
+        selectedCli = availableClis.stream()
+                .filter(AiCliAdapter::isEnabled)
+                .findFirst()
+                .orElse(null);
+        refreshPicker(availableClis);
+    }
+
+    /** Releases a terminal that is being replaced; the session process is already stopped. */
+    private void closeTerminalWidget() {
+        if (terminalWidget == null) {
+            return;
+        }
+        terminalWidget.close();
+        remove(terminalWidget.getComponent());
+        terminalWidget = null;
+    }
+
+    /** Replaces the initial detecting placeholder once Stop means no result will be applied. */
+    private void showStoppedBeforeDetection() {
+        Component center = ((BorderLayout) getLayout()).getLayoutComponent(BorderLayout.CENTER);
+        if (center != null) {
+            remove(center);
+        }
+        JLabel stopped = new JLabel("Stopped. Restart detects available AI CLIs.", SwingConstants.CENTER);
+        stopped.setForeground(ThemeColors.secondaryText());
+        stopped.setFont(UiTokens.body(stopped.getFont()));
+        add(stopped, BorderLayout.CENTER);
+        revalidate();
+        repaint();
+    }
+
     void stopForShutdown() {
+        detectionGeneration++;
         synchronized (sessionLock) {
             shuttingDown = true;
             sessionGeneration++;

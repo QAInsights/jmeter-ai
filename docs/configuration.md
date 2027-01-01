@@ -1,6 +1,6 @@
 # Feather Wand configuration reference
 
-See [Installation](../README.md#-installation) to get started without an API key and [Configuration](../README.md#%EF%B8%8F-configuration) for provider setup. To change a JMeter property, copy the setting you want from [`jmeter-ai-sample.properties`](../jmeter-ai-sample.properties) into JMeter's `bin/user.properties` (or `jmeter.properties`) and restart JMeter. The [JVM system properties](#jvm-system-properties) below use a separate configuration path.
+See [Installation](../README.md#-installation) to get started without an API key and [Configuration](../README.md#%EF%B8%8F-configuration) for provider setup. Open **Settings** from the Feather Wand menu (or search "Settings" in the Super Key palette) to change the preferences that dialog shows; those changes save to `user.properties` as you make them. Provider keys and the other properties on this page are edited by hand: copy the setting you want from [`jmeter-ai-sample.properties`](../jmeter-ai-sample.properties) into JMeter's `bin/user.properties` (or `jmeter.properties`) and restart JMeter. The [JVM system properties](#jvm-system-properties) below use a separate configuration path.
 
 ## General Settings
 
@@ -15,6 +15,10 @@ See [Installation](../README.md#-installation) to get started without an API key
 | `jmeter.ai.service.type` | Default AI service for refactoring (`anthropic`, `openai`, `ollama`, `deepseek`, `apple`, and others) | `anthropic` |
 | `jmeter.ai.cli.max.history.size` | Conversation entries replayed with each one-shot Codex/Claude Code/OpenCode chat request | `10` |
 | `jmeter.ai.dev.menu` | Show the [AI Dev tool items](../README.md#dev-menu-items) under the Run menu | `false` |
+| `jmeter.ai.chat.plan_outline` | Attach a live outline of the open test plan to each chat request | `true` |
+| `jmeter.ai.starter.enabled` | Offer the built-in Feather Wand Free model | `true` |
+| `jmeter.ai.welcome.remote.enabled` | Fetch the welcome cards shown on a new chat from the Feather Wand service | `true` |
+| `jmeter.ai.share.attribution.enabled` | Mention Feather Wand in exported reports and shared results | `true` |
 
 ## AI Service Settings
 
@@ -264,13 +268,12 @@ See the [Bedrock Converse API documentation](https://docs.aws.amazon.com/bedrock
 | Property | Description | Default |
 |----------|-------------|---------|
 | `jmeter.ai.terminal.claudecode.enabled` | Enable the embedded terminal | `true` |
-| `jmeter.ai.terminal.claudecode.path` | Full path to `claude` binary | *(auto-detect)* |
 | `jmeter.ai.terminal.copilot.enabled` | Enable GitHub Copilot CLI | `false` |
-| `jmeter.ai.terminal.copilot.path` | Full path to `copilot` binary | *(auto-detect)* |
 | `jmeter.ai.terminal.antigravity.enabled` | Enable Antigravity CLI | `false` |
 | `jmeter.ai.terminal.grok.enabled` | Enable Grok CLI | `false` |
 | `jmeter.ai.terminal.codex.enabled` | Enable OpenAI Codex CLI | `false` |
 | `jmeter.ai.terminal.opencode.enabled` | Enable OpenCode CLI | `false` |
+| `jmeter.ai.terminal.<cli>.path` | Full path to that CLI's binary (`claudecode` → `claude`, `copilot` → `copilot`, `antigravity` → `agy`, `grok` → `grok`, `codex` → `codex`, `opencode` → `opencode`); empty means PATH lookup | *(auto-detect)* |
 | `jmeter.ai.terminal.<cli>.prompt` | Starter prompt for that CLI (`claudecode`, `copilot`, `antigravity`, `grok`, `codex`, `opencode`) | See sample file |
 | `jmeter.ai.terminal.font.family` | Terminal font family (e.g. `Consolas`, `Noto Sans Mono CJK SC`) | *(auto-detect)* |
 | `jmeter.ai.terminal.font.size` | Terminal font size | `16.0` |
@@ -361,6 +364,17 @@ The terminal uses the font family you configure. If `jmeter.ai.terminal.font.cjk
 | `openrouter.api.key` | OpenRouter API key; required when `jmeter.ai.judgment.provider=openrouter` (without a real key the backend stays off) | *(empty)* |
 | `openrouter.decisions.model` | OpenRouter Decisions model | `microsoft/microsoft-decision-1` |
 | `openrouter.base.url` | OpenRouter API root, shared with Chat; requests go to the normalized Decisions endpoint | `https://openrouter.ai/api/v1` |
+
+## Recording settings
+
+See [Browser Recording](../README.md#-browser-recording). Enabling Record Mode applies after a JMeter restart, because the chat panel reads it when it opens.
+
+| Property | Description | Default |
+|----------|-------------|---------|
+| `jmeter.ai.record.enabled` | Show the Record control in the chat panel | `false` |
+| `jmeter.ai.record.artifacts.dir` | Where recording artifacts are stored; an empty value uses `java.io.tmpdir/jmeter-ai-recordings` | `java.io.tmpdir/jmeter-ai-recordings` |
+| `jmeter.ai.record.retention.days` | Recording folders older than this are deleted when a new session starts | `7` |
+| `jmeter.ai.record.max.iterations` | Upper bound on agent steps while turning a recording into a plan | `500` |
 
 ## MCP server settings
 

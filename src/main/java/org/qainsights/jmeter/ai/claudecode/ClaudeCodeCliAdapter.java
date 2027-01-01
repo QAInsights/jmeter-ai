@@ -2,11 +2,12 @@ package org.qainsights.jmeter.ai.claudecode;
 
 import org.qainsights.jmeter.ai.utils.AiConfig;
 
-import java.io.File;
 import java.nio.file.Path;
 import java.util.List;
 
 public class ClaudeCodeCliAdapter extends BaseCliAdapter {
+
+    public static final String PATH_KEY = "jmeter.ai.terminal.claudecode.path";
 
     @Override
     public String getName() {
@@ -15,27 +16,8 @@ public class ClaudeCodeCliAdapter extends BaseCliAdapter {
 
     @Override
     public boolean detect() {
-        String claudePath = findOnPath("claude");
-        if (claudePath != null) {
-            File f = new File(claudePath);
-            if (f.exists() && f.canExecute()) {
-                detectedPath = claudePath;
-                return true;
-            } else {
-                String onPath = findOnPath("claude");
-                if (onPath != null) {
-                    detectedPath = onPath;
-                    return true;
-                }
-            }
-        } else {
-            String onPath = findOnPath("claude");
-            if (onPath != null) {
-                detectedPath = onPath;
-                return true;
-            }
-        }
-        return false;
+        detectedPath = findConfiguredOrOnPath("claude", PATH_KEY);
+        return detectedPath != null;
     }
 
     @Override

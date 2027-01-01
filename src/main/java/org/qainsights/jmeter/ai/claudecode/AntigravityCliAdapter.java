@@ -4,6 +4,8 @@ import org.qainsights.jmeter.ai.utils.AiConfig;
 
 public class AntigravityCliAdapter extends BaseCliAdapter {
 
+    public static final String PATH_KEY = "jmeter.ai.terminal.antigravity.path";
+
     @Override
     public String getName() {
         return "Antigravity CLI";
@@ -11,7 +13,7 @@ public class AntigravityCliAdapter extends BaseCliAdapter {
 
     @Override
     public boolean detect() {
-        detectedPath = findOnPath("agy");
+        detectedPath = findConfiguredOrOnPath("agy", PATH_KEY);
         return detectedPath != null;
     }
 

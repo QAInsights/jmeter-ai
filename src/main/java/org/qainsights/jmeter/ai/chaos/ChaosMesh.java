@@ -24,7 +24,7 @@ import org.slf4j.LoggerFactory;
 public final class ChaosMesh {
 
     static final String API_GROUP = "chaos-mesh.org";
-    static final String KUBECTL_KEY = "jmeter.ai.chaos.kubectl.executable";
+    public static final String KUBECTL_KEY = "jmeter.ai.chaos.kubectl.executable";
 
     private static final Logger log = LoggerFactory.getLogger(ChaosMesh.class);
     private static final ObjectMapper JSON = new ObjectMapper();

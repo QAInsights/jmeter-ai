@@ -1,9 +1,11 @@
 package org.qainsights.jmeter.ai.claudecode;
 
+import org.qainsights.jmeter.ai.utils.AiConfig;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.BufferedReader;
+import java.io.File;
 import java.io.InputStreamReader;
 import java.util.ArrayList;
 import java.util.List;
@@ -15,6 +17,24 @@ public abstract class BaseCliAdapter implements AiCliAdapter {
     @Override
     public String getBinaryPath() {
         return detectedPath;
+    }
+
+    /**
+     * Resolves the binary: the configured {@code jmeter.ai.terminal.<cli>.path} when it points at
+     * an existing file, otherwise a PATH lookup. The key is logged when it is set but invalid,
+     * because auto-detection then silently wins over the user's choice.
+     */
+    protected String findConfiguredOrOnPath(String binaryName, String pathKey) {
+        String configured = AiConfig.getProperty(pathKey, "").trim();
+        if (!configured.isEmpty()) {
+            File file = new File(configured);
+            if (file.isFile() && file.canExecute()) {
+                return file.getAbsolutePath();
+            }
+            log.warn("{} points at {}, which is not an executable file; falling back to PATH lookup",
+                    pathKey, configured);
+        }
+        return findOnPath(binaryName);
     }
 
     protected String findOnPath(String binaryName) {

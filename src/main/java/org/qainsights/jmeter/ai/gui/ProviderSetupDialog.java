@@ -1967,7 +1967,7 @@ final class ProviderSetupDialog extends DsDialog {
         ProviderSetupOption callbackOption = callbackOptionAfterSave(selectedOption, settings);
         boolean verified = verifiedForSave();
         try {
-            UserPropertiesWriter.apply(propertiesPath, settings);
+            UserPropertiesWriter.applyKeepingSession(propertiesPath, settings);
             if (selectedOption == ProviderSetupOption.SMART_ROUTING) {
                 updateSmartRoutingRow();
             }

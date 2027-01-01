@@ -4,6 +4,7 @@ import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Container;
+import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Graphics2D;
@@ -38,6 +39,7 @@ import javax.swing.BoxLayout;
 import javax.swing.Icon;
 import javax.swing.JCheckBox;
 import javax.swing.JCheckBoxMenuItem;
+import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JList;
@@ -49,7 +51,11 @@ import javax.swing.ListCellRenderer;
 import javax.swing.ListSelectionModel;
 import javax.swing.ScrollPaneConstants;
 import javax.swing.Scrollable;
+import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
+import javax.swing.Timer;
+import javax.swing.ToolTipManager;
+import javax.swing.text.JTextComponent;
 import javax.swing.UIManager;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
@@ -60,8 +66,11 @@ import org.qainsights.jmeter.ai.gui.ds.DsDescription;
 import org.qainsights.jmeter.ai.gui.ds.DsDialog;
 import org.qainsights.jmeter.ai.gui.ds.DsField;
 import org.qainsights.jmeter.ai.gui.ds.DsScrollPane;
+import org.qainsights.jmeter.ai.gui.theme.MotionTokens;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
+import org.qainsights.jmeter.ai.utils.AiConfig;
+import org.qainsights.jmeter.ai.utils.UserPropertiesWriter;
 
 /**
  * Feather Wand preferences, one section at a time; search looks across all sections. Each change is saved to
@@ -77,6 +86,13 @@ final class SettingsDialog extends DsDialog {
         INTERFACE("Interface", SettingsIcon.SCREEN, ""),
         CHAT("Chat", SettingsIcon.CHAT, ""),
         AGENT("Agent", SettingsIcon.AGENT, ""),
+        CORRELATION("Correlation Studio", SettingsIcon.LINK,
+                "Apply from the next recording or replay run."),
+        CLI_TERMINAL("AI CLI Terminal", SettingsIcon.TERMINAL, ""),
+        RECORDING("Recording", SettingsIcon.RECORD,
+                "Record Mode is read when the chat panel opens, so enabling it applies after a JMeter restart."),
+        CHAOS("Chaos Test", SettingsIcon.BOLT, ""),
+        MCP_SERVER("MCP Server", SettingsIcon.SERVER, ""),
         SPEND("Spend limits", SettingsIcon.WALLET,
                 "Estimates use list prices and can differ from your provider\u2019s bill. "
                         + "At a limit, requests stop until you choose to continue."),
@@ -120,14 +136,30 @@ final class SettingsDialog extends DsDialog {
     private static final int SECTION_LIST_WIDTH = 200;
     private static final int SEARCH_WIDTH = 280;
 
+    static final String SIDEBAR_WIDTH_KEY = "jmeter.ai.ui.settings.sidebar.width";
+    static final String SIDEBAR_COLLAPSED_KEY = "jmeter.ai.ui.settings.sidebar.collapsed";
+    static final int SIDEBAR_MIN_WIDTH = 140;
+    static final int SIDEBAR_MAX_WIDTH = 360;
+    static final int SIDEBAR_COLLAPSED_WIDTH = 46;
+
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(SettingsDialog.class);
+
     private final List<Setting> settings;
     private final List<Row> rows = new ArrayList<>();
     private final Map<Section, JComponent> panels = new EnumMap<>(Section.class);
-    private final JList<Section> sections;
+    private final SectionList sections;
     private final JScrollPane scroll;
     private Section current;
     private final PlaceholderTextField search = new PlaceholderTextField();
     private final JLabel empty = new JLabel("No matching setting");
+    private int sidebarWidth;
+    private boolean sidebarCollapsed;
+    private DsButton sidebarToggle;
+    private Timer sidebarAnimation;
+    /** A drag or width transition already has a layout waiting, so later pixels reuse it. */
+    private boolean sidebarLayoutQueued;
+    /** Wrapping text already asked for one follow-up pass, so each row does not schedule its own. */
+    private boolean contentReflowQueued;
 
     SettingsDialog(Window owner, List<Setting> settings) {
         this(owner, parent -> settings);
@@ -187,7 +219,11 @@ final class SettingsDialog extends DsDialog {
         scroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
         scroll.setOpaque(false);
         scroll.getViewport().setOpaque(false);
+        sidebarWidth = clampedWidth(loadSidebarWidth());
+        sidebarCollapsed = Boolean.parseBoolean(AiConfig.getProperty(SIDEBAR_COLLAPSED_KEY, "false"));
         sections = new SectionList(cards.keySet().toArray(Section[]::new));
+        sections.expandedWidth = sidebarWidth;
+        sections.collapsed = sidebarCollapsed;
         sections.addListSelectionListener(event -> {
             if (sections.getSelectedValue() != null) {
                 current = sections.getSelectedValue();
@@ -198,6 +234,7 @@ final class SettingsDialog extends DsDialog {
                 applyFilter();
             }
         });
+        installSidebarResizer();
         addWindowListener(new WindowAdapter() {
             @Override
             public void windowOpened(WindowEvent event) {
@@ -234,7 +271,7 @@ final class SettingsDialog extends DsDialog {
         };
         searchBox.add(new JLabel(SettingsIcon.SEARCH), BorderLayout.WEST);
         dialogHeader().addTrailingAction(searchBox);
-        bodyPanel().add(sections, BorderLayout.WEST);
+        bodyPanel().add(sidebar(), BorderLayout.WEST);
         bodyPanel().add(scroll, BorderLayout.CENTER);
         bodyPanel().add(footer, BorderLayout.SOUTH);
 
@@ -245,6 +282,235 @@ final class SettingsDialog extends DsDialog {
         setLocationRelativeTo(owner);
         setLocation(locationWithin(getBounds(), usable));
         SwingUtilities.invokeLater(search::requestFocusInWindow);
+    }
+
+    /** The section list with a collapse toggle underneath; the list's east edge drags to resize. */
+    private JComponent sidebar() {
+        JPanel sidebar = new JPanel(new BorderLayout()) {
+            @Override public void updateUI() {
+                super.updateUI();
+                setBackground(ThemeColors.subtleSurface());
+            }
+        };
+        sidebar.add(sections, BorderLayout.CENTER);
+
+        sidebarToggle = new DsButton("", DsButton.Kind.GHOST).iconOnly(24);
+        sidebarToggle.setIcon(SettingsIcon.SIDEBAR);
+        updateSidebarToggleText();
+        sidebarToggle.addActionListener(event -> setSidebarCollapsed(!sidebarCollapsed));
+        JPanel strip = new JPanel(new FlowLayout(FlowLayout.LEADING, UiTokens.SPACE_2, 0));
+        strip.setOpaque(false);
+        strip.add(sidebarToggle);
+        sidebar.add(strip, BorderLayout.SOUTH);
+        return sidebar;
+    }
+
+    private void updateSidebarToggleText() {
+        // The label names the action the button performs, not the current state.
+        String text = sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar";
+        sidebarToggle.setToolTipText(text);
+        sidebarToggle.getAccessibleContext().setAccessibleName(text);
+    }
+
+    /** Dragging within a few pixels of the list's east edge resizes the sidebar. */
+    private void installSidebarResizer() {
+        MouseAdapter resizer = new MouseAdapter() {
+            private int startX;
+            private int startWidth;
+            private boolean dragging;
+
+            private boolean nearEdge(MouseEvent event) {
+                int grab = Math.round(UiTokens.SPACE_2 * UiTokens.zoom());
+                return event.getX() >= sections.getWidth() - grab;
+            }
+
+            @Override public void mouseMoved(MouseEvent event) {
+                int cursor = !sidebarCollapsed && nearEdge(event) ? Cursor.E_RESIZE_CURSOR : Cursor.DEFAULT_CURSOR;
+                if (sections.getCursor().getType() != cursor) {
+                    sections.setCursor(Cursor.getPredefinedCursor(cursor));
+                }
+            }
+
+            @Override public void mouseExited(MouseEvent event) {
+                if (!dragging) {
+                    sections.setCursor(Cursor.getDefaultCursor());
+                }
+            }
+
+            @Override public void mousePressed(MouseEvent event) {
+                if (!sidebarCollapsed && nearEdge(event)) {
+                    dragging = true;
+                    startX = event.getXOnScreen();
+                    startWidth = sidebarWidth;
+                }
+            }
+
+            @Override public void mouseDragged(MouseEvent event) {
+                if (!dragging) {
+                    return;
+                }
+                int delta = Math.round((event.getXOnScreen() - startX) / UiTokens.zoom());
+                int width = clampedWidth(startWidth + delta);
+                if (width != sidebarWidth) {
+                    sidebarWidth = width;
+                    sections.expandedWidth = width;
+                    scheduleSidebarLayout();
+                }
+            }
+
+            @Override public void mouseReleased(MouseEvent event) {
+                if (dragging) {
+                    dragging = false;
+                    persistSidebar();
+                }
+            }
+        };
+        sections.addMouseListener(resizer);
+        sections.addMouseMotionListener(resizer);
+    }
+
+    /** Collapses the sidebar to an icon rail or expands it back, with a brief width transition. */
+    void setSidebarCollapsed(boolean collapsed) {
+        if (collapsed == sidebarCollapsed) {
+            return;
+        }
+        sidebarCollapsed = collapsed;
+        if (sidebarAnimation != null && sidebarAnimation.isRunning()) {
+            sidebarAnimation.stop();
+        }
+        int from = sections.displayWidth();
+        int to = collapsed ? SIDEBAR_COLLAPSED_WIDTH : sidebarWidth;
+        // Collapsing hides the labels at once; expanding shows them only once there is room.
+        if (collapsed) {
+            sections.collapsed = true;
+        }
+        int duration = MotionTokens.duration(MotionTokens.TRANSITION_MILLIS);
+        if (duration == 0 || from == to) {
+            sections.expandedWidth = sidebarWidth;
+            sections.collapsed = collapsed;
+            sections.animatedWidth = null;
+            sections.revalidate();
+            persistSidebar();
+        } else {
+            long start = System.nanoTime();
+            sidebarAnimation = new Timer(15, event -> {
+                float fraction = Math.min(1f, (System.nanoTime() - start) / (duration * 1_000_000f));
+                sections.animatedWidth = Math.round(from + (to - from) * fraction);
+                if (fraction >= 1f) {
+                    sidebarAnimation.stop();
+                    sections.animatedWidth = null;
+                    sections.collapsed = collapsed;
+                    persistSidebar();
+                }
+                scheduleSidebarLayout();
+            });
+            sidebarAnimation.start();
+        }
+        updateSidebarToggleText();
+    }
+
+    /** Lays the sidebar out once per event batch, so a drag does not reflow the form on every pixel. */
+    private void scheduleSidebarLayout() {
+        if (sidebarLayoutQueued) {
+            return;
+        }
+        sidebarLayoutQueued = true;
+        SwingUtilities.invokeLater(() -> {
+            sidebarLayoutQueued = false;
+            if (isDisplayable()) {
+                sections.revalidate();
+            }
+        });
+    }
+
+    /** One follow-up pass after wrapping text or a stacked control changes height. */
+    private void scheduleContentReflow() {
+        if (contentReflowQueued) {
+            return;
+        }
+        contentReflowQueued = true;
+        SwingUtilities.invokeLater(() -> {
+            contentReflowQueued = false;
+            if (isDisplayable()) {
+                scroll.revalidate();
+            }
+        });
+    }
+
+    private static void queueContentReflow(Component component) {
+        if (SwingUtilities.getAncestorOfClass(SettingsDialog.class, component) instanceof SettingsDialog dialog) {
+            dialog.scheduleContentReflow();
+        }
+    }
+
+    /**
+     * Every close path (Close, header close, Escape, launcher replacement) lands here, so a
+     * collapse still mid-animation is flushed before a reopened dialog reads the preference.
+     */
+    @Override
+    public void dispose() {
+        if (sidebarAnimation != null) {
+            sidebarAnimation.stop();
+        }
+        persistSidebar();
+        super.dispose();
+    }
+
+    private void persistSidebar() {
+        java.util.LinkedHashMap<String, String> values = new java.util.LinkedHashMap<>();
+        values.put(SIDEBAR_WIDTH_KEY, Integer.toString(sidebarWidth));
+        values.put(SIDEBAR_COLLAPSED_KEY, Boolean.toString(sidebarCollapsed));
+        try {
+            UserPropertiesWriter.apply(UserPropertiesWriter.resolve(), values);
+        } catch (Exception ex) {
+            UserPropertiesWriter.applyInMemory(values);
+            log.warn("Could not save the settings sidebar preference", ex);
+        }
+    }
+
+    /**
+     * Gives an unnamed checkbox, combo or text control the row title, so a screen reader can
+     * tell rows apart when the visible title is a separate label.
+     */
+    private static boolean nameControl(Component component, String title) {
+        if (!(component instanceof JComponent widget) || title == null || title.isBlank()) {
+            return false;
+        }
+        if (widget instanceof JCheckBox || widget instanceof JComboBox<?> || widget instanceof JTextComponent) {
+            String current = widget.getAccessibleContext().getAccessibleName();
+            String ownText = widget instanceof JCheckBox box ? box.getText()
+                    : widget instanceof JComboBox<?> combo && combo.getSelectedItem() != null
+                    ? String.valueOf(combo.getSelectedItem())
+                    : null;
+            if (current == null || current.isBlank() || current.equals(ownText)) {
+                widget.getAccessibleContext().setAccessibleName(title);
+            }
+            return true;
+        }
+        if (component instanceof Container container) {
+            for (Component child : container.getComponents()) {
+                if (nameControl(child, title)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static int loadSidebarWidth() {
+        try {
+            return Integer.parseInt(AiConfig.getProperty(SIDEBAR_WIDTH_KEY, "").trim());
+        } catch (NumberFormatException ex) {
+            return SECTION_LIST_WIDTH;
+        }
+    }
+
+    static int clampedWidth(int width) {
+        return Math.max(SIDEBAR_MIN_WIDTH, Math.min(SIDEBAR_MAX_WIDTH, width));
+    }
+
+    boolean sidebarCollapsed() {
+        return sidebarCollapsed;
     }
 
     /** Grows the dialog so the longest section needs no scroll bar, as far as the screen allows. */
@@ -465,10 +731,26 @@ final class SettingsDialog extends DsDialog {
                 controls);
     }
 
-    private static DsButton button(String text, Runnable action) {
+    static DsButton button(String text, Runnable action) {
         DsButton button = new DsButton(text, DsButton.Kind.OUTLINED);
         button.addActionListener(event -> action.run());
         return button;
+    }
+
+    /**
+     * A button that leaves Settings for a tool window: the dialog closes first, then the tool
+     * opens, so the two never overlap and the tool keeps the focus. Every control in Settings
+     * saves on edit, so closing loses nothing. Small child dialogs such as MCP client setup
+     * should use {@link #button(String, Runnable)} instead.
+     */
+    static DsButton navigationButton(String text, Component dialog, Runnable openTool) {
+        return button(text, () -> {
+            Window window = dialog instanceof Window owned ? owned : SwingUtilities.getWindowAncestor(dialog);
+            if (window != null) {
+                window.dispose();
+            }
+            openTool.run();
+        });
     }
 
     /** Rows for the estimated-spend limits in USD; an empty field turns that limit off. */
@@ -590,10 +872,19 @@ final class SettingsDialog extends DsDialog {
 
     private static DsDescription description(String text) {
         DsDescription description = new DsDescription(text);
-        // BoxLayout caches row heights. Recalculate after the text wraps at a new width.
+        // BoxLayout caches row heights. One shared pass runs after the text wraps at a new width.
         description.addComponentListener(new ComponentAdapter() {
+            private int laidOutWidth = -1;
+
             @Override public void componentResized(ComponentEvent event) {
-                description.revalidate();
+                int width = description.getWidth();
+                if (width <= 0 || width == laidOutWidth) {
+                    return;
+                }
+                laidOutWidth = width;
+                if (description.getPreferredSize().height != description.getHeight()) {
+                    queueContentReflow(description);
+                }
             }
         });
         return description;
@@ -672,13 +963,17 @@ final class SettingsDialog extends DsDialog {
                     if (!position.equals(layout.getConstraints(control))) {
                         layout.removeLayoutComponent(control);
                         layout.addLayoutComponent(control, position);
-                        revalidate();
+                        // Stacking makes the row taller; invalidate it so the card's BoxLayout
+                        // re-measures before the shared scroll reflow, or the row clips.
+                        Row.this.revalidate();
+                        queueContentReflow(this);
                     }
                     super.doLayout();
                 }
             };
             preference.setOpaque(false);
             preference.add(words, BorderLayout.CENTER);
+            nameControl(setting.control(), setting.title());
             preference.add(control, BorderLayout.EAST);
             add(preference, BorderLayout.CENTER);
         }
@@ -704,12 +999,19 @@ final class SettingsDialog extends DsDialog {
     /** The section names at the left. A list gives arrow keys, Home, End and typing to select. */
     private static final class SectionList extends JList<Section> {
         private int hovered = -1;
+        /** Unscaled width when expanded; dragged wider or narrower. */
+        int expandedWidth = SECTION_LIST_WIDTH;
+        /** Icon-only rail; labels hide and the width locks to the rail. */
+        boolean collapsed;
+        /** Width while a collapse or expand transition runs; null at rest. */
+        Integer animatedWidth;
 
         SectionList(Section[] values) {
             super(values);
             setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
             getAccessibleContext().setAccessibleName("Settings sections");
             setCellRenderer(new SectionRenderer());
+            ToolTipManager.sharedInstance().registerComponent(this);
             MouseAdapter hover = new MouseAdapter() {
                 @Override public void mouseMoved(MouseEvent event) {
                     int index = locationToIndex(event.getPoint());
@@ -725,9 +1027,22 @@ final class SettingsDialog extends DsDialog {
         }
 
         private void hover(int index) {
-            if (hovered != index) {
-                hovered = index;
-                repaint();
+            if (hovered == index) {
+                return;
+            }
+            int previous = hovered;
+            hovered = index;
+            repaintIndex(previous);
+            repaintIndex(index);
+        }
+
+        private void repaintIndex(int index) {
+            if (index < 0) {
+                return;
+            }
+            Rectangle bounds = getCellBounds(index, index);
+            if (bounds != null) {
+                repaint(bounds);
             }
         }
 
@@ -740,9 +1055,23 @@ final class SettingsDialog extends DsDialog {
                             UiTokens.SPACE_3, UiTokens.SPACE_2, UiTokens.SPACE_3, UiTokens.SPACE_2)));
         }
 
+        /** The logical width the list is showing, before zoom scaling. */
+        int displayWidth() {
+            return animatedWidth != null ? animatedWidth : collapsed ? SIDEBAR_COLLAPSED_WIDTH : expandedWidth;
+        }
+
+        /** Collapsed cells are icons only, so the section name shows as a tooltip instead. */
+        @Override public String getToolTipText(MouseEvent event) {
+            if (!collapsed || event == null) {
+                return null;
+            }
+            int index = locationToIndex(event.getPoint());
+            return index >= 0 && index < getModel().getSize() ? getModel().getElementAt(index).title : null;
+        }
+
         @Override public Dimension getPreferredSize() {
             Dimension size = super.getPreferredSize();
-            return new Dimension(Math.max(Math.round(SECTION_LIST_WIDTH * UiTokens.zoom()), size.width), size.height);
+            return new Dimension(Math.round(displayWidth() * UiTokens.zoom()), size.height);
         }
     }
 
@@ -758,7 +1087,12 @@ final class SettingsDialog extends DsDialog {
 
         @Override public Component getListCellRendererComponent(
                 JList<? extends Section> list, Section value, int index, boolean selected, boolean focus) {
-            setText(value.title);
+            boolean collapsed = ((SectionList) list).collapsed;
+            setText(collapsed ? "" : value.title);
+            setToolTipText(collapsed ? value.title : null);
+            // Collapsed cells hide the label, so the name must come from the accessible context.
+            getAccessibleContext().setAccessibleName(value.title);
+            setHorizontalAlignment(collapsed ? SwingConstants.CENTER : SwingConstants.LEADING);
             setIcon(value.icon);
             fill = selected ? ThemeColors.accentSoft()
                     : ((SectionList) list).hovered == index ? ThemeColors.hoverBackground() : null;
@@ -811,6 +1145,19 @@ final class SettingsDialog extends DsDialog {
         settle();
         scroll.getViewport().setViewPosition(new Point(0, 0));
         bodyPanel().repaint();
+    }
+
+    /** Selects a section, for callers that open Settings straight at it. No-op when it has no rows. */
+    void selectSection(Section section) {
+        if (!panels.containsKey(section)) {
+            return;
+        }
+        if (!search.getText().isBlank()) {
+            search.setText("");
+        }
+        sections.setSelectedValue(section, false);
+        current = section;
+        applyFilter();
     }
 
     PlaceholderTextField searchField() {

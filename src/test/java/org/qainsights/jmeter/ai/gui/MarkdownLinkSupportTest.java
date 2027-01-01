@@ -55,6 +55,29 @@ class MarkdownLinkSupportTest {
     }
 
     @Test
+    void copiedCommandSelectionUsesOrdinarySpaces() throws Exception {
+        JTextPane pane = MarkdownLinkSupport.createPane();
+        StyledDocument doc = pane.getStyledDocument();
+        new MarkdownRenderer().process(doc, "`jmeter` `-n` `-t` `plan.jmx`");
+
+        String text = doc.getText(0, doc.getLength());
+        assertFalse(text.contains("\u00A0"), "styled-run edges must not become no-break spaces");
+
+        pane.select(0, doc.getLength() - 1); // exclude the trailing newline
+        assertEquals("jmeter -n -t plan.jmx", pane.getSelectedText());
+    }
+
+    @Test
+    void copiedSelectionPreservesNoBreakSpacesFromTheSource() throws Exception {
+        JTextPane pane = MarkdownLinkSupport.createPane();
+        StyledDocument doc = pane.getStyledDocument();
+        new MarkdownRenderer().process(doc, "alpha\u00A0beta");
+
+        pane.select(0, doc.getLength() - 1); // exclude the trailing newline
+        assertEquals("alpha\u00A0beta", pane.getSelectedText());
+    }
+
+    @Test
     void webUrlValidationAllowsOnlyHttpAndHttps() {
         assertTrue(MarkdownLinkSupport.isWebUrl("https://jmeter.ai"));
         assertTrue(MarkdownLinkSupport.isWebUrl("http://localhost:8080"));
