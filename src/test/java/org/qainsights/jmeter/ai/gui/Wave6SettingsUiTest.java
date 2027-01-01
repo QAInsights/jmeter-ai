@@ -229,12 +229,14 @@ class Wave6SettingsUiTest {
             SettingsDialog dialog = new SettingsDialog(null, settings);
             try {
                 var sections = dialog.sectionList();
-                assertEquals(SettingsDialog.Section.values().length, sections.getModel().getSize());
+                long expected = settings.stream().map(SettingsDialog.Setting::section).distinct().count();
+                assertEquals(expected, sections.getModel().getSize());
                 assertEquals(SettingsDialog.Section.INTERFACE, sections.getSelectedValue());
                 assertEquals(java.util.List.of("Reduce motion"), dialog.visibleTitles());
                 assertTrue(dialog.getHeight() <= 700 * org.qainsights.jmeter.ai.gui.theme.UiTokens.zoom(),
                         "the dialog grows only as far as its text needs");
-                for (SettingsDialog.Section section : SettingsDialog.Section.values()) {
+                for (int i = 0; i < sections.getModel().getSize(); i++) {
+                    SettingsDialog.Section section = sections.getModel().getElementAt(i);
                     sections.setSelectedValue(section, false);
                     dialog.validate();
                     assertFalse(dialog.needsScrolling(), section + " fits without a scroll bar");

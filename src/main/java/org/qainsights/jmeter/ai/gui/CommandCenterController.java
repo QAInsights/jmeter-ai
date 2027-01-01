@@ -403,6 +403,16 @@ final class CommandCenterController {
                 "Super Key: Time Saved Stats", "", "Feather Wand",
                 "stats time saved speedup productivity impact metrics", SettingsIcon.SEARCH,
                 () -> new CommandCenterStatsDialog(frame).setVisible(true)));
+        list.add(CommandPalette.Command.featherWand(
+                "Settings", "", "Feather Wand",
+                "preferences options configure", SettingsIcon.SETTINGS,
+                () -> SettingsLauncher.open(frame, null)));
+        for (SettingsDialog.Section section : SettingsDialog.Section.values()) {
+            list.add(CommandPalette.Command.featherWand(
+                    "Settings: " + section.title, "", "Feather Wand",
+                    "preferences options configure " + section.title.toLowerCase(java.util.Locale.ROOT),
+                    section.icon, () -> SettingsLauncher.open(frame, section)));
+        }
         return list;
     }
 

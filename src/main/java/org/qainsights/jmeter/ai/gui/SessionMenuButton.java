@@ -11,7 +11,6 @@ import java.awt.datatransfer.StringSelection;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Year;
-import java.util.LinkedHashMap;
 import java.util.function.Consumer;
 import java.util.function.IntSupplier;
 import java.util.function.Supplier;
@@ -37,11 +36,9 @@ import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 import org.qainsights.jmeter.ai.service.session.ConversationExporter;
 import org.qainsights.jmeter.ai.service.session.ConversationSession;
 import org.qainsights.jmeter.ai.telemetry.Telemetry;
-import org.qainsights.jmeter.ai.telemetry.TelemetryConfig;
 import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
 import org.qainsights.jmeter.ai.utils.Constants;
 import org.qainsights.jmeter.ai.utils.ShareAttribution;
-import org.qainsights.jmeter.ai.utils.UserPropertiesWriter;
 import org.qainsights.jmeter.ai.utils.VersionUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -74,7 +71,6 @@ class SessionMenuButton extends QuietButton {
     private final JPopupMenu menu;
     private JMenuItem updateItem;
     private JPopupMenu.Separator updateSeparator;
-    private SettingsDialog settingsDialog;
 
     record ExtraActions(Runnable help, Runnable whatsNew, Runnable testimonial, Runnable donate,
                         Runnable guidedFirstRun, Runnable mcpServer) {
@@ -181,84 +177,19 @@ class SessionMenuButton extends QuietButton {
         DsPopup.styleMenu(menu);
     }
 
-    private JCheckBoxMenuItem telemetryToggleItem(Component noticeParent) {
-        TelemetryConfig config = new TelemetryConfig();
-        boolean environmentOptOut = config.isEnvironmentOptOut();
-        JCheckBoxMenuItem item = new JCheckBoxMenuItem(
-                "Send anonymous usage telemetry", SettingsIcon.PRIVACY, config.isEnabled());
-        item.setEnabled(!environmentOptOut);
-        item.setToolTipText(environmentOptOut
-                ? "Disabled by DO_NOT_TRACK or FEATHER_WAND_TELEMETRY."
-                : "Daily usage counts only. Never prompts, API keys or test plans.");
-        item.addActionListener(e -> applyTelemetryPreference(item.isSelected(), noticeParent));
-        return item;
-    }
-
-    private void applyTelemetryPreference(boolean enabled, Component noticeParent) {
-        if (!enabled) {
-            Telemetry.setEnabled(false);
-        }
-        LinkedHashMap<String, String> values = new LinkedHashMap<>();
-        values.put(TelemetryConfig.ENABLED_PROPERTY, String.valueOf(enabled));
-        boolean saved = true;
-        try {
-            UserPropertiesWriter.apply(UserPropertiesWriter.resolve(), values);
-        } catch (IOException ex) {
-            log.warn("Could not persist telemetry preference to user.properties", ex);
-            saved = false;
-        }
-        if (enabled) {
-            Telemetry.setEnabled(true);
-        }
-        if (!saved) {
-            DsToast.warning(noticeParent,
-                    "The telemetry preference applies to this session but could not be saved to user.properties.");
-        }
-    }
-
     /** Every enabled action in this menu, for the command palette. */
     java.util.List<CommandPalette.Command> commands() {
         java.util.List<CommandPalette.Command> commands = new java.util.ArrayList<>(CommandPalette.fromMenu(menu));
         // Settings live in a dialog now; the palette still offers each one directly.
         JPopupMenu settings = new JPopupMenu();
         settings.add(PreferencesMenuBuilder.build(dialogParent));
-        settings.add(telemetryToggleItem(dialogParent));
+        settings.add(SettingsLauncher.telemetryToggleItem(dialogParent));
         commands.addAll(CommandPalette.fromMenu(settings));
         return commands;
     }
 
     void showSettingsDialog(java.awt.Window owner) {
-        if (settingsDialog != null && settingsDialog.isShowing()) {
-            settingsDialog.toFront();
-            return;
-        }
-        settingsDialog = new SettingsDialog(owner, dialog -> {
-            java.util.List<SettingsDialog.Setting> rows = new java.util.ArrayList<>(SettingsDialog.fromMenu(
-                    PreferencesMenuBuilder.build(dialogParent, dialog, UserPropertiesWriter.resolve()),
-                    telemetryToggleItem(dialog)));
-            var desktop = org.qainsights.jmeter.ai.gui.desktop.EnhancedUi.current();
-            int topIndex = 0;
-            if (desktop != null) {
-                rows.add(topIndex++, new SettingsDialog.Setting(SettingsDialog.Section.INTERFACE, "Enhanced UI",
-                        "Refresh JMeter’s workspace, editors and menus.",
-                        "appearance theme font zoom dark light accent density", desktop.controls()));
-            }
-            rows.add(topIndex, SettingsDialog.commandCenter(dialog, UserPropertiesWriter.resolve()));
-            if (dialogParent instanceof AiChatPanel chat) {
-                rows.add(SettingsDialog.quickReplies(() -> chat.editQuickReplies((java.awt.Window) dialog)));
-            }
-            rows.add(SettingsDialog.customInstructions(
-                    () -> new AgentsMdEditDialog((java.awt.Window) dialog).setVisible(true)));
-            rows.add(SettingsDialog.skills(() -> {
-                org.qainsights.jmeter.ai.service.skills.SkillLibrary lib = dialogParent instanceof AiChatPanel chat
-                        ? chat.skillLibrary()
-                        : org.qainsights.jmeter.ai.service.skills.SkillLibrary.load();
-                new SkillsDialog((java.awt.Window) dialog, lib).setVisible(true);
-            }));
-            rows.addAll(SettingsDialog.spendLimits(dialog, UserPropertiesWriter.resolve()));
-            return rows;
-        });
-        settingsDialog.setVisible(true);
+        SettingsLauncher.open(owner, dialogParent, null);
     }
 
     private void addExtraActions(ExtraActions actions) {
