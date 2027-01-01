@@ -365,9 +365,10 @@ public final class DaemonProviderManager {
         String warning = null;
         if (!values.isEmpty()) {
             try {
-                UserPropertiesWriter.apply(userPropertiesPath, values);
+                UserPropertiesWriter.applyKeepingSession(userPropertiesPath, values);
             } catch (IOException e) {
-                UserPropertiesWriter.applyInMemory(values);
+                // The session-only values were applied inside the writer's lock, so a newer
+                // successful save cannot be overwritten by this older failed request.
                 persisted = false;
                 warning = "Applied for this session only (could not write " + userPropertiesPath + ": " + e.getMessage() + ")";
             }
