@@ -123,6 +123,8 @@ class TextRenderingTest {
         // A bundled physical font has no glyph for this character, so there is no outline to fill.
         assertFalse(TextRendering.hasOutlines(inter, "Plan \u6F22"));
         assertTrue(TextRendering.hasOutlines(inter, "Plan A"));
+        assertFalse(TextRendering.line("Plan \u6F22", inter, Color.BLACK).paintsOutlines());
+        assertTrue(TextRendering.line("Plan A", inter, Color.BLACK).paintsOutlines());
     }
 
     @Test
