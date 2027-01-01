@@ -1090,6 +1090,8 @@ final class SettingsDialog extends DsDialog {
             boolean collapsed = ((SectionList) list).collapsed;
             setText(collapsed ? null : value.title);
             setToolTipText(collapsed ? value.title : null);
+            // Collapsed cells hide the label, so the name must come from the accessible context.
+            getAccessibleContext().setAccessibleName(value.title);
             setHorizontalAlignment(collapsed ? SwingConstants.CENTER : SwingConstants.LEADING);
             setIcon(value.icon);
             fill = selected ? ThemeColors.accentSoft()

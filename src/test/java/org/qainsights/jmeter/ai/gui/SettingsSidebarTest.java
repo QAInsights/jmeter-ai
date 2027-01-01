@@ -70,6 +70,9 @@ class SettingsSidebarTest {
                     JLabel cell = (JLabel) sections.getCellRenderer().getListCellRendererComponent(
                             sections, SettingsDialog.Section.INTERFACE, 0, false, false);
                     assertNull(cell.getText(), "collapsed cells show no label");
+                    assertEquals(SettingsDialog.Section.INTERFACE.title,
+                            cell.getAccessibleContext().getAccessibleName(),
+                            "collapsed cells keep an accessible name");
                     assertEquals(SettingsDialog.Section.INTERFACE.title, cell.getToolTipText(),
                             "the label moves to the tooltip");
 
