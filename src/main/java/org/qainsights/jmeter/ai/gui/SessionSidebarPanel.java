@@ -42,6 +42,7 @@ import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
 import javax.swing.JScrollPane;
 import javax.swing.JTextField;
+import javax.swing.KeyStroke;
 import javax.swing.Scrollable;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
@@ -79,6 +80,7 @@ final class SessionSidebarPanel extends JPanel {
     static final int MIN_WIDTH = 188;
     static final int MAX_WIDTH = 420;
     private static final int RESIZE_HANDLE_WIDTH = 6;
+    private static final int KEYBOARD_RESIZE_STEP = 10;
     private static final int UNDO_BANNER_TIMEOUT_MS = 8000;
 
     private static final DateTimeFormatter SHORT_DATE =
@@ -371,9 +373,11 @@ final class SessionSidebarPanel extends JPanel {
 
         SidebarResizeHandle() {
             setPreferredSize(new Dimension(RESIZE_HANDLE_WIDTH, 0));
+            setFocusable(true);
             setCursor(Cursor.getPredefinedCursor(Cursor.E_RESIZE_CURSOR));
-            setToolTipText("Drag to resize Chats sidebar");
+            setToolTipText("Drag or use arrow keys to resize Chats sidebar");
             getAccessibleContext().setAccessibleName("Resize Chats sidebar");
+            installKeyboardResize();
             MouseAdapter mouse = new MouseAdapter() {
                 @Override public void mousePressed(MouseEvent event) { beginDrag(event); }
                 @Override public void mouseDragged(MouseEvent event) { drag(event); }
@@ -383,6 +387,23 @@ final class SessionSidebarPanel extends JPanel {
             };
             addMouseListener(mouse);
             addMouseMotionListener(mouse);
+        }
+
+        private void installKeyboardResize() {
+            bindResizeKey(KeyEvent.VK_LEFT, -KEYBOARD_RESIZE_STEP);
+            bindResizeKey(KeyEvent.VK_RIGHT, KEYBOARD_RESIZE_STEP);
+        }
+
+        private void bindResizeKey(int keyCode, int delta) {
+            String action = "resize" + delta;
+            getInputMap().put(KeyStroke.getKeyStroke(keyCode, 0), action);
+            getActionMap().put(action, new javax.swing.AbstractAction() {
+                @Override
+                public void actionPerformed(ActionEvent event) {
+                    int width = SessionSidebarPanel.this.getPreferredSize().width + delta;
+                    applyWidth(width, true);
+                }
+            });
         }
 
         private void beginDrag(MouseEvent event) {
@@ -396,7 +417,7 @@ final class SessionSidebarPanel extends JPanel {
 
         private void drag(MouseEvent event) {
             if (dragging) {
-                applyWidth(startWidth + event.getXOnScreen() - startX, false);
+                applyWidth(dragWidth(event), false);
             }
         }
 
@@ -405,8 +426,13 @@ final class SessionSidebarPanel extends JPanel {
                 return;
             }
             dragging = false;
-            applyWidth(startWidth + event.getXOnScreen() - startX, true);
+            applyWidth(dragWidth(event), true);
             repaint();
+        }
+
+        private int dragWidth(MouseEvent event) {
+            int delta = Math.round((event.getXOnScreen() - startX) / UiTokens.zoom());
+            return startWidth + delta;
         }
 
         private void setHovered(boolean hovered) {
@@ -423,6 +449,10 @@ final class SessionSidebarPanel extends JPanel {
                 graphics.setColor(ThemeColors.accent());
                 graphics.fillRect(getWidth() - 2, 0, 2, getHeight());
             }
+            if (isFocusOwner()) {
+                graphics.setColor(ThemeColors.focusRing());
+                graphics.drawRect(0, 0, getWidth() - 1, getHeight() - 1);
+            }
         }
 
         @Override
@@ -434,10 +464,40 @@ final class SessionSidebarPanel extends JPanel {
         }
 
         private final class AccessibleSidebarResizeHandle
-                extends javax.swing.JComponent.AccessibleJComponent {
+                extends javax.swing.JComponent.AccessibleJComponent
+                implements javax.accessibility.AccessibleValue {
             @Override
             public javax.accessibility.AccessibleRole getAccessibleRole() {
-                return javax.accessibility.AccessibleRole.SEPARATOR;
+                return javax.accessibility.AccessibleRole.SLIDER;
+            }
+
+            @Override
+            public javax.accessibility.AccessibleValue getAccessibleValue() {
+                return this;
+            }
+
+            @Override
+            public Number getCurrentAccessibleValue() {
+                return SessionSidebarPanel.this.getPreferredSize().width;
+            }
+
+            @Override
+            public boolean setCurrentAccessibleValue(Number value) {
+                if (value == null) {
+                    return false;
+                }
+                applyWidth(value.intValue(), true);
+                return true;
+            }
+
+            @Override
+            public Number getMinimumAccessibleValue() {
+                return MIN_WIDTH;
+            }
+
+            @Override
+            public Number getMaximumAccessibleValue() {
+                return MAX_WIDTH;
             }
         }
     }

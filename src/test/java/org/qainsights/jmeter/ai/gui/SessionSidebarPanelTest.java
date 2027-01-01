@@ -102,6 +102,44 @@ class SessionSidebarPanelTest {
     }
 
     @Test
+    void resizeHandleSupportsKeyboardAndAccessibleAdjustment() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            SessionSidebarPanel sidebar = new SessionSidebarPanel(null);
+            javax.swing.JComponent handle = findResizeHandle(sidebar);
+            assertNotNull(handle);
+            assertTrue(handle.isFocusable());
+            assertNotNull(handle.getInputMap().get(javax.swing.KeyStroke.getKeyStroke(
+                    java.awt.event.KeyEvent.VK_LEFT, 0)));
+            assertNotNull(handle.getInputMap().get(javax.swing.KeyStroke.getKeyStroke(
+                    java.awt.event.KeyEvent.VK_RIGHT, 0)));
+
+            javax.accessibility.AccessibleValue value = handle.getAccessibleContext().getAccessibleValue();
+            assertNotNull(value);
+            assertEquals(SessionSidebarPanel.PREFERRED_WIDTH, value.getCurrentAccessibleValue().intValue());
+            assertEquals(SessionSidebarPanel.MIN_WIDTH, value.getMinimumAccessibleValue().intValue());
+            assertEquals(SessionSidebarPanel.MAX_WIDTH, value.getMaximumAccessibleValue().intValue());
+
+            AtomicReference<Boolean> finished = new AtomicReference<>();
+            sidebar.setResizeListener((width, done) -> finished.set(done));
+            value.setCurrentAccessibleValue(300);
+
+            assertEquals(300, sidebar.getPreferredSize().width);
+            assertEquals(Boolean.TRUE, finished.get());
+        });
+    }
+
+    private static javax.swing.JComponent findResizeHandle(SessionSidebarPanel sidebar) {
+        for (Component component : sidebar.getComponents()) {
+            if (component instanceof javax.swing.JComponent candidate
+                    && "Resize Chats sidebar".equals(
+                            candidate.getAccessibleContext().getAccessibleName())) {
+                return candidate;
+            }
+        }
+        return null;
+    }
+
+    @Test
     void formatsRelativeTimestamps() {
         long now = 1_700_000_000_000L;
         assertEquals("Just now", SessionSidebarPanel.formatRelativeTime(now - 10_000L, now));

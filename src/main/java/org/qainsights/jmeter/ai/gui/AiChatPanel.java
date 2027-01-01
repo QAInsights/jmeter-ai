@@ -309,6 +309,7 @@ public class AiChatPanel
     private boolean sidebarUserToggled;
     private int sidebarAutoWidenedDelta;
     private int sidebarAutoWidenedTargetDivider = -1;
+    private int sidebarAutoWidenedOriginalDivider = -1;
     /** Model carried by a restored session; reselected once the model list loads. */
     private String restoredSessionModel;
     private String lastShownWelcome;
@@ -957,10 +958,11 @@ public class AiChatPanel
         }
     }
 
-    private void onSidebarResized(int width, boolean finished) {
+    void onSidebarResized(int width, boolean finished) {
         refreshPanelMinimum();
+        SwingUtilities.invokeLater(this::trackMinimumDrivenDivider);
         if (finished) {
-            persistSidebarPreferences();
+            persistSidebarWidth();
         }
     }
 
@@ -1013,11 +1015,14 @@ public class AiChatPanel
             if (agentView) {
                 sidebarVisibleBeforeAgentView = visible;
             }
-            persistSidebarPreferences();
+            persistSidebarVisibility();
         }
         if (wasVisible != visible) {
             refreshPanelMinimum();
             adjustDockedSplitForSidebar(visible);
+            if (visible) {
+                SwingUtilities.invokeLater(this::trackMinimumDrivenDivider);
+            }
         }
         revalidate();
         repaint();
@@ -1033,37 +1038,62 @@ public class AiChatPanel
     private void adjustDockedSplitForSidebar(boolean opening) {
         Container parent = getParent();
         if (!(parent instanceof JSplitPane split) || split.getRightComponent() != this) {
-            sidebarAutoWidenedDelta = 0;
-            sidebarAutoWidenedTargetDivider = -1;
+            clearAutoWidenedState();
             return;
         }
         int divider = split.getDividerLocation();
         if (opening) {
             if (getWidth() >= SIDEBAR_AUTO_OPEN_WIDTH || divider <= MIN_JMETER_LEFT_PANE_WIDTH) {
-                sidebarAutoWidenedDelta = 0;
-                sidebarAutoWidenedTargetDivider = -1;
+                clearAutoWidenedState();
                 return;
             }
             int desired = sessionSidebar.getPreferredSize().width;
             int availableToGive = Math.max(0, divider - MIN_JMETER_LEFT_PANE_WIDTH);
             int delta = Math.min(desired, availableToGive);
             if (delta > 0) {
-                int target = divider - delta;
                 sidebarAutoWidenedDelta = delta;
-                sidebarAutoWidenedTargetDivider = target;
-                split.setDividerLocation(target);
+                sidebarAutoWidenedOriginalDivider = divider;
+                sidebarAutoWidenedTargetDivider = divider - delta;
+                split.setDividerLocation(sidebarAutoWidenedTargetDivider);
+            } else {
+                clearAutoWidenedState();
             }
         } else if (sidebarAutoWidenedDelta > 0) {
             int delta = sidebarAutoWidenedDelta;
+            int original = sidebarAutoWidenedOriginalDivider;
             int expected = sidebarAutoWidenedTargetDivider;
-            sidebarAutoWidenedDelta = 0;
-            sidebarAutoWidenedTargetDivider = -1;
-            // Respect manual user resizing if the divider moved since we auto-widened.
+            clearAutoWidenedState();
+            // Respect manual user resizing if the divider moved since our last adjustment.
             if (expected >= 0 && Math.abs(divider - expected) <= 4) {
-                int maxDivider = Math.max(divider, split.getWidth() - split.getDividerSize() - getMinimumSize().width);
-                int restored = Math.min(maxDivider, divider + delta);
+                int maxDivider = Math.max(divider,
+                        split.getWidth() - split.getDividerSize() - getMinimumSize().width);
+                int restoreTo = original >= 0 ? original : divider + delta;
+                int restored = Math.min(maxDivider, Math.max(divider, restoreTo));
                 split.setDividerLocation(restored);
             }
+        }
+    }
+
+    private void clearAutoWidenedState() {
+        sidebarAutoWidenedDelta = 0;
+        sidebarAutoWidenedTargetDivider = -1;
+        sidebarAutoWidenedOriginalDivider = -1;
+    }
+
+    /** Updates the close target when minimum-width enforcement moves the outer divider. */
+    void trackMinimumDrivenDivider() {
+        if (sidebarAutoWidenedDelta <= 0 || !isSessionsSidebarVisible()) {
+            return;
+        }
+        Container parent = getParent();
+        if (!(parent instanceof JSplitPane split) || split.getRightComponent() != this) {
+            return;
+        }
+        int maxDivider = Math.max(split.getInsets().left,
+                split.getWidth() - split.getInsets().right - split.getDividerSize()
+                        - getMinimumSize().width);
+        if (Math.abs(split.getDividerLocation() - maxDivider) <= 1) {
+            sidebarAutoWidenedTargetDivider = maxDivider;
         }
     }
 
@@ -1075,13 +1105,22 @@ public class AiChatPanel
         return sessionSidebar;
     }
 
-    private void persistSidebarPreferences() {
+    private void persistSidebarWidth() {
         if (sessionSidebar == null) {
             return;
         }
-        java.util.LinkedHashMap<String, String> settings = new java.util.LinkedHashMap<>();
-        settings.put(SIDEBAR_OPEN_PROPERTY, Boolean.toString(isSessionsSidebarVisible()));
+        LinkedHashMap<String, String> settings = new LinkedHashMap<>();
         settings.put(SIDEBAR_WIDTH_PROPERTY, Integer.toString(sessionSidebar.getPreferredSize().width));
+        writeSidebarPreferences(settings);
+    }
+
+    private void persistSidebarVisibility() {
+        LinkedHashMap<String, String> settings = new LinkedHashMap<>();
+        settings.put(SIDEBAR_OPEN_PROPERTY, Boolean.toString(isSessionsSidebarVisible()));
+        writeSidebarPreferences(settings);
+    }
+
+    private void writeSidebarPreferences(LinkedHashMap<String, String> settings) {
         java.nio.file.Path propertiesPath = org.qainsights.jmeter.ai.utils.UserPropertiesWriter.resolve();
         SIDEBAR_PREF_WRITER.execute(() -> {
             try {
