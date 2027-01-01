@@ -3970,6 +3970,14 @@ class AiChatPanelTest {
             panel.trackMinimumDrivenDivider();
             panel.setSessionsSidebarVisible(false, false);
             assertEquals(beforeDivider, split.getDividerLocation());
+
+            // A manual outer-divider move is left alone when Chats closes.
+            split.setDividerLocation(beforeDivider);
+            panel.setSessionsSidebarVisible(true, false);
+            int manualDivider = split.getDividerLocation() - 37;
+            split.setDividerLocation(manualDivider);
+            panel.setSessionsSidebarVisible(false, false);
+            assertEquals(manualDivider, split.getDividerLocation());
             return null;
         });
     }

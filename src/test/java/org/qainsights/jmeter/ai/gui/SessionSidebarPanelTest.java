@@ -108,10 +108,14 @@ class SessionSidebarPanelTest {
             javax.swing.JComponent handle = findResizeHandle(sidebar);
             assertNotNull(handle);
             assertTrue(handle.isFocusable());
-            assertNotNull(handle.getInputMap().get(javax.swing.KeyStroke.getKeyStroke(
-                    java.awt.event.KeyEvent.VK_LEFT, 0)));
-            assertNotNull(handle.getInputMap().get(javax.swing.KeyStroke.getKeyStroke(
-                    java.awt.event.KeyEvent.VK_RIGHT, 0)));
+            int original = sidebar.getPreferredSize().width;
+
+            invokeResizeAction(handle, java.awt.event.KeyEvent.VK_RIGHT);
+            assertEquals(original + SessionSidebarPanel.KEYBOARD_RESIZE_STEP,
+                    sidebar.getPreferredSize().width);
+
+            invokeResizeAction(handle, java.awt.event.KeyEvent.VK_LEFT);
+            assertEquals(original, sidebar.getPreferredSize().width);
 
             javax.accessibility.AccessibleValue value = handle.getAccessibleContext().getAccessibleValue();
             assertNotNull(value);
@@ -137,6 +141,16 @@ class SessionSidebarPanelTest {
             }
         }
         return null;
+    }
+
+    private static void invokeResizeAction(javax.swing.JComponent handle, int keyCode) {
+        javax.swing.KeyStroke key = javax.swing.KeyStroke.getKeyStroke(keyCode, 0);
+        Object actionKey = handle.getInputMap().get(key);
+        assertNotNull(actionKey);
+        javax.swing.Action action = handle.getActionMap().get(actionKey);
+        assertNotNull(action);
+        action.actionPerformed(new java.awt.event.ActionEvent(
+                handle, java.awt.event.ActionEvent.ACTION_PERFORMED, "test"));
     }
 
     @Test

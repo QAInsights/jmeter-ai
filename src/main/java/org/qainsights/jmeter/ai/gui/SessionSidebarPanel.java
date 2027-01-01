@@ -80,7 +80,7 @@ final class SessionSidebarPanel extends JPanel {
     static final int MIN_WIDTH = 188;
     static final int MAX_WIDTH = 420;
     private static final int RESIZE_HANDLE_WIDTH = 6;
-    private static final int KEYBOARD_RESIZE_STEP = 10;
+    static final int KEYBOARD_RESIZE_STEP = 10;
     private static final int UNDO_BANNER_TIMEOUT_MS = 8000;
 
     private static final DateTimeFormatter SHORT_DATE =
