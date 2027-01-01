@@ -98,7 +98,7 @@ public final class PetAnimator {
         return chatBusy;
     }
 
-    /** Carries an in-flight AI request into a replacement animator without replaying its start burst. */
+    /** Carries an in-flight AI request into this animator without replaying its start burst. */
     synchronized void resumeChatBusy() {
         chatBusy = true;
         baseState = busyBase();

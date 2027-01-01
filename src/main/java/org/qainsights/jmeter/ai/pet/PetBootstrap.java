@@ -29,6 +29,8 @@ public final class PetBootstrap {
     private static PetTestMonitor sharedMonitor;
     private static PetOverlay sharedOverlay;
     private static PetConfig runningConfig;
+    /** Chat activity independent of whether an animator currently exists. */
+    private static boolean chatBusy;
     /** A pet or scale change requested while a test run is still in progress. */
     private static PetConfig pendingConfig;
     /** Bumped by {@link #stop()} so a retry cannot install an overlay that was retired. */
@@ -44,6 +46,7 @@ public final class PetBootstrap {
 
     /** Applies a chat activity callback to whichever animator is current under the bootstrap lock. */
     public static synchronized void setChatBusy(boolean busy) {
+        chatBusy = busy;
         if (sharedAnimator == null) {
             return;
         }
@@ -70,6 +73,7 @@ public final class PetBootstrap {
     /** Resets the idempotency guard and releases any live pet; test use only. */
     static synchronized void resetForTest() {
         stop();
+        chatBusy = false;
         initialized = false;
     }
 
@@ -149,7 +153,7 @@ public final class PetBootstrap {
 
     /** Replaces the running pet under the same class lock used by chat activity callbacks. */
     private static synchronized void restart(PetConfig config, SheetLoader sheetLoader) {
-        boolean resumeChatBusy = sharedAnimator != null && sharedAnimator.isChatBusy();
+        boolean resumeChatBusy = chatBusy;
         stop();
         if (start(config, sheetLoader) && resumeChatBusy && sharedAnimator != null) {
             sharedAnimator.resumeChatBusy();
@@ -212,6 +216,9 @@ public final class PetBootstrap {
             sharedMonitor = monitor;
             sharedOverlay = overlay;
             runningConfig = config;
+            if (chatBusy) {
+                animator.resumeChatBusy();
+            }
         }
         monitor.register();
         final int generation;
