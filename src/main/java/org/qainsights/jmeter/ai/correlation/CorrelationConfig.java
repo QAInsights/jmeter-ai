@@ -8,7 +8,19 @@ import java.util.regex.PatternSyntaxException;
 
 public class CorrelationConfig {
 
-    static final String DEFAULT_KNOWN_TOKENS = String.join(",",
+    public static final String KNOWN_TOKENS_KEY = "jmeter.ai.correlation.known_tokens";
+    public static final String EXCLUDE_VALUES_KEY = "jmeter.ai.correlation.exclude_values";
+    public static final String BUILTIN_PATTERNS_KEY = "jmeter.ai.correlation.builtin_patterns";
+    public static final String MIN_VALUE_LENGTH_KEY = "jmeter.ai.correlation.min_value_length";
+    public static final String MIN_ENTROPY_KEY = "jmeter.ai.correlation.min_entropy";
+    public static final String CUSTOM_PATTERN_PREFIX = "jmeter.ai.correlation.custom.";
+    public static final int MAX_CUSTOM_PATTERNS = 50;
+    public static final String DEFAULT_EXCLUDE_VALUES =
+            "true,false,null,undefined,application/json,text/html,utf-8,en-us";
+    public static final String DEFAULT_MIN_VALUE_LENGTH = "3";
+    public static final String DEFAULT_MIN_ENTROPY = "2.8";
+
+    public static final String DEFAULT_KNOWN_TOKENS = String.join(",",
             // Session & cookies
             "JSESSIONID", "jsessionid", "PHPSESSID", "ASPSESSIONID", "ASP.NET_SessionId",
             "sessionId", "session_id", "sid", "connect.sid",
@@ -63,8 +75,8 @@ public class CorrelationConfig {
         this.knownTokens = parseKnownTokens();
         this.customPatterns = parseCustomPatterns();
         this.excludeValues = parseExcludeValues();
-        this.minValueLength = parseInt("jmeter.ai.correlation.min_value_length", 3);
-        this.minEntropy = parseDouble("jmeter.ai.correlation.min_entropy", 2.8);
+        this.minValueLength = parseInt(MIN_VALUE_LENGTH_KEY, Integer.parseInt(DEFAULT_MIN_VALUE_LENGTH));
+        this.minEntropy = parseDouble(MIN_ENTROPY_KEY, Double.parseDouble(DEFAULT_MIN_ENTROPY));
     }
 
     public Set<String> getKnownTokens() { return knownTokens; }
@@ -133,7 +145,7 @@ public class CorrelationConfig {
     }
 
     private Set<String> parseKnownTokens() {
-        String raw = AiConfig.getProperty("jmeter.ai.correlation.known_tokens", DEFAULT_KNOWN_TOKENS);
+        String raw = AiConfig.getProperty(KNOWN_TOKENS_KEY, DEFAULT_KNOWN_TOKENS);
         Set<String> tokens = new LinkedHashSet<>();
         for (String token : raw.split(",")) {
             String trimmed = token.trim();
@@ -147,8 +159,8 @@ public class CorrelationConfig {
     private List<CustomPattern> parseCustomPatterns() {
         List<CustomPattern> patterns = new ArrayList<>();
         Set<String> configuredNames = new HashSet<>();
-        for (int i = 1; i <= 50; i++) {
-            String raw = AiConfig.getProperty("jmeter.ai.correlation.custom." + i, null);
+        for (int i = 1; i <= MAX_CUSTOM_PATTERNS; i++) {
+            String raw = AiConfig.getProperty(CUSTOM_PATTERN_PREFIX + i, null);
             if (raw == null || raw.trim().isEmpty()) {
                 continue;
             }
@@ -169,7 +181,7 @@ public class CorrelationConfig {
             }
         }
         boolean includeBuiltins = Boolean.parseBoolean(
-                AiConfig.getProperty("jmeter.ai.correlation.builtin_patterns", "true"));
+                AiConfig.getProperty(BUILTIN_PATTERNS_KEY, "true"));
         if (includeBuiltins) {
             for (CustomPattern builtin : BUILTIN_PATTERNS) {
                 if (!configuredNames.contains(builtin.getName().toLowerCase(Locale.ROOT))) {
@@ -181,8 +193,7 @@ public class CorrelationConfig {
     }
 
     private Set<String> parseExcludeValues() {
-        String raw = AiConfig.getProperty("jmeter.ai.correlation.exclude_values",
-                "true,false,null,undefined,application/json,text/html,utf-8,en-us");
+        String raw = AiConfig.getProperty(EXCLUDE_VALUES_KEY, DEFAULT_EXCLUDE_VALUES);
         Set<String> values = new HashSet<>();
         for (String v : raw.split(",")) {
             String trimmed = v.trim().toLowerCase(Locale.ROOT);
