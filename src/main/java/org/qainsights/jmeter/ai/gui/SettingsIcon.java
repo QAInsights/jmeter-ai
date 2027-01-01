@@ -93,7 +93,12 @@ enum SettingsIcon implements Icon {
     BOLT(path(11, 1.5, 4.5, 11, 9, 11, 8, 18.5, 15.5, 8, 10.5, 8, CLOSE_PATH), null),
     RECORD(circle(10, 10, 7.5), circle(10, 10, 3)),
     REMOVE(path(3, 5, 17, 5, MOVE_TO, 7.5, 5, 7.5, 2.5, 12.5, 2.5, 12.5, 5, MOVE_TO, 5, 5, 6, 17,
-            14, 17, 15, 5, MOVE_TO, 8.5, 8.5, 8.5, 14, MOVE_TO, 11.5, 8.5, 11.5, 14), null);
+            14, 17, 15, 5, MOVE_TO, 8.5, 8.5, 8.5, 14, MOVE_TO, 11.5, 8.5, 11.5, 14), null),
+    PIN(path(10, 2, 10, 9, MOVE_TO, 6, 6, 14, 6, MOVE_TO, 8, 14, 10, 18, 12, 14),
+            circle(10, 4, 2)),
+    RENAME(path(3, 17, 4, 13, 13.5, 3.5, 16.5, 6.5, 7, 16, CLOSE_PATH), path(11.5, 5.5, 14.5, 8.5)),
+    FORK(path(4, 3, 10, 3, QUAD_TO, 13, 3, 13, 6, 13, 10, QUAD_TO, 13, 13, 16, 13, MOVE_TO, 10, 3, 10, 17),
+            join(circle(4, 3, 2), circle(16, 13, 2), circle(10, 17, 2)));
 
     private final Shape outline;
     private final Shape detail;
