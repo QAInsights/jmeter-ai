@@ -138,7 +138,9 @@ class PetSettingsTest {
                 PlaceholderTextField atlasField = atlasField(rows);
                 assertEquals(atlas.toString(), atlasField.getText());
                 SwingUtilities.invokeAndWait(atlasField::postActionEvent);
-                assertNotSame(before, PetBootstrap.animator());
+                PetAnimator replacement = PetBootstrap.animator();
+                assertNotNull(replacement, "the reloaded pet is still running");
+                assertNotSame(before, replacement);
             } finally {
                 disposeNoticeParent(parent);
             }
