@@ -1,0 +1,144 @@
+package org.qainsights.jmeter.ai.gui;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import org.apache.jmeter.util.JMeterUtils;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.qainsights.jmeter.ai.gui.ds.DsCheckBox;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Save/rollback behaviour of the shared Settings controls: a failed write reverts the control and
+ * never touches the live properties, because {@code UserPropertiesWriter.apply} is all or nothing.
+ */
+class SettingsControlsTest {
+
+    @TempDir
+    Path tempDir;
+
+    private Path newProps() throws Exception {
+        Path props = tempDir.resolve("user.properties");
+        Files.writeString(props, "");
+        if (JMeterUtils.getJMeterProperties() == null) {
+            JMeterUtils.loadJMeterProperties(props.toString());
+        }
+        return props;
+    }
+
+    private static void removeJMeterProp(String key) {
+        if (JMeterUtils.getJMeterProperties() != null) {
+            JMeterUtils.getJMeterProperties().remove(key);
+        }
+    }
+
+    @Test
+    void should_saveToggleToFileAndLiveProperties_when_writeSucceeds() throws Exception {
+        Path props = newProps();
+        removeJMeterProp(PetSettings.ENABLE_KEY);
+        try {
+            DsCheckBox box = SettingsControls.toggle(null, props, PetSettings.ENABLE_KEY, false,
+                    null, null, null);
+            assertFalse(box.isSelected());
+
+            box.doClick(0);
+
+            assertTrue(box.isSelected());
+            assertTrue(Files.readString(props).contains("jmeter.pet.enable=true"));
+            assertEquals("true", JMeterUtils.getProperty(PetSettings.ENABLE_KEY));
+        } finally {
+            removeJMeterProp(PetSettings.ENABLE_KEY);
+        }
+    }
+
+    @Test
+    void should_revertToggleAndKeepLiveValue_when_writeFails() throws Exception {
+        newProps();
+        // A regular file where the properties' parent directory should be: the write must fail.
+        Path blocker = tempDir.resolve("blocker");
+        Files.writeString(blocker, "x");
+        Path brokenProps = blocker.resolve("user.properties");
+        removeJMeterProp(PetSettings.ENABLE_KEY);
+        try {
+            DsCheckBox box = SettingsControls.toggle(null, brokenProps, PetSettings.ENABLE_KEY, false,
+                    null, null, null);
+
+            box.doClick(0);
+
+            assertFalse(box.isSelected(), "a failed save reverts the checkbox");
+            assertNotEquals("true", JMeterUtils.getProperty(PetSettings.ENABLE_KEY),
+                    "the live property must not change when the file write fails");
+        } finally {
+            removeJMeterProp(PetSettings.ENABLE_KEY);
+        }
+    }
+
+    @Test
+    void should_rejectOutOfRangeValue_when_intFieldCommits() throws Exception {
+        Path props = newProps();
+        removeJMeterProp("jmeter.ai.fix.max.rounds");
+        try {
+            PlaceholderTextField field = SettingsControls.intField(null, props,
+                    "jmeter.ai.fix.max.rounds", "5", 1, 10, null);
+            assertEquals("5", field.getText());
+
+            field.setText("42");
+            field.postActionEvent();
+            assertEquals("5", field.getText(), "invalid input restores the configured value");
+            assertFalse(Files.readString(props).contains("max.rounds=42"));
+
+            field.setText("7");
+            field.postActionEvent();
+            assertTrue(Files.readString(props).contains("jmeter.ai.fix.max.rounds=7"));
+            assertEquals("7", JMeterUtils.getProperty("jmeter.ai.fix.max.rounds"));
+        } finally {
+            removeJMeterProp("jmeter.ai.fix.max.rounds");
+        }
+    }
+
+    @Test
+    void should_rejectNonNumericValue_when_decimalFieldCommits() throws Exception {
+        Path props = newProps();
+        removeJMeterProp("jmeter.ai.correlation.min_entropy");
+        try {
+            PlaceholderTextField field = SettingsControls.decimalField(null, props,
+                    "jmeter.ai.correlation.min_entropy", "2.8", 0, 8, null);
+
+            field.setText("lots");
+            field.postActionEvent();
+            assertEquals("2.8", field.getText());
+
+            field.setText("3.5");
+            field.postActionEvent();
+            assertTrue(Files.readString(props).contains("jmeter.ai.correlation.min_entropy=3.5"));
+        } finally {
+            removeJMeterProp("jmeter.ai.correlation.min_entropy");
+        }
+    }
+
+    @Test
+    void should_restoreConfiguredChoice_when_comboSaveFails() throws Exception {
+        newProps();
+        Path blocker = tempDir.resolve("blocker2");
+        Files.writeString(blocker, "x");
+        Path brokenProps = blocker.resolve("user.properties");
+        removeJMeterProp(PetSettings.NAME_KEY);
+        try {
+            String[] pets = {"quill", "glim"};
+            FieldComboBox<String> combo = SettingsControls.choiceCombo(null, brokenProps,
+                    PetSettings.NAME_KEY, "quill", pets, s -> s, s -> s, null);
+            assertEquals("quill", combo.getSelectedItem());
+
+            combo.setSelectedItem("glim");
+
+            assertEquals("quill", combo.getSelectedItem(), "a failed save reselects the configured choice");
+            assertNotEquals("glim", JMeterUtils.getProperty(PetSettings.NAME_KEY));
+        } finally {
+            removeJMeterProp(PetSettings.NAME_KEY);
+        }
+    }
+}

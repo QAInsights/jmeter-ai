@@ -77,6 +77,13 @@ final class SettingsDialog extends DsDialog {
         INTERFACE("Interface", SettingsIcon.SCREEN, ""),
         CHAT("Chat", SettingsIcon.CHAT, ""),
         AGENT("Agent", SettingsIcon.AGENT, ""),
+        CORRELATION("Correlation Studio", SettingsIcon.LINK,
+                "Apply from the next recording or replay run."),
+        CLI_TERMINAL("AI CLI Terminal", SettingsIcon.TERMINAL, ""),
+        RECORDING("Recording", SettingsIcon.RECORD,
+                "Record Mode is read when the chat panel opens, so enabling it applies after a JMeter restart."),
+        CHAOS("Chaos Test", SettingsIcon.BOLT, ""),
+        MCP_SERVER("MCP Server", SettingsIcon.SERVER, ""),
         SPEND("Spend limits", SettingsIcon.WALLET,
                 "Estimates use list prices and can differ from your provider\u2019s bill. "
                         + "At a limit, requests stop until you choose to continue."),
@@ -465,7 +472,7 @@ final class SettingsDialog extends DsDialog {
                 controls);
     }
 
-    private static DsButton button(String text, Runnable action) {
+    static DsButton button(String text, Runnable action) {
         DsButton button = new DsButton(text, DsButton.Kind.OUTLINED);
         button.addActionListener(event -> action.run());
         return button;
@@ -811,6 +818,19 @@ final class SettingsDialog extends DsDialog {
         settle();
         scroll.getViewport().setViewPosition(new Point(0, 0));
         bodyPanel().repaint();
+    }
+
+    /** Selects a section, for callers that open Settings straight at it. No-op when it has no rows. */
+    void selectSection(Section section) {
+        if (!panels.containsKey(section)) {
+            return;
+        }
+        if (!search.getText().isBlank()) {
+            search.setText("");
+        }
+        sections.setSelectedValue(section, false);
+        current = section;
+        applyFilter();
     }
 
     PlaceholderTextField searchField() {
