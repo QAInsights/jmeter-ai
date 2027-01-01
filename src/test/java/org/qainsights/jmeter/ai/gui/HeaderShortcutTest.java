@@ -1,0 +1,280 @@
+package org.qainsights.jmeter.ai.gui;
+
+import java.awt.event.MouseEvent;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Set;
+import javax.swing.SwingUtilities;
+import org.apache.jmeter.util.JMeterUtils;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.qainsights.jmeter.ai.gui.theme.UiTokens;
+import org.mockito.MockedStatic;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mockStatic;
+
+class HeaderShortcutTest {
+
+    @TempDir
+    Path tempDir;
+
+    private Path properties() throws Exception {
+        Path props = tempDir.resolve("user.properties");
+        if (!Files.exists(props)) {
+            Files.writeString(props, "");
+        }
+        if (JMeterUtils.getJMeterProperties() == null) {
+            JMeterUtils.loadJMeterProperties(props.toString());
+        }
+        return props;
+    }
+
+    @AfterEach
+    void restoreDefaultHeaderLayout() throws Exception {
+        HeaderShortcut.save(null, properties(), HeaderShortcut.State.defaults());
+    }
+
+    @Test
+    void defaultsExposeEveryToolInTheDocumentedOrder() {
+        HeaderShortcut.State state = HeaderShortcut.State.defaults();
+        assertEquals(List.of(HeaderShortcut.values()), state.order());
+        assertEquals(state.order(), state.visible());
+        assertTrue(state.hidden().isEmpty());
+    }
+
+    @Test
+    void parseKeepsKnownOrderAndAppendsNewTools() {
+        HeaderShortcut.State state = HeaderShortcut.parse(
+                "settings,cli,unknown,cli", "mcp,settings,unknown");
+
+        assertEquals(List.of(
+                HeaderShortcut.SETTINGS,
+                HeaderShortcut.CLI,
+                HeaderShortcut.MCP,
+                HeaderShortcut.CHAOS,
+                HeaderShortcut.WORKLOAD,
+                HeaderShortcut.ENHANCED_UI,
+                HeaderShortcut.THEME,
+                HeaderShortcut.APPEARANCE), state.order());
+        assertEquals(Set.of(HeaderShortcut.SETTINGS, HeaderShortcut.MCP), state.hidden());
+        assertEquals("settings,mcp", state.hiddenValue());
+    }
+
+    @Test
+    void moveAndHidePreserveTheOrderOfOtherTools() {
+        HeaderShortcut.State state = HeaderShortcut.State.defaults()
+                .move(0, 2)
+                .withVisibility(HeaderShortcut.CHAOS, false);
+
+        assertEquals(List.of(
+                HeaderShortcut.MCP,
+                HeaderShortcut.CHAOS,
+                HeaderShortcut.CLI,
+                HeaderShortcut.WORKLOAD,
+                HeaderShortcut.ENHANCED_UI,
+                HeaderShortcut.THEME,
+                HeaderShortcut.APPEARANCE,
+                HeaderShortcut.SETTINGS), state.order());
+        assertFalse(state.isVisible(HeaderShortcut.CHAOS));
+        assertEquals(List.of(
+                HeaderShortcut.MCP,
+                HeaderShortcut.CLI,
+                HeaderShortcut.WORKLOAD,
+                HeaderShortcut.ENHANCED_UI,
+                HeaderShortcut.THEME,
+                HeaderShortcut.APPEARANCE,
+                HeaderShortcut.SETTINGS), state.visible());
+    }
+
+    @Test
+    void savedLayoutRoundTripsThroughUserProperties() throws Exception {
+        Path props = properties();
+        HeaderShortcut.State saved = HeaderShortcut.State.defaults()
+                .move(6, 0)
+                .withVisibility(HeaderShortcut.ENHANCED_UI, false)
+                .withVisibility(HeaderShortcut.THEME, false);
+
+        assertTrue(HeaderShortcut.save(null, props, saved));
+
+        String text = Files.readString(props);
+        assertTrue(text.contains(HeaderShortcut.ORDER_KEY + "="));
+        assertTrue(text.contains(HeaderShortcut.HIDDEN_KEY + "=enhanced,theme"));
+        assertEquals(saved, HeaderShortcut.load());
+        assertEquals(saved.order(), HeaderShortcut.load().order());
+        assertFalse(HeaderShortcut.load().isVisible(HeaderShortcut.ENHANCED_UI));
+        assertFalse(HeaderShortcut.load().isVisible(HeaderShortcut.THEME));
+    }
+
+    @Test
+    void settingsEditorPersistsReorderingAndVisibility() throws Exception {
+        Path props = properties();
+        HeaderShortcut.State previous = HeaderShortcut.load();
+        try {
+            assertTrue(HeaderShortcut.save(null, props, HeaderShortcut.State.defaults()));
+            SettingsDialog.Setting setting = HeaderShortcutSettings.setting(null, null, props);
+            HeaderShortcutSettings.Editor editor =
+                    (HeaderShortcutSettings.Editor) setting.footer();
+            assertEquals(HeaderShortcut.State.defaults(), editor.state());
+
+            editor.move(HeaderShortcut.CLI, 2);
+            assertEquals(List.of(
+                    HeaderShortcut.MCP,
+                    HeaderShortcut.CHAOS,
+                    HeaderShortcut.CLI,
+                    HeaderShortcut.WORKLOAD,
+                    HeaderShortcut.ENHANCED_UI,
+                    HeaderShortcut.THEME,
+                    HeaderShortcut.APPEARANCE,
+                    HeaderShortcut.SETTINGS), editor.state().order());
+
+            editor.setVisible(HeaderShortcut.MCP, false);
+            assertFalse(editor.state().isVisible(HeaderShortcut.MCP));
+            assertFalse(HeaderShortcut.load().isVisible(HeaderShortcut.MCP));
+            assertTrue(Files.readString(props).contains(HeaderShortcut.HIDDEN_KEY + "=mcp"));
+        } finally {
+            HeaderShortcut.save(null, props, previous);
+        }
+    }
+
+    @Test
+    void menuBarAndSettingsUseTheSameSizedIcons() throws Exception {
+        Path props = properties();
+        HeaderShortcut.State previous = HeaderShortcut.load();
+        try {
+            assertTrue(HeaderShortcut.save(null, props, HeaderShortcut.State.defaults()));
+            HeaderShortcutMenu menu = new HeaderShortcutMenu(null, () -> { });
+            SettingsDialog.Setting setting = HeaderShortcutSettings.setting(null, null, props);
+            HeaderShortcutSettings.Editor editor =
+                    (HeaderShortcutSettings.Editor) setting.footer();
+
+            for (HeaderShortcut shortcut : HeaderShortcut.values()) {
+                javax.swing.Icon menuIcon = menu.bar().iconFor(shortcut);
+                javax.swing.Icon settingsIcon = editor.rowIcon(shortcut);
+                assertTrue(menuIcon != null && settingsIcon != null, shortcut.title());
+                assertEquals(menuIcon.getIconWidth(), settingsIcon.getIconWidth(), shortcut.title());
+                assertEquals(menuIcon.getIconHeight(), settingsIcon.getIconHeight(), shortcut.title());
+            }
+        } finally {
+            HeaderShortcut.save(null, props, previous);
+        }
+    }
+
+    @Test
+    void headerBarMovesOverflowIntoMoreAndRestoresItWhenSpaceAllows() {
+        HeaderShortcutBar bar = new HeaderShortcutBar(ignored -> { }, HeaderShortcut.State.defaults());
+        try {
+            assertEquals(UiTokens.HEADER_CONTROL_HEIGHT, bar.minimumWidth());
+
+            bar.fitToWidth(0);
+            assertEquals(0, bar.visibleShortcutCount());
+            assertEquals(8, bar.overflowCount());
+
+            bar.fitToWidth(60);
+            assertEquals(1, bar.visibleShortcutCount());
+            assertEquals(7, bar.overflowCount());
+
+            bar.fitToWidth(1_000);
+            assertEquals(8, bar.visibleShortcutCount());
+            assertEquals(0, bar.overflowCount());
+        } finally {
+            // No listeners or timers to release.
+        }
+    }
+
+    @Test
+    void cliShortcutTogglesTheTerminal() {
+        try (MockedStatic<org.qainsights.jmeter.ai.claudecode.ClaudeCodeMenuItem> cli =
+                     mockStatic(org.qainsights.jmeter.ai.claudecode.ClaudeCodeMenuItem.class)) {
+            HeaderShortcutMenu menu = new HeaderShortcutMenu(null, () -> { });
+            menu.activate(HeaderShortcut.CLI);
+            cli.verify(org.qainsights.jmeter.ai.claudecode.ClaudeCodeMenuItem::toggleTerminal);
+        }
+    }
+
+    @Test
+    void draggingARowByItsTitleShowsWhereItWillLandAndSavesOnDrop() throws Exception {
+        Path props = properties();
+        assertTrue(HeaderShortcut.save(null, props, HeaderShortcut.State.defaults()));
+        SwingUtilities.invokeAndWait(() -> {
+            HeaderShortcutSettings.Editor editor = laidOutEditor(props);
+            javax.swing.JComponent row = editor.row(0);
+            javax.swing.JLabel title = titleLabel(row, "CLI");
+
+            mouse(title, MouseEvent.MOUSE_PRESSED, 0);
+            assertFalse(editor.dragList().isDragging(), "a click alone must not start a drag");
+            mouse(title, MouseEvent.MOUSE_DRAGGED, row.getHeight() * 2);
+
+            assertTrue(editor.dragList().isDragging());
+            assertEquals(2, editor.dragList().getComponentZOrder(row), "the slot follows the pointer");
+            assertEquals(HeaderShortcut.State.defaults(), editor.state(), "nothing saved before the drop");
+
+            mouse(title, MouseEvent.MOUSE_RELEASED, row.getHeight() * 2);
+            assertFalse(editor.dragList().isDragging());
+            assertEquals(List.of(HeaderShortcut.MCP, HeaderShortcut.CHAOS, HeaderShortcut.CLI),
+                    editor.state().order().subList(0, 3));
+        });
+        assertEquals(HeaderShortcut.CLI, HeaderShortcut.load().order().get(2));
+    }
+
+    @Test
+    void cancellingADragPutsTheRowBack() throws Exception {
+        Path props = properties();
+        assertTrue(HeaderShortcut.save(null, props, HeaderShortcut.State.defaults()));
+        SwingUtilities.invokeAndWait(() -> {
+            HeaderShortcutSettings.Editor editor = laidOutEditor(props);
+            javax.swing.JComponent row = editor.row(0);
+            javax.swing.JLabel title = titleLabel(row, "CLI");
+
+            mouse(title, MouseEvent.MOUSE_PRESSED, 0);
+            mouse(title, MouseEvent.MOUSE_DRAGGED, row.getHeight() * 3);
+            editor.dragList().cancel();
+            mouse(title, MouseEvent.MOUSE_RELEASED, row.getHeight() * 3);
+
+            assertEquals(0, editor.dragList().getComponentZOrder(row));
+            assertEquals(HeaderShortcut.State.defaults(), editor.state());
+        });
+    }
+
+    private static HeaderShortcutSettings.Editor laidOutEditor(Path props) {
+        HeaderShortcutSettings.Editor editor =
+                (HeaderShortcutSettings.Editor) HeaderShortcutSettings.setting(null, null, props).footer();
+        editor.setSize(500, 900);
+        layout(editor);
+        return editor;
+    }
+
+    private static void layout(java.awt.Component component) {
+        if (component instanceof java.awt.Container container) {
+            container.doLayout();
+            for (java.awt.Component child : container.getComponents()) {
+                layout(child);
+            }
+        }
+    }
+
+    private static javax.swing.JLabel titleLabel(java.awt.Container parent, String text) {
+        for (java.awt.Component child : parent.getComponents()) {
+            if (child instanceof javax.swing.JLabel label && text.equals(label.getText())) {
+                return label;
+            }
+            if (child instanceof java.awt.Container container) {
+                javax.swing.JLabel found = titleLabel(container, text);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static void mouse(java.awt.Component target, int id, int dy) {
+        int modifiers = id == MouseEvent.MOUSE_RELEASED ? 0 : java.awt.event.InputEvent.BUTTON1_DOWN_MASK;
+        target.dispatchEvent(new MouseEvent(target, id, System.currentTimeMillis(), modifiers,
+                2, 2 + dy, 1, false, MouseEvent.BUTTON1));
+    }
+}

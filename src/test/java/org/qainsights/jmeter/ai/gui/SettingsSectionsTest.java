@@ -43,6 +43,7 @@ class SettingsSectionsTest {
         rows.addAll(CliTerminalSettings.rows(null, props));
         rows.addAll(ChaosSettings.rows(null, props));
         rows.addAll(McpServerSettings.rows(null, props));
+        rows.add(HeaderShortcutSettings.setting(null, null, props));
         rows.addAll(SettingsDialog.spendLimits(null, props));
 
         Set<SettingsDialog.Section> covered = rows.stream()

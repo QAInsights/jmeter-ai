@@ -2621,7 +2621,15 @@ public class AiChatPanel
     }
 
     void showSettings(java.awt.Window owner) {
-        sessionMenu.showSettingsDialog(owner);
+        showSettings(owner, null);
+    }
+
+    void showSettings(java.awt.Window owner, SettingsDialog.Section section) {
+        if (section == null) {
+            sessionMenu.showSettingsDialog(owner);
+        } else {
+            SettingsLauncher.open(owner, this, section);
+        }
     }
 
     void editQuickReplies(java.awt.Window owner) {

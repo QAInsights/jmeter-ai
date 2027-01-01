@@ -84,6 +84,8 @@ final class SettingsDialog extends DsDialog {
     /** The sections, in the order the list shows them. */
     enum Section {
         INTERFACE("Interface", SettingsIcon.SCREEN, ""),
+        HEADER_SHORTCUTS("Header shortcuts", SettingsIcon.SETTINGS,
+                "Choose which tools appear in the main JMeter menu bar and set their order."),
         CHAT("Chat", SettingsIcon.CHAT, ""),
         AGENT("Agent", SettingsIcon.AGENT, ""),
         CORRELATION("Correlation Studio", SettingsIcon.LINK,
@@ -130,6 +132,9 @@ final class SettingsDialog extends DsDialog {
             return true;
         }
     }
+
+    /** Client property on a row's control marking the row as having only a footer. */
+    static final String NO_CONTROL = "FeatherWand.settings.noControl";
 
     private static final int WIDTH = 780;
     private static final int HEIGHT = 560;
@@ -952,6 +957,8 @@ final class SettingsDialog extends DsDialog {
             leading.weightx = 1;
             leading.anchor = GridBagConstraints.LINE_START;
             control.add(setting.control(), leading);
+            // A footer-only row hides the column, so the footer gets the full width.
+            control.setVisible(!Boolean.TRUE.equals(setting.control().getClientProperty(NO_CONTROL)));
 
             // Stack the control below the description when zoom or a narrow window would clip the title.
             BorderLayout layout = new BorderLayout(UiTokens.SPACE_6, UiTokens.SPACE_2);

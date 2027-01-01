@@ -192,7 +192,8 @@ public class AiMenuItem extends JMenuItem implements ActionListener {
         }
         FeatherWandToolbar.installToggleBinding(mainFrame.getRootPane(), this::toggleFromShortcut);
         FeatherWandToolbar.installViewBinding(mainFrame.getRootPane(), this::toggleViewFromShortcut);
-        org.qainsights.jmeter.ai.gui.desktop.EnhancedUi.install(mainFrame, this::showSettings);
+        org.qainsights.jmeter.ai.gui.desktop.EnhancedUi.install(mainFrame, this::showSettings,
+                () -> showSettings(SettingsDialog.Section.HEADER_SHORTCUTS));
         CommandCenterController.install(
                 mainFrame,
                 this::commandCenterChatCommands,
@@ -237,8 +238,12 @@ public class AiMenuItem extends JMenuItem implements ActionListener {
 
     /** Opens Settings over JMeter without opening the chat panel. */
     private void showSettings() {
+        showSettings(null);
+    }
+
+    private void showSettings(SettingsDialog.Section section) {
         if (chatWindow() != null) {
-            currentChatPanel.showSettings(GuiPackage.getInstance().getMainFrame());
+            currentChatPanel.showSettings(GuiPackage.getInstance().getMainFrame(), section);
         }
     }
 
