@@ -76,6 +76,84 @@ class SessionSidebarPanelTest {
     }
 
     @Test
+    void clampsAndAppliesPreferredWidth() throws Exception {
+        assertEquals(SessionSidebarPanel.MIN_WIDTH, SessionSidebarPanel.clampWidth(40));
+        assertEquals(SessionSidebarPanel.MAX_WIDTH, SessionSidebarPanel.clampWidth(1000));
+        assertEquals(260, SessionSidebarPanel.clampWidth(260));
+
+        SwingUtilities.invokeAndWait(() -> {
+            SessionSidebarPanel sidebar = new SessionSidebarPanel(null);
+            AtomicReference<Integer> width = new AtomicReference<>();
+            AtomicReference<Boolean> finished = new AtomicReference<>();
+            sidebar.setResizeListener((newWidth, done) -> {
+                width.set(newWidth);
+                finished.set(done);
+            });
+
+            sidebar.setPreferredWidth(260);
+            assertEquals(260, sidebar.getPreferredSize().width);
+            assertEquals(260, width.get().intValue());
+            assertFalse(finished.get());
+
+            sidebar.setPreferredWidth(1000);
+            assertEquals(SessionSidebarPanel.MAX_WIDTH, sidebar.getPreferredSize().width);
+            assertEquals(SessionSidebarPanel.MAX_WIDTH, width.get().intValue());
+        });
+    }
+
+    @Test
+    void resizeHandleSupportsKeyboardAndAccessibleAdjustment() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            SessionSidebarPanel sidebar = new SessionSidebarPanel(null);
+            javax.swing.JComponent handle = findResizeHandle(sidebar);
+            assertNotNull(handle);
+            assertTrue(handle.isFocusable());
+            int original = sidebar.getPreferredSize().width;
+
+            invokeResizeAction(handle, java.awt.event.KeyEvent.VK_RIGHT);
+            assertEquals(original + SessionSidebarPanel.KEYBOARD_RESIZE_STEP,
+                    sidebar.getPreferredSize().width);
+
+            invokeResizeAction(handle, java.awt.event.KeyEvent.VK_LEFT);
+            assertEquals(original, sidebar.getPreferredSize().width);
+
+            javax.accessibility.AccessibleValue value = handle.getAccessibleContext().getAccessibleValue();
+            assertNotNull(value);
+            assertEquals(SessionSidebarPanel.PREFERRED_WIDTH, value.getCurrentAccessibleValue().intValue());
+            assertEquals(SessionSidebarPanel.MIN_WIDTH, value.getMinimumAccessibleValue().intValue());
+            assertEquals(SessionSidebarPanel.MAX_WIDTH, value.getMaximumAccessibleValue().intValue());
+
+            AtomicReference<Boolean> finished = new AtomicReference<>();
+            sidebar.setResizeListener((width, done) -> finished.set(done));
+            value.setCurrentAccessibleValue(300);
+
+            assertEquals(300, sidebar.getPreferredSize().width);
+            assertEquals(Boolean.TRUE, finished.get());
+        });
+    }
+
+    private static javax.swing.JComponent findResizeHandle(SessionSidebarPanel sidebar) {
+        for (Component component : sidebar.getComponents()) {
+            if (component instanceof javax.swing.JComponent candidate
+                    && "Resize Chats sidebar".equals(
+                            candidate.getAccessibleContext().getAccessibleName())) {
+                return candidate;
+            }
+        }
+        return null;
+    }
+
+    private static void invokeResizeAction(javax.swing.JComponent handle, int keyCode) {
+        javax.swing.KeyStroke key = javax.swing.KeyStroke.getKeyStroke(keyCode, 0);
+        Object actionKey = handle.getInputMap().get(key);
+        assertNotNull(actionKey);
+        javax.swing.Action action = handle.getActionMap().get(actionKey);
+        assertNotNull(action);
+        action.actionPerformed(new java.awt.event.ActionEvent(
+                handle, java.awt.event.ActionEvent.ACTION_PERFORMED, "test"));
+    }
+
+    @Test
     void formatsRelativeTimestamps() {
         long now = 1_700_000_000_000L;
         assertEquals("Just now", SessionSidebarPanel.formatRelativeTime(now - 10_000L, now));

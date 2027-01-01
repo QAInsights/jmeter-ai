@@ -748,6 +748,7 @@ class AiChatPanelTest {
     private String previousSessionsDir;
     private String previousFirstRunStatePath;
     private boolean reduceMotionEnabled;
+    private String sessionsSidebarWidth = "";
 
     @BeforeEach
     void setUp() {
@@ -786,6 +787,7 @@ class AiChatPanelTest {
             if (key.equals(ConversationStore.RESTORE_PROPERTY)) return String.valueOf(restoreSessions);
             if (key.equals("jmeter.ai.record.enabled")) return String.valueOf(recordingEnabled);
             if (key.equals(MessageDelivery.KEY)) return delivery.value;
+            if (key.equals(AiChatPanel.SIDEBAR_WIDTH_PROPERTY)) return sessionsSidebarWidth;
             if (key.equals(org.qainsights.jmeter.ai.service.prompts.NextStep.ENABLED_KEY)) {
                 return String.valueOf(nextSteps);
             }
@@ -925,6 +927,15 @@ class AiChatPanelTest {
             System.clearProperty(key);
         } else {
             System.setProperty(key, value);
+        }
+    }
+
+    private static void restoreRuntimeProperty(String key, Object value) {
+        java.util.Properties properties = org.apache.jmeter.util.JMeterUtils.getJMeterProperties();
+        if (value == null) {
+            properties.remove(key);
+        } else {
+            properties.put(key, value);
         }
     }
 
@@ -3848,6 +3859,79 @@ class AiChatPanelTest {
     }
 
     @Test
+    void sessionsSidebarWidthAndStatusSurviveAgentViewSwitches() throws Exception {
+        sessionsSidebarWidth = "280";
+        java.util.Properties properties = org.apache.jmeter.util.JMeterUtils.getJMeterProperties();
+        Object previousOpen = properties.get(AiChatPanel.SIDEBAR_OPEN_PROPERTY);
+        Object previousWidth = properties.get(AiChatPanel.SIDEBAR_WIDTH_PROPERTY);
+        Object previousUserProperties = properties.get("user.properties");
+        properties.setProperty("user.properties", tempDir.resolve("sidebar-user.properties").toString());
+        properties.setProperty(AiChatPanel.SIDEBAR_OPEN_PROPERTY, "true");
+        try {
+            onEdtWithPanelConfig(() -> {
+                AiChatPanel panel = new AiChatPanel();
+                assertEquals(280, panel.sessionSidebar().getPreferredSize().width);
+
+                panel.setSessionsSidebarVisible(true, false);
+                panel.sessionSidebar().setPreferredWidth(300);
+                panel.setAgentView(true, () -> { });
+
+                assertEquals(300, panel.sessionSidebar().getPreferredSize().width);
+                assertTrue(panel.isSessionsSidebarVisible());
+
+                panel.setSessionsSidebarVisible(false, true);
+                panel.setAgentView(false, null);
+
+                assertEquals(300, panel.sessionSidebar().getPreferredSize().width);
+                assertFalse(panel.isSessionsSidebarVisible());
+            });
+            waitUntilEdt(() -> "false".equals(
+                    org.apache.jmeter.util.JMeterUtils.getProperty(AiChatPanel.SIDEBAR_OPEN_PROPERTY)));
+        } finally {
+            restoreRuntimeProperty(AiChatPanel.SIDEBAR_OPEN_PROPERTY, previousOpen);
+            restoreRuntimeProperty(AiChatPanel.SIDEBAR_WIDTH_PROPERTY, previousWidth);
+            restoreRuntimeProperty("user.properties", previousUserProperties);
+        }
+    }
+
+    @Test
+    void resizingPersistsWidthWithoutChangingVisibility() throws Exception {
+        sessionsSidebarWidth = "280";
+        java.util.Properties properties = org.apache.jmeter.util.JMeterUtils.getJMeterProperties();
+        Object previousOpen = properties.get(AiChatPanel.SIDEBAR_OPEN_PROPERTY);
+        Object previousWidth = properties.get(AiChatPanel.SIDEBAR_WIDTH_PROPERTY);
+        Object previousUserProperties = properties.get("user.properties");
+        properties.setProperty("user.properties", tempDir.resolve("sidebar-width.properties").toString());
+        properties.setProperty(AiChatPanel.SIDEBAR_OPEN_PROPERTY, "false");
+        properties.remove(AiChatPanel.SIDEBAR_WIDTH_PROPERTY);
+        try {
+            onEdtWithPanelConfig(() -> {
+                AiChatPanel panel = new AiChatPanel();
+                panel.sessionSidebar().setPreferredWidth(300);
+                panel.onSidebarResized(300, true);
+            });
+            waitUntilEdt(() -> "300".equals(
+                    org.apache.jmeter.util.JMeterUtils.getProperty(AiChatPanel.SIDEBAR_WIDTH_PROPERTY)));
+            assertEquals("false",
+                    org.apache.jmeter.util.JMeterUtils.getProperty(AiChatPanel.SIDEBAR_OPEN_PROPERTY));
+
+            properties.remove(AiChatPanel.SIDEBAR_OPEN_PROPERTY);
+            onEdtWithPanelConfig(() -> {
+                AiChatPanel panel = new AiChatPanel();
+                panel.sessionSidebar().setPreferredWidth(320);
+                panel.onSidebarResized(320, true);
+            });
+            waitUntilEdt(() -> "320".equals(
+                    org.apache.jmeter.util.JMeterUtils.getProperty(AiChatPanel.SIDEBAR_WIDTH_PROPERTY)));
+            assertNull(org.apache.jmeter.util.JMeterUtils.getProperty(AiChatPanel.SIDEBAR_OPEN_PROPERTY));
+        } finally {
+            restoreRuntimeProperty(AiChatPanel.SIDEBAR_OPEN_PROPERTY, previousOpen);
+            restoreRuntimeProperty(AiChatPanel.SIDEBAR_WIDTH_PROPERTY, previousWidth);
+            restoreRuntimeProperty("user.properties", previousUserProperties);
+        }
+    }
+
+    @Test
     void headerDensityAndDockedSplitAutoWidenAvoidCrowding() throws Exception {
         callOnEdtWithPanelConfig(() -> {
             AiChatPanel panel = new AiChatPanel();
@@ -3877,6 +3961,23 @@ class AiChatPanelTest {
 
             panel.setSessionsSidebarVisible(false, false);
             assertEquals(beforeDivider, split.getDividerLocation());
+
+            // A wider sidebar can also push the outer divider through minimum-width enforcement.
+            panel.setSessionsSidebarVisible(true, false);
+            panel.sessionSidebar().setPreferredWidth(SessionSidebarPanel.MAX_WIDTH);
+            panel.doLayout();
+            SidePanelDock.keepRightMinimum(split);
+            panel.trackMinimumDrivenDivider();
+            panel.setSessionsSidebarVisible(false, false);
+            assertEquals(beforeDivider, split.getDividerLocation());
+
+            // A manual outer-divider move is left alone when Chats closes.
+            split.setDividerLocation(beforeDivider);
+            panel.setSessionsSidebarVisible(true, false);
+            int manualDivider = split.getDividerLocation() - 37;
+            split.setDividerLocation(manualDivider);
+            panel.setSessionsSidebarVisible(false, false);
+            assertEquals(manualDivider, split.getDividerLocation());
             return null;
         });
     }

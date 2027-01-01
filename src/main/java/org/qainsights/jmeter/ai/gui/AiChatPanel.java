@@ -287,6 +287,7 @@ public class AiChatPanel
     // Conversation persistence (F5 / H4): the tracker owns history + session id and
     // autosaves after every turn; restored on open when jmeter.ai.session.restore=true.
     static final String SIDEBAR_OPEN_PROPERTY = "jmeter.ai.sessions.sidebar.open";
+    static final String SIDEBAR_WIDTH_PROPERTY = "jmeter.ai.sessions.sidebar.width";
     static final int SIDEBAR_AUTO_OPEN_WIDTH = 640;
     private final ConversationStore sessionStore = ConversationStore.open();
     private final ConversationTracker conversationTracker = new ConversationTracker(sessionStore);
@@ -308,6 +309,7 @@ public class AiChatPanel
     private boolean sidebarUserToggled;
     private int sidebarAutoWidenedDelta;
     private int sidebarAutoWidenedTargetDivider = -1;
+    private int sidebarAutoWidenedOriginalDivider = -1;
     /** Model carried by a restored session; reselected once the model list loads. */
     private String restoredSessionModel;
     private String lastShownWelcome;
@@ -877,7 +879,7 @@ public class AiChatPanel
     }
 
     private SessionSidebarPanel createSessionSidebar() {
-        return new SessionSidebarPanel(new SessionSidebarPanel.Callbacks() {
+        SessionSidebarPanel sidebar = new SessionSidebarPanel(new SessionSidebarPanel.Callbacks() {
             @Override
             public void onSelectSession(String sessionId) {
                 openRecentSession(sessionId);
@@ -939,6 +941,29 @@ public class AiChatPanel
                 handleSidebarEmptyTrash(confirmedIds);
             }
         }, () -> org.qainsights.jmeter.ai.service.session.TestPlanContext.current().key());
+        sidebar.setPreferredWidth(loadSidebarWidth());
+        sidebar.setResizeListener(this::onSidebarResized);
+        return sidebar;
+    }
+
+    private static int loadSidebarWidth() {
+        String configured = AiConfig.getProperty(SIDEBAR_WIDTH_PROPERTY, "");
+        if (configured == null || configured.isBlank()) {
+            return SessionSidebarPanel.PREFERRED_WIDTH;
+        }
+        try {
+            return SessionSidebarPanel.clampWidth(Integer.parseInt(configured.trim()));
+        } catch (NumberFormatException ex) {
+            return SessionSidebarPanel.PREFERRED_WIDTH;
+        }
+    }
+
+    void onSidebarResized(int width, boolean finished) {
+        refreshPanelMinimum();
+        SwingUtilities.invokeLater(this::trackMinimumDrivenDivider);
+        if (finished) {
+            persistSidebarWidth();
+        }
     }
 
     private void applyInitialSidebarVisibility() {
@@ -987,11 +1012,17 @@ public class AiChatPanel
         }
         if (persist) {
             sidebarUserToggled = true;
-            persistSidebarPreference(visible);
+            if (agentView) {
+                sidebarVisibleBeforeAgentView = visible;
+            }
+            persistSidebarVisibility();
         }
         if (wasVisible != visible) {
             refreshPanelMinimum();
             adjustDockedSplitForSidebar(visible);
+            if (visible) {
+                SwingUtilities.invokeLater(this::trackMinimumDrivenDivider);
+            }
         }
         revalidate();
         repaint();
@@ -1007,37 +1038,62 @@ public class AiChatPanel
     private void adjustDockedSplitForSidebar(boolean opening) {
         Container parent = getParent();
         if (!(parent instanceof JSplitPane split) || split.getRightComponent() != this) {
-            sidebarAutoWidenedDelta = 0;
-            sidebarAutoWidenedTargetDivider = -1;
+            clearAutoWidenedState();
             return;
         }
         int divider = split.getDividerLocation();
         if (opening) {
             if (getWidth() >= SIDEBAR_AUTO_OPEN_WIDTH || divider <= MIN_JMETER_LEFT_PANE_WIDTH) {
-                sidebarAutoWidenedDelta = 0;
-                sidebarAutoWidenedTargetDivider = -1;
+                clearAutoWidenedState();
                 return;
             }
-            int desired = SessionSidebarPanel.PREFERRED_WIDTH;
+            int desired = sessionSidebar.getPreferredSize().width;
             int availableToGive = Math.max(0, divider - MIN_JMETER_LEFT_PANE_WIDTH);
             int delta = Math.min(desired, availableToGive);
             if (delta > 0) {
-                int target = divider - delta;
                 sidebarAutoWidenedDelta = delta;
-                sidebarAutoWidenedTargetDivider = target;
-                split.setDividerLocation(target);
+                sidebarAutoWidenedOriginalDivider = divider;
+                sidebarAutoWidenedTargetDivider = divider - delta;
+                split.setDividerLocation(sidebarAutoWidenedTargetDivider);
+            } else {
+                clearAutoWidenedState();
             }
         } else if (sidebarAutoWidenedDelta > 0) {
             int delta = sidebarAutoWidenedDelta;
+            int original = sidebarAutoWidenedOriginalDivider;
             int expected = sidebarAutoWidenedTargetDivider;
-            sidebarAutoWidenedDelta = 0;
-            sidebarAutoWidenedTargetDivider = -1;
-            // Respect manual user resizing if the divider moved since we auto-widened.
+            clearAutoWidenedState();
+            // Respect manual user resizing if the divider moved since our last adjustment.
             if (expected >= 0 && Math.abs(divider - expected) <= 4) {
-                int maxDivider = Math.max(divider, split.getWidth() - split.getDividerSize() - getMinimumSize().width);
-                int restored = Math.min(maxDivider, divider + delta);
+                int maxDivider = Math.max(divider,
+                        split.getWidth() - split.getDividerSize() - getMinimumSize().width);
+                int restoreTo = original >= 0 ? original : divider + delta;
+                int restored = Math.min(maxDivider, Math.max(divider, restoreTo));
                 split.setDividerLocation(restored);
             }
+        }
+    }
+
+    private void clearAutoWidenedState() {
+        sidebarAutoWidenedDelta = 0;
+        sidebarAutoWidenedTargetDivider = -1;
+        sidebarAutoWidenedOriginalDivider = -1;
+    }
+
+    /** Updates the close target when minimum-width enforcement moves the outer divider. */
+    void trackMinimumDrivenDivider() {
+        if (sidebarAutoWidenedDelta <= 0 || !isSessionsSidebarVisible()) {
+            return;
+        }
+        Container parent = getParent();
+        if (!(parent instanceof JSplitPane split) || split.getRightComponent() != this) {
+            return;
+        }
+        int maxDivider = Math.max(split.getInsets().left,
+                split.getWidth() - split.getInsets().right - split.getDividerSize()
+                        - getMinimumSize().width);
+        if (Math.abs(split.getDividerLocation() - maxDivider) <= 1) {
+            sidebarAutoWidenedTargetDivider = maxDivider;
         }
     }
 
@@ -1049,13 +1105,26 @@ public class AiChatPanel
         return sessionSidebar;
     }
 
-    private void persistSidebarPreference(boolean visible) {
-        java.util.LinkedHashMap<String, String> settings = new java.util.LinkedHashMap<>();
-        settings.put(SIDEBAR_OPEN_PROPERTY, Boolean.toString(visible));
+    private void persistSidebarWidth() {
+        if (sessionSidebar == null) {
+            return;
+        }
+        LinkedHashMap<String, String> settings = new LinkedHashMap<>();
+        settings.put(SIDEBAR_WIDTH_PROPERTY, Integer.toString(sessionSidebar.getPreferredSize().width));
+        writeSidebarPreferences(settings);
+    }
+
+    private void persistSidebarVisibility() {
+        LinkedHashMap<String, String> settings = new LinkedHashMap<>();
+        settings.put(SIDEBAR_OPEN_PROPERTY, Boolean.toString(isSessionsSidebarVisible()));
+        writeSidebarPreferences(settings);
+    }
+
+    private void writeSidebarPreferences(LinkedHashMap<String, String> settings) {
+        java.nio.file.Path propertiesPath = org.qainsights.jmeter.ai.utils.UserPropertiesWriter.resolve();
         SIDEBAR_PREF_WRITER.execute(() -> {
             try {
-                org.qainsights.jmeter.ai.utils.UserPropertiesWriter.apply(
-                        org.qainsights.jmeter.ai.utils.UserPropertiesWriter.resolve(), settings);
+                org.qainsights.jmeter.ai.utils.UserPropertiesWriter.apply(propertiesPath, settings);
             } catch (IOException ex) {
                 log.debug("Could not persist sessions sidebar preference", ex);
             }
@@ -1805,7 +1874,7 @@ public class AiChatPanel
         }
         width = Math.max(getPreferredSize().width, width + UiTokens.SPACE_8);
         if (isSessionsSidebarVisible() || (!sidebarUserToggled && width >= SIDEBAR_AUTO_OPEN_WIDTH)) {
-            width += SessionSidebarPanel.PREFERRED_WIDTH;
+            width += sessionSidebar.getPreferredSize().width;
         }
         return width;
     }
