@@ -94,4 +94,38 @@ class SettingsSidebarTest {
             jmeterProperties.putAll(snapshot);
         }
     }
+
+    @Test
+    void should_flushPendingCollapse_when_disposedBeforeAnimationEnds() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeFalse(java.awt.GraphicsEnvironment.isHeadless());
+        Path props = tempDir.resolve("user.properties");
+        Files.writeString(props, "");
+        if (JMeterUtils.getJMeterProperties() == null) {
+            JMeterUtils.loadJMeterProperties(props.toString());
+        }
+        Properties jmeterProperties = JMeterUtils.getJMeterProperties();
+        Properties snapshot = new Properties();
+        snapshot.putAll(jmeterProperties);
+        try {
+            jmeterProperties.put("user.properties", props.toString());
+            // Keep the width transition animated so the save is deferred to the timer's end.
+            jmeterProperties.remove(MotionTokens.REDUCE_MOTION_KEY);
+            jmeterProperties.remove(SettingsDialog.SIDEBAR_WIDTH_KEY);
+            jmeterProperties.remove(SettingsDialog.SIDEBAR_COLLAPSED_KEY);
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                JCheckBoxMenuItem telemetry = new JCheckBoxMenuItem("Send anonymous usage telemetry", true);
+                List<SettingsDialog.Setting> settings = new java.util.ArrayList<>(
+                        SettingsDialog.fromMenu(PreferencesMenuBuilder.build(null, props), telemetry));
+                SettingsDialog dialog = new SettingsDialog(null, settings);
+                dialog.setSidebarCollapsed(true);
+                dialog.dispose();
+            });
+            String saved = Files.readString(props);
+            assertTrue(saved.contains("jmeter.ai.ui.settings.sidebar.collapsed=true"),
+                    "a dispose mid-animation persists the target collapse state");
+        } finally {
+            jmeterProperties.clear();
+            jmeterProperties.putAll(snapshot);
+        }
+    }
 }

@@ -240,11 +240,6 @@ final class SettingsDialog extends DsDialog {
             public void windowOpened(WindowEvent event) {
                 SwingUtilities.invokeLater(() -> scroll.getViewport().setViewPosition(new Point(0, 0)));
             }
-
-            @Override
-            public void windowClosing(WindowEvent event) {
-                persistSidebar();
-            }
         });
 
         DsButton close = new DsButton("Close", DsButton.Kind.PRIMARY);
@@ -446,6 +441,19 @@ final class SettingsDialog extends DsDialog {
         if (SwingUtilities.getAncestorOfClass(SettingsDialog.class, component) instanceof SettingsDialog dialog) {
             dialog.scheduleContentReflow();
         }
+    }
+
+    /**
+     * Every close path (Close, header close, Escape, launcher replacement) lands here, so a
+     * collapse still mid-animation is flushed before a reopened dialog reads the preference.
+     */
+    @Override
+    public void dispose() {
+        if (sidebarAnimation != null) {
+            sidebarAnimation.stop();
+        }
+        persistSidebar();
+        super.dispose();
     }
 
     private void persistSidebar() {
@@ -955,6 +963,9 @@ final class SettingsDialog extends DsDialog {
                     if (!position.equals(layout.getConstraints(control))) {
                         layout.removeLayoutComponent(control);
                         layout.addLayoutComponent(control, position);
+                        // Stacking makes the row taller; invalidate it so the card's BoxLayout
+                        // re-measures before the shared scroll reflow, or the row clips.
+                        Row.this.revalidate();
                         queueContentReflow(this);
                     }
                     super.doLayout();
