@@ -186,19 +186,13 @@ public class DsPill extends JLabel {
             super.paintComponent(graphics);
             return;
         }
-        java.awt.font.TextLayout layout = TextRendering.layout(getText(), getFont(), getForeground());
+        TextRendering.Line line = TextRendering.line(getText(), getFont(), getForeground());
         java.awt.Insets insets = getInsets();
         java.awt.FontMetrics metrics = getFontMetrics(getFont());
         int innerHeight = getHeight() - insets.top - insets.bottom;
-        float x = insets.left + (getWidth() - insets.left - insets.right - layout.getAdvance()) / 2f;
+        float x = insets.left + (getWidth() - insets.left - insets.right - line.advance()) / 2f;
         float baseline = insets.top + (innerHeight - metrics.getHeight()) / 2f + metrics.getAscent();
-        Graphics2D text = (Graphics2D) graphics.create();
-        try {
-            TextRendering.applyTextHints(text);
-            layout.draw(text, x, baseline);
-        } finally {
-            text.dispose();
-        }
+        line.draw((Graphics2D) graphics, x, baseline);
     }
 
     private void configure() {

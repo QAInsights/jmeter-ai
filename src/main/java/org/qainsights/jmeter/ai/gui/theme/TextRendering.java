@@ -4,6 +4,7 @@ import java.awt.Color;
 import java.awt.Font;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
+import java.awt.Shape;
 import java.awt.Toolkit;
 import java.awt.font.FontRenderContext;
 import java.awt.font.TextAttribute;
@@ -18,7 +19,7 @@ import java.util.Map;
  * <p>Text that is measured with one {@link FontRenderContext} and painted with another lands in the
  * wrong place: a run measured at one width is drawn at another, so the next run starts too early
  * (spaces vanish) or too late (gaps open). Everything here lays a line out once, as a single
- * {@link TextLayout}, and paints that same layout, so measuring and painting always agree.
+ * {@link TextLayout}, and paints that same layout ({@link Line}), so measuring and painting agree.
  *
  * <p>The layout uses fractional metrics so glyph positions do not change with display scaling
  * (Windows 100%, 125% and 150%, macOS Retina), and the desktop's own text antialiasing (ClearType
@@ -79,45 +80,150 @@ public final class TextRendering {
     }
 
     /** One line in one font and color. Returns {@code null} for empty text. */
-    public static TextLayout layout(String text, Font font, Color color) {
-        return layout(text, font, color, null, font, color);
+    public static Line line(String text, Font font, Color color) {
+        return line(text, font, color, null, font, color);
     }
 
     /**
      * One line where the characters set in {@code emphasis} use {@code emphasisFont} and
      * {@code emphasisColor}. Returns {@code null} for empty text.
+     *
+     * <p>Only a different font splits the line into runs. A different color alone is painted by
+     * clipping, so the line's width never depends on which characters are emphasised.
      */
-    public static TextLayout layout(String text, Font font, Color color,
-                                    BitSet emphasis, Font emphasisFont, Color emphasisColor) {
+    public static Line line(String text, Font font, Color color,
+                            BitSet emphasis, Font emphasisFont, Color emphasisColor) {
         if (text == null || text.isEmpty() || font == null) {
             return null;
         }
         // A FONT attribute overrides every other font attribute, so the tracking goes on the fonts.
-        font = tracked(font);
-        emphasisFont = tracked(emphasisFont != null ? emphasisFont : font);
-        AttributedString styled = new AttributedString(text);
-        styled.addAttribute(TextAttribute.FONT, font);
-        if (color != null) {
-            styled.addAttribute(TextAttribute.FOREGROUND, color);
+        Font base = tracked(font);
+        Font strong = tracked(emphasisFont != null ? emphasisFont : font);
+        BitSet ranges = new BitSet();
+        if (emphasis != null) {
+            ranges.or(emphasis);
+            ranges.clear(text.length(), Math.max(text.length(), ranges.length()));
         }
-        if (emphasis != null && !emphasis.isEmpty()) {
-            int len = text.length();
-            for (int i = emphasis.nextSetBit(0); i >= 0 && i < len; ) {
-                int end = Math.min(len, emphasis.nextClearBit(i));
-                styled.addAttribute(TextAttribute.FONT, emphasisFont, i, end);
-                if (emphasisColor != null) {
-                    styled.addAttribute(TextAttribute.FOREGROUND, emphasisColor, i, end);
-                }
-                i = emphasis.nextSetBit(end);
+        AttributedString styled = new AttributedString(text);
+        styled.addAttribute(TextAttribute.FONT, base);
+        if (!strong.equals(base)) {
+            for (int i = ranges.nextSetBit(0); i >= 0; ) {
+                int end = ranges.nextClearBit(i);
+                styled.addAttribute(TextAttribute.FONT, strong, i, end);
+                i = ranges.nextSetBit(end);
             }
         }
-        return new TextLayout(styled.getIterator(), fontRenderContext());
+        TextLayout layout = new TextLayout(styled.getIterator(), fontRenderContext());
+        boolean outlines = base.canDisplayUpTo(text) < 0 && strong.canDisplayUpTo(text) < 0
+                && text.codePoints().allMatch(TextRendering::hasOutline);
+        return new Line(layout, color, ranges, emphasisColor != null ? emphasisColor : color, outlines);
     }
 
     /** Width of one plain line in {@link #fontRenderContext()}, rounded up to whole pixels. */
     public static int width(String text, Font font) {
-        TextLayout layout = layout(text, font, null);
-        return layout == null ? 0 : (int) Math.ceil(layout.getAdvance());
+        Line line = line(text, font, null);
+        return line == null ? 0 : (int) Math.ceil(line.advance());
+    }
+
+    /**
+     * Emoji and symbol glyphs often come from colour bitmap fonts with no outline to fill; such
+     * lines are drawn as glyph images instead.
+     */
+    private static boolean hasOutline(int codePoint) {
+        return !Character.isSupplementaryCodePoint(codePoint)
+                && Character.getType(codePoint) != Character.OTHER_SYMBOL
+                && Character.getType(codePoint) != Character.SURROGATE
+                && !(codePoint >= 0xFE00 && codePoint <= 0xFE0F)
+                && codePoint != 0x200D;
+    }
+
+    /**
+     * A laid-out line. Measure it with {@link #advance()} and paint it with {@link #draw}; both come
+     * from the same {@link TextLayout}.
+     *
+     * <p>It paints by filling the glyph outlines at their exact fractional positions. Java2D's glyph
+     * images snap to whole device pixels (measured on Linux with grayscale antialiasing: gaps of 3
+     * or 4 px between identical letters at 100%, 5 or 6 px at 150%), so letter spacing came out
+     * uneven. Filled outlines keep every gap within a fraction of a pixel.
+     */
+    public static final class Line {
+        private final TextLayout layout;
+        private final Color color;
+        private final BitSet emphasis;
+        private final Color emphasisColor;
+        private final boolean outlines;
+
+        private Line(TextLayout layout, Color color, BitSet emphasis, Color emphasisColor, boolean outlines) {
+            this.layout = layout;
+            this.color = color;
+            this.emphasis = emphasis;
+            this.emphasisColor = emphasisColor;
+            this.outlines = outlines;
+        }
+
+        public TextLayout layout() {
+            return layout;
+        }
+
+        public float advance() {
+            return layout.getAdvance();
+        }
+
+        /** Whether {@link #draw} fills outlines (false only for emoji and symbol glyphs). */
+        public boolean paintsOutlines() {
+            return outlines;
+        }
+
+        /** Paints the line with its left edge at {@code x} and its baseline at {@code baseline}. */
+        public void draw(Graphics2D graphics, float x, float baseline) {
+            Graphics2D g2 = (Graphics2D) graphics.create();
+            try {
+                g2.translate(x, baseline);
+                Shape glyphs = null;
+                if (outlines) {
+                    g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                    g2.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
+                    g2.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+                    glyphs = layout.getOutline(null);
+                } else {
+                    applyTextHints(g2);
+                }
+                if (emphasis.isEmpty() || java.util.Objects.equals(color, emphasisColor)) {
+                    paint(g2, glyphs, color);
+                    return;
+                }
+                java.awt.geom.Area strong = new java.awt.geom.Area();
+                for (int i = emphasis.nextSetBit(0); i >= 0; ) {
+                    int end = emphasis.nextClearBit(i);
+                    java.awt.geom.Rectangle2D box = layout.getLogicalHighlightShape(i, end).getBounds2D();
+                    strong.add(new java.awt.geom.Area(new java.awt.geom.Rectangle2D.Double(
+                            box.getX(), -10_000, box.getWidth(), 20_000)));
+                    i = emphasis.nextSetBit(end);
+                }
+                java.awt.geom.Area plain = new java.awt.geom.Area(new java.awt.geom.Rectangle2D.Double(
+                        -10_000, -10_000, 20_000 + layout.getAdvance(), 20_000));
+                plain.subtract(strong);
+                Shape clip = g2.getClip();
+                g2.clip(plain);
+                paint(g2, glyphs, color);
+                g2.setClip(clip);
+                g2.clip(strong);
+                paint(g2, glyphs, emphasisColor);
+            } finally {
+                g2.dispose();
+            }
+        }
+
+        private void paint(Graphics2D g2, Shape glyphs, Color paint) {
+            if (paint != null) {
+                g2.setColor(paint);
+            }
+            if (glyphs != null) {
+                g2.fill(glyphs);
+            } else {
+                layout.draw(g2, 0f, 0f);
+            }
+        }
     }
 
     private static Map<?, ?> desktopHints() {

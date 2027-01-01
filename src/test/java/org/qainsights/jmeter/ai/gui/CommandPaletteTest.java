@@ -130,9 +130,9 @@ class CommandPaletteTest {
         assertEquals(expected, label.highlightPositions(), "the space between HTTP and R is not a match");
 
         var layout = label.titleLayout();
-        assertEquals((int) Math.ceil(layout.getAdvance()), label.getPreferredSize().width,
+        assertEquals((int) Math.ceil(layout.advance()), label.getPreferredSize().width,
                 "preferred width must be the width that is painted");
-        double space = layout.getLogicalHighlightShape(7, 8).getBounds2D().getWidth();
+        double space = layout.layout().getLogicalHighlightShape(7, 8).getBounds2D().getWidth();
         assertTrue(space > 1.0, "the space after GraphQL keeps its width, was " + space);
     }
 

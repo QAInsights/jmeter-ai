@@ -1339,14 +1339,14 @@ final class CommandPalette extends JDialog {
     }
 
     /**
-     * Row title that paints the whole line as one {@link java.awt.font.TextLayout}, with matched
+     * Row title that paints the whole line as one laid-out line (TextRendering.Line), with matched
      * letters in bold accent. Painting the highlighted and plain parts separately, each at a width
      * measured beforehand, put every later part in the wrong place (spaces vanished and gaps opened
      * after highlights), so the width used for layout is now the width that gets painted.
      */
     static final class HighlightedLabel extends JLabel {
         private BitSet highlightPositions = new BitSet();
-        private java.awt.font.TextLayout cachedLayout;
+        private org.qainsights.jmeter.ai.gui.theme.TextRendering.Line cachedLayout;
         private String cachedText;
         private java.awt.Font cachedFont;
         private Color cachedForeground;
@@ -1378,7 +1378,7 @@ final class CommandPalette extends JDialog {
         }
 
         /** The laid-out title, or {@code null} for an empty one. Shared by sizing and painting. */
-        java.awt.font.TextLayout titleLayout() {
+        org.qainsights.jmeter.ai.gui.theme.TextRendering.Line titleLayout() {
             String text = getText();
             if (text == null || text.isEmpty() || getFont() == null) {
                 return null;
@@ -1394,7 +1394,7 @@ final class CommandPalette extends JDialog {
                 return cachedLayout;
             }
             java.awt.Font bold = font.deriveFont(java.awt.Font.BOLD);
-            cachedLayout = org.qainsights.jmeter.ai.gui.theme.TextRendering.layout(
+            cachedLayout = org.qainsights.jmeter.ai.gui.theme.TextRendering.line(
                     text, font, foreground, highlightPositions, bold, accent);
             cachedText = text;
             cachedFont = font;
@@ -1412,20 +1412,20 @@ final class CommandPalette extends JDialog {
                 return base;
             }
             String text = getText();
-            java.awt.font.TextLayout layout = titleLayout();
+            org.qainsights.jmeter.ai.gui.theme.TextRendering.Line layout = titleLayout();
             if (layout == null) {
                 return base;
             }
             // Swap Swing's plain text width for the width that is actually painted.
             int swingWidth = SwingUtilities.computeStringWidth(getFontMetrics(getFont()), text);
-            int paintedWidth = (int) Math.ceil(layout.getAdvance());
+            int paintedWidth = (int) Math.ceil(layout.advance());
             return new Dimension(Math.max(0, base.width - swingWidth + paintedWidth), base.height);
         }
 
         @Override
         protected void paintComponent(java.awt.Graphics g) {
             String text = getText();
-            java.awt.font.TextLayout layout = titleLayout();
+            org.qainsights.jmeter.ai.gui.theme.TextRendering.Line layout = titleLayout();
             if (layout == null || getHorizontalAlignment() == CENTER || getHorizontalAlignment() == RIGHT
                     || getHorizontalAlignment() == TRAILING) {
                 super.paintComponent(g);
@@ -1447,7 +1447,7 @@ final class CommandPalette extends JDialog {
 
             // Too long for the row: let Swing draw its single-line ellipsis instead.
             float available = viewR.x + viewR.width - textR.x;
-            if (layout.getAdvance() > available + 0.5f) {
+            if (layout.advance() > available + 0.5f) {
                 super.paintComponent(g);
                 return;
             }
@@ -1461,7 +1461,6 @@ final class CommandPalette extends JDialog {
                 if (getIcon() != null) {
                     getIcon().paintIcon(this, g2, iconR.x, iconR.y);
                 }
-                org.qainsights.jmeter.ai.gui.theme.TextRendering.applyTextHints(g2);
                 // Same baseline Swing uses for plain labels, so highlighted and plain rows line up.
                 layout.draw(g2, textR.x, textR.y + fm.getAscent());
             } finally {

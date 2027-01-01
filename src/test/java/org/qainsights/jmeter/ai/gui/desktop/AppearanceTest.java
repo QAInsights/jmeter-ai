@@ -12,7 +12,7 @@ class AppearanceTest {
         var properties = Appearance.defaults(false).properties(true);
         for (String family : Appearance.INTERFACE_FONTS) {
             properties.put(Appearance.PREFIX + ".font", family);
-            assertEquals(family, Appearance.read(properties::get, false).font().getFamily());
+            assertEquals(Appearance.bundledFamily(family), Appearance.read(properties::get, false).font().getFamily());
         }
         for (String family : Appearance.EDITOR_FONTS) {
             properties.put(Appearance.PREFIX + ".editor_font", family);
@@ -26,10 +26,17 @@ class AppearanceTest {
         for (String family : Appearance.INTERFACE_FONTS) {
             properties.put(Appearance.PREFIX + ".font", family);
             java.awt.Font bold = Appearance.read(properties::get, false).font().deriveFont(java.awt.Font.BOLD);
-            // A synthesized bold keeps the Regular face's name; a real one is its own face.
-            assertEquals(family + " Bold", bold.getFontName(java.util.Locale.ROOT),
+            // A synthesized bold keeps the Regular face's name; a real one is its own face. The
+            // bundled names cannot collide with a copy installed on the machine.
+            String bundled = Appearance.bundledFamily(family);
+            assertTrue(bundled.startsWith("FeatherWand "), bundled);
+            assertFalse(bundled.contains("Source"), "Adobe reserves the name Source under the OFL");
+            assertEquals(bundled + " Bold", bold.getFontName(java.util.Locale.ROOT),
                     family + " should resolve bold to its bundled Bold face");
-            assertEquals(family, bold.getFamily(java.util.Locale.ROOT));
+            assertEquals(bundled, bold.getFamily(java.util.Locale.ROOT));
+            // The chat's Markdown styles pick fonts by family name through Swing's StyleContext.
+            assertEquals(bundled + " Bold", javax.swing.text.StyleContext.getDefaultStyleContext()
+                    .getFont(bundled, java.awt.Font.BOLD, 14).getFontName(java.util.Locale.ROOT));
         }
     }
 
@@ -53,7 +60,7 @@ class AppearanceTest {
         assertEquals(value, Appearance.read(properties::get, false));
         assertEquals(16, value.font().getSize());
         assertEquals(20, value.codeFont().getSize());
-        assertEquals(value.family(), value.font().getFamily());
+        assertEquals(Appearance.bundledFamily(value.family()), value.font().getFamily());
         assertEquals(value.editorFamily(), value.codeFont().getFamily());
         assertEquals(value, value.zoomed(0).zoomed(20));
     }
@@ -67,7 +74,7 @@ class AppearanceTest {
         properties.put(Appearance.PREFIX + ".accent", "#nothex");
         var value = Appearance.read(properties::get, true);
         assertEquals("IBM Plex Mono", value.codeFont().getFamily());
-        assertEquals("Inter", value.font().getFamily());
+        assertEquals("FeatherWand Inter", value.font().getFamily());
         assertEquals(Appearance.MIN_ZOOM, value.zoomed(-10).zoom());
         assertEquals(Appearance.MAX_ZOOM, value.zoomed(100).zoom());
         assertEquals(Appearance.defaults(false), value.zoomed(0));

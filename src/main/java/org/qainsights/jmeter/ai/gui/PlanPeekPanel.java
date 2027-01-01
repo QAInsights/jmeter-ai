@@ -2687,34 +2687,39 @@ final class PlanPeekPanel extends JPanel {
         if (text == null || text.isEmpty() || font == null) {
             return 0f;
         }
-        TextRendering.applyTextHints(g2);
         int offset = text.startsWith("\u200b") ? 1 : 0;
         List<int[]> spans = query == null || query.isBlank() ? List.of() : findMatchSpans(text, query, offset);
         java.util.BitSet matched = new java.util.BitSet();
         for (int[] span : spans) {
             matched.set(span[0], span[1]);
         }
+        // Matched letters only change color, never font, so the line measures the same with or
+        // without a search and the boxes below sit on the same letters that get recolored.
         Color matchedForeground = ThemeColors.isDark() ? matchHighlightForeground() : foreground;
-        java.awt.font.TextLayout layout = TextRendering.layout(
-                text, font, foreground, matched, font, matchedForeground);
-        if (layout == null) {
+        TextRendering.Line line = TextRendering.line(text, font, foreground, matched, font, matchedForeground);
+        if (line == null) {
             return 0f;
         }
         FontMetrics metrics = g2.getFontMetrics(font);
         int boxY = Math.max(0, (height - metrics.getHeight()) / 2);
         if (!spans.isEmpty()) {
-            g2.setColor(matchHighlightColor());
-            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            for (int[] span : spans) {
-                java.awt.geom.Rectangle2D box = layout.getLogicalHighlightShape(span[0], span[1]).getBounds2D();
-                if (box.getWidth() > 0) {
-                    g2.fill(new RoundRectangle2D.Float((float) (x + box.getX()) - 1f, boxY,
-                            (float) box.getWidth() + 2f, Math.max(1, metrics.getHeight()), 4f, 4f));
+            Graphics2D boxes = (Graphics2D) g2.create();
+            try {
+                boxes.setColor(matchHighlightColor());
+                boxes.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                for (int[] span : spans) {
+                    java.awt.geom.Rectangle2D box = line.layout().getLogicalHighlightShape(span[0], span[1]).getBounds2D();
+                    if (box.getWidth() > 0) {
+                        boxes.fill(new RoundRectangle2D.Float((float) (x + box.getX()) - 1f, boxY,
+                                (float) box.getWidth() + 2f, Math.max(1, metrics.getHeight()), 4f, 4f));
+                    }
                 }
+            } finally {
+                boxes.dispose();
             }
         }
-        layout.draw(g2, x, (height - metrics.getHeight()) / 2f + metrics.getAscent());
-        return layout.getAdvance();
+        line.draw(g2, x, (height - metrics.getHeight()) / 2f + metrics.getAscent());
+        return line.advance();
     }
 
     static final class StrikeLabel extends JLabel {
@@ -2822,7 +2827,13 @@ final class PlanPeekPanel extends JPanel {
         @Override
         public Dimension getPreferredSize() {
             Dimension preferred = super.getPreferredSize();
-            return new Dimension(preferred.width, preferred.height);
+            if (isPreferredSizeSet() || fullText.isEmpty() || getFont() == null) {
+                return preferred;
+            }
+            // Reserve the width paintHighlightedLine paints, so a summary that fits is not ellipsized.
+            int swingWidth = SwingUtilities.computeStringWidth(getFontMetrics(getFont()), fullText);
+            int layoutWidth = TextRendering.width(fullText, getFont());
+            return new Dimension(Math.max(0, preferred.width - swingWidth + layoutWidth), preferred.height);
         }
 
         @Override

@@ -30,18 +30,25 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class DsComponentsTest {
 
     @Test
-    void plainPillIsSizedForTheTrackedLabelItPaints() {
-        DsPill pill = new DsPill("Sampler", DsPill.Tone.SUCCESS);
-        java.awt.Insets insets = pill.getInsets();
-        assertEquals(insets.left + insets.right
-                        + org.qainsights.jmeter.ai.gui.theme.TextRendering.width("Sampler", pill.getFont()),
-                pill.getPreferredSize().width);
+    void plainPillIsSizedForTheTrackedLabelItPaints() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            DsPill pill = new DsPill("Sampler", DsPill.Tone.SUCCESS);
+            java.awt.Insets insets = pill.getInsets();
+            int expected = insets.left + insets.right
+                    + org.qainsights.jmeter.ai.gui.theme.TextRendering.width("Sampler", pill.getFont());
+            assertEquals(expected, pill.getPreferredSize().width);
+            assertEquals(expected, pill.getMinimumSize().width);
+            assertTrue(pill.getMaximumSize().width >= expected);
 
-        BufferedImage image = new BufferedImage(120, 30, BufferedImage.TYPE_INT_ARGB);
-        Graphics2D g = image.createGraphics();
-        pill.setSize(pill.getPreferredSize());
-        pill.paint(g);
-        g.dispose();
+            BufferedImage image = new BufferedImage(120, 30, BufferedImage.TYPE_INT_ARGB);
+            Graphics2D g = image.createGraphics();
+            try {
+                pill.setSize(pill.getPreferredSize());
+                pill.paint(g);
+            } finally {
+                g.dispose();
+            }
+        });
     }
 
     @Test

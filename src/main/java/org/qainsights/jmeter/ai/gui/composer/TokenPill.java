@@ -278,7 +278,7 @@ public class TokenPill extends JComponent {
             g2.setColor(foreground);
             int labelX = iconX + ICON_SIZE + ICON_GAP;
             int labelY = getBaseline(width, height);
-            java.awt.font.TextLayout label = TextRendering.layout(token.label(), labelFont, foreground);
+            TextRendering.Line label = TextRendering.line(token.label(), labelFont, foreground);
             if (label != null) {
                 label.draw(g2, labelX, labelY);
             }
