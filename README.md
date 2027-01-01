@@ -1488,14 +1488,14 @@ Each pet spritesheet is an 8-column × 9-row atlas (192×208 px cells). Frame co
 | Row | State | Loops | When it plays |
 |-----|-------|-------|---------------|
 | 0 | `IDLE` | yes | Resting between runs |
-| 1 | `RUNNING_RIGHT` | yes | Test running (moving right) |
-| 2 | `RUNNING_LEFT` | yes | Test running (moving left) |
-| 3 | `WAVING` | no | Greeting / celebrating a clean run |
-| 4 | `JUMPING` | no | Celebratory jump |
-| 5 | `FAILED` | no | A sampler failed |
-| 6 | `WAITING` | yes | Waiting for the test to progress |
-| 7 | `RUNNING` | yes | General running animation |
-| 8 | `REVIEW` | yes | Reviewing results at the end of a run |
+| 1 | `RUNNING_RIGHT` | yes | Dragging the pet right |
+| 2 | `RUNNING_LEFT` | yes | Dragging the pet left |
+| 3 | `WAVING` | no | Celebrating a clean run |
+| 4 | `JUMPING` | no | Reacting to a test run starting |
+| 5 | `FAILED` | no | A sampler failed or a run ended with failures |
+| 6 | `WAITING` | yes | Reserved for a future durable waiting hook |
+| 7 | `RUNNING` | yes | Active test execution |
+| 8 | `REVIEW` | yes | AI chat analysis and review |
 
 Looping states play continuously; one-shot states play a fixed number of loops and then revert to the animator's base state.
 

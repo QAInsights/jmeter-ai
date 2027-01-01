@@ -6,7 +6,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Unit tests for the AI-chat busy animation in {@link PetAnimator}: the pet
- * runs while the AI thinks, and the busy/test-run flags compose correctly
+ * reviews while the AI thinks, and the busy/test-run flags compose correctly
  * (ending one must never kill the other's animation).
  */
 class PetAnimatorBusyTest {
@@ -26,23 +26,91 @@ class PetAnimatorBusyTest {
     void busyStartReviewsAndBusyEndIdles() {
         PetAnimator animator = newAnimator();
         animator.onBusyStarted();
-        // excitement burst first, then review mode
-        assertEquals(PetState.JUMPING, animator.currentState());
-        runOutOneShot(animator);
-        assertEquals(PetState.REVIEW, animator.currentState());
+        assertEquals(PetState.REVIEW, animator.currentState(),
+                "chat analysis starts in review mode instead of borrowing the test-start jump");
 
         animator.onBusyEnded();
         assertEquals(PetState.IDLE, animator.currentState());
     }
 
     @Test
-    void reviewFallsBackToRunningWhenMissing() {
+    void reviewFallsBackToIdleWhenMissing() {
         PetAnimator animator = new PetAnimator(
                 state -> state == PetState.REVIEW ? 0 : 6);
         animator.onBusyStarted();
+        assertEquals(PetState.IDLE, animator.currentState(),
+                "pets without a REVIEW row must not borrow the test execution state");
+    }
+
+    @Test
+    void busyStartDoesNotCutShortCelebration() {
+        PetAnimator animator = newAnimator();
+        animator.onTestStarted();
         runOutOneShot(animator);
-        assertEquals(PetState.RUNNING, animator.currentState(),
-                "pets without a REVIEW row fall back to RUNNING");
+        animator.onTestEnded();
+        assertEquals(PetState.WAVING, animator.currentState());
+
+        animator.onBusyStarted();
+        assertEquals(PetState.WAVING, animator.currentState(),
+                "an active celebration finishes before the pet settles into review");
+        runOutOneShot(animator);
+        assertEquals(PetState.REVIEW, animator.currentState());
+    }
+
+    @Test
+    void busyEndDoesNotCutShortCelebration() {
+        PetAnimator animator = newAnimator();
+        animator.onBusyStarted();
+        animator.onTestStarted();
+        runOutOneShot(animator);
+        animator.onTestEnded();
+        assertEquals(PetState.WAVING, animator.currentState());
+
+        animator.onBusyEnded();
+        assertEquals(PetState.WAVING, animator.currentState(),
+                "the completion celebration is not cancelled by the chat finishing");
+        runOutOneShot(animator);
+        assertEquals(PetState.IDLE, animator.currentState());
+    }
+
+    @Test
+    void chatChangesDoNotRestartActiveTestAnimation() {
+        PetAnimator animator = newAnimator();
+        animator.onTestStarted();
+        runOutOneShot(animator);
+        animator.tick();
+        animator.tick();
+        int frameBefore = animator.frameIndex();
+
+        animator.onBusyStarted();
+        assertEquals(PetState.RUNNING, animator.currentState());
+        assertEquals(frameBefore, animator.frameIndex(),
+                "chat starting must not restart uninterrupted test execution");
+        animator.onBusyEnded();
+        assertEquals(PetState.RUNNING, animator.currentState());
+        assertEquals(frameBefore, animator.frameIndex(),
+                "chat finishing must not restart uninterrupted test execution");
+    }
+
+    @Test
+    void dragIsNotInterruptedByChatBusyChanges() {
+        PetAnimator animator = newAnimator();
+        animator.onDragStarted();
+        animator.onBusyStarted();
+        assertEquals(PetState.RUNNING_RIGHT, animator.currentState());
+        animator.onBusyEnded();
+        assertEquals(PetState.RUNNING_RIGHT, animator.currentState());
+        animator.onDragEnded();
+        assertEquals(PetState.IDLE, animator.currentState());
+    }
+
+    @Test
+    void dragEndResumesReviewWhenChatIsBusy() {
+        PetAnimator animator = newAnimator();
+        animator.onDragStarted();
+        animator.onBusyStarted();
+        animator.onDragEnded();
+        assertEquals(PetState.REVIEW, animator.currentState());
     }
 
     @Test

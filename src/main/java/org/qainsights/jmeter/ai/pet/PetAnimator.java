@@ -79,18 +79,18 @@ public final class PetAnimator {
         playOneShot(hadFailures ? PetState.FAILED : PetState.WAVING);
     }
 
-    /** The AI chat started processing: a burst of excitement, then deep review mode. */
+    /** The AI chat started processing: inspect and analyze until the reply completes. */
     public synchronized void onBusyStarted() {
         chatBusy = true;
         baseState = busyBase();
-        playOneShot(PetState.JUMPING);
+        enterBaseUnlessOneShot();
     }
 
     /** The AI chat finished: back to idle unless a test run is still going. */
     public synchronized void onBusyEnded() {
         chatBusy = false;
         baseState = busyBase();
-        enterState(baseState);
+        enterBaseUnlessOneShot();
     }
 
     /** True while an AI request is still using the pet's review state. */
@@ -106,18 +106,23 @@ public final class PetAnimator {
     }
 
     /**
-     * The base state from the activity flags. Chat-busy alone means REVIEW
-     * (thinking/analyzing, not pacing); a running test takes the stage with
-     * RUNNING (test work dominates chat work); nothing busy means IDLE.
+     * The base state from the activity flags. A running test takes the stage with
+     * RUNNING, chat-busy means REVIEW, and nothing busy means IDLE.
      */
     private PetState busyBase() {
         if (testRunning) {
             return pickAvailable(PetState.RUNNING, PetState.IDLE);
         }
         if (chatBusy) {
-            return pickAvailable(PetState.REVIEW, PetState.RUNNING);
+            return pickAvailable(PetState.REVIEW, PetState.IDLE);
         }
         return PetState.IDLE;
+    }
+
+    private void enterBaseUnlessOneShot() {
+        if (!dragging && currentState.isLooping() && currentState != baseState) {
+            enterState(baseState);
+        }
     }
 
     /** The user started dragging the pet. */
