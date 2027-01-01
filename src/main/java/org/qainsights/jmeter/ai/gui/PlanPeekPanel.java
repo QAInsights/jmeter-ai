@@ -2742,6 +2742,23 @@ final class PlanPeekPanel extends JPanel {
             return highlightQuery;
         }
 
+        /**
+         * Reserves room for the wider of Swing's width and the search layout's width, so the name
+         * keeps its ending when a search switches it to {@link #paintHighlightedLine} and the row
+         * does not change size as the query changes.
+         */
+        @Override
+        public Dimension getPreferredSize() {
+            Dimension base = super.getPreferredSize();
+            String text = getText();
+            if (isPreferredSizeSet() || text == null || text.isEmpty() || getFont() == null) {
+                return base;
+            }
+            int swingWidth = SwingUtilities.computeStringWidth(getFontMetrics(getFont()), text);
+            int layoutWidth = TextRendering.width(text, getFont());
+            return new Dimension(base.width + Math.max(0, layoutWidth - swingWidth), base.height);
+        }
+
         @Override
         protected void paintComponent(Graphics graphics) {
             String text = getText();
