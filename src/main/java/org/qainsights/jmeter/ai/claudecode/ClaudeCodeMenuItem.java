@@ -26,6 +26,9 @@ import java.awt.event.ActionListener;
 public class ClaudeCodeMenuItem extends JMenuItem implements ActionListener {
     private static final Logger log = LoggerFactory.getLogger(ClaudeCodeMenuItem.class);
 
+    /** The most recently built menu item; the Run menu rebuilds create new instances. */
+    private static volatile ClaudeCodeMenuItem latest;
+
     private ClaudeCodePanel currentPanel;
     private JSplitPane splitPane;
     private final JComponent parent;
@@ -34,7 +37,24 @@ public class ClaudeCodeMenuItem extends JMenuItem implements ActionListener {
         super("AI CLI Terminal", getClaudeCodeIcon(16));
         this.parent = parent;
         addActionListener(this);
+        latest = this;
         addToolbarIcon();
+    }
+
+    /** Toggles the terminal panel, for entry points other than the Run menu (Settings, palette). */
+    public static void toggleTerminal() {
+        ClaudeCodeMenuItem item = latest;
+        if (item != null) {
+            item.toggleClaudeCodePanel();
+        }
+    }
+
+    /** Refreshes the CLI list of an open panel, after enablement changes in Settings. */
+    public static void refreshOpenPanel() {
+        ClaudeCodeMenuItem item = latest;
+        if (item != null && item.currentPanel != null) {
+            item.currentPanel.refreshAvailableClis();
+        }
     }
 
     /**

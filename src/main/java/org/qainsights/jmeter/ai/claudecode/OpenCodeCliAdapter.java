@@ -4,6 +4,8 @@ import org.qainsights.jmeter.ai.utils.AiConfig;
 
 public class OpenCodeCliAdapter extends BaseCliAdapter {
 
+    public static final String PATH_KEY = "jmeter.ai.terminal.opencode.path";
+
     @Override
     public String getName() {
         return "OpenCode";
@@ -11,7 +13,7 @@ public class OpenCodeCliAdapter extends BaseCliAdapter {
 
     @Override
     public boolean detect() {
-        detectedPath = findOnPath("opencode");
+        detectedPath = findConfiguredOrOnPath("opencode", PATH_KEY);
         return detectedPath != null;
     }
 

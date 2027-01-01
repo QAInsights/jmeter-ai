@@ -72,12 +72,78 @@ public class ClaudeCodePanel extends JPanel {
         setPreferredSize(new Dimension(600, 600));
         setMinimumSize(new Dimension(400, 300));
 
-        availableClis = detectAvailableClis();
-        if (!availableClis.isEmpty()) {
-            selectedCli = availableClis.get(0);
-        }
+        // Detection spawns one process per CLI, so it must not run on the EDT.
+        availableClis = List.of();
+        add(createHeaderPanel(), BorderLayout.NORTH);
 
-        // Header panel
+        JLabel detecting = new JLabel("Detecting AI CLIs…", SwingConstants.CENTER);
+        detecting.setForeground(ThemeColors.secondaryText());
+        detecting.setFont(UiTokens.body(detecting.getFont()));
+        add(detecting, BorderLayout.CENTER);
+
+        detectAsync(false);
+    }
+
+    /**
+     * Re-detects CLIs in the background and updates the picker. A running session is left alone:
+     * newly enabled CLIs appear in the picker, and a disabled CLI keeps running until it is stopped.
+     * When the panel had no CLI at all and one is now available, the terminal is built and started.
+     */
+    public void refreshAvailableClis() {
+        detectAsync(true);
+    }
+
+    private void detectAsync(boolean refresh) {
+        new SwingWorker<List<AiCliAdapter>, Void>() {
+            @Override
+            protected List<AiCliAdapter> doInBackground() {
+                return detectAvailableClis();
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    applyDetectedClis(get(), refresh);
+                } catch (Exception ex) {
+                    log.warn("CLI detection failed", ex);
+                }
+            }
+        }.execute();
+    }
+
+    private void applyDetectedClis(List<AiCliAdapter> detected, boolean refresh) {
+        availableClis = detected;
+        if (selectedCli == null && !detected.isEmpty()) {
+            selectedCli = detected.get(0);
+        }
+        if (!refresh || terminalWidget == null) {
+            rebuildBody();
+            return;
+        }
+        // A session is running: refresh the picker in place and never touch the terminal.
+        if (cliComboBox != null) {
+            AiCliAdapter current = (AiCliAdapter) cliComboBox.getSelectedItem();
+            cliComboBox.removeAllItems();
+            for (AiCliAdapter adapter : detected) {
+                cliComboBox.addItem(adapter);
+            }
+            if (current != null) {
+                for (int i = 0; i < cliComboBox.getItemCount(); i++) {
+                    if (cliComboBox.getItemAt(i).getName().equals(current.getName())) {
+                        cliComboBox.setSelectedIndex(i);
+                        break;
+                    }
+                }
+            }
+        }
+        revalidate();
+        repaint();
+    }
+
+    /** Rebuilds header and body from the detected CLIs, starting a session when one is available. */
+    private void rebuildBody() {
+        removeAll();
+        cliComboBox = null;
         add(createHeaderPanel(), BorderLayout.NORTH);
 
         if (availableClis.isEmpty()) {
@@ -102,6 +168,8 @@ public class ClaudeCodePanel extends JPanel {
             // Start Claude Code in the terminal
             startClaudeCode();
         }
+        revalidate();
+        repaint();
     }
 
     public void focusTerminal() {
@@ -284,7 +352,8 @@ public class ClaudeCodePanel extends JPanel {
         String planPath = planFile == null ? null : planFile.getPath();
         File planDirectory = planFile != null && planFile.isFile() ? planFile.getParentFile() : null;
         String workingDirectory = planDirectory == null ? null : planDirectory.getPath();
-        String prompt = adapter == null ? null : buildSystemPrompt(TestPlanSerializer.serializeTestPlan(), planPath);
+        String prompt = adapter == null ? null
+                : buildSystemPrompt(adapter, TestPlanSerializer.serializeTestPlan(), planPath);
         new SwingWorker<Void, Void>() {
             @Override
             protected Void doInBackground() {
@@ -505,10 +574,10 @@ public class ClaudeCodePanel extends JPanel {
     /**
      * Builds the system prompt with test plan context.
      */
-    private String buildSystemPrompt(String testPlanContext, String testPlanFilePath) {
+    private String buildSystemPrompt(AiCliAdapter adapter, String testPlanContext, String testPlanFilePath) {
         StringBuilder sb = new StringBuilder();
 
-        sb.append(getDefaultPromptFromProperties()).append("\n");
+        sb.append(defaultPromptFor(adapter)).append("\n");
 
         if (testPlanFilePath != null && !testPlanFilePath.isEmpty()) {
             sb.append("IMPORTANT: The JMeter test plan file is located at: ").append(testPlanFilePath).append("\n");
@@ -559,12 +628,21 @@ public class ClaudeCodePanel extends JPanel {
         return sb.toString();
     }
 
-    private String getDefaultPromptFromProperties() {
-        String getPromptFromProperty = AiConfig.getProperty("jmeter.ai.terminal.claudecode.prompt", "");
-        if (getPromptFromProperty != null && !getPromptFromProperty.isEmpty()) {
+    /**
+     * The starter prompt for {@code adapter}. Each CLI reads its own
+     * {@code jmeter.ai.terminal.<cli>.prompt} key (derived from its enablement key); when unset,
+     * the built-in Feather Wand prompt is used, as before.
+     */
+    private static String defaultPromptFor(AiCliAdapter adapter) {
+        String enableKey = adapter.enablementProperty();
+        String promptKey = enableKey.endsWith(".enabled")
+                ? enableKey.substring(0, enableKey.length() - ".enabled".length()) + ".prompt"
+                : "";
+        String prompt = promptKey.isEmpty() ? "" : AiConfig.getProperty(promptKey, "");
+        if (prompt != null && !prompt.isEmpty()) {
             log.info("The (stripped for brevity) prompt is {}",
-                    getPromptFromProperty.substring(0, Math.min(25, getPromptFromProperty.length())));
-            return getPromptFromProperty;
+                    prompt.substring(0, Math.min(25, prompt.length())));
+            return prompt;
         }
 
         return """
