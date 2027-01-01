@@ -238,6 +238,12 @@ final class ChaosSetupPanel extends JPanel {
         }
     }
 
+    /** Removes apps loaded from a cluster whose connection is no longer current. */
+    void clearApps() {
+        app.removeAllItems();
+        showContainers();
+    }
+
     void showApps(List<ChaosApp> apps) {
         ChaosApp before = (ChaosApp) app.getSelectedItem();
         String wanted = !wantedApp.isEmpty() || before == null ? wantedApp : before.value();

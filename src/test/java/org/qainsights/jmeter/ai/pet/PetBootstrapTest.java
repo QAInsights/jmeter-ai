@@ -2,6 +2,8 @@ package org.qainsights.jmeter.ai.pet;
 
 import java.awt.GraphicsEnvironment;
 import java.io.IOException;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import javax.swing.JLayeredPane;
 import javax.swing.SwingUtilities;
@@ -95,6 +97,7 @@ class PetBootstrapTest {
         PetAnimator before = PetBootstrap.animator();
         PetTestMonitor monitor = sharedMonitor();
         monitor.testStarted();
+        Map<String, String> savedProperties = petPropertySnapshot();
         try {
             org.apache.jmeter.util.JMeterUtils.setProperty("jmeter.pet.enable", "true");
             org.apache.jmeter.util.JMeterUtils.setProperty("jmeter.pet.name", "glim");
@@ -109,7 +112,7 @@ class PetBootstrapTest {
             monitor.retire();
             monitor.testEnded();
             PetBootstrap.resetForTest();
-            org.apache.jmeter.util.JMeterUtils.setProperty("jmeter.pet.enable", "false");
+            restorePetProperties(savedProperties);
         }
     }
 
@@ -124,9 +127,10 @@ class PetBootstrapTest {
         assertTrue(PetBootstrap.start(PetConfig.parse("true", "quill", "1.0"),
                 name -> PetTestSupport.uniformSheet(4)));
         PetAnimator before = PetBootstrap.animator();
-        before.onBusyStarted();
+        PetBootstrap.setChatBusy(true);
         PetTestMonitor monitor = sharedMonitor();
         monitor.testStarted();
+        Map<String, String> savedProperties = petPropertySnapshot();
         try {
             org.apache.jmeter.util.JMeterUtils.setProperty("jmeter.pet.enable", "true");
             org.apache.jmeter.util.JMeterUtils.setProperty("jmeter.pet.name", "glim");
@@ -139,10 +143,30 @@ class PetBootstrapTest {
             assertNotSame(before, after, "the deferred pet is replaced before testEnded returns");
             assertTrue(after.isChatBusy(), "the replacement keeps the in-flight AI request state");
             assertEquals(PetState.REVIEW, after.currentState());
+            PetBootstrap.setChatBusy(false);
+            assertFalse(after.isChatBusy(), "the finish callback reaches the replacement animator");
         } finally {
             PetBootstrap.resetForTest();
-            org.apache.jmeter.util.JMeterUtils.setProperty("jmeter.pet.enable", "false");
+            restorePetProperties(savedProperties);
         }
+    }
+
+    private static Map<String, String> petPropertySnapshot() {
+        Map<String, String> saved = new LinkedHashMap<>();
+        for (String key : new String[] {"jmeter.pet.enable", "jmeter.pet.name", "jmeter.pet.scale"}) {
+            saved.put(key, org.apache.jmeter.util.JMeterUtils.getProperty(key));
+        }
+        return saved;
+    }
+
+    private static void restorePetProperties(Map<String, String> saved) {
+        saved.forEach((key, value) -> {
+            if (value == null) {
+                org.apache.jmeter.util.JMeterUtils.getJMeterProperties().remove(key);
+            } else {
+                org.apache.jmeter.util.JMeterUtils.setProperty(key, value);
+            }
+        });
     }
 
     private static PetTestMonitor sharedMonitor() throws Exception {

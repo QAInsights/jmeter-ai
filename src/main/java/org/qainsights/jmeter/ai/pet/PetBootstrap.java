@@ -42,6 +42,18 @@ public final class PetBootstrap {
         return sharedAnimator;
     }
 
+    /** Applies a chat activity callback to whichever animator is current under the bootstrap lock. */
+    public static synchronized void setChatBusy(boolean busy) {
+        if (sharedAnimator == null) {
+            return;
+        }
+        if (busy) {
+            sharedAnimator.onBusyStarted();
+        } else {
+            sharedAnimator.onBusyEnded();
+        }
+    }
+
     /** Idempotent entry point, called once from the plugin's menu creator. */
     public static synchronized void initialize() {
         if (initialized) {
@@ -95,17 +107,20 @@ public final class PetBootstrap {
 
     /** Called after a tracked run ends, so a deferred pet change can replace the monitor. */
     static void runEnded(PetTestMonitor monitor) {
-        final PetConfig next;
         synchronized (PetBootstrap.class) {
             if (pendingConfig == null || monitor != sharedMonitor) {
                 return;
             }
-            next = pendingConfig;
-            pendingConfig = null;
         }
         Runnable replace = () -> {
             synchronized (PetBootstrap.class) {
-                if (monitor == sharedMonitor) {
+                if (monitor != sharedMonitor || pendingConfig == null) {
+                    return;
+                }
+                PetConfig next = pendingConfig;
+                pendingConfig = null;
+                PetConfig current = PetConfig.fromJMeterProperties();
+                if (sameConfig(next, current)) {
                     restart(next, PetSpriteSheet::load);
                 }
             }
@@ -124,6 +139,12 @@ public final class PetBootstrap {
         } catch (InvocationTargetException e) {
             log.warn("Pet restart after the test run failed: {}", e.getCause());
         }
+    }
+
+    private static boolean sameConfig(PetConfig left, PetConfig right) {
+        return left.isEnabled() == right.isEnabled()
+                && left.getPetName().equals(right.getPetName())
+                && left.getScale() == right.getScale();
     }
 
     /** Replaces the running pet, preserving an in-flight chat review state. Caller holds the class lock. */

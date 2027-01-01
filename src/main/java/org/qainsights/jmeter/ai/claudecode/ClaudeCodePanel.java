@@ -60,6 +60,8 @@ public class ClaudeCodePanel extends JPanel {
     private long detectionGeneration;
     /** True while the CLI picker is being rebuilt, so that does not restart the session. */
     private boolean suppressCliSelection;
+    /** Restart was requested while detection must first choose an enabled CLI. */
+    private boolean startAfterDetection;
     private boolean shuttingDown;
     private Timer fileWatchTimer;
     private volatile JMeterActionBridge actionBridge;
@@ -123,12 +125,22 @@ public class ClaudeCodePanel extends JPanel {
 
     private void applyDetectedClis(List<AiCliAdapter> detected) {
         availableClis = detected;
-        if (selectedCli == null && !detected.isEmpty()) {
-            selectedCli = detected.get(0);
+        if (selectedCli == null) {
+            selectedCli = detected.stream()
+                    .filter(AiCliAdapter::isEnabled)
+                    .findFirst()
+                    .orElse(null);
         }
+        boolean restartAfterDetection = startAfterDetection;
+        startAfterDetection = false;
         // A terminal already exists: a late or overlapping detection must only refresh the
-        // picker. Rebuilding here would start a second PTY and leave the first one running.
+        // picker. Rebuilding a live terminal would start a second PTY and leave the first one
+        // running; restartAfterDetection means Stop already ended that session.
         if (terminalWidget != null) {
+            if (restartAfterDetection && selectedCli != null) {
+                rebuildBody();
+                return;
+            }
             refreshPicker(detected);
             revalidate();
             repaint();
@@ -601,6 +613,13 @@ public class ClaudeCodePanel extends JPanel {
             detectAsync();
             return;
         }
+        if (selectedCli == null || !selectedCli.isEnabled()) {
+            // Stop invalidates any in-flight detection. Detect again so Restart cannot carry a
+            // disabled adapter into the new terminal or leave an enabled CLI unselected.
+            startAfterDetection = true;
+            detectAsync();
+            return;
+        }
         long generation = sessionGeneration;
         // Small delay to let the old process die
         Timer timer = new Timer(500, e -> {
@@ -712,6 +731,7 @@ public class ClaudeCodePanel extends JPanel {
      */
     public void stopClaudeCode() {
         detectionGeneration++;
+        startAfterDetection = false;
         synchronized (sessionLock) {
             long generation = ++sessionGeneration;
             cleanupSession();
@@ -736,7 +756,10 @@ public class ClaudeCodePanel extends JPanel {
         if (stillAvailable) {
             return;
         }
-        selectedCli = availableClis.isEmpty() ? null : availableClis.get(0);
+        selectedCli = availableClis.stream()
+                .filter(AiCliAdapter::isEnabled)
+                .findFirst()
+                .orElse(null);
         refreshPicker(availableClis);
     }
 

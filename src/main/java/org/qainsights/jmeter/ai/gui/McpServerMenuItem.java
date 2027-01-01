@@ -157,6 +157,11 @@ public class McpServerMenuItem extends JMenuItem {
             FeatherWandMcpServer.addStateListener(stateListener);
             addWindowListener(new java.awt.event.WindowAdapter() {
                 @Override
+                public void windowActivated(java.awt.event.WindowEvent event) {
+                    refresh();
+                }
+
+                @Override
                 public void windowClosed(java.awt.event.WindowEvent event) {
                     FeatherWandMcpServer.removeStateListener(stateListener);
                 }

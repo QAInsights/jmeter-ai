@@ -457,7 +457,8 @@ final class ChaosTestDialog extends DsDialog {
         }
         ChaosPolicy now = ChaosPolicy.fromProperties();
         String kubectl = AiConfig.getProperty(ChaosMesh.KUBECTL_KEY, "").trim();
-        if (!now.equals(policy) || !kubectl.equals(meshKubectl)) {
+        boolean kubectlChanged = !kubectl.equals(meshKubectl);
+        if (!now.equals(policy) || kubectlChanged) {
             List<String> before = policy.namespaces().stream().sorted().toList();
             policy = now;
             meshKubectl = kubectl;
@@ -469,9 +470,19 @@ final class ChaosTestDialog extends DsDialog {
             if (!after.equals(before)) {
                 setup.setNamespaces(after);
             }
+            if (kubectlChanged) {
+                // A different kubectl binary can select a different cluster/configuration. Apps
+                // from the old connection are invalid until detection and loading complete.
+                context = "";
+                setup.clearApps();
+            }
         }
         if (!policy.enabled() || policy.namespaces().isEmpty()) {
             show(View.OFF);
+            return false;
+        }
+        if (kubectlChanged) {
+            checkCluster();
             return false;
         }
         return true;

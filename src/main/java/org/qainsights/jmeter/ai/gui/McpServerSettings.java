@@ -132,6 +132,14 @@ final class McpServerSettings {
         org.qainsights.jmeter.ai.gui.ds.DsCheckBox box = new org.qainsights.jmeter.ai.gui.ds.DsCheckBox();
         box.getAccessibleContext().setAccessibleName("Start with JMeter");
         box.setSelected(SettingsControls.readBoolean(FeatherWandMcpServer.ENABLED_KEY, false));
+        if (dialog instanceof Window window) {
+            window.addWindowListener(new WindowAdapter() {
+                @Override
+                public void windowActivated(WindowEvent event) {
+                    box.setSelected(SettingsControls.readBoolean(FeatherWandMcpServer.ENABLED_KEY, false));
+                }
+            });
+        }
         box.addActionListener(event -> {
             boolean enabled = box.isSelected();
             if (McpServerMenuItem.saveAutoStartPreference(enabled, propertiesPath)) {
