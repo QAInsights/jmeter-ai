@@ -83,16 +83,27 @@ public final class PetBootstrap {
      * so a change takes effect without a JMeter restart.
      */
     public static void applyConfig() {
-        applyConfig(false);
+        applyConfig(false, null);
     }
 
     /** Reloads the live pet even when its saved configuration values are unchanged. */
     public static void reloadConfig() {
-        applyConfig(true);
+        applyConfig(true, null);
     }
 
-    private static synchronized void applyConfig(boolean forceReload) {
+    /** Applies the live configuration using an already validated custom sheet when it matches. */
+    public static void applyConfig(PetSpriteSheet preloadedCustomSheet) {
+        applyConfig(false, preloadedCustomSheet);
+    }
+
+    /** Reloads the live pet using an already validated custom sheet when it matches. */
+    public static void reloadConfig(PetSpriteSheet preloadedCustomSheet) {
+        applyConfig(true, preloadedCustomSheet);
+    }
+
+    private static synchronized void applyConfig(boolean forceReload, PetSpriteSheet preloadedCustomSheet) {
         PetConfig config = PetConfig.fromJMeterProperties();
+        SheetLoader sheetLoader = sheetLoader(preloadedCustomSheet, config.getCustomPath());
         boolean running = sharedAnimator != null;
         boolean sameConfig = !forceReload && running && runningConfig != null
                 && runningConfig.getPetName().equals(config.getPetName())
@@ -100,14 +111,14 @@ public final class PetBootstrap {
                 && runningConfig.getScale() == config.getScale();
         try {
             if (config.isEnabled() && !running) {
-                start(config, PetSpriteSheet::load);
+                start(config, sheetLoader);
             } else if (config.isEnabled() && !sameConfig) {
                 if (sharedMonitor != null && sharedMonitor.isRunActive()) {
                     pendingConfig = config;
                     log.info("Pet change waits until the current test run ends.");
                     return;
                 }
-                restart(config, PetSpriteSheet::load);
+                restart(config, sheetLoader);
             } else if (config.isEnabled() && sameConfig) {
                 // Reverting to the running pet cancels a change deferred earlier in this run.
                 pendingConfig = null;
@@ -197,6 +208,18 @@ public final class PetBootstrap {
     /** Loads the spritesheet selected by a pet configuration; indirection point for tests. */
     interface SheetLoader {
         PetSpriteSheet load(PetConfig config) throws IOException;
+    }
+
+    private static SheetLoader sheetLoader(PetSpriteSheet preloadedCustomSheet, String preloadedPath) {
+        if (preloadedCustomSheet == null) {
+            return PetSpriteSheet::load;
+        }
+        return config -> {
+            if (config.isCustom() && config.getCustomPath().equals(preloadedPath)) {
+                return preloadedCustomSheet;
+            }
+            return PetSpriteSheet.load(config);
+        };
     }
 
     private static PetSpriteSheet loadSheet(PetConfig config, SheetLoader sheetLoader) throws IOException {

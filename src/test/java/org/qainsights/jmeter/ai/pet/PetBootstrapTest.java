@@ -178,6 +178,37 @@ class PetBootstrapTest {
     }
 
     @Test
+    void shouldUsePrevalidatedSheet_when_applyingCustomConfig() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        if (org.apache.jmeter.util.JMeterUtils.getJMeterProperties() == null) {
+            java.nio.file.Path props = java.nio.file.Files.createTempFile("pet-bootstrap", ".properties");
+            org.apache.jmeter.util.JMeterUtils.loadJMeterProperties(props.toString());
+        }
+        PetBootstrap.resetForTest();
+        Map<String, String> savedProperties = petPropertySnapshot();
+        try {
+            org.apache.jmeter.util.JMeterUtils.setProperty("jmeter.pet.enable", "true");
+            org.apache.jmeter.util.JMeterUtils.setProperty("jmeter.pet.name", "custom");
+            org.apache.jmeter.util.JMeterUtils.setProperty("jmeter.pet.scale", "1.0");
+            org.apache.jmeter.util.JMeterUtils.setProperty(PetConfig.CUSTOM_PATH_PROPERTY, "/missing/atlas.png");
+            PetSpriteSheet preloaded = PetSpriteSheet.fromImage(
+                    PetTestSupport.atlasWithFrameCounts(3, 3, 3, 3, 0, 3, 3, 3, 3));
+
+            PetBootstrap.applyConfig(preloaded);
+            PetAnimator animator = PetBootstrap.animator();
+            assertNotNull(animator, "the prevalidated sheet starts without reading the missing path");
+            synchronized (animator) {
+                animator.onBusyStarted();
+                assertEquals(PetState.REVIEW, animator.currentState(),
+                        "the prevalidated sheet has no jumping row, so review starts immediately");
+            }
+        } finally {
+            PetBootstrap.resetForTest();
+            restorePetProperties(savedProperties);
+        }
+    }
+
+    @Test
     void shouldRestartLivePet_when_customAtlasReloadIsRequested() throws Exception {
         assumeFalse(GraphicsEnvironment.isHeadless());
         if (org.apache.jmeter.util.JMeterUtils.getJMeterProperties() == null) {

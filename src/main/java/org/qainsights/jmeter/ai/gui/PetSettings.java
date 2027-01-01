@@ -107,19 +107,19 @@ final class PetSettings {
                 return;
             }
             if (customActive) {
-                String error = validateCustomAtlas(value);
-                if (error != null) {
-                    DsToast.error(dialog, error);
+                ValidatedAtlas validation = validateCustomAtlas(value);
+                if (validation.error() != null) {
+                    DsToast.error(dialog, validation.error());
                     return;
                 }
-                PetBootstrap.reloadConfig();
+                PetBootstrap.reloadConfig(validation.sheet());
                 return;
             }
         }
-        String error = validateCustomAtlas(value);
-        if (error != null) {
+        ValidatedAtlas validation = validateCustomAtlas(value);
+        if (validation.error() != null) {
             field.setText(configured);
-            DsToast.error(dialog, error);
+            DsToast.error(dialog, validation.error());
             return;
         }
 
@@ -133,7 +133,7 @@ final class PetSettings {
         if (SettingsControls.save(dialog, propertiesPath, values)) {
             petChoice.setSelectedItem(values.getOrDefault(NAME_KEY,
                     SettingsControls.read(NAME_KEY, PetConfig.DEFAULT_PET).trim()));
-            PetBootstrap.applyConfig();
+            PetBootstrap.applyConfig(validation.sheet());
         } else {
             field.setText(configured);
         }
@@ -147,21 +147,23 @@ final class PetSettings {
         if (path.isEmpty()) {
             return "Choose a custom pet atlas PNG first.";
         }
-        return validateCustomAtlas(path);
+        return validateCustomAtlas(path).error();
     }
 
-    private static String validateCustomAtlas(String value) {
+    private static ValidatedAtlas validateCustomAtlas(String value) {
         if (value.isEmpty()) {
-            return null;
+            return new ValidatedAtlas(null, null);
         }
         try {
-            PetSpriteSheet.validateCustomAtlas(value);
-            return null;
+            return new ValidatedAtlas(null, PetSpriteSheet.loadCustom(value));
         } catch (IOException e) {
-            return e.getMessage();
+            return new ValidatedAtlas(e.getMessage(), null);
         } catch (RuntimeException e) {
-            return "Pet atlas could not be validated.";
+            return new ValidatedAtlas("Pet atlas could not be validated.", null);
         }
+    }
+
+    private record ValidatedAtlas(String error, PetSpriteSheet sheet) {
     }
 
     private static String capitalize(String name) {
