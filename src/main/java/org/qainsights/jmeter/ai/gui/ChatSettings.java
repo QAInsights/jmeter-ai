@@ -16,7 +16,7 @@ final class ChatSettings {
     static List<SettingsDialog.Setting> extraRows(Component dialog, Path propertiesPath) {
         return List.of(
                 new SettingsDialog.Setting(SettingsDialog.Section.CHAT, "Include plan outline",
-                        "Attach a live outline of the open test plan to the first message of a chat.",
+                        "Attach a live outline of the open test plan to each chat request.",
                         "plan outline context attach tree structure",
                         SettingsControls.toggle(dialog, propertiesPath, PLAN_OUTLINE_KEY, true,
                                 TelemetryFeature.PREF_PLAN_OUTLINE_ON, TelemetryFeature.PREF_PLAN_OUTLINE_OFF,

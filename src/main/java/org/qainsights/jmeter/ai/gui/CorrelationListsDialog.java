@@ -6,9 +6,12 @@ import java.awt.FlowLayout;
 import java.awt.Window;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 import javax.swing.BorderFactory;
@@ -106,6 +109,7 @@ final class CorrelationListsDialog extends DsDialog {
     }
 
     private static JComponent section(String title, String hint, JTextArea area) {
+        area.getAccessibleContext().setAccessibleName(title);
         JPanel panel = new JPanel(new BorderLayout(0, UiTokens.SPACE_1));
         panel.setOpaque(false);
         panel.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -166,6 +170,7 @@ final class CorrelationListsDialog extends DsDialog {
     static String validateCustoms(String text, List<CustomLine> out) {
         out.clear();
         int lineNumber = 0;
+        Set<String> names = new HashSet<>();
         for (String raw : text.split("\\r?\\n")) {
             lineNumber++;
             String line = raw.trim();
@@ -177,12 +182,16 @@ final class CorrelationListsDialog extends DsDialog {
                 return "Line " + lineNumber + ": write custom patterns as name::regex, "
                         + "for example orderRef::ORD-[0-9]+.";
             }
+            String name = parts[0].trim();
+            if (!names.add(name.toLowerCase(Locale.ROOT))) {
+                return "Line " + lineNumber + ": \"" + name + "\" is already used. Each pattern needs its own name.";
+            }
             try {
                 Pattern.compile(parts[1].trim());
             } catch (PatternSyntaxException ex) {
                 return "Line " + lineNumber + ": the regex does not compile: " + ex.getDescription();
             }
-            out.add(new CustomLine(parts[0].trim(), parts[1].trim()));
+            out.add(new CustomLine(name, parts[1].trim()));
         }
         if (out.size() > CorrelationConfig.MAX_CUSTOM_PATTERNS) {
             return "At most " + CorrelationConfig.MAX_CUSTOM_PATTERNS + " custom patterns are kept.";

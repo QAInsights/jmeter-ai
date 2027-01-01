@@ -56,6 +56,10 @@ public class ClaudeCodePanel extends JPanel {
     private final AtomicReference<PtyProcess> contextWriteProcess = new AtomicReference<>();
     private final Object sessionLock = new Object();
     private volatile long sessionGeneration;
+    /** Bumped when a detection result must be ignored, including after Stop. */
+    private long detectionGeneration;
+    /** True while the CLI picker is being rebuilt, so that does not restart the session. */
+    private boolean suppressCliSelection;
     private boolean shuttingDown;
     private Timer fileWatchTimer;
     private volatile JMeterActionBridge actionBridge;
@@ -81,7 +85,7 @@ public class ClaudeCodePanel extends JPanel {
         detecting.setFont(UiTokens.body(detecting.getFont()));
         add(detecting, BorderLayout.CENTER);
 
-        detectAsync(false);
+        detectAsync();
     }
 
     /**
@@ -90,10 +94,11 @@ public class ClaudeCodePanel extends JPanel {
      * When the panel had no CLI at all and one is now available, the terminal is built and started.
      */
     public void refreshAvailableClis() {
-        detectAsync(true);
+        detectAsync();
     }
 
-    private void detectAsync(boolean refresh) {
+    private void detectAsync() {
+        long generation = ++detectionGeneration;
         new SwingWorker<List<AiCliAdapter>, Void>() {
             @Override
             protected List<AiCliAdapter> doInBackground() {
@@ -102,30 +107,57 @@ public class ClaudeCodePanel extends JPanel {
 
             @Override
             protected void done() {
+                if (generation != detectionGeneration) {
+                    return;
+                }
                 try {
-                    applyDetectedClis(get(), refresh);
+                    applyDetectedClis(get());
                 } catch (Exception ex) {
-                    log.warn("CLI detection failed", ex);
+                    if (generation == detectionGeneration) {
+                        log.warn("CLI detection failed", ex);
+                    }
                 }
             }
         }.execute();
     }
 
-    private void applyDetectedClis(List<AiCliAdapter> detected, boolean refresh) {
+    private void applyDetectedClis(List<AiCliAdapter> detected) {
         availableClis = detected;
         if (selectedCli == null && !detected.isEmpty()) {
             selectedCli = detected.get(0);
         }
-        if (!refresh || terminalWidget == null) {
-            rebuildBody();
+        // A terminal already exists: a late or overlapping detection must only refresh the
+        // picker. Rebuilding here would start a second PTY and leave the first one running.
+        if (terminalWidget != null) {
+            refreshPicker(detected);
+            revalidate();
+            repaint();
             return;
         }
-        // A session is running: refresh the picker in place and never touch the terminal.
-        if (cliComboBox != null) {
-            AiCliAdapter current = (AiCliAdapter) cliComboBox.getSelectedItem();
+        rebuildBody();
+    }
+
+    /**
+     * Replaces the picker contents without firing a selection change. The running CLI stays
+     * selected even when it was just disabled, until the user stops that session.
+     */
+    private void refreshPicker(List<AiCliAdapter> detected) {
+        if (cliComboBox == null) {
+            return;
+        }
+        AiCliAdapter current = selectedCli != null ? selectedCli : (AiCliAdapter) cliComboBox.getSelectedItem();
+        suppressCliSelection = true;
+        try {
             cliComboBox.removeAllItems();
+            boolean found = false;
             for (AiCliAdapter adapter : detected) {
                 cliComboBox.addItem(adapter);
+                if (current != null && adapter.getName().equals(current.getName())) {
+                    found = true;
+                }
+            }
+            if (current != null && !found) {
+                cliComboBox.addItem(current);
             }
             if (current != null) {
                 for (int i = 0; i < cliComboBox.getItemCount(); i++) {
@@ -135,9 +167,9 @@ public class ClaudeCodePanel extends JPanel {
                     }
                 }
             }
+        } finally {
+            suppressCliSelection = false;
         }
-        revalidate();
-        repaint();
     }
 
     /** Rebuilds header and body from the detected CLIs, starting a session when one is available. */
@@ -228,8 +260,11 @@ public class ClaudeCodePanel extends JPanel {
                 cliComboBox.setSelectedItem(selectedCli);
             }
             cliComboBox.addActionListener(e -> {
+                if (suppressCliSelection) {
+                    return;
+                }
                 AiCliAdapter newSelected = (AiCliAdapter) cliComboBox.getSelectedItem();
-                if (newSelected != null && !newSelected.equals(selectedCli)) {
+                if (newSelected != null && !sameCli(newSelected, selectedCli)) {
                     selectedCli = newSelected;
                     restartClaudeCode();
                 }
@@ -333,6 +368,13 @@ public class ClaudeCodePanel extends JPanel {
                 text, org.qainsights.jmeter.ai.gui.ds.DsButton.Kind.OUTLINED).compact();
         button.setToolTipText(tooltip);
         return button;
+    }
+
+    private static boolean sameCli(AiCliAdapter left, AiCliAdapter right) {
+        if (left == right) {
+            return true;
+        }
+        return left != null && right != null && left.getName().equals(right.getName());
     }
 
     /**
@@ -663,6 +705,7 @@ public class ClaudeCodePanel extends JPanel {
      * Stops the Claude Code process.
      */
     public void stopClaudeCode() {
+        detectionGeneration++;
         synchronized (sessionLock) {
             long generation = ++sessionGeneration;
             cleanupSession();
@@ -674,6 +717,7 @@ public class ClaudeCodePanel extends JPanel {
     }
 
     void stopForShutdown() {
+        detectionGeneration++;
         synchronized (sessionLock) {
             shuttingDown = true;
             sessionGeneration++;

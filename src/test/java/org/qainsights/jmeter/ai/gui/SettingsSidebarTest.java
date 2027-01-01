@@ -3,6 +3,7 @@ package org.qainsights.jmeter.ai.gui;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Properties;
 
 import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JLabel;
@@ -40,12 +41,15 @@ class SettingsSidebarTest {
         if (JMeterUtils.getJMeterProperties() == null) {
             JMeterUtils.loadJMeterProperties(props.toString());
         }
-        // Writes land in the temp file, and Reduce Motion makes the width transition synchronous.
-        JMeterUtils.getJMeterProperties().put("user.properties", props.toString());
-        JMeterUtils.getJMeterProperties().put(MotionTokens.REDUCE_MOTION_KEY, "true");
-        JMeterUtils.getJMeterProperties().remove(SettingsDialog.SIDEBAR_WIDTH_KEY);
-        JMeterUtils.getJMeterProperties().remove(SettingsDialog.SIDEBAR_COLLAPSED_KEY);
+        Properties jmeterProperties = JMeterUtils.getJMeterProperties();
+        Properties snapshot = new Properties();
+        snapshot.putAll(jmeterProperties);
         try {
+            // Writes land in the temp file, and Reduce Motion makes the width transition synchronous.
+            jmeterProperties.put("user.properties", props.toString());
+            jmeterProperties.put(MotionTokens.REDUCE_MOTION_KEY, "true");
+            jmeterProperties.remove(SettingsDialog.SIDEBAR_WIDTH_KEY);
+            jmeterProperties.remove(SettingsDialog.SIDEBAR_COLLAPSED_KEY);
             javax.swing.SwingUtilities.invokeAndWait(() -> {
                 JCheckBoxMenuItem telemetry = new JCheckBoxMenuItem("Send anonymous usage telemetry", true);
                 List<SettingsDialog.Setting> settings = new java.util.ArrayList<>(
@@ -86,12 +90,8 @@ class SettingsSidebarTest {
             assertTrue(saved.contains("jmeter.ai.ui.settings.sidebar.collapsed=false"),
                     "the last toggle wins in user.properties");
         } finally {
-            if (JMeterUtils.getJMeterProperties() != null) {
-                JMeterUtils.getJMeterProperties().remove("user.properties");
-                JMeterUtils.getJMeterProperties().remove(MotionTokens.REDUCE_MOTION_KEY);
-                JMeterUtils.getJMeterProperties().remove(SettingsDialog.SIDEBAR_WIDTH_KEY);
-                JMeterUtils.getJMeterProperties().remove(SettingsDialog.SIDEBAR_COLLAPSED_KEY);
-            }
+            jmeterProperties.clear();
+            jmeterProperties.putAll(snapshot);
         }
     }
 }

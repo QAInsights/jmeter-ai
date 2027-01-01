@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Properties;
+import org.apache.jmeter.util.JMeterUtils;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.qainsights.jmeter.ai.utils.UserPropertiesWriter;
@@ -65,20 +66,40 @@ class CorrelationListsDialogTest {
     }
 
     @Test
+    void should_rejectDuplicateCustomPatternNames() {
+        String error = CorrelationListsDialog.validateCustoms(
+                "orderRef::ORD-[0-9]+\nOrderRef::X", new ArrayList<>());
+        assertNotNull(error);
+        assertTrue(error.contains("already used"));
+    }
+
+    @Test
     void should_keepRegexBackslashesIntact_when_savedAndReloaded() throws Exception {
         Path props = tempDir.resolve("user.properties");
         Files.writeString(props, "");
         String regex = "\\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}\\b";
+        String key = "jmeter.ai.correlation.custom.1";
+        String previous = JMeterUtils.getJMeterProperties() == null ? null : JMeterUtils.getProperty(key);
         LinkedHashMap<String, String> values = new LinkedHashMap<>();
-        values.put("jmeter.ai.correlation.custom.1", "uuid::" + regex);
-        UserPropertiesWriter.apply(props, values);
+        values.put(key, "uuid::" + regex);
+        try {
+            UserPropertiesWriter.apply(props, values);
 
-        // JMeter loads user.properties with java.util.Properties escape processing.
-        Properties reloaded = new Properties();
-        try (InputStream in = Files.newInputStream(props)) {
-            reloaded.load(in);
+            // JMeter loads user.properties with java.util.Properties escape processing.
+            Properties reloaded = new Properties();
+            try (InputStream in = Files.newInputStream(props)) {
+                reloaded.load(in);
+            }
+            assertEquals("uuid::" + regex, reloaded.getProperty(key),
+                    "regex backslashes must survive a save and reload unchanged");
+        } finally {
+            if (JMeterUtils.getJMeterProperties() != null) {
+                if (previous == null) {
+                    JMeterUtils.getJMeterProperties().remove(key);
+                } else {
+                    JMeterUtils.setProperty(key, previous);
+                }
+            }
         }
-        assertEquals("uuid::" + regex, reloaded.getProperty("jmeter.ai.correlation.custom.1"),
-                "regex backslashes must survive a save and reload unchanged");
     }
 }

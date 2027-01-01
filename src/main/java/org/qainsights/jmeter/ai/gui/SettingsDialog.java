@@ -39,6 +39,7 @@ import javax.swing.BoxLayout;
 import javax.swing.Icon;
 import javax.swing.JCheckBox;
 import javax.swing.JCheckBoxMenuItem;
+import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JList;
@@ -54,6 +55,7 @@ import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 import javax.swing.ToolTipManager;
+import javax.swing.text.JTextComponent;
 import javax.swing.UIManager;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
@@ -403,14 +405,44 @@ final class SettingsDialog extends DsDialog {
     }
 
     private void persistSidebar() {
+        java.util.LinkedHashMap<String, String> values = new java.util.LinkedHashMap<>();
+        values.put(SIDEBAR_WIDTH_KEY, Integer.toString(sidebarWidth));
+        values.put(SIDEBAR_COLLAPSED_KEY, Boolean.toString(sidebarCollapsed));
         try {
-            java.util.LinkedHashMap<String, String> values = new java.util.LinkedHashMap<>();
-            values.put(SIDEBAR_WIDTH_KEY, Integer.toString(sidebarWidth));
-            values.put(SIDEBAR_COLLAPSED_KEY, Boolean.toString(sidebarCollapsed));
             UserPropertiesWriter.apply(UserPropertiesWriter.resolve(), values);
         } catch (Exception ex) {
-            log.debug("Could not save the settings sidebar preference", ex);
+            UserPropertiesWriter.applyInMemory(values);
+            log.warn("Could not save the settings sidebar preference", ex);
         }
+    }
+
+    /**
+     * Gives an unnamed checkbox, combo or text control the row title, so a screen reader can
+     * tell rows apart when the visible title is a separate label.
+     */
+    private static boolean nameControl(Component component, String title) {
+        if (!(component instanceof JComponent widget) || title == null || title.isBlank()) {
+            return false;
+        }
+        if (widget instanceof JCheckBox || widget instanceof JComboBox<?> || widget instanceof JTextComponent) {
+            String current = widget.getAccessibleContext().getAccessibleName();
+            String ownText = widget instanceof JCheckBox box ? box.getText()
+                    : widget instanceof JComboBox<?> combo && combo.getSelectedItem() != null
+                    ? String.valueOf(combo.getSelectedItem())
+                    : null;
+            if (current == null || current.isBlank() || current.equals(ownText)) {
+                widget.getAccessibleContext().setAccessibleName(title);
+            }
+            return true;
+        }
+        if (component instanceof Container container) {
+            for (Component child : container.getComponents()) {
+                if (nameControl(child, title)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static int loadSidebarWidth() {
@@ -877,6 +909,7 @@ final class SettingsDialog extends DsDialog {
             };
             preference.setOpaque(false);
             preference.add(words, BorderLayout.CENTER);
+            nameControl(setting.control(), setting.title());
             preference.add(control, BorderLayout.EAST);
             add(preference, BorderLayout.CENTER);
         }

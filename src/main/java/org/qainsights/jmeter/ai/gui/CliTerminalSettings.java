@@ -106,13 +106,25 @@ final class CliTerminalSettings {
         rows.add(new SettingsDialog.Setting(SettingsDialog.Section.CLI_TERMINAL, "CJK font fallback",
                 "Pick a CJK-capable font when the configured one cannot display CJK characters.",
                 "cjk chinese japanese korean font glyphs fallback",
-                SettingsControls.toggle(dialog, propertiesPath, CJK_FALLBACK_KEY, true,
+                SettingsControls.toggle(dialog, propertiesPath, CJK_FALLBACK_KEY, cjkFallbackShownByDefault(),
                         TelemetryFeature.PREF_CJK_FALLBACK_ON, TelemetryFeature.PREF_CJK_FALLBACK_OFF, null)));
         rows.add(new SettingsDialog.Setting(SettingsDialog.Section.CLI_TERMINAL, "Terminal panel",
                 "Run AI CLIs against the open test plan. Opens instead of Settings.",
                 "open terminal panel claude code copilot codex opencode grok antigravity",
                 SettingsDialog.navigationButton("Open…", dialog, ClaudeCodeMenuItem::openOrFocusTerminal)));
         return rows;
+    }
+
+    /**
+     * Matches {@code DarkTerminalSettingsProvider}: with no explicit fallback property, fallback
+     * is on only when the user has not chosen a font family.
+     */
+    static boolean cjkFallbackShownByDefault() {
+        String family = org.qainsights.jmeter.ai.utils.AiConfig.getProperty(FONT_FAMILY_KEY, "");
+        if (family == null || family.isBlank()) {
+            family = org.qainsights.jmeter.ai.utils.AiConfig.getProperty("jmeter.ai.terminal.font", "");
+        }
+        return family == null || family.isBlank();
     }
 
     /** Fills each status label once background detection finishes. */

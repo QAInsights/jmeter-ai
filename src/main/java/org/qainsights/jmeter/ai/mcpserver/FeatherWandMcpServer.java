@@ -13,6 +13,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import javax.swing.SwingUtilities;
 
 /** Starts and stops the one MCP server that runs inside the JMeter GUI. */
 public final class FeatherWandMcpServer {
@@ -24,6 +27,7 @@ public final class FeatherWandMcpServer {
     public static final int DEFAULT_PORT = 7397;
 
     private static McpHttpServer running;
+    private static final List<Runnable> stateListeners = new CopyOnWriteArrayList<>();
 
     private FeatherWandMcpServer() {
     }
@@ -49,6 +53,7 @@ public final class FeatherWandMcpServer {
             running = McpHttpServer.start(configuredPort(), token, protocol);
             Telemetry.record(TelemetryFeature.MCP_SERVER_START);
             log.info("Feather Wand MCP server listening on {}", url(running.port()));
+            fireStateChanged();
         }
         return url(running.port());
     }
@@ -68,7 +73,19 @@ public final class FeatherWandMcpServer {
             running.close();
             running = null;
             log.info("Feather Wand MCP server stopped");
+            fireStateChanged();
         }
+    }
+
+    /** Notified on the Swing thread after the server starts or stops. */
+    public static void addStateListener(Runnable listener) {
+        if (listener != null) {
+            stateListeners.add(listener);
+        }
+    }
+
+    public static void removeStateListener(Runnable listener) {
+        stateListeners.remove(listener);
     }
 
     public static synchronized boolean isRunning() {
@@ -113,6 +130,16 @@ public final class FeatherWandMcpServer {
 
     static String url(int port) {
         return "http://127.0.0.1:" + port + McpHttpServer.PATH;
+    }
+
+    private static void fireStateChanged() {
+        for (Runnable listener : stateListeners) {
+            if (SwingUtilities.isEventDispatchThread()) {
+                listener.run();
+            } else {
+                SwingUtilities.invokeLater(listener);
+            }
+        }
     }
 
     private static ToolConfirmationGate destructiveGate() {

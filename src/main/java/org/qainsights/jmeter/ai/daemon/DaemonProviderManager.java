@@ -312,11 +312,10 @@ public final class DaemonProviderManager {
         String persistenceWarning = null;
         if (!values.isEmpty()) {
             try {
-                UserPropertiesWriter.apply(userPropertiesPath, values);
+                UserPropertiesWriter.applyKeepingSession(userPropertiesPath, values);
             } catch (IOException e) {
-                // Deliberate session-only fallback: apply in memory so live clients stay
-                // consistent, and report that the save did not reach the file.
-                UserPropertiesWriter.applyInMemory(values);
+                // The session-only values were applied inside the writer's lock, before it
+                // released that lock, so a newer successful save cannot be overwritten here.
                 persisted = false;
                 persistenceWarning = "Applied for this session only (could not write "
                         + userPropertiesPath + ": " + e.getMessage() + ")";

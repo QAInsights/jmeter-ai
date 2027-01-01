@@ -2,6 +2,8 @@ package org.qainsights.jmeter.ai.gui;
 
 import java.awt.Component;
 import java.awt.Window;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -26,6 +28,8 @@ public final class SettingsLauncher {
     private static final Logger log = LoggerFactory.getLogger(SettingsLauncher.class);
 
     private static SettingsDialog current;
+    /** The chat panel, if any, that the open dialog was built for. */
+    private static Component currentParent;
 
     private SettingsLauncher() {
     }
@@ -40,19 +44,50 @@ public final class SettingsLauncher {
      * on it; {@code section} pre-selects a section, or null for the first.
      */
     public static void open(Window owner, Component dialogParent, SettingsDialog.Section section) {
-        if (current != null && current.isShowing()) {
+        if (current != null && current.isShowing() && currentParent == dialogParent) {
             current.toFront();
             if (section != null) {
                 current.selectSection(section);
             }
             return;
         }
-        Component parent = dialogParent;
-        current = new SettingsDialog(owner, dialog -> rows(parent, dialog));
-        if (section != null) {
-            current.selectSection(section);
+        if (current != null) {
+            SettingsDialog previous = current;
+            current = null;
+            currentParent = null;
+            previous.dispose();
         }
-        current.setVisible(true);
+        Component parent = dialogParent;
+        SettingsDialog opened = new SettingsDialog(owner, dialog -> rows(parent, dialog));
+        opened.addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowClosed(WindowEvent event) {
+                if (current == opened) {
+                    current = null;
+                    currentParent = null;
+                }
+            }
+        });
+        current = opened;
+        currentParent = dialogParent;
+        if (section != null) {
+            opened.selectSection(section);
+        }
+        opened.setVisible(true);
+    }
+
+    /** Runs {@code action} when the open Settings dialog closes. */
+    static void whenClosed(Runnable action) {
+        SettingsDialog dialog = current;
+        if (dialog == null || action == null) {
+            return;
+        }
+        dialog.addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowClosed(WindowEvent event) {
+                action.run();
+            }
+        });
     }
 
     /** The full row set; {@code dialog} hosts save-failure notices. */
@@ -93,7 +128,8 @@ public final class SettingsLauncher {
         rows.addAll(McpServerSettings.rows(dialog, propertiesPath));
 
         rows.addAll(SettingsDialog.spendLimits(dialog, propertiesPath));
-        rows.addAll(PrivacySettings.extraRows(dialog, propertiesPath));
+        rows.addAll(PrivacySettings.extraRows(dialog, propertiesPath,
+                dialogParent instanceof AiChatPanel chat ? chat::reloadProviders : null));
         return rows;
     }
 

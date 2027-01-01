@@ -280,7 +280,7 @@ The welcome screen includes use-case cards. Prompt cards fill the message box wi
 
 ### General Settings
 
-Open **Settings** from the Feather Wand **⋯** menu (or type "Settings" in the Super Key palette) to change most preferences in one place: Interface and Super Key, Chat, Agent, Correlation Studio, the AI CLI Terminal, Recording, Chaos Test, the MCP Server, spend limits and privacy. Changes are saved to `user.properties` as you make them, and each section's **Open…** button jumps to the tool itself. See [General settings](docs/configuration.md#general-settings) for property names and defaults.
+Open **Settings** from the Feather Wand **⋯** menu (or type "Settings" in the Super Key palette) to change most preferences in one place: Interface and Super Key, Chat, Agent, Correlation Studio, the AI CLI Terminal, Recording, Chaos Test, the MCP Server, spend limits and privacy. Changes are saved to `user.properties` as you make them. Buttons such as **Open…** are shown only in sections that launch another tool. See [General settings](docs/configuration.md#general-settings) for property names and defaults.
 
 ### AI Service Settings
 

@@ -15,13 +15,16 @@ public final class RecordingArtifactStore {
 
     private final Path rootDirectory;
     private final int retentionDays;
+    /** When true, each cleanup reads the current retention property instead of the constructor value. */
+    private final boolean followConfiguration;
 
     private static final int DEFAULT_RETENTION_DAYS = 7;
 
     public RecordingArtifactStore() {
         this(
             AiConfig.getProperty("jmeter.ai.record.artifacts.dir", ""),
-            retentionDays()
+            retentionDays(),
+            true
         );
     }
 
@@ -42,12 +45,17 @@ public final class RecordingArtifactStore {
     }
 
     public RecordingArtifactStore(String rootDirStr, int retentionDays) {
+        this(rootDirStr, retentionDays, false);
+    }
+
+    private RecordingArtifactStore(String rootDirStr, int retentionDays, boolean followConfiguration) {
         if (rootDirStr == null || rootDirStr.trim().isEmpty()) {
             this.rootDirectory = Paths.get(System.getProperty("java.io.tmpdir"), "jmeter-ai-recordings");
         } else {
             this.rootDirectory = Paths.get(rootDirStr);
         }
         this.retentionDays = retentionDays;
+        this.followConfiguration = followConfiguration;
     }
 
     public Path getRootDirectory() {
@@ -95,7 +103,8 @@ public final class RecordingArtifactStore {
         if (!Files.exists(rootDirectory)) {
             return;
         }
-        long cutoff = System.currentTimeMillis() - ((long) retentionDays * 24 * 60 * 60 * 1000);
+        int days = followConfiguration ? retentionDays() : retentionDays;
+        long cutoff = System.currentTimeMillis() - ((long) days * 24 * 60 * 60 * 1000);
         try (var stream = Files.list(rootDirectory)) {
             for (Path path : stream.toList()) {
                 if (Files.isDirectory(path) && Files.getLastModifiedTime(path).toMillis() < cutoff) {

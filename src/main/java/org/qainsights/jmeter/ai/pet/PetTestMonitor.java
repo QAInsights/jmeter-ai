@@ -31,6 +31,11 @@ public final class PetTestMonitor implements TestStateListener {
         this.listenerSource = listenerSource;
     }
 
+    /** True while this monitor is inside a test run that has not ended. */
+    synchronized boolean isRunActive() {
+        return runActive && !retired;
+    }
+
     /** Registers this monitor for the next engine run. */
     public void register() {
         StandardJMeterEngine.register(this);
@@ -69,24 +74,31 @@ public final class PetTestMonitor implements TestStateListener {
     }
 
     @Override
-    public synchronized void testEnded() {
-        if (!runActive) {
-            log.info("Pet ignored test end; it was not tracking an active run.");
-            return;
-        }
-        log.info("Pet saw the test run end.");
-        runActive = false;
-        try {
-            sampleTap.uninstall();
-            animator.onTestEnded();
-        } catch (RuntimeException e) {
-            log.warn("Pet could not react to test end: {}", e.toString());
-        } finally {
-            // The engine clears its static listener list at the start of every run;
-            // re-register so the pet also sees the next one, unless it was retired.
-            if (!retired) {
-                register();
+    public void testEnded() {
+        boolean tracked;
+        synchronized (this) {
+            if (!runActive) {
+                log.info("Pet ignored test end; it was not tracking an active run.");
+                return;
             }
+            log.info("Pet saw the test run end.");
+            runActive = false;
+            try {
+                sampleTap.uninstall();
+                animator.onTestEnded();
+            } catch (RuntimeException e) {
+                log.warn("Pet could not react to test end: {}", e.toString());
+            } finally {
+                // The engine clears its static listener list at the start of every run;
+                // re-register so the pet also sees the next one, unless it was retired.
+                if (!retired) {
+                    register();
+                }
+            }
+            tracked = true;
+        }
+        if (tracked) {
+            PetBootstrap.runEnded(this);
         }
     }
 

@@ -65,6 +65,7 @@ import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 import org.qainsights.jmeter.ai.smoke.RunPhasesSnapshot;
 import org.qainsights.jmeter.ai.telemetry.Telemetry;
 import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
+import org.qainsights.jmeter.ai.utils.AiConfig;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -80,8 +81,10 @@ final class ChaosTestDialog extends DsDialog {
 
     private enum View { OFF, SETUP, REVIEW, RUN }
 
-    private final ChaosPolicy policy;
-    private final ChaosMesh mesh;
+    private ChaosPolicy policy;
+    private ChaosMesh mesh;
+    /** The kubectl path captured when {@link #mesh} was built. Empty means PATH lookup. */
+    private String meshKubectl = "";
     private final ChaosStyles styles = new ChaosStyles();
     private final ExecutorService cluster = Executors.newSingleThreadExecutor(runnable -> {
         Thread thread = new Thread(runnable, "chaos-cluster");
@@ -121,7 +124,9 @@ final class ChaosTestDialog extends DsDialog {
     /** Opens the window, or brings the open one to the front with the request filled in. */
     static void open(ChaosRequest request) {
         ChaosPolicy current = ChaosPolicy.fromProperties();
-        if (open != null && open.isDisplayable() && !open.running() && !open.policy.equals(current)) {
+        String kubectl = AiConfig.getProperty(ChaosMesh.KUBECTL_KEY, "").trim();
+        if (open != null && open.isDisplayable() && !open.running()
+                && (!open.policy.equals(current) || !open.meshKubectl.equals(kubectl))) {
             // Settings may have changed since the window was built; rebuild so the new policy applies.
             open.dispose();
             open = null;
@@ -146,6 +151,7 @@ final class ChaosTestDialog extends DsDialog {
         });
         this.policy = policy;
         this.mesh = mesh;
+        this.meshKubectl = AiConfig.getProperty(ChaosMesh.KUBECTL_KEY, "").trim();
         setup = new ChaosSetupPanel(styles, policy.namespaces().stream().sorted().toList(), this::loadApps);
 
         body.setOpaque(false);
@@ -220,8 +226,10 @@ final class ChaosTestDialog extends DsDialog {
                 + "Settings, list the namespaces where that is allowed, and come straight back.",
                 ThemeColors::foreground), BorderLayout.NORTH);
         DsButton openSettings = new DsButton("Open Settings", DsButton.Kind.PRIMARY).compact();
-        openSettings.addActionListener(event ->
-                SettingsLauncher.open(this, SettingsDialog.Section.CHAOS));
+        openSettings.addActionListener(event -> {
+            SettingsLauncher.open(this, SettingsDialog.Section.CHAOS);
+            SettingsLauncher.whenClosed(this::reconcileAfterSettings);
+        });
         JPanel actions = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
         actions.setOpaque(false);
         actions.add(openSettings);
@@ -273,6 +281,9 @@ final class ChaosTestDialog extends DsDialog {
     }
 
     private void checkCluster() {
+        if (!adoptSettings()) {
+            return;
+        }
         clusterLabel.setText("Checking the cluster...");
         ask(mesh::currentContext, name -> {
             context = name;
@@ -282,7 +293,7 @@ final class ChaosTestDialog extends DsDialog {
     }
 
     private void loadApps(String namespace) {
-        if (context.isEmpty()) {
+        if (!adoptSettings() || context.isEmpty()) {
             return;
         }
         String asked = context;
@@ -343,6 +354,9 @@ final class ChaosTestDialog extends DsDialog {
 
     private void review() {
         say("");
+        if (!adoptSettings()) {
+            return;
+        }
         if (context.isEmpty()) {
             checkCluster();
             return;
@@ -400,6 +414,9 @@ final class ChaosTestDialog extends DsDialog {
     }
 
     void start(LoadRun load) {
+        if (!adoptSettings()) {
+            return;
+        }
         test = new ChaosTest(reviewed.levels(), reviewed.experiments(), mesh, load);
         verdict = null;
         resultPage.removeAll();
@@ -422,6 +439,45 @@ final class ChaosTestDialog extends DsDialog {
 
     private boolean running() {
         return test != null && verdict == null;
+    }
+
+    /**
+     * Picks up a kubectl path or policy saved while this window was open. Returns false when chaos
+     * is off, after moving the window to that page, so a review cannot start on the old policy.
+     */
+    private boolean adoptSettings() {
+        if (running()) {
+            return true;
+        }
+        ChaosPolicy now = ChaosPolicy.fromProperties();
+        String kubectl = AiConfig.getProperty(ChaosMesh.KUBECTL_KEY, "").trim();
+        if (!now.equals(policy) || !kubectl.equals(meshKubectl)) {
+            policy = now;
+            meshKubectl = kubectl;
+            mesh = new ChaosMesh();
+        }
+        if (!policy.enabled() || policy.namespaces().isEmpty()) {
+            show(View.OFF);
+            return false;
+        }
+        return true;
+    }
+
+    /** Rebuilds an idle window after Settings closes so the off page and the setup page stay current. */
+    private void reconcileAfterSettings() {
+        if (!isDisplayable() || running()) {
+            return;
+        }
+        ChaosPolicy now = ChaosPolicy.fromProperties();
+        String kubectl = AiConfig.getProperty(ChaosMesh.KUBECTL_KEY, "").trim();
+        if (now.equals(policy) && kubectl.equals(meshKubectl)) {
+            return;
+        }
+        dispose();
+        if (open == this) {
+            open = null;
+        }
+        ChaosTestDialog.open(ChaosRequest.parse(""));
     }
 
     private void showProgress() {

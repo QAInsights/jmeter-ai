@@ -28,10 +28,11 @@ public abstract class BaseCliAdapter implements AiCliAdapter {
         String configured = AiConfig.getProperty(pathKey, "").trim();
         if (!configured.isEmpty()) {
             File file = new File(configured);
-            if (file.isFile()) {
+            if (file.isFile() && file.canExecute()) {
                 return file.getAbsolutePath();
             }
-            log.warn("{} points at {}, which is not a file; falling back to PATH lookup", pathKey, configured);
+            log.warn("{} points at {}, which is not an executable file; falling back to PATH lookup",
+                    pathKey, configured);
         }
         return findOnPath(binaryName);
     }

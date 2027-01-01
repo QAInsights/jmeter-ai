@@ -28,6 +28,10 @@ public final class PetBootstrap {
     private static PetTestMonitor sharedMonitor;
     private static PetOverlay sharedOverlay;
     private static PetConfig runningConfig;
+    /** A pet or scale change requested while a test run is still in progress. */
+    private static PetConfig pendingConfig;
+    /** Bumped by {@link #stop()} so a retry cannot install an overlay that was retired. */
+    private static int installGeneration;
 
     private PetBootstrap() {
     }
@@ -57,6 +61,8 @@ public final class PetBootstrap {
         sharedMonitor = null;
         sharedOverlay = null;
         runningConfig = null;
+        pendingConfig = null;
+        installGeneration++;
     }
 
     /**
@@ -74,6 +80,11 @@ public final class PetBootstrap {
             if (config.isEnabled() && !running) {
                 start(config, PetSpriteSheet::load);
             } else if (config.isEnabled() && !sameConfig) {
+                if (sharedMonitor != null && sharedMonitor.isRunActive()) {
+                    pendingConfig = config;
+                    log.info("Pet change waits until the current test run ends.");
+                    return;
+                }
                 stop();
                 start(config, PetSpriteSheet::load);
             } else if (!config.isEnabled() && running) {
@@ -85,7 +96,22 @@ public final class PetBootstrap {
     }
 
     /** Stops the pet: retires the test monitor and removes the overlay. */
+    /** Called after a tracked run ends, so a deferred pet change can replace the monitor. */
+    static synchronized void runEnded(PetTestMonitor monitor) {
+        if (pendingConfig == null || monitor != sharedMonitor) {
+            return;
+        }
+        PetConfig next = pendingConfig;
+        pendingConfig = null;
+        stop();
+        if (next.isEnabled()) {
+            start(next, PetSpriteSheet::load);
+        }
+    }
+
     static synchronized void stop() {
+        installGeneration++;
+        pendingConfig = null;
         PetTestMonitor monitor = sharedMonitor;
         if (monitor != null) {
             monitor.retire();
@@ -136,7 +162,11 @@ public final class PetBootstrap {
             runningConfig = config;
         }
         monitor.register();
-        scheduleInstall(overlay, PetBootstrap::findMainFrameLayeredPane, 0);
+        final int generation;
+        synchronized (PetBootstrap.class) {
+            generation = installGeneration;
+        }
+        scheduleInstall(overlay, PetBootstrap::findMainFrameLayeredPane, 0, generation);
         log.info("Pet '{}' is on its way to the bottom-left corner.", config.getPetName());
         return true;
     }
@@ -153,18 +183,41 @@ public final class PetBootstrap {
      * retrying every {@link #INSTALL_RETRY_DELAY_MS} while the GUI finishes starting.
      */
     static void scheduleInstall(PetOverlay overlay, Supplier<JLayeredPane> paneSource, int attempt) {
+        final int generation;
+        synchronized (PetBootstrap.class) {
+            generation = installGeneration;
+        }
+        scheduleInstall(overlay, paneSource, attempt, generation);
+    }
+
+    private static void scheduleInstall(PetOverlay overlay, Supplier<JLayeredPane> paneSource,
+                                        int attempt, int generation) {
         SwingUtilities.invokeLater(() -> {
+            if (!installStillCurrent(overlay, generation)) {
+                return;
+            }
             JLayeredPane pane = paneSource.get();
             if (pane != null) {
-                overlay.install(pane);
+                if (installStillCurrent(overlay, generation)) {
+                    overlay.install(pane);
+                }
             } else if (attempt < MAX_INSTALL_ATTEMPTS) {
                 Timer retry = new Timer(INSTALL_RETRY_DELAY_MS,
-                        e -> scheduleInstall(overlay, paneSource, attempt + 1));
+                        e -> scheduleInstall(overlay, paneSource, attempt + 1, generation));
                 retry.setRepeats(false);
                 retry.start();
             } else {
                 log.warn("Pet gave up waiting for the JMeter main frame.");
             }
         });
+    }
+
+    private static boolean installStillCurrent(PetOverlay overlay, int generation) {
+        synchronized (PetBootstrap.class) {
+            if (generation != installGeneration) {
+                return false;
+            }
+            return sharedOverlay == null || sharedOverlay == overlay;
+        }
     }
 }

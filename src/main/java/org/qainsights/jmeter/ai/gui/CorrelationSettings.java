@@ -22,11 +22,6 @@ final class CorrelationSettings {
         minLength.setColumns(5);
         minLength.getAccessibleContext().setAccessibleName("Minimum correlated value length");
 
-        PlaceholderTextField minEntropy = SettingsControls.decimalField(dialog, propertiesPath,
-                CorrelationConfig.MIN_ENTROPY_KEY, CorrelationConfig.DEFAULT_MIN_ENTROPY, 0, 8, null);
-        minEntropy.setColumns(5);
-        minEntropy.getAccessibleContext().setAccessibleName("Minimum entropy");
-
         return List.of(
                 new SettingsDialog.Setting(SettingsDialog.Section.CORRELATION, "Built-in patterns",
                         "Detect UUIDs, JWTs and long hex tokens in addition to your own patterns.",
@@ -37,9 +32,6 @@ final class CorrelationSettings {
                 new SettingsDialog.Setting(SettingsDialog.Section.CORRELATION, "Minimum value length",
                         "Shorter values are never correlated.",
                         "threshold length characters", new DsField(minLength)),
-                new SettingsDialog.Setting(SettingsDialog.Section.CORRELATION, "Minimum entropy",
-                        "Lower values catch simpler ids; higher values only random-looking tokens.",
-                        "entropy randomness shannon threshold", new DsField(minEntropy)),
                 new SettingsDialog.Setting(SettingsDialog.Section.CORRELATION, "Token and pattern lists",
                         "Known tokens, values to ignore and custom regexes.",
                         "known tokens exclude values custom regex editor lists",

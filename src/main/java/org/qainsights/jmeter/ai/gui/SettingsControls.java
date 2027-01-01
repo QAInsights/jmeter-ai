@@ -40,7 +40,7 @@ final class SettingsControls {
         try {
             UserPropertiesWriter.apply(propertiesPath, values);
             return true;
-        } catch (IOException ex) {
+        } catch (IOException | IllegalArgumentException ex) {
             DsToast.error(noticeParent, "Could not save preference to user.properties:\n" + ex.getMessage());
             return false;
         }
@@ -196,11 +196,27 @@ final class SettingsControls {
     private static <T> void selectConfigured(FieldComboBox<T> combo, String key, String defaultValue,
                                              Function<T, String> valueOf) {
         String configured = read(key, defaultValue).trim();
+        int caseInsensitive = -1;
+        int fallback = -1;
         for (int index = 0; index < combo.getItemCount(); index++) {
-            if (valueOf.apply(combo.getItemAt(index)).equals(configured)) {
+            String itemValue = valueOf.apply(combo.getItemAt(index));
+            if (itemValue.equals(configured)) {
                 combo.setSelectedIndex(index);
                 return;
             }
+            if (caseInsensitive < 0 && itemValue.equalsIgnoreCase(configured)) {
+                caseInsensitive = index;
+            }
+            if (fallback < 0 && itemValue.equals(defaultValue)) {
+                fallback = index;
+            }
+        }
+        if (caseInsensitive >= 0) {
+            combo.setSelectedIndex(caseInsensitive);
+            return;
+        }
+        if (fallback >= 0) {
+            combo.setSelectedIndex(fallback);
         }
     }
 }

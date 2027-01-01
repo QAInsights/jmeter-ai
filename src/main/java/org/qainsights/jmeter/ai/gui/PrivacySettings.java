@@ -19,12 +19,17 @@ final class PrivacySettings {
     }
 
     static List<SettingsDialog.Setting> extraRows(Component dialog, Path propertiesPath) {
+        return extraRows(dialog, propertiesPath, null);
+    }
+
+    static List<SettingsDialog.Setting> extraRows(Component dialog, Path propertiesPath, Runnable afterStarterChange) {
         return List.of(
                 new SettingsDialog.Setting(SettingsDialog.Section.PRIVACY, "Feather Wand Free",
                         "The built-in free model. Your prompts go to the Feather Wand service.",
                         "starter free model provider",
                         SettingsControls.toggle(dialog, propertiesPath, STARTER_ENABLED_KEY, true,
-                                TelemetryFeature.PREF_STARTER_ON, TelemetryFeature.PREF_STARTER_OFF, null)),
+                                TelemetryFeature.PREF_STARTER_ON, TelemetryFeature.PREF_STARTER_OFF,
+                                afterStarterChange)),
                 new SettingsDialog.Setting(SettingsDialog.Section.PRIVACY, "Remote welcome cards",
                         "Fetch the welcome cards shown on a new chat from the Feather Wand service.",
                         "welcome cards remote news updates fetch",

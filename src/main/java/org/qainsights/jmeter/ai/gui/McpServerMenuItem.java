@@ -57,6 +57,11 @@ public class McpServerMenuItem extends JMenuItem {
         showDialogFor(this);
     }
 
+    /** Saves the auto-start flag, keeping it for this session when the file cannot be written. */
+    static boolean saveAutoStartPreference(boolean enabled, Path userPropertiesPath) {
+        return McpServerDialog.saveAutoStartPreference(enabled, userPropertiesPath);
+    }
+
     static void showDialogFor(Component anchor) {
         if (sharedDialog == null || !sharedDialog.isDisplayable()) {
             org.apache.jmeter.gui.GuiPackage gui = org.apache.jmeter.gui.GuiPackage.getInstance();
@@ -149,6 +154,14 @@ public class McpServerMenuItem extends JMenuItem {
                     javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ESCAPE, 0),
                     javax.swing.JComponent.WHEN_IN_FOCUSED_WINDOW);
             refresh();
+            Runnable stateListener = this::refresh;
+            FeatherWandMcpServer.addStateListener(stateListener);
+            addWindowListener(new java.awt.event.WindowAdapter() {
+                @Override
+                public void windowClosed(java.awt.event.WindowEvent event) {
+                    FeatherWandMcpServer.removeStateListener(stateListener);
+                }
+            });
             setMinimumSize(new Dimension(620, 440));
             pack();
             setLocationRelativeTo(owner);

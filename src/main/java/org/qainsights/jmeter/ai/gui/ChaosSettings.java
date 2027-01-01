@@ -20,8 +20,9 @@ final class ChaosSettings {
     private ChaosSettings() {
     }
 
+    /** Same shape and 63-character limit as {@code ChaosTarget}. */
     private static final java.util.regex.Pattern NAMESPACE =
-            java.util.regex.Pattern.compile("[a-z0-9]([a-z0-9-]*[a-z0-9])?");
+            java.util.regex.Pattern.compile("[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?");
 
     static List<SettingsDialog.Setting> rows(Component dialog, Path propertiesPath) {
         PlaceholderTextField namespaces = SettingsControls.textField(dialog, propertiesPath,
@@ -45,9 +46,10 @@ final class ChaosSettings {
                 new SettingsDialog.Setting(SettingsDialog.Section.CHAOS, "Allowed namespaces",
                         "Faults are only injected in these comma-separated namespaces.",
                         "namespaces staging qa allowed list kubernetes", new DsField(namespaces)),
-                new SettingsDialog.Setting(SettingsDialog.Section.CHAOS, "Allow production namespaces",
-                        "Permit faults in namespaces that look live, such as prod or production.",
-                        "production prod live dangerous risk confirm", productionToggle(dialog, propertiesPath)),
+                new SettingsDialog.Setting(SettingsDialog.Section.CHAOS, "Allow production targets",
+                        "Permit faults in namespaces or cluster contexts that look live, such as prod or production.",
+                        "production prod live dangerous risk confirm cluster context",
+                        productionToggle(dialog, propertiesPath)),
                 new SettingsDialog.Setting(SettingsDialog.Section.CHAOS, "kubectl executable",
                         "Full path to kubectl. Leave empty to use the one on your PATH.",
                         "kubectl path executable binary chaos mesh", new DsField(kubectl)),
@@ -61,13 +63,13 @@ final class ChaosSettings {
     /** Production needs a second look: enabling it asks for a destructive confirmation first. */
     private static DsCheckBox productionToggle(Component dialog, Path propertiesPath) {
         DsCheckBox box = new DsCheckBox();
-        box.getAccessibleContext().setAccessibleName("Allow production namespaces");
+        box.getAccessibleContext().setAccessibleName("Allow production targets");
         box.setSelected(SettingsControls.readBoolean(ChaosPolicy.ALLOW_PRODUCTION_KEY, false));
         box.addActionListener(event -> {
             boolean enabling = box.isSelected();
-            if (enabling && !DsConfirm.ask(dialog, "Allow production namespaces",
-                    "Chaos faults may then be injected into namespaces whose names look live, such as prod "
-                            + "or production. Users of those systems can feel the impact.",
+            if (enabling && !DsConfirm.ask(dialog, "Allow production targets",
+                    "Chaos faults may then be injected into namespaces or cluster contexts whose names look "
+                            + "live, such as prod or production. Users of those systems can feel the impact.",
                     "Allow production", "Cancel", true)) {
                 box.setSelected(false);
                 return;
@@ -103,11 +105,12 @@ final class ChaosSettings {
             return null;
         }
         try {
-            if (Files.isRegularFile(Path.of(value))) {
+            Path path = Path.of(value);
+            if (Files.isRegularFile(path) && Files.isExecutable(path)) {
                 return null;
             }
         } catch (InvalidPathException | SecurityException ignored) {
         }
-        return "No file exists at that path. Leave it empty to use kubectl from your PATH.";
+        return "That path is not an executable file. Leave it empty to use kubectl from your PATH.";
     }
 }

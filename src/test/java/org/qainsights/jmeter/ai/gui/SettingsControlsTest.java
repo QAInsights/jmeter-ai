@@ -108,7 +108,7 @@ class SettingsControlsTest {
             PlaceholderTextField field = SettingsControls.decimalField(null, props,
                     "jmeter.ai.correlation.min_entropy", "2.8", 0, 8, null);
 
-            field.setText("lots");
+            field.setText(".");
             field.postActionEvent();
             assertEquals("2.8", field.getText());
 
@@ -139,6 +139,30 @@ class SettingsControlsTest {
             assertNotEquals("glim", JMeterUtils.getProperty(PetSettings.NAME_KEY));
         } finally {
             removeJMeterProp(PetSettings.NAME_KEY);
+        }
+    }
+
+    @Test
+    void should_matchPetNameIgnoringCase_and_fallBackToDefaultWhenUnknown() throws Exception {
+        newProps();
+        String previous = JMeterUtils.getProperty(PetSettings.NAME_KEY);
+        String[] pets = {"quill", "glim"};
+        try {
+            JMeterUtils.setProperty(PetSettings.NAME_KEY, "GLIM");
+            FieldComboBox<String> matched = SettingsControls.choiceCombo(null, tempDir.resolve("unused.properties"),
+                    PetSettings.NAME_KEY, "quill", pets, s -> s, s -> s, null);
+            assertEquals("glim", matched.getSelectedItem());
+
+            JMeterUtils.setProperty(PetSettings.NAME_KEY, "not-a-pet");
+            FieldComboBox<String> fallback = SettingsControls.choiceCombo(null, tempDir.resolve("unused.properties"),
+                    PetSettings.NAME_KEY, "quill", pets, s -> s, s -> s, null);
+            assertEquals("quill", fallback.getSelectedItem());
+        } finally {
+            if (previous == null) {
+                removeJMeterProp(PetSettings.NAME_KEY);
+            } else {
+                JMeterUtils.setProperty(PetSettings.NAME_KEY, previous);
+            }
         }
     }
 }

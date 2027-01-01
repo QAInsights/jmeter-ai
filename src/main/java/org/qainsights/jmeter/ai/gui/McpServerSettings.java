@@ -2,6 +2,9 @@ package org.qainsights.jmeter.ai.gui;
 
 import java.awt.Component;
 import java.awt.FlowLayout;
+import java.awt.Window;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
@@ -13,6 +16,7 @@ import org.qainsights.jmeter.ai.gui.ds.DsToast;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 import org.qainsights.jmeter.ai.mcpserver.FeatherWandMcpServer;
+import org.qainsights.jmeter.ai.telemetry.Telemetry;
 import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
 
 /** Settings rows for the embedded MCP server: run control, auto-start, port and client setup. */
@@ -46,26 +50,53 @@ final class McpServerSettings {
             refresh.run();
         });
         refresh.run();
+        if (dialog instanceof Window window) {
+            FeatherWandMcpServer.addStateListener(refresh);
+            window.addWindowListener(new WindowAdapter() {
+                @Override
+                public void windowClosed(WindowEvent event) {
+                    FeatherWandMcpServer.removeStateListener(refresh);
+                }
+            });
+        }
         JPanel serverControl = new JPanel(new FlowLayout(FlowLayout.LEADING, UiTokens.SPACE_2, 0));
         serverControl.setOpaque(false);
         serverControl.add(status);
         serverControl.add(toggle);
 
+        String defaultPort = String.valueOf(FeatherWandMcpServer.DEFAULT_PORT);
+        String[] goodPort = {SettingsControls.read(FeatherWandMcpServer.PORT_KEY, defaultPort)};
+        PlaceholderTextField[] portField = new PlaceholderTextField[1];
         PlaceholderTextField port = SettingsControls.intField(dialog, propertiesPath,
-                FeatherWandMcpServer.PORT_KEY, String.valueOf(FeatherWandMcpServer.DEFAULT_PORT), 1, 65535,
+                FeatherWandMcpServer.PORT_KEY, defaultPort, 1, 65535,
                 () -> {
-                    // The port is bound at startup; restart a running server so the edit applies now.
-                    if (FeatherWandMcpServer.isRunning()) {
-                        try {
-                            FeatherWandMcpServer.stop();
-                            FeatherWandMcpServer.startManually();
-                        } catch (IOException | RuntimeException ex) {
-                            DsToast.error(dialog, "The MCP server could not restart on the new port.\n"
-                                    + ex.getMessage());
+                    String saved = SettingsControls.read(FeatherWandMcpServer.PORT_KEY, defaultPort);
+                    if (!FeatherWandMcpServer.isRunning()) {
+                        goodPort[0] = saved;
+                        refresh.run();
+                        return;
+                    }
+                    try {
+                        FeatherWandMcpServer.stop();
+                        FeatherWandMcpServer.startManually();
+                        goodPort[0] = saved;
+                    } catch (IOException | RuntimeException ex) {
+                        boolean restored = SettingsControls.save(dialog, propertiesPath,
+                                FeatherWandMcpServer.PORT_KEY, goodPort[0]);
+                        if (restored) {
+                            portField[0].setText(goodPort[0]);
+                            try {
+                                FeatherWandMcpServer.startManually();
+                            } catch (IOException | RuntimeException restart) {
+                                ex.addSuppressed(restart);
+                            }
                         }
+                        DsToast.error(dialog, "The MCP server could not restart on the new port, so it "
+                                + "stayed on port " + goodPort[0] + ".\n" + ex.getMessage());
                     }
                     refresh.run();
                 });
+        portField[0] = port;
         port.setColumns(6);
         port.getAccessibleContext().setAccessibleName("MCP server port");
 
@@ -76,9 +107,7 @@ final class McpServerSettings {
                 new SettingsDialog.Setting(SettingsDialog.Section.MCP_SERVER, "Start with JMeter",
                         "The server starts as soon as JMeter opens.",
                         "auto start launch boot enabled",
-                        SettingsControls.toggle(dialog, propertiesPath, FeatherWandMcpServer.ENABLED_KEY, false,
-                                TelemetryFeature.PREF_MCP_AUTOSTART_ON, TelemetryFeature.PREF_MCP_AUTOSTART_OFF,
-                                null)),
+                        autoStartBox(dialog, propertiesPath)),
                 new SettingsDialog.Setting(SettingsDialog.Section.MCP_SERVER, "Port",
                         "A running server restarts on the new port.",
                         "port number network listen 7397", new DsField(port)),
@@ -86,5 +115,26 @@ final class McpServerSettings {
                         "Copy the connection details for your AI client, including the token.",
                         "claude code cursor vscode windsurf codex config setup copy token",
                         SettingsDialog.button("Client setup…", () -> McpServerMenuItem.showDialogFor(dialog))));
+    }
+
+    /**
+     * Same failure behavior as the client-setup dialog: a failed write still applies for this session.
+     */
+    private static org.qainsights.jmeter.ai.gui.ds.DsCheckBox autoStartBox(Component dialog, Path propertiesPath) {
+        org.qainsights.jmeter.ai.gui.ds.DsCheckBox box = new org.qainsights.jmeter.ai.gui.ds.DsCheckBox();
+        box.getAccessibleContext().setAccessibleName("Start with JMeter");
+        box.setSelected(SettingsControls.readBoolean(FeatherWandMcpServer.ENABLED_KEY, false));
+        box.addActionListener(event -> {
+            boolean enabled = box.isSelected();
+            if (McpServerMenuItem.saveAutoStartPreference(enabled, propertiesPath)) {
+                Telemetry.record(enabled
+                        ? TelemetryFeature.PREF_MCP_AUTOSTART_ON
+                        : TelemetryFeature.PREF_MCP_AUTOSTART_OFF);
+            } else {
+                DsToast.warning(dialog,
+                        "Auto-start applies to this session but could not be saved to user.properties.");
+            }
+        });
+        return box;
     }
 }

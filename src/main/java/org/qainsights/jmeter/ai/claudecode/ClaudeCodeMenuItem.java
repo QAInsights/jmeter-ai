@@ -26,8 +26,11 @@ import java.awt.event.ActionListener;
 public class ClaudeCodeMenuItem extends JMenuItem implements ActionListener {
     private static final Logger log = LoggerFactory.getLogger(ClaudeCodeMenuItem.class);
 
-    /** The most recently built menu item; the Run menu rebuilds create new instances. */
-    private static volatile ClaudeCodeMenuItem latest;
+    /**
+     * The menu item that owns the terminal session. Run-menu rebuilds construct new items,
+     * but the open panel stays on this one so Settings does not start a second session.
+     */
+    private static volatile ClaudeCodeMenuItem sessionOwner;
 
     private ClaudeCodePanel currentPanel;
     private JSplitPane splitPane;
@@ -37,15 +40,17 @@ public class ClaudeCodeMenuItem extends JMenuItem implements ActionListener {
         super("AI CLI Terminal", getClaudeCodeIcon(16));
         this.parent = parent;
         addActionListener(this);
-        latest = this;
+        if (sessionOwner == null) {
+            sessionOwner = this;
+        }
         addToolbarIcon();
     }
 
     /** Toggles the terminal panel, for entry points other than the Run menu (Settings, palette). */
     public static void toggleTerminal() {
-        ClaudeCodeMenuItem item = latest;
+        ClaudeCodeMenuItem item = sessionOwner;
         if (item != null) {
-            item.toggleClaudeCodePanel();
+            item.actionPerformed(new ActionEvent(item, ActionEvent.ACTION_PERFORMED, "toggle_claude_code_panel"));
         }
     }
 
@@ -55,7 +60,7 @@ public class ClaudeCodeMenuItem extends JMenuItem implements ActionListener {
      * "Open…" button in Settings promises.
      */
     public static void openOrFocusTerminal() {
-        ClaudeCodeMenuItem item = latest;
+        ClaudeCodeMenuItem item = sessionOwner;
         if (item != null) {
             item.openOrFocusPanel();
         }
@@ -63,7 +68,7 @@ public class ClaudeCodeMenuItem extends JMenuItem implements ActionListener {
 
     /** Refreshes the CLI list of an open panel, after enablement changes in Settings. */
     public static void refreshOpenPanel() {
-        ClaudeCodeMenuItem item = latest;
+        ClaudeCodeMenuItem item = sessionOwner;
         if (item != null && item.currentPanel != null) {
             item.currentPanel.refreshAvailableClis();
         }
@@ -153,7 +158,8 @@ public class ClaudeCodeMenuItem extends JMenuItem implements ActionListener {
         Telemetry.record(TelemetryFeature.AI_TERMINAL_TOGGLE);
         log.debug("Claude Code action: {}", e.getActionCommand());
         try {
-            toggleClaudeCodePanel();
+            ClaudeCodeMenuItem owner = sessionOwner != null ? sessionOwner : this;
+            owner.toggleClaudeCodePanel();
         } catch (Exception err) {
             log.error("Error toggling Claude Code panel", err);
         }

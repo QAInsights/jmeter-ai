@@ -1,6 +1,6 @@
 # Feather Wand configuration reference
 
-See [Installation](../README.md#-installation) to get started without an API key and [Configuration](../README.md#%EF%B8%8F-configuration) for provider setup. Most settings below can be changed without editing files: open **Settings** from the Feather Wand menu (or search "Settings" in the Super Key palette) — changes save to `user.properties` as you make them. To change a JMeter property by hand, copy the setting you want from [`jmeter-ai-sample.properties`](../jmeter-ai-sample.properties) into JMeter's `bin/user.properties` (or `jmeter.properties`) and restart JMeter. The [JVM system properties](#jvm-system-properties) below use a separate configuration path.
+See [Installation](../README.md#-installation) to get started without an API key and [Configuration](../README.md#%EF%B8%8F-configuration) for provider setup. Open **Settings** from the Feather Wand menu (or search "Settings" in the Super Key palette) to change the preferences that dialog shows; those changes save to `user.properties` as you make them. Provider keys and the other properties on this page are edited by hand: copy the setting you want from [`jmeter-ai-sample.properties`](../jmeter-ai-sample.properties) into JMeter's `bin/user.properties` (or `jmeter.properties`) and restart JMeter. The [JVM system properties](#jvm-system-properties) below use a separate configuration path.
 
 ## General Settings
 
@@ -15,7 +15,7 @@ See [Installation](../README.md#-installation) to get started without an API key
 | `jmeter.ai.service.type` | Default AI service for refactoring (`anthropic`, `openai`, `ollama`, `deepseek`, `apple`, and others) | `anthropic` |
 | `jmeter.ai.cli.max.history.size` | Conversation entries replayed with each one-shot Codex/Claude Code/OpenCode chat request | `10` |
 | `jmeter.ai.dev.menu` | Show the [AI Dev tool items](../README.md#dev-menu-items) under the Run menu | `false` |
-| `jmeter.ai.chat.plan_outline` | Attach a live outline of the open test plan to the first message of a chat | `true` |
+| `jmeter.ai.chat.plan_outline` | Attach a live outline of the open test plan to each chat request | `true` |
 | `jmeter.ai.starter.enabled` | Offer the built-in Feather Wand Free model | `true` |
 | `jmeter.ai.welcome.remote.enabled` | Fetch the welcome cards shown on a new chat from the Feather Wand service | `true` |
 | `jmeter.ai.share.attribution.enabled` | Mention Feather Wand in exported reports and shared results | `true` |
@@ -372,7 +372,7 @@ See [Browser Recording](../README.md#-browser-recording). Enabling Record Mode a
 | Property | Description | Default |
 |----------|-------------|---------|
 | `jmeter.ai.record.enabled` | Show the Record control in the chat panel | `false` |
-| `jmeter.ai.record.artifacts.dir` | Where recording artifacts are stored; empty means the system temp folder | `java.io.tmpdir/jmeter-ai-recordings` |
+| `jmeter.ai.record.artifacts.dir` | Where recording artifacts are stored; an empty value uses `java.io.tmpdir/jmeter-ai-recordings` | `java.io.tmpdir/jmeter-ai-recordings` |
 | `jmeter.ai.record.retention.days` | Recording folders older than this are deleted when a new session starts | `7` |
 | `jmeter.ai.record.max.iterations` | Upper bound on agent steps while turning a recording into a plan | `500` |
 

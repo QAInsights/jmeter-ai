@@ -7,7 +7,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The configured {@code jmeter.ai.terminal.<cli>.path} wins over the PATH lookup. */
@@ -16,10 +15,17 @@ class CliAdapterConfiguredPathTest {
     @TempDir
     Path tempDir;
 
-    /** Exposes the protected resolver with a binary name that cannot exist on any PATH. */
+    /** Exposes the protected resolver and a PATH lookup that does not touch the real PATH. */
     private static final class ProbeAdapter extends BaseCliAdapter {
+        static final String SENTINEL = "sentinel-on-path";
+
         String resolve(String pathKey) {
             return findConfiguredOrOnPath("definitely-not-a-real-binary-xyz", pathKey);
+        }
+
+        @Override
+        protected String findOnPath(String binaryName) {
+            return SENTINEL;
         }
 
         @Override
@@ -52,6 +58,7 @@ class CliAdapterConfiguredPathTest {
         ensureProperties();
         Path fakeBinary = tempDir.resolve("claude");
         Files.writeString(fakeBinary, "");
+        fakeBinary.toFile().setExecutable(true);
         try {
             JMeterUtils.setProperty(ClaudeCodeCliAdapter.PATH_KEY, fakeBinary.toString());
             ClaudeCodeCliAdapter adapter = new ClaudeCodeCliAdapter();
@@ -70,8 +77,7 @@ class CliAdapterConfiguredPathTest {
         try {
             JMeterUtils.setProperty(ClaudeCodeCliAdapter.PATH_KEY,
                     tempDir.resolve("no-such-file").toString());
-            // The PATH lookup for a nonexistent binary name finds nothing.
-            assertNull(new ProbeAdapter().resolve(ClaudeCodeCliAdapter.PATH_KEY));
+            assertEquals(ProbeAdapter.SENTINEL, new ProbeAdapter().resolve(ClaudeCodeCliAdapter.PATH_KEY));
         } finally {
             removeProp(ClaudeCodeCliAdapter.PATH_KEY);
         }
@@ -81,6 +87,6 @@ class CliAdapterConfiguredPathTest {
     void should_usePathLookupOnly_when_pathKeyUnset() throws Exception {
         ensureProperties();
         removeProp(ClaudeCodeCliAdapter.PATH_KEY);
-        assertNull(new ProbeAdapter().resolve(ClaudeCodeCliAdapter.PATH_KEY));
+        assertEquals(ProbeAdapter.SENTINEL, new ProbeAdapter().resolve(ClaudeCodeCliAdapter.PATH_KEY));
     }
 }

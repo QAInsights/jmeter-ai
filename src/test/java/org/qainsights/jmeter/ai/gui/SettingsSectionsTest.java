@@ -37,23 +37,15 @@ class SettingsSectionsTest {
         rows.addAll(CliTerminalSettings.rows(null, props));
         rows.addAll(ChaosSettings.rows(null, props));
         rows.addAll(McpServerSettings.rows(null, props));
+        rows.addAll(SettingsDialog.spendLimits(null, props));
 
         Set<SettingsDialog.Section> covered = rows.stream()
                 .map(SettingsDialog.Setting::section)
                 .collect(Collectors.toCollection(() -> EnumSet.noneOf(SettingsDialog.Section.class)));
-        assertTrue(covered.containsAll(List.of(
-                        SettingsDialog.Section.INTERFACE,
-                        SettingsDialog.Section.AGENT,
-                        SettingsDialog.Section.CHAT,
-                        SettingsDialog.Section.PRIVACY,
-                        SettingsDialog.Section.RECORDING,
-                        SettingsDialog.Section.CORRELATION,
-                        SettingsDialog.Section.CLI_TERMINAL,
-                        SettingsDialog.Section.CHAOS,
-                        SettingsDialog.Section.MCP_SERVER)),
+        Set<SettingsDialog.Section> expected = EnumSet.allOf(SettingsDialog.Section.class);
+        assertTrue(covered.containsAll(expected),
                 "rows missing for sections: "
-                        + EnumSet.allOf(SettingsDialog.Section.class).stream()
-                        .filter(s -> !covered.contains(s)).toList());
+                        + expected.stream().filter(s -> !covered.contains(s)).toList());
         rows.forEach(row -> assertTrue(
                 row.description().isEmpty() || row.description().endsWith("."),
                 row.title() + " descriptions end with a period"));

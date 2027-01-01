@@ -60,6 +60,7 @@ class PetBootstrapTest {
 
     @Test
     void should_installOverlay_when_paneBecomesAvailable() throws Exception {
+        PetBootstrap.resetForTest();
         PetSpriteSheet sheet = PetTestSupport.uniformSheet(4);
         PetView view = new PetView(sheet, new PetAnimator(sheet::frameCount), 1.0);
         PetOverlay overlay = new PetOverlay(view);
