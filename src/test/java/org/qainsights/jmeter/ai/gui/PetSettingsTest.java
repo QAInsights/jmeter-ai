@@ -15,13 +15,17 @@ import org.apache.jmeter.util.JMeterUtils;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.qainsights.jmeter.ai.gui.ds.DsField;
+import org.qainsights.jmeter.ai.pet.PetAnimator;
+import org.qainsights.jmeter.ai.pet.PetBootstrap;
 import org.qainsights.jmeter.ai.pet.PetConfig;
 import org.qainsights.jmeter.ai.pet.PetSpriteSheet;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 /** Persistence and validation behavior of the custom pet atlas settings rows. */
 class PetSettingsTest {
@@ -103,6 +107,43 @@ class PetSettingsTest {
             }
         } finally {
             removePetProperties();
+        }
+    }
+
+    @Test
+    void shouldReloadLivePet_when_savedCustomAtlasPathCommitsExplicitly() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        Path props = newProps();
+        Path atlas = copyBundledAtlas();
+        String previousEnabled = JMeterUtils.getProperty("jmeter.pet.enable");
+        String previousName = JMeterUtils.getProperty(PetSettings.NAME_KEY);
+        String previousScale = JMeterUtils.getProperty("jmeter.pet.scale");
+        String previousPath = JMeterUtils.getProperty(PetConfig.CUSTOM_PATH_PROPERTY);
+        try {
+            JMeterUtils.setProperty("jmeter.pet.enable", "true");
+            JMeterUtils.setProperty(PetSettings.NAME_KEY, PetConfig.CUSTOM_PET);
+            JMeterUtils.setProperty("jmeter.pet.scale", "1.0");
+            JMeterUtils.setProperty(PetConfig.CUSTOM_PATH_PROPERTY, atlas.toString());
+            PetBootstrap.applyConfig();
+            PetAnimator before = PetBootstrap.animator();
+            assertNotNull(before);
+
+            Component parent = noticeParent();
+            try {
+                List<SettingsDialog.Setting> rows = PetSettings.rows(parent, props);
+                PlaceholderTextField atlasField = atlasField(rows);
+                assertEquals(atlas.toString(), atlasField.getText());
+                SwingUtilities.invokeAndWait(atlasField::postActionEvent);
+                assertNotSame(before, PetBootstrap.animator());
+            } finally {
+                disposeNoticeParent(parent);
+            }
+        } finally {
+            restoreProperty("jmeter.pet.enable", previousEnabled);
+            restoreProperty(PetSettings.NAME_KEY, previousName);
+            restoreProperty("jmeter.pet.scale", previousScale);
+            restoreProperty(PetConfig.CUSTOM_PATH_PROPERTY, previousPath);
+            PetBootstrap.applyConfig();
         }
     }
 
@@ -206,6 +247,14 @@ class PetSettingsTest {
             Files.copy(in, target);
         }
         return target;
+    }
+
+    private static void restoreProperty(String key, String value) {
+        if (value == null) {
+            JMeterUtils.getJMeterProperties().remove(key);
+        } else {
+            JMeterUtils.setProperty(key, value);
+        }
     }
 
     private static void removePetProperties() {
