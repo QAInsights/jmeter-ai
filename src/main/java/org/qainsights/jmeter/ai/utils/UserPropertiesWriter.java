@@ -62,13 +62,19 @@ public final class UserPropertiesWriter {
             }
         }
 
-        try {
-            write(path, properties);
-        } catch (IOException e) {
-            setRuntimeProperties(properties);
-            throw e;
-        }
+        // All or nothing: the live properties change only when the file write succeeds, so a
+        // failed save never leaves the session running on values the file does not have.
+        write(path, properties);
         setRuntimeProperties(properties);
+    }
+
+    /**
+     * Sets the values only in JMeter's live properties; nothing is written to disk. Callers that
+     * deliberately fall back to a session-only change when the file cannot be written use this in
+     * their catch block, so that fallback is a choice rather than a side effect.
+     */
+    public static void applyInMemory(LinkedHashMap<String, String> values) {
+        setRuntimeProperties(values);
     }
 
     public static String propertyLines(LinkedHashMap<String, String> values) {

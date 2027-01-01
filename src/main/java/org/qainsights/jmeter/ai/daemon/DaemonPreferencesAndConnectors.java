@@ -321,6 +321,7 @@ public final class DaemonPreferencesAndConnectors {
             try {
                 UserPropertiesWriter.apply(userPropertiesPath, values);
             } catch (IOException e) {
+                UserPropertiesWriter.applyInMemory(values);
                 persisted = false;
                 warning = "Applied for this session only (could not write " + userPropertiesPath + ": " + e.getMessage() + ")";
             }

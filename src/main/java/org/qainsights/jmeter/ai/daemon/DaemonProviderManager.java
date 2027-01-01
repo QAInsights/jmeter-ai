@@ -314,8 +314,9 @@ public final class DaemonProviderManager {
             try {
                 UserPropertiesWriter.apply(userPropertiesPath, values);
             } catch (IOException e) {
-                // UserPropertiesWriter.apply still updates runtime properties on IOException;
-                // reload services so live clients stay consistent and report the partial save.
+                // Deliberate session-only fallback: apply in memory so live clients stay
+                // consistent, and report that the save did not reach the file.
+                UserPropertiesWriter.applyInMemory(values);
                 persisted = false;
                 persistenceWarning = "Applied for this session only (could not write "
                         + userPropertiesPath + ": " + e.getMessage() + ")";
@@ -367,6 +368,7 @@ public final class DaemonProviderManager {
             try {
                 UserPropertiesWriter.apply(userPropertiesPath, values);
             } catch (IOException e) {
+                UserPropertiesWriter.applyInMemory(values);
                 persisted = false;
                 warning = "Applied for this session only (could not write " + userPropertiesPath + ": " + e.getMessage() + ")";
             }
