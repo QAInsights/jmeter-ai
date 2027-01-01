@@ -109,9 +109,9 @@ final class CliTerminalSettings {
                 SettingsControls.toggle(dialog, propertiesPath, CJK_FALLBACK_KEY, true,
                         TelemetryFeature.PREF_CJK_FALLBACK_ON, TelemetryFeature.PREF_CJK_FALLBACK_OFF, null)));
         rows.add(new SettingsDialog.Setting(SettingsDialog.Section.CLI_TERMINAL, "Terminal panel",
-                "Run AI CLIs against the open test plan.",
+                "Run AI CLIs against the open test plan. Opens instead of Settings.",
                 "open terminal panel claude code copilot codex opencode grok antigravity",
-                SettingsDialog.button("Open…", ClaudeCodeMenuItem::toggleTerminal)));
+                SettingsDialog.navigationButton("Open…", dialog, ClaudeCodeMenuItem::openOrFocusTerminal)));
         return rows;
     }
 

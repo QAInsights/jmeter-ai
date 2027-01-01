@@ -49,6 +49,18 @@ public class ClaudeCodeMenuItem extends JMenuItem implements ActionListener {
         }
     }
 
+    /**
+     * Opens the terminal panel when hidden, or brings it forward when already open. Unlike
+     * {@link #toggleTerminal()} this never closes an open panel, which matches what an
+     * "Open…" button in Settings promises.
+     */
+    public static void openOrFocusTerminal() {
+        ClaudeCodeMenuItem item = latest;
+        if (item != null) {
+            item.openOrFocusPanel();
+        }
+    }
+
     /** Refreshes the CLI list of an open panel, after enablement changes in Settings. */
     public static void refreshOpenPanel() {
         ClaudeCodeMenuItem item = latest;
@@ -144,6 +156,24 @@ public class ClaudeCodeMenuItem extends JMenuItem implements ActionListener {
             toggleClaudeCodePanel();
         } catch (Exception err) {
             log.error("Error toggling Claude Code panel", err);
+        }
+    }
+
+    /** Shows the panel when hidden and focuses the main window either way. */
+    private void openOrFocusPanel() {
+        GuiPackage guiPackage = GuiPackage.getInstance();
+        if (guiPackage == null) {
+            return;
+        }
+        MainFrame mainFrame = guiPackage.getMainFrame();
+        boolean showing = currentPanel != null && splitPane != null && splitPane.isShowing();
+        if (!showing) {
+            toggleClaudeCodePanel();
+        }
+        mainFrame.toFront();
+        mainFrame.requestFocus();
+        if (currentPanel != null && splitPane != null) {
+            currentPanel.focusTerminal();
         }
     }
 

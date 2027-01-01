@@ -48,7 +48,7 @@ final class CorrelationSettings {
                 new SettingsDialog.Setting(SettingsDialog.Section.CORRELATION, "Correlation Studio window",
                         "Detect dynamic tokens and apply extractors across samplers.",
                         "open correlation studio extractor sampler dynamic token",
-                        SettingsDialog.button("Open…", () -> {
+                        SettingsDialog.navigationButton("Open…", dialog, () -> {
                             GuiPackage gui = GuiPackage.getInstance();
                             new CorrelationReviewDialog(gui == null ? null : gui.getMainFrame())
                                     .setVisible(true);

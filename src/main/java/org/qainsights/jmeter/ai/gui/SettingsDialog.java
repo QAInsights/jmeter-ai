@@ -478,6 +478,22 @@ final class SettingsDialog extends DsDialog {
         return button;
     }
 
+    /**
+     * A button that leaves Settings for a tool window: the dialog closes first, then the tool
+     * opens, so the two never overlap and the tool keeps the focus. Every control in Settings
+     * saves on edit, so closing loses nothing. Small child dialogs such as MCP client setup
+     * should use {@link #button(String, Runnable)} instead.
+     */
+    static DsButton navigationButton(String text, Component dialog, Runnable openTool) {
+        return button(text, () -> {
+            Window window = dialog instanceof Window owned ? owned : SwingUtilities.getWindowAncestor(dialog);
+            if (window != null) {
+                window.dispose();
+            }
+            openTool.run();
+        });
+    }
+
     /** Rows for the estimated-spend limits in USD; an empty field turns that limit off. */
     static List<Setting> spendLimits(Component dialogParent, java.nio.file.Path propertiesPath) {
         return List.of(

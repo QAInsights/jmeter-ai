@@ -52,9 +52,10 @@ final class ChaosSettings {
                         "Full path to kubectl. Leave empty to use the one on your PATH.",
                         "kubectl path executable binary chaos mesh", new DsField(kubectl)),
                 new SettingsDialog.Setting(SettingsDialog.Section.CHAOS, "Chaos Test window",
-                        "Set up, review, run and read the verdict.",
+                        "Set up, review, run and read the verdict. Opens instead of Settings.",
                         "open chaos test window run verdict sla",
-                        SettingsDialog.button("Open…", () -> ChaosTestDialog.open(ChaosRequest.parse("")))));
+                        SettingsDialog.navigationButton("Open…", dialog,
+                                () -> ChaosTestDialog.open(ChaosRequest.parse("")))));
     }
 
     /** Production needs a second look: enabling it asks for a destructive confirmation first. */
