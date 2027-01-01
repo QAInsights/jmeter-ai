@@ -1,5 +1,7 @@
 package org.qainsights.jmeter.ai.pet;
 
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -162,6 +164,30 @@ class PetSpriteSheetTest {
         PetConfig config = PetConfig.parse("true", "custom", "0.5", file.toString());
         PetSpriteSheet sheet = PetSpriteSheet.load(config);
         assertEquals(3, sheet.frameCount(PetState.IDLE));
+    }
+
+    @Test
+    void should_normalizeDisplaySize_when_customAtlasResolutionDiffers() throws IOException {
+        BufferedImage source = PetTestSupport.uniformAtlas(3);
+        BufferedImage scaled = new BufferedImage(
+                source.getWidth() * 2, source.getHeight() * 2, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D graphics = scaled.createGraphics();
+        try {
+            graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
+                    RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+            graphics.drawImage(source, 0, 0, scaled.getWidth(), scaled.getHeight(), null);
+        } finally {
+            graphics.dispose();
+        }
+        Path file = writePng(scaled);
+        PetSpriteSheet sheet = PetSpriteSheet.loadCustom(file.toString());
+
+        assertEquals(32, sheet.cellWidth());
+        assertEquals(144.0, sheet.displayContentWidth(), 0.001);
+        assertEquals(166.4, sheet.displayContentHeight(), 0.001);
+        PetView view = new PetView(sheet, new PetAnimator(sheet::frameCount), 0.5);
+        assertEquals(72, view.getPreferredSize().width);
+        assertEquals(83, view.getPreferredSize().height);
     }
 
     @Test

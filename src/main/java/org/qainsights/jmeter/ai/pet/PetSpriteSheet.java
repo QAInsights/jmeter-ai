@@ -24,6 +24,8 @@ record FrameBounds(int x, int y, int width, int height) {}
 public final class PetSpriteSheet {
 
     public static final int COLS = 8;
+    static final int STANDARD_CELL_WIDTH = 192;
+    static final int STANDARD_CELL_HEIGHT = 208;
     /** Alpha values at or below this threshold count as transparent. */
     static final int ALPHA_THRESHOLD = 16;
     private static final String RESOURCE_PATTERN = "/org/qainsights/jmeter/ai/pet/%s/spritesheet.png";
@@ -40,9 +42,17 @@ public final class PetSpriteSheet {
     private final int contentY;
     private final int contentWidth;
     private final int contentHeight;
+    private final double displayWidthScale;
+    private final double displayHeightScale;
 
     private PetSpriteSheet(BufferedImage atlas) {
+        this(atlas, 1.0, 1.0);
+    }
+
+    private PetSpriteSheet(BufferedImage atlas, double displayWidthScale, double displayHeightScale) {
         this.atlas = atlas;
+        this.displayWidthScale = displayWidthScale;
+        this.displayHeightScale = displayHeightScale;
         this.cellWidth = atlas.getWidth() / COLS;
         this.cellHeight = atlas.getHeight() / PetState.ROW_COUNT;
         this.frameCounts = detectFrameCounts();
@@ -101,7 +111,9 @@ public final class PetSpriteSheet {
             throw new IOException("Pet atlas is not a readable PNG image: " + path);
         }
         validateCustomImage(image);
-        PetSpriteSheet sheet = fromImage(image);
+        PetSpriteSheet sheet = new PetSpriteSheet(image,
+                STANDARD_CELL_WIDTH / (double) (image.getWidth() / COLS),
+                STANDARD_CELL_HEIGHT / (double) (image.getHeight() / PetState.ROW_COUNT));
         if (sheet.frameCount(PetState.IDLE) == 0) {
             throw new IOException("Pet atlas needs at least one non-transparent idle frame.");
         }
@@ -134,6 +146,14 @@ public final class PetSpriteSheet {
             }
         }
         return false;
+    }
+
+    double displayContentWidth() {
+        return contentWidth * displayWidthScale;
+    }
+
+    double displayContentHeight() {
+        return contentHeight * displayHeightScale;
     }
 
     /** Builds a sheet from an in-memory atlas image (used by tests and custom loads). */
