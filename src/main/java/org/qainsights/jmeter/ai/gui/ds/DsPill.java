@@ -147,11 +147,12 @@ public class DsPill extends JLabel {
     /**
      * Plain-text pills draw their label through {@link TextRendering}, with its letter spacing and
      * fractional metrics. Swing would place the tracked glyphs on whole pixels and open one gap more
-     * than the others. Pills with an icon, monospaced pills and disabled pills stay with Swing.
+     * than the others. Pills with an icon, monospaced, disabled or not centered pills stay with Swing.
      */
     private boolean paintsOwnText() {
         String text = getText();
         return !monoFont && getIcon() == null && isEnabled() && text != null && !text.isEmpty()
+                && getHorizontalAlignment() == CENTER && getVerticalAlignment() == CENTER
                 && getFont() != null && !javax.swing.plaf.basic.BasicHTML.isHTMLString(text);
     }
 

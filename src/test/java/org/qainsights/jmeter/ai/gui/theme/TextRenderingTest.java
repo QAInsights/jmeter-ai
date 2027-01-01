@@ -113,10 +113,31 @@ class TextRenderingTest {
     }
 
     @Test
-    void emojiLinesFallBackToGlyphImages() {
-        assertFalse(TextRendering.line("Done \uD83D\uDE80", FONT, Color.BLACK).paintsOutlines());
-        assertFalse(TextRendering.line("Saved \u2713", FONT, Color.BLACK).paintsOutlines());
+    void linesWithoutOutlinesFallBackToGlyphImages() throws Exception {
         assertTrue(TextRendering.line("HTTP Request", FONT, Color.BLACK).paintsOutlines());
+        Font inter;
+        try (InputStream in = TextRenderingTest.class.getResourceAsStream(
+                "/org/qainsights/jmeter/ai/fonts/Inter.ttf")) {
+            inter = Font.createFont(Font.TRUETYPE_FONT, in).deriveFont(14f);
+        }
+        // A bundled physical font has no glyph for this character, so there is no outline to fill.
+        assertFalse(TextRendering.hasOutlines(inter, "Plan \u6F22"));
+        assertTrue(TextRendering.hasOutlines(inter, "Plan A"));
+    }
+
+    @Test
+    void mixedDirectionMatchesKeepTheirSeparatePieces() {
+        String text = "abc \u05D0\u05D1\u05D2 xyz";
+        TextRendering.Line line = TextRendering.line(text, FONT, Color.BLACK);
+        // "bc " and the first Hebrew letter are one logical range but two places on screen.
+        List<java.awt.geom.Rectangle2D> boxes = line.visualBoxes(1, 5);
+        assertEquals(2, boxes.size(), boxes.toString());
+        for (java.awt.geom.Rectangle2D unmatched : line.visualBoxes(5, 7)) {
+            for (java.awt.geom.Rectangle2D box : boxes) {
+                assertFalse(box.getMaxX() - 0.01 > unmatched.getX() && box.getX() < unmatched.getMaxX() - 0.01,
+                        "match box " + box + " covers unmatched letters at " + unmatched);
+            }
+        }
     }
 
     @Test
@@ -129,6 +150,8 @@ class TextRenderingTest {
         double split = LEFT + line.layout().getLogicalHighlightShape(0, 5).getBounds2D().getMaxX();
         int redLeft = 0;
         int blackRight = 0;
+        int redRight = 0;
+        int blackLeft = 0;
         for (int x = 0; x < image.getWidth(); x++) {
             for (int y = 0; y < image.getHeight(); y++) {
                 int rgb = image.getRGB(x, y);
@@ -139,13 +162,21 @@ class TextRenderingTest {
                 if (red && x < split) {
                     redLeft++;
                 }
+                if (red && x > split) {
+                    redRight++;
+                }
                 if (black && x > split) {
                     blackRight++;
+                }
+                if (black && x < split) {
+                    blackLeft++;
                 }
             }
         }
         assertEquals(0, redLeft, "accent color leaked into plain letters");
         assertEquals(0, blackRight, "plain color leaked into emphasised letters");
+        assertTrue(redRight > 0, "emphasised letters are painted in the accent color");
+        assertTrue(blackLeft > 0, "plain letters are painted in the plain color");
     }
 
     @Test

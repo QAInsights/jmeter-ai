@@ -2708,10 +2708,12 @@ final class PlanPeekPanel extends JPanel {
                 boxes.setColor(matchHighlightColor());
                 boxes.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
                 for (int[] span : spans) {
-                    java.awt.geom.Rectangle2D box = line.layout().getLogicalHighlightShape(span[0], span[1]).getBounds2D();
-                    if (box.getWidth() > 0) {
-                        boxes.fill(new RoundRectangle2D.Float((float) (x + box.getX()) - 1f, boxY,
-                                (float) box.getWidth() + 2f, Math.max(1, metrics.getHeight()), 4f, 4f));
+                    // Mixed-direction text can split one match into separate pieces on screen.
+                    for (java.awt.geom.Rectangle2D box : line.visualBoxes(span[0], span[1])) {
+                        if (box.getWidth() > 0) {
+                            boxes.fill(new RoundRectangle2D.Float((float) (x + box.getX()) - 1f, boxY,
+                                    (float) box.getWidth() + 2f, Math.max(1, metrics.getHeight()), 4f, 4f));
+                        }
                     }
                 }
             } finally {

@@ -114,8 +114,7 @@ public final class TextRendering {
             }
         }
         TextLayout layout = new TextLayout(styled.getIterator(), fontRenderContext());
-        boolean outlines = base.canDisplayUpTo(text) < 0 && strong.canDisplayUpTo(text) < 0
-                && text.codePoints().allMatch(TextRendering::hasOutline);
+        boolean outlines = hasOutlines(base, text) && (strong.equals(base) || hasOutlines(strong, text));
         return new Line(layout, color, ranges, emphasisColor != null ? emphasisColor : color, outlines);
     }
 
@@ -126,15 +125,29 @@ public final class TextRendering {
     }
 
     /**
-     * Emoji and symbol glyphs often come from colour bitmap fonts with no outline to fill; such
-     * lines are drawn as glyph images instead.
+     * Whether every visible glyph of {@code text} in {@code font} has an outline to fill. Colour
+     * emoji and other bitmap glyphs have an empty outline and a non-zero advance; such lines are
+     * drawn as glyph images instead. Characters the font cannot show at all are treated the same.
      */
-    private static boolean hasOutline(int codePoint) {
-        return !Character.isSupplementaryCodePoint(codePoint)
-                && Character.getType(codePoint) != Character.OTHER_SYMBOL
-                && Character.getType(codePoint) != Character.SURROGATE
-                && !(codePoint >= 0xFE00 && codePoint <= 0xFE0F)
-                && codePoint != 0x200D;
+    static boolean hasOutlines(Font font, String text) {
+        if (font.canDisplayUpTo(text) >= 0) {
+            return false;
+        }
+        java.awt.font.GlyphVector glyphs = font.createGlyphVector(fontRenderContext(), text);
+        for (int i = 0; i < glyphs.getNumGlyphs(); i++) {
+            java.awt.font.GlyphMetrics metrics = glyphs.getGlyphMetrics(i);
+            int index = glyphs.getGlyphCharIndex(i);
+            int codePoint = index >= 0 && index < text.length() ? text.codePointAt(index) : 'x';
+            // Spaces and invisible format characters (joiners, variation selectors) have no ink.
+            if (metrics.isWhitespace() || metrics.getAdvance() == 0f || Character.isWhitespace(codePoint)
+                    || Character.isSpaceChar(codePoint) || Character.getType(codePoint) == Character.FORMAT) {
+                continue;
+            }
+            if (glyphs.getGlyphOutline(i).getBounds2D().isEmpty()) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
@@ -169,7 +182,38 @@ public final class TextRendering {
             return layout.getAdvance();
         }
 
-        /** Whether {@link #draw} fills outlines (false only for emoji and symbol glyphs). */
+        /**
+         * The on-screen boxes, in line coordinates, of the characters in {@code start} to
+         * {@code end}. A logical range can map to several separate visual pieces in mixed
+         * left-to-right and right-to-left text, so each character is measured on its own and
+         * touching pieces are merged.
+         */
+        public java.util.List<java.awt.geom.Rectangle2D> visualBoxes(int start, int end) {
+            BitSet range = new BitSet();
+            range.set(Math.max(0, start), Math.min(end, layout.getCharacterCount()));
+            return visualBoxes(range);
+        }
+
+        private java.util.List<java.awt.geom.Rectangle2D> visualBoxes(BitSet characters) {
+            java.util.List<java.awt.geom.Rectangle2D> pieces = new java.util.ArrayList<>();
+            for (int k = characters.nextSetBit(0); k >= 0 && k < layout.getCharacterCount();
+                    k = characters.nextSetBit(k + 1)) {
+                pieces.add(layout.getLogicalHighlightShape(k, k + 1).getBounds2D());
+            }
+            pieces.sort(java.util.Comparator.comparingDouble(java.awt.geom.Rectangle2D::getX));
+            java.util.List<java.awt.geom.Rectangle2D> merged = new java.util.ArrayList<>();
+            for (java.awt.geom.Rectangle2D piece : pieces) {
+                java.awt.geom.Rectangle2D last = merged.isEmpty() ? null : merged.get(merged.size() - 1);
+                if (last != null && piece.getX() <= last.getMaxX() + 0.01) {
+                    last.add(piece);
+                } else {
+                    merged.add((java.awt.geom.Rectangle2D) piece.clone());
+                }
+            }
+            return merged;
+        }
+
+        /** Whether {@link #draw} fills outlines (false for bitmap glyphs such as colour emoji). */
         public boolean paintsOutlines() {
             return outlines;
         }
@@ -193,12 +237,9 @@ public final class TextRendering {
                     return;
                 }
                 java.awt.geom.Area strong = new java.awt.geom.Area();
-                for (int i = emphasis.nextSetBit(0); i >= 0; ) {
-                    int end = emphasis.nextClearBit(i);
-                    java.awt.geom.Rectangle2D box = layout.getLogicalHighlightShape(i, end).getBounds2D();
+                for (java.awt.geom.Rectangle2D box : visualBoxes(emphasis)) {
                     strong.add(new java.awt.geom.Area(new java.awt.geom.Rectangle2D.Double(
                             box.getX(), -10_000, box.getWidth(), 20_000)));
-                    i = emphasis.nextSetBit(end);
                 }
                 java.awt.geom.Area plain = new java.awt.geom.Area(new java.awt.geom.Rectangle2D.Double(
                         -10_000, -10_000, 20_000 + layout.getAdvance(), 20_000));
