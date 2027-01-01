@@ -1,5 +1,10 @@
 package org.qainsights.jmeter.ai.pet;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
@@ -32,12 +37,14 @@ public final class PetConfig {
     private final boolean enabled;
     private final String petName;
     private final String customPath;
+    private final String customFileStamp;
     private final double scale;
 
     private PetConfig(boolean enabled, String petName, String customPath, double scale) {
         this.enabled = enabled;
         this.petName = petName;
         this.customPath = customPath;
+        this.customFileStamp = CUSTOM_PET.equals(petName) ? customFileStamp(customPath) : "";
         this.scale = scale;
     }
 
@@ -74,6 +81,22 @@ public final class PetConfig {
         return DEFAULT_PET;
     }
 
+    private static String customFileStamp(String customPath) {
+        if (customPath.isEmpty()) {
+            return "";
+        }
+        try {
+            Path path = Path.of(customPath);
+            if (!path.isAbsolute() || !Files.isRegularFile(path)) {
+                return "";
+            }
+            BasicFileAttributes attributes = Files.readAttributes(path, BasicFileAttributes.class);
+            return attributes.size() + ":" + attributes.lastModifiedTime();
+        } catch (InvalidPathException | IOException | SecurityException e) {
+            return "";
+        }
+    }
+
     private static double parseScale(String raw) {
         try {
             double scale = Double.parseDouble(raw == null ? "" : raw.trim());
@@ -98,6 +121,10 @@ public final class PetConfig {
 
     public String getCustomPath() {
         return customPath;
+    }
+
+    String getCustomFileStamp() {
+        return customFileStamp;
     }
 
     public double getScale() {

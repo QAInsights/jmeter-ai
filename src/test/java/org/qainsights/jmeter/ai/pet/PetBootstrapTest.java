@@ -175,6 +175,38 @@ class PetBootstrapTest {
     }
 
     @Test
+    void shouldRestartLivePet_when_customAtlasFileChangesInPlace() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        if (org.apache.jmeter.util.JMeterUtils.getJMeterProperties() == null) {
+            java.nio.file.Path props = java.nio.file.Files.createTempFile("pet-bootstrap", ".properties");
+            org.apache.jmeter.util.JMeterUtils.loadJMeterProperties(props.toString());
+        }
+        java.nio.file.Path atlas = tempDir.resolve("custom-atlas.png");
+        assertTrue(ImageIO.write(PetTestSupport.uniformAtlas(3), "png", atlas.toFile()));
+        PetBootstrap.resetForTest();
+        assertTrue(PetBootstrap.start(PetConfig.parse("true", "custom", "1.0", atlas.toString()),
+                config -> PetTestSupport.uniformSheet(4)));
+        PetAnimator before = PetBootstrap.animator();
+        Map<String, String> savedProperties = petPropertySnapshot();
+        try {
+            assertTrue(ImageIO.write(PetTestSupport.uniformAtlas(4), "png", atlas.toFile()));
+            java.nio.file.Files.setLastModifiedTime(atlas,
+                    java.nio.file.attribute.FileTime.fromMillis(
+                            java.nio.file.Files.getLastModifiedTime(atlas).toMillis() + 5000));
+            org.apache.jmeter.util.JMeterUtils.setProperty("jmeter.pet.enable", "true");
+            org.apache.jmeter.util.JMeterUtils.setProperty("jmeter.pet.name", "custom");
+            org.apache.jmeter.util.JMeterUtils.setProperty("jmeter.pet.scale", "1.0");
+            org.apache.jmeter.util.JMeterUtils.setProperty(PetConfig.CUSTOM_PATH_PROPERTY, atlas.toString());
+            PetBootstrap.applyConfig();
+            assertNotSame(before, PetBootstrap.animator(),
+                    "editing the selected atlas in place replaces the live pet artwork");
+        } finally {
+            PetBootstrap.resetForTest();
+            restorePetProperties(savedProperties);
+        }
+    }
+
+    @Test
     void should_finishDeferredRestartBeforeTestEndReturns_andKeepChatBusy() throws Exception {
         assumeFalse(GraphicsEnvironment.isHeadless());
         if (org.apache.jmeter.util.JMeterUtils.getJMeterProperties() == null) {

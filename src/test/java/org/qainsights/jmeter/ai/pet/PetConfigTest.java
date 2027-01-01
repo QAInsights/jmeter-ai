@@ -1,12 +1,19 @@
 package org.qainsights.jmeter.ai.pet;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Unit tests for {@link PetConfig}.
  */
 class PetConfigTest {
+
+    @TempDir
+    Path tempDir;
 
     @Test
     void should_useDefaults_when_valuesAreMissing() {
@@ -43,6 +50,21 @@ class PetConfigTest {
         PetConfig config = PetConfig.parse("true", "custom", "0.5", "  /tmp/pet.png  ");
         assertTrue(config.isCustom());
         assertEquals("/tmp/pet.png", config.getCustomPath());
+    }
+
+    @Test
+    void should_trackCustomFileStamp_when_atlasChangesInPlace() throws Exception {
+        Path atlas = tempDir.resolve("atlas.png");
+        Files.writeString(atlas, "first");
+        PetConfig before = PetConfig.parse("true", "custom", "0.5", atlas.toString());
+        assertFalse(before.getCustomFileStamp().isEmpty());
+
+        Files.writeString(atlas, "second");
+        Files.setLastModifiedTime(atlas,
+                FileTime.fromMillis(Files.getLastModifiedTime(atlas).toMillis() + 5000));
+        PetConfig after = PetConfig.parse("true", "custom", "0.5", atlas.toString());
+        assertNotEquals(before.getCustomFileStamp(), after.getCustomFileStamp());
+        assertTrue(PetConfig.parse("true", "quill", "0.5", atlas.toString()).getCustomFileStamp().isEmpty());
     }
 
     @Test

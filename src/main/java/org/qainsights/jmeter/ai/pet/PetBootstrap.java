@@ -88,6 +88,7 @@ public final class PetBootstrap {
         boolean sameConfig = running && runningConfig != null
                 && runningConfig.getPetName().equals(config.getPetName())
                 && runningConfig.getCustomPath().equals(config.getCustomPath())
+                && runningConfig.getCustomFileStamp().equals(config.getCustomFileStamp())
                 && runningConfig.getScale() == config.getScale();
         try {
             if (config.isEnabled() && !running) {
@@ -150,6 +151,7 @@ public final class PetBootstrap {
         return left.isEnabled() == right.isEnabled()
                 && left.getPetName().equals(right.getPetName())
                 && left.getCustomPath().equals(right.getCustomPath())
+                && left.getCustomFileStamp().equals(right.getCustomFileStamp())
                 && left.getScale() == right.getScale();
     }
 
