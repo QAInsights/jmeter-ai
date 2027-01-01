@@ -25,6 +25,9 @@ public final class PetBootstrap {
 
     private static boolean initialized;
     private static PetAnimator sharedAnimator;
+    private static PetTestMonitor sharedMonitor;
+    private static PetOverlay sharedOverlay;
+    private static PetConfig runningConfig;
 
     private PetBootstrap() {
     }
@@ -51,6 +54,51 @@ public final class PetBootstrap {
     static synchronized void resetForTest() {
         initialized = false;
         sharedAnimator = null;
+        sharedMonitor = null;
+        sharedOverlay = null;
+        runningConfig = null;
+    }
+
+    /**
+     * Applies the live configuration: starts the pet when newly enabled, stops it when disabled,
+     * and restarts it when the pet or its scale changed. Called when Settings saves a pet value,
+     * so a change takes effect without a JMeter restart.
+     */
+    public static synchronized void applyConfig() {
+        PetConfig config = PetConfig.fromJMeterProperties();
+        boolean running = sharedAnimator != null;
+        boolean sameConfig = running && runningConfig != null
+                && runningConfig.getPetName().equals(config.getPetName())
+                && runningConfig.getScale() == config.getScale();
+        try {
+            if (config.isEnabled() && !running) {
+                start(config, PetSpriteSheet::load);
+            } else if (config.isEnabled() && !sameConfig) {
+                stop();
+                start(config, PetSpriteSheet::load);
+            } else if (!config.isEnabled() && running) {
+                stop();
+            }
+        } catch (RuntimeException e) {
+            log.warn("Pet reconfiguration failed: {}", e.toString());
+        }
+    }
+
+    /** Stops the pet: retires the test monitor and removes the overlay. */
+    static synchronized void stop() {
+        PetTestMonitor monitor = sharedMonitor;
+        if (monitor != null) {
+            monitor.retire();
+        }
+        PetOverlay overlay = sharedOverlay;
+        if (overlay != null) {
+            SwingUtilities.invokeLater(overlay::uninstall);
+        }
+        sharedAnimator = null;
+        sharedMonitor = null;
+        sharedOverlay = null;
+        runningConfig = null;
+        log.info("Pet stopped.");
     }
 
     /** Loads a pet spritesheet by name; indirection point for tests. */
@@ -78,12 +126,17 @@ public final class PetBootstrap {
             return false;
         }
         PetAnimator animator = new PetAnimator(sheet::frameCount);
-        sharedAnimator = animator;
         PetSampleTap sampleTap = new PetSampleTap(animator::onSampleFailure);
         PetTestMonitor monitor = new PetTestMonitor(animator, sampleTap, PetSampleTap::findListenersInRunTree);
+        PetOverlay overlay = new PetOverlay(new PetView(sheet, animator, config.getScale()));
+        synchronized (PetBootstrap.class) {
+            sharedAnimator = animator;
+            sharedMonitor = monitor;
+            sharedOverlay = overlay;
+            runningConfig = config;
+        }
         monitor.register();
-        PetView view = new PetView(sheet, animator, config.getScale());
-        scheduleInstall(new PetOverlay(view), PetBootstrap::findMainFrameLayeredPane, 0);
+        scheduleInstall(overlay, PetBootstrap::findMainFrameLayeredPane, 0);
         log.info("Pet '{}' is on its way to the bottom-left corner.", config.getPetName());
         return true;
     }

@@ -106,6 +106,39 @@ class PetTestMonitorTest {
     }
 
     @Test
+    void should_ignoreTestStart_when_retired() {
+        PetAnimator animator = newAnimator();
+        PetSampleTap tap = new PetSampleTap(animator::onSampleFailure);
+        PetTestMonitor monitor = new PetTestMonitor(animator, tap, Collections::emptyList);
+
+        monitor.retire();
+        monitor.testStarted();
+
+        assertEquals(PetState.IDLE, animator.currentState());
+        assertEquals(0, tap.tappedCount());
+    }
+
+    @Test
+    void should_finishTrackedRunCleanly_when_retiredMidRun() {
+        PetAnimator animator = newAnimator();
+        PetSampleTap tap = new PetSampleTap(animator::onSampleFailure);
+        PetSampleTapTest.FakeListenerElement element = new PetSampleTapTest.FakeListenerElement();
+        PetTestMonitor monitor = new PetTestMonitor(animator, tap,
+                () -> Collections.singletonList(element));
+
+        monitor.testStarted();
+        monitor.retire();
+        monitor.testEnded();
+
+        assertEquals(0, tap.tappedCount(), "the sample tap is removed even when retired mid-run");
+        assertEquals(PetState.WAVING, animator.currentState());
+
+        monitor.testStarted();
+        assertEquals(PetState.WAVING, animator.currentState(),
+                "a retired monitor stays disarmed for later runs");
+    }
+
+    @Test
     void should_reactToFailures_when_tappedVisualizerSeesFailedSample() throws Exception {
         PetAnimator animator = newAnimator();
         PetSampleTap tap = new PetSampleTap(animator::onSampleFailure);

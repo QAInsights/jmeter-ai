@@ -22,6 +22,7 @@ public final class PetTestMonitor implements TestStateListener {
     private final PetSampleTap sampleTap;
     private final Supplier<? extends Collection<? extends AbstractListenerElement>> listenerSource;
     private boolean runActive;
+    private boolean retired;
 
     public PetTestMonitor(PetAnimator animator, PetSampleTap sampleTap,
             Supplier<? extends Collection<? extends AbstractListenerElement>> listenerSource) {
@@ -35,8 +36,20 @@ public final class PetTestMonitor implements TestStateListener {
         StandardJMeterEngine.register(this);
     }
 
+    /**
+     * Permanently disarms this monitor: future test starts are ignored and no re-registration
+     * happens at test end, so the pet stops reacting once the feature is turned off. A run the
+     * monitor is already tracking still gets its end event, so the sample tap is removed cleanly.
+     */
+    public synchronized void retire() {
+        retired = true;
+    }
+
     @Override
     public synchronized void testStarted() {
+        if (retired) {
+            return;
+        }
         if (runActive) {
             log.info("Pet ignored test start; it is already tracking an active run.");
             return;
@@ -70,8 +83,10 @@ public final class PetTestMonitor implements TestStateListener {
             log.warn("Pet could not react to test end: {}", e.toString());
         } finally {
             // The engine clears its static listener list at the start of every run;
-            // re-register so the pet also sees the next one.
-            register();
+            // re-register so the pet also sees the next one, unless it was retired.
+            if (!retired) {
+                register();
+            }
         }
     }
 
