@@ -28,7 +28,8 @@ class TextRenderingTest {
     void emphasisedRunsKeepEverySpaceInTheLine() {
         String text = "GraphQL HTTP Request";
         BitSet emphasis = new BitSet();
-        emphasis.set(8, 13); // "HTTP R", as the palette highlights for "http r"
+        emphasis.set(8, 12); // "HTTP"
+        emphasis.set(13); // "R", as the palette highlights "http r" (the space stays plain)
         TextLayout layout = TextRendering.layout(text, FONT, Color.BLACK,
                 emphasis, FONT.deriveFont(Font.BOLD), Color.BLUE);
 
