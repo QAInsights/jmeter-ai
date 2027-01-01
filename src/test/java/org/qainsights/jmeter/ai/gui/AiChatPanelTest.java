@@ -748,6 +748,7 @@ class AiChatPanelTest {
     private String previousSessionsDir;
     private String previousFirstRunStatePath;
     private boolean reduceMotionEnabled;
+    private String sessionsSidebarWidth = "";
 
     @BeforeEach
     void setUp() {
@@ -786,6 +787,7 @@ class AiChatPanelTest {
             if (key.equals(ConversationStore.RESTORE_PROPERTY)) return String.valueOf(restoreSessions);
             if (key.equals("jmeter.ai.record.enabled")) return String.valueOf(recordingEnabled);
             if (key.equals(MessageDelivery.KEY)) return delivery.value;
+            if (key.equals(AiChatPanel.SIDEBAR_WIDTH_PROPERTY)) return sessionsSidebarWidth;
             if (key.equals(org.qainsights.jmeter.ai.service.prompts.NextStep.ENABLED_KEY)) {
                 return String.valueOf(nextSteps);
             }
@@ -3845,6 +3847,39 @@ class AiChatPanelTest {
             assertEquals(initial, panel.isSessionsSidebarVisible());
             return null;
         });
+    }
+
+    @Test
+    void sessionsSidebarWidthAndStatusSurviveAgentViewSwitches() throws Exception {
+        sessionsSidebarWidth = "280";
+        String previousUserProperties = org.apache.jmeter.util.JMeterUtils.getProperty("user.properties");
+        org.apache.jmeter.util.JMeterUtils.setProperty(
+                "user.properties", tempDir.resolve("sidebar-user.properties").toString());
+        try {
+            onEdtWithPanelConfig(() -> {
+                AiChatPanel panel = new AiChatPanel();
+                assertEquals(280, panel.sessionSidebar().getPreferredSize().width);
+
+                panel.setSessionsSidebarVisible(true, false);
+                panel.sessionSidebar().setPreferredWidth(300);
+                panel.setAgentView(true, () -> { });
+
+                assertEquals(300, panel.sessionSidebar().getPreferredSize().width);
+                assertTrue(panel.isSessionsSidebarVisible());
+
+                panel.setSessionsSidebarVisible(false, true);
+                panel.setAgentView(false, null);
+
+                assertEquals(300, panel.sessionSidebar().getPreferredSize().width);
+                assertFalse(panel.isSessionsSidebarVisible());
+            });
+        } finally {
+            if (previousUserProperties == null) {
+                org.apache.jmeter.util.JMeterUtils.getJMeterProperties().remove("user.properties");
+            } else {
+                org.apache.jmeter.util.JMeterUtils.setProperty("user.properties", previousUserProperties);
+            }
+        }
     }
 
     @Test

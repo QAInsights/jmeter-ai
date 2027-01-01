@@ -76,6 +76,32 @@ class SessionSidebarPanelTest {
     }
 
     @Test
+    void clampsAndAppliesPreferredWidth() throws Exception {
+        assertEquals(SessionSidebarPanel.MIN_WIDTH, SessionSidebarPanel.clampWidth(40));
+        assertEquals(SessionSidebarPanel.MAX_WIDTH, SessionSidebarPanel.clampWidth(1000));
+        assertEquals(260, SessionSidebarPanel.clampWidth(260));
+
+        SwingUtilities.invokeAndWait(() -> {
+            SessionSidebarPanel sidebar = new SessionSidebarPanel(null);
+            AtomicReference<Integer> width = new AtomicReference<>();
+            AtomicReference<Boolean> finished = new AtomicReference<>();
+            sidebar.setResizeListener((newWidth, done) -> {
+                width.set(newWidth);
+                finished.set(done);
+            });
+
+            sidebar.setPreferredWidth(260);
+            assertEquals(260, sidebar.getPreferredSize().width);
+            assertEquals(260, width.get().intValue());
+            assertFalse(finished.get());
+
+            sidebar.setPreferredWidth(1000);
+            assertEquals(SessionSidebarPanel.MAX_WIDTH, sidebar.getPreferredSize().width);
+            assertEquals(SessionSidebarPanel.MAX_WIDTH, width.get().intValue());
+        });
+    }
+
+    @Test
     void formatsRelativeTimestamps() {
         long now = 1_700_000_000_000L;
         assertEquals("Just now", SessionSidebarPanel.formatRelativeTime(now - 10_000L, now));

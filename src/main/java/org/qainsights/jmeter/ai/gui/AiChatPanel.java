@@ -287,6 +287,7 @@ public class AiChatPanel
     // Conversation persistence (F5 / H4): the tracker owns history + session id and
     // autosaves after every turn; restored on open when jmeter.ai.session.restore=true.
     static final String SIDEBAR_OPEN_PROPERTY = "jmeter.ai.sessions.sidebar.open";
+    static final String SIDEBAR_WIDTH_PROPERTY = "jmeter.ai.sessions.sidebar.width";
     static final int SIDEBAR_AUTO_OPEN_WIDTH = 640;
     private final ConversationStore sessionStore = ConversationStore.open();
     private final ConversationTracker conversationTracker = new ConversationTracker(sessionStore);
@@ -877,7 +878,7 @@ public class AiChatPanel
     }
 
     private SessionSidebarPanel createSessionSidebar() {
-        return new SessionSidebarPanel(new SessionSidebarPanel.Callbacks() {
+        SessionSidebarPanel sidebar = new SessionSidebarPanel(new SessionSidebarPanel.Callbacks() {
             @Override
             public void onSelectSession(String sessionId) {
                 openRecentSession(sessionId);
@@ -939,6 +940,28 @@ public class AiChatPanel
                 handleSidebarEmptyTrash(confirmedIds);
             }
         }, () -> org.qainsights.jmeter.ai.service.session.TestPlanContext.current().key());
+        sidebar.setPreferredWidth(loadSidebarWidth());
+        sidebar.setResizeListener(this::onSidebarResized);
+        return sidebar;
+    }
+
+    private static int loadSidebarWidth() {
+        String configured = AiConfig.getProperty(SIDEBAR_WIDTH_PROPERTY, "");
+        if (configured == null || configured.isBlank()) {
+            return SessionSidebarPanel.PREFERRED_WIDTH;
+        }
+        try {
+            return SessionSidebarPanel.clampWidth(Integer.parseInt(configured.trim()));
+        } catch (NumberFormatException ex) {
+            return SessionSidebarPanel.PREFERRED_WIDTH;
+        }
+    }
+
+    private void onSidebarResized(int width, boolean finished) {
+        refreshPanelMinimum();
+        if (finished) {
+            persistSidebarPreferences();
+        }
     }
 
     private void applyInitialSidebarVisibility() {
@@ -987,7 +1010,10 @@ public class AiChatPanel
         }
         if (persist) {
             sidebarUserToggled = true;
-            persistSidebarPreference(visible);
+            if (agentView) {
+                sidebarVisibleBeforeAgentView = visible;
+            }
+            persistSidebarPreferences();
         }
         if (wasVisible != visible) {
             refreshPanelMinimum();
@@ -1018,7 +1044,7 @@ public class AiChatPanel
                 sidebarAutoWidenedTargetDivider = -1;
                 return;
             }
-            int desired = SessionSidebarPanel.PREFERRED_WIDTH;
+            int desired = sessionSidebar.getPreferredSize().width;
             int availableToGive = Math.max(0, divider - MIN_JMETER_LEFT_PANE_WIDTH);
             int delta = Math.min(desired, availableToGive);
             if (delta > 0) {
@@ -1049,13 +1075,17 @@ public class AiChatPanel
         return sessionSidebar;
     }
 
-    private void persistSidebarPreference(boolean visible) {
+    private void persistSidebarPreferences() {
+        if (sessionSidebar == null) {
+            return;
+        }
         java.util.LinkedHashMap<String, String> settings = new java.util.LinkedHashMap<>();
-        settings.put(SIDEBAR_OPEN_PROPERTY, Boolean.toString(visible));
+        settings.put(SIDEBAR_OPEN_PROPERTY, Boolean.toString(isSessionsSidebarVisible()));
+        settings.put(SIDEBAR_WIDTH_PROPERTY, Integer.toString(sessionSidebar.getPreferredSize().width));
+        java.nio.file.Path propertiesPath = org.qainsights.jmeter.ai.utils.UserPropertiesWriter.resolve();
         SIDEBAR_PREF_WRITER.execute(() -> {
             try {
-                org.qainsights.jmeter.ai.utils.UserPropertiesWriter.apply(
-                        org.qainsights.jmeter.ai.utils.UserPropertiesWriter.resolve(), settings);
+                org.qainsights.jmeter.ai.utils.UserPropertiesWriter.apply(propertiesPath, settings);
             } catch (IOException ex) {
                 log.debug("Could not persist sessions sidebar preference", ex);
             }
@@ -1805,7 +1835,7 @@ public class AiChatPanel
         }
         width = Math.max(getPreferredSize().width, width + UiTokens.SPACE_8);
         if (isSessionsSidebarVisible() || (!sidebarUserToggled && width >= SIDEBAR_AUTO_OPEN_WIDTH)) {
-            width += SessionSidebarPanel.PREFERRED_WIDTH;
+            width += sessionSidebar.getPreferredSize().width;
         }
         return width;
     }
