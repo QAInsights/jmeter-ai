@@ -371,7 +371,7 @@ class MarkdownRenderer {
             }
         }
 
-        String tail = keepEdgeSpaces(currentText.toString());
+        String tail = currentText.toString();
         if (appendNewline) {
             doc.insertString(doc.getLength(), tail.isEmpty() ? "\n" : tail + "\n", currentStyle);
         } else {
@@ -382,33 +382,14 @@ class MarkdownRenderer {
         }
     }
 
-    /**
-     * Writes the buffered run. Spaces at either end become no-break spaces:
-     * Swing gives a normal space on the edge of a styled run no width, so
-     * "rating. Each" paints as "rating.Each" where bold meets regular text.
-     */
+    /** Writes the buffered run without changing its source whitespace. */
     private static void flushRun(StyledDocument doc, StringBuilder currentText, SimpleAttributeSet style)
             throws BadLocationException {
         if (currentText.isEmpty()) {
             return;
         }
-        doc.insertString(doc.getLength(), keepEdgeSpaces(currentText.toString()), style);
+        doc.insertString(doc.getLength(), currentText.toString(), style);
         currentText.setLength(0);
-    }
-
-    private static String keepEdgeSpaces(String text) {
-        int start = 0;
-        int end = text.length();
-        while (start < end && text.charAt(start) == ' ') {
-            start++;
-        }
-        while (end > start && text.charAt(end - 1) == ' ') {
-            end--;
-        }
-        if (start == 0 && end == text.length()) {
-            return text;
-        }
-        return "\u00A0".repeat(start) + text.substring(start, end) + "\u00A0".repeat(text.length() - end);
     }
 
     private static String bareUrlAt(String line, int start, String emphasis) {

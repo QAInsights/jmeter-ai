@@ -17,7 +17,6 @@ import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The Settings sidebar: width clamping, collapse to an icon rail, and persistence. */
@@ -69,7 +68,7 @@ class SettingsSidebarTest {
                     assertTrue(rail < expanded, "the rail is narrower than the expanded sidebar");
                     JLabel cell = (JLabel) sections.getCellRenderer().getListCellRendererComponent(
                             sections, SettingsDialog.Section.INTERFACE, 0, false, false);
-                    assertNull(cell.getText(), "collapsed cells show no label");
+                    assertEquals("", cell.getText(), "collapsed cells show no label");
                     assertEquals(SettingsDialog.Section.INTERFACE.title,
                             cell.getAccessibleContext().getAccessibleName(),
                             "collapsed cells keep an accessible name");

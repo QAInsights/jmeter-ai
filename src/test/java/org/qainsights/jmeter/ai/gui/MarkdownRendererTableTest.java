@@ -3,8 +3,11 @@ package org.qainsights.jmeter.ai.gui;
 import org.junit.jupiter.api.Test;
 
 import javax.swing.JPanel;
+import javax.swing.JTextPane;
+import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 import java.awt.Font;
+import java.awt.geom.Rectangle2D;
 import javax.swing.text.DefaultStyledDocument;
 import javax.swing.text.Element;
 import javax.swing.text.StyleConstants;
@@ -43,7 +46,7 @@ class MarkdownRendererTableTest {
     void keepsInlineCodeWithinEmphasisAndLeavesUnmatchedStarsLiteral() throws Exception {
         StyledDocument doc = render("*before `code` after*\n\n2 ** 3\n\n  -   item");
         String rendered = doc.getText(0, doc.getLength());
-        assertTrue(rendered.contains("before\u00A0code\u00A0after\n"), rendered);
+        assertTrue(rendered.contains("before code after\n"), rendered);
         assertTrue(rendered.contains("2 ** 3"), rendered);
         assertTrue(rendered.contains("\u00A0\u00A0\u2022\u00A0item"), rendered);
         assertTrue(StyleConstants.isItalic(doc.getCharacterElement(rendered.indexOf("after")).getAttributes()));
@@ -74,8 +77,8 @@ class MarkdownRendererTableTest {
     void keepsASpaceWhereBoldMeetsRegularText() throws Exception {
         StyledDocument doc = render("**The server accepted every rating.** Each got response code **201 Created**. A 201.");
         String text = doc.getText(0, doc.getLength());
-        assertTrue(text.contains("rating.\u00A0Each"), text);
-        assertTrue(text.contains("code\u00A0201"), text);
+        assertTrue(text.contains("rating. Each"), text);
+        assertTrue(text.contains("code 201"), text);
         assertTrue(text.contains("Created. A"), text);
         assertTrue(text.contains("accepted every"), text);
         assertFalse(text.contains("accepted\u00A0every"), text);
@@ -85,7 +88,32 @@ class MarkdownRendererTableTest {
     void keepsASpaceAroundItalicAndCode() throws Exception {
         StyledDocument doc = render("before *italic* after and `code` next");
         String text = doc.getText(0, doc.getLength());
-        assertTrue(text.contains("before\u00A0italic\u00A0after and\u00A0code\u00A0next"), text);
+        assertTrue(text.contains("before italic after and code next"), text);
+    }
+
+    @Test
+    void styledBoundarySpacesAdvanceTheLayout() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            try {
+                assertSpaceHasWidth("**rating.** Each");  // leading space in the plain run
+                assertSpaceHasWidth("**rating. **Each");  // trailing space in the bold run
+            } catch (Exception ex) {
+                throw new AssertionError(ex);
+            }
+        });
+    }
+
+    private static void assertSpaceHasWidth(String markdown) throws Exception {
+        JTextPane pane = new JTextPane();
+        pane.setSize(400, 100);
+        new MarkdownRenderer().process(pane.getStyledDocument(), markdown);
+        String text = pane.getStyledDocument().getText(0, pane.getStyledDocument().getLength());
+        int space = text.indexOf(" Each");
+        assertTrue(space >= 0, text);
+        Rectangle2D before = pane.modelToView2D(space);
+        Rectangle2D after = pane.modelToView2D(space + 1);
+        assertTrue(after.getX() > before.getX(),
+                markdown + " gives its boundary space no width: " + before + " -> " + after);
     }
 
     @Test

@@ -152,7 +152,8 @@ final class ChaosTestDialog extends DsDialog {
         this.policy = policy;
         this.mesh = mesh;
         this.meshKubectl = AiConfig.getProperty(ChaosMesh.KUBECTL_KEY, "").trim();
-        setup = new ChaosSetupPanel(styles, policy.namespaces().stream().sorted().toList(), this::loadApps);
+        setup = new ChaosSetupPanel(styles, policy.namespaces().stream().sorted().toList(),
+                ignored -> loadApps());
 
         body.setOpaque(false);
         body.add(scroll(offPage()), View.OFF.name());
@@ -276,7 +277,7 @@ final class ChaosTestDialog extends DsDialog {
         setup.prefill(wanted);
         say(wanted.unread().isEmpty() ? "" : "Not understood: \"" + wanted.unread() + "\". Check the settings below.");
         if (!context.isEmpty()) {
-            loadApps(setup.namespace());
+            loadApps();
         }
     }
 
@@ -288,14 +289,15 @@ final class ChaosTestDialog extends DsDialog {
         ask(mesh::currentContext, name -> {
             context = name;
             clusterLabel.setText("Cluster: " + name);
-            loadApps(setup.namespace());
+            loadApps();
         });
     }
 
-    private void loadApps(String namespace) {
+    private void loadApps() {
         if (!adoptSettings() || context.isEmpty()) {
             return;
         }
+        String namespace = setup.namespace();
         String asked = context;
         ask(() -> mesh.apps(asked, namespace), (List<ChaosApp> apps) -> {
             setup.showApps(apps);

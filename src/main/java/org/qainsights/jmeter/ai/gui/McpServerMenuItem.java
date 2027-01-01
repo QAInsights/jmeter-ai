@@ -153,7 +153,6 @@ public class McpServerMenuItem extends JMenuItem {
                     e -> dispose(),
                     javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ESCAPE, 0),
                     javax.swing.JComponent.WHEN_IN_FOCUSED_WINDOW);
-            refresh();
             Runnable stateListener = this::refresh;
             FeatherWandMcpServer.addStateListener(stateListener);
             addWindowListener(new java.awt.event.WindowAdapter() {
@@ -162,6 +161,7 @@ public class McpServerMenuItem extends JMenuItem {
                     FeatherWandMcpServer.removeStateListener(stateListener);
                 }
             });
+            refresh();
             setMinimumSize(new Dimension(620, 440));
             pack();
             setLocationRelativeTo(owner);

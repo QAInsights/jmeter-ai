@@ -49,7 +49,6 @@ final class McpServerSettings {
             }
             refresh.run();
         });
-        refresh.run();
         if (dialog instanceof Window window) {
             FeatherWandMcpServer.addStateListener(refresh);
             window.addWindowListener(new WindowAdapter() {
@@ -59,6 +58,7 @@ final class McpServerSettings {
                 }
             });
         }
+        refresh.run();
         JPanel serverControl = new JPanel(new FlowLayout(FlowLayout.LEADING, UiTokens.SPACE_2, 0));
         serverControl.setOpaque(false);
         serverControl.add(status);
@@ -96,7 +96,7 @@ final class McpServerSettings {
                         }
                         if (backUp) {
                             DsToast.error(dialog, "The MCP server could not restart on the new port, so it "
-                                    + "stayed on port " + goodPort[0] + ".\n" + ex.getMessage());
+                                    + "stayed at " + FeatherWandMcpServer.url() + ".\n" + ex.getMessage());
                         } else {
                             DsToast.error(dialog, "The MCP server is stopped: it could not restart on the new "
                                     + "port and " + recovery + ".\n" + ex.getMessage());

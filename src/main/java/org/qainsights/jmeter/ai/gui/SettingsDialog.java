@@ -1088,7 +1088,7 @@ final class SettingsDialog extends DsDialog {
         @Override public Component getListCellRendererComponent(
                 JList<? extends Section> list, Section value, int index, boolean selected, boolean focus) {
             boolean collapsed = ((SectionList) list).collapsed;
-            setText(collapsed ? null : value.title);
+            setText(collapsed ? "" : value.title);
             setToolTipText(collapsed ? value.title : null);
             // Collapsed cells hide the label, so the name must come from the accessible context.
             getAccessibleContext().setAccessibleName(value.title);

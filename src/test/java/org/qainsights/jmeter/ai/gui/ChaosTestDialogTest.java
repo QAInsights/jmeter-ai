@@ -55,6 +55,19 @@ class ChaosTestDialogTest {
     }
 
     @Test
+    void setup_namespaceReplacementEmitsOnlyTheFinalSelection() {
+        java.util.List<String> selections = new java.util.ArrayList<>();
+        ChaosSetupPanel panel = new ChaosSetupPanel(new ChaosStyles(), List.of("one", "two"), selections::add);
+
+        panel.setNamespaces(List.of("two", "three"));
+        assertEquals(List.of("two"), selections);
+
+        selections.clear();
+        panel.setNamespaces(List.of("two", "four"));
+        assertEquals(List.of(), selections, "keeping the same namespace must not reload apps");
+    }
+
+    @Test
     void setup_needsAnAppBeforeItCanBreakOne() {
         assertEquals("Choose the app to break",
                 assertThrows(IllegalArgumentException.class, () -> setup.plan("staging")).getMessage());

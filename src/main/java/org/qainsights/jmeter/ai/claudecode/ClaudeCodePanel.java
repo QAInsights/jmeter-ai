@@ -595,10 +595,16 @@ public class ClaudeCodePanel extends JPanel {
      */
     private void restartClaudeCode() {
         stopClaudeCode();
+        if (terminalWidget == null) {
+            // Stop may have interrupted the first detection before a terminal existed;
+            // redetect instead of trying to recreate a widget that was never built.
+            detectAsync();
+            return;
+        }
         long generation = sessionGeneration;
         // Small delay to let the old process die
         Timer timer = new Timer(500, e -> {
-            if (generation != sessionGeneration) {
+            if (generation != sessionGeneration || terminalWidget == null) {
                 return;
             }
             // Recreate the terminal widget
@@ -709,11 +715,43 @@ public class ClaudeCodePanel extends JPanel {
         synchronized (sessionLock) {
             long generation = ++sessionGeneration;
             cleanupSession();
+            clearUnavailableSelection();
             updateSessionUi(generation, () -> {
+                if (terminalWidget == null) {
+                    showStoppedBeforeDetection();
+                }
                 statusLabel.setText("\u25CF Stopped");
                 statusLabel.setForeground(ThemeColors.error());
             });
         }
+    }
+
+    /** A stopped CLI that is no longer enabled must not be restarted by the stale picker entry. */
+    private void clearUnavailableSelection() {
+        if (selectedCli == null) {
+            return;
+        }
+        boolean stillAvailable = selectedCli.isEnabled() && availableClis.stream()
+                .anyMatch(cli -> sameCli(cli, selectedCli));
+        if (stillAvailable) {
+            return;
+        }
+        selectedCli = availableClis.isEmpty() ? null : availableClis.get(0);
+        refreshPicker(availableClis);
+    }
+
+    /** Replaces the initial detecting placeholder once Stop means no result will be applied. */
+    private void showStoppedBeforeDetection() {
+        Component center = ((BorderLayout) getLayout()).getLayoutComponent(BorderLayout.CENTER);
+        if (center != null) {
+            remove(center);
+        }
+        JLabel stopped = new JLabel("Stopped. Restart detects available AI CLIs.", SwingConstants.CENTER);
+        stopped.setForeground(ThemeColors.secondaryText());
+        stopped.setFont(UiTokens.body(stopped.getFont()));
+        add(stopped, BorderLayout.CENTER);
+        revalidate();
+        repaint();
     }
 
     void stopForShutdown() {

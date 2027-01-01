@@ -2,6 +2,7 @@ package org.qainsights.jmeter.ai.pet;
 
 import java.awt.GraphicsEnvironment;
 import java.io.IOException;
+import java.lang.reflect.InvocationTargetException;
 import java.util.function.Supplier;
 import javax.swing.JFrame;
 import javax.swing.JLayeredPane;
@@ -54,15 +55,10 @@ public final class PetBootstrap {
         }
     }
 
-    /** Resets the idempotency guard; test use only. */
+    /** Resets the idempotency guard and releases any live pet; test use only. */
     static synchronized void resetForTest() {
+        stop();
         initialized = false;
-        sharedAnimator = null;
-        sharedMonitor = null;
-        sharedOverlay = null;
-        runningConfig = null;
-        pendingConfig = null;
-        installGeneration++;
     }
 
     /**
@@ -85,8 +81,7 @@ public final class PetBootstrap {
                     log.info("Pet change waits until the current test run ends.");
                     return;
                 }
-                stop();
-                start(config, PetSpriteSheet::load);
+                restart(config, PetSpriteSheet::load);
             } else if (config.isEnabled() && sameConfig) {
                 // Reverting to the running pet cancels a change deferred earlier in this run.
                 pendingConfig = null;
@@ -98,20 +93,49 @@ public final class PetBootstrap {
         }
     }
 
-    /** Stops the pet: retires the test monitor and removes the overlay. */
     /** Called after a tracked run ends, so a deferred pet change can replace the monitor. */
-    static synchronized void runEnded(PetTestMonitor monitor) {
-        if (pendingConfig == null || monitor != sharedMonitor) {
+    static void runEnded(PetTestMonitor monitor) {
+        final PetConfig next;
+        synchronized (PetBootstrap.class) {
+            if (pendingConfig == null || monitor != sharedMonitor) {
+                return;
+            }
+            next = pendingConfig;
+            pendingConfig = null;
+        }
+        Runnable replace = () -> {
+            synchronized (PetBootstrap.class) {
+                if (monitor == sharedMonitor) {
+                    restart(next, PetSpriteSheet::load);
+                }
+            }
+        };
+        if (SwingUtilities.isEventDispatchThread()) {
+            replace.run();
             return;
         }
-        PetConfig next = pendingConfig;
-        pendingConfig = null;
-        stop();
-        if (next.isEnabled()) {
-            start(next, PetSpriteSheet::load);
+        try {
+            // PetView and PetOverlay are Swing objects; build them on the EDT while the
+            // engine thread waits, so the replacement is complete before the next run can start.
+            SwingUtilities.invokeAndWait(replace);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            log.warn("Pet restart after the test run was interrupted.");
+        } catch (InvocationTargetException e) {
+            log.warn("Pet restart after the test run failed: {}", e.getCause());
         }
     }
 
+    /** Replaces the running pet, preserving an in-flight chat review state. Caller holds the class lock. */
+    private static void restart(PetConfig config, SheetLoader sheetLoader) {
+        boolean resumeChatBusy = sharedAnimator != null && sharedAnimator.isChatBusy();
+        stop();
+        if (start(config, sheetLoader) && resumeChatBusy && sharedAnimator != null) {
+            sharedAnimator.resumeChatBusy();
+        }
+    }
+
+    /** Stops the pet: retires the test monitor and removes the overlay. */
     static synchronized void stop() {
         installGeneration++;
         pendingConfig = null;
@@ -121,7 +145,11 @@ public final class PetBootstrap {
         }
         PetOverlay overlay = sharedOverlay;
         if (overlay != null) {
-            SwingUtilities.invokeLater(overlay::uninstall);
+            if (SwingUtilities.isEventDispatchThread()) {
+                overlay.uninstall();
+            } else {
+                SwingUtilities.invokeLater(overlay::uninstall);
+            }
         }
         sharedAnimator = null;
         sharedMonitor = null;

@@ -93,6 +93,18 @@ public final class PetAnimator {
         enterState(baseState);
     }
 
+    /** True while an AI request is still using the pet's review state. */
+    synchronized boolean isChatBusy() {
+        return chatBusy;
+    }
+
+    /** Carries an in-flight AI request into a replacement animator without replaying its start burst. */
+    synchronized void resumeChatBusy() {
+        chatBusy = true;
+        baseState = busyBase();
+        enterState(baseState);
+    }
+
     /**
      * The base state from the activity flags. Chat-busy alone means REVIEW
      * (thinking/analyzing, not pacing); a running test takes the stage with

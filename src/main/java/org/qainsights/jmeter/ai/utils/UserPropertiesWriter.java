@@ -64,6 +64,9 @@ public final class UserPropertiesWriter {
         } catch (IOException failure) {
             setRuntimeProperties(properties);
             throw failure;
+        } catch (SecurityException failure) {
+            setRuntimeProperties(properties);
+            throw new IOException("Could not write the properties file", failure);
         }
         setRuntimeProperties(properties);
     }

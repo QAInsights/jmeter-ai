@@ -49,6 +49,22 @@ class Wave6SettingsUiTest {
         }
     }
 
+    private static String useUserProperties(Path props) {
+        java.util.Properties liveProperties = JMeterUtils.getJMeterProperties();
+        String original = liveProperties.getProperty("user.properties");
+        liveProperties.setProperty("user.properties", props.toString());
+        return original;
+    }
+
+    private static void restoreUserProperties(String original) {
+        java.util.Properties liveProperties = JMeterUtils.getJMeterProperties();
+        if (original == null) {
+            liveProperties.remove("user.properties");
+        } else {
+            liveProperties.setProperty("user.properties", original);
+        }
+    }
+
     @Test
     void gatewaySectionCollapsedByDefaultWhenUnconfigured() {
         removeJMeterProp("openai.base.url");
@@ -147,6 +163,7 @@ class Wave6SettingsUiTest {
         }
         removeJMeterProp(PreferencesMenuBuilder.RESPONSE_CHIME_KEY);
         removeJMeterProp(MessageDelivery.KEY);
+        String originalUserProperties = useUserProperties(props);
         try {
             javax.swing.SwingUtilities.invokeAndWait(() -> {
                 java.util.List<SettingsDialog.Setting> settings =
@@ -207,6 +224,7 @@ class Wave6SettingsUiTest {
             assertTrue(saved.contains("jmeter.ai.response.chime=true"));
             assertTrue(saved.contains("jmeter.ai.message.delivery=wait"));
         } finally {
+            restoreUserProperties(originalUserProperties);
             removeJMeterProp(PreferencesMenuBuilder.RESPONSE_CHIME_KEY);
             removeJMeterProp(MessageDelivery.KEY);
         }
@@ -220,49 +238,54 @@ class Wave6SettingsUiTest {
         if (JMeterUtils.getJMeterProperties() == null) {
             JMeterUtils.loadJMeterProperties(props.toString());
         }
-        javax.swing.SwingUtilities.invokeAndWait(() -> {
-            JCheckBoxMenuItem telemetry = new JCheckBoxMenuItem("Send anonymous usage telemetry", true);
-            telemetry.setToolTipText("Daily usage counts only.");
-            java.util.List<SettingsDialog.Setting> settings = new java.util.ArrayList<>(
-                    SettingsDialog.fromMenu(PreferencesMenuBuilder.build(null, props), telemetry));
-            settings.addAll(SettingsDialog.spendLimits(null, props));
-            SettingsDialog dialog = new SettingsDialog(null, settings);
-            try {
-                var sections = dialog.sectionList();
-                long expected = settings.stream().map(SettingsDialog.Setting::section).distinct().count();
-                assertEquals(expected, sections.getModel().getSize());
-                assertEquals(SettingsDialog.Section.INTERFACE, sections.getSelectedValue());
-                assertEquals(java.util.List.of("Reduce motion"), dialog.visibleTitles());
-                assertTrue(dialog.getHeight() <= 700 * org.qainsights.jmeter.ai.gui.theme.UiTokens.zoom(),
-                        "the dialog grows only as far as its text needs");
-                for (int i = 0; i < sections.getModel().getSize(); i++) {
-                    SettingsDialog.Section section = sections.getModel().getElementAt(i);
-                    sections.setSelectedValue(section, false);
-                    dialog.validate();
-                    assertFalse(dialog.needsScrolling(), section + " fits without a scroll bar");
+        String originalUserProperties = useUserProperties(props);
+        try {
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                JCheckBoxMenuItem telemetry = new JCheckBoxMenuItem("Send anonymous usage telemetry", true);
+                telemetry.setToolTipText("Daily usage counts only.");
+                java.util.List<SettingsDialog.Setting> settings = new java.util.ArrayList<>(
+                        SettingsDialog.fromMenu(PreferencesMenuBuilder.build(null, props), telemetry));
+                settings.addAll(SettingsDialog.spendLimits(null, props));
+                SettingsDialog dialog = new SettingsDialog(null, settings);
+                try {
+                    var sections = dialog.sectionList();
+                    long expected = settings.stream().map(SettingsDialog.Setting::section).distinct().count();
+                    assertEquals(expected, sections.getModel().getSize());
+                    assertEquals(SettingsDialog.Section.INTERFACE, sections.getSelectedValue());
+                    assertEquals(java.util.List.of("Reduce motion"), dialog.visibleTitles());
+                    assertTrue(dialog.getHeight() <= 700 * org.qainsights.jmeter.ai.gui.theme.UiTokens.zoom(),
+                            "the dialog grows only as far as its text needs");
+                    for (int i = 0; i < sections.getModel().getSize(); i++) {
+                        SettingsDialog.Section section = sections.getModel().getElementAt(i);
+                        sections.setSelectedValue(section, false);
+                        dialog.validate();
+                        assertFalse(dialog.needsScrolling(), section + " fits without a scroll bar");
+                    }
+                    assertEquals(java.util.List.of("Send anonymous usage telemetry"), dialog.visibleTitles());
+
+                    dialog.searchField().setText("per day");
+                    assertEquals(java.util.List.of("Per day"), dialog.visibleTitles());
+                    assertTrue(sections.isSelectionEmpty(), "no section is current while searching");
+                    dialog.searchField().setText("");
+                    assertEquals(SettingsDialog.Section.PRIVACY, sections.getSelectedValue());
+
+                    dialog.searchField().setText(" chime");
+                    dialog.searchField().select(1, 6);
+                    dialog.searchField().replaceSelection("");
+                    assertEquals(SettingsDialog.Section.PRIVACY, sections.getSelectedValue());
+                    assertEquals(java.util.List.of("Send anonymous usage telemetry"), dialog.visibleTitles());
+
+                    dialog.searchField().setText("chime");
+                    sections.setSelectedValue(SettingsDialog.Section.SPEND, false);
+                    assertEquals("", dialog.searchField().getText(), "choosing a section ends the search");
+                    assertEquals(java.util.List.of("Per conversation", "Per day", "Per month"), dialog.visibleTitles());
+                } finally {
+                    dialog.dispose();
                 }
-                assertEquals(java.util.List.of("Send anonymous usage telemetry"), dialog.visibleTitles());
-
-                dialog.searchField().setText("per day");
-                assertEquals(java.util.List.of("Per day"), dialog.visibleTitles());
-                assertTrue(sections.isSelectionEmpty(), "no section is current while searching");
-                dialog.searchField().setText("");
-                assertEquals(SettingsDialog.Section.PRIVACY, sections.getSelectedValue());
-
-                dialog.searchField().setText(" chime");
-                dialog.searchField().select(1, 6);
-                dialog.searchField().replaceSelection("");
-                assertEquals(SettingsDialog.Section.PRIVACY, sections.getSelectedValue());
-                assertEquals(java.util.List.of("Send anonymous usage telemetry"), dialog.visibleTitles());
-
-                dialog.searchField().setText("chime");
-                sections.setSelectedValue(SettingsDialog.Section.SPEND, false);
-                assertEquals("", dialog.searchField().getText(), "choosing a section ends the search");
-                assertEquals(java.util.List.of("Per conversation", "Per day", "Per month"), dialog.visibleTitles());
-            } finally {
-                dialog.dispose();
-            }
-        });
+            });
+        } finally {
+            restoreUserProperties(originalUserProperties);
+        }
     }
 
     @Test

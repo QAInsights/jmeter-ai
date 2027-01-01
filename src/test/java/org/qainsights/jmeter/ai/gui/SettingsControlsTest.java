@@ -1,7 +1,13 @@
 package org.qainsights.jmeter.ai.gui;
 
+import java.awt.Component;
+import java.awt.GraphicsEnvironment;
+import java.awt.Window;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import javax.swing.JFrame;
+import javax.swing.JPanel;
+import javax.swing.SwingUtilities;
 import org.apache.jmeter.util.JMeterUtils;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -36,6 +42,34 @@ class SettingsControlsTest {
         }
     }
 
+    private static Component noticeParent() throws Exception {
+        if (GraphicsEnvironment.isHeadless()) {
+            return null;
+        }
+        Component[] parent = new Component[1];
+        SwingUtilities.invokeAndWait(() -> {
+            JFrame frame = new JFrame();
+            JPanel content = new JPanel();
+            frame.setContentPane(content);
+            frame.setSize(320, 200);
+            frame.setVisible(true);
+            parent[0] = content;
+        });
+        return parent[0];
+    }
+
+    private static void disposeNoticeParent(Component parent) throws Exception {
+        if (parent == null) {
+            return;
+        }
+        SwingUtilities.invokeAndWait(() -> {
+            Window window = SwingUtilities.getWindowAncestor(parent);
+            if (window != null) {
+                window.dispose();
+            }
+        });
+    }
+
     @Test
     void should_saveToggleToFileAndLiveProperties_when_writeSucceeds() throws Exception {
         Path props = newProps();
@@ -63,8 +97,9 @@ class SettingsControlsTest {
         Files.writeString(blocker, "x");
         Path brokenProps = blocker.resolve("user.properties");
         removeJMeterProp(PetSettings.ENABLE_KEY);
+        Component parent = noticeParent();
         try {
-            DsCheckBox box = SettingsControls.toggle(null, brokenProps, PetSettings.ENABLE_KEY, false,
+            DsCheckBox box = SettingsControls.toggle(parent, brokenProps, PetSettings.ENABLE_KEY, false,
                     null, null, null);
 
             box.doClick(0);
@@ -73,6 +108,7 @@ class SettingsControlsTest {
             assertNotEquals("true", JMeterUtils.getProperty(PetSettings.ENABLE_KEY),
                     "the live property must not change when the file write fails");
         } finally {
+            disposeNoticeParent(parent);
             removeJMeterProp(PetSettings.ENABLE_KEY);
         }
     }
@@ -81,8 +117,9 @@ class SettingsControlsTest {
     void should_rejectOutOfRangeValue_when_intFieldCommits() throws Exception {
         Path props = newProps();
         removeJMeterProp("jmeter.ai.fix.max.rounds");
+        Component parent = noticeParent();
         try {
-            PlaceholderTextField field = SettingsControls.intField(null, props,
+            PlaceholderTextField field = SettingsControls.intField(parent, props,
                     "jmeter.ai.fix.max.rounds", "5", 1, 10, null);
             assertEquals("5", field.getText());
 
@@ -96,6 +133,7 @@ class SettingsControlsTest {
             assertTrue(Files.readString(props).contains("jmeter.ai.fix.max.rounds=7"));
             assertEquals("7", JMeterUtils.getProperty("jmeter.ai.fix.max.rounds"));
         } finally {
+            disposeNoticeParent(parent);
             removeJMeterProp("jmeter.ai.fix.max.rounds");
         }
     }
@@ -104,8 +142,9 @@ class SettingsControlsTest {
     void should_rejectNonNumericValue_when_decimalFieldCommits() throws Exception {
         Path props = newProps();
         removeJMeterProp("jmeter.ai.correlation.min_entropy");
+        Component parent = noticeParent();
         try {
-            PlaceholderTextField field = SettingsControls.decimalField(null, props,
+            PlaceholderTextField field = SettingsControls.decimalField(parent, props,
                     "jmeter.ai.correlation.min_entropy", "2.8", 0, 8, null);
 
             field.setText(".");
@@ -116,6 +155,7 @@ class SettingsControlsTest {
             field.postActionEvent();
             assertTrue(Files.readString(props).contains("jmeter.ai.correlation.min_entropy=3.5"));
         } finally {
+            disposeNoticeParent(parent);
             removeJMeterProp("jmeter.ai.correlation.min_entropy");
         }
     }
@@ -127,9 +167,10 @@ class SettingsControlsTest {
         Files.writeString(blocker, "x");
         Path brokenProps = blocker.resolve("user.properties");
         removeJMeterProp(PetSettings.NAME_KEY);
+        Component parent = noticeParent();
         try {
             String[] pets = {"quill", "glim"};
-            FieldComboBox<String> combo = SettingsControls.choiceCombo(null, brokenProps,
+            FieldComboBox<String> combo = SettingsControls.choiceCombo(parent, brokenProps,
                     PetSettings.NAME_KEY, "quill", pets, s -> s, s -> s, null);
             assertEquals("quill", combo.getSelectedItem());
 
@@ -138,6 +179,7 @@ class SettingsControlsTest {
             assertEquals("quill", combo.getSelectedItem(), "a failed save reselects the configured choice");
             assertNotEquals("glim", JMeterUtils.getProperty(PetSettings.NAME_KEY));
         } finally {
+            disposeNoticeParent(parent);
             removeJMeterProp(PetSettings.NAME_KEY);
         }
     }

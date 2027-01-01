@@ -65,33 +65,48 @@ class SettingsSectionsTest {
         if (JMeterUtils.getJMeterProperties() == null) {
             JMeterUtils.loadJMeterProperties(props.toString());
         }
-        AtomicReference<SettingsDialog> ref = new AtomicReference<>();
-        SwingUtilities.invokeAndWait(() -> {
-            // Long title plus a wide control force the control from EAST to SOUTH on first layout.
-            SettingsDialog.Setting setting = new SettingsDialog.Setting(
-                    SettingsDialog.Section.INTERFACE,
-                    "A deliberately long row title that also needs plenty of horizontal room",
-                    "A description that wraps.", "",
-                    new JLabel("a deliberately wide control that cannot sit beside the title"));
-            SettingsDialog dialog = new SettingsDialog(null, List.of(setting));
-            ref.set(dialog);
-            dialog.validate();
-        });
-        SwingUtilities.invokeAndWait(() -> {
-            SettingsDialog dialog = ref.get();
-            dialog.validate(); // run the queued local + shared reflow
-            List<Component> rows = new ArrayList<>();
-            collectRows(dialog, rows);
-            assertFalse(rows.isEmpty(), "the dialog built its row");
-            for (Component row : rows) {
-                if (row.isVisible()) {
-                    assertTrue(row.getHeight() >= row.getPreferredSize().height,
-                            "stacked row clips: allocated " + row.getHeight()
-                                    + " < preferred " + row.getPreferredSize().height);
+        java.util.Properties liveProperties = JMeterUtils.getJMeterProperties();
+        String originalUserProperties = liveProperties == null ? null : liveProperties.getProperty("user.properties");
+        if (liveProperties != null) {
+            liveProperties.setProperty("user.properties", props.toString());
+        }
+        try {
+            AtomicReference<SettingsDialog> ref = new AtomicReference<>();
+            SwingUtilities.invokeAndWait(() -> {
+                // Long title plus a wide control force the control from EAST to SOUTH on first layout.
+                SettingsDialog.Setting setting = new SettingsDialog.Setting(
+                        SettingsDialog.Section.INTERFACE,
+                        "A deliberately long row title that also needs plenty of horizontal room",
+                        "A description that wraps.", "",
+                        new JLabel("a deliberately wide control that cannot sit beside the title"));
+                SettingsDialog dialog = new SettingsDialog(null, List.of(setting));
+                ref.set(dialog);
+                dialog.validate();
+            });
+            SwingUtilities.invokeAndWait(() -> {
+                SettingsDialog dialog = ref.get();
+                dialog.validate(); // run the queued local + shared reflow
+                List<Component> rows = new ArrayList<>();
+                collectRows(dialog, rows);
+                assertFalse(rows.isEmpty(), "the dialog built its row");
+                for (Component row : rows) {
+                    if (row.isVisible()) {
+                        assertTrue(row.getHeight() >= row.getPreferredSize().height,
+                                "stacked row clips: allocated " + row.getHeight()
+                                        + " < preferred " + row.getPreferredSize().height);
+                    }
+                }
+                dialog.dispose();
+            });
+        } finally {
+            if (liveProperties != null) {
+                if (originalUserProperties == null) {
+                    liveProperties.remove("user.properties");
+                } else {
+                    liveProperties.setProperty("user.properties", originalUserProperties);
                 }
             }
-            dialog.dispose();
-        });
+        }
     }
 
     private static void collectRows(Component component, List<Component> out) {

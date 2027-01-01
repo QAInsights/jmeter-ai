@@ -107,6 +107,39 @@ class PetBootstrapTest {
                     "reverting to the running pet must not apply the stale deferred choice");
         } finally {
             monitor.retire();
+            monitor.testEnded();
+            PetBootstrap.resetForTest();
+            org.apache.jmeter.util.JMeterUtils.setProperty("jmeter.pet.enable", "false");
+        }
+    }
+
+    @Test
+    void should_finishDeferredRestartBeforeTestEndReturns_andKeepChatBusy() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        if (org.apache.jmeter.util.JMeterUtils.getJMeterProperties() == null) {
+            java.nio.file.Path props = java.nio.file.Files.createTempFile("pet-bootstrap", ".properties");
+            org.apache.jmeter.util.JMeterUtils.loadJMeterProperties(props.toString());
+        }
+        PetBootstrap.resetForTest();
+        assertTrue(PetBootstrap.start(PetConfig.parse("true", "quill", "1.0"),
+                name -> PetTestSupport.uniformSheet(4)));
+        PetAnimator before = PetBootstrap.animator();
+        before.onBusyStarted();
+        PetTestMonitor monitor = sharedMonitor();
+        monitor.testStarted();
+        try {
+            org.apache.jmeter.util.JMeterUtils.setProperty("jmeter.pet.enable", "true");
+            org.apache.jmeter.util.JMeterUtils.setProperty("jmeter.pet.name", "glim");
+            org.apache.jmeter.util.JMeterUtils.setProperty("jmeter.pet.scale", "1.0");
+            PetBootstrap.applyConfig();
+
+            monitor.testEnded();
+
+            PetAnimator after = PetBootstrap.animator();
+            assertNotSame(before, after, "the deferred pet is replaced before testEnded returns");
+            assertTrue(after.isChatBusy(), "the replacement keeps the in-flight AI request state");
+            assertEquals(PetState.REVIEW, after.currentState());
+        } finally {
             PetBootstrap.resetForTest();
             org.apache.jmeter.util.JMeterUtils.setProperty("jmeter.pet.enable", "false");
         }
