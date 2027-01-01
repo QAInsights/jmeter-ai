@@ -232,6 +232,31 @@ class PetSpriteSheetTest {
     }
 
     @Test
+    void should_rejectCustomAtlas_when_pixelsAreOnlySemiTransparent() throws IOException {
+        BufferedImage image = new BufferedImage(
+                PetSpriteSheet.COLS * 16, PetState.ROW_COUNT * 20, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D graphics = image.createGraphics();
+        try {
+            graphics.setColor(new java.awt.Color(20, 40, 60, 200));
+            graphics.fillRect(0, 0, image.getWidth(), image.getHeight());
+        } finally {
+            graphics.dispose();
+        }
+        Path file = writePng(image);
+        IOException error = assertThrows(IOException.class, () -> PetSpriteSheet.loadCustom(file.toString()));
+        assertTrue(error.getMessage().contains("transparency"));
+    }
+
+    @Test
+    void should_rejectCustomAtlas_when_cellsAreBelowMinimumSize() throws IOException {
+        BufferedImage image = new BufferedImage(
+                PetSpriteSheet.COLS * 15, PetState.ROW_COUNT * 15, BufferedImage.TYPE_INT_ARGB);
+        Path file = writePng(image);
+        IOException error = assertThrows(IOException.class, () -> PetSpriteSheet.loadCustom(file.toString()));
+        assertTrue(error.getMessage().contains("at least 16 x 16"));
+    }
+
+    @Test
     void should_rejectCustomAtlas_when_idleRowIsEmpty() throws IOException {
         BufferedImage image = PetTestSupport.atlasWithFrameCounts(0, 0, 0, 0, 0, 0, 0, 0, 0);
         Path file = writePng(image);

@@ -140,7 +140,7 @@ public final class PetSpriteSheet {
     private static boolean hasTransparentPixel(BufferedImage image) {
         for (int y = 0; y < image.getHeight(); y++) {
             for (int x = 0; x < image.getWidth(); x++) {
-                if (((image.getRGB(x, y) >>> 24) & 0xFF) < 255) {
+                if (((image.getRGB(x, y) >>> 24) & 0xFF) <= ALPHA_THRESHOLD) {
                     return true;
                 }
             }
