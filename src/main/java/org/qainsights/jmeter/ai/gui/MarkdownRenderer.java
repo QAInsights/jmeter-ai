@@ -188,7 +188,7 @@ class MarkdownRenderer {
             } else if (line.startsWith("> ")) {
                 SimpleAttributeSet quoteStyle = new SimpleAttributeSet(italic);
                 StyleConstants.setForeground(quoteStyle, ThemeColors.secondaryText());
-                doc.insertString(doc.getLength(), "\u2502 ", quoteStyle);
+                doc.insertString(doc.getLength(), "\u2502\u00A0", quoteStyle);
                 processInline(doc, line.substring(2), styles, false);
             } else if (BULLET_PATTERN.matcher(line).matches()) {
                 // Unordered list item (including nested): normalized bullet + inline formatting
@@ -196,8 +196,8 @@ class MarkdownRenderer {
                 while (markerIdx < line.length() && Character.isWhitespace(line.charAt(markerIdx))) {
                     markerIdx++;
                 }
-                String indent = line.substring(0, markerIdx);
-                doc.insertString(doc.getLength(), indent + "\u2022 ", bold);
+                String indent = line.substring(0, markerIdx).replace(' ', '\u00A0');
+                doc.insertString(doc.getLength(), indent + "\u2022\u00A0", bold);
                 processInline(doc, line.substring(markerIdx + 1).stripLeading(), styles, false);
             } else {
                 processInline(doc, line, styles, true);
@@ -309,8 +309,7 @@ class MarkdownRenderer {
             if (currentStyle != styles.code && c == '[') {
                 Matcher m = LINK_PATTERN.matcher(line.substring(i));
                 if (m.lookingAt() && m.start() == 0) {
-                    doc.insertString(doc.getLength(), currentText.toString(), currentStyle);
-                    currentText.setLength(0);
+                    flushRun(doc, currentText, currentStyle);
                     insertLink(doc, m.group(1), m.group(2).trim(), styles.link);
                     i += m.end();
                     continue;
@@ -321,8 +320,7 @@ class MarkdownRenderer {
             String rawUrl = currentStyle == styles.code || (c != 'h' && c != 'H')
                     ? null : bareUrlAt(line, i, emphasis);
             if (rawUrl != null) {
-                doc.insertString(doc.getLength(), currentText.toString(), currentStyle);
-                currentText.setLength(0);
+                flushRun(doc, currentText, currentStyle);
                 insertLink(doc, rawUrl, rawUrl, styles.link);
                 i += rawUrl.length();
                 continue;
@@ -331,8 +329,7 @@ class MarkdownRenderer {
             // Check for bold (**text**)
             if (currentStyle != styles.code && c == '*' && i + 1 < line.length() && line.charAt(i + 1) == '*'
                     && (currentStyle == styles.bold || line.indexOf("**", i + 2) >= 0)) {
-                doc.insertString(doc.getLength(), currentText.toString(), currentStyle);
-                currentText.setLength(0);
+                flushRun(doc, currentText, currentStyle);
                 currentStyle = currentStyle == styles.bold ? styles.normal : styles.bold;
                 i += 2;
             } else if (currentStyle != styles.code && c == '*'
@@ -340,8 +337,7 @@ class MarkdownRenderer {
                     && (i == 0 || line.charAt(i - 1) != '*')
                     && (currentStyle == styles.italic || line.indexOf('*', i + 1) >= 0)) {
                 // Check for italic (*text*) only when a closing '*' exists on this line
-                doc.insertString(doc.getLength(), currentText.toString(), currentStyle);
-                currentText.setLength(0);
+                flushRun(doc, currentText, currentStyle);
                 currentStyle = currentStyle == styles.italic ? styles.normal : styles.italic;
                 i++;
             } else if (c == '`') {
@@ -351,8 +347,7 @@ class MarkdownRenderer {
                     if (closing > i + 1) {
                         String span = line.substring(i + 1, closing);
                         if (isSingleWebUrl(span)) {
-                            doc.insertString(doc.getLength(), currentText.toString(), currentStyle);
-                            currentText.setLength(0);
+                            flushRun(doc, currentText, currentStyle);
                             SimpleAttributeSet codeLink = new SimpleAttributeSet(styles.code);
                             StyleConstants.setForeground(codeLink, ThemeColors.accent());
                             StyleConstants.setUnderline(codeLink, true);
@@ -362,8 +357,7 @@ class MarkdownRenderer {
                         }
                     }
                 }
-                doc.insertString(doc.getLength(), currentText.toString(), currentStyle);
-                currentText.setLength(0);
+                flushRun(doc, currentText, currentStyle);
                 if (currentStyle == styles.code) {
                     currentStyle = outsideCodeStyle;
                 } else {
@@ -377,14 +371,44 @@ class MarkdownRenderer {
             }
         }
 
-        doc.insertString(
-            doc.getLength(),
-            currentText.toString() + (appendNewline ? "\n" : ""),
-            currentStyle
-        );
-        if (!appendNewline) {
+        String tail = keepEdgeSpaces(currentText.toString());
+        if (appendNewline) {
+            doc.insertString(doc.getLength(), tail.isEmpty() ? "\n" : tail + "\n", currentStyle);
+        } else {
+            if (!tail.isEmpty()) {
+                doc.insertString(doc.getLength(), tail, currentStyle);
+            }
             doc.insertString(doc.getLength(), "\n", styles.normal);
         }
+    }
+
+    /**
+     * Writes the buffered run. Spaces at either end become no-break spaces:
+     * Swing gives a normal space on the edge of a styled run no width, so
+     * "rating. Each" paints as "rating.Each" where bold meets regular text.
+     */
+    private static void flushRun(StyledDocument doc, StringBuilder currentText, SimpleAttributeSet style)
+            throws BadLocationException {
+        if (currentText.isEmpty()) {
+            return;
+        }
+        doc.insertString(doc.getLength(), keepEdgeSpaces(currentText.toString()), style);
+        currentText.setLength(0);
+    }
+
+    private static String keepEdgeSpaces(String text) {
+        int start = 0;
+        int end = text.length();
+        while (start < end && text.charAt(start) == ' ') {
+            start++;
+        }
+        while (end > start && text.charAt(end - 1) == ' ') {
+            end--;
+        }
+        if (start == 0 && end == text.length()) {
+            return text;
+        }
+        return "\u00A0".repeat(start) + text.substring(start, end) + "\u00A0".repeat(text.length() - end);
     }
 
     private static String bareUrlAt(String line, int start, String emphasis) {

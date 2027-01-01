@@ -191,8 +191,8 @@ class MessageProcessorTest {
         processor.appendMessage(doc, "- first item\n- second item", Color.BLACK, true);
 
         String text = doc.getText(0, doc.getLength());
-        assertTrue(text.contains("• first item"));
-        assertTrue(text.contains("• second item"));
+        assertTrue(text.contains("•\u00A0first item"));
+        assertTrue(text.contains("•\u00A0second item"));
         assertFalse(text.contains("- first item"));
     }
 
@@ -204,7 +204,7 @@ class MessageProcessorTest {
         processor.appendMessage(doc, "- use `@this` to inspect", Color.BLACK, true);
 
         String text = doc.getText(0, doc.getLength());
-        assertTrue(text.contains("• use @this to inspect"));
+        assertTrue(text.contains("•\u00A0use\u00A0@this\u00A0to inspect"));
         assertFalse(text.contains("`"));
     }
 
@@ -240,7 +240,7 @@ class MessageProcessorTest {
         processor.appendMessage(doc, "see [JMeter docs](https://jmeter.apache.org) here", Color.BLACK, true);
 
         String text = doc.getText(0, doc.getLength());
-        assertTrue(text.contains("see JMeter docs here"));
+        assertTrue(text.contains("see\u00A0JMeter docs\u00A0here"));
         assertFalse(text.contains("jmeter.apache.org"));
 
         // The label must be underlined (link styling)

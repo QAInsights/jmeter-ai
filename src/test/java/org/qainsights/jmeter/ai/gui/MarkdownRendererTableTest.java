@@ -43,9 +43,9 @@ class MarkdownRendererTableTest {
     void keepsInlineCodeWithinEmphasisAndLeavesUnmatchedStarsLiteral() throws Exception {
         StyledDocument doc = render("*before `code` after*\n\n2 ** 3\n\n  -   item");
         String rendered = doc.getText(0, doc.getLength());
-        assertTrue(rendered.contains("before code after\n"), rendered);
+        assertTrue(rendered.contains("before\u00A0code\u00A0after\n"), rendered);
         assertTrue(rendered.contains("2 ** 3"), rendered);
-        assertTrue(rendered.contains("  \u2022 item"), rendered);
+        assertTrue(rendered.contains("\u00A0\u00A0\u2022\u00A0item"), rendered);
         assertTrue(StyleConstants.isItalic(doc.getCharacterElement(rendered.indexOf("after")).getAttributes()));
     }
 
@@ -68,6 +68,24 @@ class MarkdownRendererTableTest {
             }
         }
         return count;
+    }
+
+    @Test
+    void keepsASpaceWhereBoldMeetsRegularText() throws Exception {
+        StyledDocument doc = render("**The server accepted every rating.** Each got response code **201 Created**. A 201.");
+        String text = doc.getText(0, doc.getLength());
+        assertTrue(text.contains("rating.\u00A0Each"), text);
+        assertTrue(text.contains("code\u00A0201"), text);
+        assertTrue(text.contains("Created. A"), text);
+        assertTrue(text.contains("accepted every"), text);
+        assertFalse(text.contains("accepted\u00A0every"), text);
+    }
+
+    @Test
+    void keepsASpaceAroundItalicAndCode() throws Exception {
+        StyledDocument doc = render("before *italic* after and `code` next");
+        String text = doc.getText(0, doc.getLength());
+        assertTrue(text.contains("before\u00A0italic\u00A0after and\u00A0code\u00A0next"), text);
     }
 
     @Test

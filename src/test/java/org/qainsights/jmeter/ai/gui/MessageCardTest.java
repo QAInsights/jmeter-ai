@@ -126,7 +126,7 @@ class MessageCardTest {
         // Rendered body drops the markdown markers
         String rendered = bodyText(card);
         assertTrue(rendered.contains("Title"));
-        assertTrue(rendered.contains("• item one"));
+        assertTrue(rendered.contains("•\u00A0item one"));
         assertFalse(rendered.contains("# Title"));
     }
 
@@ -138,7 +138,7 @@ class MessageCardTest {
         assertEquals("**bold** text", card.getText());
 
         card.finishStreamingText("**bold** text");
-        assertTrue(bodyText(card).contains("bold text"));
+        assertTrue(bodyText(card).contains("bold\u00A0text"));
         assertFalse(bodyText(card).contains("**"));
     }
 
