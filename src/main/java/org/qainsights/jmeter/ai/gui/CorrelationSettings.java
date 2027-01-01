@@ -30,7 +30,8 @@ final class CorrelationSettings {
                                 true, TelemetryFeature.PREF_CORRELATION_BUILTIN_ON,
                                 TelemetryFeature.PREF_CORRELATION_BUILTIN_OFF, null)),
                 new SettingsDialog.Setting(SettingsDialog.Section.CORRELATION, "Minimum value length",
-                        "Shorter values are never correlated.",
+                        "Values shorter than this are not correlated, except positive numeric IDs, "
+                                + "which may still produce correlation candidates.",
                         "threshold length characters", new DsField(minLength)),
                 new SettingsDialog.Setting(SettingsDialog.Section.CORRELATION, "Token and pattern lists",
                         "Known tokens, values to ignore and custom regexes.",
