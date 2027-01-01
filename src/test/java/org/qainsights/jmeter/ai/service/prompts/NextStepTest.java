@@ -88,6 +88,68 @@ class NextStepTest {
     }
 
     @Test
+    void takesOneTagForEachSuggestionOffTheEndOfTheReply() {
+        for (String tags : List.of("<next>Run it with 5 users</next>\n<next>Add an assertion</next>",
+                "<next>Run it with 5 users</next>\r\n\r\n  <NEXT>Add an assertion</NEXT>\n",
+                "<next>Run it with 5 users</next>\n<next>Add an assertion</next")) {
+            assertEquals(new NextStep.Reply("Done.", List.of("Run it with 5 users", "Add an assertion")),
+                    NextStep.parse("Done.\n\n" + tags), tags);
+        }
+    }
+
+    @Test
+    void keepsTheFirstThreeSuggestionsAcrossTagsWithoutDuplicates() {
+        NextStep.Reply reply = NextStep.parse("<next>One\nTwo</next>\n<next>One</next>\n"
+                + "<next>Three</next>\n<next>Four</next>");
+        assertEquals(new NextStep.Reply("", List.of("One", "Two", "Three")), reply);
+    }
+
+    @Test
+    void keepsEarlierTagsThatBelongToTheAnswer() {
+        for (String answer : List.of("Use <next>x</next>", "<next>x</next> is the element.",
+                "<next>x</next>\nThat is the element.", "XML:\n<next><id>5</id></next>",
+                "```xml\n<next>5</next>\n```")) {
+            assertEquals(new NextStep.Reply(answer, List.of("Run it")),
+                    NextStep.parse(answer + "\n<next>Run it</next>"), answer);
+        }
+        assertEquals(new NextStep.Reply("<next>A</next>", List.of("B")),
+                NextStep.parse("<next>A</next> <next>B</next>"));
+    }
+
+    @Test
+    void hidesEveryTagWhenSwitchedOff() {
+        JMeterUtils.setProperty(NextStep.ENABLED_KEY, "false");
+        assertEquals(new NextStep.Reply("Done.", List.of()),
+                NextStep.parse("Done.\n<next>Run it</next>\n<next>Save</next>"));
+    }
+
+    @Test
+    void streamNeverShowsConsecutiveTagsHoweverTheyAreSplit() {
+        assertStreams("Done.\n", "Done.\n<next>Run it</next>\n<next>Add an assertion</next>\n\n<next>Save</next>\n");
+        assertStreams("", "<next>Run it</next>\r\n  <next>Save</next>");
+    }
+
+    @Test
+    void streamShowsTagsThatBelongToTheAnswerHoweverTheyAreSplit() {
+        for (String answer : List.of("<next>x</next>\n<next>y</next>\nThose are the elements.\n",
+                "Use <next>x</next>\n", "XML:\n<next><id>5</id></next>\n",
+                "<next>x</next>\n<nextItem/>\n", "<next>x</next> ")) {
+            assertStreams(answer, answer + "<next>Run it</next>");
+        }
+    }
+
+    private static void assertStreams(String expected, String reply) {
+        for (int size = 1; size <= reply.length(); size++) {
+            NextStep.StreamFilter filter = new NextStep.StreamFilter();
+            StringBuilder shown = new StringBuilder();
+            for (int i = 0; i < reply.length(); i += size) {
+                shown.append(filter.accept(reply.substring(i, Math.min(reply.length(), i + size))));
+            }
+            assertEquals(expected, shown.toString(), "chunk size " + size + " of " + reply);
+        }
+    }
+
+    @Test
     void leavesAReplyAloneWhenTheTagIsNotAtTheEnd() {
         String text = "Use <next>x</next> in XML like this.";
         assertEquals(text, NextStep.parse(text).text());
