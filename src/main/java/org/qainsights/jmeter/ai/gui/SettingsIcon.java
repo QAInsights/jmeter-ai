@@ -13,6 +13,7 @@ import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.Shape;
+import java.awt.geom.AffineTransform;
 import java.awt.geom.Ellipse2D;
 import java.awt.geom.Path2D;
 import java.awt.geom.RoundRectangle2D;
@@ -93,7 +94,12 @@ enum SettingsIcon implements Icon {
     BOLT(path(11, 1.5, 4.5, 11, 9, 11, 8, 18.5, 15.5, 8, 10.5, 8, CLOSE_PATH), null),
     RECORD(circle(10, 10, 7.5), circle(10, 10, 3)),
     REMOVE(path(3, 5, 17, 5, MOVE_TO, 7.5, 5, 7.5, 2.5, 12.5, 2.5, 12.5, 5, MOVE_TO, 5, 5, 6, 17,
-            14, 17, 15, 5, MOVE_TO, 8.5, 8.5, 8.5, 14, MOVE_TO, 11.5, 8.5, 11.5, 14), null);
+            14, 17, 15, 5, MOVE_TO, 8.5, 8.5, 8.5, 14, MOVE_TO, 11.5, 8.5, 11.5, 14), null),
+    PIN(tilt(path(7, 2.5, 13, 2.5, 12.3, 8, 15, 11.5, 5, 11.5, 7.7, 8, CLOSE_PATH)),
+            tilt(path(10, 11.5, 10, 18))),
+    RENAME(path(3, 17, 4, 13, 13.5, 3.5, 16.5, 6.5, 7, 16, CLOSE_PATH), path(11.5, 5.5, 14.5, 8.5)),
+    FORK(path(4, 3, 10, 3, QUAD_TO, 13, 3, 13, 6, 13, 10, QUAD_TO, 13, 13, 16, 13, MOVE_TO, 10, 3, 10, 17),
+            join(circle(4, 3, 2), circle(16, 13, 2), circle(10, 17, 2)));
 
     private final Shape outline;
     private final Shape detail;
@@ -105,6 +111,10 @@ enum SettingsIcon implements Icon {
 
     private static Shape path(double... points) {
         return createPath(false, points);
+    }
+
+    private static Shape tilt(Shape shape) {
+        return AffineTransform.getRotateInstance(Math.PI / 4, 10, 10).createTransformedShape(shape);
     }
 
     private static Shape rect(double x, double y, double width, double height) {

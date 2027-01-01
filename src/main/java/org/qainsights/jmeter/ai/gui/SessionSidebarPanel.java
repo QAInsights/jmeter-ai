@@ -1293,7 +1293,8 @@ final class SessionSidebarPanel extends JPanel {
             JPopupMenu popup = new JPopupMenu();
 
             if (!summary.archived()) {
-                JMenuItem pinItem = new JMenuItem(summary.pinned() ? "Unpin chat" : "Pin chat");
+                JMenuItem pinItem = new JMenuItem(summary.pinned() ? "Unpin chat" : "Pin chat",
+                        SettingsIcon.PIN);
                 pinItem.addActionListener(e -> {
                     if (callbacks != null) {
                         Telemetry.record(TelemetryFeature.SESSION_PIN);
@@ -1303,7 +1304,8 @@ final class SessionSidebarPanel extends JPanel {
                 popup.add(pinItem);
             }
 
-            JMenuItem archiveItem = new JMenuItem(summary.archived() ? "Restore to active" : "Mark as done");
+            JMenuItem archiveItem = new JMenuItem(summary.archived() ? "Restore to active" : "Mark as done",
+                    SettingsIcon.RESTORE);
             archiveItem.addActionListener(e -> {
                 if (callbacks != null) {
                     Telemetry.record(TelemetryFeature.SESSION_ARCHIVE);
@@ -1312,11 +1314,11 @@ final class SessionSidebarPanel extends JPanel {
             });
             popup.add(archiveItem);
 
-            JMenuItem renameItem = new JMenuItem("Rename");
+            JMenuItem renameItem = new JMenuItem("Rename", SettingsIcon.RENAME);
             renameItem.addActionListener(e -> beginInlineRename(summary.id()));
             popup.add(renameItem);
 
-            JMenuItem forkItem = new JMenuItem("Fork / Duplicate");
+            JMenuItem forkItem = new JMenuItem("Fork / Duplicate", SettingsIcon.FORK);
             forkItem.addActionListener(e -> {
                 if (callbacks != null) {
                     Telemetry.record(TelemetryFeature.SESSION_FORK);
@@ -1326,7 +1328,7 @@ final class SessionSidebarPanel extends JPanel {
             popup.add(forkItem);
 
             if (!currentTestPlanKey.isEmpty() && !currentTestPlanKey.equals(summary.testPlanKey())) {
-                JMenuItem linkPlanItem = new JMenuItem("Link to current plan");
+                JMenuItem linkPlanItem = new JMenuItem("Link to current plan", SettingsIcon.LINK);
                 linkPlanItem.addActionListener(e -> {
                     if (callbacks != null) {
                         callbacks.onLinkToCurrentPlan(summary.id());
@@ -1337,7 +1339,7 @@ final class SessionSidebarPanel extends JPanel {
 
             popup.addSeparator();
 
-            JMenuItem exportMd = new JMenuItem("Export as Markdown\u2026");
+            JMenuItem exportMd = new JMenuItem("Export as Markdown\u2026", SettingsIcon.MARKDOWN);
             exportMd.addActionListener(e -> {
                 if (callbacks != null) {
                     callbacks.onExportSession(summary.id(), ConversationExporter.Format.MARKDOWN);
@@ -1345,7 +1347,7 @@ final class SessionSidebarPanel extends JPanel {
             });
             popup.add(exportMd);
 
-            JMenuItem exportHtml = new JMenuItem("Export as HTML\u2026");
+            JMenuItem exportHtml = new JMenuItem("Export as HTML\u2026", SettingsIcon.HTML);
             exportHtml.addActionListener(e -> {
                 if (callbacks != null) {
                     callbacks.onExportSession(summary.id(), ConversationExporter.Format.HTML);
@@ -1355,7 +1357,7 @@ final class SessionSidebarPanel extends JPanel {
 
             popup.addSeparator();
 
-            JMenuItem deleteItem = new JMenuItem("Move to Trash");
+            JMenuItem deleteItem = new JMenuItem("Move to Trash", SettingsIcon.REMOVE);
             deleteItem.addActionListener(e -> {
                 if (callbacks != null) {
                     Telemetry.record(TelemetryFeature.SESSION_DELETE);
