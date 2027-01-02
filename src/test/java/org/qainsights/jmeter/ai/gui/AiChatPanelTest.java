@@ -203,6 +203,40 @@ class AiChatPanelTest {
     }
 
     @Test
+    void messageBoxTellsScreenReadersHowTheRequestStands() throws Exception {
+        onEdtWithPanelConfig(() -> {
+            JFrame frame = new JFrame();
+            try (var dispatchers = mockConstruction(CommandDispatcher.class)) {
+                AiChatPanel panel = new AiChatPanel();
+                frame.add(panel);
+                frame.setSize(500, 600);
+                frame.setVisible(true);
+                var context = ((RichComposerPane) panelField(panel, "messageField")).getAccessibleContext();
+                assertEquals("", context.getAccessibleDescription());
+
+                panel.setInputEnabled(false);
+                assertEquals("Feather Wand is working.", context.getAccessibleDescription());
+                QuestionCard question = mock(QuestionCard.class);
+                when(question.isPending()).thenReturn(true);
+                var active = AiChatPanel.class.getDeclaredField("activeQuestion");
+                active.setAccessible(true);
+                active.set(panel, question);
+                panel.setInputEnabled(false);
+                assertEquals("Feather Wand is waiting for your answer.", context.getAccessibleDescription());
+
+                panel.requestFinished(true);
+                drainQueueEvents();
+                assertEquals("The reply is ready.", context.getAccessibleDescription());
+                panel.requestFinished(false);
+                drainQueueEvents();
+                assertEquals("The request stopped before it finished.", context.getAccessibleDescription());
+            } finally {
+                frame.dispose();
+            }
+        });
+    }
+
+    @Test
     void smokeCardFixReachesGuardedRunnerWhileRecordModeIsArmed() throws Exception {
         onEdtWithPanelConfig(() -> {
             var path = "/plans/checkout.jmx";

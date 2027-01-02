@@ -161,6 +161,8 @@ public class AiChatPanel
     private org.qainsights.jmeter.ai.service.prompts.PromptLibrary promptLibrary;
     private org.qainsights.jmeter.ai.service.skills.SkillLibrary skillLibrary;
     private JTextComponent messageField;
+    private String finishedSessionId;
+    private String finishedStatus = "";
     private InputBoxIntellisense intellisense;
     private JTree planTree;
     private final PropertyChangeListener planTreeModelListener = event -> {
@@ -807,7 +809,17 @@ public class AiChatPanel
                     isRequestBusy() ? conversationTracker.sessionId() : "",
                     isRequestBusy() && isRunningNeedsInput());
         }
+        if (messageField instanceof RichComposerPane composer) {
+            composer.setStatus(requestStatus());
+        }
         updateViewOnlyBanner();
+    }
+
+    private String requestStatus() {
+        if (isRequestBusy()) {
+            return isRunningNeedsInput() ? "Feather Wand is waiting for your answer." : "Feather Wand is working.";
+        }
+        return conversationTracker.sessionId().equals(finishedSessionId) ? finishedStatus : "";
     }
 
     private void updateViewOnlyBanner() {
@@ -4057,6 +4069,8 @@ public class AiChatPanel
                 return;
             }
             activeSubmission = null;
+            finishedSessionId = conversationTracker.sessionId();
+            finishedStatus = successful ? "The reply is ready." : "The request stopped before it finished.";
             streamingChat = false;
             activePlanReview = null;
             activeQuestion = null;

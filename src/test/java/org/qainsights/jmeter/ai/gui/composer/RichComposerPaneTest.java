@@ -6,10 +6,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Font;
 import java.awt.geom.Rectangle2D;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
+import javax.accessibility.AccessibleContext;
 import javax.swing.AbstractAction;
 import javax.swing.Action;
+import javax.swing.JFrame;
 import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 import javax.swing.text.DefaultStyledDocument;
@@ -309,6 +313,37 @@ class RichComposerPaneTest {
             assertEquals(pane.getDocument().getLength(), pane.getCaretPosition());
             assertEquals("", pane.getSuggestion());
         }
+    }
+
+    @Test
+    void screenReadersHearWhatTheChatIsDoing() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            RichComposerPane pane = new RichComposerPane(3, 6, 20);
+            pane.setSuggestion("Run it");
+            JFrame frame = new JFrame();
+            try {
+                frame.add(pane);
+                frame.pack();
+                frame.setVisible(true);
+                String offer = "Suggested message: Run it. Press Tab to use it.";
+                assertEquals(offer, pane.getAccessibleContext().getAccessibleDescription());
+                List<Object> heard = new ArrayList<>();
+                pane.getAccessibleContext().addPropertyChangeListener(event -> {
+                    if (AccessibleContext.ACCESSIBLE_DESCRIPTION_PROPERTY.equals(event.getPropertyName())) {
+                        heard.add(event.getNewValue());
+                    }
+                });
+
+                pane.setStatus("The reply is ready.");
+                pane.setStatus("The reply is ready.");
+                pane.setSuggestion(null);
+                pane.setStatus(null);
+
+                assertEquals(List.of("The reply is ready. " + offer, "The reply is ready.", ""), heard);
+            } finally {
+                frame.dispose();
+            }
+        });
     }
 
     @Test
