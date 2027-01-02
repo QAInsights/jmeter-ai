@@ -27,10 +27,13 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
+import javax.accessibility.AccessibleContext;
+import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
@@ -50,10 +53,13 @@ import javax.swing.Timer;
 import javax.swing.UIManager;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
+import javax.swing.event.PopupMenuEvent;
+import javax.swing.event.PopupMenuListener;
 
 import org.qainsights.jmeter.ai.gui.ds.DsButton;
 import org.qainsights.jmeter.ai.gui.ds.DsDialog;
 import org.qainsights.jmeter.ai.gui.ds.DsField;
+import org.qainsights.jmeter.ai.gui.ds.DsHoverCard;
 import org.qainsights.jmeter.ai.gui.ds.DsPill;
 import org.qainsights.jmeter.ai.gui.ds.DsPopup;
 import org.qainsights.jmeter.ai.gui.ds.DsScrollPane;
@@ -71,8 +77,9 @@ import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
  * with live search, workflow badges ({@code Fix}, {@code Load}, {@code SLA},
  * {@code Correlate}, {@code Lint}, {@code JTL}), Done/Archive queue, 30-day
  * soft-delete Trash recovery with inline Undo, Fork/Duplicate,
- * Link-to-current-plan, and 1-click row export. Built strictly on the H3 design
- * system.
+ * Link-to-current-plan, and 1-click row export. Each chat takes one line; its
+ * time, message count and badges are in a card beside the row under the mouse or
+ * the keyboard focus. Built strictly on the H3 design system.
  */
 final class SessionSidebarPanel extends JPanel {
 
@@ -155,6 +162,7 @@ final class SessionSidebarPanel extends JPanel {
     private final JLabel undoLabel;
     private final Timer undoTimer;
     private final SidebarResizeHandle resizeHandle;
+    private final DsHoverCard detailsCard = new DsHoverCard(this);
     private ResizeListener resizeListener;
 
     private List<SessionSummary> allSessions = List.of();
@@ -505,6 +513,7 @@ final class SessionSidebarPanel extends JPanel {
     @Override
     public void removeNotify() {
         hideUndoBanner();
+        detailsCard.dismiss();
         super.removeNotify();
     }
 
@@ -718,6 +727,7 @@ final class SessionSidebarPanel extends JPanel {
     }
 
     private void rebuildList() {
+        detailsCard.dismiss();
         listContent.removeAll();
         String query = searchField.getText();
         ViewMode mode = viewMode();
@@ -746,6 +756,7 @@ final class SessionSidebarPanel extends JPanel {
                             boolean running = !runningSessionId.isEmpty() && summary.id().equals(runningSessionId);
                             listContent.add(new SessionRowPanel(
                                     summary,
+                                    group.pinnedGroup(),
                                     summary.id().equals(activeSessionId),
                                     summary.id().equals(renamingSessionId),
                                     running,
@@ -1019,112 +1030,236 @@ final class SessionSidebarPanel extends JPanel {
         }
     }
 
-    private final class SessionRowPanel extends JPanel {
-        private final SessionSummary summary;
-        private final boolean active;
-        private final QuietButton menuButton;
-        private boolean hovered;
-        private boolean focused;
+    /** One chat on one line. Everything but the title is in the details card and the accessible description. */
+    private abstract class ChatRow extends JPanel {
+        final SessionSummary summary;
+        /** False when the list already names the chat's test plan above the row. */
+        private final boolean namePlan;
+        boolean hovered;
+        /** A click, a menu or Escape closed the card, so it stays closed until the mouse comes back. */
+        private boolean cardDeclined;
 
-        SessionRowPanel(SessionSummary summary, boolean active, boolean renaming,
-                boolean running, boolean needsInput) {
-            super(new BorderLayout(UiTokens.SPACE_1, 0));
+        ChatRow(SessionSummary summary, boolean namePlan) {
+            super(new BorderLayout());
             this.summary = summary;
-            this.active = active;
+            this.namePlan = namePlan;
             setOpaque(false);
-            setFocusable(!renaming);
             disableHtml(this);
             setAlignmentX(Component.LEFT_ALIGNMENT);
-            setBorder(BorderFactory.createEmptyBorder(
-                    UiTokens.SPACE_1 + 2, UiTokens.SPACE_2, UiTokens.SPACE_1 + 2, UiTokens.SPACE_1));
+            setBorder(BorderFactory.createEmptyBorder(2, UiTokens.SPACE_2, 2, UiTokens.SPACE_1));
+            addFocusListener(new FocusAdapter() {
+                @Override
+                public void focusGained(FocusEvent e) {
+                    if (e.getCause() == FocusEvent.Cause.TRAVERSAL_FORWARD
+                            || e.getCause() == FocusEvent.Cause.TRAVERSAL_BACKWARD) {
+                        scrollRectToVisible(new Rectangle(getSize()));
+                        showDetails();
+                    }
+                }
+
+                @Override
+                public void focusLost(FocusEvent e) {
+                    hideDetails();
+                }
+            });
+            addMouseMotionListener(new MouseAdapter() {
+                @Override
+                public void mouseMoved(MouseEvent e) {
+                    // A short scroll closes the card but can leave the mouse on the same row.
+                    if (hovered && !cardDeclined && isFocusable() && !detailsCard.isOfferedFor(ChatRow.this)) {
+                        showDetails();
+                    }
+                }
+            });
+            getInputMap().put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), "hideDetails");
+            getActionMap().put("hideDetails", new AbstractAction() {
+                @Override
+                public boolean isEnabled() {
+                    return detailsCard.isOpenFor(ChatRow.this);
+                }
+
+                @Override
+                public void actionPerformed(ActionEvent event) {
+                    hideDetails();
+                }
+            });
+        }
+
+        /** When the chat was last used, and how much is in it. Worked out on each call, so it stays current. */
+        abstract String when();
+
+        final JLabel titleLabel(Font font) {
+            JLabel label = new JLabel(summary.title());
+            disableHtml(label);
+            label.setFont(font);
+            label.setForeground(ThemeColors.foreground());
+            return label;
+        }
+
+        /** Keeps the row at one height whether or not its button and badge are showing. */
+        final void fixHeight() {
+            int height = Math.max(UiTokens.COMPACT_CONTROL_HEIGHT, getPreferredSize().height);
+            setPreferredSize(new Dimension(getPreferredSize().width, height));
+            setMinimumSize(new Dimension(0, height));
+            setMaximumSize(new Dimension(Integer.MAX_VALUE, height));
+        }
+
+        void setHovered(boolean value) {
+            if (hovered == value) {
+                return;
+            }
+            hovered = value;
+            // A row that is being renamed takes no focus and already shows its whole title.
+            if (hovered && isFocusable()) {
+                showDetails();
+            } else {
+                hideDetails();
+            }
+            repaint();
+        }
+
+        /** Ends the hover unless the mouse only moved onto the row's own button. */
+        final void mouseLeft(MouseEvent event) {
+            if (!contains(SwingUtilities.convertPoint(event.getComponent(), event.getPoint(), this))) {
+                setHovered(false);
+            }
+        }
+
+        final void showMenu(JPopupMenu menu, Component invoker, int x, int y) {
+            hideDetails();
+            menu.addPopupMenuListener(new PopupMenuListener() {
+                @Override
+                public void popupMenuWillBecomeVisible(PopupMenuEvent event) {
+                }
+
+                @Override
+                public void popupMenuWillBecomeInvisible(PopupMenuEvent event) {
+                    // The menu covered the row, so the row was not told that the mouse left it.
+                    SwingUtilities.invokeLater(() -> setHovered(getMousePosition(true) != null));
+                }
+
+                @Override
+                public void popupMenuCanceled(PopupMenuEvent event) {
+                }
+            });
+            menu.show(invoker, x, y);
+        }
+
+        final void showDetails() {
+            cardDeclined = false;
+            detailsCard.offer(this, this::details);
+        }
+
+        final void hideDetails() {
+            cardDeclined = hovered;
+            detailsCard.leave(this);
+        }
+
+        private DsHoverCard.Details details() {
+            List<String> lines = new ArrayList<>(List.of(when()));
+            if (namePlan && !summary.testPlanName().isEmpty()) {
+                lines.add(summary.testPlanName());
+            }
+            List<DsPill> pills = new ArrayList<>();
+            if (summary.archived()) {
+                pills.add(new DsPill("Done", DsPill.Tone.SUCCESS));
+            }
+            for (String tag : summary.tags()) {
+                pills.add(new DsPill(tag, toneForTag(tag)));
+            }
+            return new DsHoverCard.Details(scaledBaseFont(), summary.title(), lines, pills);
+        }
+
+        private String spokenDetails() {
+            List<String> parts = new ArrayList<>(List.of(when().replace(" \u00B7 ", ", ")));
+            if (summary.archived()) {
+                parts.add("Done");
+            }
+            parts.addAll(summary.tags());
+            if (!summary.testPlanName().isEmpty()) {
+                parts.add(summary.testPlanName());
+            }
+            return String.join(", ", parts);
+        }
+
+        @Override
+        public AccessibleContext getAccessibleContext() {
+            if (accessibleContext == null) {
+                accessibleContext = new AccessibleJPanel() {
+                    @Override
+                    public String getAccessibleDescription() {
+                        return spokenDetails();
+                    }
+                };
+            }
+            return accessibleContext;
+        }
+    }
+
+    private static String messageCount(SessionSummary summary) {
+        return summary.turnCount() + (summary.turnCount() == 1 ? " msg" : " msgs");
+    }
+
+    /** The badge that explains why a chat is among the search results, or null when its title already does. */
+    private String tagMatchingSearch(SessionSummary summary) {
+        String query = searchField.getText().trim().toLowerCase(Locale.ROOT);
+        if (query.isEmpty() || summary.title().toLowerCase(Locale.ROOT).contains(query)) {
+            return null;
+        }
+        return summary.tags().stream()
+                .filter(tag -> tag.toLowerCase(Locale.ROOT).contains(query))
+                .findFirst().orElse(null);
+    }
+
+    private final class SessionRowPanel extends ChatRow {
+        private final boolean active;
+        private final QuietButton menuButton;
+        private boolean focused;
+
+        SessionRowPanel(SessionSummary summary, boolean namePlan, boolean active, boolean renaming,
+                boolean running, boolean needsInput) {
+            super(summary, namePlan);
+            this.active = active;
+            setFocusable(!renaming);
             setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             getAccessibleContext().setAccessibleName(
                     running ? summary.title() + (needsInput ? " (needs input)" : " (running)") : summary.title());
 
-            StringBuilder tooltip = new StringBuilder(summary.title());
-            if (running) {
-                tooltip.append(needsInput ? " (waiting for input)" : " (running)");
-            }
-            if (!summary.testPlanName().isEmpty()) {
-                tooltip.append(" - ").append(summary.testPlanName());
-            }
-            if (!summary.tags().isEmpty()) {
-                tooltip.append(" [").append(String.join(", ", summary.tags())).append(']');
-            }
-            setToolTipText(tooltip.toString());
-
             Font base = scaledBaseFont();
-            Color rowBg = active ? ThemeColors.selectedBackground() : ThemeColors.surface();
-            JPanel textStack = new JPanel();
-            textStack.setLayout(new BoxLayout(textStack, BoxLayout.Y_AXIS));
-            textStack.setOpaque(false);
-
+            JComponent title;
             if (renaming) {
                 JTextField renameField = createInlineRenameField(summary, base);
-                DsField renameShell = new DsField(renameField, null, UiTokens.COMPACT_CONTROL_HEIGHT);
-                renameShell.setAlignmentX(Component.LEFT_ALIGNMENT);
-                renameShell.setMaximumSize(new Dimension(Integer.MAX_VALUE, UiTokens.COMPACT_CONTROL_HEIGHT + 2));
-                textStack.add(renameShell);
+                title = new DsField(renameField, null, UiTokens.COMPACT_CONTROL_HEIGHT);
+                // The field has a border of its own and fills the row, so the list does not shift.
+                setBorder(BorderFactory.createEmptyBorder(0, UiTokens.SPACE_2, 0, UiTokens.SPACE_1));
                 SwingUtilities.invokeLater(() -> {
                     renameField.requestFocusInWindow();
                     renameField.selectAll();
                 });
             } else {
-                JLabel titleLabel = new JLabel(summary.title());
-                disableHtml(titleLabel);
-                titleLabel.setFont(active ? UiTokens.body(base).deriveFont(Font.BOLD) : UiTokens.body(base));
-                titleLabel.setForeground(ThemeColors.foreground());
-                titleLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
-                textStack.add(titleLabel);
+                title = titleLabel(active ? UiTokens.body(base).deriveFont(Font.BOLD) : UiTokens.body(base));
             }
+            add(title, BorderLayout.CENTER);
 
-            String rel = formatRelativeTime(summary.updatedAt(), System.currentTimeMillis());
-            String turnsText = summary.turnCount() + (summary.turnCount() == 1 ? " msg" : " msgs");
-            String meta = rel.isEmpty() ? turnsText : rel + " \u00B7 " + turnsText;
-            JLabel metaLabel = new JLabel(meta);
-            disableHtml(metaLabel);
-            metaLabel.setFont(UiTokens.caption(base));
-            metaLabel.setForeground(ThemeColors.secondaryText(rowBg));
-            metaLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
-            textStack.add(Box.createRigidArea(new Dimension(0, 1)));
-            textStack.add(metaLabel);
-
-            if (running || summary.archived() || !summary.tags().isEmpty()) {
-                JPanel tagRow = new JPanel(new FlowLayout(FlowLayout.LEFT, UiTokens.SPACE_1, 0));
-                tagRow.setOpaque(false);
-                tagRow.setAlignmentX(Component.LEFT_ALIGNMENT);
-                tagRow.setBorder(BorderFactory.createEmptyBorder(3, 0, 0, 0));
-                int usedPills = 0;
-                if (running) {
-                    tagRow.add(new DsPill(
-                            needsInput ? "Needs input" : "Running",
-                            needsInput ? DsPill.Tone.WARNING : DsPill.Tone.ACCENT));
-                    usedPills++;
-                }
-                if (summary.archived()) {
-                    tagRow.add(new DsPill("Done", DsPill.Tone.SUCCESS));
-                    usedPills++;
-                }
-                int limit = Math.max(0, 2 - usedPills);
-                for (int i = 0; i < Math.min(limit, summary.tags().size()); i++) {
-                    String tag = summary.tags().get(i);
-                    tagRow.add(new DsPill(tag, toneForTag(tag)));
-                }
-                textStack.add(tagRow);
+            JPanel trailing = new JPanel();
+            trailing.setLayout(new BoxLayout(trailing, BoxLayout.X_AXIS));
+            trailing.setOpaque(false);
+            DsPill badge = badge(running, needsInput);
+            if (badge != null) {
+                trailing.add(Box.createHorizontalStrut(UiTokens.SPACE_1));
+                trailing.add(badge);
             }
-
-            add(textStack, BorderLayout.CENTER);
 
             menuButton = new QuietButton("");
             menuButton.iconOnly(22);
             menuButton.setIcon(ActionIcons.more(13));
             menuButton.setToolTipText("Chat actions");
             menuButton.getAccessibleContext().setAccessibleName("Chat actions for " + summary.title());
-            menuButton.setVisible(active);
             menuButton.addActionListener(e -> showRowMenu(menuButton, 0, menuButton.getHeight()));
-            add(menuButton, BorderLayout.EAST);
-
-            setMaximumSize(new Dimension(Integer.MAX_VALUE, Math.max(46, getPreferredSize().height)));
+            trailing.add(menuButton);
+            add(trailing, BorderLayout.EAST);
+            fixHeight();
+            menuButton.setVisible(active);
 
             MouseAdapter mouse = new MouseAdapter() {
                 @Override
@@ -1134,13 +1269,12 @@ final class SessionSidebarPanel extends JPanel {
 
                 @Override
                 public void mouseExited(MouseEvent e) {
-                    if (!contains(SwingUtilities.convertPoint(e.getComponent(), e.getPoint(), SessionRowPanel.this))) {
-                        setHovered(false);
-                    }
+                    mouseLeft(e);
                 }
 
                 @Override
                 public void mousePressed(MouseEvent e) {
+                    hideDetails();
                     if (e.isPopupTrigger()) {
                         showRowMenu(e.getComponent(), e.getX(), e.getY());
                     }
@@ -1166,8 +1300,8 @@ final class SessionSidebarPanel extends JPanel {
                     }
                 }
             };
+            // The title and badge have no listeners of their own, so their mouse events arrive here.
             addMouseListener(mouse);
-            installRowMouseSkippingFields(textStack, mouse);
             menuButton.addMouseListener(new MouseAdapter() {
                 @Override
                 public void mouseEntered(MouseEvent e) {
@@ -1176,9 +1310,14 @@ final class SessionSidebarPanel extends JPanel {
 
                 @Override
                 public void mouseExited(MouseEvent e) {
-                    if (!contains(SwingUtilities.convertPoint(e.getComponent(), e.getPoint(), SessionRowPanel.this))) {
-                        setHovered(false);
-                    }
+                    mouseLeft(e);
+                }
+            });
+
+            menuButton.addFocusListener(new FocusAdapter() {
+                @Override
+                public void focusLost(FocusEvent e) {
+                    menuButton.setVisible(active || hovered || focused || e.isTemporary());
                 }
             });
 
@@ -1213,23 +1352,23 @@ final class SessionSidebarPanel extends JPanel {
                     @Override
                     public void focusLost(FocusEvent e) {
                         focused = false;
-                        menuButton.setVisible(active || hovered);
+                        // Hiding the button as Tab moves to it would send the focus straight back here.
+                        menuButton.setVisible(active || hovered || e.getOppositeComponent() == menuButton);
                         repaint();
                     }
                 });
             }
         }
 
-        private void installRowMouseSkippingFields(Component component, MouseAdapter listener) {
-            if (component instanceof DsField || component instanceof JTextField) {
-                return;
+        /** The one badge a row keeps: a run in progress, or the tag that a search found. */
+        private DsPill badge(boolean running, boolean needsInput) {
+            if (running) {
+                return needsInput
+                        ? new DsPill("Needs input", DsPill.Tone.WARNING)
+                        : new DsPill("Running", DsPill.Tone.ACCENT);
             }
-            component.addMouseListener(listener);
-            if (component instanceof Container container) {
-                for (Component child : container.getComponents()) {
-                    installRowMouseSkippingFields(child, listener);
-                }
-            }
+            String tag = tagMatchingSearch(summary);
+            return tag == null ? null : new DsPill(tag, toneForTag(tag));
         }
 
         private JTextField createInlineRenameField(SessionSummary target, Font base) {
@@ -1280,12 +1419,16 @@ final class SessionSidebarPanel extends JPanel {
             return field;
         }
 
-        private void setHovered(boolean value) {
-            if (hovered != value) {
-                hovered = value;
-                menuButton.setVisible(active || hovered || focused);
-                repaint();
-            }
+        @Override
+        String when() {
+            String rel = formatRelativeTime(summary.updatedAt(), System.currentTimeMillis());
+            return rel.isEmpty() ? messageCount(summary) : rel + " \u00B7 " + messageCount(summary);
+        }
+
+        @Override
+        void setHovered(boolean value) {
+            super.setHovered(value);
+            menuButton.setVisible(active || hovered || focused || menuButton.isFocusOwner());
         }
 
         private void showRowMenu(Component invoker, int x, int y) {
@@ -1368,7 +1511,7 @@ final class SessionSidebarPanel extends JPanel {
 
             DsPopup.styleMenu(popup);
             deleteItem.setForeground(ThemeColors.danger());
-            popup.show(invoker, x, y);
+            showMenu(popup, invoker, x, y);
         }
 
         @Override
@@ -1399,43 +1542,14 @@ final class SessionSidebarPanel extends JPanel {
         }
     }
 
-    private final class TrashRowPanel extends JPanel {
-        private final SessionSummary summary;
-        private boolean hovered;
+    private final class TrashRowPanel extends ChatRow {
         private boolean focused;
 
         TrashRowPanel(SessionSummary summary) {
-            super(new BorderLayout(UiTokens.SPACE_1, 0));
-            this.summary = summary;
-            setOpaque(false);
+            super(summary, true);
             setFocusable(true);
-            disableHtml(this);
-            setAlignmentX(Component.LEFT_ALIGNMENT);
-            setBorder(BorderFactory.createEmptyBorder(
-                    UiTokens.SPACE_1 + 2, UiTokens.SPACE_2, UiTokens.SPACE_1 + 2, UiTokens.SPACE_1));
             getAccessibleContext().setAccessibleName("Trashed chat " + summary.title());
-
-            Font base = scaledBaseFont();
-            JPanel textStack = new JPanel();
-            textStack.setLayout(new BoxLayout(textStack, BoxLayout.Y_AXIS));
-            textStack.setOpaque(false);
-
-            JLabel titleLabel = new JLabel(summary.title());
-            disableHtml(titleLabel);
-            titleLabel.setFont(UiTokens.body(base));
-            titleLabel.setForeground(ThemeColors.foreground());
-            titleLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
-            textStack.add(titleLabel);
-
-            String rel = formatRelativeTime(summary.deletedAt(), System.currentTimeMillis());
-            JLabel metaLabel = new JLabel(rel.isEmpty() ? "Deleted" : "Deleted " + rel);
-            disableHtml(metaLabel);
-            metaLabel.setFont(UiTokens.caption(base));
-            metaLabel.setForeground(ThemeColors.secondaryText(ThemeColors.surface()));
-            metaLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
-            textStack.add(Box.createRigidArea(new Dimension(0, 1)));
-            textStack.add(metaLabel);
-            add(textStack, BorderLayout.CENTER);
+            add(titleLabel(UiTokens.body(scaledBaseFont())), BorderLayout.CENTER);
 
             QuietButton moreBtn = new QuietButton("");
             moreBtn.iconOnly(22);
@@ -1444,13 +1558,13 @@ final class SessionSidebarPanel extends JPanel {
             moreBtn.getAccessibleContext().setAccessibleName("Trash actions for " + summary.title());
             moreBtn.addActionListener(e -> showTrashMenu(summary, moreBtn, 0, moreBtn.getHeight()));
             add(moreBtn, BorderLayout.EAST);
+            fixHeight();
 
-            setMaximumSize(new Dimension(Integer.MAX_VALUE, Math.max(46, getPreferredSize().height)));
-
-            installMouseRecursive(this, new MouseAdapter() {
-                @Override public void mouseEntered(MouseEvent e) { hovered = true; repaint(); }
-                @Override public void mouseExited(MouseEvent e) { hovered = false; repaint(); }
+            MouseAdapter mouse = new MouseAdapter() {
+                @Override public void mouseEntered(MouseEvent e) { setHovered(true); }
+                @Override public void mouseExited(MouseEvent e) { mouseLeft(e); }
                 @Override public void mousePressed(MouseEvent e) {
+                    hideDetails();
                     if (e.isPopupTrigger()) {
                         showTrashMenu(summary, e.getComponent(), e.getX(), e.getY());
                     }
@@ -1460,7 +1574,9 @@ final class SessionSidebarPanel extends JPanel {
                         showTrashMenu(summary, e.getComponent(), e.getX(), e.getY());
                     }
                 }
-            });
+            };
+            addMouseListener(mouse);
+            moreBtn.addMouseListener(mouse);
             addKeyListener(new KeyAdapter() {
                 @Override
                 public void keyPressed(KeyEvent e) {
@@ -1477,6 +1593,12 @@ final class SessionSidebarPanel extends JPanel {
                 @Override public void focusGained(FocusEvent e) { focused = true; repaint(); }
                 @Override public void focusLost(FocusEvent e) { focused = false; repaint(); }
             });
+        }
+
+        @Override
+        String when() {
+            String rel = formatRelativeTime(summary.deletedAt(), System.currentTimeMillis());
+            return (rel.isEmpty() ? "Deleted" : "Deleted " + rel) + " \u00B7 " + messageCount(summary);
         }
 
         private void showTrashMenu(SessionSummary summary, Component invoker, int x, int y) {
@@ -1498,7 +1620,7 @@ final class SessionSidebarPanel extends JPanel {
 
             DsPopup.styleMenu(popup);
             deleteForever.setForeground(ThemeColors.danger());
-            popup.show(invoker, x, y);
+            showMenu(popup, invoker, x, y);
         }
 
         @Override

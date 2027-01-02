@@ -21,8 +21,10 @@ import javax.swing.JTable;
 import javax.swing.JTextField;
 import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
+import javax.swing.UIManager;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
+import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -247,6 +249,30 @@ class DsComponentsTest {
             bar.updateUI();
 
             assertEquals(thinUi, bar.getUI().getClass());
+        });
+    }
+
+    @Test
+    void scrollThumbFollowsTheAccentWithoutAReload() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            Object previous = UIManager.get("FeatherWand.accent");
+            try {
+                javax.swing.JScrollBar bar =
+                        new javax.swing.JScrollBar(javax.swing.JScrollBar.VERTICAL, 0, 50, 0, 100);
+                DsScrollPane.thinBar(bar);
+                bar.setSize(10, 200);
+                bar.doLayout();
+                for (Color accent : ThemeColors.ACCENT_PRESETS) {
+                    UIManager.put("FeatherWand.accent", accent);
+                    var image = new BufferedImage(10, 200, BufferedImage.TYPE_INT_ARGB);
+                    var graphics = image.createGraphics();
+                    bar.paint(graphics);
+                    graphics.dispose();
+                    assertEquals(ThemeColors.scrollThumb(false, false), new Color(image.getRGB(5, 50)));
+                }
+            } finally {
+                UIManager.put("FeatherWand.accent", previous);
+            }
         });
     }
 
