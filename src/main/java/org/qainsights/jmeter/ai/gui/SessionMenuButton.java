@@ -282,7 +282,6 @@ class SessionMenuButton extends QuietButton {
                 BrandLogo.icon("featherwand", 20),
                 false,
                 false);
-        String mod = AiChatPanel.shortcutHint("");
         javax.swing.JPanel content = new javax.swing.JPanel(new java.awt.BorderLayout(0, UiTokens.SPACE_3));
         content.setOpaque(false);
         content.setBorder(javax.swing.BorderFactory.createEmptyBorder(
@@ -291,16 +290,13 @@ class SessionMenuButton extends QuietButton {
         javax.swing.JPanel grid = new javax.swing.JPanel(new java.awt.GridLayout(0, 1, 0, UiTokens.SPACE_2));
         grid.setOpaque(false);
         addShortcutRow(grid, "Super Key", CommandCenterConfig.shortcutHint());
-        addShortcutRow(grid, "Command palette", mod + "P");
-        addShortcutRow(grid, "Toggle Feather Wand", mod + "A");
-        addShortcutRow(grid, "Toggle sessions sidebar", mod + "B");
-        addShortcutRow(grid, "Pop out / dock Feather Wand", mod + "D");
+        for (PanelShortcut shortcut : PanelShortcut.values()) {
+            addShortcutRow(grid, shortcut.label(), shortcut.takenBySuperKey() ? "Used by Super Key" : shortcut.hint());
+        }
         addShortcutRow(grid, "Send message", "Enter");
         addShortcutRow(grid, "New line in composer", "Shift+Enter");
         addShortcutRow(grid, "Recall last prompt (empty input)", "Up");
         addShortcutRow(grid, "Stop response / close popup", "Esc");
-        addShortcutRow(grid, "New conversation", mod + "N");
-        addShortcutRow(grid, "Switch model", mod + "M");
         addShortcutRow(grid, "Commands, elements, and saved prompts", "@");
         content.add(grid, java.awt.BorderLayout.CENTER);
 

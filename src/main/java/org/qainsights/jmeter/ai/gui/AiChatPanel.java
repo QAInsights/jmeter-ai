@@ -1,6 +1,8 @@
 package org.qainsights.jmeter.ai.gui;
 
 import java.awt.*;
+import java.awt.KeyEventDispatcher;
+import java.awt.KeyboardFocusManager;
 import java.awt.event.ActionEvent;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
@@ -382,6 +384,7 @@ public class AiChatPanel
     private final QuickReplyStore quickReplyStore = new QuickReplyStore(
             java.nio.file.Path.of(System.getProperty("user.home"), ".jmeter-ai", "quick-replies.json"));
     private QuietButton panelPlacementButton;
+    private final KeyEventDispatcher newConversationKey = this::dispatchNewConversation;
     private QuietButton agentViewButton;
     private JComboBox<WorkspaceView> workspaceViewModel;
     private SegmentedControl<WorkspaceView> workspaceViewSelector;
@@ -1008,8 +1011,7 @@ public class AiChatPanel
         if (sidebarToggleButton != null) {
             sidebarToggleButton.setSelected(visible);
             sidebarToggleButton.setToolTipText(
-                    (visible ? "Hide sessions sidebar (" : "Show sessions sidebar (")
-                            + shortcutHint("B") + ")");
+                    PanelShortcut.SESSIONS.tooltip(visible ? "Hide sessions sidebar" : "Show sessions sidebar"));
         }
         if (persist) {
             sidebarUserToggled = true;
@@ -1914,7 +1916,7 @@ public class AiChatPanel
         sidebarToggleButton = createStyledButton("", 16);
         sidebarToggleButton.iconOnly(UiTokens.HEADER_CONTROL_HEIGHT);
         sidebarToggleButton.setIcon(new ZoomIcon(SettingsIcon.SIDEBAR.at(UiTokens.SPACE_4)));
-        sidebarToggleButton.setToolTipText("Show sessions sidebar (" + shortcutHint("B") + ")");
+        sidebarToggleButton.setToolTipText(PanelShortcut.SESSIONS.tooltip("Show sessions sidebar"));
         sidebarToggleButton.getAccessibleContext().setAccessibleName("Toggle sessions sidebar");
         sidebarToggleButton.setAlignmentY(Component.CENTER_ALIGNMENT);
         sidebarToggleButton.addActionListener(e -> toggleSessionsSidebar());
@@ -2196,7 +2198,7 @@ public class AiChatPanel
         QuietButton newChatButton = createStyledButton("", 16);
         newChatButton.iconOnly(UiTokens.HEADER_CONTROL_HEIGHT);
         newChatButton.setIcon(new ZoomIcon(SettingsIcon.NEW_CHAT.at(UiTokens.SPACE_4)));
-        newChatButton.setToolTipText("Start a new conversation (" + shortcutHint("N") + ")");
+        newChatButton.setToolTipText(PanelShortcut.NEW_CONVERSATION.tooltip("Start a new conversation"));
         newChatButton.getAccessibleContext().setAccessibleName("Start a new conversation");
         newChatButton.addActionListener(e -> requestNewConversation());
         panel.add(newChatButton);
@@ -2280,7 +2282,7 @@ public class AiChatPanel
         String label = floating ? "Dock" : "Pop out";
         panelPlacementButton.setIcon(new ZoomIcon(
                 (floating ? SettingsIcon.DOCK : SettingsIcon.POP_OUT).at(UiTokens.SPACE_4)));
-        panelPlacementButton.setToolTipText(label + " (" + shortcutHint("D") + ")");
+        panelPlacementButton.setToolTipText(PanelShortcut.PLACEMENT.tooltip(label));
         panelPlacementButton.getAccessibleContext().setAccessibleName(label);
         panelPlacementButton.setVisible(!agentView);
         agentViewButton.setVisible(!agentView);
@@ -2480,7 +2482,6 @@ public class AiChatPanel
     }
 
     private void registerPanelShortcuts() {
-        int mask = Constants.REDO_KEY_STROKE.getModifiers();
         InputMap windowInputs = getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW);
         ActionMap actions = getActionMap();
 
@@ -2493,7 +2494,7 @@ public class AiChatPanel
         });
 
         InputMap panelInputs = getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT);
-        panelInputs.put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, mask), "resumeQueue");
+        panelInputs.put(PanelShortcut.RESUME_QUEUE.keyStroke(), "resumeQueue");
         actions.put("resumeQueue", new AbstractAction() {
             @Override
             public boolean isEnabled() {
@@ -2505,7 +2506,7 @@ public class AiChatPanel
                 resumeQueue();
             }
         });
-        panelInputs.put(KeyStroke.getKeyStroke(KeyEvent.VK_BACK_SPACE, mask), "clearQueue");
+        panelInputs.put(PanelShortcut.CLEAR_QUEUE.keyStroke(), "clearQueue");
         actions.put("clearQueue", new AbstractAction() {
             @Override
             public boolean isEnabled() {
@@ -2517,7 +2518,7 @@ public class AiChatPanel
                 clearQueue();
             }
         });
-        panelInputs.put(KeyStroke.getKeyStroke(KeyEvent.VK_D, mask), "togglePanelPlacement");
+        panelInputs.put(PanelShortcut.PLACEMENT.keyStroke(), "togglePanelPlacement");
         actions.put("togglePanelPlacement", new AbstractAction() {
             @Override
             public boolean isEnabled() {
@@ -2531,21 +2532,14 @@ public class AiChatPanel
                 }
             }
         });
-        panelInputs.put(KeyStroke.getKeyStroke(KeyEvent.VK_N, mask), "newChat");
-        actions.put("newChat", new AbstractAction() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                requestNewConversation();
-            }
-        });
-        panelInputs.put(KeyStroke.getKeyStroke(KeyEvent.VK_B, mask), "toggleSessionsSidebar");
+        panelInputs.put(PanelShortcut.SESSIONS.keyStroke(), "toggleSessionsSidebar");
         actions.put("toggleSessionsSidebar", new AbstractAction() {
             @Override
             public void actionPerformed(ActionEvent e) {
                 toggleSessionsSidebar();
             }
         });
-        panelInputs.put(KeyStroke.getKeyStroke(KeyEvent.VK_P, mask), "commandPalette");
+        panelInputs.put(PanelShortcut.PALETTE.keyStroke(), "commandPalette");
         actions.put("commandPalette", new AbstractAction() {
             @Override
             public void actionPerformed(ActionEvent e) {
@@ -2557,7 +2551,7 @@ public class AiChatPanel
                 }
             }
         });
-        panelInputs.put(KeyStroke.getKeyStroke(KeyEvent.VK_M, mask), "openModelPicker");
+        panelInputs.put(PanelShortcut.MODEL.keyStroke(), "openModelPicker");
         actions.put("openModelPicker", new AbstractAction() {
             @Override
             public void actionPerformed(ActionEvent e) {
@@ -2566,22 +2560,54 @@ public class AiChatPanel
                 }
             }
         });
+        // JMeter binds the former keys to Start no pauses and Debug on. Name the new key instead of
+        // letting a habit start a test.
+        showNewKey(panelInputs, actions, KeyEvent.VK_N, PanelShortcut.NEW_CONVERSATION);
+        showNewKey(panelInputs, actions, KeyEvent.VK_D, PanelShortcut.PLACEMENT);
+    }
+
+    /**
+     * Every Swing text field uses Ctrl+Shift+O itself, to flip its writing direction, so the key would never
+     * reach the panel from the composer.
+     */
+    private boolean dispatchNewConversation(KeyEvent event) {
+        if (event.getID() != KeyEvent.KEY_PRESSED
+                || !PanelShortcut.NEW_CONVERSATION.keyStroke().equals(KeyStroke.getKeyStrokeForEvent(event))
+                || PanelShortcut.NEW_CONVERSATION.takenBySuperKey()
+                || !SwingUtilities.isDescendingFrom(event.getComponent(), this)) {
+            return false;
+        }
+        requestNewConversation();
+        return true;
+    }
+
+    private void showNewKey(InputMap inputs, ActionMap actions, int formerKey, PanelShortcut shortcut) {
+        String name = "moved-" + shortcut;
+        inputs.put(PanelShortcut.withShift(formerKey), name);
+        actions.put(name, new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                DsToast.info(AiChatPanel.this, shortcut.takenBySuperKey()
+                        ? "Super Key uses " + shortcut.keyText() + ", so " + shortcut.label() + " has no key."
+                        : shortcut.label() + " is now " + shortcut.hint() + ".");
+            }
+        });
     }
 
     /** Panel actions first, then everything in the More menu, collected fresh so toggles show their state. */
     List<CommandPalette.Command> paletteCommands() {
         List<CommandPalette.Command> commands = new ArrayList<>();
         commands.add(new CommandPalette.Command(
-                "New conversation", shortcutHint("N"), SettingsIcon.NEW_CHAT, this::requestNewConversation));
+                "New conversation", PanelShortcut.NEW_CONVERSATION.hint(), SettingsIcon.NEW_CHAT, this::requestNewConversation));
         commands.add(new CommandPalette.Command(
-                "Toggle sessions sidebar", shortcutHint("B"), SettingsIcon.SIDEBAR, this::toggleSessionsSidebar));
+                "Toggle sessions sidebar", PanelShortcut.SESSIONS.hint(), SettingsIcon.SIDEBAR, this::toggleSessionsSidebar));
         if (modelSelectorPanel != null) {
             commands.add(new CommandPalette.Command(
-                    "Switch model", shortcutHint("M"), SettingsIcon.MODEL, modelSelectorPanel::openPopup));
+                    "Switch model", PanelShortcut.MODEL.hint(), SettingsIcon.MODEL, modelSelectorPanel::openPopup));
         }
         if (togglePanelPlacement != null && !agentView) {
             commands.add(new CommandPalette.Command(
-                    "Pop out / dock Feather Wand", shortcutHint("D"), SettingsIcon.POP_OUT, togglePanelPlacement));
+                    "Pop out / dock Feather Wand", PanelShortcut.PLACEMENT.hint(), SettingsIcon.POP_OUT, togglePanelPlacement));
         }
         if (sessionMenu != null) {
             commands.addAll(sessionMenu.commands());
@@ -3397,6 +3423,7 @@ public class AiChatPanel
     @Override
     public void addNotify() {
         super.addNotify();
+        KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(newConversationKey);
         if (!opened) {
             opened = true;
             if (jsr223UpdatePending) {
@@ -3419,6 +3446,7 @@ public class AiChatPanel
 
     @Override
     public void removeNotify() {
+        KeyboardFocusManager.getCurrentKeyboardFocusManager().removeKeyEventDispatcher(newConversationKey);
         observePeekModel(null);
         if (smokeRuns != null) {
             smokeRuns.close();

@@ -32,10 +32,10 @@ final class QueueStrip extends JPanel {
         getAccessibleContext().setAccessibleName("Message queue");
         status.setToolTipText("Press ↑ in an empty composer to edit the last queued message");
         status.getAccessibleContext().setAccessibleDescription(status.getToolTipText());
-        resume.setToolTipText("Resume queue (" + AiChatPanel.shortcutHint("Enter") + ")");
+        resume.setToolTipText(PanelShortcut.RESUME_QUEUE.tooltip("Resume queue"));
         resume.getAccessibleContext().setAccessibleName("Resume queue");
         resume.addActionListener(event -> onResume.run());
-        clear.setToolTipText("Clear queue (" + AiChatPanel.shortcutHint("Backspace") + ")");
+        clear.setToolTipText(PanelShortcut.CLEAR_QUEUE.tooltip("Clear queue"));
         clear.getAccessibleContext().setAccessibleName("Clear queue");
         clear.addActionListener(event -> onClear.run());
         JPanel actions = new JPanel(new FlowLayout(FlowLayout.TRAILING, UiTokens.SPACE_1, 0));
