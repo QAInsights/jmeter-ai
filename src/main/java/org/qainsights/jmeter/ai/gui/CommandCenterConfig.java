@@ -236,7 +236,12 @@ final class CommandCenterConfig {
             }
             return defaultShortcut(isMac);
         }
+        return standaloneShortcut();
+    }
 
+    /** The shortcut of the separate Super Key plugin. Feather Wand starts from it until one is recorded here. */
+    static KeyStroke standaloneShortcut() {
+        boolean isMac = FeatherWandToolbar.isMac();
         String legacy = AiConfig.getProperty(LEGACY_SHORTCUT_KEY, "");
         if ((legacy == null || legacy.isBlank())) {
             String legacyCustom = AiConfig.getProperty(LEGACY_CUSTOM_KEY, "");

@@ -203,6 +203,11 @@ final class GuidedFirstRunRunner {
     }
 
     void run(ProviderChoice choice, FirstRunTarget target, Runnable connectProvider) {
+        run(choice, target, connectProvider, null);
+    }
+
+    /** {@code tryAgain} starts the same run again, and is offered when this one fails. */
+    void run(ProviderChoice choice, FirstRunTarget target, Runnable connectProvider, Runnable tryAgain) {
         FirstRunTarget effectiveTarget = target != null ? target : FirstRunTarget.demoTarget();
         PlanEnvironment env = envFactory.get();
         cb.setLastCommandType("NONE");
@@ -385,7 +390,16 @@ final class GuidedFirstRunRunner {
                     } else {
                         cb.appendErrorMessageToChat("Guided First Run failed", asException(e.getCause()));
                         cb.addToConversationHistory(HistoryWindow.FAILED_REPLY);
-                        if (isFree && connectProvider != null) {
+                        // A run that got as far as the plan has used up the one free run.
+                        boolean canRetry = (!isFree || !firstRunState.isStarterAgentRunUsed())
+                                && !allowanceUsed(e.getCause());
+                        if (canRetry && tryAgain != null) {
+                            if (isFree) {
+                                cb.appendMessageToChat(
+                                        "Meanwhile, Workload Designer and Correlation Studio work without AI.");
+                            }
+                            cb.appendFirstRunRecovery(tryAgain, isFree ? connectProvider : null);
+                        } else if (isFree && connectProvider != null) {
                             cb.appendConnectProviderAction(connectProvider);
                         }
                     }
@@ -412,6 +426,16 @@ final class GuidedFirstRunRunner {
         });
         cb.showStopButton();
         worker.execute();
+    }
+
+    /** The free service counts runs per network too, and refuses more until next month. */
+    static boolean allowanceUsed(Throwable error) {
+        for (Throwable cause = error; cause != null; cause = cause.getCause()) {
+            if (cause instanceof StarterAiService.Failure failure && failure.httpStatus() == 402) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private FixResult executeGuidedRun(

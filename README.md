@@ -201,7 +201,7 @@ replace that provider as the default. You can also select it as the first option
 **Connect a provider**, then click **Use Feather Wand Free**.
 
 - **Chat** includes 25 messages per starter ID each month. The allowance resets on the first day of the month (UTC). Each reply shows how many messages remain.
-- **Guided First Run** includes one Agent demo with up to 10 turns, separate from your chat allowance. Choose **Guided first run** in the session menu, then click the demo target or **Run demo** (or paste your own URL and click **Build & Run**). Connect a supported provider for ongoing Agent Mode.
+- **Guided First Run** includes one Agent demo with up to 10 turns, separate from your chat allowance. Choose **Guided first run** in the session menu, then choose **Run demo** (or paste your own URL and click **Build & Run**). Connect a supported provider for ongoing Agent Mode.
 - **Shared networks** have a monthly limit of 250 requests per public IP across chat and guided runs. Burst limits and the service-wide budget also apply.
 
 Messages are sent through jmeter.ai to DeepInfra's paid NVIDIA Nemotron model.
@@ -230,7 +230,7 @@ docker run --rm -v "$PWD:/jmeter" qainsights/jmeter:5.6.3 -n -t test-plan.jmx -l
 
 1. Install the plugin using one of the methods above, then open Feather Wand with the toolbar wand button, **Ctrl+Shift+A** (**⌘⇧A** on macOS), or **Feather Wand > Open Feather Wand** in JMeter's menu bar. The **Feather Wand** menu holds every tool. Actions for one element or one result, such as **Extract this**, stay in the right-click menus.
 
-   Use **Pop out** in the Feather Wand header or **Ctrl+Shift+D** (**⌘⇧D** on macOS) to move the panel into its own window. **Dock**, the same shortcut, or closing the window returns it to JMeter. The toolbar wand and **Ctrl+Shift+A** bring the floating window forward. JMeter remembers the window placement and size for the next time you open Feather Wand.
+   Use **Pop out** in the Feather Wand header or **Ctrl+Shift+Y** (**⌘⇧Y** on macOS) to move the panel into its own window. **Dock**, the same shortcut, or closing the window returns it to JMeter. The toolbar wand and **Ctrl+Shift+A** bring the floating window forward. JMeter remembers the window placement and size for the next time you open Feather Wand.
 
    **Agent view** in the header or **Ctrl+Shift+J** (**⌘⇧J** on macOS) fills the JMeter window with Feather Wand's sidebar and chat. The tree, element editor, toolbar, and log are hidden. The JMeter menu bar stays available for File and Run. **IDE**, the same shortcut, or **Ctrl+Shift+A** returns to the JMeter layout with the panel hidden, docked, or floating as before. Running replies, queued messages, the draft, and agent undo carry across. Switching crossfades the window and slides the Agent / IDE switch; turn on Reduce motion to switch instantly. **Peek plan** shows the live test plan, including unsaved edits, without leaving Agent view, and marks pending review additions, changes, removals, and moves until they are accepted or rejected. Pin it to keep the peek open after sending.
 2. Click **Connect a provider** on the welcome screen, or **⋯ → Connect a provider…**.

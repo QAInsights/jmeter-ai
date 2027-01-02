@@ -170,6 +170,33 @@ class StarterAiServiceTest {
         assertTrue(assertThrows(StarterAiService.Failure.class, () -> service().generateResponse(List.of("Hi"))).getMessage().contains("Try later or connect a provider"));
     }
 
+    @Test void connectionFailuresSayWhatToDo() {
+        assertEquals(StarterAiService.UNREACHABLE, StarterAiService.connectionMessage(new java.net.ConnectException()));
+        assertEquals(StarterAiService.UNREACHABLE, StarterAiService.connectionMessage(
+                new java.io.IOException(new java.nio.channels.UnresolvedAddressException())));
+        assertEquals(StarterAiService.UNREACHABLE, StarterAiService.connectionMessage(
+                new java.net.http.HttpConnectTimeoutException("slow")), "a blocked network times out while connecting");
+        assertEquals(StarterAiService.TIMED_OUT, StarterAiService.connectionMessage(
+                new java.net.http.HttpTimeoutException("slow")));
+        assertEquals(StarterAiService.NOT_TRUSTED, StarterAiService.connectionMessage(
+                new java.io.IOException(new javax.net.ssl.SSLHandshakeException("PKIX path building failed")
+                        .initCause(new java.security.cert.CertificateException("unable to find valid certification path")))));
+        assertTrue(StarterAiService.connectionMessage(new javax.net.ssl.SSLHandshakeException("protocol_version"))
+                .contains("unavailable right now"), "a trust store can't fix this");
+        assertEquals(StarterAiService.UNREACHABLE, StarterAiService.connectionMessage(new java.net.NoRouteToHostException()));
+        assertEquals(StarterAiService.TIMED_OUT, StarterAiService.connectionMessage(new java.net.SocketTimeoutException()));
+        assertTrue(StarterAiService.connectionMessage(new java.io.IOException("reset")).contains("unavailable right now"));
+    }
+
+    @Test void anUnreachableServerIsNamedAsSuch() throws Exception {
+        var client = org.mockito.Mockito.mock(java.net.http.HttpClient.class);
+        org.mockito.Mockito.when(client.send(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
+                .thenThrow(new java.net.ConnectException());
+        var offline = new StarterAiService(client, "http://127.0.0.1", home.resolve("id"));
+        assertEquals(StarterAiService.UNREACHABLE, assertThrows(StarterAiService.Failure.class,
+                () -> offline.generateResponse(List.of("Hi"))).getMessage());
+    }
+
     @Test void mapsTerminalUpstreamErrorsToFriendlyUnavailableNotice() {
         status = 502;
         response = "{\"error\":{\"code\":\"starter_upstream_error\",\"message\":\"private provider detail\"}}";

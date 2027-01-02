@@ -1797,6 +1797,51 @@ class AiChatPanelTest {
     }
 
     @Test
+    void formerShortcutsNameTheNewKeyAndDoNothingElse() throws Exception {
+        onEdtWithPanelConfig(() -> {
+            AiChatPanel chat = new AiChatPanel();
+            var keys = chat.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT);
+            assertEquals("togglePanelPlacement", keys.get(PanelShortcut.PLACEMENT.keyStroke()));
+            var moved = new java.util.concurrent.atomic.AtomicBoolean();
+            chat.configurePanelPlacement(() -> moved.set(true), false);
+            String session = chat.displayedSessionId();
+            try (var toast = mockStatic(org.qainsights.jmeter.ai.gui.ds.DsToast.class)) {
+                for (int former : new int[] {KeyEvent.VK_N, KeyEvent.VK_D}) {
+                    // Bound here, so the key never reaches JMeter, which would start the test or turn on debug logs.
+                    Object name = keys.get(PanelShortcut.withShift(former));
+                    chat.getActionMap().get(name).actionPerformed(
+                            new java.awt.event.ActionEvent(chat, java.awt.event.ActionEvent.ACTION_PERFORMED, ""));
+                }
+                toast.verify(() -> org.qainsights.jmeter.ai.gui.ds.DsToast.info(chat,
+                        "New conversation is now " + PanelShortcut.NEW_CONVERSATION.hint() + "."));
+                toast.verify(() -> org.qainsights.jmeter.ai.gui.ds.DsToast.info(chat,
+                        PanelShortcut.PLACEMENT.label() + " is now " + PanelShortcut.PLACEMENT.hint() + "."));
+            }
+            assertEquals(session, chat.displayedSessionId());
+            assertFalse(moved.get());
+        });
+    }
+
+    @Test
+    void newConversationKeyWorksWhileTypingInTheComposer() throws Exception {
+        onEdtWithPanelConfig(() -> {
+            AiChatPanel chat = new AiChatPanel();
+            var composer = findComponent(chat, RichComposerPane.class);
+            var key = PanelShortcut.NEW_CONVERSATION.keyStroke();
+            var dispatch = AiChatPanel.class.getDeclaredMethod("dispatchNewConversation", KeyEvent.class);
+            dispatch.setAccessible(true);
+            java.util.function.Function<java.awt.Component, KeyEvent> pressedIn = component -> new KeyEvent(component,
+                    KeyEvent.KEY_PRESSED, 0, key.getModifiers(), key.getKeyCode(), KeyEvent.CHAR_UNDEFINED);
+            String session = chat.displayedSessionId();
+
+            assertEquals(false, dispatch.invoke(chat, pressedIn.apply(new JTextArea())), "only inside the panel");
+            assertEquals(session, chat.displayedSessionId());
+            assertEquals(true, dispatch.invoke(chat, pressedIn.apply(composer)));
+            assertNotEquals(session, chat.displayedSessionId());
+        });
+    }
+
+    @Test
     void queueShortcutsEditOnlyInAnEmptyComposerAndResumeAfterStop() throws Exception {
         streamingEnabled = true;
         onEdtWithPanelConfig(() -> {
@@ -2728,7 +2773,7 @@ class AiChatPanelTest {
 
                 assertTrue(panel.isSessionsSidebarVisible());
                 assertFalse((boolean) panelField(panel, "sidebarUserToggled"));
-                assertFalse(findButton(panel, "Pop out (" + AiChatPanel.shortcutHint("D") + ")").isVisible());
+                assertFalse(findButton(panel, "Pop out (" + PanelShortcut.PLACEMENT.hint() + ")").isVisible());
                 assertFalse(findButton(panel, "Agent view (" + FeatherWandToolbar.viewShortcutHint() + ")").isVisible());
                 java.awt.Component selector = (java.awt.Component) panelField(panel, "workspaceViewSelector");
                 assertNotNull(selector);
@@ -2741,7 +2786,7 @@ class AiChatPanelTest {
                 panel.setAgentView(false, null);
 
                 assertEquals(sidebarWasVisible, panel.isSessionsSidebarVisible());
-                assertTrue(findButton(panel, "Pop out (" + AiChatPanel.shortcutHint("D") + ")").isVisible());
+                assertTrue(findButton(panel, "Pop out (" + PanelShortcut.PLACEMENT.hint() + ")").isVisible());
                 assertTrue(findButton(panel,
                         "Agent view (" + FeatherWandToolbar.viewShortcutHint() + ")").isVisible());
                 assertFalse(selector.isVisible());
@@ -3221,7 +3266,7 @@ class AiChatPanelTest {
         javax.swing.AbstractButton record = findButtonByText(panel, "Record");
         javax.swing.JButton overflow = findButton(panel, "More actions");
         javax.swing.JButton newConversation = findButton(
-                panel, "Start a new conversation (" + AiChatPanel.shortcutHint("N") + ")");
+                panel, "Start a new conversation (" + PanelShortcut.NEW_CONVERSATION.hint() + ")");
         assertNotNull(record);
         assertNotNull(overflow);
         assertNotNull(newConversation);
@@ -3287,7 +3332,7 @@ class AiChatPanelTest {
                     for (javax.swing.AbstractButton control : java.util.List.of(toggle,
                             findButtonByText(panel, "Record"),
                             findButton(panel, "More actions"),
-                            findButton(panel, "Start a new conversation (" + AiChatPanel.shortcutHint("N") + ")"),
+                            findButton(panel, "Start a new conversation (" + PanelShortcut.NEW_CONVERSATION.hint() + ")"),
                             agentView,
                             placement)) {
                         assertTrue(control.isVisible());
@@ -3321,10 +3366,10 @@ class AiChatPanelTest {
         layoutRecursively(panel);
         javax.swing.JButton overflow = findButton(panel, "More actions");
         javax.swing.JButton newConversation = findButton(
-                panel, "Start a new conversation (" + AiChatPanel.shortcutHint("N") + ")");
+                panel, "Start a new conversation (" + PanelShortcut.NEW_CONVERSATION.hint() + ")");
         javax.swing.JButton agentView = findButton(
                 panel, "Agent view (" + FeatherWandToolbar.viewShortcutHint() + ")");
-        javax.swing.JButton popOut = findButton(panel, "Pop out (" + AiChatPanel.shortcutHint("D") + ")");
+        javax.swing.JButton popOut = findButton(panel, "Pop out (" + PanelShortcut.PLACEMENT.hint() + ")");
         javax.swing.AbstractButton record = findButtonByText(panel, "Record");
         RecordingControlPanel recordingControls = findComponent(panel, RecordingControlPanel.class);
 
@@ -4067,6 +4112,28 @@ class AiChatPanelTest {
             panel.setSessionsSidebarVisible(false, false);
             assertEquals(manualDivider, split.getDividerLocation());
             return null;
+        });
+    }
+
+    @Test
+    void tryingTheFirstRunAgainLeavesAnotherPlanAlone() throws Exception {
+        onEdtWithPanelConfig(() -> {
+            AiChatPanel chat = new AiChatPanel();
+            TranscriptView transcript = (TranscriptView) panelField(chat, "transcript");
+            try (var guiStatic = mockStatic(GuiPackage.class)) {
+                GuiPackage gui = mock(GuiPackage.class);
+                guiStatic.when(GuiPackage::getInstance).thenReturn(gui);
+                when(gui.getTestPlanFile()).thenReturn("/plans/earlier.jmx");
+                var earlier = org.qainsights.jmeter.ai.service.session.TestPlanContext.currentForRun();
+                assertTrue(earlier.matchesOpenPlan());
+
+                when(gui.getTestPlanFile()).thenReturn("/plans/other.jmx");
+                chat.retryGuidedFirstRun(FirstRunWizardCard.ProviderChoice.FREE_AGENT,
+                        org.qainsights.jmeter.ai.service.firstrun.FirstRunTarget.demoTarget(), earlier);
+            }
+
+            assertEquals(List.of(), chat.getConversationHistory());
+            assertTrue(transcriptText(transcript).contains("Another test plan is open now."));
         });
     }
 

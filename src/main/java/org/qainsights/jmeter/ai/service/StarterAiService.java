@@ -11,13 +11,20 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.net.ConnectException;
+import java.net.NoRouteToHostException;
+import java.net.SocketTimeoutException;
 import java.net.URI;
+import java.net.UnknownHostException;
 import java.net.http.HttpClient;
+import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
+import java.nio.channels.UnresolvedAddressException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.security.cert.CertificateException;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.Executors;
@@ -36,6 +43,10 @@ public final class StarterAiService implements AiService {
     public static final String PRIVACY_NOTICE = "Feather Wand Free sends messages through jmeter.ai to DeepInfra, "
             + "which doesn't train on or retain prompts. Don't include secrets.";
     private static final String UNAVAILABLE = "Free messages are unavailable right now. Try later or connect a provider.";
+    static final String UNREACHABLE = "Can't reach Feather Wand Free. Check your network or proxy, then try again.";
+    static final String TIMED_OUT = "Feather Wand Free took too long to answer. Try again in a moment.";
+    static final String NOT_TRUSTED = "Java doesn't trust the connection to Feather Wand Free. A company proxy often causes this: "
+            + "its certificate has to be in Java's trust store.";
     private static final ScheduledExecutorService DEADLINES = Executors.newSingleThreadScheduledExecutor(task -> {
         Thread thread = new Thread(task, "starter-chat-deadlines");
         thread.setDaemon(true);
@@ -293,7 +304,7 @@ public final class StarterAiService implements AiService {
                 }
             } catch (IOException e) {
                 if (expired.get()) {
-                    throw new Failure(UNAVAILABLE, new HttpTimeoutException("Free response timed out"));
+                    throw new Failure(TIMED_OUT, new HttpTimeoutException("Free response timed out"));
                 }
                 if (e instanceof JsonProcessingException) {
                     throw new Failure(UNAVAILABLE, e, 502);
@@ -311,8 +322,22 @@ public final class StarterAiService implements AiService {
             throw e;
         } catch (Exception e) {
             remainingMessage = "";
-            throw new Failure(UNAVAILABLE, e);
+            throw new Failure(connectionMessage(e), e);
         }
+    }
+
+    /** What the person can do about a request that got no answer. */
+    static String connectionMessage(Exception error) {
+        for (Throwable cause = error; cause != null; cause = cause.getCause()) {
+            if (cause instanceof CertificateException) return NOT_TRUSTED;
+            if (cause instanceof HttpConnectTimeoutException || cause instanceof ConnectException
+                    || cause instanceof NoRouteToHostException
+                    || cause instanceof UnknownHostException || cause instanceof UnresolvedAddressException) {
+                return UNREACHABLE;
+            }
+            if (cause instanceof HttpTimeoutException || cause instanceof SocketTimeoutException) return TIMED_OUT;
+        }
+        return UNAVAILABLE;
     }
 
     private void recordUsage(JsonNode completion) {

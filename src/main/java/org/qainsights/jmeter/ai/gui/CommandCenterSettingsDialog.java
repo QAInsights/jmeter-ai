@@ -103,7 +103,12 @@ final class CommandCenterSettingsDialog extends DsDialog {
                     return;
                 }
                 KeyStroke stroke = KeyStroke.getKeyStroke(code, mods);
-                if (stroke != null) {
+                PanelShortcut taken = PanelShortcut.using(stroke);
+                if (taken != null) {
+                    e.consume();
+                    DsToast.error(CommandCenterSettingsDialog.this, taken.keyText() + " is already "
+                            + taken.label() + " in Feather Wand. Choose another key.");
+                } else if (stroke != null) {
                     capturedShortcutProp = CommandCenterConfig.EXACT_SHORTCUT_PREFIX
                             + CommandCenterConfig.toPropertyString(stroke);
                     shortcutField.setText(CommandCenterConfig.formatShortcut(stroke, isMac));

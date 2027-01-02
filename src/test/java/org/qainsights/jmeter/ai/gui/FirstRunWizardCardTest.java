@@ -131,7 +131,7 @@ class FirstRunWizardCardTest {
     }
 
     @Test
-    void demoCardRunsDemoInOneActivationAndOnlyReselectsAfterACustomUrl() throws Exception {
+    void demoCardOnlySelectsAndRunDemoRuns() throws Exception {
         FutureTask<Void> body = new FutureTask<>(() -> {
             List<FirstRunTarget> runs = new ArrayList<>();
             FirstRunWizardCard card = new FirstRunWizardCard(
@@ -145,28 +145,30 @@ class FirstRunWizardCardTest {
                     (choice, target) -> runs.add(target));
             AccessibleContext demoCardContext = findDemoCardContext(card);
             assertNotNull(demoCardContext);
-            assertEquals(AccessibleRole.PUSH_BUTTON, demoCardContext.getAccessibleRole());
-            assertFalse(demoCardContext.getAccessibleStateSet().contains(AccessibleState.CHECKED));
+            assertEquals(AccessibleRole.RADIO_BUTTON, demoCardContext.getAccessibleRole());
+            assertTrue(demoCardContext.getAccessibleStateSet().contains(AccessibleState.CHECKED));
+            assertTrue(demoCardContext.getAccessibleStateSet().contains(AccessibleState.SELECTED));
             AccessibleAction demoCard = demoCardContext.getAccessibleAction();
-            assertEquals("Run demo", demoCard.getAccessibleActionDescription(0));
-            assertEquals("Run demo", card.buildAndRunButton().getText());
+            assertEquals("Select option", demoCard.getAccessibleActionDescription(0));
 
             demoCard.doAccessibleAction(0);
-            assertEquals(1, runs.size());
-            assertEquals(FirstRunTarget.Kind.DEMO, runs.get(0).kind());
+            assertEquals(0, runs.size());
 
             for (String typed : new String[] {"https://api.example.com", "javascript:alert(1)", "  "}) {
                 card.urlTextField().setText(typed);
-                assertEquals(AccessibleRole.RADIO_BUTTON, demoCardContext.getAccessibleRole());
-                assertEquals("Select option", demoCard.getAccessibleActionDescription(0));
+                assertEquals(typed.isBlank(),
+                        demoCardContext.getAccessibleStateSet().contains(AccessibleState.CHECKED));
                 assertEquals(typed.isBlank() ? "Run demo" : "Build & Run", card.buildAndRunButton().getText());
                 demoCard.doAccessibleAction(0);
                 assertEquals("", card.urlTextField().getText());
-                assertEquals(AccessibleRole.PUSH_BUTTON, demoCardContext.getAccessibleRole());
-                assertEquals("Run demo", demoCard.getAccessibleActionDescription(0));
                 assertEquals("Run demo", card.buildAndRunButton().getText());
-                assertEquals(1, runs.size());
+                assertEquals(0, runs.size());
             }
+
+            card.buildAndRunButton().doClick();
+            assertEquals(1, runs.size());
+            assertEquals(FirstRunTarget.Kind.DEMO, runs.get(0).kind());
+            assertEquals("https://example.com/api", ((PlaceholderTextField) card.urlTextField()).placeholder());
             return null;
         });
         SwingUtilities.invokeLater(body);
@@ -239,9 +241,8 @@ class FirstRunWizardCardTest {
     private static AccessibleContext findDemoCardContext(Container root) {
         for (Component child : root.getComponents()) {
             AccessibleContext ac = child.getAccessibleContext();
-            if (ac != null && ac.getAccessibleRole() == AccessibleRole.PUSH_BUTTON
-                    && ac.getAccessibleAction() != null
-                    && "Run demo".equals(ac.getAccessibleAction().getAccessibleActionDescription(0))) {
+            if (ac != null && ac.getAccessibleAction() != null && ac.getAccessibleName() != null
+                    && ac.getAccessibleName().startsWith("Demo target")) {
                 return ac;
             }
             if (child instanceof Container container) {

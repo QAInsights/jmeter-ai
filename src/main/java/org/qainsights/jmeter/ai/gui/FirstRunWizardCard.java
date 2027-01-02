@@ -297,26 +297,21 @@ final class FirstRunWizardCard extends DsCard {
         FirstRunTarget demo = demoTarget();
         demoTargetCard = new SelectableOptionCard(
                 "Demo target (" + demo.host() + ")",
-                "Click to run",
-                DsPill.Tone.SUCCESS,
-                "Click to watch Agent build and test " + demo.displayUrl() + " in seconds.",
+                null,
+                DsPill.Tone.NEUTRAL,
+                "Agent builds and tests " + demo.displayUrl() + " while you watch.",
                 true,
                 true,
-                () -> {
-                    if (urlTextField.getText().isEmpty()) {
-                        triggerBuildAndRun();
-                    } else {
-                        urlTextField.setText("");
-                    }
-                });
+                () -> urlTextField.setText(""));
 
         urlSectionLabel = new JLabel("Or paste any HTTP(S) URL");
         urlSectionLabel.putClientProperty("html.disable", Boolean.TRUE);
         urlSectionLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
 
-        urlTextField = new JTextField();
+        PlaceholderTextField field = new PlaceholderTextField();
+        field.setPlaceholder("https://example.com/api");
+        urlTextField = field;
         urlTextField.putClientProperty("html.disable", Boolean.TRUE);
-        urlTextField.putClientProperty("JTextField.placeholderText", "https://example.com/api");
         urlTextField.getAccessibleContext().setAccessibleName("Target HTTP or HTTPS URL");
 
         clearUrlButton = new DsButton("Clear", DsButton.Kind.GHOST).compact();
@@ -380,11 +375,7 @@ final class FirstRunWizardCard extends DsCard {
 
     private void onUrlChanged() {
         String raw = urlTextField.getText();
-        boolean empty = raw == null || raw.isEmpty();
         boolean blank = raw == null || raw.isBlank();
-        demoTargetCard.setAccessibleActionMode(
-                empty ? AccessibleRole.PUSH_BUTTON : AccessibleRole.RADIO_BUTTON,
-                empty ? "Run demo" : "Select option");
         clearUrlButton.setVisible(!blank);
         buildAndRunButton.setText(blank ? "Run demo" : "Build & Run");
         if (blank) {
@@ -674,8 +665,6 @@ final class FirstRunWizardCard extends DsCard {
         private boolean selected;
         private boolean hovered;
         private boolean keyboardFocus;
-        private AccessibleRole accessibleRole = AccessibleRole.RADIO_BUTTON;
-        private String accessibleActionDescription = "Select option";
 
         SelectableOptionCard(
                 String title,
@@ -889,21 +878,16 @@ final class FirstRunWizardCard extends DsCard {
             return accessibleContext;
         }
 
-        void setAccessibleActionMode(AccessibleRole role, String actionDescription) {
-            this.accessibleRole = role != null ? role : AccessibleRole.RADIO_BUTTON;
-            this.accessibleActionDescription = actionDescription != null ? actionDescription : "Select option";
-        }
-
         private final class AccessibleOptionCard extends AccessibleJPanel implements AccessibleAction {
             @Override
             public AccessibleRole getAccessibleRole() {
-                return accessibleRole;
+                return AccessibleRole.RADIO_BUTTON;
             }
 
             @Override
             public AccessibleStateSet getAccessibleStateSet() {
                 AccessibleStateSet states = super.getAccessibleStateSet();
-                if (selected && accessibleRole == AccessibleRole.RADIO_BUTTON) {
+                if (selected) {
                     states.add(AccessibleState.SELECTED);
                     states.add(AccessibleState.CHECKED);
                 }
@@ -922,7 +906,7 @@ final class FirstRunWizardCard extends DsCard {
 
             @Override
             public String getAccessibleActionDescription(int i) {
-                return i == 0 ? accessibleActionDescription : null;
+                return i == 0 ? "Select option" : null;
             }
 
             @Override

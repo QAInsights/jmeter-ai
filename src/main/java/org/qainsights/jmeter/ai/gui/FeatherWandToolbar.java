@@ -8,7 +8,11 @@ import java.awt.Toolkit;
 import java.awt.event.ActionEvent;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
+import javax.swing.JToolBar;
 import javax.swing.KeyStroke;
+import javax.swing.SwingUtilities;
+import org.apache.jmeter.util.JMeterUtils;
+import org.apache.jmeter.util.LocaleChangeListener;
 
 /**
  * Shared toolbar identity for the Feather Wand panel toggle button.
@@ -21,7 +25,57 @@ public final class FeatherWandToolbar {
     /** Action command on the JMeter toolbar toggle button. */
     public static final String TOGGLE_ACTION = "toggle_ai_panel";
 
+    /** Feather Wand's toolbar buttons, in the order they stand before Start. */
+    public enum Slot { SUPER_KEY, CHAT, TERMINAL }
+
+    private static final String SLOT_KEY = "feather-wand-toolbar-slot";
+
     private FeatherWandToolbar() {
+    }
+
+    /**
+     * Adds {@code button} before Start and keeps it there: JMeter empties its toolbar when the language
+     * changes and rebuilds only its own buttons.
+     *
+     * @return stops keeping the button and removes it
+     */
+    public static Runnable install(JToolBar toolbar, JButton button, Slot slot) {
+        button.putClientProperty(SLOT_KEY, slot);
+        place(toolbar, button, slot);
+        LocaleChangeListener restore = event -> SwingUtilities.invokeLater(() -> {
+            // The button can be turned off between the language change and this.
+            if (button.getClientProperty(SLOT_KEY) != null) {
+                place(toolbar, button, slot);
+            }
+        });
+        JMeterUtils.addLocaleChangeListener(restore);
+        return () -> {
+            JMeterUtils.removeLocaleChangeListener(restore);
+            button.putClientProperty(SLOT_KEY, null);
+            toolbar.remove(button);
+            toolbar.revalidate();
+            toolbar.repaint();
+        };
+    }
+
+    private static void place(JToolBar toolbar, JButton button, Slot slot) {
+        if (button.getParent() == toolbar) {
+            return;
+        }
+        int position = toolbar.getComponentCount();
+        for (int i = 0; i < toolbar.getComponentCount(); i++) {
+            if (!(toolbar.getComponent(i) instanceof JButton other)) {
+                continue;
+            }
+            boolean later = other.getClientProperty(SLOT_KEY) instanceof Slot taken && taken.compareTo(slot) > 0;
+            if (later || "start".equals(other.getActionCommand())) {
+                position = i;
+                break;
+            }
+        }
+        toolbar.add(button, position);
+        toolbar.revalidate();
+        toolbar.repaint();
     }
 
     /**
