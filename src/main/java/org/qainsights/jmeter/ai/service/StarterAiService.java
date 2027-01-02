@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.qainsights.jmeter.ai.utils.AiConfig;
+import org.qainsights.jmeter.ai.utils.Lazy;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -52,7 +53,7 @@ public final class StarterAiService implements AiService {
         thread.setDaemon(true);
         return thread;
     });
-    private final HttpClient client;
+    private final Lazy<HttpClient> client;
     private final String baseUrl;
     private final Path idPath;
     private final Duration bodyTimeout;
@@ -62,9 +63,10 @@ public final class StarterAiService implements AiService {
     private org.qainsights.jmeter.ai.service.usage.UsageStats usageStats;
 
     public StarterAiService() {
-        this(HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(15)).build(),
+        this(new Lazy<>(() -> HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(15)).build()),
                 AiConfig.getProperty("jmeter.ai.starter.url", DEFAULT_URL),
-                Path.of(System.getProperty("user.home"), ".jmeter-ai", "starter-id"));
+                Path.of(System.getProperty("user.home"), ".jmeter-ai", "starter-id"),
+                Duration.ofSeconds(120));
     }
 
     StarterAiService(HttpClient client, String baseUrl, Path idPath) {
@@ -72,6 +74,10 @@ public final class StarterAiService implements AiService {
     }
 
     StarterAiService(HttpClient client, String baseUrl, Path idPath, Duration bodyTimeout) {
+        this(new Lazy<>(() -> client), baseUrl, idPath, bodyTimeout);
+    }
+
+    private StarterAiService(Lazy<HttpClient> client, String baseUrl, Path idPath, Duration bodyTimeout) {
         this.client = client;
         this.baseUrl = baseUrl.replaceAll("/+$", "");
         this.idPath = idPath;
@@ -244,7 +250,7 @@ public final class StarterAiService implements AiService {
                 builder.header(HEADER_PURPOSE, purpose.trim());
             }
             HttpRequest request = builder.POST(HttpRequest.BodyPublishers.ofByteArray(encoded)).build();
-            HttpResponse<InputStream> response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
+            HttpResponse<InputStream> response = client.get().send(request, HttpResponse.BodyHandlers.ofInputStream());
             remainingMessage = remaining(response.headers().firstValue("X-Starter-Remaining").orElse(""),
                     response.headers().firstValue("X-Starter-Limit").orElse("25"));
             activeBody.set(response.body());

@@ -5,7 +5,6 @@ import java.util.List;
 import java.util.function.Consumer;
 
 import com.openai.client.OpenAIClient;
-import com.openai.client.okhttp.OpenAIOkHttpClient;
 import com.openai.models.chat.completions.ChatCompletion;
 import com.openai.models.chat.completions.ChatCompletionCreateParams;
 import com.openai.models.chat.completions.ChatCompletionChunk;
@@ -20,12 +19,13 @@ import org.qainsights.jmeter.ai.utils.Constants;
 import org.qainsights.jmeter.ai.utils.GatewayConfig;
 import org.qainsights.jmeter.ai.utils.RateLimitErrors;
 import org.qainsights.jmeter.ai.usage.OpenAiUsage;
+import org.qainsights.jmeter.ai.utils.Lazy;
 
 public class OpenAiService implements AiService {
 
     public static final String DEFAULT_MODEL = "gpt-6-luna";
     private static final Logger log = LoggerFactory.getLogger(OpenAiService.class);
-    private final OpenAIClient client;
+    private final Lazy<OpenAIClient> client;
     private boolean systemPromptInitialized = false;
 
     private final int maxHistorySize;
@@ -50,16 +50,9 @@ public class OpenAiService implements AiService {
             System.setProperty("OPENAI_LOG", loggingLevel);
             log.info("Enabled OpenAI client logging with level: {}", loggingLevel);
         }
-        this.client = GatewayConfig.apply(OpenAIOkHttpClient.builder(), API_KEY).build();
+        Lazy<OpenAIClient> gatewayClient = GatewayConfig.openAiClient(API_KEY);
+        this.client = new Lazy<>(() -> shareWithUsage(gatewayClient.get()));
         log.info("Initialized OpenAI service with baseUrl: {}", GatewayConfig.openAiBaseUrl());
-
-        // Set the client in the OpenAiUsage singleton for token usage tracking
-        try {
-            OpenAiUsage.getInstance().setClient(this.client);
-            log.info("Set OpenAI client in OpenAiUsage during initialization");
-        } catch (Exception e) {
-            log.error("Failed to set OpenAI client in OpenAiUsage", e);
-        }
 
         this.maxHistorySize = Integer.parseInt(AiConfig.getProperty("openai.max.history.size", "10"));
         this.currentModelId = AiConfig.getProperty("openai.default.model", DEFAULT_MODEL);
@@ -87,8 +80,18 @@ public class OpenAiService implements AiService {
         }
     }
 
-    public OpenAIClient getClient() {
+    /** The {@code @usage} command asks OpenAI through the same client. */
+    private static OpenAIClient shareWithUsage(OpenAIClient client) {
+        try {
+            OpenAiUsage.getInstance().setClient(client);
+        } catch (Exception e) {
+            log.error("Failed to set OpenAI client in OpenAiUsage", e);
+        }
         return client;
+    }
+
+    public OpenAIClient getClient() {
+        return client.get();
     }
 
     public void setModel(String modelId) {
@@ -283,7 +286,7 @@ public class OpenAiService implements AiService {
 
             log.debug("Prepared {} OpenAI request messages", params.messages().size());
 
-            ChatCompletion chatCompletion = client.chat().completions().create(params);
+            ChatCompletion chatCompletion = client.get().chat().completions().create(params);
 
             log.info("Chat completions {}", chatCompletion);
 
@@ -427,7 +430,7 @@ public class OpenAiService implements AiService {
             try {
                 java.util.concurrent.atomic.AtomicReference<com.openai.models.completions.CompletionUsage> streamUsage =
                         new java.util.concurrent.atomic.AtomicReference<>();
-                try (StreamResponse<ChatCompletionChunk> stream = client.chat().completions().createStreaming(params)) {
+                try (StreamResponse<ChatCompletionChunk> stream = client.get().chat().completions().createStreaming(params)) {
                     stream.stream()
                         .forEach(chunk -> {
                             chunk.usage().ifPresent(streamUsage::set);

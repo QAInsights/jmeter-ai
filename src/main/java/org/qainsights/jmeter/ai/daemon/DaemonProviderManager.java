@@ -12,7 +12,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.google.genai.Client;
 import org.qainsights.jmeter.ai.gui.AiResponseRouter;
 import org.qainsights.jmeter.ai.service.AiService;
 import org.qainsights.jmeter.ai.service.AiServiceHolder;
@@ -90,8 +89,7 @@ public final class DaemonProviderManager {
         String googleApiKey = AiConfig.getProperty("google.api.key", "");
         if (googleApiKey != null && !googleApiKey.isEmpty() && !googleApiKey.equals("YOUR_API_KEY")) {
             try {
-                Client googleClient = Client.builder().apiKey(googleApiKey).build();
-                next.setGoogleService(new GoogleAiService(googleClient));
+                next.setGoogleService(GoogleAiService.forApiKey(googleApiKey));
             } catch (RuntimeException e) {
                 log.warn("Could not initialize Google Gemini client: {}", e.getMessage());
             }

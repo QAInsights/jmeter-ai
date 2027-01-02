@@ -2,6 +2,7 @@ package org.qainsights.jmeter.ai.service;
 
 import org.qainsights.jmeter.ai.utils.AiConfig;
 import org.qainsights.jmeter.ai.utils.Constants;
+import org.qainsights.jmeter.ai.utils.Lazy;
 import org.qainsights.jmeter.ai.utils.ModelUtils;
 import org.qainsights.jmeter.ai.utils.ProviderErrors;
 import org.slf4j.Logger;
@@ -47,11 +48,8 @@ public class BedrockAiService implements AiService {
     public static final String MISSING_CREDENTIALS = "AWS Bedrock credentials could not be loaded. "
             + "Set bedrock.api.key or configure AWS credentials; for SSO, run aws sso login for your profile.";
 
-    private final BedrockRuntimeClient runtimeClient;
-    private final BedrockRuntimeAsyncClient asyncClient;
-    private final BedrockClient bedrockClient;
-    private final AwsCredentialsProvider discoveryCredentials;
-    private final BedrockConverseClient converseClient;
+    private final Lazy<Clients> clients;
+    private org.qainsights.jmeter.ai.service.usage.UsageStats usageStats;
     private final int maxHistorySize;
     private final String systemPrompt;
     private String model;
@@ -90,9 +88,22 @@ public class BedrockAiService implements AiService {
         }
         log.info("Bedrock model providers filter: {}", this.modelProviders);
 
+        this.clients = new Lazy<>(() -> connect(region, apiKey, accessKey, secretKey));
+
+        log.info("Initialized Bedrock service with region: {}, model: {}, temperature: {}",
+                regionStr, this.model, this.temperature);
+    }
+
+    /** The AWS SDK clients. {@code credentials} is null where there is nothing to check before listing models. */
+    private record Clients(BedrockRuntimeClient runtime, BedrockRuntimeAsyncClient async, BedrockClient models,
+                           AwsCredentialsProvider credentials, BedrockConverseClient converse) {
+    }
+
+    private static Clients connect(Region region, String apiKey, String accessKey, String secretKey) {
         BedrockRuntimeClient syncClient;
         BedrockRuntimeAsyncClient streamClient;
         BedrockClient listClient;
+        AwsCredentialsProvider discoveryCredentials;
 
         String bearerToken = ProviderStatus.isUsableSecret(apiKey) ? apiKey : System.getenv("AWS_BEARER_TOKEN_BEDROCK");
         if (!ProviderStatus.isUsableSecret(bearerToken)) {
@@ -158,13 +169,14 @@ public class BedrockAiService implements AiService {
                     .build();
         }
 
-        this.runtimeClient = syncClient;
-        this.asyncClient = streamClient;
-        this.bedrockClient = listClient;
-        this.converseClient = new BedrockConverseClient(syncClient, streamClient);
+        return new Clients(syncClient, streamClient, listClient, discoveryCredentials,
+                new BedrockConverseClient(syncClient, streamClient));
+    }
 
-        log.info("Initialized Bedrock service with region: {}, model: {}, temperature: {}",
-                regionStr, this.model, this.temperature);
+    private BedrockConverseClient converse() {
+        BedrockConverseClient converse = clients.get().converse();
+        converse.setUsageStats(usageStats);
+        return converse;
     }
 
     /** Package-private constructor for testing. */
@@ -185,11 +197,8 @@ public class BedrockAiService implements AiService {
                      String model, float temperature, int maxHistorySize,
                      long maxTokens, String systemPrompt,
                      List<String> modelProviders) {
-        this.runtimeClient = runtimeClient;
-        this.asyncClient = asyncClient;
-        this.bedrockClient = bedrockClient;
-        this.discoveryCredentials = null;
-        this.converseClient = new BedrockConverseClient(runtimeClient, asyncClient);
+        this.clients = new Lazy<>(() -> new Clients(runtimeClient, asyncClient, bedrockClient, null,
+                new BedrockConverseClient(runtimeClient, asyncClient)));
         this.model = model;
         this.temperature = temperature;
         this.maxHistorySize = maxHistorySize;
@@ -228,7 +237,7 @@ public class BedrockAiService implements AiService {
     public void setUsageStats(org.qainsights.jmeter.ai.service.usage.UsageStats stats) {
         // Usage lives on the Converse/ConverseStream responses, which are owned
         // by the converse client - delegate so it can record at the source.
-        converseClient.setUsageStats(stats);
+        this.usageStats = stats;
     }
 
     @Override
@@ -240,7 +249,7 @@ public class BedrockAiService implements AiService {
 
     @Override
     public String generateResponse(List<String> conversation, String modelId) {
-        if (runtimeClient == null) {
+        if (clients.get().runtime() == null) {
             return "Error: " + MISSING_CREDENTIALS;
         }
         try {
@@ -254,7 +263,7 @@ public class BedrockAiService implements AiService {
             if (thinkingFields != null) {
                 log.info("Reasoning fields applied for Bedrock model {}: {}", modelToUse, thinkingFields);
             }
-            BedrockConverseClient.ConverseResult result = converseClient.generateResponseDetailed(
+            BedrockConverseClient.ConverseResult result = converse().generateResponseDetailed(
                     buildLimitedHistory(conversation), modelToUse,
                     systemPrompt, temperature, maxTokens, thinkingBudget, thinkingFields,
                     org.qainsights.jmeter.ai.service.reasoning.BedrockThinking
@@ -285,7 +294,7 @@ public class BedrockAiService implements AiService {
                                            Consumer<String> reasoningConsumer,
                                            Runnable onComplete,
                                            Consumer<Exception> onError) {
-        if (asyncClient == null) {
+        if (clients.get().async() == null) {
             javax.swing.SwingUtilities.invokeLater(
                     () -> onError.accept(new ProviderCredentialsException(MISSING_CREDENTIALS)));
             return () -> {};
@@ -299,7 +308,7 @@ public class BedrockAiService implements AiService {
         if (thinkingFields != null) {
             log.info("Reasoning fields applied for Bedrock model {}: {}", modelToUse, thinkingFields);
         }
-        return converseClient.generateStreamResponse(
+        return converse().generateStreamResponse(
                 buildLimitedHistory(conversation), modelToUse,
                 systemPrompt, temperature, maxTokens,
                 tokenConsumer, reasoningConsumer, onComplete, onError, thinkingBudget,
@@ -314,19 +323,20 @@ public class BedrockAiService implements AiService {
      */
     public List<String> listModels() {
         List<String> models = new ArrayList<>();
-        if (bedrockClient == null) {
+        AwsCredentialsProvider credentials = clients.get().credentials();
+        if (clients.get().models() == null) {
             return List.of();
         }
-        if (discoveryCredentials != null) {
+        if (credentials != null) {
             try {
-                discoveryCredentials.resolveCredentials();
+                credentials.resolveCredentials();
             } catch (RuntimeException e) {
                 log.warn("Skipping Bedrock model discovery: {}", MISSING_CREDENTIALS);
                 return List.of();
             }
         }
         try {
-            ListFoundationModelsResponse response = bedrockClient.listFoundationModels(r -> r
+            ListFoundationModelsResponse response = clients.get().models().listFoundationModels(r -> r
                     .byInferenceType("ON_DEMAND")
                     .byOutputModality("TEXT"));
 
@@ -364,8 +374,8 @@ public class BedrockAiService implements AiService {
         do {
             final String pageToken = nextToken;
             ListInferenceProfilesResponse response = pageToken == null
-                    ? bedrockClient.listInferenceProfiles(r -> r.typeEquals("SYSTEM_DEFINED"))
-                    : bedrockClient.listInferenceProfiles(r -> r
+                    ? clients.get().models().listInferenceProfiles(r -> r.typeEquals("SYSTEM_DEFINED"))
+                    : clients.get().models().listInferenceProfiles(r -> r
                             .typeEquals("SYSTEM_DEFINED").nextToken(pageToken));
             for (InferenceProfileSummary summary : response.inferenceProfileSummaries()) {
                 String profileId = summary.inferenceProfileId();
@@ -392,7 +402,7 @@ public class BedrockAiService implements AiService {
         String modelArn = source.modelArn();
         String modelId = modelArn.substring(modelArn.lastIndexOf('/') + 1);
         try {
-            var availability = bedrockClient.getFoundationModelAvailability(r -> r.modelId(modelId));
+            var availability = clients.get().models().getFoundationModelAvailability(r -> r.modelId(modelId));
             boolean available = "AVAILABLE".equals(availability.agreementAvailability().statusAsString())
                     && "AUTHORIZED".equals(availability.authorizationStatusAsString())
                     && "AVAILABLE".equals(availability.entitlementAvailabilityAsString())

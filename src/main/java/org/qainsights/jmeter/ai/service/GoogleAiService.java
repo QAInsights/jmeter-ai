@@ -6,6 +6,7 @@ import org.qainsights.jmeter.ai.service.reasoning.GoogleThinking;
 import org.qainsights.jmeter.ai.service.reasoning.ReasoningSettings;
 import org.qainsights.jmeter.ai.utils.AiConfig;
 import org.qainsights.jmeter.ai.utils.Constants;
+import org.qainsights.jmeter.ai.utils.Lazy;
 import org.qainsights.jmeter.ai.utils.ModelUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -17,7 +18,7 @@ import java.util.function.Consumer;
 public class GoogleAiService implements AiService {
     public static final String DEFAULT_MODEL = "gemini-3.5-flash-lite";
     private static final Logger log = LoggerFactory.getLogger(GoogleAiService.class);
-    private final Client googleClient;
+    private final Lazy<Client> googleClient;
     private final float temperature;
     private final int maxOutputTokens;
     private final String systemPrompt;
@@ -28,7 +29,16 @@ public class GoogleAiService implements AiService {
     private String lastReasoning;
     private org.qainsights.jmeter.ai.service.usage.UsageStats usageStats;
 
+    /** A service whose client is only built when the person uses it. */
+    public static GoogleAiService forApiKey(String apiKey) {
+        return new GoogleAiService(new Lazy<>(() -> Client.builder().apiKey(apiKey).build()));
+    }
+
     public GoogleAiService(Client googleClient) {
+        this(new Lazy<>(() -> googleClient));
+    }
+
+    private GoogleAiService(Lazy<Client> googleClient) {
         this.model = AiConfig.getProperty("google.default.model", DEFAULT_MODEL);
         this.temperature = parseTemperature(AiConfig.getProperty("google.temperature", "0.7"));
         this.maxHistorySize = Integer.parseInt(AiConfig.getProperty("google.max.history.size", "10"));
@@ -56,7 +66,7 @@ public class GoogleAiService implements AiService {
 
     /** The underlying Google Gen AI client, e.g. for wiring agent mode ({@code JMeterAgent}). */
     public Client getClient() {
-        return googleClient;
+        return googleClient.get();
     }
 
     @Override
@@ -126,7 +136,7 @@ public class GoogleAiService implements AiService {
     @Override
     public String generateResponse(List<String> conversation, String model) {
         try {
-            if (googleClient == null) {
+            if (googleClient.get() == null) {
                 log.error("Google client not initialized");
                 return "Error: Google client not initialized";
             }
@@ -134,7 +144,7 @@ public class GoogleAiService implements AiService {
             String modelToUse = (model != null && !model.isEmpty()) ? model : this.model;
             List<Content> contents = buildContents(conversation);
 
-            GenerateContentResponse response = googleClient.models.generateContent(
+            GenerateContentResponse response = googleClient.get().models.generateContent(
                     modelToUse,
                     contents,
                     buildConfig(modelToUse));
@@ -167,7 +177,7 @@ public class GoogleAiService implements AiService {
 
     @Override
     public Runnable generateStreamResponse(List<String> conversation, String model, Consumer<String> tokenConsumer, Consumer<String> reasoningConsumer, Runnable onComplete, Consumer<Exception> onError) {
-        if (googleClient == null || !streamingEnabled) {
+        if (googleClient.get() == null || !streamingEnabled) {
             return () -> {
             };
         }
@@ -178,7 +188,7 @@ public class GoogleAiService implements AiService {
 
         Thread streamThread = new Thread(() -> {
             try {
-                Iterable<GenerateContentResponse> stream = googleClient.models.generateContentStream(
+                Iterable<GenerateContentResponse> stream = googleClient.get().models.generateContentStream(
                         modelToUse,
                         contents,
                         config);
@@ -276,7 +286,7 @@ public class GoogleAiService implements AiService {
         List<String> models = null;
         try {
             models = new ArrayList<>();
-            Iterable<Model> googleModels = googleClient.models.list(null);
+            Iterable<Model> googleModels = googleClient.get().models.list(null);
             for (Model model : googleModels) {
                 String modelId = model.name().orElse("");
                 if (modelId.startsWith("models/")) {

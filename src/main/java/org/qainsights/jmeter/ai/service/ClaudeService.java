@@ -14,6 +14,7 @@ import org.qainsights.jmeter.ai.usage.AnthropicUsage;
 import org.qainsights.jmeter.ai.utils.AiConfig;
 import org.qainsights.jmeter.ai.utils.Constants;
 import org.qainsights.jmeter.ai.utils.GatewayConfig;
+import org.qainsights.jmeter.ai.utils.Lazy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -28,7 +29,7 @@ public class ClaudeService implements AiService {
     private final int maxHistorySize;
     private String currentModelId;
     private float temperature;
-    private final AnthropicClient client;
+    private final Lazy<AnthropicClient> client;
     private String systemPrompt;
     private boolean systemPromptInitialized = false;
     private long maxTokens;
@@ -59,7 +60,7 @@ public class ClaudeService implements AiService {
             );
         }
 
-        this.client = GatewayConfig.anthropicClientBuilder().build();
+        this.client = GatewayConfig.anthropicClient();
         log.info("Initialized Anthropic service with baseUrl: {}", GatewayConfig.anthropicBaseUrl());
 
         // Get default model from properties or use SONNET if not specified
@@ -103,7 +104,7 @@ public class ClaudeService implements AiService {
     }
 
     public AnthropicClient getClient() {
-        return client;
+        return client.get();
     }
 
     public void setModel(String modelId) {
@@ -309,7 +310,7 @@ public class ClaudeService implements AiService {
                 limitedConversation.size()
             );
 
-            Message message = client.messages().create(params);
+            Message message = client.get().messages().create(params);
 
             log.info(message.content().toString());
 
@@ -479,7 +480,7 @@ public class ClaudeService implements AiService {
 
         Thread streamThread = new Thread(() -> {
             try (
-                StreamResponse<RawMessageStreamEvent> stream = client
+                StreamResponse<RawMessageStreamEvent> stream = client.get()
                     .messages()
                     .createStreaming(params)
             ) {
