@@ -91,6 +91,21 @@ class WorkspaceThemeTest {
 
     @ParameterizedTest
     @EnumSource(WorkspaceTheme.class)
+    void scrollThumbIsEasyToSeeAndGrowsStronger(WorkspaceTheme theme) throws Exception {
+        for (Color accent : ThemeColors.ACCENT_PRESETS) {
+            apply(theme, accent);
+            for (Color surface : new Color[]{ThemeColors.canvas(), ThemeColors.surface()}) {
+                double rest = ThemeColors.contrastRatio(ThemeColors.scrollThumb(false, false), surface);
+                double hover = ThemeColors.contrastRatio(ThemeColors.scrollThumb(true, false), surface);
+                double drag = ThemeColors.contrastRatio(ThemeColors.scrollThumb(true, true), surface);
+                assertTrue(rest >= 1.8 && hover >= 2.9 && drag >= 4.5,
+                        theme.id + " is " + rest + ", " + hover + ", " + drag);
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(WorkspaceTheme.class)
     void codeStaysReadableInEveryTheme(WorkspaceTheme theme) throws Exception {
         apply(theme, ThemeColors.ACCENT_PRESETS.get(0));
         String file = "/org/fife/ui/rsyntaxtextarea/themes/" + (theme.dark ? "dark" : "default") + ".xml";

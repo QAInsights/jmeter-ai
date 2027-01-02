@@ -5,6 +5,7 @@ import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Rectangle;
 import java.awt.RenderingHints;
+import java.awt.event.MouseEvent;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JComponent;
@@ -44,7 +45,7 @@ public final class DsScrollPane {
         return scrollPane;
     }
 
-    /** Replaces the look-and-feel scrollbar with a thin rounded thumb on a transparent track. */
+    /** Replaces the look-and-feel scrollbar with a thin rounded thumb in the accent color on a transparent track. */
     public static void thinBar(JScrollBar bar) {
         if (bar == null) {
             return;
@@ -89,6 +90,24 @@ public final class DsScrollPane {
             return button;
         }
 
+        /** The stock listener repaints only when the thumb moves, which would leave a pressed thumb's color behind. */
+        @Override
+        protected TrackListener createTrackListener() {
+            return new TrackListener() {
+                @Override
+                public void mousePressed(MouseEvent event) {
+                    super.mousePressed(event);
+                    event.getComponent().repaint();
+                }
+
+                @Override
+                public void mouseReleased(MouseEvent event) {
+                    super.mouseReleased(event);
+                    event.getComponent().repaint();
+                }
+            };
+        }
+
         @Override
         protected void paintTrack(Graphics graphics, JComponent component, Rectangle bounds) {
         }
@@ -101,8 +120,7 @@ public final class DsScrollPane {
             Graphics2D g2 = (Graphics2D) graphics.create();
             try {
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                boolean active = isDragging || isThumbRollover();
-                g2.setColor(ThemeColors.blend(ThemeColors.foreground(), ThemeColors.canvas(), active ? 0.45f : 0.25f));
+                g2.setColor(ThemeColors.scrollThumb(isThumbRollover(), isDragging));
                 int inset = 2;
                 int arc = BAR_SIZE - inset * 2;
                 g2.fillRoundRect(bounds.x + inset, bounds.y + inset,

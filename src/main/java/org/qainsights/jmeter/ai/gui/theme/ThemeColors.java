@@ -155,6 +155,11 @@ public final class ThemeColors {
         return accent();
     }
 
+    /** Scroll bar thumb: a muted accent at rest, stronger under the mouse, the full accent while dragged. */
+    public static Color scrollThumb(boolean hovered, boolean dragged) {
+        return blend(accent(), canvas(), dragged ? 1f : hovered ? 0.75f : 0.5f);
+    }
+
     public static Color separator() {
         return blend(border(), canvas(), isDark() ? 0.62f : 0.48f);
     }
