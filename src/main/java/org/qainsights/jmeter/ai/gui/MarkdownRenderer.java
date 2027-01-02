@@ -139,7 +139,7 @@ class MarkdownRenderer {
         StyleConstants.setBackground(codeStyle, ThemeColors.codeBackground());
 
         SimpleAttributeSet linkStyle = new SimpleAttributeSet(normal);
-        StyleConstants.setForeground(linkStyle, ThemeColors.accent());
+        StyleConstants.setForeground(linkStyle, ThemeColors.accentText());
         StyleConstants.setUnderline(linkStyle, true);
 
         InlineStyles styles = new InlineStyles(
@@ -349,7 +349,7 @@ class MarkdownRenderer {
                         if (isSingleWebUrl(span)) {
                             flushRun(doc, currentText, currentStyle);
                             SimpleAttributeSet codeLink = new SimpleAttributeSet(styles.code);
-                            StyleConstants.setForeground(codeLink, ThemeColors.accent());
+                            StyleConstants.setForeground(codeLink, ThemeColors.accentText());
                             StyleConstants.setUnderline(codeLink, true);
                             insertLink(doc, span, span.trim(), codeLink);
                             i = closing + 1;

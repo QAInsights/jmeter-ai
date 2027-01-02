@@ -414,7 +414,7 @@ final class ProviderSetupDialog extends DsDialog {
         quickstart.setBorderPainted(false);
         quickstart.setContentAreaFilled(false);
         quickstart.setFocusPainted(false);
-        quickstart.setForeground(ThemeColors.accent());
+        quickstart.setForeground(ThemeColors.accentText());
         quickstart.setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
         quickstart.addActionListener(e -> openLink(WelcomeMessages.QUICKSTART_URL));
         JPanel noteLine = new JPanel(new FlowLayout(FlowLayout.LEFT, UiTokens.SPACE_1, 0));
@@ -722,7 +722,7 @@ final class ProviderSetupDialog extends DsDialog {
                 getKey.setContentAreaFilled(false);
                 getKey.setFocusPainted(false);
                 getKey.setMargin(new Insets(0, 0, 0, 0));
-                getKey.setForeground(ThemeColors.accent());
+                getKey.setForeground(ThemeColors.accentText());
                 getKey.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
                 getKey.setAlignmentX(Component.LEFT_ALIGNMENT);
                 getKey.addActionListener(e -> openLink("https://openrouter.ai/settings/keys"));
@@ -1351,7 +1351,7 @@ final class ProviderSetupDialog extends DsDialog {
             getKey.setContentAreaFilled(false);
             getKey.setFocusPainted(false);
             getKey.setMargin(new Insets(0, 0, 0, 0));
-            getKey.setForeground(ThemeColors.accent());
+            getKey.setForeground(ThemeColors.accentText());
             getKey.setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
             getKey.addActionListener(e -> openLink(option.consoleUrl()));
             links.add(getKey);

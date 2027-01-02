@@ -2570,9 +2570,6 @@ final class PlanPeekPanel extends JPanel {
 
         private void applyRowStyle(JMeterTreeNode node, Kind marker, boolean selected) {
             boolean muted = rowAncestorOnly || marker == Kind.REMOVED || (node != null && !node.isEnabled());
-            name.setForeground(muted ? ThemeColors.secondaryText() : ThemeColors.foreground());
-            summary.setForeground(ThemeColors.secondaryText());
-            markerGlyph.setForeground(markerColor(marker));
             Color background;
             if (selected) {
                 background = ThemeColors.selectedBackground();
@@ -2583,6 +2580,9 @@ final class PlanPeekPanel extends JPanel {
             } else {
                 background = ThemeColors.canvas();
             }
+            name.setForeground(muted ? ThemeColors.secondaryText(background) : ThemeColors.foreground());
+            summary.setForeground(ThemeColors.secondaryText(background));
+            markerGlyph.setForeground(ThemeColors.readable(markerColor(marker), background));
             setBackground(background);
             setOpaque(selected || marker != null || rowHover);
         }

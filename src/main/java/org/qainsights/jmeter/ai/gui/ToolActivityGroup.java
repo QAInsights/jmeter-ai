@@ -360,7 +360,7 @@ class ToolActivityGroup extends JPanel {
         String chevron = collapsed ? "\u25B8 " : "\u25BE ";
         int displayCount = toolCallCount > 0 ? toolCallCount : lineCount;
         headerLabel.setForeground(running
-                ? ThemeColors.accent() : ThemeColors.secondaryText(ThemeColors.subtleSurface()));
+                ? ThemeColors.accentText() : ThemeColors.secondaryText(ThemeColors.subtleSurface()));
         long seconds = running
                 ? java.util.concurrent.TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - startedAtNanos)
                 : elapsedSeconds;

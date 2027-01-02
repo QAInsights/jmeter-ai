@@ -246,7 +246,7 @@ final class ConnectorPane extends JPanel {
         link.setFocusPainted(false);
         link.setMargin(new java.awt.Insets(0, 0, 0, 0));
         link.setFont(UiTokens.caption(UIManager.getFont("Label.font")));
-        link.setForeground(ThemeColors.accent());
+        link.setForeground(ThemeColors.accentText());
         link.setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
         link.setToolTipText(preset.helpUrl());
         link.addActionListener(event -> {

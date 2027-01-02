@@ -274,7 +274,7 @@ public class DsButton extends JButton {
             return kind == Kind.PRIMARY ? ThemeColors.elevatedSurface() : disabledBackground(fill);
         }
         if (model.isPressed()) {
-            return ThemeColors.blend(ThemeColors.foreground(), fill, 0.10f);
+            return pressed(fill);
         }
         if (model.isRollover()) {
             if (kind == Kind.PRIMARY) {
@@ -302,12 +302,21 @@ public class DsButton extends JButton {
             return ThemeColors.onAccent();
         }
         if (kind == Kind.TONAL) {
-            return ThemeColors.accent();
+            return readableInEveryState(ThemeColors.accent(), ThemeColors.accentSoft(), ThemeColors.accentHover());
         }
         if (kind == Kind.DANGER) {
-            return ThemeColors.danger();
+            return readableInEveryState(ThemeColors.danger(), ThemeColors.errorSoft(), ThemeColors.dangerHover());
         }
         return ThemeColors.foreground();
+    }
+
+    /** One label color for the button at rest, under the mouse and pressed, so it doesn't flicker. */
+    private static Color readableInEveryState(Color preferred, Color fill, Color hover) {
+        return ThemeColors.readable(ThemeColors.readable(preferred, hover), pressed(fill));
+    }
+
+    private static Color pressed(Color fill) {
+        return ThemeColors.blend(ThemeColors.foreground(), fill, 0.10f);
     }
 
     private Color disabledBackground(Color fill) {

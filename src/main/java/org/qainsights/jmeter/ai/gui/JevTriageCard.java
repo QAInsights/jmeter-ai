@@ -148,7 +148,7 @@ class JevTriageCard extends DsCard {
         summaryLabel.setFont(UiTokens.body(base));
         advisoryText.setFont(UiTokens.caption(base));
         detailsArea.setFont(UiTokens.mono(base));
-        headerLabel.setForeground(ThemeColors.accent());
+        headerLabel.setForeground(ThemeColors.accentText());
         summaryLabel.setForeground(ThemeColors.foreground());
         advisoryText.setForeground(ThemeColors.secondaryText());
         detailsArea.setForeground(ThemeColors.secondaryText());

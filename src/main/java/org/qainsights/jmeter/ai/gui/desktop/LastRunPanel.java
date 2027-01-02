@@ -540,7 +540,7 @@ final class LastRunPanel extends JPanel {
                     setForeground(ThemeColors.secondaryText());
                 } else {
                     setBackground(isSelected ? ThemeColors.selectedBackground() : ThemeColors.canvas());
-                    setForeground(column == COL_SAMPLES ? ThemeColors.secondaryText() : ThemeColors.foreground());
+                    setForeground(column == COL_SAMPLES ? ThemeColors.secondaryText(getBackground()) : ThemeColors.foreground());
                 }
                 return this;
             }
@@ -831,7 +831,7 @@ final class LastRunPanel extends JPanel {
                 textLabel.setIconTextGap(6);
                 txBadge.setVisible(true);
                 txBadge.setFont(UiTokens.mono(base).deriveFont(Font.BOLD, Math.max(10f, base.getSize2D() - 3f)));
-                txBadge.setForeground(ThemeColors.warning());
+                txBadge.setForeground(ThemeColors.readable(ThemeColors.warning(), ThemeColors.warningSoft()));
                 txBadge.setBorder(BorderFactory.createEmptyBorder(1, 5, 1, 5));
             } else {
                 textLabel.setIcon(null);
@@ -919,8 +919,8 @@ final class LastRunPanel extends JPanel {
 
                     Color bg = d > 5 ? ThemeColors.errorSoft()
                             : (d < -5 ? ThemeColors.successSoft() : ThemeColors.elevatedSurface());
-                    Color fg = d > 5 ? ThemeColors.error()
-                            : (d < -5 ? ThemeColors.success() : ThemeColors.secondaryText());
+                    Color fg = ThemeColors.readable(d > 5 ? ThemeColors.error()
+                            : (d < -5 ? ThemeColors.success() : ThemeColors.secondaryText()), bg);
                     g2.setColor(bg);
                     g2.fill(new RoundRectangle2D.Float(bx, by, bw, bh, 6, 6));
                     g2.setColor(fg);
@@ -1162,10 +1162,10 @@ final class LastRunPanel extends JPanel {
                     int py = cy - ph / 2;
                     g2.setColor(ThemeColors.errorSoft());
                     g2.fill(new RoundRectangle2D.Float(px, py, pw, ph, ph, ph));
-                    g2.setColor(ThemeColors.error());
+                    g2.setColor(ThemeColors.readable(ThemeColors.error(), ThemeColors.errorSoft()));
                     g2.drawString(text, px + 6, py + fm.getAscent() + 2);
                 } else {
-                    g2.setColor(ThemeColors.secondaryText());
+                    g2.setColor(ThemeColors.secondaryText(getBackground()));
                     g2.drawString(text, right - fm.stringWidth(text), cy + (fm.getAscent() - fm.getDescent()) / 2);
                 }
             } finally {

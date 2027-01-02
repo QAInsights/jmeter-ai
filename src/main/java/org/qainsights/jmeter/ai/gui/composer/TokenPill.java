@@ -254,7 +254,7 @@ public class TokenPill extends JComponent {
                 fill = element ? ThemeColors.accentHover() : ThemeColors.hoverBackground();
             }
             Color border = ThemeColors.separator();
-            Color foreground = element ? ThemeColors.accent() : ThemeColors.foreground();
+            Color foreground = element ? ThemeColors.accentText(fill) : ThemeColors.foreground();
 
             RoundRectangle2D.Float pill = new RoundRectangle2D.Float(
                     0.5f, 0.5f, width - 1f, height - 1f, height - 1f, height - 1f);

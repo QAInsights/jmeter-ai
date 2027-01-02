@@ -162,8 +162,8 @@ class MessageCardTest {
             assistant.applyTheme();
             user.applyTheme();
 
-            assertFalse(oldLink.equals(ThemeColors.accent()));
-            assertEquals(ThemeColors.accent(),
+            assertFalse(oldLink.equals(ThemeColors.accentText()));
+            assertEquals(ThemeColors.accentText(),
                     StyleConstants.getForeground(document.getCharacterElement(0).getAttributes()));
             Component code = java.util.stream.IntStream.range(0, document.getLength())
                     .mapToObj(i -> StyleConstants.getComponent(document.getCharacterElement(i).getAttributes()))

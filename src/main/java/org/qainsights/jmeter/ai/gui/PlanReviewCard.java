@@ -605,7 +605,7 @@ final class PlanReviewCard extends DsCard {
             value.setFont(UiTokens.compactButton(base));
             if (value.accentStart >= 0) {
                 SimpleAttributeSet accent = new SimpleAttributeSet();
-                StyleConstants.setForeground(accent, ThemeColors.accent());
+                StyleConstants.setForeground(accent, ThemeColors.accentText());
                 var doc = value.getStyledDocument();
                 doc.setCharacterAttributes(value.accentStart, doc.getLength() - value.accentStart, accent, false);
             }

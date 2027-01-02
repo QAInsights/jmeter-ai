@@ -30,7 +30,7 @@ final class ThinkingRow extends JPanel {
         label = new JLabel(THINKING, icon, JLabel.LEFT);
         label.setIconTextGap(UiTokens.SPACE_2);
         applyFont(label.getFont());
-        label.setForeground(ThemeColors.accent());
+        label.setForeground(ThemeColors.accentText());
         label.setBorder(BorderFactory.createEmptyBorder(
                 UiTokens.SPACE_2, UiTokens.SPACE_3,
                 UiTokens.SPACE_2, UiTokens.SPACE_3));
@@ -50,7 +50,7 @@ final class ThinkingRow extends JPanel {
     }
 
     void applyTheme() {
-        label.setForeground(ThemeColors.accent());
+        label.setForeground(ThemeColors.accentText());
         repaint();
     }
 
