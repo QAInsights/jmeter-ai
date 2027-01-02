@@ -49,7 +49,7 @@ final class HeaderShortcutSettings {
         // The section note already explains the purpose, so the row has no description of its own.
         return new SettingsDialog.Setting(
                 SettingsDialog.Section.HEADER_SHORTCUTS,
-                "Menu bar preview",
+                "Header preview",
                 "",
                 "icons toolbar menu bar header shortcuts order reorder cli terminal mcp server chaos "
                         + "testing workload designer enhanced ui light dark theme mode appearance palette settings",
@@ -270,7 +270,7 @@ final class HeaderShortcutSettings {
             controls.add(down);
             controls.add(Box.createHorizontalStrut(UiTokens.SPACE_2));
             visible.setOpaque(false);
-            visible.getAccessibleContext().setAccessibleName("Show " + shortcut.title() + " in menu bar");
+            visible.getAccessibleContext().setAccessibleName("Show " + shortcut.title() + " in the header");
             visible.addActionListener(event -> editor.setVisible(shortcut, visible.isSelected()));
             controls.add(visible);
             add(controls, BorderLayout.EAST);

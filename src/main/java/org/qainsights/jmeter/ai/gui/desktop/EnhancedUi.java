@@ -19,7 +19,7 @@ import org.apache.jmeter.gui.MainFrame;
 import org.apache.jmeter.gui.action.ActionRouter;
 import org.apache.jmeter.gui.action.LookAndFeelCommand;
 import org.apache.jmeter.util.JMeterUtils;
-import org.qainsights.jmeter.ai.gui.BrandLogo;
+import org.qainsights.jmeter.ai.gui.SettingsIcon;
 import org.qainsights.jmeter.ai.gui.HeaderShortcutMenu;
 import org.qainsights.jmeter.ai.gui.ds.DsButton;
 import org.qainsights.jmeter.ai.gui.ds.DsCheckBox;
@@ -46,8 +46,7 @@ public final class EnhancedUi {
             setMaximumSize(bounds);
             setMargin(new Insets(0, 0, 0, 0));
             int size = Math.round(UiTokens.DIALOG_HEADER_ICON_SIZE * UiTokens.zoom());
-            setIcon(BrandLogo.workspaceIcon("magicwand", size, ThemeColors.foreground()));
-            setSelectedIcon(BrandLogo.workspaceIcon("magicwand", size, ThemeColors.accent()));
+            setIcon(SettingsIcon.ENHANCED_UI.at(size));
             putClientProperty(FlatClientProperties.STYLE, Map.of("toolbar.selectedBackground", ThemeColors.accentSoft()));
         }
     };
@@ -159,7 +158,7 @@ public final class EnhancedUi {
         shortcuts.refreshTheme();
         var menu = frame.getJMenuBar();
         if (SystemInfo.isMacOS || Boolean.getBoolean("apple.laf.useScreenMenuBar")) {
-            MacAppearanceControls.install(frame.getContentPane(), menu, GuiPackage.getInstance().getMainToolbar(),
+            MacAppearanceControls.install(frame.getContentPane(), GuiPackage.getInstance().getMainToolbar(),
                     mode, palette, settings, toggle, shortcuts);
         } else {
             menu.add(Box.createHorizontalGlue());
@@ -191,20 +190,19 @@ public final class EnhancedUi {
         palette.setVisible(enabled);
         settings.setVisible(enabled);
         if (enabled) {
-            menuIcon(mode, appearance.dark() ? "sun" : "moon",
+            menuIcon(mode, appearance.dark() ? SettingsIcon.LIGHT_MODE : SettingsIcon.DARK_MODE,
                     appearance.dark() ? "Switch to light mode" : "Switch to dark mode");
-            menuIcon(palette, "palette", "Appearance");
-            menuIcon(settings, "gearsix", "Feather Wand Settings");
+            menuIcon(palette, SettingsIcon.APPEARANCE, "Appearance");
+            menuIcon(settings, SettingsIcon.SETTINGS, "Feather Wand Settings");
         }
         for (Runnable listener : stateListeners) {
             listener.run();
         }
     }
 
-    private void menuIcon(DsButton button, String icon, String label) {
+    private void menuIcon(DsButton button, SettingsIcon icon, String label) {
         button.iconOnly(appearance.scale(UiTokens.HEADER_CONTROL_HEIGHT));
-        button.setIcon(BrandLogo.workspaceIcon(icon, appearance.scale(UiTokens.DIALOG_HEADER_ICON_SIZE),
-                ThemeColors.foreground()));
+        button.setIcon(icon.at(appearance.scale(UiTokens.DIALOG_HEADER_ICON_SIZE)));
         button.getAccessibleContext().setAccessibleName(label);
         button.setToolTipText(label);
     }

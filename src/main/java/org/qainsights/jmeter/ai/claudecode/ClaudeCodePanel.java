@@ -10,7 +10,9 @@ import org.apache.jmeter.gui.action.ActionNames;
 import org.apache.jmeter.gui.action.ActionRouter;
 import org.apache.jmeter.save.SaveService;
 import org.apache.jorphan.collections.HashTree;
+import org.qainsights.jmeter.ai.gui.BrandLogo;
 import org.qainsights.jmeter.ai.gui.FieldComboBox;
+import org.qainsights.jmeter.ai.gui.ZoomIcon;
 import org.qainsights.jmeter.ai.gui.ds.DsConfirm;
 import org.qainsights.jmeter.ai.gui.ds.DsField;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
@@ -256,7 +258,7 @@ public class ClaudeCodePanel extends JPanel {
         JPanel leftPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
         leftPanel.setOpaque(false);
 
-        JLabel terminalLogo = new JLabel(ClaudeCodeMenuItem.getClaudeCodeIcon(32));
+        JLabel terminalLogo = new JLabel(new ZoomIcon(BrandLogo.toolIcon("terminal", 32)));
         terminalLogo.setToolTipText("Feather Wand AI CLI Terminal");
         terminalLogo.getAccessibleContext().setAccessibleName("Feather Wand AI CLI Terminal");
         leftPanel.add(terminalLogo);

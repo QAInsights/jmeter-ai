@@ -14,7 +14,7 @@ See [Installation](../README.md#-installation) to get started without an API key
 | `jmeter.ai.param.enabled` | Enable the tree **Parameterize this** menu and `@param` command | `true` |
 | `jmeter.ai.service.type` | Default AI service for refactoring (`anthropic`, `openai`, `ollama`, `deepseek`, `apple`, and others) | `anthropic` |
 | `jmeter.ai.cli.max.history.size` | Conversation entries replayed with each one-shot Codex/Claude Code/OpenCode chat request | `10` |
-| `jmeter.ai.dev.menu` | Show the [AI Dev tool items](../README.md#dev-menu-items) under the Run menu | `false` |
+| `jmeter.ai.dev.menu` | Show the [AI Dev tool items](../README.md#dev-menu-items) in the Feather Wand menu | `false` |
 | `jmeter.ai.chat.plan_outline` | Attach a live outline of the open test plan to each chat request | `true` |
 | `jmeter.ai.starter.enabled` | Offer the built-in Feather Wand Free model | `true` |
 | `jmeter.ai.welcome.remote.enabled` | Fetch the welcome cards shown on a new chat from the Feather Wand service | `true` |
@@ -410,12 +410,12 @@ See [`@chaos` Details](../README.md#chaos-details).
 
 ## Header shortcut settings
 
-Open **Settings → Header shortcuts** to choose which tools appear in the main JMeter window's top-right menu bar and drag them into order. The same section is available by searching Settings for a tool name. When the window is too narrow, trailing tools move into a **More** menu instead of being clipped. Settings remains available from the Feather Wand menu.
+Open **Settings → Header shortcuts** to choose which tools appear at the top right of the JMeter window and drag them into order. The same section is available by searching Settings for a tool name. When the window is too narrow, trailing tools move into a **More** menu instead of being clipped. Settings remains available from the Feather Wand menu.
 
 | Property | Description | Default |
 |---|---|---|
 | `jmeter.ai.ui.header.shortcuts.order` | Comma-separated shortcut ids in display order. Ids: `cli`, `mcp`, `chaos`, `workload`, `enhanced`, `theme`, `appearance`, `settings` | all, in the listed order |
-| `jmeter.ai.ui.header.shortcuts.hidden` | Comma-separated shortcut ids to hide | empty |
+| `jmeter.ai.ui.header.shortcuts.hidden` | Comma-separated shortcut ids to hide. `none` shows them all | all but `workload`, `theme`, `settings` |
 
 ## Enhanced UI settings
 
