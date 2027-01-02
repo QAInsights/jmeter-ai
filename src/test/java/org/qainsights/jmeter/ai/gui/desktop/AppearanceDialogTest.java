@@ -9,6 +9,8 @@ import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.SwingUtilities;
+import org.fife.ui.rsyntaxtextarea.RSyntaxTextArea;
+import org.fife.ui.rsyntaxtextarea.SyntaxConstants;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -43,6 +45,118 @@ class AppearanceDialogTest {
                 dialog.dispose();
             }
         });
+    }
+
+    @Test
+    void sampleFollowsTheEditorFontAndSizeWithoutChangingTheDialogWidth() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        SwingUtilities.invokeAndWait(() -> {
+            var start = Appearance.defaults(false);
+            var dialog = new AppearanceDialog(null, start, next -> { });
+            try {
+                var sample = only(dialog, CodeSample.class);
+                var code = only(sample, RSyntaxTextArea.class);
+                assertEquals(CodeSample.GROOVY, code.getText());
+                assertEquals(SyntaxConstants.SYNTAX_STYLE_GROOVY, code.getSyntaxEditingStyle());
+                assertEquals(start.codeFont(), code.getFont());
+                int width = dialog.getPreferredSize().width;
+
+                for (String family : Appearance.EDITOR_FONTS) {
+                    for (int size : new int[]{11, Appearance.MAX_EDITOR_SIZE}) {
+                        var chosen = withEditor(start, family, size, 100);
+                        sample.preview(chosen);
+                        assertEquals(chosen.codeFont(), code.getFont());
+                        assertEquals(family + ", size " + size, code.getAccessibleContext()
+                                .getAccessibleDescription().replace("Groovy sample in ", ""));
+                        assertEquals(width, dialog.getPreferredSize().width, family + " " + size);
+                    }
+                }
+            } finally {
+                dialog.dispose();
+            }
+        });
+    }
+
+    @Test
+    void sampleFitsAtEveryZoomAndKeepsItsHeightAfterAThemeChange() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        SwingUtilities.invokeAndWait(() -> {
+            var sample = new CodeSample();
+            var code = only(sample, RSyntaxTextArea.class);
+            for (String family : Appearance.EDITOR_FONTS) {
+                for (int zoom = Appearance.MIN_ZOOM; zoom <= Appearance.MAX_ZOOM; zoom += Appearance.ZOOM_STEP) {
+                    var style = withEditor(Appearance.defaults(true), family, Appearance.MAX_EDITOR_SIZE, zoom);
+                    sample.preview(style);
+                    var metrics = code.getFontMetrics(style.codeFont());
+                    int widest = CodeSample.GROOVY.lines().mapToInt(metrics::stringWidth).max().orElseThrow();
+                    assertTrue(code.getPreferredSize().width >= widest, family + " at " + zoom + "%");
+                    int height = sample.getPreferredSize().height;
+                    SwingUtilities.updateComponentTreeUI(sample);
+                    sample.preview(style);
+                    assertEquals(height, sample.getPreferredSize().height);
+                }
+            }
+        });
+    }
+
+    @Test
+    void sampleIsReadByScreenReadersButTakesNoFocusOrClicks() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        SwingUtilities.invokeAndWait(() -> {
+            var dialog = new AppearanceDialog(null, Appearance.defaults(false), next -> { });
+            try {
+                var code = only(dialog, RSyntaxTextArea.class);
+                assertEquals("Editor font preview", code.getAccessibleContext().getAccessibleName());
+                assertFalse(code.isEditable());
+                assertFalse(code.isFocusable());
+                assertNotSame(code, SwingUtilities.getDeepestComponentAt(code.getParent(),
+                        code.getX() + code.getWidth() / 2, code.getY() + code.getHeight() / 2));
+            } finally {
+                dialog.dispose();
+            }
+        });
+    }
+
+    @Test
+    void sampleGivesUpWholeLinesOnAShortScreenAndGetsThemBack() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        SwingUtilities.invokeAndWait(() -> {
+            var style = Appearance.defaults(false);
+            var dialog = new AppearanceDialog(null, style, next -> { });
+            try {
+                var sample = only(dialog, CodeSample.class);
+                int line = only(sample, RSyntaxTextArea.class).getLineHeight();
+                int full = dialog.getHeight();
+
+                sample.shorten(line + 1);
+                dialog.pack();
+                assertEquals(full - 2 * line, dialog.getHeight());
+                assertTrue(sample.isVisible());
+
+                sample.shorten(full);
+                dialog.pack();
+                assertFalse(sample.isVisible());
+
+                sample.preview(style);
+                dialog.pack();
+                assertTrue(sample.isVisible());
+                assertEquals(full, dialog.getHeight());
+            } finally {
+                dialog.dispose();
+            }
+        });
+    }
+
+    private static Appearance withEditor(Appearance base, String family, int size, int zoom) {
+        return new Appearance(base.dark(), base.accent(), base.family(), base.size(), family, size, zoom,
+                base.compact(), base.methods(), base.guides(), base.lastRun(), base.lastRunAggregate(),
+                base.lightTheme(), base.darkTheme());
+    }
+
+    private static <T extends Component> T only(Container root, Class<T> type) {
+        var found = descendants(root).stream().filter(type::isInstance).map(type::cast).toList();
+        assertEquals(1, found.size());
+        return found.get(0);
     }
 
     private static JComboBox<?> combo(Container root, String text) {

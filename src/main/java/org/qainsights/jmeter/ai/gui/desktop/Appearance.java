@@ -19,6 +19,7 @@ record Appearance(boolean dark, Color accent, String family, int size, String ed
     static final int MIN_ZOOM = 80;
     static final int MAX_ZOOM = 130;
     static final int ZOOM_STEP = 10;
+    static final int MAX_EDITOR_SIZE = 22;
     static final List<String> INTERFACE_FONTS = List.of("Inter", "Source Sans 3", "Google Sans", "Geist");
     static final List<String> EDITOR_FONTS = List.of("IBM Plex Mono", "JetBrains Mono", "Geist Mono");
 
@@ -39,7 +40,7 @@ record Appearance(boolean dark, Color accent, String family, int size, String ed
         Color color = hex != null && hex.matches("#[0-9a-fA-F]{6}") ? Color.decode(hex) : base.accent;
         return new Appearance(flag(get, "dark", dark), color,
                 family(get.apply("font"), INTERFACE_FONTS), number(get, "size", base.size, 12, 18),
-                family(get.apply("editor_font"), EDITOR_FONTS), number(get, "editor_size", base.editorSize, 11, 22),
+                family(get.apply("editor_font"), EDITOR_FONTS), number(get, "editor_size", base.editorSize, 11, MAX_EDITOR_SIZE),
                 number(get, "zoom", 100, MIN_ZOOM, MAX_ZOOM), flag(get, "compact", true),
                 flag(get, "methods", true), flag(get, "guides", true), flag(get, "last_run", true),
                 flag(get, "last_run.aggregate", false),

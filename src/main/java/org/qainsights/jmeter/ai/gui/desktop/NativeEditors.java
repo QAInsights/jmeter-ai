@@ -248,16 +248,7 @@ final class NativeEditors {
     private void code(RSyntaxTextArea area) {
         Theme original = new Theme(area);
         Color foreground = area.getForeground();
-        Theme enhanced = codeTheme(area);
-        enhanced.baseFont = style.codeFont();
-        enhanced.bgColor = ThemeColors.codeBackground();
-        enhanced.gutterBackgroundColor = ThemeColors.codeBackground();
-        enhanced.gutterBorderColor = ThemeColors.border();
-        enhanced.lineNumberColor = ThemeColors.secondaryText(ThemeColors.codeBackground());
-        enhanced.caretColor = ThemeColors.foreground();
-        enhanced.currentLineHighlight = ThemeColors.subtleSurface();
-        readableCode(enhanced);
-        applyCodeTheme(area, enhanced);
+        Theme enhanced = styleCode(area, style);
         // JMeter reapplies the native syntax theme when docking refreshes the
         // editor. Wait for that update (including native zoom) to finish.
         PropertyChangeListener fonts = event -> {
@@ -275,6 +266,21 @@ final class NativeEditors {
             original.apply(area);
             area.setForeground(foreground);
         });
+    }
+
+    /** Give a code editor the chosen font and the colors of the active theme. The Appearance preview uses this too. */
+    static Theme styleCode(RSyntaxTextArea area, Appearance style) {
+        Theme enhanced = codeTheme(area, style);
+        enhanced.baseFont = style.codeFont();
+        enhanced.bgColor = ThemeColors.codeBackground();
+        enhanced.gutterBackgroundColor = ThemeColors.codeBackground();
+        enhanced.gutterBorderColor = ThemeColors.border();
+        enhanced.lineNumberColor = ThemeColors.secondaryText(ThemeColors.codeBackground());
+        enhanced.caretColor = ThemeColors.foreground();
+        enhanced.currentLineHighlight = ThemeColors.subtleSurface();
+        readableCode(enhanced);
+        applyCodeTheme(area, enhanced);
+        return enhanced;
     }
 
     /** The stock syntax palettes assume their own background. Fit them to the active theme. */
@@ -307,7 +313,7 @@ final class NativeEditors {
         area.setForeground(ThemeColors.foreground());
     }
 
-    private Theme codeTheme(RSyntaxTextArea area) {
+    private static Theme codeTheme(RSyntaxTextArea area, Appearance style) {
         String file = style.dark() ? "dark" : "default";
         try (var stream = Theme.class.getResourceAsStream("/org/fife/ui/rsyntaxtextarea/themes/" + file + ".xml")) {
             if (stream != null) return Theme.load(stream, style.codeFont());
