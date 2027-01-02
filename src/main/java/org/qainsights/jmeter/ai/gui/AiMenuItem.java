@@ -196,6 +196,7 @@ public class AiMenuItem extends JMenuItem implements ActionListener {
                 this::commandCenterChatCommands,
                 this::toggleFromShortcut,
                 this::toggleViewFromShortcut);
+        FirstOpenWarmup.install(mainFrame);
     }
 
     private java.util.List<CommandPalette.Command> commandCenterChatCommands() {
