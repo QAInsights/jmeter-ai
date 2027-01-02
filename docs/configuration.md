@@ -410,7 +410,7 @@ See [`@chaos` Details](../README.md#chaos-details).
 
 ## Header shortcut settings
 
-Open **Settings → Header shortcuts** to choose which tools appear in the main JMeter window's top-right menu bar and drag them into order. The same section is available by searching Settings for a tool name. Every enabled tool stays visible in the menu bar, and Settings remains available from the Feather Wand menu.
+Open **Settings → Header shortcuts** to choose which tools appear in the main JMeter window's top-right menu bar and drag them into order. The same section is available by searching Settings for a tool name. When the window is too narrow, trailing tools move into a **More** menu instead of being clipped. Settings remains available from the Feather Wand menu.
 
 | Property | Description | Default |
 |---|---|---|

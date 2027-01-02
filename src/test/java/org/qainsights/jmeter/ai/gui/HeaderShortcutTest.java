@@ -182,7 +182,7 @@ class HeaderShortcutTest {
                 HeaderShortcut.State.defaults().withVisibility(HeaderShortcut.MCP, false)));
         SwingUtilities.invokeAndWait(() -> {
             HeaderShortcutMenu menu = new HeaderShortcutMenu(null, () -> { });
-            assertEquals(HeaderShortcut.values().length - 1, menu.getComponentCount());
+            assertEquals(HeaderShortcut.values().length - 1, menu.bar().visibleShortcutCount());
             assertEquals(null, menu.iconFor(HeaderShortcut.MCP));
 
             // As installed in JMeter: the glue, not the group, must take all the spare width,
@@ -199,6 +199,61 @@ class HeaderShortcutTest {
             assertTrue(menu.getX() + menu.getWidth() <= bar.getWidth());
         });
     }
+
+    @Test
+    void headerBarMovesOverflowIntoMoreAndRestoresItWhenSpaceAllows() {
+        HeaderShortcutBar bar = new HeaderShortcutBar(ignored -> { }, HeaderShortcut.State.defaults());
+
+        assertEquals(8, bar.visibleShortcutCount());
+        assertEquals(0, bar.overflowCount());
+        assertFalse(bar.moreButtonVisible());
+        assertTrue(bar.minimumWidth() < bar.getPreferredSize().width);
+
+        bar.fitToWidth(150);
+        assertEquals(3, bar.visibleShortcutCount());
+        assertEquals(5, bar.overflowCount());
+        assertTrue(bar.moreButtonVisible());
+
+        bar.fitToWidth(0);
+        assertEquals(0, bar.visibleShortcutCount());
+        assertEquals(8, bar.overflowCount());
+        assertTrue(bar.moreButtonVisible());
+
+        bar.fitToWidth(1_000);
+        assertEquals(8, bar.visibleShortcutCount());
+        assertEquals(0, bar.overflowCount());
+        assertFalse(bar.moreButtonVisible());
+    }
+
+    @Test
+    void narrowMenuBarCompressesShortcutsInsteadOfPushingThemOffscreen() throws Exception {
+        Path props = properties();
+        assertTrue(HeaderShortcut.save(null, props, HeaderShortcut.State.defaults()));
+        SwingUtilities.invokeAndWait(() -> {
+            HeaderShortcutMenu menu = new HeaderShortcutMenu(null, () -> { });
+            javax.swing.JMenuBar bar = new javax.swing.JMenuBar();
+            bar.add(new javax.swing.JMenu("File"));
+            bar.add(javax.swing.Box.createHorizontalGlue());
+            bar.add(menu);
+            bar.setSize(150, 30);
+            bar.doLayout();
+
+            assertTrue(menu.getWidth() <= bar.getWidth(), "shortcut group width " + menu.getWidth());
+            assertTrue(menu.getX() + menu.getWidth() <= bar.getWidth(),
+                    "shortcut group ends at " + (menu.getX() + menu.getWidth()));
+            assertTrue(menu.bar().visibleShortcutCount() < HeaderShortcut.values().length);
+            assertTrue(menu.bar().moreButtonVisible());
+            assertEquals(HeaderShortcut.values().length - menu.bar().visibleShortcutCount(),
+                    menu.bar().overflowCount());
+
+            bar.setSize(1_000, 30);
+            bar.doLayout();
+            assertEquals(HeaderShortcut.values().length, menu.bar().visibleShortcutCount());
+            assertEquals(0, menu.bar().overflowCount());
+            assertFalse(menu.bar().moreButtonVisible());
+        });
+    }
+
     @Test
     void cliShortcutTogglesTheTerminal() {
         try (MockedStatic<org.qainsights.jmeter.ai.claudecode.ClaudeCodeMenuItem> cli =
@@ -297,7 +352,7 @@ class HeaderShortcutTest {
                 UIManager.put("FeatherWand.zoom", 130);
                 menu.refreshTheme();
                 int side = Math.round(UiTokens.HEADER_CONTROL_HEIGHT * 1.3f);
-                for (java.awt.Component button : menu.getComponents()) {
+                for (java.awt.Component button : menu.bar().getComponents()) {
                     assertEquals(new java.awt.Dimension(side, side), button.getPreferredSize());
                     assertEquals(new java.awt.Dimension(side, side), button.getMaximumSize());
                 }
