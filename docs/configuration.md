@@ -8,6 +8,7 @@ See [Installation](../README.md#-installation) to get started without an API key
 |----------|-------------|---------|
 | `jmeter.ai.streaming.enabled` | Stream AI responses token-by-token | `true` |
 | `jmeter.ai.response.chime` | Play a chime when AI finishes | `false` |
+| `jmeter.ai.response.chime.sound` | Which chime to play: `feather-touch` or `ramp-up` | `feather-touch` |
 | `jmeter.ai.next.step.suggestions` | Show the [suggested next message](../README.md#-suggested-next-message) in the chat input after a reply | `true` |
 | `jmeter.ai.refactoring.enabled` | Enable JSR223 editor AI refactoring | `true` |
 | `jmeter.ai.extract.enabled` | Add **Extract this** to the right-click menu of View Results Tree responses | `true` |

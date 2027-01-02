@@ -115,9 +115,6 @@ import org.qainsights.jmeter.ai.utils.VersionUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import javax.sound.sampled.AudioInputStream;
-import javax.sound.sampled.AudioSystem;
-import javax.sound.sampled.Clip;
 import java.net.URL;
 
 /**
@@ -5263,25 +5260,9 @@ public class AiChatPanel
      * @return The theme color or the fallback
      */
 
-    private static final URL CHIME_RESOURCE = AiChatPanel.class.getResource(
-            "/org/qainsights/jmeter/ai/sound/jmeter-chime.wav");
-
     private void playResponseChime() {
-        if (!AiConfig.isResponseChimeEnabled()) {
-            return;
-        }
-        try {
-            if (CHIME_RESOURCE != null) {
-                AudioInputStream audioIn = AudioSystem.getAudioInputStream(CHIME_RESOURCE);
-                Clip clip = AudioSystem.getClip();
-                clip.open(audioIn);
-                clip.start();
-            } else {
-                log.debug("Chime WAV not found, falling back to system beep");
-                Toolkit.getDefaultToolkit().beep();
-            }
-        } catch (Exception e) {
-            log.debug("Could not play response chime", e);
+        if (AiConfig.isResponseChimeEnabled()) {
+            ChimeSound.configured().play();
         }
     }
 
