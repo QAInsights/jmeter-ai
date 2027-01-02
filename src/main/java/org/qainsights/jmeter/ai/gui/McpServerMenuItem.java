@@ -20,6 +20,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import javax.swing.BorderFactory;
+import javax.swing.Icon;
 import javax.swing.JButton;
 import javax.swing.JLabel;
 import javax.swing.JMenuItem;
@@ -248,15 +249,15 @@ public class McpServerMenuItem extends JMenuItem {
             int selected = Math.max(0, clients.getSelectedIndex());
             String focused = focusedClientControl();
             clients.removeAll();
-            addClient("Claude Code", "Run in a terminal:", McpClientSetup.CLAUDE_CODE_GUIDE,
+            addClient("Claude Code", "anthropic", "Run in a terminal:", McpClientSetup.CLAUDE_CODE_GUIDE,
                     McpClientSetup::claudeCode, url, token, tokenError);
-            addClient("Grok Build", "Add to ~/.cursor/mcp.json (Grok Build still uses this folder):",
+            addClient("Grok Build", "grok", "Add to ~/.cursor/mcp.json (Grok Build still uses this folder):",
                     McpClientSetup.GROK_BUILD_GUIDE, McpClientSetup::grokBuild, url, token, tokenError);
-            addClient("VS Code", "Add to ~/.copilot/mcp-config.json (Copilot in VS Code reads this file):",
+            addClient("VS Code", "vscode", "Add to ~/.copilot/mcp-config.json (Copilot in VS Code reads this file):",
                     McpClientSetup.VS_CODE_GUIDE, McpClientSetup::vsCode, url, token, tokenError);
-            addClient("Devin", "Add to " + McpClientSetup.devinFile(System.getProperty("os.name")) + ":",
+            addClient("Devin", "devin", "Add to " + McpClientSetup.devinFile(System.getProperty("os.name")) + ":",
                     McpClientSetup.DEVIN_GUIDE, McpClientSetup::devin, url, token, tokenError);
-            addClient("ChatGPT", "Add to ~/.codex/config.toml (ChatGPT shares this file with Codex):",
+            addClient("ChatGPT", "openai", "Add to ~/.codex/config.toml (ChatGPT shares this file with Codex):",
                     McpClientSetup.CHATGPT_GUIDE, McpClientSetup::chatGpt, url, token, tokenError);
             clients.setSelectedIndex(Math.min(selected, clients.getTabCount() - 1));
             DsMnemonics.install(getRootPane());
@@ -297,8 +298,8 @@ public class McpServerMenuItem extends JMenuItem {
             return null;
         }
 
-        private void addClient(String name, String hint, String guideUrl, BiFunction<String, String, String> setup,
-                String url, String token, String tokenError) {
+        private void addClient(String name, String logo, String hint, String guideUrl,
+                BiFunction<String, String, String> setup, String url, String token, String tokenError) {
             String full = token == null ? null : setup.apply(url, token);
             String masked = token == null ? tokenError : setup.apply(url, mask(token));
 
@@ -332,7 +333,9 @@ public class McpServerMenuItem extends JMenuItem {
             row.add(copy, BorderLayout.EAST);
             row.add(createGuideButton(name, guideUrl), BorderLayout.WEST);
             panel.add(row, BorderLayout.SOUTH);
-            clients.addTab(name, panel);
+            // A logo is drawn in its own color or the text color, never the accent: most owners forbid recoloring.
+            Icon mark = BrandLogo.icon(logo, UiTokens.SPACE_4);
+            clients.addTab(name, mark == null ? null : new ZoomIcon(mark), panel);
         }
 
         /** Opens the client's own MCP page, for anyone who wants to look the setup up. */

@@ -43,7 +43,7 @@ public final class BrandLogo {
         if ("featherwand".equals(name)) {
             return featherWand(size);
         }
-        return themedIcon(name, size, LOGO_RESOURCE_PREFIX);
+        return icon(name, size, ThemeColors.foreground());
     }
 
     public static Icon featherWand(int size) {
@@ -77,6 +77,22 @@ public final class BrandLogo {
                                 + pixels + "x" + pixels + ".png"))).getImage())
                 .toArray(java.awt.Image[]::new);
         return new java.awt.image.BaseMultiResolutionImage(variants);
+    }
+
+    /** A one-color picture in the given color. Devin's symbol comes as pictures of the file on devin.ai/brand. */
+    private static java.awt.Image tinted(java.awt.Image picture, Color color) {
+        return new java.awt.image.BaseMultiResolutionImage(((java.awt.image.MultiResolutionImage) picture)
+                .getResolutionVariants().stream().map(variant -> {
+                    var image = new java.awt.image.BufferedImage(variant.getWidth(null), variant.getHeight(null),
+                            java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                    Graphics2D g = image.createGraphics();
+                    g.drawImage(variant, 0, 0, null);
+                    g.setComposite(java.awt.AlphaComposite.SrcIn);
+                    g.setColor(color);
+                    g.fillRect(0, 0, image.getWidth(), image.getHeight());
+                    g.dispose();
+                    return (java.awt.Image) image;
+                }).toArray(java.awt.Image[]::new));
     }
 
     private static Icon featherWandIcon(int size) {
@@ -115,10 +131,13 @@ public final class BrandLogo {
         };
     }
 
-    /** Loads a vector logo in an explicit foreground color. */
+    /** Loads a logo in an explicit foreground color. */
     public static Icon icon(String name, int size, Color foreground) {
         if (foreground == null) {
             return null;
+        }
+        if ("devin".equals(name)) {
+            return size <= 0 ? null : imageIcon(tinted(loadImage("logos/devin-", 16, 24, 32, 48, 96), foreground), size);
         }
         return vectorIcon(name, size, LOGO_RESOURCE_PREFIX, foreground);
     }

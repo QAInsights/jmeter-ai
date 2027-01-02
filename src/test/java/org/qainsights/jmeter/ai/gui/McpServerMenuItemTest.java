@@ -31,6 +31,7 @@ import java.util.function.Predicate;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.mockito.Mockito.mockStatic;
@@ -118,7 +119,7 @@ class McpServerMenuItemTest {
     }
 
     @Test
-    void everyClientTabLinksToItsOwnGuide() throws Exception {
+    void everyClientTabHasItsNameLogoAndGuide() throws Exception {
         assumeFalse(GraphicsEnvironment.isHeadless());
         withDialog(dialog -> {
             JTabbedPane clients = find(dialog, JTabbedPane.class, tabs -> true);
@@ -127,6 +128,9 @@ class McpServerMenuItemTest {
                 String client = clients.getTitleAt(i);
                 JButton guide = find((Container) clients.getComponentAt(i), JButton.class,
                         button -> button.getText().equals(client + " MCP guide"));
+                assertNotNull(clients.getIconAt(i), client + " logo");
+                assertEquals(client, clients.getAccessibleContext().getAccessibleChild(i)
+                        .getAccessibleContext().getAccessibleName());
                 guides.put(client, guide.getToolTipText().replace("Opens ", ""));
                 assertEquals(client + " MCP guide", guide.getAccessibleContext().getAccessibleName());
             }
