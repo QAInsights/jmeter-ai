@@ -64,6 +64,37 @@ class MacAppearanceControlsTest {
     }
 
     @Test
+    void narrowWindowsShrinkTheShortcutsBeforeTheRunStatus() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            var toolbar = new JToolBar();
+            toolbar.setPreferredSize(new java.awt.Dimension(800, 30));
+            var content = new JPanel(new BorderLayout());
+            var workspace = new JPanel(new BorderLayout());
+            workspace.add(toolbar, BorderLayout.NORTH);
+            content.add(workspace, BorderLayout.CENTER);
+            var shortcuts = new JPanel();
+            shortcuts.setMinimumSize(new java.awt.Dimension(30, 30));
+            shortcuts.setPreferredSize(new java.awt.Dimension(300, 30));
+            MacAppearanceControls.install(content, new JMenuBar(), toolbar, new JButton(), new JButton(),
+                    new JButton(), new JToggleButton(), shortcuts);
+            var header = toolbar.getParent();
+            var group = shortcuts.getParent();
+            int gaps = 2 * UiTokens.SPACE_2;
+
+            header.setSize(1400, 30);
+            header.doLayout();
+            assertEquals(300 + gaps, group.getWidth());
+            header.setSize(1000, 30);
+            header.doLayout();
+            assertEquals(800, toolbar.getWidth(), "the toolbar keeps its full width");
+            assertEquals(200, group.getWidth());
+            header.setSize(700, 30);
+            header.doLayout();
+            assertEquals(30 + gaps, group.getWidth(), "More stays reachable");
+        });
+    }
+
+    @Test
     void shortcutsStayWhenAgentViewDetachesTheEditor() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             var toolbar = new JToolBar();

@@ -15,7 +15,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Supplier;
 import javax.swing.JButton;
-import javax.swing.JToolBar;
 import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 import org.apache.jmeter.gui.GuiPackage;
@@ -53,7 +52,7 @@ final class CommandCenterController {
     private boolean enabled;
     private KeyEventDispatcher keyDispatcher;
     private JButton toolbarButton;
-    private JToolBar attachedToolbar;
+    private Runnable removeToolbarButton;
     private CommandPalette activePalette;
 
     private CommandCenterController(
@@ -170,12 +169,10 @@ final class CommandCenterController {
             KeyboardFocusManager.getCurrentKeyboardFocusManager().removeKeyEventDispatcher(keyDispatcher);
             keyDispatcher = null;
         }
-        if (toolbarButton != null && attachedToolbar != null) {
-            attachedToolbar.remove(toolbarButton);
-            attachedToolbar.revalidate();
-            attachedToolbar.repaint();
+        if (removeToolbarButton != null) {
+            removeToolbarButton.run();
+            removeToolbarButton = null;
             toolbarButton = null;
-            attachedToolbar = null;
         }
         if (activePalette != null) {
             if (activePalette.isDisplayable()) {
@@ -263,17 +260,8 @@ final class CommandCenterController {
             btn.setFocusable(false);
             btn.addActionListener(e -> open(frame));
 
-            int pos = insertPosition(toolbar.getComponents());
-            if (pos >= 0 && pos < toolbar.getComponentCount()) {
-                btn.setSize(toolbar.getComponent(pos).getSize());
-                toolbar.add(btn, pos);
-            } else {
-                toolbar.add(btn);
-            }
-            toolbar.revalidate();
-            toolbar.repaint();
+            removeToolbarButton = FeatherWandToolbar.install(toolbar, btn, FeatherWandToolbar.Slot.SUPER_KEY);
             toolbarButton = btn;
-            attachedToolbar = toolbar;
         });
     }
 
@@ -284,20 +272,6 @@ final class CommandCenterController {
             int size = Math.round(UiTokens.DIALOG_HEADER_ICON_SIZE * UiTokens.zoom());
             setIcon(BrandLogo.workspaceIcon("magnifyingglass", size, ThemeColors.foreground()));
         }
-    }
-
-    private static int insertPosition(Component[] components) {
-        for (int i = 0; i < components.length; i++) {
-            if (components[i] instanceof JButton b && FeatherWandToolbar.isFeatherWandButton(b)) {
-                return Math.min(i + 1, components.length);
-            }
-        }
-        for (int i = 0; i < components.length; i++) {
-            if (components[i] instanceof JButton b && "start".equals(b.getModel().getActionCommand())) {
-                return i;
-            }
-        }
-        return components.length;
     }
 
     /** Opens the unified Command Center anchored to {@code anchor} (or the main JMeter frame). */

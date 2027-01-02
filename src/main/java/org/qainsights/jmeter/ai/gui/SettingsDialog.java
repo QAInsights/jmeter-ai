@@ -1055,7 +1055,8 @@ final class SettingsDialog extends DsDialog {
         }
 
         @Override public void updateUI() {
-            super.updateUI();
+            // JMeter's list UI also paints the renderer into the strip beside the cells, which shows as dots.
+            setUI(new javax.swing.plaf.basic.BasicListUI());
             setBackground(ThemeColors.subtleSurface());
             setBorder(BorderFactory.createCompoundBorder(
                     BorderFactory.createMatteBorder(0, 0, 0, 1, ThemeColors.separator()),
