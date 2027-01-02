@@ -333,8 +333,8 @@ class SessionSidebarPanelTest {
                 DsHoverCard card = card(frame);
                 assertEquals("Pinned fix", find(card, javax.swing.JTextArea.class).getText());
                 assertNotNull(findPillWithText(card, "Fix"));
-                assertNotNull(findLabel(card, "Just now \u00B7 3 msgs"));
-                assertNotNull(findLabel(card, "checkout.jmx"), "the Pinned group does not name the plan");
+                assertTrue(says(card, "Just now \u00B7 3 msgs"));
+                assertTrue(says(card, "checkout.jmx"), "the Pinned group does not name the plan");
 
                 javax.swing.JComponent row = rows(frame.getContentPane()).get(0);
                 mouse(row, java.awt.event.MouseEvent.MOUSE_PRESSED);
@@ -482,13 +482,9 @@ class SessionSidebarPanelTest {
         return null;
     }
 
-    private static javax.swing.JLabel findLabel(Container root, String text) {
-        for (Component component : root.getComponents()) {
-            if (component instanceof javax.swing.JLabel label && text.equals(label.getText())) {
-                return label;
-            }
-        }
-        return null;
+    private static boolean says(DsHoverCard card, String text) {
+        return java.util.Arrays.stream(card.getComponents()).anyMatch(
+                part -> part instanceof javax.swing.JTextArea area && text.equals(area.getText()));
     }
 
     private static org.qainsights.jmeter.ai.gui.ds.DsPill findPillWithText(Container root, String text) {

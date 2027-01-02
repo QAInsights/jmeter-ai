@@ -1,19 +1,18 @@
 package org.qainsights.jmeter.ai.gui.ds;
 
 import java.awt.BorderLayout;
-import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.GraphicsEnvironment;
 import java.awt.Point;
 import java.awt.Rectangle;
 import java.awt.Robot;
+import java.util.Arrays;
 import java.util.List;
 import java.util.function.Consumer;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JFrame;
-import javax.swing.JLabel;
 import javax.swing.JMenuItem;
 import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
@@ -123,23 +122,27 @@ class DsHoverCardTest {
     }
 
     @Test
-    void wrapsALongTitleAndShowsMarkupAsText() throws Exception {
+    void wrapsLongTextAndShowsMarkupAsText() throws Exception {
         inWindow(list -> {
             String title = "<html><b>checkout</b> " + "latency in the payment step ".repeat(20);
+            String plan = "production-checkout-load-test-with-baseline-and-canary-for-eu-west-run-2027-01-02.jmx";
             list.card.offer(list.rows[0], () -> new DsHoverCard.Details(
-                    new Font(Font.DIALOG, Font.PLAIN, 12), title, List.of("<html><i>plan.jmx"), List.of()));
+                    new Font(Font.DIALOG, Font.PLAIN, 12), title, List.of("2h ago", plan), List.of()));
             list.card.open();
-            JTextArea text = (JTextArea) list.card.getComponent(0);
-            assertTrue(text.getText().startsWith("<html><b>checkout</b>"));
-            assertTrue(text.getText().endsWith("\u2026"));
-            assertTrue(text.getHeight() > 2 * text.getFontMetrics(text.getFont()).getHeight());
+            List<JTextArea> texts = Arrays.stream(list.card.getComponents())
+                    .filter(JTextArea.class::isInstance).map(JTextArea.class::cast).toList();
+            assertTrue(texts.get(0).getText().startsWith("<html><b>checkout</b>"));
+            assertTrue(texts.get(0).getText().endsWith("\u2026"));
+            assertEquals(List.of("2h ago", plan), List.of(texts.get(1).getText(), texts.get(2).getText()));
+            assertTrue(lines(texts.get(0)) > 2);
+            assertEquals(1, lines(texts.get(1)));
+            assertEquals(2, lines(texts.get(2)), "a file name has no spaces to break at");
             assertTrue(list.card.getWidth() <= Math.round(DsHoverCard.MAX_WIDTH * UiTokens.zoom()));
-            for (Component part : list.card.getComponents()) {
-                if (part instanceof JLabel label) {
-                    assertNull(label.getClientProperty("html"));
-                }
-            }
         });
+    }
+
+    private static int lines(JTextArea text) {
+        return text.getHeight() / text.getFontMetrics(text.getFont()).getHeight();
     }
 
     private static DsHoverCard.Details details() {

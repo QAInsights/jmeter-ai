@@ -1,5 +1,6 @@
 package org.qainsights.jmeter.ai.gui.ds;
 
+import java.awt.Color;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
@@ -18,7 +19,6 @@ import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JComponent;
-import javax.swing.JLabel;
 import javax.swing.JLayeredPane;
 import javax.swing.JPanel;
 import javax.swing.JRootPane;
@@ -58,7 +58,7 @@ public final class DsHoverCard extends JPanel {
     static final int SWITCH_MILLIS = 300;
     static final int MAX_WIDTH = 320;
     /** A renamed chat can hold any amount of text; the card shows enough to tell it apart. */
-    static final int MAX_TITLE_LENGTH = 200;
+    static final int MAX_TEXT_LENGTH = 200;
 
     private final JComponent list;
     private final Timer delay;
@@ -192,33 +192,11 @@ public final class DsHoverCard extends JPanel {
 
     private void fill(Details content, int width) {
         removeAll();
-        JTextArea title = new JTextArea(shorten(content.title()));
-        title.setFont(UiTokens.body(content.font()));
-        title.setForeground(ThemeColors.foreground());
-        title.setOpaque(false);
-        title.setEditable(false);
-        title.setFocusable(false);
-        title.setBorder(null);
-        title.setMargin(new Insets(0, 0, 0, 0));
-        title.setLineWrap(true);
-        title.setWrapStyleWord(true);
-        title.setAlignmentX(Component.LEFT_ALIGNMENT);
-        // One pixel more than the text, which would otherwise wrap its last letter on rounding.
-        int oneLine = title.getFontMetrics(title.getFont()).stringWidth(title.getText()) + 1;
-        title.setSize(Math.min(oneLine, width), Short.MAX_VALUE);
-        title.setPreferredSize(new Dimension(Math.min(oneLine, width), title.getPreferredSize().height));
-        title.setMaximumSize(title.getPreferredSize());
-        add(title);
-        for (String text : content.lines()) {
-            JLabel line = new JLabel(text);
-            line.putClientProperty("html.disable", Boolean.TRUE);
-            line.setFont(UiTokens.caption(content.font()));
-            line.setForeground(ThemeColors.secondaryText(ThemeColors.popupBackground()));
-            line.setAlignmentX(Component.LEFT_ALIGNMENT);
-            line.setPreferredSize(new Dimension(
-                    Math.min(width, line.getPreferredSize().width), line.getPreferredSize().height));
+        add(text(content.title(), UiTokens.body(content.font()), ThemeColors.foreground(), width));
+        Color muted = ThemeColors.secondaryText(ThemeColors.popupBackground());
+        for (String line : content.lines()) {
             add(Box.createVerticalStrut(getComponentCount() == 1 ? UiTokens.SPACE_1 : 2));
-            add(line);
+            add(text(line, UiTokens.caption(content.font()), muted, width));
         }
         if (!content.pills().isEmpty()) {
             JPanel tags = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
@@ -235,10 +213,31 @@ public final class DsHoverCard extends JPanel {
         }
     }
 
-    private static String shorten(String title) {
-        int length = title.codePointCount(0, title.length());
-        return length <= MAX_TITLE_LENGTH ? title
-                : title.substring(0, title.offsetByCodePoints(0, MAX_TITLE_LENGTH)).stripTrailing() + "\u2026";
+    /** Plain text as wide as it needs, wrapped once it reaches the width of the card. */
+    private static JTextArea text(String content, Font font, Color color, int width) {
+        JTextArea text = new JTextArea(shorten(content));
+        text.setFont(font);
+        text.setForeground(color);
+        text.setOpaque(false);
+        text.setEditable(false);
+        text.setFocusable(false);
+        text.setBorder(null);
+        text.setMargin(new Insets(0, 0, 0, 0));
+        text.setLineWrap(true);
+        text.setWrapStyleWord(true);
+        text.setAlignmentX(Component.LEFT_ALIGNMENT);
+        // One pixel more than the text, which would otherwise wrap its last letter on rounding.
+        int needed = Math.min(text.getFontMetrics(font).stringWidth(text.getText()) + 1, width);
+        text.setSize(needed, Short.MAX_VALUE);
+        text.setPreferredSize(new Dimension(needed, text.getPreferredSize().height));
+        text.setMaximumSize(text.getPreferredSize());
+        return text;
+    }
+
+    private static String shorten(String text) {
+        int length = text.codePointCount(0, text.length());
+        return length <= MAX_TEXT_LENGTH ? text
+                : text.substring(0, text.offsetByCodePoints(0, MAX_TEXT_LENGTH)).stripTrailing() + "\u2026";
     }
 
     /** Right of the list, else left of it, else under or over the row, and always inside the window. */
