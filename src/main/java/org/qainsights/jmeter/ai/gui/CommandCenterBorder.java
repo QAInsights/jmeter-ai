@@ -1,16 +1,12 @@
 package org.qainsights.jmeter.ai.gui;
 
-import java.awt.AlphaComposite;
 import java.awt.BasicStroke;
 import java.awt.BorderLayout;
 import java.awt.Color;
-import java.awt.Composite;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
-import java.awt.LinearGradientPaint;
 import java.awt.RenderingHints;
 import java.awt.Shape;
-import java.awt.geom.Point2D;
 import java.awt.geom.RoundRectangle2D;
 import javax.swing.BorderFactory;
 import javax.swing.JPanel;
@@ -20,7 +16,7 @@ import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 
 /**
  * Design-System surface container for {@link CommandPalette} that supports SuperKey Pro dialog
- * styles ({@link CommandCenterConfig.DialogStyle}) and an opening spinning gradient border
+ * styles ({@link CommandCenterConfig.DialogStyle}) and an opening accent border
  * animation that respects {@link MotionPreference#isReduceMotionEnabled()}.
  */
 final class CommandCenterBorder extends JPanel {
@@ -29,15 +25,6 @@ final class CommandCenterBorder extends JPanel {
     static final int ANIM_FADE_MS = 900;
     private static final float ANGLE_STEP = 0.14f;
     private static final int SHADOW_PAD = 10;
-
-    private static final Color[] GRADIENT_COLORS = {
-            new Color(66, 133, 244),
-            new Color(234, 67, 53),
-            new Color(251, 188, 5),
-            new Color(52, 168, 83),
-            new Color(66, 133, 244)
-    };
-    private static final float[] GRADIENT_FRACTIONS = { 0f, 0.25f, 0.5f, 0.75f, 1f };
 
     private static final Color[] SHADOW_LAYERS = {
             new Color(0, 0, 0, 14),
@@ -191,7 +178,9 @@ final class CommandCenterBorder extends JPanel {
             if (animateBorder) {
                 float alpha = computeAlpha(System.currentTimeMillis() - startTime);
                 if (alpha > 0f) {
-                    paintGradientBorder(g2, angle, alpha, bx + 1, by + 1, bw - 2, bh - 2, arc);
+                    g2.translate(bx + 1, by + 1);
+                    AnimatedGradientPainter.paintRotatingBorder(g2, bw - 2, bh - 2,
+                            Math.round((float) Math.toDegrees(angle)), 2f, arc, 0, alpha);
                 }
             }
         } finally {
@@ -211,33 +200,5 @@ final class CommandCenterBorder extends JPanel {
         }
         float remaining = 1f - ((float) (elapsedMs - ANIM_DURATION_MS) / ANIM_FADE_MS);
         return Math.max(0f, Math.min(1f, remaining));
-    }
-
-    private static void paintGradientBorder(
-            Graphics2D g2, float angle, float alpha, int x, int y, int w, int h, int arc) {
-        if (w <= 0 || h <= 0) {
-            return;
-        }
-        Composite previous = g2.getComposite();
-        g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, alpha));
-        float cx = x + w / 2f;
-        float cy = y + h / 2f;
-        float r = (float) Math.hypot(w / 2f, h / 2f);
-        float x1 = cx + (float) (Math.cos(angle) * r);
-        float y1 = cy + (float) (Math.sin(angle) * r);
-        float x2 = cx + (float) (Math.cos(angle + Math.PI) * r);
-        float y2 = cy + (float) (Math.sin(angle + Math.PI) * r);
-        g2.setPaint(new LinearGradientPaint(
-                new Point2D.Float(x1, y1),
-                new Point2D.Float(x2, y2),
-                GRADIENT_FRACTIONS,
-                GRADIENT_COLORS));
-        g2.setStroke(new BasicStroke(2.5f));
-        if (arc <= 0) {
-            g2.drawRect(x, y, w, h);
-        } else {
-            g2.drawRoundRect(x, y, w, h, arc, arc);
-        }
-        g2.setComposite(previous);
     }
 }

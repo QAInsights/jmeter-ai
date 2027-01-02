@@ -179,7 +179,7 @@ class ThinkingCard extends JPanel {
 
     private void updateHeader() {
         String chevron = collapsed ? "▸ " : "▾ ";
-        headerLabel.setForeground(running ? ThemeColors.accent() : ThemeColors.secondaryText());
+        headerLabel.setForeground(running ? ThemeColors.accentText() : ThemeColors.secondaryText());
         if (running) {
             long seconds = java.util.concurrent.TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - startedAtNanos);
             headerLabel.setIcon(spinner);

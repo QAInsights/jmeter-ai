@@ -170,7 +170,7 @@ class JevRouteCard extends DsCard {
         statusText.setFont(UiTokens.caption(base));
         responsibilityText.setFont(UiTokens.caption(base));
         detailsArea.setFont(UiTokens.mono(base));
-        headerLabel.setForeground(ThemeColors.accent());
+        headerLabel.setForeground(ThemeColors.accentText());
         summaryLabel.setForeground(ThemeColors.foreground());
         statusText.setForeground(notice.decision().pending()
                 ? ThemeColors.info() : ThemeColors.warning());

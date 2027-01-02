@@ -708,7 +708,7 @@ class MessageCard extends JPanel {
     private void applySenderTheme() {
         if (senderLabel != null) {
             senderLabel.setForeground(
-                    role == Role.USER ? userMetaColor() : ThemeColors.accent());
+                    role == Role.USER ? userMetaColor() : ThemeColors.accentText());
         }
         if (metaLabel != null) {
             metaLabel.setForeground(role == Role.USER ? userMetaColor() : ThemeColors.secondaryText());

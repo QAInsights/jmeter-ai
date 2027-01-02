@@ -401,7 +401,7 @@ class SessionMenuButton extends QuietButton {
                 BorderFactory.createEmptyBorder(UiTokens.SPACE_2, 0, 0, 0)));
         legal.add(aboutSecondaryLabel("License:"));
         DsButton license = new DsButton("MIT", DsButton.Kind.GHOST).compact();
-        license.setForeground(ThemeColors.accent());
+        license.setForeground(ThemeColors.accentText());
         license.getAccessibleContext().setAccessibleName("MIT license");
         configureAboutLink(license, PROJECT_URL + "/blob/main/LICENSE", TelemetryFeature.ABOUT_LICENSE_CLICK, openLink);
         legal.add(license);
@@ -467,7 +467,7 @@ class SessionMenuButton extends QuietButton {
     private static DsButton aboutLink(String label, String url, TelemetryFeature event, Consumer<String> openLink) {
         // Same text-link treatment as the welcome links and the licence link below.
         DsButton link = new DsButton(label, DsButton.Kind.GHOST).bodyFont();
-        link.setForeground(ThemeColors.accent());
+        link.setForeground(ThemeColors.accentText());
         link.setIcon(ActionIcons.externalLink(14));
         link.setHorizontalTextPosition(SwingConstants.LEADING);
         link.setHorizontalAlignment(SwingConstants.LEADING);

@@ -229,7 +229,8 @@ class ModelPickerRenderer extends DefaultListCellRenderer {
 
         Color primary = ThemeColors.foreground();
         Color secondary = isSelected ? primary : ThemeColors.secondaryText();
-        Color accent = ThemeColors.accent();
+        Color background = isSelected ? ThemeColors.selectedBackground() : ThemeColors.elevatedSurface();
+        Color accent = ThemeColors.accentText(background);
         StringBuilder html = new StringBuilder("<html>");
         html.append("<nobr><span style='color:rgb(").append(primary.getRed()).append(',')
                 .append(primary.getGreen()).append(',').append(primary.getBlue())
@@ -252,8 +253,7 @@ class ModelPickerRenderer extends DefaultListCellRenderer {
         html.append("</html>");
         label.setText(html.toString());
         label.setOpaque(true);
-        label.setBackground(isSelected
-                ? ThemeColors.selectedBackground() : ThemeColors.elevatedSurface());
+        label.setBackground(background);
         return label;
     }
 }

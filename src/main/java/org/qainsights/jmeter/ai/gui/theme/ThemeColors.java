@@ -1,6 +1,7 @@
 package org.qainsights.jmeter.ai.gui.theme;
 
 import java.awt.Color;
+import java.util.Arrays;
 import java.util.List;
 import javax.swing.UIManager;
 
@@ -39,22 +40,22 @@ public final class ThemeColors {
 
     /** Soft red on dark themes, deeper red on light themes. */
     public static Color error() {
-        return isDark() ? new Color(0xF6, 0x99, 0x91) : RED;
+        return readableOnSurfaces(isDark() ? new Color(0xF6, 0x99, 0x91) : RED);
     }
 
     /** Muted green readable on both dark and light backgrounds. */
     public static Color success() {
-        return isDark() ? new Color(0x98, 0xC3, 0x79) : GREEN;
+        return readableOnSurfaces(isDark() ? new Color(0x98, 0xC3, 0x79) : GREEN);
     }
 
     /** Amber/gold suitable for "in progress" or caution states. */
     public static Color warning() {
-        return isDark() ? new Color(0xE5, 0xC0, 0x7B) : AMBER;
+        return readableOnSurfaces(isDark() ? new Color(0xE5, 0xC0, 0x7B) : AMBER);
     }
 
     /** Informational blue with adequate contrast on both themes. */
     public static Color info() {
-        return isDark() ? new Color(0x78, 0xBD, 0xF5) : BLUE;
+        return readableOnSurfaces(isDark() ? new Color(0x78, 0xBD, 0xF5) : BLUE);
     }
 
     /** Brand accent (Gemini blue family), slightly lightened on dark themes. */
@@ -64,6 +65,16 @@ public final class ThemeColors {
             return custom;
         }
         return isDark() ? new Color(0x8A, 0xB4, 0xF8) : new Color(0x1A, 0x73, 0xE8);
+    }
+
+    /** The accent as text or a link on any plain surface. Use {@link #accent()} for fills, strokes and icons. */
+    public static Color accentText() {
+        return readableOnSurfaces(accent());
+    }
+
+    /** The accent as text on a tinted background, such as a selected row. */
+    public static Color accentText(Color background) {
+        return readable(accent(), background);
     }
 
     public static Color canvas() {
@@ -165,7 +176,22 @@ public final class ThemeColors {
 
     /** De-emphasized text (hints, placeholders, status lines). */
     public static Color secondaryText() {
-        return secondaryText(canvas());
+        return readableOnSurfaces(rawSecondaryText());
+    }
+
+    /** Shifts a text color only until it meets WCAG AA contrast on every plain surface. */
+    private static Color readableOnSurfaces(Color preferred) {
+        Color[] surfaces = {canvas(), themeColor("Panel.background", canvas()), surface(), elevatedSurface(),
+                subtleSurface(), hoverBackground()};
+        Color target = isDark() ? Color.WHITE : Color.BLACK;
+        for (int step = 0; step < 100; step++) {
+            Color candidate = blend(target, preferred, step / 100f);
+            if (Arrays.stream(surfaces).allMatch(surface -> contrastRatio(candidate, surface) >= 4.5)) {
+                return candidate;
+            }
+        }
+        // A look and feel that mixes light and dark surfaces has no such color, so the main one decides.
+        return readable(preferred, canvas());
     }
 
     private static Color rawSecondaryText() {

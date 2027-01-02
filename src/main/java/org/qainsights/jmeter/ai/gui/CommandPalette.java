@@ -62,7 +62,7 @@ import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
  * JMeter element injection (with count multiplier and multi-element selection basket),
  * native JMeter GUI actions, Test Plan node navigation ({@code @}), inline {@code git ...}
  * commands with history, prefix filters ({@code +}, {@code >}, {@code @}), draggable floating
- * window with Design System dialog styles, and an opening gradient border animation.
+ * window with Design System dialog styles, and an opening accent border animation.
  */
 final class CommandPalette extends JDialog {
 
@@ -1403,7 +1403,8 @@ final class CommandPalette extends JDialog {
             }
             java.awt.Font font = getFont();
             Color foreground = getForeground();
-            Color accent = ThemeColors.accent();
+            Color accent = ThemeColors.accentText(getParent() == null
+                    ? ThemeColors.popupBackground() : getParent().getBackground());
             Object antialiasing = org.qainsights.jmeter.ai.gui.theme.TextRendering.desktopTextAntialiasing();
             if (cachedLayout != null && text.equals(cachedText) && font.equals(cachedFont)
                     && java.util.Objects.equals(foreground, cachedForeground)
@@ -1520,7 +1521,8 @@ final class CommandPalette extends JDialog {
             boolean inBasket = basket.contains(value);
             title.setIcon(value.icon());
             title.setText(inBasket ? "\u2713 " + value.title() : value.title());
-            title.setForeground(inBasket ? ThemeColors.accent() : ThemeColors.foreground());
+            Color background = selected ? ThemeColors.selectedBackground() : ThemeColors.popupBackground();
+            title.setForeground(inBasket ? ThemeColors.accentText(background) : ThemeColors.foreground());
 
             boolean useHighlight = !inBasket && !match.positions().isEmpty();
             title.setHighlightPositions(useHighlight ? match.positions() : null);
@@ -1538,7 +1540,7 @@ final class CommandPalette extends JDialog {
             }
             getAccessibleContext().setAccessibleName(
                     value.shortcut().isEmpty() ? value.title() : value.title() + ", " + value.shortcut());
-            setBackground(selected ? ThemeColors.selectedBackground() : ThemeColors.popupBackground());
+            setBackground(background);
             return this;
         }
 

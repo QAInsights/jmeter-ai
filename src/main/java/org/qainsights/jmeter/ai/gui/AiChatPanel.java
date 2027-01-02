@@ -1505,7 +1505,7 @@ public class AiChatPanel
 
         returnToRunningButton = new QuietButton("Return to running chat");
         returnToRunningButton.setFont(UiTokens.caption(font).deriveFont(Font.BOLD));
-        returnToRunningButton.setForeground(ThemeColors.accent());
+        returnToRunningButton.setForeground(ThemeColors.accentText());
         returnToRunningButton.setToolTipText("Switch back to the chat that is currently running");
         returnToRunningButton.addActionListener(e -> exitViewOnlySession());
         actions.add(returnToRunningButton);
@@ -5333,7 +5333,7 @@ public class AiChatPanel
             viewOnlyBannerLabel.setForeground(ThemeColors.foreground());
         }
         if (returnToRunningButton != null) {
-            returnToRunningButton.setForeground(ThemeColors.accent());
+            returnToRunningButton.setForeground(ThemeColors.accentText());
         }
         if (openPreviewedButton != null) {
             openPreviewedButton.setForeground(ThemeColors.secondaryText());

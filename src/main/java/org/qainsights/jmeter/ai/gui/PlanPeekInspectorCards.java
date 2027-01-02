@@ -290,7 +290,7 @@ final class PlanPeekInspectorCards {
         public void refreshTheme() {
             breadcrumb.setForeground(ThemeColors.secondaryText());
             nameLabel.setForeground(ThemeColors.foreground());
-            backButton.setForeground(ThemeColors.accent());
+            backButton.setForeground(ThemeColors.accentText());
             repaint();
         }
 
@@ -777,7 +777,7 @@ final class PlanPeekInspectorCards {
         void refreshTheme() {
             keyLabel.setForeground(ThemeColors.secondaryText());
             if (clickable) {
-                valueArea.setForeground((hovered || focused) ? ThemeColors.foreground() : ThemeColors.accent());
+                valueArea.setForeground((hovered || focused) ? ThemeColors.foreground() : ThemeColors.accentText());
             } else {
                 valueArea.setForeground(ThemeColors.foreground());
             }
@@ -1599,7 +1599,7 @@ final class PlanPeekInspectorCards {
             if (undefined || possible) {
                 source.setForeground(ThemeColors.warning());
             } else if (clickable && (hovered || focused)) {
-                source.setForeground(ThemeColors.accent());
+                source.setForeground(ThemeColors.accentText());
             } else {
                 source.setForeground(ThemeColors.secondaryText());
             }

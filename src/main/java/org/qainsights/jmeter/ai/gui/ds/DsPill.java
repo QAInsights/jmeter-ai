@@ -310,10 +310,10 @@ public class DsPill extends JLabel {
         }
         return switch (tone) {
             case NEUTRAL -> ThemeColors.foreground();
-            case ACCENT -> ThemeColors.accent();
-            case SUCCESS -> ThemeColors.success();
-            case WARNING -> ThemeColors.warning();
-            case ERROR -> ThemeColors.error();
+            case ACCENT -> ThemeColors.accentText(ThemeColors.accentHover());
+            case SUCCESS -> ThemeColors.readable(ThemeColors.success(), ThemeColors.successSoft());
+            case WARNING -> ThemeColors.readable(ThemeColors.warning(), ThemeColors.warningSoft());
+            case ERROR -> ThemeColors.readable(ThemeColors.error(), ThemeColors.errorSoft());
         };
     }
 

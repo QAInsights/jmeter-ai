@@ -4,6 +4,7 @@ import java.awt.Color;
 import java.awt.image.BufferedImage;
 import java.lang.reflect.Method;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import javax.swing.JButton;
 import javax.swing.JRootPane;
@@ -21,6 +22,8 @@ import org.junit.jupiter.api.extension.InvocationInterceptor;
 import org.junit.jupiter.api.extension.ReflectiveInvocationContext;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.qainsights.jmeter.ai.gui.ds.DsButton;
+import org.qainsights.jmeter.ai.gui.ds.DsPill;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -87,6 +90,37 @@ class WorkspaceThemeTest {
         for (String surface : new String[]{"Panel.background", "TextPane.background", "Tree.background"}) {
             readable("FeatherWand.accent", surface, 4.5);
         }
+    }
+
+    @ParameterizedTest
+    @EnumSource(WorkspaceTheme.class)
+    void textColorsAreReadableOnEverySurface(WorkspaceTheme theme) throws Exception {
+        for (Color preset : theme.takesAccent() ? ThemeColors.ACCENT_PRESETS : List.of(ThemeColors.ACCENT_PRESETS.get(0))) {
+            apply(theme, preset);
+            Map<String, Color> surfaces = Map.of("canvas", ThemeColors.canvas(), "surface", ThemeColors.surface(),
+                    "elevated", ThemeColors.elevatedSurface(), "subtle", ThemeColors.subtleSurface(),
+                    "hover", ThemeColors.hoverBackground(), "panel", UIManager.getColor("Panel.background"));
+            Map<String, Color> texts = Map.of("accent", ThemeColors.accentText(), "secondary", ThemeColors.secondaryText(),
+                    "success", ThemeColors.success(), "warning", ThemeColors.warning(), "error", ThemeColors.error(),
+                    "info", ThemeColors.info());
+            texts.forEach((name, text) -> surfaces.forEach((place, surface) ->
+                    assertReadable(text, surface, name + " text on " + place)));
+            Map<DsPill.Tone, Color> pills = Map.of(DsPill.Tone.NEUTRAL, ThemeColors.pillBackground(),
+                    DsPill.Tone.ACCENT, ThemeColors.accentSoft(), DsPill.Tone.SUCCESS, ThemeColors.successSoft(),
+                    DsPill.Tone.WARNING, ThemeColors.warningSoft(), DsPill.Tone.ERROR, ThemeColors.errorSoft());
+            pills.forEach((tone, fill) -> assertReadable(new DsPill("Status", tone).getForeground(), fill, tone + " pill"));
+            Color danger = new DsButton("Delete", DsButton.Kind.DANGER).getForeground();
+            assertReadable(danger, ThemeColors.errorSoft(), "danger button");
+            assertReadable(danger, ThemeColors.dangerHover(), "danger button under the mouse");
+            Color tonal = new DsButton("Run", DsButton.Kind.TONAL).getForeground();
+            assertReadable(tonal, ThemeColors.accentSoft(), "tonal button");
+            assertReadable(tonal, ThemeColors.accentHover(), "tonal button under the mouse");
+        }
+    }
+
+    private static void assertReadable(Color text, Color background, String what) {
+        double ratio = ThemeColors.contrastRatio(text, background);
+        assertTrue(ratio >= 4.5, what + " is " + ratio);
     }
 
     @ParameterizedTest

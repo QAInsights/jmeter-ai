@@ -302,10 +302,11 @@ public class DsButton extends JButton {
             return ThemeColors.onAccent();
         }
         if (kind == Kind.TONAL) {
-            return ThemeColors.accent();
+            // Against the stronger hover fill, so the label keeps its color under the mouse.
+            return ThemeColors.accentText(ThemeColors.accentHover());
         }
         if (kind == Kind.DANGER) {
-            return ThemeColors.danger();
+            return ThemeColors.readable(ThemeColors.danger(), ThemeColors.dangerHover());
         }
         return ThemeColors.foreground();
     }
