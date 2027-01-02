@@ -18,6 +18,7 @@ import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 import org.junit.jupiter.api.Test;
 import org.qainsights.jmeter.ai.gui.ActionIcons;
+import org.qainsights.jmeter.ai.gui.ZoomIcon;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -44,7 +45,7 @@ class RecordingControlPanelTest {
         }
 
         assertNotNull(recordButton);
-        assertSame(ActionIcons.recordIcon(), recordButton.getIcon());
+        assertEquals(new ZoomIcon(ActionIcons.recordIcon()), recordButton.getIcon());
         assertEquals(16, recordButton.getIcon().getIconWidth());
         assertEquals(16, recordButton.getIcon().getIconHeight());
         assertEquals("Record", recordButton.getAccessibleContext().getAccessibleName());

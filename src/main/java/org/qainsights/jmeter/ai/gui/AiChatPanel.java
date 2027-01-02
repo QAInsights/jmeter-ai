@@ -1913,7 +1913,7 @@ public class AiChatPanel
 
         sidebarToggleButton = createStyledButton("", 16);
         sidebarToggleButton.iconOnly(UiTokens.HEADER_CONTROL_HEIGHT);
-        sidebarToggleButton.setIcon(ActionIcons.sidebar(16));
+        sidebarToggleButton.setIcon(new ZoomIcon(SettingsIcon.SIDEBAR.at(UiTokens.SPACE_4)));
         sidebarToggleButton.setToolTipText("Show sessions sidebar (" + shortcutHint("B") + ")");
         sidebarToggleButton.getAccessibleContext().setAccessibleName("Toggle sessions sidebar");
         sidebarToggleButton.setAlignmentY(Component.CENTER_ALIGNMENT);
@@ -1921,9 +1921,7 @@ public class AiChatPanel
         identityPanel.add(sidebarToggleButton);
         identityPanel.add(Box.createRigidArea(new Dimension(UiTokens.SPACE_2, 0)));
 
-        URL markResource = AiChatPanel.class.getResource(
-                "/org/qainsights/jmeter/ai/featherwand-32x32.png");
-        JLabel mark = new JLabel(markResource == null ? null : new ImageIcon(markResource));
+        JLabel mark = new JLabel(new ZoomIcon(BrandLogo.headerMark()));
         mark.setAlignmentY(Component.CENTER_ALIGNMENT);
         mark.getAccessibleContext().setAccessibleName("Feather Wand");
         identityPanel.add(mark);
@@ -2197,14 +2195,14 @@ public class AiChatPanel
 
         QuietButton newChatButton = createStyledButton("", 16);
         newChatButton.iconOnly(UiTokens.HEADER_CONTROL_HEIGHT);
-        newChatButton.setIcon(ActionIcons.plus(16));
+        newChatButton.setIcon(new ZoomIcon(SettingsIcon.NEW_CHAT.at(UiTokens.SPACE_4)));
         newChatButton.setToolTipText("Start a new conversation (" + shortcutHint("N") + ")");
         newChatButton.getAccessibleContext().setAccessibleName("Start a new conversation");
         newChatButton.addActionListener(e -> requestNewConversation());
         panel.add(newChatButton);
         agentViewButton = createStyledButton("", 16);
         agentViewButton.iconOnly(UiTokens.HEADER_CONTROL_HEIGHT);
-        agentViewButton.setIcon(ActionIcons.agentView(16));
+        agentViewButton.setIcon(new ZoomIcon(ActionIcons.agentView(16)));
         agentViewButton.setToolTipText("Agent view (" + FeatherWandToolbar.viewShortcutHint() + ")");
         agentViewButton.getAccessibleContext().setAccessibleName("Open Agent view");
         agentViewButton.addActionListener(e -> {
@@ -2252,7 +2250,7 @@ public class AiChatPanel
         panel.add(workspaceViewSelector);
         peekPlanButton = createStyledButton("", 16);
         peekPlanButton.iconOnly(UiTokens.HEADER_CONTROL_HEIGHT);
-        peekPlanButton.setIcon(ActionIcons.peekPlan(16));
+        peekPlanButton.setIcon(new ZoomIcon(ActionIcons.peekPlan(16)));
         peekPlanButton.setDisabledIcon(ActionIcons.mutedIcon(peekPlanButton.getIcon()));
         peekPlanButton.setToolTipText("Peek plan");
         peekPlanButton.getAccessibleContext().setAccessibleName("Peek plan");
@@ -2280,7 +2278,8 @@ public class AiChatPanel
         togglePanelPlacement = toggle;
         switchWorkspaceView = switchView;
         String label = floating ? "Dock" : "Pop out";
-        panelPlacementButton.setIcon(ActionIcons.panelPlacement(16, floating));
+        panelPlacementButton.setIcon(new ZoomIcon(
+                (floating ? SettingsIcon.DOCK : SettingsIcon.POP_OUT).at(UiTokens.SPACE_4)));
         panelPlacementButton.setToolTipText(label + " (" + shortcutHint("D") + ")");
         panelPlacementButton.getAccessibleContext().setAccessibleName(label);
         panelPlacementButton.setVisible(!agentView);
@@ -2396,7 +2395,7 @@ public class AiChatPanel
             add(panel, BorderLayout.EAST);
         }
         peekPlanButton.setSelected(true);
-        peekPlanButton.setIcon(ActionIcons.peekPlanSelected(16));
+        peekPlanButton.setIcon(new ZoomIcon(ActionIcons.peekPlanSelected(16)));
         revalidate();
         repaint();
     }
@@ -2455,7 +2454,7 @@ public class AiChatPanel
         }
         if (peekPlanButton != null) {
             peekPlanButton.setSelected(false);
-            peekPlanButton.setIcon(ActionIcons.peekPlan(16));
+            peekPlanButton.setIcon(new ZoomIcon(ActionIcons.peekPlan(16)));
         }
         revalidate();
         repaint();

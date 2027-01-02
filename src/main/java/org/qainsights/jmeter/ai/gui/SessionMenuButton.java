@@ -195,7 +195,7 @@ class SessionMenuButton extends QuietButton {
     private void addExtraActions(ExtraActions actions) {
         menu.addSeparator();
         if (actions.guidedFirstRun() != null) {
-            JMenuItem guided = new JMenuItem("Guided first run", SettingsIcon.RUN);
+            JMenuItem guided = new JMenuItem("Guided first run", SettingsIcon.FIRST_RUN);
             guided.addActionListener(e -> actions.guidedFirstRun().run());
             menu.add(guided);
         }
