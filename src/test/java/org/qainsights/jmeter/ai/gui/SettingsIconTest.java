@@ -20,15 +20,15 @@ import javax.swing.UIManager;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.qainsights.jmeter.ai.claudecode.ClaudeCodeMenuItem;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 
 class SettingsIconTest {
     private static final Color BLUE = new Color(0x1A73E8);
     private static final Color GREEN = new Color(0x0F7B0F);
     /** The tools that can share one menu, toolbar or header. */
-    private static final List<SettingsIcon> TOOLS = List.of(SettingsIcon.FEATHER, SettingsIcon.AGENT_VIEW,
-            SettingsIcon.SUPER_KEY, SettingsIcon.RECORD, SettingsIcon.WORKLOAD, SettingsIcon.CORRELATION,
-            SettingsIcon.PARAMETERIZE, SettingsIcon.CHAOS, SettingsIcon.TERMINAL, SettingsIcon.SERVER,
+    private static final List<SettingsIcon> TOOLS = List.of(
+            SettingsIcon.SUPER_KEY, SettingsIcon.RECORD, SettingsIcon.CORRELATION, SettingsIcon.PARAMETERIZE, SettingsIcon.CHAOS, SettingsIcon.TERMINAL, SettingsIcon.SERVER,
             SettingsIcon.ENHANCED_UI, SettingsIcon.APPEARANCE, SettingsIcon.LIGHT_MODE, SettingsIcon.DARK_MODE,
             SettingsIcon.SETTINGS, SettingsIcon.STATS, SettingsIcon.FIRST_RUN, SettingsIcon.HELP);
 
@@ -81,7 +81,7 @@ class SettingsIconTest {
 
     @Test
     void oneIconFollowsThemeAndAccentWithoutReloading() {
-        Icon icon = SettingsIcon.WORKLOAD.at(40);
+        Icon icon = SettingsIcon.CORRELATION.at(40);
         assertTrue(contains(render(icon, new JLabel()), BLUE));
         put("FeatherWand.accent", GREEN);
         BufferedImage green = render(icon, new JLabel());
@@ -97,7 +97,20 @@ class SettingsIconTest {
     @Test
     void aFaintAccentIsStrengthenedToStayVisible() {
         put("FeatherWand.accent", new Color(0xF4F6FF));
-        assertFalse(contains(render(SettingsIcon.RECORD.at(40), new JLabel()), new Color(0xF4F6FF)));
+        assertFalse(contains(render(SettingsIcon.CHAOS.at(40), new JLabel()), new Color(0xF4F6FF)));
+    }
+
+    @Test
+    void familiarToolsKeepTheirOwnPicturesInTheHeader() {
+        for (int size : new int[] {16, 22, 32}) {
+            assertEquals(0, difference(render(BrandLogo.toolIcon("load", size), new JLabel()),
+                    render(WorkloadDesignerMenuItem.getLoadIcon(size), new JLabel())));
+            assertEquals(0, difference(render(BrandLogo.toolIcon("terminal", size), new JLabel()),
+                    render(ClaudeCodeMenuItem.getClaudeCodeIcon(size), new JLabel())));
+        }
+        BufferedImage before = render(HeaderShortcut.WORKLOAD.icon(20), new JLabel());
+        put("FeatherWand.accent", GREEN);
+        assertEquals(0, difference(before, render(HeaderShortcut.WORKLOAD.icon(20), new JLabel())));
     }
 
     @Test
@@ -105,18 +118,18 @@ class SettingsIconTest {
         JButton button = new JButton();
         button.setEnabled(false);
         assertFalse(contains(render(SettingsIcon.TERMINAL.at(40), button), BLUE));
+        BufferedImage off = render(SettingsIcon.ENHANCED_UI.at(40), button);
+        button.setSelected(true);
+        assertEquals(0, difference(off, render(SettingsIcon.ENHANCED_UI.at(40), button)));
     }
 
     @Test
-    void selectedTogglesTurnFullyAccentAndRecordingTurnsRed() {
+    void selectedTogglesTurnFullyAccent() {
         JToggleButton button = new JToggleButton();
         button.setSelected(true);
         BufferedImage on = render(SettingsIcon.ENHANCED_UI.at(40), button);
         assertTrue(contains(on, ThemeColors.accentSoft()));
         assertEquals(0, difference(on, render(SettingsIcon.ENHANCED_UI.on(40), new JLabel())));
-        BufferedImage recording = render(SettingsIcon.RECORD.at(40), button);
-        assertTrue(contains(recording, ThemeColors.error()));
-        assertFalse(contains(recording, BLUE));
     }
 
     @Test

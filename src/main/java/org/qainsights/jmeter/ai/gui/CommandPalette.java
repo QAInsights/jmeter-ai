@@ -991,7 +991,7 @@ final class CommandPalette extends JDialog {
                     && !trimmed.startsWith("+") && !trimmed.startsWith(">") && !trimmed.startsWith("@")
                     && (results.isEmpty() || results.size() < 4)) {
                 next = new ArrayList<>(results);
-                next.add(new Match(Command.askAi(trimmed, SettingsIcon.FEATHER, () -> askAiHandler.accept(trimmed)),
+                next.add(new Match(Command.askAi(trimmed, SettingsIcon.AGENT, () -> askAiHandler.accept(trimmed)),
                         10, new BitSet()));
             } else {
                 next = results;

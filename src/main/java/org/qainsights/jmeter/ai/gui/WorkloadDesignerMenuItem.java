@@ -2,7 +2,9 @@ package org.qainsights.jmeter.ai.gui;
 
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
+import java.util.Objects;
 
+import javax.swing.ImageIcon;
 import javax.swing.JMenuItem;
 
 import org.slf4j.Logger;
@@ -12,8 +14,15 @@ public final class WorkloadDesignerMenuItem extends JMenuItem implements ActionL
     private static final Logger log = LoggerFactory.getLogger(WorkloadDesignerMenuItem.class);
 
     public WorkloadDesignerMenuItem() {
-        super("Workload Designer...", SettingsIcon.WORKLOAD.small());
+        super("Workload Designer...", getLoadIcon(16));
         addActionListener(this);
+    }
+
+    public static ImageIcon getLoadIcon(int size) {
+        String path = String.format(
+                "/org/qainsights/jmeter/ai/featherwand-load-%dx%d.png", size, size);
+        return new ImageIcon(Objects.requireNonNull(
+                WorkloadDesignerMenuItem.class.getResource(path), "Missing workload icon: " + path));
     }
 
     @Override

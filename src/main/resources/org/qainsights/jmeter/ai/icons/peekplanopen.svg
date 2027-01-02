@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+  <title>Peek plan open</title>
+  <defs>
+    <linearGradient id="stem" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#00bde9"/>
+      <stop offset="1" stop-color="#8051ff"/>
+    </linearGradient>
+    <linearGradient id="root" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#00d9f0"/>
+      <stop offset="1" stop-color="#087bff"/>
+    </linearGradient>
+    <linearGradient id="upper">
+      <stop stop-color="#168aff"/>
+      <stop offset="1" stop-color="#8850ff"/>
+    </linearGradient>
+    <linearGradient id="lower">
+      <stop stop-color="#8051ff"/>
+      <stop offset="1" stop-color="#f230d8"/>
+    </linearGradient>
+  </defs>
+  <path d="M6 8V22Q6 27 11 27H17M6 16H17" fill="none" stroke="url(#stem)" stroke-width="3.5"/>
+  <rect x="0" y="0" width="12" height="11" rx="4" fill="url(#root)"/>
+  <rect x="14" y="12" width="18" height="8" rx="3.5" fill="url(#upper)"/>
+  <rect x="14" y="23" width="14" height="8" rx="3.5" fill="url(#lower)"/>
+</svg>

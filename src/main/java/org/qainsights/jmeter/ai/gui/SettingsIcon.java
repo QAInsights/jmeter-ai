@@ -29,19 +29,11 @@ import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 /**
  * The Feather Wand icon set: one 20-unit grid, one rounded 1.6-unit stroke, theme-colored structure and
  * one accent-colored focal detail. Colors and scale resolve at paint time, so a theme, accent or zoom
- * change needs no reload. A tool keeps the same icon in menus, toolbars, the header, Settings and Super Key.
+ * change needs no reload. A tool keeps the same icon in menus, toolbars, the header, Settings and Super Key,
+ * apart from the six tools with {@linkplain BrandLogo#toolIcon familiar icons} of their own.
  */
 public enum SettingsIcon implements Icon {
-    /** Feather Wand itself, where its full-color logo would fight the surrounding icons. */
-    FEATHER(path(5.6, 14.4, CURVE_TO, 3.2, 8.6, 8.5, 2.6, 17.5, 2.5, CURVE_TO, 17.5, 5.5, 16.8, 8, 15.6, 10,
-            MOVE_TO, 13.6, 12.6, CURVE_TO, 11.4, 14.8, 8.4, 15.5, 5.6, 14.4),
-            path(2, 18, 12.5, 7.5, MOVE_TO, 9.8, 10.2, 15.5, 10.2)),
-    AGENT_VIEW(join(rect(1.5, 2.5, 17, 12), path(7, 17.7, 13, 17.7)),
-            path(7.4, 7.2, 7.4, 9.8, MOVE_TO, 12.6, 7.2, 12.6, 9.8)),
     SUPER_KEY(rect(2, 2, 16, 16), path(7.6, 6, 7.6, 14, MOVE_TO, 12.6, 6, 7.6, 11, MOVE_TO, 9.5, 9.3, 12.8, 14)),
-    /** Ramp-up, hold and ramp-down over time. */
-    WORKLOAD(path(2.5, 2.5, 2.5, 15, QUAD_TO, 2.5, 17.5, 5, 17.5, 17.5, 17.5),
-            path(5.8, 13.8, 9, 6, 13.8, 6, 17, 13.8)),
     /** A value in one response linked to the request that reuses it. */
     CORRELATION(path(11.7, 8.3, CURVE_TO, 10.1, 6.7, 7.7, 6.7, 6.1, 8.3, 3.4, 11,
             CURVE_TO, 1.8, 12.6, 1.8, 15, 3.4, 16.6, CURVE_TO, 5, 18.2, 7.4, 18.2, 9, 16.6, 10.2, 15.4),
@@ -76,9 +68,6 @@ public enum SettingsIcon implements Icon {
             join(circle(8.6, 5.3, 1), circle(12, 5.3, 1), circle(15.4, 5.3, 1))),
     STATS(path(4.2, 16.2, CURVE_TO, 0, 12, 1.2, 3.5, 10, 3.5, CURVE_TO, 18.8, 3.5, 20, 12, 15.8, 16.2),
             path(10, 12, 13.5, 7.5), circle(10, 12, 1.5)),
-    PEEK_PLAN(join(rect(1.8, 2, 6.5, 5, 2.6),
-            path(5, 7, 5, 13, QUAD_TO, 5, 15.5, 7.5, 15.5, 10.5, 15.5, MOVE_TO, 5, 9.8, 10.5, 9.8)),
-            join(rect(10.5, 7.5, 7.7, 4.6, 2.4), rect(10.5, 13.3, 7.7, 4.6, 2.4))),
     DOCK(path(9, 3, 5, 3, QUAD_TO, 3, 3, 3, 5, 3, 15, QUAD_TO, 3, 17, 5, 17, 15, 17, QUAD_TO, 17, 17, 17, 15, 17, 11),
             path(17.5, 2.5, 10.5, 9.5, MOVE_TO, 10.5, 4.2, 10.5, 9.5, 15.8, 9.5)),
     HELP(circle(10, 10, 8), path(7.7, 7.8, CURVE_TO, 7.9, 5, 12.3, 5.2, 12.3, 7.9,
@@ -151,7 +140,7 @@ public enum SettingsIcon implements Icon {
     LATER(path(12, 5, 17, 10, 12, 15, MOVE_TO, 3, 10, 17, 10), null),
     TERMINAL(rect(1.5, 2.5, 17, 15), join(path(5, 7, 8.5, 10, 5, 13), path(11, 13, 15, 13))),
     LINK(join(circle(7, 10, 4.5), circle(13, 10, 4.5)), path(8.5, 10, 11.5, 10)),
-    RECORD(circle(10, 10, 8), null, circle(10, 10, 3.6)),
+    RECORD(circle(10, 10, 7.5), circle(10, 10, 3)),
     REMOVE(path(3, 5, 17, 5, MOVE_TO, 7.5, 5, 7.5, 2.5, 12.5, 2.5, 12.5, 5, MOVE_TO, 5, 5, 6, 17,
             14, 17, 15, 5, MOVE_TO, 8.5, 8.5, 8.5, 14, MOVE_TO, 11.5, 8.5, 11.5, 14), null),
     PIN(tilt(path(7, 2.5, 13, 2.5, 12.3, 8, 15, 11.5, 5, 11.5, 7.7, 8, CLOSE_PATH)),
@@ -240,23 +229,18 @@ public enum SettingsIcon implements Icon {
 
     /** This icon at a fixed pixel size, for rows and toolbars that do their own zooming. */
     public Icon at(int size) {
-        return new Sized(this, Math.max(1, size), false, false);
-    }
-
-    /** The 16 px size for menu rows and the panel header. It grows with zoom, like the text beside it. */
-    public Icon small() {
-        return new Sized(this, UiTokens.SPACE_4, false, true);
+        return new Sized(this, Math.max(1, size), false);
     }
 
     /** The on state, for a toggle that is not a selected button: an accent icon over a soft accent fill. */
     public Icon on(int size) {
-        return new Sized(this, Math.max(1, size), true, false);
+        return new Sized(this, Math.max(1, size), true);
     }
 
     /** Equal icons compare equal, so a refresh that changes nothing does not repaint its button. */
-    public record Sized(SettingsIcon icon, int size, boolean on, boolean zoomed) implements Icon {
+    public record Sized(SettingsIcon icon, int size, boolean on) implements Icon {
         @Override public int getIconWidth() {
-            return zoomed ? Math.round(size * UiTokens.zoom()) : size;
+            return size;
         }
 
         @Override public int getIconHeight() {
@@ -270,7 +254,7 @@ public enum SettingsIcon implements Icon {
 
     private void paint(Component component, Graphics graphics, int x, int y, int size, boolean on) {
         boolean active = on || (component instanceof AbstractButton button
-                && !(component instanceof JMenuItem) && button.isSelected());
+                && !(component instanceof JMenuItem) && button.isSelected() && button.isEnabled());
         Graphics2D g = (Graphics2D) graphics.create();
         try {
             g.translate(x, y);
@@ -311,19 +295,20 @@ public enum SettingsIcon implements Icon {
             return highlighted(item);
         }
         Color background = ThemeColors.canvas();
-        Color detail = visible(ThemeColors.accent(), background);
+        Color detail = switch (this) {
+            // These stand for tools whose familiar icons must not change (see BrandLogo.toolIcon).
+            case AGENT, SCREEN, RUN, RECORD, TERMINAL -> ThemeColors.accent();
+            default -> visible(ThemeColors.accent(), background);
+        };
         if (this == REMOVE) {
             return new Inks(ThemeColors.error(), ThemeColors.error());
-        }
-        if (this == RECORD && on) {
-            detail = visible(ThemeColors.error(), background);
         }
         if (on) {
             return new Inks(detail, detail);
         }
         boolean lifted = component instanceof AbstractButton button && button.getModel().isRollover();
         Color structure = lifted ? ThemeColors.foreground()
-                : ThemeColors.blend(ThemeColors.foreground(), background, 0.85f);
+                : ThemeColors.blend(ThemeColors.foreground(), background, 0.83f);
         return new Inks(structure, detail);
     }
 

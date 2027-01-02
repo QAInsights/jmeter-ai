@@ -49,12 +49,28 @@ public final class BrandLogo {
         return size <= 0 ? null : featherWandIcon(size);
     }
 
+    /**
+     * The branded picture of a tool ("load" or "terminal") at any size, drawn from the closest bundled one.
+     *
+     * <p>Users know the icons of Feather Wand, Agent view, Record, Workload Designer, AI CLI Terminal and
+     * Peek plan. They keep their own artwork and colors on purpose, so don't redraw them, tint them with the
+     * accent or move them into {@link SettingsIcon}.
+     */
+    static Icon toolIcon(String name, int size) {
+        java.awt.Image[] variants = java.util.stream.IntStream.of(16, 22, 32, 48)
+                .mapToObj(pixels -> new javax.swing.ImageIcon(java.util.Objects.requireNonNull(
+                        BrandLogo.class.getResource("/org/qainsights/jmeter/ai/featherwand-" + name + "-"
+                                + pixels + "x" + pixels + ".png"))).getImage())
+                .toArray(java.awt.Image[]::new);
+        return imageIcon(new java.awt.image.BaseMultiResolutionImage(variants), size);
+    }
+
     private static Icon featherWandIcon(int size) {
         java.net.URL url = BrandLogo.class.getResource("/org/qainsights/jmeter/ai/featherwand-48x48.png");
-        if (url == null) {
-            return null;
-        }
-        java.awt.Image img = new javax.swing.ImageIcon(url).getImage();
+        return url == null ? null : imageIcon(new javax.swing.ImageIcon(url).getImage(), size);
+    }
+
+    private static Icon imageIcon(java.awt.Image img, int size) {
         return new Icon() {
             @Override
             public void paintIcon(Component c, Graphics g, int x, int y) {

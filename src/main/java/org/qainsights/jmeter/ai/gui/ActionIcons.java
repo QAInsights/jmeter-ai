@@ -6,18 +6,42 @@ import java.awt.Color;
 import java.awt.Component;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.awt.Image;
 import java.awt.RenderingHints;
 import java.awt.geom.Path2D;
+import java.awt.image.BaseMultiResolutionImage;
+import java.net.URL;
 import java.util.function.Supplier;
 import javax.swing.Icon;
+import javax.swing.ImageIcon;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 
 public final class ActionIcons {
 
     /** The same stroke weight as {@link SettingsIcon}, so control glyphs sit beside tool icons. */
     private static final float STROKE_RATIO = 0.08f;
+    private static final Icon RECORD_ICON = loadRecordIcon();
 
     private ActionIcons() {
+    }
+
+    /** One of the {@linkplain BrandLogo#toolIcon familiar icons}: keep this artwork. */
+    public static Icon recordIcon() {
+        return RECORD_ICON;
+    }
+
+    private static Icon loadRecordIcon() {
+        int[] sizes = {16, 32, 48};
+        Image[] variants = new Image[sizes.length];
+        for (int i = 0; i < sizes.length; i++) {
+            String path = "/org/qainsights/jmeter/ai/featherwand-record-" + sizes[i] + "x" + sizes[i] + ".png";
+            URL resource = ActionIcons.class.getResource(path);
+            if (resource == null) {
+                return null;
+            }
+            variants[i] = new ImageIcon(resource).getImage();
+        }
+        return new ImageIcon(new BaseMultiResolutionImage(variants));
     }
 
     public static Icon statusDot(int size, Supplier<Color> color) {
@@ -232,6 +256,26 @@ public final class ActionIcons {
         });
     }
 
+    /** One of the {@linkplain BrandLogo#toolIcon familiar icons}: keep this artwork. */
+    static Icon agentView(int size) {
+        Icon tandem = BrandLogo.actionIcon("tandem", size);
+        if (tandem != null) {
+            return tandem;
+        }
+        return icon(size, (g2, x, y, s) -> {
+            int inset = Math.max(2, Math.round(s * 0.14f));
+            int width = s - inset * 2;
+            int height = s - inset * 2;
+            int arc = Math.max(2, Math.round(s * 0.18f));
+            int dividerX = x + inset + Math.max(3, Math.round(width * 0.3f));
+            int lineY = y + inset + Math.round(height * 0.38f);
+            g2.drawRoundRect(x + inset, y + inset, width, height, arc, arc);
+            g2.drawLine(dividerX, y + inset, dividerX, y + inset + height);
+            g2.drawLine(dividerX + Math.max(2, Math.round(width * 0.16f)), lineY,
+                    x + s - inset - Math.max(2, Math.round(width * 0.16f)), lineY);
+        });
+    }
+
     static Icon pin(int size) {
         return pinIcon(size, false);
     }
@@ -290,6 +334,41 @@ public final class ActionIcons {
                 return source.getIconHeight();
             }
         };
+    }
+
+    /** One of the {@linkplain BrandLogo#toolIcon familiar icons}: keep this artwork. */
+    static Icon peekPlan(int size) {
+        return peekPlanIcon(size, false);
+    }
+
+    static Icon peekPlanSelected(int size) {
+        return peekPlanIcon(size, true);
+    }
+
+    private static Icon peekPlanIcon(int size, boolean selected) {
+        Icon tree = BrandLogo.actionIcon(selected ? "peekplanopen" : "peekplan", size);
+        if (tree != null) {
+            return tree;
+        }
+        return icon(size, (g2, x, y, s) -> {
+            int left = x + Math.round(s * 0.24f);
+            int branch = x + Math.round(s * 0.48f);
+            int right = x + Math.round(s * 0.76f);
+            int top = y + Math.round(s * 0.22f);
+            int middle = y + Math.round(s * 0.5f);
+            int bottom = y + Math.round(s * 0.78f);
+            g2.drawLine(left, top, branch, top);
+            g2.drawLine(branch, top, branch, bottom);
+            g2.drawLine(branch, middle, right, middle);
+            g2.drawLine(branch, bottom, right, bottom);
+            int node = Math.max(2, Math.round(s * 0.16f));
+            if (selected) {
+                g2.fillRoundRect(left - node / 2, top - node / 2, node, node, node, node);
+            }
+            g2.drawRoundRect(left - node / 2, top - node / 2, node, node, node, node);
+            g2.drawRoundRect(right - node / 2, middle - node / 2, node, node, node, node);
+            g2.drawRoundRect(right - node / 2, bottom - node / 2, node, node, node, node);
+        });
     }
 
     static Icon close(int size) {

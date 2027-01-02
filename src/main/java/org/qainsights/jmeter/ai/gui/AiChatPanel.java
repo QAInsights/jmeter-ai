@@ -1907,7 +1907,7 @@ public class AiChatPanel
 
         sidebarToggleButton = createStyledButton("", 16);
         sidebarToggleButton.iconOnly(UiTokens.HEADER_CONTROL_HEIGHT);
-        sidebarToggleButton.setIcon(SettingsIcon.SIDEBAR.small());
+        sidebarToggleButton.setIcon(SettingsIcon.SIDEBAR.at(UiTokens.SPACE_4));
         sidebarToggleButton.setToolTipText("Show sessions sidebar (" + shortcutHint("B") + ")");
         sidebarToggleButton.getAccessibleContext().setAccessibleName("Toggle sessions sidebar");
         sidebarToggleButton.setAlignmentY(Component.CENTER_ALIGNMENT);
@@ -1915,7 +1915,9 @@ public class AiChatPanel
         identityPanel.add(sidebarToggleButton);
         identityPanel.add(Box.createRigidArea(new Dimension(UiTokens.SPACE_2, 0)));
 
-        JLabel mark = new JLabel(BrandLogo.featherWand(UiTokens.SPACE_8));
+        URL markResource = AiChatPanel.class.getResource(
+                "/org/qainsights/jmeter/ai/featherwand-32x32.png");
+        JLabel mark = new JLabel(markResource == null ? null : new ImageIcon(markResource));
         mark.setAlignmentY(Component.CENTER_ALIGNMENT);
         mark.getAccessibleContext().setAccessibleName("Feather Wand");
         identityPanel.add(mark);
@@ -2189,14 +2191,14 @@ public class AiChatPanel
 
         QuietButton newChatButton = createStyledButton("", 16);
         newChatButton.iconOnly(UiTokens.HEADER_CONTROL_HEIGHT);
-        newChatButton.setIcon(SettingsIcon.NEW_CHAT.small());
+        newChatButton.setIcon(SettingsIcon.NEW_CHAT.at(UiTokens.SPACE_4));
         newChatButton.setToolTipText("Start a new conversation (" + shortcutHint("N") + ")");
         newChatButton.getAccessibleContext().setAccessibleName("Start a new conversation");
         newChatButton.addActionListener(e -> requestNewConversation());
         panel.add(newChatButton);
         agentViewButton = createStyledButton("", 16);
         agentViewButton.iconOnly(UiTokens.HEADER_CONTROL_HEIGHT);
-        agentViewButton.setIcon(SettingsIcon.AGENT_VIEW.small());
+        agentViewButton.setIcon(ActionIcons.agentView(16));
         agentViewButton.setToolTipText("Agent view (" + FeatherWandToolbar.viewShortcutHint() + ")");
         agentViewButton.getAccessibleContext().setAccessibleName("Open Agent view");
         agentViewButton.addActionListener(e -> {
@@ -2244,7 +2246,8 @@ public class AiChatPanel
         panel.add(workspaceViewSelector);
         peekPlanButton = createStyledButton("", 16);
         peekPlanButton.iconOnly(UiTokens.HEADER_CONTROL_HEIGHT);
-        peekPlanButton.setIcon(SettingsIcon.PEEK_PLAN.small());
+        peekPlanButton.setIcon(ActionIcons.peekPlan(16));
+        peekPlanButton.setDisabledIcon(ActionIcons.mutedIcon(peekPlanButton.getIcon()));
         peekPlanButton.setToolTipText("Peek plan");
         peekPlanButton.getAccessibleContext().setAccessibleName("Peek plan");
         peekPlanButton.setVisible(false);
@@ -2271,7 +2274,7 @@ public class AiChatPanel
         togglePanelPlacement = toggle;
         switchWorkspaceView = switchView;
         String label = floating ? "Dock" : "Pop out";
-        panelPlacementButton.setIcon((floating ? SettingsIcon.DOCK : SettingsIcon.POP_OUT).small());
+        panelPlacementButton.setIcon((floating ? SettingsIcon.DOCK : SettingsIcon.POP_OUT).at(UiTokens.SPACE_4));
         panelPlacementButton.setToolTipText(label + " (" + shortcutHint("D") + ")");
         panelPlacementButton.getAccessibleContext().setAccessibleName(label);
         panelPlacementButton.setVisible(!agentView);
@@ -2387,6 +2390,7 @@ public class AiChatPanel
             add(panel, BorderLayout.EAST);
         }
         peekPlanButton.setSelected(true);
+        peekPlanButton.setIcon(ActionIcons.peekPlanSelected(16));
         revalidate();
         repaint();
     }
@@ -2445,6 +2449,7 @@ public class AiChatPanel
         }
         if (peekPlanButton != null) {
             peekPlanButton.setSelected(false);
+            peekPlanButton.setIcon(ActionIcons.peekPlan(16));
         }
         revalidate();
         repaint();

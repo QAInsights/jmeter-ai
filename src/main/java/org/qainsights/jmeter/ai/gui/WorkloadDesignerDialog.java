@@ -296,7 +296,7 @@ public final class WorkloadDesignerDialog extends DsDialog {
         super(mainFrame(),
                 "Workload Designer",
                 "Threads, pacing and generators from a target load. Values become ${__P()} properties, so CI can override them.",
-                SettingsIcon.WORKLOAD.at(UiTokens.DIALOG_HEADER_ICON_SIZE),
+                WorkloadDesignerMenuItem.getLoadIcon(32),
                 true,
                 true);
         dialogHeader().setToolTipText("Little's Law: threads ≈ samples per second × "

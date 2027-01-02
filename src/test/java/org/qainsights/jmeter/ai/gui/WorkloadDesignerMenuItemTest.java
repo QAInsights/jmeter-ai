@@ -16,4 +16,13 @@ class WorkloadDesignerMenuItemTest {
             chat.verify(() -> AiMenuItem.runInChat("@load"));
         }
     }
+
+    @Test
+    void loadIconsAreAvailableAtBundledSizes() {
+        for (int size : new int[] {16, 22, 32, 48}) {
+            var icon = WorkloadDesignerMenuItem.getLoadIcon(size);
+            assertEquals(size, icon.getIconWidth());
+            assertEquals(size, icon.getIconHeight());
+        }
+    }
 }

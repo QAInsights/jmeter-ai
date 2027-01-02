@@ -8,6 +8,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.function.IntFunction;
 import java.util.stream.Collectors;
 import javax.swing.Icon;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
@@ -20,14 +21,16 @@ import org.qainsights.jmeter.ai.utils.AiConfig;
  * turning one back on does not move it somewhere unexpected.
  */
 public enum HeaderShortcut {
-    CLI("cli", "CLI", "Show or hide the AI CLI terminal.", SettingsIcon.TERMINAL),
-    MCP("mcp", "MCP", "View MCP server status and available tools.", SettingsIcon.SERVER),
-    CHAOS("chaos", "Chaos Testing", "Create and run a chaos test.", SettingsIcon.CHAOS),
-    WORKLOAD("workload", "Workload Designer", "Design and preview a workload.", SettingsIcon.WORKLOAD),
-    ENHANCED_UI("enhanced", "Enhanced UI", "Turn JMeter's enhanced workspace on or off.", SettingsIcon.ENHANCED_UI),
-    THEME("theme", "Light/Dark mode", "Switch light/dark mode, turning on Enhanced UI if needed.", SettingsIcon.DARK_MODE),
-    APPEARANCE("appearance", "Appearance", "Customize themes, fonts, and zoom.", SettingsIcon.APPEARANCE),
-    SETTINGS("settings", "Settings", "Open Feather Wand preferences.", SettingsIcon.SETTINGS);
+    CLI("cli", "CLI", "Show or hide the AI CLI terminal.", size -> BrandLogo.toolIcon("terminal", size)),
+    MCP("mcp", "MCP", "View MCP server status and available tools.", SettingsIcon.SERVER::at),
+    CHAOS("chaos", "Chaos Testing", "Create and run a chaos test.", SettingsIcon.CHAOS::at),
+    WORKLOAD("workload", "Workload Designer", "Design and preview a workload.",
+            size -> BrandLogo.toolIcon("load", size)),
+    ENHANCED_UI("enhanced", "Enhanced UI", "Turn JMeter's enhanced workspace on or off.", SettingsIcon.ENHANCED_UI::at),
+    THEME("theme", "Light/Dark mode", "Switch light/dark mode, turning on Enhanced UI if needed.",
+            SettingsIcon.DARK_MODE::at),
+    APPEARANCE("appearance", "Appearance", "Customize themes, fonts, and zoom.", SettingsIcon.APPEARANCE::at),
+    SETTINGS("settings", "Settings", "Open Feather Wand preferences.", SettingsIcon.SETTINGS::at);
 
     static final String ORDER_KEY = "jmeter.ai.ui.header.shortcuts.order";
     static final String HIDDEN_KEY = "jmeter.ai.ui.header.shortcuts.hidden";
@@ -37,9 +40,9 @@ public enum HeaderShortcut {
     private final String id;
     private final String title;
     private final String description;
-    private final SettingsIcon icon;
+    private final IntFunction<Icon> icon;
 
-    HeaderShortcut(String id, String title, String description, SettingsIcon icon) {
+    HeaderShortcut(String id, String title, String description, IntFunction<Icon> icon) {
         this.id = id;
         this.title = title;
         this.description = description;
@@ -64,7 +67,8 @@ public enum HeaderShortcut {
         if (this == THEME && darkMode()) {
             return SettingsIcon.LIGHT_MODE.at(pixels);
         }
-        return this == ENHANCED_UI && enhancedUiEnabled() ? icon.on(pixels) : icon.at(pixels);
+        return this == ENHANCED_UI && enhancedUiEnabled()
+                ? SettingsIcon.ENHANCED_UI.on(pixels) : icon.apply(Math.max(1, pixels));
     }
 
     String tooltip() {

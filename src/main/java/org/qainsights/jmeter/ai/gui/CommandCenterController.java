@@ -366,16 +366,16 @@ final class CommandCenterController {
         if (toggleFeatherWand != null) {
             list.add(CommandPalette.Command.featherWand(
                     "Toggle Feather Wand", AiChatPanel.shortcutHint("A"), "Feather Wand",
-                    "ai chat panel assistant", SettingsIcon.FEATHER, toggleFeatherWand));
+                    "ai chat panel assistant", SettingsIcon.AGENT, toggleFeatherWand));
         }
         if (toggleAgentView != null) {
             list.add(CommandPalette.Command.featherWand(
                     "Full-window Agent view", FeatherWandToolbar.viewShortcutHint(), "Feather Wand",
-                    "agent view fullscreen maximize", SettingsIcon.AGENT_VIEW, toggleAgentView));
+                    "agent view fullscreen maximize", SettingsIcon.SCREEN, toggleAgentView));
         }
         list.add(CommandPalette.Command.featherWand(
                 "Workload Designer", "", "Feather Wand",
-                "@load rps throughput threads capacity", SettingsIcon.WORKLOAD,
+                "@load rps throughput threads capacity", SettingsIcon.RUN,
                 () -> AiMenuItem.runInChat("@load")));
         list.add(CommandPalette.Command.featherWand(
                 "Correlation Studio", "", "Feather Wand",
