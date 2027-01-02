@@ -4414,11 +4414,18 @@ public class AiChatPanel
 
     /** True while a reply or an agent run is under way, in this chat or another one. */
     boolean isWorking() {
-        return isRequestBusy() || isViewingOtherSession();
+        return isRequestBusy();
     }
 
-    /** Adds a Workload Designer result to the chat. */
+    /**
+     * Adds a Workload Designer result to the active chat and its history. Providers take roles from the
+     * position of a turn, so the reply needs its request, @load, before it.
+     */
     void showWorkloadResult(String result, boolean applied) {
+        exitViewOnlySession();
+        addUserToConversationHistory("@load");
+        appendUserMessage("@load");
+        addToConversationHistory(result, true);
         if (applied) {
             setLastCommandType("LOAD");
         }
