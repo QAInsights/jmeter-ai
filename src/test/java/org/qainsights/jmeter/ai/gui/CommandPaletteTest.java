@@ -45,6 +45,91 @@ class CommandPaletteTest {
     }
 
     @Test
+    void superKeyWidthsGrowWithZoomStayDistinctAndFitTheJMeterWindow() {
+        CommandCenterConfig.SuperKeyWidth compact = CommandCenterConfig.SuperKeyWidth.COMPACT;
+        CommandCenterConfig.SuperKeyWidth standard = CommandCenterConfig.SuperKeyWidth.DEFAULT;
+        CommandCenterConfig.SuperKeyWidth wide = CommandCenterConfig.SuperKeyWidth.WIDE;
+
+        // Base widths at 100%.
+        assertEquals(440, CommandPalette.paletteWidth(compact, 1.0f, 0, 0));
+        assertEquals(600, CommandPalette.paletteWidth(standard, 1.0f, 0, 0));
+        assertEquals(720, CommandPalette.paletteWidth(wide, 1.0f, 0, 0));
+        // Each grows with zoom up to 150% of its base, so the three never collapse into one size.
+        assertEquals(550, CommandPalette.paletteWidth(compact, 1.25f, 0, 0));
+        assertEquals(750, CommandPalette.paletteWidth(standard, 1.25f, 0, 0));
+        assertEquals(900, CommandPalette.paletteWidth(wide, 1.25f, 0, 0));
+        assertEquals(660, CommandPalette.paletteWidth(compact, 2.0f, 0, 0));
+        assertEquals(900, CommandPalette.paletteWidth(standard, 2.0f, 0, 0));
+        assertEquals(1080, CommandPalette.paletteWidth(wide, 2.0f, 0, 0));
+        for (float zoom : new float[] {1.0f, 1.15f, 1.25f, 1.3f, 1.5f, 2.0f}) {
+            int c = CommandPalette.paletteWidth(compact, zoom, 0, 0);
+            int d = CommandPalette.paletteWidth(standard, zoom, 0, 0);
+            int w = CommandPalette.paletteWidth(wide, zoom, 0, 0);
+            assertTrue(c < d && d < w, "sizes overlap at zoom " + zoom);
+        }
+        // A drop shadow adds its padding on top of the same content width.
+        assertEquals(624, CommandPalette.paletteWidth(standard, 1.0f, 24, 0));
+        assertEquals(924, CommandPalette.paletteWidth(standard, 2.0f, 24, 0));
+        // A narrower JMeter window keeps 16 px free on each side, down to a 300 px palette.
+        assertEquals(600, CommandPalette.paletteWidth(standard, 1.0f, 0, 1000));
+        assertEquals(688, CommandPalette.paletteWidth(wide, 1.0f, 0, 720));
+        assertEquals(468, CommandPalette.paletteWidth(standard, 1.0f, 0, 500));
+        assertEquals(300, CommandPalette.paletteWidth(wide, 1.0f, 0, 200));
+        // The plain palette (Super Key turned off) keeps its width.
+        assertEquals(440, CommandPalette.paletteWidth(null, 1.0f, 0, 0));
+        assertEquals(660, CommandPalette.paletteWidth(null, 1.5f, 0, 0));
+    }
+
+    @Test
+    void superKeyCentersOnTheWindowAndThePlainPaletteFollowsItsPanel() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        SwingUtilities.invokeAndWait(() -> {
+            JFrame frame = new JFrame();
+            frame.setUndecorated(true);
+            javax.swing.JPanel side = new javax.swing.JPanel();
+            side.setPreferredSize(new java.awt.Dimension(300, 700));
+            frame.getContentPane().add(new javax.swing.JPanel(), BorderLayout.CENTER);
+            frame.getContentPane().add(side, BorderLayout.EAST);
+            frame.setBounds(0, 0, 1400, 800);
+            frame.setVisible(true);
+            frame.validate();
+            float zoom = org.qainsights.jmeter.ai.gui.theme.UiTokens.zoom();
+            java.awt.Point frameAt = frame.getLocationOnScreen();
+            java.awt.Point sideAt = side.getLocationOnScreen();
+            CommandPalette superKey = null;
+            CommandPalette plain = null;
+            try {
+                // Super Key opened from a narrow side panel keeps its full width and sits in the
+                // middle of the JMeter window.
+                superKey = CommandPalette.openUnified(side, List.of(command("HTTP Request")), true,
+                        CommandCenterConfig.DialogStyle.SHARP, CommandCenterConfig.OpenMode.EXPANDED, false, null);
+                int width = CommandPalette.paletteWidth(CommandCenterConfig.superKeyWidth(), zoom, 0, 0);
+                assertEquals(width, superKey.getWidth());
+                assertEquals(frameAt.x + (frame.getWidth() - width) / 2, superKey.getX());
+                assertEquals(frameAt.y + Math.max(org.qainsights.jmeter.ai.gui.theme.UiTokens.SPACE_6,
+                        (frame.getHeight() - superKey.getHeight()) / 2), superKey.getY());
+                superKey.dispose();
+                superKey = null;
+
+                // The plain palette (Super Key off) keeps its panel-based width and position.
+                plain = CommandPalette.open(side, List.of(command("HTTP Request")));
+                int plainWidth = CommandPalette.paletteWidth(null, zoom, 0, side.getWidth());
+                assertEquals(plainWidth, plain.getWidth());
+                assertEquals(sideAt.x + (side.getWidth() - plainWidth) / 2, plain.getX());
+                assertEquals(sideAt.y + org.qainsights.jmeter.ai.gui.theme.UiTokens.SPACE_8 * 2, plain.getY());
+            } finally {
+                if (superKey != null) {
+                    superKey.dispose();
+                }
+                if (plain != null) {
+                    plain.dispose();
+                }
+                frame.dispose();
+            }
+        });
+    }
+
+    @Test
     void fromMenuFlattensSubmenusShowsToggleStateAndSkipsDisabledItems() {
         JPopupMenu menu = new JPopupMenu();
         List<String> ran = new ArrayList<>();

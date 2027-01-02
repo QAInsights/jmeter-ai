@@ -34,20 +34,21 @@ import org.qainsights.jmeter.ai.utils.UserPropertiesWriter;
 
 /**
  * Configuration dialog for the unified Command Center (Super Key): open mode (Blank / Recent /
- * Expanded), dialog style, custom global shortcut recorder, toolbar button toggle, and aliases.
+ * Expanded), dialog style, width, custom global shortcut recorder, toolbar button toggle, and aliases.
  */
 final class CommandCenterSettingsDialog extends DsDialog {
 
     private final Path propertiesPath;
     private final FieldComboBox<CommandCenterConfig.OpenMode> openModeCombo;
     private final FieldComboBox<CommandCenterConfig.DialogStyle> styleCombo;
+    private final FieldComboBox<CommandCenterConfig.SuperKeyWidth> widthCombo;
     private final JTextField shortcutField;
     private final JCheckBox toolbarBox;
     private final JTextField aliasesField;
     private String capturedShortcutProp;
 
     CommandCenterSettingsDialog(Window owner, Path propertiesPath) {
-        super(owner, "Super Key", "Customize launcher behavior, shortcut, design, and aliases",
+        super(owner, "Super Key", "Customize launcher behavior, shortcut, design, width, and aliases",
                 SettingsIcon.SEARCH, false, false);
         this.propertiesPath = propertiesPath;
         this.capturedShortcutProp = AiConfig.getProperty(CommandCenterConfig.SHORTCUT_KEY, "").trim();
@@ -71,7 +72,15 @@ final class CommandCenterSettingsDialog extends DsDialog {
                 "Visual style for Super Key (Floating, Pill, or Sharp).",
                 new DsField(styleCombo)));
 
-        // 3. Global shortcut recorder
+        // 3. Width (Compact, Default, Wide)
+        widthCombo = new FieldComboBox<>(CommandCenterConfig.SuperKeyWidth.values(), w -> w.label);
+        widthCombo.setSelectedItem(CommandCenterConfig.superKeyWidth());
+        widthCombo.getAccessibleContext().setAccessibleName("Width");
+        addFormRow(form, fieldRow("Width",
+                "How wide Super Key opens. It shrinks to fit a narrower JMeter window.",
+                new DsField(widthCombo)));
+
+        // 4. Global shortcut recorder
         boolean isMac = FeatherWandToolbar.isMac();
         shortcutField = new JTextField(10);
         shortcutField.setEditable(false);
@@ -117,7 +126,7 @@ final class CommandCenterSettingsDialog extends DsDialog {
                 "Click the box and press a key combination to customize the shortcut.",
                 shortcutRow));
 
-        // 4. Toolbar button toggle
+        // 5. Toolbar button toggle
         toolbarBox = new DsCheckBox();
         toolbarBox.setSelected(CommandCenterConfig.isToolbarButtonEnabled());
         toolbarBox.getAccessibleContext().setAccessibleName("Show toolbar button");
@@ -125,7 +134,7 @@ final class CommandCenterSettingsDialog extends DsDialog {
                 "Show the quick-launch search icon on JMeter's main toolbar.",
                 toolbarBox));
 
-        // 5. Custom aliases
+        // 6. Custom aliases
         aliasesField = new JTextField(16);
         aliasesField.setText(AiConfig.getProperty(CommandCenterConfig.ALIASES_KEY, "").trim());
         aliasesField.setToolTipText("Semicolon-separated alias,target pairs (e.g. tg,thread group;api,http request)");
@@ -258,6 +267,9 @@ final class CommandCenterSettingsDialog extends DsDialog {
         if (styleCombo.getSelectedItem() instanceof CommandCenterConfig.DialogStyle style) {
             values.put(CommandCenterConfig.STYLE_KEY, style.value);
         }
+        if (widthCombo.getSelectedItem() instanceof CommandCenterConfig.SuperKeyWidth width) {
+            values.put(CommandCenterConfig.WIDTH_KEY, width.value);
+        }
         values.put(CommandCenterConfig.SHORTCUT_KEY, capturedShortcutProp);
         values.put(CommandCenterConfig.TOOLBAR_KEY, Boolean.toString(toolbarBox.isSelected()));
         values.put(CommandCenterConfig.ALIASES_KEY, aliasesField.getText().trim());
@@ -288,6 +300,10 @@ final class CommandCenterSettingsDialog extends DsDialog {
 
     FieldComboBox<CommandCenterConfig.DialogStyle> styleCombo() {
         return styleCombo;
+    }
+
+    FieldComboBox<CommandCenterConfig.SuperKeyWidth> widthCombo() {
+        return widthCombo;
     }
 
     JTextField shortcutField() {

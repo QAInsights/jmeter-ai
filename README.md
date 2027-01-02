@@ -571,7 +571,7 @@ Super Key is a command center for all of JMeter. Press **Ctrl+K** (**Cmd+K** on 
 
 The footer estimates the time saved against using the mouse. The estimate is kept on your machine in `~/.jmeter-ai/superkey-stats.json`, and you can reset it from the stats window.
 
-Turn Super Key off or change its shortcut and style in **Settings > Interface**, or with the `jmeter.ai.commandcenter.*` properties in [`jmeter-ai-sample.properties`](jmeter-ai-sample.properties). If the separate Super Key plugin is also installed, it keeps **Ctrl+K**, and Feather Wand's opens with **Ctrl+Shift+P**.
+Turn Super Key off or change its shortcut, style and width (Compact, Default or Wide) in **Settings > Interface**, or with the `jmeter.ai.commandcenter.*` properties in [`jmeter-ai-sample.properties`](jmeter-ai-sample.properties). If the separate Super Key plugin is also installed, it keeps **Ctrl+K**, and Feather Wand's opens with **Ctrl+Shift+P**.
 
 ---
 
