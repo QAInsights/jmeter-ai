@@ -4071,6 +4071,21 @@ class AiChatPanelTest {
     }
 
     @Test
+    void tryingTheFirstRunAgainLeavesAnotherPlanAlone() throws Exception {
+        onEdtWithPanelConfig(() -> {
+            AiChatPanel chat = new AiChatPanel();
+            var earlier = new org.qainsights.jmeter.ai.service.session.TestPlanContext("file:/earlier.jmx", "earlier");
+            TranscriptView transcript = (TranscriptView) panelField(chat, "transcript");
+
+            chat.retryGuidedFirstRun(FirstRunWizardCard.ProviderChoice.FREE_AGENT,
+                    org.qainsights.jmeter.ai.service.firstrun.FirstRunTarget.demoTarget(), earlier);
+
+            assertEquals(List.of(), chat.getConversationHistory());
+            assertTrue(transcriptText(transcript).contains("Another test plan is open now."));
+        });
+    }
+
+    @Test
     void openRecentSessionDuringActiveRunShowsReadOnlyPreviewAndReturnsToRunningSession() throws Exception {
         AiChatPanel panel = callOnEdtWithPanelConfig(() -> {
             AiChatPanel p = new AiChatPanel();

@@ -3330,8 +3330,22 @@ public class AiChatPanel
         onUserSubmission(prompt);
         addUserToConversationHistory(prompt);
         appendUserMessage(prompt);
+        TestPlanContext plan = TestPlanContext.currentForRun();
         startDirectSubmission(() -> guidedFirstRunRunner.run(choice, target, this::openProviderSetup,
-                () -> launchGuidedFirstRun(choice, target)));
+                () -> retryGuidedFirstRun(choice, target, plan)));
+    }
+
+    /** The button stays in the chat, so by now another plan may be open or messages may be waiting. */
+    void retryGuidedFirstRun(FirstRunWizardCard.ProviderChoice choice, FirstRunTarget target, TestPlanContext plan) {
+        if (isRequestBusy()) {
+            appendRedMessage("Wait for the current chat action to finish first.");
+        } else if (submissions.hasPending()) {
+            appendRedMessage("Resume or clear the queued messages first, then try again.");
+        } else if (plan.isPresent() && !plan.matchesOpenPlan() && !plan.matchesFirstSave()) {
+            appendRedMessage("Another test plan is open now. Open the earlier plan to try again there.");
+        } else {
+            launchGuidedFirstRun(choice, target);
+        }
     }
 
     void startGuidedFirstRun() {

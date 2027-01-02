@@ -391,7 +391,8 @@ final class GuidedFirstRunRunner {
                         cb.appendErrorMessageToChat("Guided First Run failed", asException(e.getCause()));
                         cb.addToConversationHistory(HistoryWindow.FAILED_REPLY);
                         // A run that got as far as the plan has used up the one free run.
-                        boolean canRetry = !isFree || !firstRunState.isStarterAgentRunUsed();
+                        boolean canRetry = (!isFree || !firstRunState.isStarterAgentRunUsed())
+                                && !allowanceUsed(e.getCause());
                         if (canRetry && tryAgain != null) {
                             if (isFree) {
                                 cb.appendMessageToChat(
@@ -425,6 +426,16 @@ final class GuidedFirstRunRunner {
         });
         cb.showStopButton();
         worker.execute();
+    }
+
+    /** The free service counts runs per network too, and refuses more until next month. */
+    static boolean allowanceUsed(Throwable error) {
+        for (Throwable cause = error; cause != null; cause = cause.getCause()) {
+            if (cause instanceof StarterAiService.Failure failure && failure.httpStatus() == 402) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private FixResult executeGuidedRun(

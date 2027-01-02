@@ -277,6 +277,18 @@ class GuidedFirstRunRunnerTest {
     }
 
     @Test
+    void aUsedUpAllowanceIsNotWorthAnotherTry() {
+        var quota = org.mockito.Mockito.mock(StarterAiService.Failure.class);
+        org.mockito.Mockito.when(quota.httpStatus()).thenReturn(402);
+        var offline = org.mockito.Mockito.mock(StarterAiService.Failure.class);
+        org.mockito.Mockito.when(offline.httpStatus()).thenReturn(-1);
+
+        assertTrue(GuidedFirstRunRunner.allowanceUsed(new IllegalStateException(quota)));
+        assertFalse(GuidedFirstRunRunner.allowanceUsed(offline));
+        assertFalse(GuidedFirstRunRunner.allowanceUsed(new IllegalStateException("other")));
+    }
+
+    @Test
     void realAgentLoopAutoRunsAddedSamplerMarksStarterUsedAndBuildsM3FixResult() throws Exception {
         FirstRunState state = new FirstRunState(tempDir.resolve("first-run-success"));
         RecordingCallback cb = new RecordingCallback();
