@@ -42,7 +42,31 @@ enum PanelShortcut {
                 Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx() | InputEvent.SHIFT_DOWN_MASK);
     }
 
+    /** Super Key can be any combination the person recorded, and it gets the key before the panel does. */
+    boolean takenBySuperKey() {
+        return CommandCenterConfig.isEnabled() && !CommandCenterConfig.isStandaloneSuperKeyPresent()
+                && keyStroke().equals(CommandCenterConfig.globalShortcut());
+    }
+
+    /** The shortcut that uses this key, or null. The palette shares its key with Super Key. */
+    static PanelShortcut using(KeyStroke key) {
+        for (PanelShortcut shortcut : values()) {
+            if (shortcut != PALETTE && shortcut.keyStroke().equals(key)) return shortcut;
+        }
+        return null;
+    }
+
+    /** The text with its key, as long as the key does what the text says. */
+    String tooltip(String text) {
+        return takenBySuperKey() ? text : text + " (" + hint() + ")";
+    }
+
     String hint() {
+        if (takenBySuperKey()) return "";
+        return keyText();
+    }
+
+    String keyText() {
         return AiChatPanel.shortcutHint(switch (key) {
             case KeyEvent.VK_ENTER -> "Enter";
             case KeyEvent.VK_BACK_SPACE -> "Backspace";

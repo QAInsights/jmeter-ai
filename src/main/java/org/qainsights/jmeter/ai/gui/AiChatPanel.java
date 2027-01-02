@@ -1011,8 +1011,7 @@ public class AiChatPanel
         if (sidebarToggleButton != null) {
             sidebarToggleButton.setSelected(visible);
             sidebarToggleButton.setToolTipText(
-                    (visible ? "Hide sessions sidebar (" : "Show sessions sidebar (")
-                            + PanelShortcut.SESSIONS.hint() + ")");
+                    PanelShortcut.SESSIONS.tooltip(visible ? "Hide sessions sidebar" : "Show sessions sidebar"));
         }
         if (persist) {
             sidebarUserToggled = true;
@@ -1917,7 +1916,7 @@ public class AiChatPanel
         sidebarToggleButton = createStyledButton("", 16);
         sidebarToggleButton.iconOnly(UiTokens.HEADER_CONTROL_HEIGHT);
         sidebarToggleButton.setIcon(ActionIcons.sidebar(16));
-        sidebarToggleButton.setToolTipText("Show sessions sidebar (" + PanelShortcut.SESSIONS.hint() + ")");
+        sidebarToggleButton.setToolTipText(PanelShortcut.SESSIONS.tooltip("Show sessions sidebar"));
         sidebarToggleButton.getAccessibleContext().setAccessibleName("Toggle sessions sidebar");
         sidebarToggleButton.setAlignmentY(Component.CENTER_ALIGNMENT);
         sidebarToggleButton.addActionListener(e -> toggleSessionsSidebar());
@@ -2201,7 +2200,7 @@ public class AiChatPanel
         QuietButton newChatButton = createStyledButton("", 16);
         newChatButton.iconOnly(UiTokens.HEADER_CONTROL_HEIGHT);
         newChatButton.setIcon(ActionIcons.plus(16));
-        newChatButton.setToolTipText("Start a new conversation (" + PanelShortcut.NEW_CONVERSATION.hint() + ")");
+        newChatButton.setToolTipText(PanelShortcut.NEW_CONVERSATION.tooltip("Start a new conversation"));
         newChatButton.getAccessibleContext().setAccessibleName("Start a new conversation");
         newChatButton.addActionListener(e -> requestNewConversation());
         panel.add(newChatButton);
@@ -2284,7 +2283,7 @@ public class AiChatPanel
         switchWorkspaceView = switchView;
         String label = floating ? "Dock" : "Pop out";
         panelPlacementButton.setIcon(ActionIcons.panelPlacement(16, floating));
-        panelPlacementButton.setToolTipText(label + " (" + PanelShortcut.PLACEMENT.hint() + ")");
+        panelPlacementButton.setToolTipText(PanelShortcut.PLACEMENT.tooltip(label));
         panelPlacementButton.getAccessibleContext().setAccessibleName(label);
         panelPlacementButton.setVisible(!agentView);
         agentViewButton.setVisible(!agentView);
@@ -2575,6 +2574,7 @@ public class AiChatPanel
     private boolean dispatchNewConversation(KeyEvent event) {
         if (event.getID() != KeyEvent.KEY_PRESSED
                 || !PanelShortcut.NEW_CONVERSATION.keyStroke().equals(KeyStroke.getKeyStrokeForEvent(event))
+                || PanelShortcut.NEW_CONVERSATION.takenBySuperKey()
                 || !SwingUtilities.isDescendingFrom(event.getComponent(), this)) {
             return false;
         }
@@ -2588,7 +2588,9 @@ public class AiChatPanel
         actions.put(name, new AbstractAction() {
             @Override
             public void actionPerformed(ActionEvent e) {
-                DsToast.info(AiChatPanel.this, shortcut.label() + " is now " + shortcut.hint() + ".");
+                DsToast.info(AiChatPanel.this, shortcut.takenBySuperKey()
+                        ? "Super Key uses " + shortcut.keyText() + ", so " + shortcut.label() + " has no key."
+                        : shortcut.label() + " is now " + shortcut.hint() + ".");
             }
         });
     }

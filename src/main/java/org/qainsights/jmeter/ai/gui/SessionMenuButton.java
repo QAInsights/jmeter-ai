@@ -286,7 +286,7 @@ class SessionMenuButton extends QuietButton {
         grid.setOpaque(false);
         addShortcutRow(grid, "Super Key", CommandCenterConfig.shortcutHint());
         for (PanelShortcut shortcut : PanelShortcut.values()) {
-            addShortcutRow(grid, shortcut.label(), shortcut.hint());
+            addShortcutRow(grid, shortcut.label(), shortcut.takenBySuperKey() ? "Used by Super Key" : shortcut.hint());
         }
         addShortcutRow(grid, "Send message", "Enter");
         addShortcutRow(grid, "New line in composer", "Shift+Enter");
