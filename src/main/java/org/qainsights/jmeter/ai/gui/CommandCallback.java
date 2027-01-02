@@ -223,6 +223,10 @@ public interface CommandCallback {
     default void appendConnectProviderAction(Runnable connectProvider) {
     }
 
+    /** Offers another try after a failed first run, beside connecting a provider when that can help. */
+    default void appendFirstRunRecovery(Runnable tryAgain, Runnable connectProvider) {
+    }
+
     default void offerMakeItPass() {
     }
 

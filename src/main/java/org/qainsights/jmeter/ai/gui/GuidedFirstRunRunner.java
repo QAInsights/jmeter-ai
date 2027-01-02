@@ -203,6 +203,11 @@ final class GuidedFirstRunRunner {
     }
 
     void run(ProviderChoice choice, FirstRunTarget target, Runnable connectProvider) {
+        run(choice, target, connectProvider, null);
+    }
+
+    /** {@code tryAgain} starts the same run again, and is offered when this one fails. */
+    void run(ProviderChoice choice, FirstRunTarget target, Runnable connectProvider, Runnable tryAgain) {
         FirstRunTarget effectiveTarget = target != null ? target : FirstRunTarget.demoTarget();
         PlanEnvironment env = envFactory.get();
         cb.setLastCommandType("NONE");
@@ -385,7 +390,15 @@ final class GuidedFirstRunRunner {
                     } else {
                         cb.appendErrorMessageToChat("Guided First Run failed", asException(e.getCause()));
                         cb.addToConversationHistory(HistoryWindow.FAILED_REPLY);
-                        if (isFree && connectProvider != null) {
+                        // A run that got as far as the plan has used up the one free run.
+                        boolean canRetry = !isFree || !firstRunState.isStarterAgentRunUsed();
+                        if (canRetry && tryAgain != null) {
+                            if (isFree) {
+                                cb.appendMessageToChat(
+                                        "Meanwhile, Workload Designer and Correlation Studio work without AI.");
+                            }
+                            cb.appendFirstRunRecovery(tryAgain, isFree ? connectProvider : null);
+                        } else if (isFree && connectProvider != null) {
                             cb.appendConnectProviderAction(connectProvider);
                         }
                     }

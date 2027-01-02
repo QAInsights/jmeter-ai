@@ -6,6 +6,7 @@ import java.awt.Graphics2D;
 
 import javax.swing.JTextField;
 
+import org.qainsights.jmeter.ai.gui.theme.TextRendering;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 
 final class PlaceholderTextField extends JTextField {
@@ -34,6 +35,7 @@ final class PlaceholderTextField extends JTextField {
             Color color = ThemeColors.secondaryText();
             g.setColor(color);
             g.setFont(getFont());
+            TextRendering.applyTextHints(g);
             int baseline = (getHeight() - g.getFontMetrics().getHeight()) / 2 + g.getFontMetrics().getAscent();
             g.drawString(placeholder, getInsets().left, baseline);
         } finally {

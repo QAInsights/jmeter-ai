@@ -239,6 +239,7 @@ class GuidedFirstRunRunnerTest {
     @Test
     void failedRunBeforeToolExecutionDoesNotBurnFreeRunAndOffersConnectAction() throws Exception {
         FirstRunState state = new FirstRunState(tempDir.resolve("first-run-fail"));
+        var retries = new java.util.concurrent.atomic.AtomicInteger();
         RecordingCallback cb = new RecordingCallback();
         CountDownLatch errorLatch = new CountDownLatch(1);
         cb.onErrorLatch = errorLatch;
@@ -264,9 +265,12 @@ class GuidedFirstRunRunnerTest {
 
         // Drive execute via CONNECTED_AGENT backed by StarterAgentChatModel (or direct Free test via StarterAiService)
         SwingUtilities.invokeAndWait(() ->
-                runner.run(FirstRunWizardCard.ProviderChoice.CONNECTED_AGENT, FirstRunTarget.demoTarget(), () -> { }));
+                runner.run(FirstRunWizardCard.ProviderChoice.CONNECTED_AGENT, FirstRunTarget.demoTarget(),
+                        () -> { }, retries::incrementAndGet));
 
         assertTrue(errorLatch.await(5, TimeUnit.SECONDS));
+        SwingUtilities.invokeAndWait(() -> cb.tryAgain.run());
+        assertEquals(1, retries.get());
         assertFalse(state.isStarterAgentRunUsed());
         assertTrue(cb.inputEnabled);
         assertEquals(FirstRunState.Status.PENDING, state.status());
@@ -1320,6 +1324,8 @@ class GuidedFirstRunRunnerTest {
         CountDownLatch onErrorLatch;
 
         @Override public void setInputEnabled(boolean enabled) { inputEnabled = enabled; }
+        Runnable tryAgain;
+        @Override public void appendFirstRunRecovery(Runnable retry, Runnable connect) { tryAgain = retry; }
         @Override public void clearMessageField() { }
         @Override public void appendUserMessage(String message) { }
         @Override public void appendLoadingIndicator() { }

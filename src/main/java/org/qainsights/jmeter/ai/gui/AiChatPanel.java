@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -3329,7 +3330,8 @@ public class AiChatPanel
         onUserSubmission(prompt);
         addUserToConversationHistory(prompt);
         appendUserMessage(prompt);
-        startDirectSubmission(() -> guidedFirstRunRunner.run(choice, target, this::openProviderSetup));
+        startDirectSubmission(() -> guidedFirstRunRunner.run(choice, target, this::openProviderSetup,
+                () -> launchGuidedFirstRun(choice, target)));
     }
 
     void startGuidedFirstRun() {
@@ -4885,6 +4887,16 @@ public class AiChatPanel
     public void appendConnectProviderAction(Runnable connectProvider) {
         runOnEdt(() -> transcript.addConnectProviderAction(
                 connectProvider != null ? connectProvider : this::openProviderSetup));
+    }
+
+    @Override
+    public void appendFirstRunRecovery(Runnable tryAgain, Runnable connectProvider) {
+        List<Map.Entry<String, Runnable>> actions = new ArrayList<>();
+        actions.add(Map.entry("Try again", tryAgain));
+        if (connectProvider != null) {
+            actions.add(Map.entry("Connect a provider", connectProvider));
+        }
+        runOnEdt(() -> transcript.addErrorRecoveryActions(actions));
     }
 
     @Override

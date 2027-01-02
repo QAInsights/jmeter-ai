@@ -170,6 +170,30 @@ class StarterAiServiceTest {
         assertTrue(assertThrows(StarterAiService.Failure.class, () -> service().generateResponse(List.of("Hi"))).getMessage().contains("Try later or connect a provider"));
     }
 
+    @Test void connectionFailuresSayWhatToDo() {
+        assertEquals(StarterAiService.UNREACHABLE, StarterAiService.connectionMessage(new java.net.ConnectException()));
+        assertEquals(StarterAiService.UNREACHABLE, StarterAiService.connectionMessage(
+                new java.io.IOException(new java.nio.channels.UnresolvedAddressException())));
+        assertEquals(StarterAiService.UNREACHABLE, StarterAiService.connectionMessage(
+                new java.net.http.HttpConnectTimeoutException("slow")), "a blocked network times out while connecting");
+        assertEquals(StarterAiService.TIMED_OUT, StarterAiService.connectionMessage(
+                new java.net.http.HttpTimeoutException("slow")));
+        assertEquals(StarterAiService.NOT_TRUSTED, StarterAiService.connectionMessage(
+                new javax.net.ssl.SSLHandshakeException("PKIX path building failed")));
+        assertTrue(StarterAiService.connectionMessage(new java.io.IOException("reset")).contains("unavailable right now"));
+    }
+
+    @Test void anUnreachableServerIsNamedAsSuch() throws Exception {
+        int port;
+        try (var socket = new java.net.ServerSocket(0)) {
+            port = socket.getLocalPort();
+        }
+        var offline = new StarterAiService(java.net.http.HttpClient.newHttpClient(), "http://127.0.0.1:" + port,
+                java.nio.file.Files.createTempDirectory("starter").resolve("id"));
+        assertEquals(StarterAiService.UNREACHABLE, assertThrows(StarterAiService.Failure.class,
+                () -> offline.generateResponse(List.of("Hi"))).getMessage());
+    }
+
     @Test void mapsTerminalUpstreamErrorsToFriendlyUnavailableNotice() {
         status = 502;
         response = "{\"error\":{\"code\":\"starter_upstream_error\",\"message\":\"private provider detail\"}}";
