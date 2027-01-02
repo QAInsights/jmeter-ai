@@ -3,6 +3,7 @@ package org.qainsights.jmeter.ai.agent.tool.handlers;
 import java.util.HashMap;
 import java.util.Map;
 
+import org.apache.jmeter.assertions.ResponseAssertion;
 import org.apache.jmeter.config.ConfigTestElement;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.apache.jmeter.testelement.TestElement;
@@ -184,6 +185,24 @@ class AddElementHandlerTest {
             assertEquals(AddElementHandler.ERR_INVALID_CONFIG, tool.execute(arguments).getErrorCode(), invalid.toString());
         }
         assertEquals(0, root.getChildAt(0).getChildCount());
+    }
+
+    @Test
+    void add_jsonConfigPreservesDecimalResponseAssertionPattern() {
+        var assertion = new ResponseAssertion();
+        assertion.setName("Response Assertion");
+        var assertionTool = new AddElementHandler(() -> (JMeterTreeNode) root.getParent(),
+                new ElementIdResolver(), new SchemaGrounding(), (parent, alias, name) -> assertion,
+                adder::insert, JavaSamplerClients::configure, EdtExecutor.direct()).tool();
+        var arguments = args("Response Assertion", "Test Plan/Thread Group", null);
+        arguments.put("config", """
+                {"Asserion.test_strings":[1.10]}
+                """);
+
+        ToolResult result = assertionTool.execute(arguments);
+
+        assertTrue(result.isSuccess(), result.getMessage());
+        assertEquals("1.10", assertion.getTestStrings().get(0).getStringValue());
     }
 
     @Test

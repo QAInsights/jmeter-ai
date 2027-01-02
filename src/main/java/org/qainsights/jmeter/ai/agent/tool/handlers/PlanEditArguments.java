@@ -42,20 +42,25 @@ final class PlanEditArguments {
     }
 
     private static <T> T parse(String text, Class<T> type) {
-        try (JsonParser parser = JSON.createParser(text); TokenBuffer tokens = new TokenBuffer(parser)) {
+        try (JsonParser parser = JSON.createParser(text)) {
             if (type == Map.class) {
-                parser.enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
+                return JSON.readerFor(type)
+                        .with(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+                        .with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+                        .readValue(parser);
             }
-            JsonToken token;
-            while ((token = parser.nextToken()) != null) {
-                if (type == List.class && token.isNumeric()) {
-                    tokens.writeString(parser.getText());
-                } else {
-                    tokens.copyCurrentEvent(parser);
+            try (TokenBuffer tokens = new TokenBuffer(parser)) {
+                JsonToken token;
+                while ((token = parser.nextToken()) != null) {
+                    if (token.isNumeric()) {
+                        tokens.writeString(parser.getText());
+                    } else {
+                        tokens.copyCurrentEvent(parser);
+                    }
                 }
-            }
-            try (JsonParser normalized = tokens.asParser()) {
-                return JSON.readValue(normalized, type);
+                try (JsonParser normalized = tokens.asParser()) {
+                    return JSON.readValue(normalized, type);
+                }
             }
         } catch (IOException e) {
             return null;
