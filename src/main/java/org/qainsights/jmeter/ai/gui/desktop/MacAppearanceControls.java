@@ -9,19 +9,43 @@ import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 /** The macOS screen menu bar exports menus, but drops arbitrary Swing buttons. */
 public final class MacAppearanceControls extends JPanel {
     private final Container workspace;
+    private final JToolBar toolbar;
+    private boolean editorAttached = true;
+    private boolean toolbarWasVisible;
 
-    private MacAppearanceControls(JToolBar toolbar, JButton mode, JButton palette, JButton settings, JToggleButton toggle) {
+    private MacAppearanceControls(JToolBar toolbar, JButton mode, JButton palette, JButton settings,
+                               JToggleButton toggle, JComponent shortcuts) {
         super(new BorderLayout());
         workspace = toolbar.getParent();
+        this.toolbar = toolbar;
         add(toolbar, BorderLayout.CENTER);
         var group = Box.createHorizontalBox();
         group.add(Box.createHorizontalStrut(UiTokens.SPACE_2));
-        group.add(mode);
-        group.add(palette);
-        group.add(settings);
-        group.add(toggle);
+        if (shortcuts != null) {
+            group.add(shortcuts);
+        } else {
+            group.add(mode);
+            group.add(palette);
+            group.add(settings);
+            group.add(toggle);
+        }
         group.add(Box.createHorizontalStrut(UiTokens.SPACE_2));
         add(group, BorderLayout.EAST);
+    }
+
+    /** The editor's commands leave with the editor; the shortcuts beside them work without it. */
+    private void followEditor(boolean attached) {
+        if (attached == editorAttached) {
+            return;
+        }
+        editorAttached = attached;
+        if (attached) {
+            toolbar.setVisible(toolbarWasVisible);
+        } else {
+            toolbarWasVisible = toolbar.isVisible();
+            toolbar.setVisible(false);
+        }
+        revalidate();
     }
 
     /** Agent View and Last run belong to the editor pane even when the toolbar spans the frame. */
@@ -31,6 +55,12 @@ public final class MacAppearanceControls extends JPanel {
 
     static void install(Container content, JMenuBar menuBar, JToolBar toolbar,
                         JButton mode, JButton palette, JButton settings, JToggleButton toggle) {
+        install(content, menuBar, toolbar, mode, palette, settings, toggle, null);
+    }
+
+    static void install(Container content, JMenuBar menuBar, JToolBar toolbar,
+                        JButton mode, JButton palette, JButton settings, JToggleButton toggle,
+                        JComponent shortcuts) {
         for (var component : menuBar.getComponents()) {
             // JMeter names the Options menu by resource key in every locale.
             if (component instanceof JMenu options && "option".equals(options.getName())) {
@@ -55,13 +85,13 @@ public final class MacAppearanceControls extends JPanel {
         // outside both the split and the toolbar contents JMeter rebuilds on locale changes.
         if (toolbar != null && content.getLayout() instanceof BorderLayout layout
                 && layout.getLayoutComponent(content, BorderLayout.NORTH) == null) {
-            var header = new MacAppearanceControls(toolbar, mode, palette, settings, toggle);
+            var header = new MacAppearanceControls(toolbar, mode, palette, settings, toggle, shortcuts);
             content.add(header, BorderLayout.NORTH);
             // Agent View detaches the editor and log pane. Their native actions
             // must disappear with them, including the clickable warning count.
             header.workspace.addHierarchyListener(event -> {
                 if ((event.getChangeFlags() & HierarchyEvent.PARENT_CHANGED) != 0) {
-                    header.setVisible(SwingUtilities.isDescendingFrom(header.workspace, content));
+                    header.followEditor(SwingUtilities.isDescendingFrom(header.workspace, content));
                 }
             });
             content.revalidate();

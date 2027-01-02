@@ -106,6 +106,7 @@ public final class SettingsLauncher {
         }
         rows.add(topIndex, SettingsDialog.commandCenter(dialog, propertiesPath));
         rows.addAll(PetSettings.rows(dialog, propertiesPath));
+        rows.add(HeaderShortcutSettings.setting(dialog, propertiesPath));
 
         if (dialogParent instanceof AiChatPanel chat) {
             rows.add(SettingsDialog.quickReplies(() -> chat.editQuickReplies((Window) dialog)));

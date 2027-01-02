@@ -408,6 +408,15 @@ See [`@chaos` Details](../README.md#chaos-details).
 | `jmeter.ai.chaos.allow.production` | Also allow clusters and namespaces whose name looks like production | `false` |
 | `jmeter.ai.chaos.kubectl.executable` | Path to `kubectl` when it is not on the PATH | `kubectl` |
 
+## Header shortcut settings
+
+Open **Settings → Header shortcuts** to choose which tools appear in the main JMeter window's top-right menu bar and drag them into order. The same section is available by searching Settings for a tool name. When the window is too narrow, trailing tools move into a **More** menu instead of being clipped. Settings remains available from the Feather Wand menu.
+
+| Property | Description | Default |
+|---|---|---|
+| `jmeter.ai.ui.header.shortcuts.order` | Comma-separated shortcut ids in display order. Ids: `cli`, `mcp`, `chaos`, `workload`, `enhanced`, `theme`, `appearance`, `settings` | all, in the listed order |
+| `jmeter.ai.ui.header.shortcuts.hidden` | Comma-separated shortcut ids to hide | empty |
+
 ## Enhanced UI settings
 
 See [Enhanced UI](../README.md#-enhanced-ui). The **Appearance** window saves these for you.

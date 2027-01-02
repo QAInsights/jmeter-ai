@@ -2621,7 +2621,15 @@ public class AiChatPanel
     }
 
     void showSettings(java.awt.Window owner) {
-        sessionMenu.showSettingsDialog(owner);
+        showSettings(owner, null);
+    }
+
+    void showSettings(java.awt.Window owner, SettingsDialog.Section section) {
+        if (section == null) {
+            sessionMenu.showSettingsDialog(owner);
+        } else {
+            SettingsLauncher.open(owner, this, section);
+        }
     }
 
     void editQuickReplies(java.awt.Window owner) {
@@ -3571,9 +3579,15 @@ public class AiChatPanel
 
     private Submission captureSubmission(String display, String prompt, List<Attachment> attachments,
                                          Runnable dispatch) {
+        return captureSubmission(display, prompt, attachments, dispatch, true);
+    }
+
+    private Submission captureSubmission(String display, String prompt, List<Attachment> attachments,
+                                         Runnable dispatch, boolean mayBeRecordingBrief) {
         String model = getPickerModel();
         boolean agent = interactionModeSelector != null && interactionModeSelector.isAgentSelected();
-        String recording = dispatch == null && (activeSubmission == null || !activeSubmission.recording())
+        String recording = mayBeRecordingBrief && dispatch == null
+                && (activeSubmission == null || !activeSubmission.recording())
                 && submissions.pending().stream().noneMatch(Submission::recording) ? armedRecordingDirectory() : null;
         ChatSnapshot chat = null;
         if (MessageDelivery.configured() == MessageDelivery.IMMEDIATE && AiConfig.isStreamingEnabled()
@@ -4381,6 +4395,7 @@ public class AiChatPanel
         }
     }
 
+    /** Runs a command chosen from a menu, icon or button. It is never taken as a recording brief. */
     public void runCommand(String command) {
         if (command == null || command.isBlank()) {
             return;
@@ -4391,7 +4406,7 @@ public class AiChatPanel
                 return;
             }
             if (canSubmit()) {
-                submit(captureSubmission(command.trim(), command.trim(), List.of(), null));
+                submit(captureSubmission(command.trim(), command.trim(), List.of(), null, false));
             }
         });
     }

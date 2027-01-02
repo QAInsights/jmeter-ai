@@ -20,6 +20,7 @@ import org.apache.jmeter.gui.action.ActionRouter;
 import org.apache.jmeter.gui.action.LookAndFeelCommand;
 import org.apache.jmeter.util.JMeterUtils;
 import org.qainsights.jmeter.ai.gui.BrandLogo;
+import org.qainsights.jmeter.ai.gui.HeaderShortcutMenu;
 import org.qainsights.jmeter.ai.gui.ds.DsButton;
 import org.qainsights.jmeter.ai.gui.ds.DsCheckBox;
 import org.qainsights.jmeter.ai.gui.ds.DsToast;
@@ -58,10 +59,18 @@ public final class EnhancedUi {
     private Workspace workspace;
     private Appearance pendingZoom;
     private final Timer zoomTimer = new Timer(90, event -> change(true, pendingZoom, true));
+    private final java.util.List<Runnable> stateListeners =
+            new java.util.concurrent.CopyOnWriteArrayList<>();
+    private final HeaderShortcutMenu shortcuts;
+    private final Runnable shortcutsListener;
 
     public static void install(MainFrame frame, Runnable showSettings) {
+        install(frame, showSettings, showSettings);
+    }
+
+    public static void install(MainFrame frame, Runnable showSettings, Runnable showHeaderShortcuts) {
         if (frame.getRootPane().getClientProperty(KEY) == null) {
-            EnhancedUi ui = new EnhancedUi(frame, showSettings);
+            EnhancedUi ui = new EnhancedUi(frame, showSettings, showHeaderShortcuts);
             frame.getRootPane().putClientProperty(KEY, ui);
             if (JMeterUtils.getPropDefault(Appearance.PREFIX, false)) {
                 ui.change(true, ui.appearance, false);
@@ -77,7 +86,62 @@ public final class EnhancedUi {
         return (EnhancedUi) gui.getMainFrame().getRootPane().getClientProperty(KEY);
     }
 
-    private EnhancedUi(MainFrame frame, Runnable showSettings) {
+    public boolean isEnabled() {
+        return workspace != null;
+    }
+
+    public boolean isDark() {
+        return workspace != null ? appearance.dark() : ThemeColors.isDark();
+    }
+
+    /** Toggles the enhanced workspace for the menu-bar shortcut. */
+    public void toggleEnabledFromShortcut() {
+        change(workspace == null, latest(), true);
+    }
+
+    /**
+     * Switches the resolved light/dark mode. When Enhanced UI is off, the first
+     * switch also turns it on because its appearance controls own that setting.
+     */
+    public void toggleModeFromShortcut() {
+        Appearance base = latest();
+        boolean resolvedDark = isDark();
+        if (base.dark() != resolvedDark) {
+            base = base.toggleMode();
+        }
+        change(true, base.toggleMode(), true);
+    }
+
+    /** Includes a zoom step still waiting for its timer, which {@link #change} would otherwise drop. */
+    private Appearance latest() {
+        return zoomTimer.isRunning() ? pendingZoom : appearance;
+    }
+
+    /** Opens the Appearance dialog for the menu-bar shortcut. */
+    public void openAppearanceFromShortcut() {
+        if (workspace == null) {
+            DsToast.info(frame, "Turn on Enhanced UI to customize appearance.");
+            return;
+        }
+        edit(frame);
+    }
+
+    public void addStateListener(Runnable listener) {
+        if (listener != null) {
+            stateListeners.add(listener);
+        }
+    }
+
+    public void removeStateListener(Runnable listener) {
+        stateListeners.remove(listener);
+    }
+
+    /** Re-reads the configurable menu-bar shortcuts after Settings saves them. */
+    public void refreshShortcuts() {
+        shortcuts.refreshFromPreferences();
+    }
+
+    private EnhancedUi(MainFrame frame, Runnable showSettings, Runnable showHeaderShortcuts) {
         this.frame = frame;
         zoomTimer.setRepeats(false);
         appearance = Appearance.read(JMeterUtils::getProperty, ThemeColors.isDark());
@@ -88,17 +152,18 @@ public final class EnhancedUi {
         mode.addActionListener(event -> change(true, (zoomTimer.isRunning() ? pendingZoom : appearance).toggleMode(), true));
         palette.addActionListener(event -> edit(frame));
         settings.addActionListener(event -> showSettings.run());
+        shortcuts = new HeaderShortcutMenu(frame, showHeaderShortcuts);
+        shortcutsListener = shortcuts::refreshTheme;
+        addStateListener(shortcutsListener);
         updateMenu();
+        shortcuts.refreshTheme();
         var menu = frame.getJMenuBar();
         if (SystemInfo.isMacOS || Boolean.getBoolean("apple.laf.useScreenMenuBar")) {
             MacAppearanceControls.install(frame.getContentPane(), menu, GuiPackage.getInstance().getMainToolbar(),
-                    mode, palette, settings, toggle);
+                    mode, palette, settings, toggle, shortcuts);
         } else {
             menu.add(Box.createHorizontalGlue());
-            menu.add(mode);
-            menu.add(palette);
-            menu.add(settings);
-            menu.add(toggle);
+            menu.add(shortcuts);
             menu.add(Box.createHorizontalStrut(UiTokens.SPACE_2));
             menu.revalidate();
         }
@@ -111,6 +176,7 @@ public final class EnhancedUi {
         frame.addWindowListener(new WindowAdapter() {
             @Override public void windowClosed(WindowEvent event) {
                 ActionRouter.getInstance().removePreActionListener(LookAndFeelCommand.class, nativeTheme);
+                removeStateListener(shortcutsListener);
                 results.close();
                 change(false, appearance, false);
             }
@@ -129,6 +195,9 @@ public final class EnhancedUi {
                     appearance.dark() ? "Switch to light mode" : "Switch to dark mode");
             menuIcon(palette, "palette", "Appearance");
             menuIcon(settings, "gearsix", "Feather Wand Settings");
+        }
+        for (Runnable listener : stateListeners) {
+            listener.run();
         }
     }
 
