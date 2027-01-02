@@ -21,9 +21,15 @@ final class WorkloadDesignerLauncher {
             SwingUtilities.invokeLater(WorkloadDesignerLauncher::open);
             return;
         }
-        Telemetry.record(TelemetryFeature.CMD_LOAD);
         GuiPackage gui = GuiPackage.getInstance();
         Component owner = gui == null ? null : gui.getMainFrame();
+        if (AiMenuItem.isChatWorking()) {
+            // An agent run restores its own backup on undo, which would take this workload with it.
+            DsMessage.show(owner, "Workload Designer",
+                    "Feather Wand is still working in the chat. Open Workload Designer again when it finishes.");
+            return;
+        }
+        Telemetry.record(TelemetryFeature.CMD_LOAD);
         LoadCommandHandler.Preparation preparation = LoadCommandHandler.prepare(
                 "@load", LoadCommandHandler.selectedNode(), gui == null ? null : gui.getTreeModel());
         if (preparation.error() != null) {
@@ -31,7 +37,7 @@ final class WorkloadDesignerLauncher {
             return;
         }
         new WorkloadDesignerDialog(preparation, completion -> finished(preparation, completion),
-                AiMenuItem.sampleRowsAiCall()).setVisible(true);
+                AiMenuItem.workloadAiCall()).setVisible(true);
     }
 
     private static void finished(LoadCommandHandler.Preparation preparation,

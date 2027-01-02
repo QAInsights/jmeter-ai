@@ -331,17 +331,57 @@ public class AiMenuItem extends JMenuItem implements ActionListener {
         }
     }
 
-    /** Shows what the Workload Designer did in the chat, or as a notice while the chat is busy. */
+    /** Shows what the Workload Designer did in the chat. */
     static void showWorkloadResult(String result, boolean applied) {
         AiMenuItem item = liveInstance;
-        if (item == null || !item.ensureAiChatPanelOpen()) {
-            return;
+        if (item != null && item.ensureAiChatPanelOpen()) {
+            item.currentChatPanel.showWorkloadResult(result, applied);
         }
-        if (!item.currentChatPanel.showWorkloadResult(result, applied)) {
-            org.qainsights.jmeter.ai.gui.ds.DsToast.success(item.currentChatPanel, applied
-                    ? "Workload applied. The chat is busy, so the run command isn't shown. Reopen Workload Designer to copy it."
-                    : "Workload Designer finished.");
+    }
+
+    /** True while the chat is replying or an agent is changing the plan. */
+    static boolean isChatWorking() {
+        AiMenuItem item = liveInstance;
+        return item != null && item.currentChatPanel != null && item.currentChatPanel.isWorking();
+    }
+
+    /** Ask AI in the Workload Designer, which uses the model last picked in the chat even before the chat opens. */
+    static java.util.function.Function<String, String> workloadAiCall() {
+        AiMenuItem item = liveInstance;
+        AiChatPanel panel = item == null ? null : item.currentChatPanel;
+        if (item == null || panel != null && panel.wasOpened() && panel.getPickerModel() != null) {
+            return sampleRowsAiCall(panel);
         }
+        java.util.List<String> recent =
+                org.qainsights.jmeter.ai.service.prefs.ModelSelectorPreferences.load().recents();
+        if (recent.isEmpty()) {
+            return sampleRowsAiCall(panel);
+        }
+        return prompt -> {
+            java.util.function.Function<String, String> call =
+                    CommandDispatcher.workloadAiCall(recent.get(0), item.chatOnEdt()::resolveAiService);
+            if (call == null) {
+                throw new IllegalArgumentException("Connect a provider in Feather Wand first.");
+            }
+            return call.apply(prompt);
+        };
+    }
+
+    /** The chat holds the provider services. Building it takes a moment, so it waits until a service is needed. */
+    private AiChatPanel chatOnEdt() {
+        if (!SwingUtilities.isEventDispatchThread()) {
+            try {
+                SwingUtilities.invokeAndWait(this::chatWindow);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("Ask AI was interrupted.", e);
+            } catch (java.lang.reflect.InvocationTargetException e) {
+                throw new IllegalStateException("Feather Wand could not start.", e.getCause());
+            }
+        } else {
+            chatWindow();
+        }
+        return currentChatPanel;
     }
 
     static java.util.function.Function<String, String> sampleRowsAiCall() {
