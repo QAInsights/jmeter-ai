@@ -127,6 +127,9 @@ public class ClaudeCodePanel extends JPanel {
                     if (generation == detectionGeneration) {
                         log.warn("CLI detection failed", ex);
                         if (terminalWidget == null) {
+                            if (availableClis.isEmpty()) {
+                                rebuildBody();
+                            }
                             setStatus("Check failed", DsPill.Tone.ERROR);
                         }
                     }
