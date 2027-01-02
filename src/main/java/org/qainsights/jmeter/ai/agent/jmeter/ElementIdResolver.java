@@ -53,8 +53,8 @@ public final class ElementIdResolver {
     }
 
     /**
-     * Finds a descendant by canonical id, or by an unambiguous path with
-     * redundant first indices or without the sole top-level Test Plan.
+     * Finds a descendant by canonical id or by a path without the sole
+     * top-level Test Plan.
      *
      * @return the matching node, or {@code null} if none matches
      */
@@ -95,17 +95,8 @@ public final class ElementIdResolver {
             return match;
         }
 
-        JMeterTreeNode origin = root;
-        while (parentOf(origin) != null) {
-            origin = parentOf(origin);
-        }
-        String[] parts = path.split(SEPARATOR, -1);
-        match = resolvePath(origin, parts);
-        if (match != null && root.isNodeDescendant(match)) {
-            return match;
-        }
         JMeterTreeNode plan = soleTestPlan(root);
-        return plan == null ? null : resolvePath(plan, parts);
+        return plan == null ? null : resolvePath(plan, path.split(SEPARATOR, -1));
     }
 
     /** Returns the sole top-level Test Plan, if there is one. */
@@ -122,8 +113,7 @@ public final class ElementIdResolver {
                 if (child == null || child.getTestElement() == null) {
                     continue;
                 }
-                String segment = segment(child);
-                if (part.equals(segment) || segment.equals(safeName(child)) && part.equals(segment + "[1]")) {
+                if (part.equals(segment(child))) {
                     if (match != null) {
                         return null;
                     }

@@ -249,9 +249,9 @@ class ReadToolHandlersTest {
     }
 
     @Test
-    void getElementConfig_acceptsCopiedIdWithRedundantFirstIndex() {
+    void getElementConfig_acceptsCopiedIdWithBoundarySlashes() {
         ToolResult r = toolNamed(ReadToolHandlers.GET_ELEMENT_CONFIG)
-                .execute(args("element_id", " id=/Test Plan/Thread Group/HTTP Request[1]/ "));
+                .execute(args("element_id", " id=/Test Plan/Thread Group/HTTP Request/ "));
         assertTrue(r.isSuccess(), r.getMessage());
         assertTrue(r.getData().contains("id=Test Plan/Thread Group/HTTP Request\n"));
         assertTrue(r.getData().contains("HTTPSampler.domain = example.com"));

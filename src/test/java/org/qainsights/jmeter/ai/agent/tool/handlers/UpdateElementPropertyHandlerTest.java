@@ -124,7 +124,7 @@ class UpdateElementPropertyHandlerTest {
 
     @Test
     void update_explicitNullClearsTextButMissingValueIsStillRejected() {
-        var arguments = args("id=Test Plan/Thread Group/HTTP Request[1]", "HTTPSampler.path", null);
+        var arguments = args("id=Test Plan/Thread Group/HTTP Request", "HTTPSampler.path", null);
         assertNull(ToolExecutor.validateRequiredArguments(tool, arguments));
         ToolResult result = tool.execute(arguments);
         assertTrue(result.isSuccess(), result.getMessage());

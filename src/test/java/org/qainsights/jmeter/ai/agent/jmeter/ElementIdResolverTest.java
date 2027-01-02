@@ -85,11 +85,27 @@ class ElementIdResolverTest {
     }
 
     @Test
-    void resolve_acceptsCopiedIdsAndRedundantFirstIndices() {
-        assertSame(http2, resolver.resolve(root, "  id= /Test Plan[1]/Thread Group[1]/HTTP Request[2]/  "));
-        assertSame(timer, resolver.resolve(root, "Test Plan/Thread Group/Constant Timer[1]"));
+    void resolve_acceptsCopiedIdsWithCanonicalIndices() {
+        assertSame(http2, resolver.resolve(root, "  id= /Test Plan/Thread Group/HTTP Request[2]/  "));
+        assertNull(resolver.resolve(root, "Test Plan/Thread Group/Constant Timer[1]"));
         assertNull(resolver.resolve(root, "Test Plan/Thread Group/Constant Timer[2]"));
         assertNull(resolver.resolve(root, " id=/// "));
+    }
+
+    @Test
+    void resolve_rejectsStaleFirstIndexAfterItsSiblingIsDeleted() {
+        TestPlan plan = new TestPlan();
+        plan.setName("Test Plan");
+        root.setUserObject(plan);
+        JMeterTreeNode wrapper = (JMeterTreeNode) root.getParent();
+        String oldId = resolver.idOf(http1);
+        assertSame(http1, resolver.resolve(wrapper, oldId));
+
+        threadGroup.remove(http1);
+
+        assertNull(resolver.resolve(wrapper, oldId));
+        assertNull(resolver.resolve(wrapper, "Thread Group/HTTP Request[1]"));
+        assertSame(http2, resolver.resolve(wrapper, resolver.idOf(http2)));
     }
 
     @Test
@@ -110,9 +126,9 @@ class ElementIdResolverTest {
         root.setUserObject(plan);
         JMeterTreeNode wrapper = (JMeterTreeNode) root.getParent();
 
-        assertSame(http2, resolver.resolve(wrapper, "Thread Group[1]/HTTP Request[2]"));
+        assertSame(http2, resolver.resolve(wrapper, "Thread Group/HTTP Request[2]"));
         assertNull(resolver.resolve(wrapper, "Thread Group/HTTP Request"));
-        assertNull(resolver.resolve(wrapper, "Renamed Plan[1]/Thread Group/HTTP Request"));
+        assertNull(resolver.resolve(wrapper, "Renamed Plan/Thread Group/HTTP Request"));
         wrapper.add(node("Other"));
         assertNull(resolver.resolve(wrapper, "Thread Group/HTTP Request[2]"));
     }
