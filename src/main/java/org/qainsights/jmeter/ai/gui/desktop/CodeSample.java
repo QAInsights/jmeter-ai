@@ -42,7 +42,9 @@ final class CodeSample extends JPanel {
         code.setEditable(false);
         code.setFocusable(false);
         code.setHighlightCurrentLine(false);
-        code.setBracketMatchingEnabled(false);
+        // Off the closing brace, so no bracket is highlighted. Leave bracket matching on: turning it
+        // off keeps the editor's highlight timer from stopping, even after the dialog closes.
+        code.setCaretPosition(0);
         code.setOpaque(false);
         // Not null, or each look and feel change adds a margin.
         code.setBorder(BorderFactory.createEmptyBorder());

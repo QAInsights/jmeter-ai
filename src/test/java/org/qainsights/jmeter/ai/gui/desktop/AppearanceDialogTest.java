@@ -13,6 +13,7 @@ import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JSpinner;
 import javax.swing.SwingUtilities;
+import javax.swing.Timer;
 import org.fife.ui.rsyntaxtextarea.RSyntaxTextArea;
 import org.fife.ui.rsyntaxtextarea.SyntaxConstants;
 import org.junit.jupiter.api.Test;
@@ -99,10 +100,7 @@ class AppearanceDialogTest {
             SwingUtilities.invokeAndWait(() -> {
                 assertTrue(dialog.isShowing());
                 combo(dialog, "Editor font").setSelectedItem("Geist Mono");
-                var size = descendants(dialog).stream().filter(JSpinner.class::isInstance).map(JSpinner.class::cast)
-                        .filter(spinner -> "Editor font size".equals(spinner.getAccessibleContext().getAccessibleName()))
-                        .findFirst().orElseThrow();
-                size.setValue(20);
+                editorSize(dialog).setValue(20);
             });
             var chosen = previews.poll(20, TimeUnit.SECONDS);
             assertEquals(withEditor(start, "Geist Mono", 20, 100), chosen);
@@ -111,6 +109,58 @@ class AppearanceDialogTest {
         } finally {
             SwingUtilities.invokeAndWait(dialog::dispose);
         }
+    }
+
+    @Test
+    void noTimerKeepsRunningInTheSample() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        var start = Appearance.defaults(false);
+        var opened = new LinkedBlockingQueue<AppearanceDialog>();
+        var previews = new LinkedBlockingQueue<Appearance>();
+        SwingUtilities.invokeLater(() -> {
+            var dialog = new AppearanceDialog(null, start, previews::add);
+            opened.add(dialog);
+            dialog.showPreview();
+        });
+        var dialog = opened.poll(20, TimeUnit.SECONDS);
+        assertNotNull(dialog);
+        var code = only(dialog, RSyntaxTextArea.class);
+        try {
+            assertTimersStop(code, "after opening");
+            SwingUtilities.invokeAndWait(() -> {
+                combo(dialog, "Mode").setSelectedItem("Dark");
+                combo(dialog, "Editor font").setSelectedItem("JetBrains Mono");
+                editorSize(dialog).setValue(20);
+            });
+            assertNotNull(previews.poll(20, TimeUnit.SECONDS));
+            assertTimersStop(code, "after changing mode, font and size");
+        } finally {
+            SwingUtilities.invokeAndWait(dialog::dispose);
+        }
+        assertTimersStop(code, "after closing");
+    }
+
+    /** RSyntaxTextArea has no public way to ask, so look at every timer it holds. */
+    private static void assertTimersStop(RSyntaxTextArea code, String when) throws Exception {
+        var running = new ArrayList<String>();
+        for (long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(5); System.nanoTime() < end; Thread.sleep(50)) {
+            SwingUtilities.invokeAndWait(() -> {
+                running.clear();
+                for (Class<?> type = code.getClass(); type.getName().startsWith("org."); type = type.getSuperclass()) {
+                    for (var field : type.getDeclaredFields()) {
+                        if (!Timer.class.isAssignableFrom(field.getType())) continue;
+                        field.setAccessible(true);
+                        try {
+                            if (field.get(code) instanceof Timer timer && timer.isRunning()) running.add(field.getName());
+                        } catch (IllegalAccessException failure) {
+                            throw new AssertionError(failure);
+                        }
+                    }
+                }
+            });
+            if (running.isEmpty()) return;
+        }
+        fail(running + " still running " + when);
     }
 
     @Test
@@ -190,6 +240,12 @@ class AppearanceDialogTest {
         assertEquals(-716, AppearanceDialog.yOnScreen(-700, 676, screen));
         assertEquals(-768, AppearanceDialog.yOnScreen(-700, 900, screen));
         assertEquals(-768, AppearanceDialog.yOnScreen(-780, 600, screen));
+    }
+
+    private static JSpinner editorSize(Container root) {
+        return descendants(root).stream().filter(JSpinner.class::isInstance).map(JSpinner.class::cast)
+                .filter(spinner -> "Editor font size".equals(spinner.getAccessibleContext().getAccessibleName()))
+                .findFirst().orElseThrow();
     }
 
     private static Appearance withEditor(Appearance base, String family, int size, int zoom) {
