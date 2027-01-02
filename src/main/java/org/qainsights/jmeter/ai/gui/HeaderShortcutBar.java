@@ -211,7 +211,8 @@ final class HeaderShortcutBar extends javax.swing.JPanel {
             button.getAccessibleContext().setAccessibleName(shortcut.tooltip());
         }
         moreButton.iconOnly(side);
-        moreButton.setIcon(ActionIcons.more(HeaderShortcut.ICON_SIZE));
+        moreButton.setIcon(ActionIcons.more(Math.max(1,
+                Math.round(HeaderShortcut.ICON_SIZE * UiTokens.zoom()))));
         rebuildMoreMenu();
         fitToWidth(lastAvailableWidth);
         revalidate();
@@ -244,7 +245,7 @@ final class HeaderShortcutBar extends javax.swing.JPanel {
         if (window == null) {
             return Integer.MAX_VALUE;
         }
-        return SwingUtilities.convertPoint(this, 0, 0, window).x - window.getInsets().left;
+        return SwingUtilities.convertPoint(moreButton, 0, 0, window).x - window.getInsets().left;
     }
 
     private void activate(HeaderShortcut shortcut) {

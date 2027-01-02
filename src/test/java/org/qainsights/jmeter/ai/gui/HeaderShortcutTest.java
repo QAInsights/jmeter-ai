@@ -202,27 +202,33 @@ class HeaderShortcutTest {
 
     @Test
     void headerBarMovesOverflowIntoMoreAndRestoresItWhenSpaceAllows() {
-        HeaderShortcutBar bar = new HeaderShortcutBar(ignored -> { }, HeaderShortcut.State.defaults());
+        Object previousZoom = UIManager.get("FeatherWand.zoom");
+        try {
+            UIManager.put("FeatherWand.zoom", 100);
+            HeaderShortcutBar bar = new HeaderShortcutBar(ignored -> { }, HeaderShortcut.State.defaults());
 
-        assertEquals(8, bar.visibleShortcutCount());
-        assertEquals(0, bar.overflowCount());
-        assertFalse(bar.moreButtonVisible());
-        assertTrue(bar.minimumWidth() < bar.getPreferredSize().width);
+            assertEquals(8, bar.visibleShortcutCount());
+            assertEquals(0, bar.overflowCount());
+            assertFalse(bar.moreButtonVisible());
+            assertTrue(bar.minimumWidth() < bar.getPreferredSize().width);
 
-        bar.fitToWidth(150);
-        assertEquals(3, bar.visibleShortcutCount());
-        assertEquals(5, bar.overflowCount());
-        assertTrue(bar.moreButtonVisible());
+            bar.fitToWidth(150);
+            assertEquals(3, bar.visibleShortcutCount());
+            assertEquals(5, bar.overflowCount());
+            assertTrue(bar.moreButtonVisible());
 
-        bar.fitToWidth(0);
-        assertEquals(0, bar.visibleShortcutCount());
-        assertEquals(8, bar.overflowCount());
-        assertTrue(bar.moreButtonVisible());
+            bar.fitToWidth(0);
+            assertEquals(0, bar.visibleShortcutCount());
+            assertEquals(8, bar.overflowCount());
+            assertTrue(bar.moreButtonVisible());
 
-        bar.fitToWidth(1_000);
-        assertEquals(8, bar.visibleShortcutCount());
-        assertEquals(0, bar.overflowCount());
-        assertFalse(bar.moreButtonVisible());
+            bar.fitToWidth(1_000);
+            assertEquals(8, bar.visibleShortcutCount());
+            assertEquals(0, bar.overflowCount());
+            assertFalse(bar.moreButtonVisible());
+        } finally {
+            UIManager.put("FeatherWand.zoom", previousZoom);
+        }
     }
 
     @Test
@@ -352,9 +358,14 @@ class HeaderShortcutTest {
                 UIManager.put("FeatherWand.zoom", 130);
                 menu.refreshTheme();
                 int side = Math.round(UiTokens.HEADER_CONTROL_HEIGHT * 1.3f);
+                int glyph = Math.round(HeaderShortcut.ICON_SIZE * 1.3f);
                 for (java.awt.Component button : menu.bar().getComponents()) {
                     assertEquals(new java.awt.Dimension(side, side), button.getPreferredSize());
                     assertEquals(new java.awt.Dimension(side, side), button.getMaximumSize());
+                    if (button instanceof javax.swing.AbstractButton abstractButton) {
+                        assertEquals(glyph, abstractButton.getIcon().getIconWidth());
+                        assertEquals(glyph, abstractButton.getIcon().getIconHeight());
+                    }
                 }
             } finally {
                 UIManager.put("FeatherWand.zoom", previous);
