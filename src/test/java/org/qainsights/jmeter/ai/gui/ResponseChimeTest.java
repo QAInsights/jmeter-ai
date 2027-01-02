@@ -55,6 +55,16 @@ class ResponseChimeTest {
     }
 
     @Test
+    void playOpensTheAudioDeviceOffTheCallingThread() throws Exception {
+        Thread worker = ChimeSound.FEATHER_TOUCH.play();
+
+        assertNotSame(Thread.currentThread(), worker);
+        assertTrue(worker.isDaemon(), "a chime must not keep JMeter running");
+        worker.join(5000);
+        assertFalse(worker.isAlive());
+    }
+
+    @Test
     void savedValueSelectsTheChimeAndUnknownValuesFallBack() {
         try (MockedStatic<AiConfig> config = mockStatic(AiConfig.class)) {
             config.when(() -> AiConfig.getProperty(ChimeSound.KEY, "feather-touch"))

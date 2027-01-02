@@ -128,7 +128,7 @@ final class PreferencesMenuBuilder {
     private static JMenu chimeSound(Component dialogParent, Path propertiesPath) {
         JMenu menu = new JMenu("Chime sound");
         menu.setIcon(SettingsIcon.CHIME);
-        menu.setToolTipText("The sound Response chime plays. Choosing one previews it");
+        menu.setToolTipText("Sound played when a response finishes. Choose one to preview it");
         ButtonGroup group = new ButtonGroup();
         for (ChimeSound sound : ChimeSound.values()) {
             JRadioButtonMenuItem item = new JRadioButtonMenuItem(sound.label);

@@ -46,24 +46,36 @@ enum ChimeSound {
         return ChimeSound.class.getResource("/org/qainsights/jmeter/ai/sound/" + value + ".wav");
     }
 
-    /** Plays without blocking; a machine that cannot play audio only logs the reason. */
-    void play() {
-        URL resource = resource();
-        if (resource == null) {
-            log.debug("Chime {} not found, falling back to system beep", value);
-            Toolkit.getDefaultToolkit().beep();
-            return;
-        }
-        try (AudioInputStream audio = AudioSystem.getAudioInputStream(resource)) {
-            Clip clip = AudioSystem.getClip();
-            // Release the audio line once the chime ends.
-            clip.addLineListener(event -> {
-                if (event.getType() == LineEvent.Type.STOP) {
-                    clip.close();
-                }
-            });
-            clip.open(audio);
-            clip.start();
+    /**
+     * Plays on a background thread, because opening an audio device can stall the event thread.
+     * A machine that cannot play audio only logs the reason. Returns the started thread.
+     */
+    Thread play() {
+        Thread thread = new Thread(this::playNow, "feather-wand-chime");
+        thread.setDaemon(true);
+        thread.start();
+        return thread;
+    }
+
+    private void playNow() {
+        try {
+            URL resource = resource();
+            if (resource == null) {
+                log.debug("Chime {} not found, falling back to system beep", value);
+                Toolkit.getDefaultToolkit().beep();
+                return;
+            }
+            try (AudioInputStream audio = AudioSystem.getAudioInputStream(resource)) {
+                Clip clip = AudioSystem.getClip();
+                // Release the audio line once the chime ends.
+                clip.addLineListener(event -> {
+                    if (event.getType() == LineEvent.Type.STOP) {
+                        clip.close();
+                    }
+                });
+                clip.open(audio);
+                clip.start();
+            }
         } catch (Exception e) {
             log.debug("Could not play response chime {}", value, e);
         }
