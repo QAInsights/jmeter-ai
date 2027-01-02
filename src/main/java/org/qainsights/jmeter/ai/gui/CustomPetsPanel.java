@@ -5,11 +5,14 @@ import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Window;
+import java.awt.event.HierarchyEvent;
 import java.awt.event.KeyEvent;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Predicate;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
@@ -20,12 +23,14 @@ import javax.swing.JPanel;
 import javax.swing.KeyStroke;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
+import javax.swing.SwingWorker;
 import javax.swing.UIManager;
 import org.qainsights.jmeter.ai.gui.ds.DsButton;
 import org.qainsights.jmeter.ai.gui.ds.DsCard;
 import org.qainsights.jmeter.ai.gui.ds.DsConfirm;
 import org.qainsights.jmeter.ai.gui.ds.DsDescription;
 import org.qainsights.jmeter.ai.gui.ds.DsMnemonics;
+import org.qainsights.jmeter.ai.gui.ds.DsPill;
 import org.qainsights.jmeter.ai.gui.ds.DsToast;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
@@ -47,6 +52,9 @@ final class CustomPetsPanel extends JPanel {
     private final DsButton create = new DsButton("Create a pet", DsButton.Kind.OUTLINED).compact();
     private final DsButton add = new DsButton("Add pet", DsButton.Kind.OUTLINED).compact();
     private final JPanel list = new JPanel();
+    /** The last look at each file, by path, so a row that is built again shows its picture at once. */
+    private final Map<String, PetPicture> pictures = new HashMap<>();
+    private SwingWorker<Void, Map.Entry<String, PetPicture>> check;
 
     /** {@code onChange} runs after a pet was added, edited or removed. */
     CustomPetsPanel(Component dialog, Path propertiesPath, Runnable onChange) {
@@ -92,6 +100,46 @@ final class CustomPetsPanel extends JPanel {
         list.setLayout(new BoxLayout(list, BoxLayout.Y_AXIS));
         add(list, BorderLayout.CENTER);
         refresh();
+        addHierarchyListener(event -> {
+            if ((event.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0 && isShowing()) {
+                checkFiles();
+            }
+        });
+    }
+
+    /** Reads the files in the background and shows a picture, or what is wrong, on each row. */
+    void checkFiles() {
+        if (check != null) {
+            check.cancel(false);
+        }
+        List<String> paths = CustomPets.load().stream().map(CustomPet::path).toList();
+        pictures.keySet().retainAll(paths);
+        check = new SwingWorker<>() {
+            @Override protected Void doInBackground() {
+                for (String path : paths) {
+                    if (isCancelled()) {
+                        break;
+                    }
+                    publish(Map.entry(path, PetPicture.load(path)));
+                }
+                return null;
+            }
+
+            @Override protected void process(List<Map.Entry<String, PetPicture>> checked) {
+                if (isCancelled()) {
+                    return;
+                }
+                for (Map.Entry<String, PetPicture> entry : checked) {
+                    pictures.put(entry.getKey(), entry.getValue());
+                    for (Component row : list.getComponents()) {
+                        if (row instanceof PetRow petRow && petRow.pet.path().equals(entry.getKey())) {
+                            petRow.show(entry.getValue());
+                        }
+                    }
+                }
+            }
+        };
+        check.execute();
     }
 
     private void addPet() {
@@ -160,6 +208,9 @@ final class CustomPetsPanel extends JPanel {
         list.revalidate();
         list.repaint();
         SettingsDialog.queueContentReflow(this);
+        if (isShowing()) {
+            checkFiles();
+        }
     }
 
     private static JComponent emptyState() {
@@ -208,6 +259,8 @@ final class CustomPetsPanel extends JPanel {
         final CustomPet pet;
         final DsButton edit = new DsButton("Edit", DsButton.Kind.OUTLINED).compact();
         final DsButton remove = new DsButton("Remove", DsButton.Kind.OUTLINED).compact();
+        private final PetPicture.Tile tile = new PetPicture.Tile(UiTokens.ICON_BUTTON_SIZE);
+        private final DsPill problem = new DsPill("", DsPill.Tone.WARNING);
         private final boolean divided;
 
         PetRow(CustomPet pet, boolean divided) {
@@ -218,7 +271,6 @@ final class CustomPetsPanel extends JPanel {
             setAlignmentX(Component.LEFT_ALIGNMENT);
             updateDivider();
             getAccessibleContext().setAccessibleName(pet.name());
-            getAccessibleContext().setAccessibleDescription(pet.path());
 
             Caption file = new Caption(shortPath(pet.path()), true);
             file.setToolTipText(pet.path());
@@ -226,6 +278,7 @@ final class CustomPetsPanel extends JPanel {
             words.setOpaque(false);
             words.add(new Caption(pet.name(), false), BorderLayout.NORTH);
             words.add(file, BorderLayout.CENTER);
+            add(tile, BorderLayout.WEST);
             add(words, BorderLayout.CENTER);
 
             edit.getAccessibleContext().setAccessibleName("Edit " + pet.name());
@@ -239,10 +292,30 @@ final class CustomPetsPanel extends JPanel {
             JPanel buttons = new JPanel();
             buttons.setOpaque(false);
             buttons.setLayout(new BoxLayout(buttons, BoxLayout.X_AXIS));
+            problem.setAlignmentY(CENTER_ALIGNMENT);
+            edit.setAlignmentY(CENTER_ALIGNMENT);
+            remove.setAlignmentY(CENTER_ALIGNMENT);
+            buttons.add(problem);
+            buttons.add(Box.createHorizontalStrut(UiTokens.SPACE_2));
             buttons.add(edit);
             buttons.add(Box.createHorizontalStrut(UiTokens.SPACE_2));
             buttons.add(remove);
             add(buttons, BorderLayout.EAST);
+            show(pictures.get(pet.path()));
+        }
+
+        /** {@code picture} is null until the file was read once. */
+        private void show(PetPicture picture) {
+            tile.show(picture);
+            String reason = picture == null ? null : picture.reason();
+            problem.setText(reason == null ? "" : picture.problem());
+            problem.setToolTipText(reason);
+            problem.setVisible(reason != null);
+            getAccessibleContext().setAccessibleDescription(reason == null ? pet.path() : reason);
+            // Focus lands on the buttons, so Edit, which fixes it, says what is wrong.
+            edit.getAccessibleContext().setAccessibleDescription(reason);
+            revalidate();
+            repaint();
         }
 
         @Override public Dimension getMaximumSize() {

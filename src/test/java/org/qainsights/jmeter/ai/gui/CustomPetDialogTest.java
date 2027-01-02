@@ -6,6 +6,8 @@ import java.awt.GraphicsEnvironment;
 import java.awt.event.KeyEvent;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.concurrent.Callable;
+import java.util.concurrent.TimeUnit;
 import javax.swing.JButton;
 import javax.swing.SwingUtilities;
 import org.junit.jupiter.api.AfterEach;
@@ -107,6 +109,40 @@ class CustomPetDialogTest {
             dialog.dispose();
             return null;
         });
+    }
+
+    @Test
+    void should_previewThePet_when_theFileIsChosenOrReplaced() throws Exception {
+        String path = pets.atlas("hex.png");
+        CustomPetDialog dialog = PetFixture.onEdt(() -> CustomPetDialog.forNew(null, pets.properties, "custom"));
+        try {
+            assertNull(dialog.preview().image());
+            setFile(dialog, path);
+            await(() -> dialog.preview().image() != null);
+            setFile(dialog, directory.resolve("none.png").toString());
+            await(() -> dialog.preview().image() == null);
+            assertEquals("", dialog.errorText(), "problems are shown on Save, not while typing");
+        } finally {
+            PetFixture.onEdt(() -> {
+                dialog.dispose();
+                return null;
+            });
+        }
+    }
+
+    private static void setFile(CustomPetDialog dialog, String path) throws Exception {
+        PetFixture.onEdt(() -> {
+            dialog.fileInput().setText(path);
+            return null;
+        });
+    }
+
+    private static void await(Callable<Boolean> condition) throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+        while (!PetFixture.onEdt(condition)) {
+            assertTrue(System.nanoTime() < deadline, "the preview did not change in time");
+            Thread.sleep(20);
+        }
     }
 
     @Test

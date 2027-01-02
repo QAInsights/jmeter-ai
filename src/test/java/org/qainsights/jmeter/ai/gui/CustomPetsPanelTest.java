@@ -3,9 +3,12 @@ package org.qainsights.jmeter.ai.gui;
 import java.awt.Component;
 import java.awt.Container;
 import java.awt.event.KeyEvent;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import javax.swing.AbstractButton;
 import javax.swing.JButton;
@@ -19,6 +22,8 @@ import org.junit.jupiter.api.io.TempDir;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mockStatic;
 
@@ -93,7 +98,7 @@ class CustomPetsPanelTest {
         assertEquals("", pets.onDisk("jmeter.pet.custom.name"));
         assertEquals(kept, pets.live("jmeter.pet.custom2.path"));
         assertEquals(1, changes.get());
-        assertTrue(java.nio.file.Files.exists(directory.resolve("hex.png")), "the user's file is never touched");
+        assertTrue(Files.exists(directory.resolve("hex.png")), "the user's file is never touched");
     }
 
     @Test
@@ -133,6 +138,58 @@ class CustomPetsPanelTest {
             }
             return null;
         });
+    }
+
+    @Test
+    void should_showAPictureOrTheProblem_when_theFilesWereRead() throws Exception {
+        pets.saved("custom", "Hex");
+        String gone = pets.saved("custom2", "Rover");
+        Files.delete(Path.of(gone));
+        Path bad = Path.of(pets.saved("custom3", "Pixel"));
+        Files.writeString(bad, "not a png");
+        CustomPetsPanel panel = panel(true);
+        assertFalse(text(panel).contains(PetPicture.MISSING), "nothing is claimed before the files were read");
+
+        PetFixture.onEdt(() -> {
+            panel.checkFiles();
+            return null;
+        });
+        await(() -> text(panel).contains(PetPicture.MISSING) && text(panel).contains(PetPicture.UNUSABLE));
+
+        List<PetPicture.Tile> tiles = tiles(panel);
+        assertNotNull(tiles.get(0).image());
+        assertNull(tiles.get(1).image());
+        assertNull(tiles.get(2).image());
+        assertNull(button(panel, "Edit Hex").getAccessibleContext().getAccessibleDescription());
+        assertEquals("Pet atlas file does not exist: " + gone,
+                button(panel, "Edit Rover").getAccessibleContext().getAccessibleDescription());
+        assertEquals("Pet atlas must be a PNG image: " + bad,
+                button(panel, "Edit Pixel").getAccessibleContext().getAccessibleDescription());
+
+        click(panel, "Remove Rover");
+        assertNotNull(tiles(panel).get(0).image(), "the rows that stay keep their pictures");
+        assertTrue(text(panel).contains(PetPicture.UNUSABLE));
+        assertFalse(text(panel).contains(PetPicture.MISSING));
+    }
+
+    private static void await(Callable<Boolean> condition) throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+        while (!PetFixture.onEdt(condition)) {
+            assertTrue(System.nanoTime() < deadline, "the files were not read in time");
+            Thread.sleep(20);
+        }
+    }
+
+    private static List<PetPicture.Tile> tiles(Container root) {
+        List<PetPicture.Tile> found = new ArrayList<>();
+        for (Component child : root.getComponents()) {
+            if (child instanceof PetPicture.Tile tile) {
+                found.add(tile);
+            } else if (child instanceof Container container) {
+                found.addAll(tiles(container));
+            }
+        }
+        return found;
     }
 
     @Test
@@ -176,6 +233,9 @@ class CustomPetsPanelTest {
     private static String text(Container root) {
         StringBuilder text = new StringBuilder();
         for (Component child : root.getComponents()) {
+            if (!child.isVisible()) {
+                continue;
+            }
             if (child instanceof JLabel label) {
                 text.append(label.getText()).append('\n');
             } else if (child instanceof JTextComponent area) {
