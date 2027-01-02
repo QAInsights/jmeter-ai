@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.stream.Stream;
 import javax.swing.JComponent;
 import javax.swing.JFileChooser;
 import javax.swing.filechooser.FileNameExtensionFilter;
@@ -34,7 +35,8 @@ final class PetSettings {
     }
 
     static List<SettingsDialog.Setting> rows(Component dialog, Path propertiesPath) {
-        String[] pets = PetConfig.ALLOWED_PETS.toArray(String[]::new);
+        String[] pets = Stream.concat(PetConfig.BUILT_IN_PETS.stream(), Stream.of(PetConfig.CUSTOM_PET))
+                .toArray(String[]::new);
 
         PlaceholderTextField scale = SettingsControls.decimalField(dialog, propertiesPath,
                 SCALE_KEY, String.valueOf(PetConfig.DEFAULT_SCALE),

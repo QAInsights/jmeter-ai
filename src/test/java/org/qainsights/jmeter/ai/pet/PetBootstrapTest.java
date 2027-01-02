@@ -2,7 +2,6 @@ package org.qainsights.jmeter.ai.pet;
 
 import java.awt.GraphicsEnvironment;
 import java.io.IOException;
-import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import javax.imageio.ImageIO;
@@ -128,7 +127,7 @@ class PetBootstrapTest {
         PetAnimator before = PetBootstrap.animator();
         PetTestMonitor monitor = sharedMonitor();
         monitor.testStarted();
-        Map<String, String> savedProperties = petPropertySnapshot();
+        Map<String, String> savedProperties = PetTestSupport.petProperties();
         try {
             org.apache.jmeter.util.JMeterUtils.setProperty("jmeter.pet.enable", "true");
             org.apache.jmeter.util.JMeterUtils.setProperty("jmeter.pet.name", "glim");
@@ -143,7 +142,7 @@ class PetBootstrapTest {
             monitor.retire();
             monitor.testEnded();
             PetBootstrap.resetForTest();
-            restorePetProperties(savedProperties);
+            PetTestSupport.restore(savedProperties);
         }
     }
 
@@ -160,7 +159,7 @@ class PetBootstrapTest {
         assertTrue(PetBootstrap.start(PetConfig.parse("true", "custom", "1.0", "/missing/old-atlas.png"),
                 config -> PetTestSupport.uniformSheet(4)));
         PetAnimator before = PetBootstrap.animator();
-        Map<String, String> savedProperties = petPropertySnapshot();
+        Map<String, String> savedProperties = PetTestSupport.petProperties();
         try {
             org.apache.jmeter.util.JMeterUtils.setProperty("jmeter.pet.enable", "true");
             org.apache.jmeter.util.JMeterUtils.setProperty("jmeter.pet.name", "custom");
@@ -173,8 +172,47 @@ class PetBootstrapTest {
                     "a custom atlas path change replaces the live pet without a restart");
         } finally {
             PetBootstrap.resetForTest();
-            restorePetProperties(savedProperties);
+            PetTestSupport.restore(savedProperties);
         }
+    }
+
+    @Test
+    void should_restartOnlyForTheActivePet_when_severalCustomPetsAreSaved() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        Map<String, String> savedProperties = PetTestSupport.petProperties();
+        String first = atlas("first.png", 3);
+        String second = atlas("second.png", 4);
+        PetBootstrap.resetForTest();
+        try {
+            org.apache.jmeter.util.JMeterUtils.setProperty("jmeter.pet.enable", "true");
+            org.apache.jmeter.util.JMeterUtils.setProperty("jmeter.pet.scale", "1.0");
+            org.apache.jmeter.util.JMeterUtils.setProperty("jmeter.pet.name", "custom2");
+            org.apache.jmeter.util.JMeterUtils.setProperty("jmeter.pet.custom.path", first);
+            org.apache.jmeter.util.JMeterUtils.setProperty("jmeter.pet.custom2.path", second);
+            PetBootstrap.applyConfig();
+            PetAnimator running = PetBootstrap.animator();
+            assertNotNull(running);
+
+            org.apache.jmeter.util.JMeterUtils.setProperty("jmeter.pet.custom.path", "");
+            org.apache.jmeter.util.JMeterUtils.setProperty("jmeter.pet.custom2.name", "Rover");
+            org.apache.jmeter.util.JMeterUtils.setProperty("jmeter.pet.custom3.path", first);
+            PetBootstrap.applyConfig();
+            assertSame(running, PetBootstrap.animator(), "other pets and names leave the live pet alone");
+
+            org.apache.jmeter.util.JMeterUtils.setProperty("jmeter.pet.name", "custom3");
+            PetBootstrap.applyConfig();
+            assertNotNull(PetBootstrap.animator());
+            assertNotSame(running, PetBootstrap.animator(), "picking another custom pet replaces it");
+        } finally {
+            PetBootstrap.resetForTest();
+            PetTestSupport.restore(savedProperties);
+        }
+    }
+
+    private String atlas(String name, int frames) throws IOException {
+        java.nio.file.Path file = tempDir.resolve(name);
+        assertTrue(ImageIO.write(PetTestSupport.uniformAtlas(frames), "png", file.toFile()));
+        return file.toString();
     }
 
     @Test
@@ -185,7 +223,7 @@ class PetBootstrapTest {
             org.apache.jmeter.util.JMeterUtils.loadJMeterProperties(props.toString());
         }
         PetBootstrap.resetForTest();
-        Map<String, String> savedProperties = petPropertySnapshot();
+        Map<String, String> savedProperties = PetTestSupport.petProperties();
         try {
             org.apache.jmeter.util.JMeterUtils.setProperty("jmeter.pet.enable", "true");
             org.apache.jmeter.util.JMeterUtils.setProperty("jmeter.pet.name", "custom");
@@ -204,7 +242,7 @@ class PetBootstrapTest {
             }
         } finally {
             PetBootstrap.resetForTest();
-            restorePetProperties(savedProperties);
+            PetTestSupport.restore(savedProperties);
         }
     }
 
@@ -221,7 +259,7 @@ class PetBootstrapTest {
         assertTrue(PetBootstrap.start(PetConfig.parse("true", "custom", "1.0", atlas.toString()),
                 config -> PetTestSupport.uniformSheet(4)));
         PetAnimator before = PetBootstrap.animator();
-        Map<String, String> savedProperties = petPropertySnapshot();
+        Map<String, String> savedProperties = PetTestSupport.petProperties();
         try {
             assertTrue(ImageIO.write(PetTestSupport.atlasWithFrameCounts(3, 3, 3, 3, 0, 3, 3, 3, 3),
                     "png", atlas.toFile()));
@@ -241,7 +279,7 @@ class PetBootstrapTest {
             }
         } finally {
             PetBootstrap.resetForTest();
-            restorePetProperties(savedProperties);
+            PetTestSupport.restore(savedProperties);
         }
     }
 
@@ -259,7 +297,7 @@ class PetBootstrapTest {
         PetBootstrap.setChatBusy(true);
         PetTestMonitor monitor = sharedMonitor();
         monitor.testStarted();
-        Map<String, String> savedProperties = petPropertySnapshot();
+        Map<String, String> savedProperties = PetTestSupport.petProperties();
         try {
             org.apache.jmeter.util.JMeterUtils.setProperty("jmeter.pet.enable", "true");
             org.apache.jmeter.util.JMeterUtils.setProperty("jmeter.pet.name", "glim");
@@ -276,27 +314,8 @@ class PetBootstrapTest {
             assertFalse(after.isChatBusy(), "the finish callback reaches the replacement animator");
         } finally {
             PetBootstrap.resetForTest();
-            restorePetProperties(savedProperties);
+            PetTestSupport.restore(savedProperties);
         }
-    }
-
-    private static Map<String, String> petPropertySnapshot() {
-        Map<String, String> saved = new LinkedHashMap<>();
-        for (String key : new String[] {
-                "jmeter.pet.enable", "jmeter.pet.name", "jmeter.pet.scale", PetConfig.CUSTOM_PATH_PROPERTY}) {
-            saved.put(key, org.apache.jmeter.util.JMeterUtils.getProperty(key));
-        }
-        return saved;
-    }
-
-    private static void restorePetProperties(Map<String, String> saved) {
-        saved.forEach((key, value) -> {
-            if (value == null) {
-                org.apache.jmeter.util.JMeterUtils.getJMeterProperties().remove(key);
-            } else {
-                org.apache.jmeter.util.JMeterUtils.setProperty(key, value);
-            }
-        });
     }
 
     private static PetTestMonitor sharedMonitor() throws Exception {

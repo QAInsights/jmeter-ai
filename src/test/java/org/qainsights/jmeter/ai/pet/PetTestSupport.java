@@ -3,6 +3,13 @@ package org.qainsights.jmeter.ai.pet;
 import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.apache.jmeter.util.JMeterUtils;
 
 /**
  * Shared helpers for pet tests: builds small synthetic spritesheet atlases with a
@@ -52,5 +59,36 @@ final class PetTestSupport {
         } catch (java.io.IOException e) {
             throw new AssertionError(e);
         }
+    }
+
+    /** The current value of every pet property, loading empty JMeter properties when there are none. */
+    static Map<String, String> petProperties() {
+        if (JMeterUtils.getJMeterProperties() == null) {
+            try {
+                Path props = Files.createTempFile("pet", ".properties");
+                props.toFile().deleteOnExit();
+                JMeterUtils.loadJMeterProperties(props.toString());
+            } catch (java.io.IOException e) {
+                throw new AssertionError(e);
+            }
+        }
+        List<String> keys = new ArrayList<>(List.of("jmeter.pet.enable", "jmeter.pet.name", "jmeter.pet.scale"));
+        for (String id : CustomPets.IDS) {
+            keys.add(CustomPets.pathKey(id));
+            keys.add(CustomPets.nameKey(id));
+        }
+        Map<String, String> saved = new LinkedHashMap<>();
+        keys.forEach(key -> saved.put(key, JMeterUtils.getProperty(key)));
+        return saved;
+    }
+
+    static void restore(Map<String, String> saved) {
+        saved.forEach((key, value) -> {
+            if (value == null) {
+                JMeterUtils.getJMeterProperties().remove(key);
+            } else {
+                JMeterUtils.setProperty(key, value);
+            }
+        });
     }
 }
