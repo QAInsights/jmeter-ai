@@ -117,17 +117,6 @@ class WorkspaceThemeTest {
         assertEquals(theme.takesAccent(), !first.equals(UIManager.getColor("FeatherWand.accent")));
     }
 
-    @Test
-    void listsEveryStudioThemeOnceInItsMode() {
-        assertEquals(8, WorkspaceTheme.choices(false).size());
-        assertEquals(21, WorkspaceTheme.choices(true).size());
-        for (boolean dark : new boolean[]{false, true}) {
-            var ids = new HashSet<String>();
-            WorkspaceTheme.choices(dark).forEach(theme -> assertTrue(ids.add(theme.id), theme.id));
-            assertTrue(WorkspaceTheme.choices(dark).get(0).takesAccent());
-        }
-    }
-
     @ParameterizedTest
     @EnumSource(WorkspaceTheme.class)
     void scrollThumbIsEasyToSeeAndGrowsStronger(WorkspaceTheme theme) throws Exception {
@@ -140,6 +129,17 @@ class WorkspaceThemeTest {
                 assertTrue(rest >= 1.8 && hover >= 2.9 && drag >= 4.5 && rest < hover && hover < drag,
                         theme.id + " is " + rest + ", " + hover + ", " + drag);
             }
+        }
+    }
+
+    @Test
+    void listsEveryStudioThemeOnceInItsMode() {
+        assertEquals(8, WorkspaceTheme.choices(false).size());
+        assertEquals(21, WorkspaceTheme.choices(true).size());
+        for (boolean dark : new boolean[]{false, true}) {
+            var ids = new HashSet<String>();
+            WorkspaceTheme.choices(dark).forEach(theme -> assertTrue(ids.add(theme.id), theme.id));
+            assertTrue(WorkspaceTheme.choices(dark).get(0).takesAccent());
         }
     }
 
