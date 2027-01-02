@@ -166,6 +166,9 @@ class DsHoverCardTest {
                 assertTrue(inside.contains(bounds), pill.getText() + " at " + bounds + " in " + inside);
                 assertEquals(pill.getPreferredSize().width, pill.getWidth());
             }
+            assertTrue(list.card.getWidth() <= Math.round(DsHoverCard.MAX_WIDTH * UiTokens.zoom()));
+            assertTrue(pills.stream().map(pill -> SwingUtilities.convertRectangle(
+                    pill.getParent(), pill.getBounds(), list.card).y).distinct().count() > 1);
         });
     }
 
