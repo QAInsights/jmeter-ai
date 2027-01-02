@@ -189,10 +189,24 @@ class ChaosTestDialogTest {
         assertTrue(timeout.hasDetails());
 
         ChaosErrorSummary missingBinary = ChaosErrorSummary.summarize(
-                "Cannot run program \"kubectl\": executable file not found in $PATH", "");
+                "Could not start 'kubectl'. Check that it is installed and on your PATH.",
+                "", ChaosErrorSummary.Source.CLUSTER, "");
         assertTrue(missingBinary.summary().contains("kubectl was not found"));
         assertTrue(missingBinary.clusterUnreachable());
         assertTrue(missingBinary.hasDetails());
+
+        ChaosErrorSummary customKubectlMissing = ChaosErrorSummary.summarize(
+                "Could not start '/opt/tools/k8s'. Check that it is installed and on your PATH.",
+                "", ChaosErrorSummary.Source.CLUSTER, "/opt/tools/k8s");
+        assertTrue(customKubectlMissing.summary().contains("kubectl was not found"));
+        assertTrue(customKubectlMissing.clusterUnreachable());
+
+        ChaosErrorSummary jmeterLaunchFailure = ChaosErrorSummary.summarize(
+                "Cannot run program \"jmeter-server\": executable file not found in $PATH",
+                "staging", ChaosErrorSummary.Source.GENERAL, "");
+        assertFalse(jmeterLaunchFailure.summary().contains("kubectl"),
+                "Non-kubectl launch failures must not be mislabeled as missing kubectl");
+        assertFalse(jmeterLaunchFailure.clusterUnreachable());
 
         ChaosErrorSummary auth = ChaosErrorSummary.summarize(
                 "Could not list the pods: error: You must be logged in to the server (Unauthorized)", "staging");

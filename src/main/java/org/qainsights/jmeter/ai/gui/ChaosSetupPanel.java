@@ -793,6 +793,7 @@ final class ChaosSetupPanel extends JPanel {
         totalDurationPill.setToolTipText("Estimated run time: " + ChaosReview.clock(totalSec)
                 + " (JMeter plan needs at least " + ChaosReview.clock(neededSec) + " including cluster wait)");
         phasePreviewBar.setDurations(warmSec, baseSec, faultSec * levelCount, recSec * levelCount);
+        updateBottomPairLayout();
     }
 
     private static int parseBoundedInt(JTextField field, String name, int min, int max) {

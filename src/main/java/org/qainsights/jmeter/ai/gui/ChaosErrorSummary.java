@@ -10,6 +10,11 @@ import java.util.regex.Pattern;
  */
 record ChaosErrorSummary(String summary, String details, boolean clusterUnreachable) {
 
+    enum Source {
+        CLUSTER,
+        GENERAL
+    }
+
     private static final int MAX_INLINE_LENGTH = 110;
     private static final int TRUNCATE_LENGTH = 96;
     private static final Pattern KLOG_PREFIX = Pattern.compile("^[EWI]\\d{4}\\s+\\d{2}:\\d{2}:\\d{2}\\.\\d+\\s+.*");
@@ -20,6 +25,10 @@ record ChaosErrorSummary(String summary, String details, boolean clusterUnreacha
     }
 
     static ChaosErrorSummary summarize(String raw, String context) {
+        return summarize(raw, context, Source.GENERAL, "");
+    }
+
+    static ChaosErrorSummary summarize(String raw, String context, Source source, String kubectlExecutable) {
         if (raw == null) {
             return new ChaosErrorSummary("", "", false);
         }
@@ -30,9 +39,8 @@ record ChaosErrorSummary(String summary, String details, boolean clusterUnreacha
         String ctx = context == null ? "" : context.trim();
         String lower = trimmed.toLowerCase(Locale.ROOT);
 
-        // 1. Missing kubectl executable
-        if (containsAny(lower, "executable file not found", "cannot run program")
-                || (lower.contains("kubectl") && lower.contains("no such file or directory"))) {
+        // 1. Missing kubectl executable (restricted to kubectl-originated errors or explicit kubectl mentions)
+        if (isMissingKubectl(lower, source, kubectlExecutable)) {
             return new ChaosErrorSummary(
                     "kubectl was not found. Configure the kubectl path in Settings \u2192 Chaos Test.",
                     trimmed, true);
@@ -91,6 +99,21 @@ record ChaosErrorSummary(String summary, String details, boolean clusterUnreacha
             compact = compact + " (+" + (nonEmptyLines.size() - 1) + " more)";
         }
         return new ChaosErrorSummary(compact, trimmed, false);
+    }
+
+    private static boolean isMissingKubectl(String lower, Source source, String kubectlExecutable) {
+        String configured = kubectlExecutable == null ? "" : kubectlExecutable.trim().toLowerCase(Locale.ROOT);
+        boolean mentionsKubectl = lower.contains("kubectl")
+                || (!configured.isEmpty() && lower.contains(configured));
+
+        // DefaultCliProcessRunner format: "Could not start '<executable>'. Check that it is installed and on your PATH."
+        if (lower.contains("could not start '") && lower.contains("check that it is installed and on your path")) {
+            return source == Source.CLUSTER || mentionsKubectl;
+        }
+        if (containsAny(lower, "executable file not found", "cannot run program", "no such file or directory")) {
+            return mentionsKubectl;
+        }
+        return false;
     }
 
     private static String reachabilityCause(String lower) {
