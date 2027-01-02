@@ -638,22 +638,19 @@ final class CommandPalette extends JDialog {
         Window owner = anchor instanceof Window window ? window : SwingUtilities.getWindowAncestor(anchor);
         CommandPalette palette = new CommandPalette(
                 owner, commands, unifiedMode, style, openMode, animateBorder, askAiHandler);
-        Point origin = anchor != null && anchor.isShowing() ? anchor.getLocationOnScreen() : new Point();
-        int knownAnchorWidth = anchor != null && anchor.getWidth() > 0 ? anchor.getWidth() : 0;
-        // The anchor may be a narrow panel (the chat side panel opens Super Key too), so the JMeter
-        // window limits the width and the anchor only decides where the palette sits.
-        int windowWidth = owner != null && owner.getWidth() > 0 ? owner.getWidth() : knownAnchorWidth;
-        int width = paletteWidth(palette.superKeyWidth, UiTokens.zoom(), palette.rootSurface.extraPadding(), windowWidth);
-        int anchorWidth = knownAnchorWidth > 0 ? knownAnchorWidth : width + 40;
-        int anchorHeight = anchor != null && anchor.getHeight() > 0 ? anchor.getHeight() : 720;
+        // Super Key sits in the middle of the JMeter window wherever it is opened from (the chat side
+        // panel opens it too). The plain palette keeps following the component that opened it.
+        Component placeOn = unifiedMode && owner != null ? owner : anchor;
+        Point origin = placeOn != null && placeOn.isShowing() ? placeOn.getLocationOnScreen() : new Point();
+        int knownPlaceWidth = placeOn != null && placeOn.getWidth() > 0 ? placeOn.getWidth() : 0;
+        int width = paletteWidth(palette.superKeyWidth, UiTokens.zoom(), palette.rootSurface.extraPadding(), knownPlaceWidth);
+        int anchorWidth = knownPlaceWidth > 0 ? knownPlaceWidth : width + 40;
+        int anchorHeight = placeOn != null && placeOn.getHeight() > 0 ? placeOn.getHeight() : 720;
         int height = palette.getPreferredSize().height;
         palette.setSize(width, height);
         palette.lastAppliedHeight = height;
         palette.applyWindowClip();
         int x = origin.x + (anchorWidth - width) / 2;
-        if (owner != null && owner.isShowing() && anchor != null && anchor.isShowing()) {
-            x = keepInsideWindow(x, width, owner.getLocationOnScreen().x, owner.getWidth());
-        }
         int y = unifiedMode
                 ? origin.y + Math.max(UiTokens.SPACE_6, (anchorHeight - height) / 2)
                 : origin.y + UiTokens.SPACE_8 * 2;
@@ -1302,19 +1299,6 @@ final class CommandPalette extends JDialog {
             width = Math.min(width, Math.max(300, anchorWidth - 2 * UiTokens.SPACE_4));
         }
         return width;
-    }
-
-    /**
-     * Moves a palette centered on a narrow anchor back inside its JMeter window, keeping
-     * {@code UiTokens.SPACE_4} free on each side where the window is wide enough.
-     */
-    static int keepInsideWindow(int x, int width, int windowX, int windowWidth) {
-        int min = windowX + UiTokens.SPACE_4;
-        int max = windowX + windowWidth - UiTokens.SPACE_4 - width;
-        if (max < min) {
-            return windowX + (windowWidth - width) / 2;
-        }
-        return Math.max(min, Math.min(x, max));
     }
 
     static final class HighlightedLabel extends JLabel {
