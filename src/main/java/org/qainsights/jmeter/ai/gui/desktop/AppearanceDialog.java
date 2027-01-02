@@ -62,6 +62,7 @@ final class AppearanceDialog extends DsDialog {
             // After the new look and feel, which resets the sample's colors.
             sample.preview(selection());
             fit(usableScreen());
+            keepOnScreen();
             if (focus != null && focus.isShowing()) focus.requestFocusInWindow();
         });
         previewTimer.setRepeats(false);
@@ -151,12 +152,12 @@ final class AppearanceDialog extends DsDialog {
         // Centering ignores the taskbar. This listener runs after the one that centers.
         addWindowListener(new WindowAdapter() {
             @Override public void windowOpened(WindowEvent event) {
-                keepOn(usableScreen());
+                keepOnScreen();
             }
         });
     }
 
-    /** Pack, but keep Apply on screen. The sample gives up lines first, then the dialog moves up. */
+    /** Pack, but no taller than the screen while the sample still has lines to give up. */
     void fit(Rectangle screen) {
         pack();
         int excess = getHeight() - screen.height;
@@ -164,11 +165,10 @@ final class AppearanceDialog extends DsDialog {
             sample.shorten(excess);
             pack();
         }
-        if (isShowing()) keepOn(screen);
     }
 
-    private void keepOn(Rectangle screen) {
-        setLocation(getX(), yOnScreen(getY(), getHeight(), screen));
+    private void keepOnScreen() {
+        setLocation(getX(), yOnScreen(getY(), getHeight(), usableScreen()));
     }
 
     /** Move only as far as needed to show the bottom edge. The top edge wins when both can't fit. */
