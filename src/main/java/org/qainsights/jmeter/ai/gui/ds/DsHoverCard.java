@@ -164,6 +164,11 @@ public final class DsHoverCard extends JPanel {
         return host != null;
     }
 
+    /** Whether the card is open, or about to open, for this row. */
+    public boolean isOfferedFor(JComponent row) {
+        return this.row == row;
+    }
+
     /** Whether the card is open for this row. */
     public boolean isOpenFor(JComponent row) {
         return isOpen() && this.row == row;

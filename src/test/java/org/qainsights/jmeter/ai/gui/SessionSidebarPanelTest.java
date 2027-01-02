@@ -330,6 +330,11 @@ class SessionSidebarPanelTest {
             });
             waitUntil(() -> card(frame) != null);
             SwingUtilities.invokeAndWait(() -> {
+                card(frame).dismiss(); // as a short scroll does
+                mouse(rows(frame.getContentPane()).get(0), java.awt.event.MouseEvent.MOUSE_MOVED);
+            });
+            waitUntil(() -> card(frame) != null);
+            SwingUtilities.invokeAndWait(() -> {
                 DsHoverCard card = card(frame);
                 assertEquals("Pinned fix", find(card, javax.swing.JTextArea.class).getText());
                 assertNotNull(findPillWithText(card, "Fix"));
@@ -339,6 +344,8 @@ class SessionSidebarPanelTest {
                 javax.swing.JComponent row = rows(frame.getContentPane()).get(0);
                 mouse(row, java.awt.event.MouseEvent.MOUSE_PRESSED);
                 assertNull(card(frame));
+                mouse(row, java.awt.event.MouseEvent.MOUSE_MOVED);
+                assertFalse(card.isOfferedFor(row), "a click keeps it closed");
                 mouse(row, java.awt.event.MouseEvent.MOUSE_CLICKED);
                 assertEquals("s1", selected.get());
             });
@@ -450,8 +457,8 @@ class SessionSidebarPanelTest {
     }
 
     private static void mouse(javax.swing.JComponent target, int id) {
-        int button = id == java.awt.event.MouseEvent.MOUSE_ENTERED
-                ? java.awt.event.MouseEvent.NOBUTTON : java.awt.event.MouseEvent.BUTTON1;
+        int button = id == java.awt.event.MouseEvent.MOUSE_PRESSED || id == java.awt.event.MouseEvent.MOUSE_CLICKED
+                ? java.awt.event.MouseEvent.BUTTON1 : java.awt.event.MouseEvent.NOBUTTON;
         target.dispatchEvent(new java.awt.event.MouseEvent(target, id, System.currentTimeMillis(), 0, 20, 8,
                 button == 0 ? 0 : 1, false, button));
     }

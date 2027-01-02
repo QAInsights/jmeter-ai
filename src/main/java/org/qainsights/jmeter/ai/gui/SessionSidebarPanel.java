@@ -1036,6 +1036,8 @@ final class SessionSidebarPanel extends JPanel {
         /** False when the list already names the chat's test plan above the row. */
         private final boolean namePlan;
         boolean hovered;
+        /** A click, a menu or Escape closed the card, so it stays closed until the mouse comes back. */
+        private boolean cardDeclined;
 
         ChatRow(SessionSummary summary, boolean namePlan) {
             super(new BorderLayout());
@@ -1058,6 +1060,15 @@ final class SessionSidebarPanel extends JPanel {
                 @Override
                 public void focusLost(FocusEvent e) {
                     hideDetails();
+                }
+            });
+            addMouseMotionListener(new MouseAdapter() {
+                @Override
+                public void mouseMoved(MouseEvent e) {
+                    // A short scroll closes the card but can leave the mouse on the same row.
+                    if (hovered && !cardDeclined && isFocusable() && !detailsCard.isOfferedFor(ChatRow.this)) {
+                        showDetails();
+                    }
                 }
             });
             getInputMap().put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), "hideDetails");
@@ -1135,10 +1146,12 @@ final class SessionSidebarPanel extends JPanel {
         }
 
         final void showDetails() {
+            cardDeclined = false;
             detailsCard.offer(this, this::details);
         }
 
         final void hideDetails() {
+            cardDeclined = hovered;
             detailsCard.leave(this);
         }
 
@@ -1547,7 +1560,7 @@ final class SessionSidebarPanel extends JPanel {
             add(moreBtn, BorderLayout.EAST);
             fixHeight();
 
-            installMouseRecursive(this, new MouseAdapter() {
+            MouseAdapter mouse = new MouseAdapter() {
                 @Override public void mouseEntered(MouseEvent e) { setHovered(true); }
                 @Override public void mouseExited(MouseEvent e) { mouseLeft(e); }
                 @Override public void mousePressed(MouseEvent e) {
@@ -1561,7 +1574,9 @@ final class SessionSidebarPanel extends JPanel {
                         showTrashMenu(summary, e.getComponent(), e.getX(), e.getY());
                     }
                 }
-            });
+            };
+            addMouseListener(mouse);
+            moreBtn.addMouseListener(mouse);
             addKeyListener(new KeyAdapter() {
                 @Override
                 public void keyPressed(KeyEvent e) {
