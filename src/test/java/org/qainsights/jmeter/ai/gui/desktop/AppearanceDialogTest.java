@@ -122,32 +122,29 @@ class AppearanceDialogTest {
             try {
                 var sample = only(dialog, CodeSample.class);
                 int line = only(sample, RSyntaxTextArea.class).getLineHeight();
-                var tall = new Rectangle(0, 0, 4000, 4000);
-                // The constructor fits the real display, which can be short too.
-                sample.preview(Appearance.defaults(false));
-                dialog.fit(tall);
-                int full = dialog.getHeight();
-
-                dialog.fit(new Rectangle(0, 0, 4000, full));
-                assertEquals(full, dialog.getHeight());
-
-                sample.preview(Appearance.defaults(false));
-                dialog.fit(new Rectangle(0, 0, 4000, full - line - 1));
-                assertEquals(full - 2 * line, dialog.getHeight());
-                assertTrue(sample.isVisible());
-
-                sample.preview(Appearance.defaults(false));
-                dialog.fit(new Rectangle(0, 0, 4000, 300));
+                int full = fitted(dialog, sample, 4000);
+                int withoutSample = fitted(dialog, sample, 300);
                 assertFalse(sample.isVisible());
 
-                sample.preview(Appearance.defaults(false));
-                dialog.fit(tall);
-                assertTrue(sample.isVisible());
-                assertEquals(full, dialog.getHeight());
+                // Every step starts from a different height, like a zoom change does.
+                for (int lost : new int[]{0, 2, 4, 1, 3}) {
+                    assertEquals(full - lost * line, fitted(dialog, sample, full - lost * line), lost + " lines");
+                    assertTrue(sample.isVisible());
+                }
+                assertEquals(full - 2 * line, fitted(dialog, sample, full - line - 1));
+                assertEquals(withoutSample, fitted(dialog, sample, withoutSample));
+                assertEquals(full, fitted(dialog, sample, 4000));
             } finally {
                 dialog.dispose();
             }
         });
+    }
+
+    /** The height the dialog asks for. X11 can still report an earlier size right after packing. */
+    private static int fitted(AppearanceDialog dialog, CodeSample sample, int screenHeight) {
+        sample.preview(Appearance.defaults(false));
+        dialog.fit(new Rectangle(0, 0, 4000, screenHeight));
+        return dialog.getPreferredSize().height;
     }
 
     @Test

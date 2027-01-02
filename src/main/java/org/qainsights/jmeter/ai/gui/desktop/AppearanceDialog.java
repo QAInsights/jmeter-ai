@@ -159,12 +159,19 @@ final class AppearanceDialog extends DsDialog {
 
     /** Pack, but no taller than the screen while the sample still has lines to give up. */
     void fit(Rectangle screen) {
-        pack();
-        int excess = getHeight() - screen.height;
+        measureAgain();
+        int excess = getPreferredSize().height - screen.height;
         if (excess > 0) {
             sample.shorten(excess);
-            pack();
+            measureAgain();
         }
+        pack();
+    }
+
+    /** MigLayout checks for new component sizes once per layout. Setting its constraints makes it check again. */
+    private void measureAgain() {
+        var form = (MigLayout) bodyPanel().getLayout();
+        form.setLayoutConstraints(form.getLayoutConstraints());
     }
 
     private void keepOnScreen() {
