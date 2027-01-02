@@ -5,6 +5,14 @@ public final class McpClientSetup {
 
     public static final String SERVER_KEY = "feather-wand";
 
+    /** Each client's own page on MCP setup, opened from its tab. */
+    public static final String CLAUDE_CODE_GUIDE = "https://code.claude.com/docs/en/mcp";
+    public static final String GROK_BUILD_GUIDE = "https://docs.grok.com/build/agents-window/mcp";
+    public static final String VS_CODE_GUIDE =
+            "https://code.visualstudio.com/docs/agents/reference/mcp-configuration";
+    public static final String DEVIN_GUIDE = "https://docs.devin.ai/cli/extensibility/mcp/configuration";
+    public static final String CHATGPT_GUIDE = "https://learn.chatgpt.com/docs/extend/mcp";
+
     private McpClientSetup() {
     }
 
@@ -16,7 +24,8 @@ public final class McpClientSetup {
 
     /**
      * Grok Build, formerly Cursor: an entry for {@code ~/.cursor/mcp.json} or a project's {@code .cursor/mcp.json}.
-     * The new name kept the old folder, and its editor and terminal both read it.
+     * The new name kept the old folder, and its editor and terminal both read that file. The terminal also has
+     * {@code ~/.grok/config.toml} of its own.
      */
     public static String grokBuild(String url, String token) {
         return mcpServers(url, token);
@@ -46,8 +55,11 @@ public final class McpClientSetup {
         return mcpServers(url, token);
     }
 
-    /** Codex: a block for {@code ~/.codex/config.toml}. */
-    public static String codex(String url, String token) {
+    /**
+     * ChatGPT: a block for {@code ~/.codex/config.toml}. The desktop app, the Codex CLI and the Codex IDE
+     * extension share that file.
+     */
+    public static String chatGpt(String url, String token) {
         return "[mcp_servers." + SERVER_KEY + "]\n"
                 + "url = \"" + url + "\"\n"
                 + "http_headers = { \"Authorization\" = \"Bearer " + token + "\" }";

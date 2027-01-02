@@ -50,9 +50,9 @@ class McpClientSetupTest {
     }
 
     @Test
-    void codexToml() {
+    void chatGptToml() {
         assertEquals("[mcp_servers.feather-wand]\nurl = \"" + URL + "\"\n"
                 + "http_headers = { \"Authorization\" = \"Bearer " + TOKEN + "\" }",
-                McpClientSetup.codex(URL, TOKEN));
+                McpClientSetup.chatGpt(URL, TOKEN));
     }
 }
