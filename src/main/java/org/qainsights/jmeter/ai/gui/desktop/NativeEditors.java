@@ -36,6 +36,7 @@ import org.qainsights.jmeter.ai.gui.BrandLogo;
 import org.qainsights.jmeter.ai.gui.FeatherWandToolbar;
 import org.qainsights.jmeter.ai.gui.SettingsIcon;
 import org.qainsights.jmeter.ai.gui.WrapLayout;
+import org.qainsights.jmeter.ai.gui.ZoomIcon;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 
 import static org.qainsights.jmeter.ai.gui.theme.UiTokens.*;
@@ -195,7 +196,8 @@ final class NativeEditors {
         Icon icon = name != null ? icons.get(name) : null;
         if (button instanceof JButton b && FeatherWandToolbar.isFeatherWandButton(b)) {
             icon = BrandLogo.featherWand(style.scale(SPACE_6));
-        } else if (button.getIcon() instanceof SettingsIcon.Sized tool) {
+        } else if (button.getIcon() instanceof ZoomIcon zoomed
+                && zoomed.picture() instanceof SettingsIcon.Sized tool) {
             icon = tool.icon().at(style.scale(COMPOSER_TOOL_ICON));
         }
         if (icon == null) return;

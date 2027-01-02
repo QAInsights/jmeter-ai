@@ -149,6 +149,7 @@ public class AiChatPanel
 
     // UI components (kept for backward compatibility)
     private TranscriptView transcript;
+    private SelectionQuoteLayer quoteLayer;
     private SmokeRunEvents.Subscription smokeRuns;
 
     /**
@@ -1464,7 +1465,11 @@ public class AiChatPanel
         JPanel centerStack = new JPanel(new BorderLayout());
         centerStack.setOpaque(false);
         centerStack.add(createViewOnlyBanner(font), BorderLayout.NORTH);
-        centerStack.add(new TranscriptScrollContainer(transcriptScrollPane), BorderLayout.CENTER);
+        TranscriptScrollContainer scrollContainer = new TranscriptScrollContainer(transcriptScrollPane);
+        quoteLayer = scrollContainer.quoteLayer();
+        quoteLayer.setHandler(this::quoteIntoComposer,
+                () -> messageField != null && messageField.isEnabled());
+        centerStack.add(scrollContainer, BorderLayout.CENTER);
         chatPanel.add(centerStack, BorderLayout.CENTER);
         return chatPanel;
     }
@@ -1682,6 +1687,7 @@ public class AiChatPanel
                 transcript.getActionMap().get("redoAction"));
         input.putClientProperty(javax.accessibility.AccessibleContext.ACCESSIBLE_NAME_PROPERTY, "Message Feather Wand");
         messageField = input;
+        input.addPropertyChangeListener("enabled", event -> quoteLayer.availabilityChanged());
         messageField.setFont(font);
         
         // Remove line border and set empty border for messageField
@@ -1907,7 +1913,7 @@ public class AiChatPanel
 
         sidebarToggleButton = createStyledButton("", 16);
         sidebarToggleButton.iconOnly(UiTokens.HEADER_CONTROL_HEIGHT);
-        sidebarToggleButton.setIcon(SettingsIcon.SIDEBAR.at(UiTokens.SPACE_4));
+        sidebarToggleButton.setIcon(new ZoomIcon(SettingsIcon.SIDEBAR.at(UiTokens.SPACE_4)));
         sidebarToggleButton.setToolTipText("Show sessions sidebar (" + shortcutHint("B") + ")");
         sidebarToggleButton.getAccessibleContext().setAccessibleName("Toggle sessions sidebar");
         sidebarToggleButton.setAlignmentY(Component.CENTER_ALIGNMENT);
@@ -1915,9 +1921,7 @@ public class AiChatPanel
         identityPanel.add(sidebarToggleButton);
         identityPanel.add(Box.createRigidArea(new Dimension(UiTokens.SPACE_2, 0)));
 
-        URL markResource = AiChatPanel.class.getResource(
-                "/org/qainsights/jmeter/ai/featherwand-32x32.png");
-        JLabel mark = new JLabel(markResource == null ? null : new ImageIcon(markResource));
+        JLabel mark = new JLabel(new ZoomIcon(BrandLogo.headerMark()));
         mark.setAlignmentY(Component.CENTER_ALIGNMENT);
         mark.getAccessibleContext().setAccessibleName("Feather Wand");
         identityPanel.add(mark);
@@ -2191,14 +2195,14 @@ public class AiChatPanel
 
         QuietButton newChatButton = createStyledButton("", 16);
         newChatButton.iconOnly(UiTokens.HEADER_CONTROL_HEIGHT);
-        newChatButton.setIcon(SettingsIcon.NEW_CHAT.at(UiTokens.SPACE_4));
+        newChatButton.setIcon(new ZoomIcon(SettingsIcon.NEW_CHAT.at(UiTokens.SPACE_4)));
         newChatButton.setToolTipText("Start a new conversation (" + shortcutHint("N") + ")");
         newChatButton.getAccessibleContext().setAccessibleName("Start a new conversation");
         newChatButton.addActionListener(e -> requestNewConversation());
         panel.add(newChatButton);
         agentViewButton = createStyledButton("", 16);
         agentViewButton.iconOnly(UiTokens.HEADER_CONTROL_HEIGHT);
-        agentViewButton.setIcon(ActionIcons.agentView(16));
+        agentViewButton.setIcon(new ZoomIcon(ActionIcons.agentView(16)));
         agentViewButton.setToolTipText("Agent view (" + FeatherWandToolbar.viewShortcutHint() + ")");
         agentViewButton.getAccessibleContext().setAccessibleName("Open Agent view");
         agentViewButton.addActionListener(e -> {
@@ -2246,7 +2250,7 @@ public class AiChatPanel
         panel.add(workspaceViewSelector);
         peekPlanButton = createStyledButton("", 16);
         peekPlanButton.iconOnly(UiTokens.HEADER_CONTROL_HEIGHT);
-        peekPlanButton.setIcon(ActionIcons.peekPlan(16));
+        peekPlanButton.setIcon(new ZoomIcon(ActionIcons.peekPlan(16)));
         peekPlanButton.setDisabledIcon(ActionIcons.mutedIcon(peekPlanButton.getIcon()));
         peekPlanButton.setToolTipText("Peek plan");
         peekPlanButton.getAccessibleContext().setAccessibleName("Peek plan");
@@ -2274,7 +2278,8 @@ public class AiChatPanel
         togglePanelPlacement = toggle;
         switchWorkspaceView = switchView;
         String label = floating ? "Dock" : "Pop out";
-        panelPlacementButton.setIcon((floating ? SettingsIcon.DOCK : SettingsIcon.POP_OUT).at(UiTokens.SPACE_4));
+        panelPlacementButton.setIcon(new ZoomIcon(
+                (floating ? SettingsIcon.DOCK : SettingsIcon.POP_OUT).at(UiTokens.SPACE_4)));
         panelPlacementButton.setToolTipText(label + " (" + shortcutHint("D") + ")");
         panelPlacementButton.getAccessibleContext().setAccessibleName(label);
         panelPlacementButton.setVisible(!agentView);
@@ -2390,7 +2395,7 @@ public class AiChatPanel
             add(panel, BorderLayout.EAST);
         }
         peekPlanButton.setSelected(true);
-        peekPlanButton.setIcon(ActionIcons.peekPlanSelected(16));
+        peekPlanButton.setIcon(new ZoomIcon(ActionIcons.peekPlanSelected(16)));
         revalidate();
         repaint();
     }
@@ -2449,7 +2454,7 @@ public class AiChatPanel
         }
         if (peekPlanButton != null) {
             peekPlanButton.setSelected(false);
-            peekPlanButton.setIcon(ActionIcons.peekPlan(16));
+            peekPlanButton.setIcon(new ZoomIcon(ActionIcons.peekPlan(16)));
         }
         revalidate();
         repaint();
@@ -2623,6 +2628,17 @@ public class AiChatPanel
         }
         messageField.setText(text);
         messageField.setCaretPosition(messageField.getDocument().getLength());
+        messageField.requestFocusInWindow();
+    }
+
+    /** Appends selected chat text to the draft as a quote, leaving the caret ready for the question. */
+    void quoteIntoComposer(String selection) {
+        if (!messageField.isEnabled() || selection.isBlank()) {
+            return;
+        }
+        String appendix = SelectionQuoteLayer.quoteAppendix(composerText(), selection);
+        messageField.setCaretPosition(messageField.getDocument().getLength());
+        messageField.replaceSelection(appendix);
         messageField.requestFocusInWindow();
     }
 

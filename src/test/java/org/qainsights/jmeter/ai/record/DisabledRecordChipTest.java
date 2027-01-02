@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import javax.swing.JComponent;
 import javax.swing.JToggleButton;
 import org.qainsights.jmeter.ai.gui.ActionIcons;
+import org.qainsights.jmeter.ai.gui.ZoomIcon;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -18,7 +19,7 @@ class DisabledRecordChipTest {
         assertEquals("Record", button.getText());
         assertTrue(button.isEnabled(), "Record discovery button should have normal contrast, not look disabled");
         assertFalse(button.isSelected());
-        assertSame(ActionIcons.recordIcon(), button.getIcon());
+        assertEquals(new ZoomIcon(ActionIcons.recordIcon()), button.getIcon());
         assertEquals(16, button.getIcon().getIconWidth());
         assertEquals(16, button.getIcon().getIconHeight());
         assertTrue(button.getPreferredSize().width
