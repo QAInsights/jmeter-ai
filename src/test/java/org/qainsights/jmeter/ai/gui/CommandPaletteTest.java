@@ -45,22 +45,39 @@ class CommandPaletteTest {
     }
 
     @Test
-    void superKeyIsWiderAndStaysInsideTheJMeterWindow() {
-        // Super Key: 600 px at 100%, scaled by zoom up to 720 px.
-        assertEquals(600, CommandPalette.paletteWidth(true, 1.0f, 0, 0));
-        assertEquals(690, CommandPalette.paletteWidth(true, 1.15f, 0, 0));
-        assertEquals(720, CommandPalette.paletteWidth(true, 1.25f, 0, 0));
-        assertEquals(720, CommandPalette.paletteWidth(true, 1.5f, 0, 0));
+    void superKeyWidthsGrowWithZoomStayDistinctAndFitTheJMeterWindow() {
+        CommandCenterConfig.SuperKeyWidth compact = CommandCenterConfig.SuperKeyWidth.COMPACT;
+        CommandCenterConfig.SuperKeyWidth standard = CommandCenterConfig.SuperKeyWidth.DEFAULT;
+        CommandCenterConfig.SuperKeyWidth wide = CommandCenterConfig.SuperKeyWidth.WIDE;
+
+        // Base widths at 100%.
+        assertEquals(440, CommandPalette.paletteWidth(compact, 1.0f, 0, 0));
+        assertEquals(600, CommandPalette.paletteWidth(standard, 1.0f, 0, 0));
+        assertEquals(720, CommandPalette.paletteWidth(wide, 1.0f, 0, 0));
+        // Each grows with zoom up to 150% of its base, so the three never collapse into one size.
+        assertEquals(550, CommandPalette.paletteWidth(compact, 1.25f, 0, 0));
+        assertEquals(750, CommandPalette.paletteWidth(standard, 1.25f, 0, 0));
+        assertEquals(900, CommandPalette.paletteWidth(wide, 1.25f, 0, 0));
+        assertEquals(660, CommandPalette.paletteWidth(compact, 2.0f, 0, 0));
+        assertEquals(900, CommandPalette.paletteWidth(standard, 2.0f, 0, 0));
+        assertEquals(1080, CommandPalette.paletteWidth(wide, 2.0f, 0, 0));
+        for (float zoom : new float[] {1.0f, 1.15f, 1.25f, 1.3f, 1.5f, 2.0f}) {
+            int c = CommandPalette.paletteWidth(compact, zoom, 0, 0);
+            int d = CommandPalette.paletteWidth(standard, zoom, 0, 0);
+            int w = CommandPalette.paletteWidth(wide, zoom, 0, 0);
+            assertTrue(c < d && d < w, "sizes overlap at zoom " + zoom);
+        }
         // A drop shadow adds its padding on top of the same content width.
-        assertEquals(624, CommandPalette.paletteWidth(true, 1.0f, 24, 0));
-        assertEquals(744, CommandPalette.paletteWidth(true, 1.5f, 24, 0));
+        assertEquals(624, CommandPalette.paletteWidth(standard, 1.0f, 24, 0));
+        assertEquals(924, CommandPalette.paletteWidth(standard, 2.0f, 24, 0));
         // A narrower JMeter window keeps 16 px free on each side, down to a 300 px palette.
-        assertEquals(600, CommandPalette.paletteWidth(true, 1.0f, 0, 1000));
-        assertEquals(468, CommandPalette.paletteWidth(true, 1.0f, 0, 500));
-        assertEquals(300, CommandPalette.paletteWidth(true, 1.0f, 0, 200));
-        // The compact palette (Super Key turned off) keeps its width.
-        assertEquals(440, CommandPalette.paletteWidth(false, 1.0f, 0, 0));
-        assertEquals(660, CommandPalette.paletteWidth(false, 1.5f, 0, 0));
+        assertEquals(600, CommandPalette.paletteWidth(standard, 1.0f, 0, 1000));
+        assertEquals(688, CommandPalette.paletteWidth(wide, 1.0f, 0, 720));
+        assertEquals(468, CommandPalette.paletteWidth(standard, 1.0f, 0, 500));
+        assertEquals(300, CommandPalette.paletteWidth(wide, 1.0f, 0, 200));
+        // The plain palette (Super Key turned off) keeps its width.
+        assertEquals(440, CommandPalette.paletteWidth(null, 1.0f, 0, 0));
+        assertEquals(660, CommandPalette.paletteWidth(null, 1.5f, 0, 0));
     }
 
     @Test

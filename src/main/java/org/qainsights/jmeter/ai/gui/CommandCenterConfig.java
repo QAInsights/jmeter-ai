@@ -27,6 +27,7 @@ final class CommandCenterConfig {
     static final String ENABLED_KEY = "jmeter.ai.commandcenter.enabled";
     static final String STYLE_KEY = "jmeter.ai.commandcenter.style";
     static final String OPEN_MODE_KEY = "jmeter.ai.commandcenter.open_mode";
+    static final String WIDTH_KEY = "jmeter.ai.commandcenter.width";
     static final String SHORTCUT_KEY = "jmeter.ai.commandcenter.shortcut";
     static final String EXACT_SHORTCUT_PREFIX = "exact:";
     static final String ALIASES_KEY = "jmeter.ai.commandcenter.aliases";
@@ -105,6 +106,47 @@ final class CommandCenterConfig {
         }
     }
 
+    /**
+     * How wide Super Key opens at 100% zoom. Each size grows with zoom up to 150% of its base, so
+     * the three stay distinct at every zoom. This is not the plain palette used when Super Key is off.
+     */
+    enum SuperKeyWidth {
+        COMPACT("compact", "Compact (440 px)", 440),
+        DEFAULT("default", "Default (600 px)", 600),
+        WIDE("wide", "Wide (720 px)", 720);
+
+        static final float MAX_ZOOM = 1.5f;
+
+        final String value;
+        final String label;
+        final int basePixels;
+
+        SuperKeyWidth(String value, String label, int basePixels) {
+            this.value = value;
+            this.label = label;
+            this.basePixels = basePixels;
+        }
+
+        int maxPixels() {
+            return Math.round(basePixels * MAX_ZOOM);
+        }
+
+        static SuperKeyWidth fromProperty(String raw) {
+            if (raw == null || raw.isBlank()) {
+                return DEFAULT;
+            }
+            return switch (raw.trim().toLowerCase(Locale.ROOT)) {
+                case "compact" -> COMPACT;
+                case "wide" -> WIDE;
+                default -> DEFAULT;
+            };
+        }
+
+        static SuperKeyWidth configured() {
+            return fromProperty(AiConfig.getProperty(WIDTH_KEY, ""));
+        }
+    }
+
     private static final Map<String, String> DEFAULT_ALIASES = buildDefaultAliases();
 
     private CommandCenterConfig() {
@@ -124,6 +166,10 @@ final class CommandCenterConfig {
 
     static OpenMode openMode() {
         return OpenMode.configured();
+    }
+
+    static SuperKeyWidth superKeyWidth() {
+        return SuperKeyWidth.configured();
     }
 
     /** Serializes a KeyStroke to portable property syntax (e.g. {@code ctrl+shift+k}). */

@@ -43,6 +43,7 @@ class CommandCenterTest {
             JMeterUtils.getJMeterProperties().remove(CommandCenterConfig.ENABLED_KEY);
             JMeterUtils.getJMeterProperties().remove(CommandCenterConfig.STYLE_KEY);
             JMeterUtils.getJMeterProperties().remove(CommandCenterConfig.OPEN_MODE_KEY);
+            JMeterUtils.getJMeterProperties().remove(CommandCenterConfig.WIDTH_KEY);
             JMeterUtils.getJMeterProperties().remove(CommandCenterConfig.SHORTCUT_KEY);
             JMeterUtils.getJMeterProperties().remove(CommandCenterConfig.ALIASES_KEY);
             JMeterUtils.getJMeterProperties().remove(CommandCenterConfig.TOOLBAR_KEY);
@@ -56,7 +57,55 @@ class CommandCenterTest {
         assertTrue(CommandCenterConfig.isToolbarButtonEnabled());
         assertEquals(CommandCenterConfig.OpenMode.BLANK, CommandCenterConfig.openMode());
         assertEquals(CommandCenterConfig.DialogStyle.FLOATING_SHADOW, CommandCenterConfig.dialogStyle());
+        assertEquals(CommandCenterConfig.SuperKeyWidth.DEFAULT, CommandCenterConfig.superKeyWidth());
         assertFalse(CommandCenterConfig.isStandaloneSuperKeyPresent());
+    }
+
+    @Test
+    void widthPropertyParsesThreeSizesAndFallsBackToDefault() {
+        assertEquals(CommandCenterConfig.SuperKeyWidth.COMPACT,
+                CommandCenterConfig.SuperKeyWidth.fromProperty("compact"));
+        assertEquals(CommandCenterConfig.SuperKeyWidth.DEFAULT,
+                CommandCenterConfig.SuperKeyWidth.fromProperty("default"));
+        assertEquals(CommandCenterConfig.SuperKeyWidth.WIDE,
+                CommandCenterConfig.SuperKeyWidth.fromProperty("  WIDE "));
+        assertEquals(CommandCenterConfig.SuperKeyWidth.DEFAULT,
+                CommandCenterConfig.SuperKeyWidth.fromProperty(null));
+        assertEquals(CommandCenterConfig.SuperKeyWidth.DEFAULT,
+                CommandCenterConfig.SuperKeyWidth.fromProperty(""));
+        assertEquals(CommandCenterConfig.SuperKeyWidth.DEFAULT,
+                CommandCenterConfig.SuperKeyWidth.fromProperty("huge"));
+        assertEquals(CommandCenterConfig.SuperKeyWidth.DEFAULT,
+                CommandCenterConfig.SuperKeyWidth.fromProperty("600"));
+        for (CommandCenterConfig.SuperKeyWidth size : CommandCenterConfig.SuperKeyWidth.values()) {
+            assertEquals(size, CommandCenterConfig.SuperKeyWidth.fromProperty(size.value));
+        }
+    }
+
+    @Test
+    void changedWidthAppliesTheNextTimeSuperKeyOpens() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeFalse(java.awt.GraphicsEnvironment.isHeadless());
+        if (JMeterUtils.getJMeterProperties() == null) {
+            Path props = tempDir.resolve("width.properties");
+            Files.writeString(props, "");
+            JMeterUtils.loadJMeterProperties(props.toString());
+        }
+        List<CommandPalette.Command> none = List.of();
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            float zoom = org.qainsights.jmeter.ai.gui.theme.UiTokens.zoom();
+            for (CommandCenterConfig.SuperKeyWidth size : CommandCenterConfig.SuperKeyWidth.values()) {
+                JMeterUtils.setProperty(CommandCenterConfig.WIDTH_KEY, size.value);
+                CommandPalette palette = new CommandPalette(null, none, true,
+                        CommandCenterConfig.DialogStyle.SHARP,
+                        CommandCenterConfig.OpenMode.BLANK, false, null);
+                assertEquals(CommandPalette.paletteWidth(size, zoom, 0, 0), palette.getPreferredSize().width);
+                palette.dispose();
+            }
+            // The plain palette ignores the Super Key width.
+            CommandPalette plain = new CommandPalette(null, none);
+            assertEquals(CommandPalette.paletteWidth(null, zoom, 0, 0), plain.getPreferredSize().width);
+            plain.dispose();
+        });
     }
 
     @Test
@@ -191,6 +240,8 @@ class CommandCenterTest {
             assertCommandCenterSettingsRowsFit(dialog);
             dialog.openModeCombo().setSelectedItem(CommandCenterConfig.OpenMode.RECENT);
             dialog.styleCombo().setSelectedItem(CommandCenterConfig.DialogStyle.PILL);
+            assertEquals(CommandCenterConfig.SuperKeyWidth.DEFAULT, dialog.widthCombo().getSelectedItem());
+            dialog.widthCombo().setSelectedItem(CommandCenterConfig.SuperKeyWidth.WIDE);
             dialog.toolbarBox().setSelected(false);
             dialog.aliasesField().setText("api,http request");
             dialog.triggerSaveForTest();
@@ -199,6 +250,13 @@ class CommandCenterTest {
         String saved = Files.readString(props);
         assertTrue(saved.contains("jmeter.ai.commandcenter.open_mode=recent"));
         assertTrue(saved.contains("jmeter.ai.commandcenter.style=pill"));
+        assertTrue(saved.contains("jmeter.ai.commandcenter.width=wide"));
+        assertEquals(CommandCenterConfig.SuperKeyWidth.WIDE, CommandCenterConfig.superKeyWidth());
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            CommandCenterSettingsDialog reopened = new CommandCenterSettingsDialog(null, props);
+            assertEquals(CommandCenterConfig.SuperKeyWidth.WIDE, reopened.widthCombo().getSelectedItem());
+            reopened.dispose();
+        });
         assertTrue(saved.contains("jmeter.ai.commandcenter.toolbar=false"));
         assertTrue(saved.contains("jmeter.ai.commandcenter.aliases=api,http request"));
 
@@ -1075,7 +1133,7 @@ class CommandCenterTest {
             assertEquals(component.getPreferredSize().height, component.getHeight(),
                     "Customize rows must not be vertically compressed");
         }
-        assertEquals(5, rows, "Customize dialog should lay out all five preference rows");
+        assertEquals(6, rows, "Customize dialog should lay out all six preference rows");
         assertTrue(dialog.getHeight() >= dialog.getPreferredSize().height,
                 "Dialog height should include the wrapped row heights");
     }

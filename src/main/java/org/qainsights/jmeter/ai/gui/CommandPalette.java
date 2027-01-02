@@ -167,10 +167,9 @@ final class CommandPalette extends JDialog {
         }
     }
 
-    private static final int COMPACT_WIDTH = 440;
-    // Super Key. Wide enough for long element names next to their category and shortcut pills.
-    private static final int UNIFIED_WIDTH = 600;
-    private static final int MAX_UNIFIED_WIDTH = 720;
+    // The plain palette used when Super Key is off. Super Key's own width comes from
+    // CommandCenterConfig.SuperKeyWidth.
+    private static final int PLAIN_PALETTE_WIDTH = 440;
     private static final int MAX_VISIBLE_ROWS = 9;
     private static final int MAX_RECENT = 8;
 
@@ -212,6 +211,8 @@ final class CommandPalette extends JDialog {
     private final List<Command> commands;
     private final List<IndexedCommand> indexedCommands;
     private final boolean unifiedMode;
+    // Read on every open so a changed setting applies the next time Super Key opens.
+    private final CommandCenterConfig.SuperKeyWidth superKeyWidth;
     private final CommandCenterConfig.OpenMode openMode;
     private final Consumer<String> askAiHandler;
     private final CommandCenterBorder rootSurface;
@@ -257,6 +258,7 @@ final class CommandPalette extends JDialog {
         this.commands = List.copyOf(commands);
         this.indexedCommands = index(this.commands);
         this.unifiedMode = unifiedMode;
+        this.superKeyWidth = unifiedMode ? CommandCenterConfig.superKeyWidth() : null;
         this.openMode = openMode == null ? CommandCenterConfig.OpenMode.BLANK : openMode;
         this.askAiHandler = askAiHandler;
         this.rootSurface = new CommandCenterBorder(style, animateBorder);
@@ -618,7 +620,7 @@ final class CommandPalette extends JDialog {
         RECENT_TITLES.clear();
     }
 
-    /** Opens the compact palette near the top of {@code anchor}, used when Command Center is disabled. */
+    /** Opens the plain palette near the top of {@code anchor}, used when Command Center is disabled. */
     static CommandPalette open(Component anchor, List<Command> commands) {
         return openUnified(anchor, commands, false, CommandCenterConfig.DialogStyle.SHARP,
                 CommandCenterConfig.OpenMode.EXPANDED, false, null);
@@ -638,7 +640,7 @@ final class CommandPalette extends JDialog {
                 owner, commands, unifiedMode, style, openMode, animateBorder, askAiHandler);
         Point origin = anchor != null && anchor.isShowing() ? anchor.getLocationOnScreen() : new Point();
         int knownAnchorWidth = anchor != null && anchor.getWidth() > 0 ? anchor.getWidth() : 0;
-        int width = paletteWidth(unifiedMode, UiTokens.zoom(), palette.rootSurface.extraPadding(), knownAnchorWidth);
+        int width = paletteWidth(palette.superKeyWidth, UiTokens.zoom(), palette.rootSurface.extraPadding(), knownAnchorWidth);
         int anchorWidth = knownAnchorWidth > 0 ? knownAnchorWidth : width + 40;
         int anchorHeight = anchor != null && anchor.getHeight() > 0 ? anchor.getHeight() : 720;
         int height = palette.getPreferredSize().height;
@@ -1274,20 +1276,21 @@ final class CommandPalette extends JDialog {
         Dimension size = super.getPreferredSize();
         int width = isDisplayable() && getWidth() > 0
                 ? getWidth()
-                : paletteWidth(unifiedMode, UiTokens.zoom(), rootSurface.extraPadding(), 0);
+                : paletteWidth(superKeyWidth, UiTokens.zoom(), rootSurface.extraPadding(), 0);
         return new Dimension(width, size.height);
     }
 
     /**
-     * Window width for the palette: the base width scaled by the interface zoom, held to
-     * {@link #MAX_UNIFIED_WIDTH} for Super Key, and kept {@code UiTokens.SPACE_4} inside each side of
-     * the JMeter window (never below 300 px). {@code anchorWidth} of 0 means the window is unknown.
+     * Window width for the palette: the base width scaled by the interface zoom, held to the
+     * size's own limit for Super Key, and kept {@code UiTokens.SPACE_4} inside each side of the
+     * JMeter window (never below 300 px). A {@code null} size means the plain palette, and an
+     * {@code anchorWidth} of 0 means the window is unknown.
      */
-    static int paletteWidth(boolean unifiedMode, float zoom, int extraPadding, int anchorWidth) {
-        int base = unifiedMode ? UNIFIED_WIDTH : COMPACT_WIDTH;
+    static int paletteWidth(CommandCenterConfig.SuperKeyWidth size, float zoom, int extraPadding, int anchorWidth) {
+        int base = size != null ? size.basePixels : PLAIN_PALETTE_WIDTH;
         int width = Math.round(base * zoom) + extraPadding;
-        if (unifiedMode) {
-            width = Math.min(width, MAX_UNIFIED_WIDTH + extraPadding);
+        if (size != null) {
+            width = Math.min(width, size.maxPixels() + extraPadding);
         }
         if (anchorWidth > 0) {
             width = Math.min(width, Math.max(300, anchorWidth - 2 * UiTokens.SPACE_4));
