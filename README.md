@@ -35,7 +35,7 @@ Check your plan locally with [Workload Preflight](#workload-preflight), extract 
 
 1. In JMeter, open **Options > Plugins Manager > Available Plugins**, search for **feather wand**, select it and click **Apply Changes and Restart JMeter**. No Plugins Manager? Use the [one-command installer](#one-command-installer-no-plugins-manager-needed).
 2. Click the feather in JMeter's toolbar.
-3. Ask a question, or choose **Run demo** to watch the agent build and run a small test plan.
+3. Ask a question, or choose **Guided first run** from the **Feather Wand** menu, then choose **Run demo** to watch the agent build and run a small test plan.
 
 You need Apache JMeter 5.6.3 or newer on Java 17 or newer. Check with `java -version`.
 
