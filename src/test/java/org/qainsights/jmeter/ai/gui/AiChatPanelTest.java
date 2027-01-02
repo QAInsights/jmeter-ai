@@ -231,6 +231,15 @@ class AiChatPanelTest {
                 drainQueueEvents();
                 assertEquals("Feather Wand didn't finish the request.", context.getAccessibleDescription());
 
+                panel.setInputEnabled(false);
+                var preview = AiChatPanel.class.getDeclaredField("previewSession");
+                preview.setAccessible(true);
+                preview.set(panel, panel.buildSession());
+                panel.setInputEnabled(false);
+                assertEquals("", context.getAccessibleDescription(), "another chat is on screen");
+                preview.set(panel, null);
+                panel.setInputEnabled(true);
+
                 panel.setCancelHandle(() -> { });
                 panel.startNewConversation();
                 drainQueueEvents();

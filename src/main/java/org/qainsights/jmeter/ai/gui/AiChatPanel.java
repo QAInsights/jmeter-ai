@@ -821,6 +821,9 @@ public class AiChatPanel
     }
 
     private String requestStatus() {
+        if (isViewingOtherSession()) {
+            return "";
+        }
         if (isRequestBusy()) {
             return isRunningNeedsInput() ? "Feather Wand is waiting for your answer." : "Feather Wand is working.";
         }
