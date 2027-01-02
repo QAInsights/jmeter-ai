@@ -92,7 +92,7 @@ public final class HeaderShortcutMenu extends javax.swing.JPanel {
             case CLI -> ClaudeCodeMenuItem.toggleTerminal();
             case MCP -> McpServerMenuItem.showDialogFor(owner);
             case CHAOS -> ChaosTestDialog.open(ChaosRequest.parse(""));
-            case WORKLOAD -> AiMenuItem.runInChat("@load");
+            case WORKLOAD -> WorkloadDesignerLauncher.open();
             case ENHANCED_UI -> toggleEnhancedUi();
             case THEME -> toggleTheme();
             case APPEARANCE -> openAppearance();
@@ -134,6 +134,6 @@ public final class HeaderShortcutMenu extends javax.swing.JPanel {
         }
         Window window = owner instanceof Window owned
                 ? owned : owner == null ? null : SwingUtilities.getWindowAncestor(owner);
-        SettingsLauncher.open(window, null, SettingsDialog.Section.HEADER_SHORTCUTS);
+        SettingsLauncher.open(window, null);
     }
 }

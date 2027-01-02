@@ -84,17 +84,17 @@ final class SettingsDialog extends DsDialog {
     /** The sections, in the order the list shows them. */
     enum Section {
         INTERFACE("Interface", SettingsIcon.SCREEN, ""),
-        HEADER_SHORTCUTS("Header shortcuts", SettingsIcon.SETTINGS,
-                "Choose which tools appear in the main JMeter menu bar and set their order. "
+        HEADER_SHORTCUTS("Header shortcuts", SettingsIcon.HEADER_BAR,
+                "Choose which tools appear at the top right of the JMeter window and set their order. "
                         + "Narrow windows move trailing tools into More."),
         CHAT("Chat", SettingsIcon.CHAT, ""),
         AGENT("Agent", SettingsIcon.AGENT, ""),
-        CORRELATION("Correlation Studio", SettingsIcon.LINK,
+        CORRELATION("Correlation Studio", SettingsIcon.CORRELATION,
                 "Apply from the next recording or replay run."),
         CLI_TERMINAL("AI CLI Terminal", SettingsIcon.TERMINAL, ""),
         RECORDING("Recording", SettingsIcon.RECORD,
                 "Record Mode is read when the chat panel opens, so enabling it applies after a JMeter restart."),
-        CHAOS("Chaos Test", SettingsIcon.BOLT, ""),
+        CHAOS("Chaos Test", SettingsIcon.CHAOS, ""),
         MCP_SERVER("MCP Server", SettingsIcon.SERVER, ""),
         SPEND("Spend limits", SettingsIcon.WALLET,
                 "Estimates use list prices and can differ from your provider\u2019s bill. "

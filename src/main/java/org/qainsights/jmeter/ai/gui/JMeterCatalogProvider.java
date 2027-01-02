@@ -174,7 +174,7 @@ final class JMeterCatalogProvider {
             JMenuBar bar, Map<String, ActionEntry> out, Set<String> seenMenuCommands, boolean isMac) {
         for (int i = 0; i < bar.getMenuCount(); i++) {
             JMenu top = bar.getMenu(i);
-            if (top == null) {
+            if (top == null || top instanceof FeatherWandMenu) {
                 continue;
             }
             harvestMenu(top, "", out, seenMenuCommands, isMac);

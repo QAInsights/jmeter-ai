@@ -49,12 +49,10 @@ class SessionMenuButtonTest {
                 "s1", 0L, "", List.of("hello"), List.of(1L), List.of());
         SessionMenuButton button = new SessionMenuButton(null, () -> session, () -> { });
 
-        assertEquals(11, button.menuItemCount());
-        assertEquals("Connect a provider…", button.menuItemLabel(0));
-        assertEquals("Connectors…", button.menuItemLabel(5));
-        assertEquals("Settings…", button.menuItemLabel(6));
-        assertEquals("Keyboard shortcuts", button.menuItemLabel(8));
-        assertEquals("About Feather Wand", button.menuItemLabel(9));
+        assertEquals(List.of("Connect a provider\u2026", "Export chat as Markdown\u2026", "Export chat as HTML\u2026",
+                        "Connectors\u2026", "Settings\u2026", "Help", "Keyboard shortcuts", "About Feather Wand",
+                        "Share with team"),
+                items(button).stream().map(JMenuItem::getText).toList());
         assertTrue(button.commands().stream().anyMatch(
                 command -> command.title().startsWith("Preferences: Reduce motion")));
         assertEquals("", button.getText());
@@ -212,16 +210,33 @@ class SessionMenuButtonTest {
                 null, () -> null, () -> { },
                 new SessionMenuButton.ExtraActions(() -> { }, () -> { }, () -> { }, () -> { }));
 
-        assertEquals(16, button.menuItemCount());
-        assertEquals("Help & docs", button.menuItemLabel(8));
-        assertEquals("Keyboard shortcuts", button.menuItemLabel(9));
-        assertEquals("What's new", button.menuItemLabel(10));
-        assertEquals("Share a testimonial", button.menuItemLabel(12));
-        assertEquals("Support Feather Wand", button.menuItemLabel(13));
-        assertEquals("About Feather Wand", button.menuItemLabel(14));
-        for (int i = 0; i < button.menuItemCount(); i++) {
-            assertNotEquals("Recent chats", button.menuItemLabel(i));
-        }
+        assertEquals(List.of("Connect a provider\u2026", "Export chat as Markdown\u2026", "Export chat as HTML\u2026",
+                        "Connectors\u2026", "Settings\u2026", "Help", "Documentation", "Keyboard shortcuts",
+                        "What's new", "Share a testimonial", "Support Feather Wand", "About Feather Wand",
+                        "Share with team"),
+                items(button).stream().map(JMenuItem::getText).toList());
+    }
+
+    @Test
+    void helpKeepsItsItemsInItsOwnMenuWithTheSameHighlight() throws ReflectiveOperationException {
+        SessionMenuButton button = new SessionMenuButton(
+                null, () -> null, () -> { },
+                new SessionMenuButton.ExtraActions(() -> { }, () -> { }, () -> { }, () -> { }));
+        var menuField = SessionMenuButton.class.getDeclaredField("menu");
+        menuField.setAccessible(true);
+        JPopupMenu menu = (JPopupMenu) menuField.get(button);
+
+        assertEquals(List.of("Connect a provider\u2026", "Export chat as Markdown\u2026", "Export chat as HTML\u2026",
+                "Connectors\u2026", "Settings\u2026", "Help"), labels(menu));
+        JPopupMenu help = ((javax.swing.JMenu) menu.getComponent(menu.getComponentCount() - 1)).getPopupMenu();
+        assertEquals(List.of("Documentation", "Keyboard shortcuts", "What's new", "Share a testimonial",
+                "Support Feather Wand", "About Feather Wand", "Share with team"), labels(help));
+        assertEquals(menu.getClientProperty(DsPopup.ACCENT_SELECTION), help.getClientProperty(DsPopup.ACCENT_SELECTION));
+    }
+
+    private static List<String> labels(JPopupMenu menu) {
+        return java.util.Arrays.stream(menu.getComponents()).filter(JMenuItem.class::isInstance)
+                .map(item -> ((JMenuItem) item).getText()).toList();
     }
 
     @Test
@@ -425,13 +440,33 @@ class SessionMenuButtonTest {
     }
 
     private static void activateByLabel(SessionMenuButton button, String label) {
-        for (int index = 0; index < button.menuItemCount(); index++) {
-            if (label.equals(button.menuItemLabel(index))) {
-                button.activateMenuItem(index);
-                return;
+        items(button).stream().filter(item -> label.equals(item.getText())).findFirst().orElseThrow().doClick(0);
+    }
+
+    /** The menu's items, with those in Help after the top level. */
+    private static List<JMenuItem> items(SessionMenuButton button) {
+        try {
+            var menuField = SessionMenuButton.class.getDeclaredField("menu");
+            menuField.setAccessible(true);
+            List<JMenuItem> items = new java.util.ArrayList<>();
+            for (var component : ((JPopupMenu) menuField.get(button)).getComponents()) {
+                if (component instanceof JMenuItem item) {
+                    items.add(item);
+                }
             }
+            for (JMenuItem item : List.copyOf(items)) {
+                if (item instanceof javax.swing.JMenu help) {
+                    for (var component : help.getMenuComponents()) {
+                        if (component instanceof JMenuItem child) {
+                            items.add(child);
+                        }
+                    }
+                }
+            }
+            return items;
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError(e);
         }
-        fail("No menu item labeled " + label);
     }
 
     @Test

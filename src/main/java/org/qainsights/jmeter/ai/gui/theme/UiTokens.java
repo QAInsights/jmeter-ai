@@ -41,6 +41,8 @@ public final class UiTokens {
     public static final int COMPOSER_COMPACT_WIDTH = 453;
     public static final int COMPOSER_TOOL_WIDTH = 30;
     public static final int COMPOSER_COMPACT_TOOL_WIDTH = 27;
+    /** JMeter's own toolbar icon size. */
+    public static final int TOOLBAR_ICON = 22;
     public static final int COMPOSER_TOOL_ICON = 18;
     public static final int COMPOSER_MENU_ICON = 15;
     public static final int COMPOSER_INSET = 10;

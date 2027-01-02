@@ -981,7 +981,7 @@ final class CommandPalette extends JDialog {
         } else if (unifiedMode && CommandCenterGitRunner.isGitQuery(trimmed)) {
             next = new ArrayList<>();
             for (CommandCenterGitRunner.GitSuggestion s : CommandCenterGitRunner.suggestionsFor(trimmed)) {
-                Command gitCmd = Command.git(s.displayText(), s.command(), SettingsIcon.SERVER,
+                Command gitCmd = Command.git(s.displayText(), s.command(), SettingsIcon.FORK,
                         () -> CommandCenterGitRunner.runAsync(getOwner(), s.command()));
                 next.add(new Match(gitCmd, 0, new BitSet()));
             }

@@ -18,11 +18,14 @@ import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 
 public final class ActionIcons {
 
+    /** The same stroke weight as {@link SettingsIcon}, so control glyphs sit beside tool icons. */
+    private static final float STROKE_RATIO = 0.08f;
     private static final Icon RECORD_ICON = loadRecordIcon();
 
     private ActionIcons() {
     }
 
+    /** One of the {@linkplain BrandLogo#toolIcon familiar icons}: keep this artwork. */
     public static Icon recordIcon() {
         return RECORD_ICON;
     }
@@ -253,26 +256,7 @@ public final class ActionIcons {
         });
     }
 
-    static Icon panelPlacement(int size, boolean floating) {
-        return icon(size, (g2, x, y, s) -> {
-            int unit = Math.max(1, s / 8);
-            int left = x + unit;
-            int top = y + unit;
-            int right = x + s - unit;
-            int bottom = y + s - unit;
-            g2.drawPolyline(new int[]{right, right, left, left, right - 3 * unit},
-                    new int[]{top + 3 * unit, bottom, bottom, top, top}, 5);
-            int innerX = right - 3 * unit;
-            int innerY = top + 3 * unit;
-            g2.drawLine(innerX, innerY, right, top);
-            int tipX = floating ? innerX : right;
-            int tipY = floating ? innerY : top;
-            int direction = floating ? 1 : -1;
-            g2.drawLine(tipX, tipY, tipX + direction * 2 * unit, tipY);
-            g2.drawLine(tipX, tipY, tipX, tipY - direction * 2 * unit);
-        });
-    }
-
+    /** One of the {@linkplain BrandLogo#toolIcon familiar icons}: keep this artwork. */
     static Icon agentView(int size) {
         Icon tandem = BrandLogo.actionIcon("tandem", size);
         if (tandem != null) {
@@ -289,18 +273,6 @@ public final class ActionIcons {
             g2.drawLine(dividerX, y + inset, dividerX, y + inset + height);
             g2.drawLine(dividerX + Math.max(2, Math.round(width * 0.16f)), lineY,
                     x + s - inset - Math.max(2, Math.round(width * 0.16f)), lineY);
-        });
-    }
-
-    static Icon sidebar(int size) {
-        return icon(size, (g2, x, y, s) -> {
-            int inset = Math.max(2, Math.round(s * 0.14f));
-            int w = s - inset * 2;
-            int h = s - inset * 2;
-            int arc = Math.max(2, Math.round(s * 0.2f));
-            int dividerX = x + inset + Math.max(3, Math.round(w * 0.35f));
-            g2.drawRoundRect(x + inset, y + inset, w, h, arc, arc);
-            g2.drawLine(dividerX, y + inset, dividerX, y + inset + h);
         });
     }
 
@@ -364,6 +336,7 @@ public final class ActionIcons {
         };
     }
 
+    /** One of the {@linkplain BrandLogo#toolIcon familiar icons}: keep this artwork. */
     static Icon peekPlan(int size) {
         return peekPlanIcon(size, false);
     }
@@ -555,7 +528,7 @@ public final class ActionIcons {
                     Color foreground = component != null && component.isEnabled()
                             ? component.getForeground() : ThemeColors.secondaryText();
                     g2.setColor(foreground != null ? foreground : ThemeColors.foreground());
-                    g2.setStroke(new BasicStroke(Math.max(1.4f, size / 9f),
+                    g2.setStroke(new BasicStroke(Math.max(1.25f, size * STROKE_RATIO),
                             BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
                     painter.paint(g2, x, y, size);
                 } finally {
