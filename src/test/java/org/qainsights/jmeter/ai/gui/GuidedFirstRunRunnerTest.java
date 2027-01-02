@@ -239,12 +239,15 @@ class GuidedFirstRunRunnerTest {
     @Test
     void failedRunBeforeToolExecutionDoesNotBurnFreeRunAndOffersConnectAction() throws Exception {
         FirstRunState state = new FirstRunState(tempDir.resolve("first-run-fail"));
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        List<FirstRunTarget> retried = new ArrayList<>();
         RecordingCallback cb = new RecordingCallback();
         CountDownLatch errorLatch = new CountDownLatch(1);
         cb.onErrorLatch = errorLatch;
 
         StarterAgentChatModel failingModel = new StarterAgentChatModel(
                 (messages, max) -> {
+                    calls.incrementAndGet();
                     throw new IllegalStateException("Starter upstream error");
                 },
                 List.of(),
@@ -264,12 +267,36 @@ class GuidedFirstRunRunnerTest {
 
         // Drive execute via CONNECTED_AGENT backed by StarterAgentChatModel (or direct Free test via StarterAiService)
         SwingUtilities.invokeAndWait(() ->
-                runner.run(FirstRunWizardCard.ProviderChoice.CONNECTED_AGENT, FirstRunTarget.demoTarget(), () -> { }));
+                runner.run(FirstRunWizardCard.ProviderChoice.CONNECTED_AGENT, FirstRunTarget.demoTarget(),
+                        () -> { }, () -> {
+                            retried.add(FirstRunTarget.demoTarget());
+                            runner.run(FirstRunWizardCard.ProviderChoice.CONNECTED_AGENT,
+                                    FirstRunTarget.demoTarget(), () -> { });
+                        }));
 
         assertTrue(errorLatch.await(5, TimeUnit.SECONDS));
+        int firstRun = calls.get();
+        CountDownLatch secondError = new CountDownLatch(1);
+        cb.onErrorLatch = secondError;
+        SwingUtilities.invokeAndWait(() -> cb.tryAgain.run());
+        assertEquals(1, retried.size());
+        assertTrue(secondError.await(5, TimeUnit.SECONDS));
+        assertTrue(calls.get() > firstRun, "the same runner starts again after a failure");
         assertFalse(state.isStarterAgentRunUsed());
         assertTrue(cb.inputEnabled);
         assertEquals(FirstRunState.Status.PENDING, state.status());
+    }
+
+    @Test
+    void aUsedUpAllowanceIsNotWorthAnotherTry() {
+        var quota = org.mockito.Mockito.mock(StarterAiService.Failure.class);
+        org.mockito.Mockito.when(quota.httpStatus()).thenReturn(402);
+        var offline = org.mockito.Mockito.mock(StarterAiService.Failure.class);
+        org.mockito.Mockito.when(offline.httpStatus()).thenReturn(-1);
+
+        assertTrue(GuidedFirstRunRunner.allowanceUsed(new IllegalStateException(quota)));
+        assertFalse(GuidedFirstRunRunner.allowanceUsed(offline));
+        assertFalse(GuidedFirstRunRunner.allowanceUsed(new IllegalStateException("other")));
     }
 
     @Test
@@ -1320,6 +1347,8 @@ class GuidedFirstRunRunnerTest {
         CountDownLatch onErrorLatch;
 
         @Override public void setInputEnabled(boolean enabled) { inputEnabled = enabled; }
+        Runnable tryAgain;
+        @Override public void appendFirstRunRecovery(Runnable retry, Runnable connect) { tryAgain = retry; }
         @Override public void clearMessageField() { }
         @Override public void appendUserMessage(String message) { }
         @Override public void appendLoadingIndicator() { }
