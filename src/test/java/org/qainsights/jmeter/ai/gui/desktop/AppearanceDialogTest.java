@@ -123,6 +123,8 @@ class AppearanceDialogTest {
                 var sample = only(dialog, CodeSample.class);
                 int line = only(sample, RSyntaxTextArea.class).getLineHeight();
                 var tall = new Rectangle(0, 0, 4000, 4000);
+                // The constructor fits the real display, which can be short too.
+                sample.preview(Appearance.defaults(false));
                 dialog.fit(tall);
                 int full = dialog.getHeight();
 
