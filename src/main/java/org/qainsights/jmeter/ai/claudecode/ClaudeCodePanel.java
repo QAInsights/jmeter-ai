@@ -12,9 +12,13 @@ import org.apache.jmeter.save.SaveService;
 import org.apache.jorphan.collections.HashTree;
 import org.qainsights.jmeter.ai.gui.BrandLogo;
 import org.qainsights.jmeter.ai.gui.FieldComboBox;
+import org.qainsights.jmeter.ai.gui.SettingsIcon;
 import org.qainsights.jmeter.ai.gui.ZoomIcon;
+import org.qainsights.jmeter.ai.gui.ds.DsButton;
 import org.qainsights.jmeter.ai.gui.ds.DsConfirm;
 import org.qainsights.jmeter.ai.gui.ds.DsField;
+import org.qainsights.jmeter.ai.gui.ds.DsPill;
+import org.qainsights.jmeter.ai.gui.ds.DsToast;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 import org.qainsights.jmeter.ai.terminal.DisabledTtyConnector;
@@ -52,8 +56,11 @@ import java.util.concurrent.atomic.AtomicReference;
 public class ClaudeCodePanel extends JPanel {
     private static final Logger log = LoggerFactory.getLogger(ClaudeCodePanel.class);
 
+    private static final String INSTALL_GUIDE_URL =
+            "https://github.com/QAInsights/jmeter-ai/blob/main/docs/configuration.md#ai-cli-terminal";
+
     private JediTermWidget terminalWidget;
-    private JLabel statusLabel;
+    private DsPill status;
     private volatile PtyProcess ptyProcess;
     private final AtomicReference<PtyProcess> contextWriteProcess = new AtomicReference<>();
     private final Object sessionLock = new Object();
@@ -119,6 +126,12 @@ public class ClaudeCodePanel extends JPanel {
                 } catch (Exception ex) {
                     if (generation == detectionGeneration) {
                         log.warn("CLI detection failed", ex);
+                        if (terminalWidget == null) {
+                            if (availableClis.isEmpty()) {
+                                rebuildBody();
+                            }
+                            setStatus("Check failed", DsPill.Tone.ERROR);
+                        }
                     }
                 }
             }
@@ -195,18 +208,17 @@ public class ClaudeCodePanel extends JPanel {
 
         if (availableClis.isEmpty()) {
             JLabel noCliLabel = new JLabel(
-                    "<html><center>No AI CLIs were detected on your PATH.<br>"
-                            + "Install Claude Code, OpenAI Codex, OpenCode, Copilot, Antigravity, or Grok CLI "
-                            + "and ensure it is on your PATH.</center></html>",
+                    "<html><center>No AI CLI was found on your PATH.<br>"
+                            + "Install Claude Code, OpenAI Codex, OpenCode,<br>"
+                            + "Copilot, Antigravity or Grok CLI, then check again.<br>"
+                            + "If it still isn't found, restart JMeter to pick up<br>"
+                            + "the new PATH.</center></html>",
                     SwingConstants.CENTER);
             noCliLabel.setForeground(ThemeColors.foreground());
             noCliLabel.setFont(UiTokens.body(noCliLabel.getFont()));
-            add(noCliLabel, BorderLayout.CENTER);
+            add(noCliBody(noCliLabel), BorderLayout.CENTER);
 
-            if (statusLabel != null) {
-                statusLabel.setText("● Not Found");
-                statusLabel.setForeground(ThemeColors.error());
-            }
+            setStatus("Not found", DsPill.Tone.ERROR);
         } else {
             // Terminal widget
             terminalWidget = createTerminalWidget();
@@ -217,6 +229,48 @@ public class ClaudeCodePanel extends JPanel {
         }
         revalidate();
         repaint();
+    }
+
+    private void setStatus(String text, DsPill.Tone tone) {
+        if (status != null) {
+            status.setText(text);
+            status.setTone(tone);
+            status.setToolTipText(null);
+        }
+    }
+
+    /** What to do next when there is no CLI to run. */
+    private JPanel noCliBody(JLabel message) {
+        JButton guide = new DsButton("Install guide", DsButton.Kind.PRIMARY);
+        guide.setToolTipText("Opens the list of supported CLIs and their install pages");
+        guide.addActionListener(e -> openInstallGuide());
+        JButton again = new DsButton("Check again", DsButton.Kind.OUTLINED);
+        again.setToolTipText("Looks for installed CLIs again");
+        again.addActionListener(e -> {
+            setStatus("Checking", DsPill.Tone.WARNING);
+            refreshAvailableClis();
+        });
+        JPanel actions = new JPanel(new FlowLayout(FlowLayout.CENTER, UiTokens.SPACE_2, 0));
+        actions.setOpaque(false);
+        actions.add(guide);
+        actions.add(again);
+        JPanel stack = new JPanel(new BorderLayout(0, UiTokens.SPACE_3));
+        stack.setOpaque(false);
+        stack.add(message, BorderLayout.CENTER);
+        stack.add(actions, BorderLayout.SOUTH);
+        JPanel centered = new JPanel(new java.awt.GridBagLayout());
+        centered.setOpaque(false);
+        centered.add(stack);
+        return centered;
+    }
+
+    private void openInstallGuide() {
+        try {
+            java.awt.Desktop.getDesktop().browse(java.net.URI.create(INSTALL_GUIDE_URL));
+        } catch (IOException | RuntimeException e) {
+            log.warn("Could not open the CLI install guide", e);
+            DsToast.warning(this, "Could not open a browser. The guide is at " + INSTALL_GUIDE_URL);
+        }
     }
 
     public void focusTerminal() {
@@ -288,29 +342,27 @@ public class ClaudeCodePanel extends JPanel {
             leftPanel.add(new DsField(cliComboBox));
         }
 
-        statusLabel = new JLabel("\u25CF Starting...");
-        statusLabel.setFont(UiTokens.caption(statusLabel.getFont()));
-        statusLabel.setForeground(ThemeColors.warning());
-        leftPanel.add(statusLabel);
+        status = new DsPill("Starting", DsPill.Tone.WARNING).withStatusDot(true);
+        leftPanel.add(status);
 
         // Right: control buttons
         JPanel buttonPanel = new JPanel(new GridLayout(1, 0, 4, 0));
         buttonPanel.setOpaque(false);
 
-        JButton reloadBtn = createHeaderButton("\u21BB Reload", "Reload test plan from disk");
+        JButton reloadBtn = createHeaderButton("Reload", SettingsIcon.RELOAD, "Reload test plan from disk");
         reloadBtn.addActionListener(e -> reloadTestPlan(openPlanFile(), true));
         buttonPanel.add(reloadBtn);
 
         String cliName = selectedCli != null ? selectedCli.getName() : "AI CLI";
-        JButton refreshBtn = createHeaderButton("\u21BB Context", "Send test plan context to " + cliName);
+        JButton refreshBtn = createHeaderButton("Context", SettingsIcon.SEND, "Send test plan context to " + cliName);
         refreshBtn.addActionListener(e -> sendTestPlanContext());
         buttonPanel.add(refreshBtn);
 
-        JButton restartBtn = createHeaderButton("\u25B6 Restart", "Restart " + cliName);
+        JButton restartBtn = createHeaderButton("Restart", SettingsIcon.RUN, "Restart " + cliName);
         restartBtn.addActionListener(e -> restartClaudeCode());
         buttonPanel.add(restartBtn);
 
-        JButton stopBtn = createHeaderButton("\u25A0 Stop", "Stop " + cliName);
+        JButton stopBtn = createHeaderButton("Stop", SettingsIcon.STOP, "Stop " + cliName);
         stopBtn.addActionListener(e -> stopClaudeCode());
         buttonPanel.add(stopBtn);
 
@@ -379,9 +431,9 @@ public class ClaudeCodePanel extends JPanel {
     /**
      * Creates a styled header button using the shared design system.
      */
-    private JButton createHeaderButton(String text, String tooltip) {
-        JButton button = new org.qainsights.jmeter.ai.gui.ds.DsButton(
-                text, org.qainsights.jmeter.ai.gui.ds.DsButton.Kind.OUTLINED).compact();
+    private JButton createHeaderButton(String text, SettingsIcon icon, String tooltip) {
+        JButton button = new DsButton(text, DsButton.Kind.OUTLINED).compact();
+        button.setIcon(new ZoomIcon(icon.at(UiTokens.MESSAGE_ACTION_ICON_SIZE)));
         button.setToolTipText(tooltip);
         return button;
     }
@@ -472,9 +524,7 @@ public class ClaudeCodePanel extends JPanel {
                             widget.setTtyConnector(connector);
                             widget.start();
 
-                            statusLabel.setText("\u25CF Running");
-                            statusLabel.setToolTipText(null);
-                            statusLabel.setForeground(ThemeColors.success());
+                            setStatus("Running", DsPill.Tone.SUCCESS);
                             widget.getComponent().requestFocusInWindow();
                         });
 
@@ -483,8 +533,7 @@ public class ClaudeCodePanel extends JPanel {
                         log.info("Claude Code exited with code: {}", exitCode);
 
                         updateSessionUi(generation, () -> {
-                            statusLabel.setText("\u25CF Exited (" + exitCode + ")");
-                            statusLabel.setForeground(ThemeColors.error());
+                            setStatus("Exited (" + exitCode + ")", exitCode == 0 ? DsPill.Tone.NEUTRAL : DsPill.Tone.ERROR);
                         });
                     } else {
                         String enableKey = adapter != null && !adapter.enablementProperty().isEmpty()
@@ -495,11 +544,10 @@ public class ClaudeCodePanel extends JPanel {
                         updateSessionUi(generation, () -> {
                             widget.setTtyConnector(new DisabledTtyConnector());
                             widget.start();
-                            statusLabel.setText("\u25CF Disabled");
-                            statusLabel.setToolTipText(
+                            setStatus("Disabled", DsPill.Tone.ERROR);
+                            status.setToolTipText(
                                     "CLI unavailable. Set " + enableKey + "=true "
                                             + "in user.properties (or jmeter.properties), install the CLI on PATH, and restart JMeter.");
-                            statusLabel.setForeground(ThemeColors.error());
                         });
                     }
 
@@ -511,8 +559,7 @@ public class ClaudeCodePanel extends JPanel {
                         }
                     }
                     updateSessionUi(generation, () -> {
-                        statusLabel.setText("\u25CF Error");
-                        statusLabel.setForeground(ThemeColors.error());
+                        setStatus("Error", DsPill.Tone.ERROR);
                     });
                 }
                 return null;
@@ -744,8 +791,7 @@ public class ClaudeCodePanel extends JPanel {
                 if (terminalWidget == null) {
                     showStoppedBeforeDetection();
                 }
-                statusLabel.setText("\u25CF Stopped");
-                statusLabel.setForeground(ThemeColors.error());
+                setStatus("Stopped", DsPill.Tone.NEUTRAL);
             });
         }
     }

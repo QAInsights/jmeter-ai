@@ -3,7 +3,10 @@ package org.qainsights.jmeter.ai.gui;
 import org.qainsights.jmeter.ai.agent.AgentReviewMode;
 import org.qainsights.jmeter.ai.gui.ds.DsCheckBox;
 import org.qainsights.jmeter.ai.gui.ds.DsConfirm;
+import org.qainsights.jmeter.ai.gui.ds.DsDialog;
 import org.qainsights.jmeter.ai.gui.ds.DsMnemonics;
+import org.qainsights.jmeter.ai.gui.ds.DsPill;
+import org.qainsights.jmeter.ai.gui.ds.DsScrollPane;
 import org.qainsights.jmeter.ai.gui.ds.DsToast;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
@@ -17,10 +20,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import javax.swing.BorderFactory;
-import javax.swing.Box;
-import javax.swing.BoxLayout;
 import javax.swing.JButton;
-import javax.swing.JDialog;
 import javax.swing.JLabel;
 import javax.swing.JMenuItem;
 import javax.swing.JPanel;
@@ -33,7 +33,6 @@ import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
-import java.awt.Font;
 import java.awt.Toolkit;
 import java.awt.Window;
 import java.awt.datatransfer.StringSelection;
@@ -77,9 +76,9 @@ public class McpServerMenuItem extends JMenuItem {
         sharedDialog.toFront();
     }
 
-    static final class McpServerDialog extends JDialog {
+    static final class McpServerDialog extends DsDialog {
 
-        private final JLabel status = new JLabel();
+        private final DsPill status = new DsPill("Stopped").withStatusDot(true);
         private final JButton toggle = new QuietButton("Start server", QuietButton.Kind.PRIMARY);
         private final DsCheckBox autoStart = new DsCheckBox("Start automatically when JMeter launches");
         private final JTabbedPane clients = new JTabbedPane();
@@ -87,32 +86,19 @@ public class McpServerMenuItem extends JMenuItem {
         private boolean syncingAutoStart;
 
         McpServerDialog(Window owner) {
-            super(owner, "Feather Wand MCP Server", ModalityType.MODELESS);
+            super(owner, "Feather Wand MCP Server",
+                    "Let Claude Code, Grok Build, VS Code, Devin or Codex read, edit and run the plan open in JMeter.",
+                    null, false, true);
 
             JPanel root = new JPanel(new BorderLayout(UiTokens.SPACE_3, UiTokens.SPACE_3));
-            root.setBackground(ThemeColors.surface());
+            root.setOpaque(false);
             root.setBorder(BorderFactory.createEmptyBorder(
                     UiTokens.SPACE_4, UiTokens.SPACE_4, UiTokens.SPACE_4, UiTokens.SPACE_4));
 
-            JPanel heading = new JPanel();
-            heading.setLayout(new BoxLayout(heading, BoxLayout.Y_AXIS));
-            heading.setOpaque(false);
-            JLabel title = new JLabel("Feather Wand MCP Server");
-            title.setFont(UiTokens.title(title.getFont()));
-            JLabel subtitle = new JLabel(
-                    "Let Claude Code, Grok Build, VS Code, Devin or Codex read, edit and run the plan open in JMeter.");
-            subtitle.setFont(UiTokens.caption(subtitle.getFont()));
-            subtitle.setForeground(ThemeColors.secondaryText());
-            status.setFont(UiTokens.label(status.getFont()));
-            for (JLabel label : new JLabel[] {title, subtitle, status}) {
-                label.setAlignmentX(Component.LEFT_ALIGNMENT);
-            }
-            heading.add(title);
-            heading.add(Box.createVerticalStrut(UiTokens.SPACE_1));
-            heading.add(subtitle);
-            heading.add(Box.createVerticalStrut(UiTokens.SPACE_3));
-            heading.add(status);
-            root.add(heading, BorderLayout.NORTH);
+            JPanel statusRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+            statusRow.setOpaque(false);
+            statusRow.add(status);
+            root.add(statusRow, BorderLayout.NORTH);
 
             root.add(clients, BorderLayout.CENTER);
 
@@ -148,11 +134,7 @@ public class McpServerMenuItem extends JMenuItem {
             south.add(buttons, BorderLayout.SOUTH);
             root.add(south, BorderLayout.SOUTH);
 
-            setContentPane(root);
-            getRootPane().registerKeyboardAction(
-                    e -> dispose(),
-                    javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ESCAPE, 0),
-                    javax.swing.JComponent.WHEN_IN_FOCUSED_WINDOW);
+            bodyPanel().add(root, BorderLayout.CENTER);
             Runnable stateListener = this::refresh;
             FeatherWandMcpServer.addStateListener(stateListener);
             addWindowListener(new java.awt.event.WindowAdapter() {
@@ -169,8 +151,7 @@ public class McpServerMenuItem extends JMenuItem {
             refresh();
             setMinimumSize(new Dimension(620, 440));
             pack();
-            setLocationRelativeTo(owner);
-            DsMnemonics.install(getRootPane());
+            centerOnOwnerWhenOpened();
         }
 
         private void onToggle() {
@@ -237,8 +218,8 @@ public class McpServerMenuItem extends JMenuItem {
         void refresh() {
             boolean running = FeatherWandMcpServer.isRunning();
             String url = FeatherWandMcpServer.url();
-            status.setText(running ? "\u25CF  Running at " + url : "\u25CF  Stopped");
-            status.setForeground(running ? ThemeColors.success() : ThemeColors.secondaryText());
+            status.setText(running ? "Running at " + url : "Stopped");
+            status.setTone(running ? DsPill.Tone.SUCCESS : DsPill.Tone.NEUTRAL);
             toggle.setText(running ? "Stop server" : "Start server");
             note.setText("<html>Only this computer can connect, and every request needs the token. "
                     + (FeatherWandMcpServer.confirmsDestructive()
@@ -292,13 +273,11 @@ public class McpServerMenuItem extends JMenuItem {
             code.setEditable(false);
             code.getAccessibleContext().setAccessibleName(name + " setup");
             code.setLineWrap(true);
-            code.setFont(new Font(Font.MONOSPACED, Font.PLAIN, code.getFont().getSize()));
+            code.setFont(UiTokens.mono(code.getFont()));
             code.setBackground(ThemeColors.codeBackground());
             code.setBorder(BorderFactory.createEmptyBorder(
                     UiTokens.SPACE_2, UiTokens.SPACE_2, UiTokens.SPACE_2, UiTokens.SPACE_2));
-            JScrollPane scroll = new JScrollPane(code);
-            scroll.setBorder(BorderFactory.createLineBorder(ThemeColors.separator(), 1, true));
-            panel.add(scroll, BorderLayout.CENTER);
+            panel.add(DsScrollPane.style(new JScrollPane(code)), BorderLayout.CENTER);
 
             JButton copy = createCopyButton(() -> {
                 Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(full), null);

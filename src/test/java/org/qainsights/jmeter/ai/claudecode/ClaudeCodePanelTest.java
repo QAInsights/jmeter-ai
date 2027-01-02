@@ -1,12 +1,15 @@
 package org.qainsights.jmeter.ai.claudecode;
 
 import java.awt.BorderLayout;
+import java.awt.Component;
+import java.awt.Container;
 import java.awt.FlowLayout;
 import java.awt.GraphicsEnvironment;
 import java.awt.GridLayout;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.List;
+import java.util.function.Predicate;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JLabel;
@@ -15,6 +18,7 @@ import javax.swing.SwingUtilities;
 import org.junit.jupiter.api.Test;
 import org.qainsights.jmeter.ai.gui.FieldComboBox;
 import org.qainsights.jmeter.ai.gui.ds.DsField;
+import org.qainsights.jmeter.ai.gui.ds.DsPill;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -50,6 +54,40 @@ class ClaudeCodePanelTest {
                 throw new RuntimeException(e);
             }
         });
+    }
+
+    @Test
+    void withoutACliThePanelOffersTheInstallGuideAndASecondLook() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            try {
+                ClaudeCodePanel panel = new ClaudeCodePanel();
+                setField(panel, "availableClis", List.of());
+                Method rebuild = ClaudeCodePanel.class.getDeclaredMethod("rebuildBody");
+                rebuild.setAccessible(true);
+                rebuild.invoke(panel);
+                assertEquals("Not found", find(panel, DsPill.class, pill -> true).getText());
+                assertNotNull(find(panel, JButton.class, button -> "Install guide".equals(button.getText())));
+
+                find(panel, JButton.class, button -> "Check again".equals(button.getText())).doClick(0);
+                assertEquals("Checking", find(panel, DsPill.class, pill -> true).getText());
+                panel.stopClaudeCode();
+            } catch (ReflectiveOperationException e) {
+                throw new AssertionError(e);
+            }
+        });
+    }
+
+    private static <T extends Component> T find(Container parent, Class<T> type, Predicate<T> wanted) {
+        for (Component child : parent.getComponents()) {
+            if (type.isInstance(child) && wanted.test(type.cast(child))) {
+                return type.cast(child);
+            }
+            T nested = child instanceof Container container ? find(container, type, wanted) : null;
+            if (nested != null) {
+                return nested;
+            }
+        }
+        return null;
     }
 
     @Test
