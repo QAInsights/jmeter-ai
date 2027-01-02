@@ -226,15 +226,13 @@ public class DsPill extends JLabel {
             @Override
             public void mouseExited(MouseEvent e) {
                 hovered = false;
-                pressed = false;
-                repaint();
+                setPressed(false);
             }
 
             @Override
             public void mousePressed(MouseEvent e) {
                 if (javax.swing.SwingUtilities.isLeftMouseButton(e) && isEnabled() && onClick != null) {
-                    pressed = true;
-                    repaint();
+                    setPressed(true);
                 }
             }
 
@@ -242,8 +240,7 @@ public class DsPill extends JLabel {
             public void mouseReleased(MouseEvent e) {
                 boolean shouldTrigger = javax.swing.SwingUtilities.isLeftMouseButton(e)
                         && pressed && hovered && isEnabled() && onClick != null;
-                pressed = false;
-                repaint();
+                setPressed(false);
                 if (shouldTrigger) {
                     onClick.run();
                 }
@@ -277,6 +274,12 @@ public class DsPill extends JLabel {
         getActionMap().put("dsPillActivate", activate);
     }
 
+    private void setPressed(boolean pressed) {
+        this.pressed = pressed;
+        setForeground(foregroundColor());
+        repaint();
+    }
+
     private Color fillColor() {
         Color base = switch (tone) {
             case NEUTRAL -> ThemeColors.pillBackground();
@@ -308,13 +311,14 @@ public class DsPill extends JLabel {
         if (!isEnabled()) {
             return ThemeColors.secondaryText();
         }
-        return switch (tone) {
+        Color color = switch (tone) {
             case NEUTRAL -> ThemeColors.foreground();
             case ACCENT -> ThemeColors.accentText(ThemeColors.accentHover());
             case SUCCESS -> ThemeColors.readable(ThemeColors.success(), ThemeColors.successSoft());
             case WARNING -> ThemeColors.readable(ThemeColors.warning(), ThemeColors.warningSoft());
             case ERROR -> ThemeColors.readable(ThemeColors.error(), ThemeColors.errorSoft());
         };
+        return pressed ? ThemeColors.readable(color, fillColor()) : color;
     }
 
     private Color dotColor() {

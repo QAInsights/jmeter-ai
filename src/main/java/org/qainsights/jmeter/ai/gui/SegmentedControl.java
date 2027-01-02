@@ -498,8 +498,7 @@ final class SegmentedControl<T> extends JComponent {
                     g.drawRoundRect(1, 1, Math.max(0, width - 2), Math.max(0, height - 2),
                             UiTokens.RADIUS_SMALL * 2, UiTokens.RADIUS_SMALL * 2);
                 }
-                Color selectedText = raisedSelection
-                        ? ThemeColors.readable(ThemeColors.info(), ThemeColors.selectedBackground()) : ThemeColors.foreground();
+                Color selectedText = raisedSelection ? ThemeColors.info() : ThemeColors.foreground();
                 setForeground(selectedValue ? selectedText : ThemeColors.secondaryText());
             } finally {
                 g.dispose();
