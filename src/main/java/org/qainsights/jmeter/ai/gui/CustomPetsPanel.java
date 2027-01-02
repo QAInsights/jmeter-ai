@@ -176,7 +176,7 @@ final class CustomPetsPanel extends JPanel {
     }
 
     /** Presses {@code button} with Enter as well, in look and feels that keep Enter for a default button. */
-    private static void pressWithEnter(DsButton button) {
+    static void pressWithEnter(DsButton button) {
         button.getInputMap(WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0, false), "pressed");
         button.getInputMap(WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0, true), "released");
     }

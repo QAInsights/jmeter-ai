@@ -2,7 +2,6 @@ package org.qainsights.jmeter.ai.gui;
 
 import java.awt.BorderLayout;
 import java.awt.Component;
-import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Window;
 import java.io.File;
@@ -92,6 +91,9 @@ final class CustomPetDialog extends DsDialog {
 
         DsButton cancel = new DsButton("Cancel", DsButton.Kind.OUTLINED);
         cancel.addActionListener(event -> dispose());
+        // Enter saves from the fields, but a focused button does its own job.
+        CustomPetsPanel.pressWithEnter(cancel);
+        CustomPetsPanel.pressWithEnter(choose);
         DsButton save = new DsButton("Save", DsButton.Kind.PRIMARY);
         save.addActionListener(event -> save());
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, UiTokens.SPACE_2, 0));
@@ -115,7 +117,7 @@ final class CustomPetDialog extends DsDialog {
         onChange(name, this::clearError);
         getRootPane().setDefaultButton(save);
         pack();
-        setMinimumSize(new Dimension(Math.min(getWidth(), UiTokens.PROMPT_DIALOG_MIN_WIDTH), getHeight()));
+        setMinimumSize(getSize());
         setLocationRelativeTo(owner);
     }
 

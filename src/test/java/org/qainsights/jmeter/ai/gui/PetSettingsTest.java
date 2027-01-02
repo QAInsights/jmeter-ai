@@ -75,6 +75,20 @@ class PetSettingsTest {
     }
 
     @Test
+    void should_showANameAsTyped_when_itLooksLikeHtml() throws Exception {
+        pets.saved("custom", "Hex");
+        pets.set("jmeter.pet.custom.name", "<html><i>Hex");
+        FieldComboBox<String> choice = choice();
+        PetFixture.onEdt(() -> {
+            javax.swing.JLabel shown = (javax.swing.JLabel) choice.getRenderer()
+                    .getListCellRendererComponent(new javax.swing.JList<>(), "custom", 0, false, false);
+            assertEquals("<html><i>Hex", shown.getText());
+            assertNull(shown.getClientProperty(javax.swing.plaf.basic.BasicHTML.propertyKey));
+            return null;
+        });
+    }
+
+    @Test
     void should_keepThePet_when_thePickedOneHasABadFile() throws Exception {
         Files.writeString(directory.resolve("bad.png"), "not a png");
         pets.set(PetConfig.CUSTOM_PATH_PROPERTY, directory.resolve("bad.png").toString());

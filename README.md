@@ -1487,6 +1487,8 @@ jmeter.pet.name=quill
 #jmeter.pet.custom.name=Hex
 #jmeter.pet.custom2.path=/path/to/rover.png
 #jmeter.pet.custom2.name=Rover
+#jmeter.pet.custom3.path=/path/to/pixel.png
+#jmeter.pet.custom3.name=Pixel
 
 # Render scale (0.25 - 2.0); 0.5 shows the pet at about 96x104 pixels
 jmeter.pet.scale=0.5
