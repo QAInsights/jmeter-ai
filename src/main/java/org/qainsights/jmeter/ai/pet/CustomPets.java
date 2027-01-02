@@ -102,6 +102,14 @@ public final class CustomPets {
         return used ? "Another pet is already called " + value + "." : null;
     }
 
+    /** The name to give the pet {@code id} when the user leaves it blank; never one already used. */
+    public static String suggestedName(String path, String id, List<CustomPet> pets) {
+        Set<String> taken = new HashSet<>();
+        PetConfig.BUILT_IN_PETS.forEach(pet -> taken.add(key(pet)));
+        pets.stream().filter(pet -> !pet.id().equals(id)).forEach(pet -> taken.add(key(pet.name())));
+        return unique(nameFromFile(path), taken);
+    }
+
     /** A readable name for the atlas at {@code path}: its file name, or its folder for a generic one. */
     static String nameFromFile(String path) {
         try {
