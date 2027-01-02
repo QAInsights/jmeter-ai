@@ -12,6 +12,7 @@ import org.qainsights.jmeter.ai.agent.AgentJudgmentConfig;
 import org.qainsights.jmeter.ai.service.usage.UsageStats;
 import org.qainsights.jmeter.ai.utils.AiConfig;
 import org.qainsights.jmeter.ai.utils.Constants;
+import org.qainsights.jmeter.ai.utils.Lazy;
 import org.qainsights.jmeter.ai.utils.ModelUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -51,8 +52,9 @@ public class OpenRouterAiService implements AiService {
             "OpenRouter client not initialized. Set openrouter.api.key in "
                     + "user.properties (or jmeter.properties) and restart JMeter.";
 
-    private final OpenAIClient openAiClient;
-    private final HttpClient modelListClient;
+    /** Null without a usable API key. */
+    private final Lazy<OpenAIClient> openAiClient;
+    private final Lazy<HttpClient> modelListClient;
     private final String apiKey;
     private final String baseUrl;
     private final int maxHistorySize;
@@ -77,7 +79,7 @@ public class OpenRouterAiService implements AiService {
                 AiConfig.getProperty("openrouter.max.tokens", "4096"),
                 AiConfig.getProperty("openrouter.system.prompt", ""),
                 AiConfig.getProperty("openrouter.models", DEFAULT_FEATURED_MODELS),
-                HttpClient.newBuilder().connectTimeout(MODEL_LIST_TIMEOUT).build());
+                new Lazy<>(() -> HttpClient.newBuilder().connectTimeout(MODEL_LIST_TIMEOUT).build()));
     }
 
     private OpenRouterAiService(
@@ -89,7 +91,7 @@ public class OpenRouterAiService implements AiService {
             String maxTokens,
             String systemPrompt,
             String featuredModels,
-            HttpClient modelListClient) {
+            Lazy<HttpClient> modelListClient) {
         this(apiKey, baseUrl, model, ModelUtils.parseTemperature(temperature),
                 Integer.parseInt(maxHistorySize), Long.parseLong(maxTokens),
                 systemPrompt, parseFeaturedModels(featuredModels), modelListClient);
@@ -107,6 +109,21 @@ public class OpenRouterAiService implements AiService {
             String systemPrompt,
             List<String> featuredModels,
             HttpClient modelListClient) {
+        this(openAiClient == null ? null : new Lazy<>(() -> openAiClient), apiKey, baseUrl, model, temperature, maxHistorySize, maxTokens, systemPrompt,
+                featuredModels, new Lazy<>(() -> modelListClient));
+    }
+
+    private OpenRouterAiService(
+            Lazy<OpenAIClient> openAiClient,
+            String apiKey,
+            String baseUrl,
+            String model,
+            float temperature,
+            int maxHistorySize,
+            long maxTokens,
+            String systemPrompt,
+            List<String> featuredModels,
+            Lazy<HttpClient> modelListClient) {
         this.openAiClient = openAiClient;
         this.apiKey = usableApiKey(apiKey) ? apiKey.trim() : null;
         this.baseUrl = chatBaseUrl(baseUrl);
@@ -130,14 +147,14 @@ public class OpenRouterAiService implements AiService {
             long maxTokens,
             String systemPrompt,
             List<String> featuredModels,
-            HttpClient modelListClient) {
+            Lazy<HttpClient> modelListClient) {
         this(apiKey != null && usableApiKey(apiKey)
-                        ? OpenAIOkHttpClient.builder()
+                        ? new Lazy<>(() -> OpenAIOkHttpClient.builder()
                                 .apiKey(apiKey.trim())
                                 .baseUrl(chatBaseUrl(baseUrl))
                                 .putHeader(REFERER_HEADER, REFERER_VALUE)
                                 .putHeader(TITLE_HEADER, TITLE_VALUE)
-                                .build()
+                                .build())
                         : null,
                 apiKey, baseUrl, model, temperature, maxHistorySize, maxTokens,
                 systemPrompt, featuredModels, modelListClient);
@@ -176,7 +193,7 @@ public class OpenRouterAiService implements AiService {
     }
 
     public OpenAIClient getClient() {
-        return openAiClient;
+        return openAiClient == null ? null : openAiClient.get();
     }
 
     public void setModel(String modelId) {
@@ -236,7 +253,7 @@ public class OpenRouterAiService implements AiService {
             }
             paramsBuilder.addSystemMessage(systemPrompt);
             appendConversation(paramsBuilder, filterErrorMessages(buildLimitedHistory(conversation)));
-            ChatCompletion completion = openAiClient.chat().completions().create(paramsBuilder.build());
+            ChatCompletion completion = openAiClient.get().chat().completions().create(paramsBuilder.build());
             if (usageStats != null) {
                 completion.usage().ifPresent(usage ->
                         usageStats.record("openrouter:" + modelToUse,
@@ -289,7 +306,7 @@ public class OpenRouterAiService implements AiService {
                 java.util.concurrent.atomic.AtomicReference<com.openai.models.completions.CompletionUsage>
                         streamUsage = new java.util.concurrent.atomic.AtomicReference<>();
                 try (com.openai.core.http.StreamResponse<ChatCompletionChunk> stream =
-                             openAiClient.chat().completions().createStreaming(paramsBuilder.build())) {
+                             openAiClient.get().chat().completions().createStreaming(paramsBuilder.build())) {
                     stream.stream().forEach(chunk -> {
                         chunk.usage().ifPresent(streamUsage::set);
                         chunk.choices().forEach(choice -> choice.delta().content().ifPresent(text ->
@@ -351,7 +368,7 @@ public class OpenRouterAiService implements AiService {
                 request.header("Authorization", "Bearer " + apiKey);
             }
             HttpResponse<String> response =
-                    modelListClient.send(request.build(), HttpResponse.BodyHandlers.ofString());
+                    modelListClient.get().send(request.build(), HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() != 200) {
                 log.info("OpenRouter model listing returned HTTP {}; using configured fallback models",
                         response.statusCode());

@@ -27,6 +27,7 @@ import java.util.regex.Pattern;
 import org.qainsights.jmeter.ai.telemetry.TelemetryClient;
 import org.qainsights.jmeter.ai.utils.AiConfig;
 import org.qainsights.jmeter.ai.utils.Constants;
+import org.qainsights.jmeter.ai.utils.Lazy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -54,17 +55,21 @@ final class WelcomeCardStore {
     private static final Pattern NUMERIC_PATTERN = Pattern.compile("^\\d+$");
 
     private final Path cacheFile;
-    private final HttpClient client;
+    private final Lazy<HttpClient> client;
     private final Clock clock;
     private final String pluginVersion;
     private final Map<String, CompletableFuture<List<WelcomeCardSpec>>> inFlight = new HashMap<>();
     private volatile InMemoryUpdate lastFetchedUpdate;
 
     WelcomeCardStore() {
-        this(defaultDir(), defaultHttpClient(), Clock.systemUTC(), TelemetryClient.pluginVersion());
+        this(defaultDir(), new Lazy<>(WelcomeCardStore::defaultHttpClient), Clock.systemUTC(), TelemetryClient.pluginVersion());
     }
 
     WelcomeCardStore(Path cacheDir, HttpClient client, Clock clock, String pluginVersion) {
+        this(cacheDir, new Lazy<>(() -> client), clock, pluginVersion);
+    }
+
+    private WelcomeCardStore(Path cacheDir, Lazy<HttpClient> client, Clock clock, String pluginVersion) {
         this.cacheFile = cacheDir.resolve(FILE_NAME);
         this.client = client;
         this.clock = clock;
@@ -153,7 +158,7 @@ final class WelcomeCardStore {
                     .header("User-Agent", "FeatherWand/" + pluginVersion)
                     .GET()
                     .build();
-            HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+            HttpResponse<String> response = client.get().send(request, HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
                 return Optional.empty();
             }

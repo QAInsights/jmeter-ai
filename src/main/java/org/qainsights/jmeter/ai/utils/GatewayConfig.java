@@ -1,6 +1,8 @@
 package org.qainsights.jmeter.ai.utils;
 
+import com.anthropic.client.AnthropicClient;
 import com.anthropic.client.okhttp.AnthropicOkHttpClient;
+import com.openai.client.OpenAIClient;
 import com.openai.client.okhttp.OpenAIOkHttpClient;
 import org.qainsights.jmeter.ai.service.ProviderStatus;
 import org.slf4j.Logger;
@@ -11,6 +13,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 
 /**
  * Configuration shared by the OpenAI-compatible and Anthropic gateway clients.
@@ -174,43 +177,93 @@ public final class GatewayConfig {
      * to send requests without a bearer token.
      */
     public static OpenAIOkHttpClient.Builder apply(OpenAIOkHttpClient.Builder builder, String apiKey) {
-        builder.apiKey(apiKey == null ? "" : apiKey);
-        if ((apiKey == null || apiKey.isBlank()) && hasOpenAiGatewayCredentials()) {
-            builder.removeHeaders("Authorization");
-        }
+        openAiKey(apiKey).accept(builder);
         return apply(builder);
     }
 
     public static OpenAIOkHttpClient.Builder apply(OpenAIOkHttpClient.Builder builder) {
-        String baseUrl = openAiBaseUrl();
-        if (baseUrl.regionMatches(true, 0, "http://", 0, 7)) {
-            log.warn("Gateway base URL {} uses plaintext HTTP; API keys and prompts will be sent unencrypted",
-                    baseUrl);
-        }
-        builder.baseUrl(baseUrl);
-        builder.maxRetries(openAiMaxRetries());
-        openAiHeaders().forEach(builder::putHeader);
+        openAiGateway().accept(builder);
         return builder;
+    }
+
+    /** Reads the settings now, so a later change can't mix an old key with a new URL, and builds the client on use. */
+    public static Lazy<OpenAIClient> openAiClient(String apiKey) {
+        Consumer<OpenAIOkHttpClient.Builder> settings = openAiKey(apiKey).andThen(openAiGateway());
+        return new Lazy<>(() -> {
+            OpenAIOkHttpClient.Builder builder = OpenAIOkHttpClient.builder();
+            settings.accept(builder);
+            return builder.build();
+        });
+    }
+
+    private static Consumer<OpenAIOkHttpClient.Builder> openAiKey(String apiKey) {
+        boolean headersOnly = (apiKey == null || apiKey.isBlank()) && hasOpenAiGatewayCredentials();
+        return builder -> {
+            builder.apiKey(apiKey == null ? "" : apiKey);
+            if (headersOnly) {
+                builder.removeHeaders("Authorization");
+            }
+        };
+    }
+
+    private static Consumer<OpenAIOkHttpClient.Builder> openAiGateway() {
+        String baseUrl = openAiBaseUrl();
+        int maxRetries = openAiMaxRetries();
+        Map<String, String> headers = openAiHeaders();
+        warnAboutPlaintext(baseUrl);
+        return builder -> {
+            builder.baseUrl(baseUrl);
+            builder.maxRetries(maxRetries);
+            headers.forEach(builder::putHeader);
+        };
     }
 
     public static AnthropicOkHttpClient.Builder anthropicClientBuilder() {
         AnthropicOkHttpClient.Builder builder = AnthropicOkHttpClient.builder();
-        if (!hasAnthropicGatewayCredentials() || ProviderStatus.isApiKeyConfigured("anthropic.api.key")) {
-            builder.apiKey(AiConfig.getProperty("anthropic.api.key", "YOUR_API_KEY"));
-        }
+        anthropicKey().accept(builder);
         return apply(builder);
     }
 
     public static AnthropicOkHttpClient.Builder apply(AnthropicOkHttpClient.Builder builder) {
+        anthropicGateway().accept(builder);
+        return builder;
+    }
+
+    /** Reads the settings now, so a later change can't mix an old key with a new URL, and builds the client on use. */
+    public static Lazy<AnthropicClient> anthropicClient() {
+        Consumer<AnthropicOkHttpClient.Builder> settings = anthropicKey().andThen(anthropicGateway());
+        return new Lazy<>(() -> {
+            AnthropicOkHttpClient.Builder builder = AnthropicOkHttpClient.builder();
+            settings.accept(builder);
+            return builder.build();
+        });
+    }
+
+    private static Consumer<AnthropicOkHttpClient.Builder> anthropicKey() {
+        if (hasAnthropicGatewayCredentials() && !ProviderStatus.isApiKeyConfigured("anthropic.api.key")) {
+            return builder -> { };
+        }
+        String apiKey = AiConfig.getProperty("anthropic.api.key", "YOUR_API_KEY");
+        return builder -> builder.apiKey(apiKey);
+    }
+
+    private static Consumer<AnthropicOkHttpClient.Builder> anthropicGateway() {
         String baseUrl = anthropicBaseUrl();
+        int maxRetries = anthropicMaxRetries();
+        Map<String, String> headers = anthropicHeaders();
+        warnAboutPlaintext(baseUrl);
+        return builder -> {
+            builder.baseUrl(baseUrl);
+            builder.maxRetries(maxRetries);
+            headers.forEach(builder::putHeader);
+        };
+    }
+
+    private static void warnAboutPlaintext(String baseUrl) {
         if (baseUrl.regionMatches(true, 0, "http://", 0, 7)) {
             log.warn("Gateway base URL {} uses plaintext HTTP; API keys and prompts will be sent unencrypted",
                     baseUrl);
         }
-        builder.baseUrl(baseUrl);
-        builder.maxRetries(anthropicMaxRetries());
-        anthropicHeaders().forEach(builder::putHeader);
-        return builder;
     }
 
     private static String configuredBaseUrl(String property, String defaultUrl) {

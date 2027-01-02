@@ -12,6 +12,7 @@ import io.github.ollama4j.utils.OptionsBuilder;
 import org.qainsights.jmeter.ai.service.reasoning.ReasoningSettings;
 import org.qainsights.jmeter.ai.utils.AiConfig;
 import org.qainsights.jmeter.ai.utils.Constants;
+import org.qainsights.jmeter.ai.utils.Lazy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -24,7 +25,7 @@ public class OllamaAiService implements AiService {
     private static final String INVALID_ENDPOINT = "Set a valid Ollama host and port in Connect a provider (Ollama).";
 
     private static final Logger logger = LoggerFactory.getLogger(OllamaAiService.class);
-    private final Ollama ollamaClient;
+    private final Lazy<Ollama> ollamaClient;
     private String model;
     private final String host;
     private float temperature;
@@ -58,10 +59,7 @@ public class OllamaAiService implements AiService {
         this.isThinkingModeEnabled = AiConfig.getProperty("ollama.thinking.mode", "DISABLED").equalsIgnoreCase("enabled");
         this.thinkingMode = parseThinkingMode(AiConfig.getProperty("ollama.thinking.level", "MEDIUM"));
         this.requestTimeoutSeconds = parseTimeout(AiConfig.getProperty("ollama.request.timeout.seconds", "120"));
-        this.ollamaClient = host == null ? null : new Ollama(host);
-        if (ollamaClient != null) {
-            ollamaClient.setRequestTimeoutSeconds(requestTimeoutSeconds);
-        }
+        this.ollamaClient = new Lazy<>(this::connect);
         String configuredPrompt = AiConfig.getProperty("ollama.system.prompt", "");
         this.systemPrompt = (configuredPrompt != null && !configuredPrompt.isEmpty())
                 ? configuredPrompt : Constants.DEFAULT_JMETER_SYSTEM_PROMPT;
@@ -107,10 +105,19 @@ public class OllamaAiService implements AiService {
         }
     }
 
+    /** The client for the saved endpoint, or null when that isn't a valid one. */
+    private Ollama connect() {
+        if (host == null) {
+            return null;
+        }
+        Ollama client = new Ollama(host);
+        client.setRequestTimeoutSeconds(requestTimeoutSeconds);
+        return client;
+    }
+
     public boolean isReachable() {
-        if (ollamaClient == null) return false;
         try {
-            return this.ollamaClient.ping();
+            return requireClient().ping();
         } catch (Exception e) {
             // Most people do not run Ollama. An error here would turn JMeter's warning count red on first open.
             logger.info("Ollama is not reachable at {}", this.host);
@@ -119,11 +126,15 @@ public class OllamaAiService implements AiService {
     }
 
     public boolean isValidModel(String configuredModel) {
-        if (ollamaClient == null || configuredModel == null || configuredModel.isEmpty()) {
+        if (configuredModel == null || configuredModel.isEmpty()) {
             return false;
         }
         try {
-            List<Model> models = this.ollamaClient.listModels();
+            Ollama client = ollamaClient.get();
+            if (client == null) {
+                return false;
+            }
+            List<Model> models = client.listModels();
             for (Model m : models) {
                 if (m.getName().equals(configuredModel)) {
                     return true;
@@ -137,9 +148,9 @@ public class OllamaAiService implements AiService {
     }
 
     public List<Model> listModels() {
-        if (ollamaClient == null) return List.of();
+        if (host == null) return List.of();
         try {
-            return this.ollamaClient.listModels();
+            return ollamaClient.get().listModels();
         } catch (Exception e) {
             logger.warn("Ollama is not available ({}). Skipping Ollama model discovery.", e.getMessage());
             return new ArrayList<>();
@@ -269,7 +280,7 @@ public class OllamaAiService implements AiService {
     }
 
     private String generateForModel(List<String> messages, String requestModel) {
-        if (ollamaClient == null) return "Error: " + INVALID_ENDPOINT;
+        if (host == null) return "Error: " + INVALID_ENDPOINT;
 
         OllamaChatRequest request = OllamaChatRequest.builder();
         OllamaChatResult result = null;
@@ -308,7 +319,7 @@ public class OllamaAiService implements AiService {
                 }
             }
 
-            result = ollamaClient.chat(request, null);
+            result = ollamaClient.get().chat(request, null);
             if (usageStats != null) {
                 Integer promptTokens = result.getResponseModel().getPromptEvalCount();
                 Integer outputTokens = result.getResponseModel().getEvalCount();
@@ -403,10 +414,10 @@ public class OllamaAiService implements AiService {
     }
 
     private Ollama requireClient() {
-        if (ollamaClient == null) {
+        if (ollamaClient.get() == null) {
             throw new IllegalStateException(INVALID_ENDPOINT);
         }
-        return ollamaClient;
+        return ollamaClient.get();
     }
 
     private OllamaChatRequest buildOllamaChatRequest(OllamaChatRequest request, String requestModel) {

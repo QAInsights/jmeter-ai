@@ -75,7 +75,7 @@ class BedrockAiServiceTest {
             asyncFactory.when(BedrockRuntimeAsyncClient::builder).thenReturn(async);
             discoveryFactory.when(BedrockClient::builder).thenReturn(discovery);
 
-            new BedrockAiService();
+            new BedrockAiService().listModels();
 
             var runtimeAuth = ArgumentCaptor.forClass(BedrockRuntimeAuthSchemeProvider.class);
             var discoveryAuth = ArgumentCaptor.forClass(BedrockAuthSchemeProvider.class);

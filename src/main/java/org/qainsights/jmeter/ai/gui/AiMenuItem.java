@@ -3,7 +3,6 @@ package org.qainsights.jmeter.ai.gui;
 import org.apache.jmeter.gui.GuiPackage;
 import org.apache.jmeter.gui.MainFrame;
 import org.apache.jmeter.gui.util.JMeterToolBar;
-import com.google.genai.Client;
 import org.qainsights.jmeter.ai.service.AiService;
 import org.qainsights.jmeter.ai.service.AiServiceHolder;
 import org.qainsights.jmeter.ai.service.GrokAiService;
@@ -127,8 +126,7 @@ public class AiMenuItem extends JMenuItem implements ActionListener {
                 String model = AiConfig.getProperty("google.default.model", GoogleAiService.DEFAULT_MODEL);
                 if (apiKey != null && !apiKey.isEmpty() && !apiKey.equals("YOUR_GOOGLE_API_KEY")
                         && !apiKey.equals("YOUR_API_KEY") && model != null && !model.isEmpty()) {
-                    Client googleClient = Client.builder().apiKey(apiKey).build();
-                    return new GoogleAiService(googleClient);
+                    return GoogleAiService.forApiKey(apiKey);
                 }
             } else if ("apple".equalsIgnoreCase(serviceType)) {
                 boolean enabled = Boolean.parseBoolean(AiConfig.getProperty("apple.enabled", "true"));

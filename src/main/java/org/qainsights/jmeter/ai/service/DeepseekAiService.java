@@ -16,6 +16,7 @@ import com.openai.models.chat.completions.ChatCompletionStreamOptions;
 import org.qainsights.jmeter.ai.service.reasoning.DeepSeekReasoning;
 import org.qainsights.jmeter.ai.utils.AiConfig;
 import org.qainsights.jmeter.ai.utils.Constants;
+import org.qainsights.jmeter.ai.utils.Lazy;
 import org.qainsights.jmeter.ai.utils.ModelUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -28,8 +29,8 @@ public class DeepseekAiService implements AiService {
 
     private static final Logger log = LoggerFactory.getLogger(DeepseekAiService.class);
 
-    private final OpenAIClient openAiClient;
-    private final AnthropicClient anthropicClient;
+    private final Lazy<OpenAIClient> openAiClient;
+    private final Lazy<AnthropicClient> anthropicClient;
     private final boolean isAnthropicFormat;
     private final String baseUrl;
     private final int maxHistorySize;
@@ -49,17 +50,17 @@ public class DeepseekAiService implements AiService {
         this.isAnthropicFormat = "anthropic".equalsIgnoreCase(format);
 
         if (isAnthropicFormat) {
-            this.anthropicClient = AnthropicOkHttpClient.builder()
+            this.anthropicClient = new Lazy<>(() -> AnthropicOkHttpClient.builder()
                     .apiKey(apiKey)
                     .baseUrl(baseUrl)
-                    .build();
-            this.openAiClient = null;
+                    .build());
+            this.openAiClient = new Lazy<>(() -> null);
         } else {
-            this.openAiClient = OpenAIOkHttpClient.builder()
+            this.openAiClient = new Lazy<>(() -> OpenAIOkHttpClient.builder()
                     .apiKey(apiKey)
                     .baseUrl(baseUrl)
-                    .build();
-            this.anthropicClient = null;
+                    .build());
+            this.anthropicClient = new Lazy<>(() -> null);
         }
 
         this.model = AiConfig.getProperty("deepseek.default.model", "deepseek-chat");
@@ -78,8 +79,8 @@ public class DeepseekAiService implements AiService {
     DeepseekAiService(OpenAIClient openAiClient, AnthropicClient anthropicClient,
                       boolean isAnthropicFormat, String baseUrl, String model, float temperature,
                       int maxHistorySize, long maxTokens, String systemPrompt) {
-        this.openAiClient = openAiClient;
-        this.anthropicClient = anthropicClient;
+        this.openAiClient = new Lazy<>(() -> openAiClient);
+        this.anthropicClient = new Lazy<>(() -> anthropicClient);
         this.isAnthropicFormat = isAnthropicFormat;
         this.baseUrl = baseUrl;
         this.model = model;
@@ -98,11 +99,11 @@ public class DeepseekAiService implements AiService {
     }
 
     public OpenAIClient getClient() {
-        return openAiClient;
+        return openAiClient.get();
     }
 
     public AnthropicClient getAnthropicClient() {
-        return anthropicClient;
+        return anthropicClient.get();
     }
 
     public String getBaseUrl() {
@@ -151,10 +152,11 @@ public class DeepseekAiService implements AiService {
     }
 
     private String generateOpenAiResponse(List<String> conversation, String model) {
-        if (openAiClient == null) {
-            return "Error: OpenAI client not initialized";
-        }
         try {
+            OpenAIClient client = openAiClient.get();
+            if (client == null) {
+                return "Error: OpenAI client not initialized";
+            }
             String modelToUse = (model != null && !model.isEmpty()) ? model : this.model;
 
             ChatCompletionCreateParams.Builder paramsBuilder = ChatCompletionCreateParams.builder()
@@ -184,7 +186,7 @@ public class DeepseekAiService implements AiService {
             }
 
             ChatCompletionCreateParams params = paramsBuilder.build();
-            ChatCompletion chatCompletion = openAiClient.chat().completions().create(params);
+            ChatCompletion chatCompletion = client.chat().completions().create(params);
 
             if (usageStats != null) {
                 chatCompletion.usage().ifPresent(usage ->
@@ -203,10 +205,11 @@ public class DeepseekAiService implements AiService {
     }
 
     private String generateAnthropicResponse(List<String> conversation, String model) {
-        if (anthropicClient == null) {
-            return "Error: Anthropic client not initialized";
-        }
         try {
+            AnthropicClient client = anthropicClient.get();
+            if (client == null) {
+                return "Error: Anthropic client not initialized";
+            }
             String modelToUse = (model != null && !model.isEmpty()) ? model : this.model;
 
             MessageCreateParams.Builder paramsBuilder = MessageCreateParams.builder()
@@ -236,7 +239,7 @@ public class DeepseekAiService implements AiService {
             }
 
             MessageCreateParams params = paramsBuilder.build();
-            Message message = anthropicClient.messages().create(params);
+            Message message = client.messages().create(params);
 
             if (usageStats != null) {
                 usageStats.record("deepseek:" + modelToUse,
@@ -272,10 +275,6 @@ public class DeepseekAiService implements AiService {
     }
 
     private Runnable generateOpenAiStreamResponse(List<String> conversation, String model, Consumer<String> tokenConsumer, Consumer<String> reasoningConsumer, Runnable onComplete, Consumer<Exception> onError) {
-        if (openAiClient == null) {
-            return () -> {
-            };
-        }
         String modelToUse = (model != null && !model.isEmpty()) ? model : this.model;
 
         ChatCompletionCreateParams.Builder paramsBuilder = ChatCompletionCreateParams.builder()
@@ -313,7 +312,7 @@ public class DeepseekAiService implements AiService {
             try {
                 java.util.concurrent.atomic.AtomicReference<com.openai.models.completions.CompletionUsage>
                         streamUsage = new java.util.concurrent.atomic.AtomicReference<>();
-                try (com.openai.core.http.StreamResponse<ChatCompletionChunk> stream = openAiClient.chat().completions().createStreaming(params)) {
+                try (com.openai.core.http.StreamResponse<ChatCompletionChunk> stream = openAiClient.get().chat().completions().createStreaming(params)) {
                     stream.stream()
                             .forEach(chunk -> {
                                 chunk.usage().ifPresent(streamUsage::set);
@@ -357,10 +356,6 @@ public class DeepseekAiService implements AiService {
     }
 
     private Runnable generateAnthropicStreamResponse(List<String> conversation, String model, Consumer<String> tokenConsumer, Runnable onComplete, Consumer<Exception> onError) {
-        if (anthropicClient == null) {
-            return () -> {
-            };
-        }
         String modelToUse = (model != null && !model.isEmpty()) ? model : this.model;
 
         MessageCreateParams.Builder paramsBuilder = MessageCreateParams.builder()
@@ -396,7 +391,7 @@ public class DeepseekAiService implements AiService {
                 // Server-reported usage rides message_start (input) and
                 // message_delta (output) events; -1 = not seen.
                 long[] streamUsage = { -1, -1 };
-                try (StreamResponse<RawMessageStreamEvent> stream = anthropicClient.messages().createStreaming(params)) {
+                try (StreamResponse<RawMessageStreamEvent> stream = anthropicClient.get().messages().createStreaming(params)) {
                     stream.stream()
                             .forEach(event -> {
                                 event.messageStart().ifPresent(start ->

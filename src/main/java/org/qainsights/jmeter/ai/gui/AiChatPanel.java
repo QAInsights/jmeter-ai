@@ -66,7 +66,6 @@ import org.qainsights.jmeter.ai.service.prompts.NextStep;
 import org.qainsights.jmeter.ai.service.AiService;
 import org.qainsights.jmeter.ai.service.ProviderSetupOption;
 import org.qainsights.jmeter.ai.service.ProviderStatus;
-import com.google.genai.Client;
 import org.qainsights.jmeter.ai.service.ClaudeService;
 import org.qainsights.jmeter.ai.service.OllamaAiService;
 import org.qainsights.jmeter.ai.service.DeepseekAiService;
@@ -539,8 +538,7 @@ public class AiChatPanel
         String googleApiKey = AiConfig.getProperty("google.api.key", "");
         googleService = null;
         if (googleApiKey != null && !googleApiKey.isEmpty() && !googleApiKey.equals("YOUR_API_KEY")) {
-            Client googleClient = Client.builder().apiKey(googleApiKey).build();
-            googleService = new GoogleAiService(googleClient);
+            googleService = GoogleAiService.forApiKey(googleApiKey);
         }
 
         injectReasoningSettings();
