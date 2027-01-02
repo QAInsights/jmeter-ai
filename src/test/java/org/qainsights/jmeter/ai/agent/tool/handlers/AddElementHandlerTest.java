@@ -187,6 +187,18 @@ class AddElementHandlerTest {
     }
 
     @Test
+    void add_jsonConfigRejectsNumericMetadataRatherThanCoercingItToText() {
+        var arguments = args("ConstantTimer", "Test Plan/Thread Group", null);
+        for (String property : new String[]{"name", "comments"}) {
+            arguments.put("config", "{\"" + property + "\":123}");
+            ToolResult result = tool.execute(arguments);
+            assertEquals(AddElementHandler.ERR_INVALID_CONFIG, result.getErrorCode());
+            assertTrue(result.getMessage().contains("must be text"), result.getMessage());
+        }
+        assertEquals(0, root.getChildAt(0).getChildCount());
+    }
+
+    @Test
     void add_testPlanAliasesFindOnlyTheSoleRenamedTestPlan() {
         var plan = new TestPlan();
         plan.setName("Renamed Test Plan");

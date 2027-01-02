@@ -32,7 +32,8 @@ public final class JsonSchemaMapper {
     /** Builds the JSON-Schema fragment describing a single parameter. */
     public static Map<String, Object> propertySchema(ToolParameter param) {
         Map<String, Object> schema = new LinkedHashMap<>();
-        schema.put("type", jsonType(param.getType()));
+        String type = jsonType(param.getType());
+        schema.put("type", param.isNullable() ? List.of(type, "null") : type);
         if (param.getType() == ParamType.STRING_ARRAY) {
             schema.put("items", Collections.singletonMap("type", "string"));
         } else if (param.getType() == ParamType.OBJECT_ARRAY) {

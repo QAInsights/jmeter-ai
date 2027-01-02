@@ -73,7 +73,7 @@ public final class UpdateElementPropertyHandler {
                         .description("New value for the property. Blank is allowed for text and some optional settings "
                                 + "(e.g. HTTP port or ThreadGroup.delay); required numeric and boolean keys need a value. "
                                 + "An explicit null is treated as blank.")
-                        .required(true).build())
+                        .required(true).nullable(true).build())
                 .addPrecondition("element_id must reference an element returned by get_tree_state")
                 .addPrecondition("property must be a valid property key for that element type (see get_element_schema)")
                 .build();
@@ -82,11 +82,6 @@ public final class UpdateElementPropertyHandler {
             @Override
             public ToolSpec getSpec() {
                 return spec;
-            }
-
-            @Override
-            public boolean acceptsNullArgument(String parameter) {
-                return "value".equals(parameter);
             }
 
             @Override

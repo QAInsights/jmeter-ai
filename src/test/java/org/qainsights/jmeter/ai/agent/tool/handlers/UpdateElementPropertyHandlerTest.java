@@ -27,6 +27,7 @@ import org.qainsights.jmeter.ai.agent.jmeter.EdtExecutor;
 import org.qainsights.jmeter.ai.agent.jmeter.ElementIdResolver;
 import org.qainsights.jmeter.ai.agent.jmeter.JMeterTreeMutator;
 import org.qainsights.jmeter.ai.agent.jmeter.PropertyUpdater;
+import org.qainsights.jmeter.ai.agent.tool.JsonSchemaMapper;
 import org.qainsights.jmeter.ai.agent.tool.Tool;
 import org.qainsights.jmeter.ai.agent.tool.ToolExecutor;
 import org.qainsights.jmeter.ai.agent.tool.ToolResult;
@@ -102,6 +103,9 @@ class UpdateElementPropertyHandlerTest {
     void spec_declaresThreeRequiredParameters() {
         assertEquals(UpdateElementPropertyHandler.UPDATE_ELEMENT_PROPERTY, tool.getSpec().getName());
         assertEquals(3, tool.getSpec().getRequiredParameters().size());
+        Map<?, ?> value = (Map<?, ?>) JsonSchemaMapper.properties(tool.getSpec()).get("value");
+        assertEquals(List.of("string", "null"), value.get("type"));
+        assertTrue(JsonSchemaMapper.required(tool.getSpec()).contains("value"));
     }
 
     @Test
@@ -140,6 +144,25 @@ class UpdateElementPropertyHandlerTest {
         ToolResult result = realTool(model).execute(args("Test Plan/Real Thread Group", LoopController.LOOPS, null));
         assertEquals(UpdateElementPropertyHandler.ERR_INVALID_PROPERTY, result.getErrorCode());
         assertTrue(result.getMessage().contains("Cannot clear"), result.getMessage());
+        verifyNoInteractions(model);
+    }
+
+    @Test
+    void update_blankSizeAssertionThresholdDoesNotChangeItsStringProperty() {
+        SizeAssertion assertion = new SizeAssertion();
+        assertion.setName("Check size");
+        String key = "SizeAssertion.size";
+        assertion.setProperty(key, "128");
+        root.add(new JMeterTreeNode(assertion, null));
+        JMeterTreeModel model = mock(JMeterTreeModel.class);
+        Tool realTool = realTool(model);
+
+        for (String value : new String[]{null, "   "}) {
+            ToolResult result = realTool.execute(args("Test Plan/Check size", key, value));
+            assertEquals(UpdateElementPropertyHandler.ERR_INVALID_PROPERTY, result.getErrorCode());
+            assertTrue(result.getMessage().contains("Cannot clear " + key), result.getMessage());
+        }
+        assertEquals("128", assertion.getPropertyAsString(key));
         verifyNoInteractions(model);
     }
 

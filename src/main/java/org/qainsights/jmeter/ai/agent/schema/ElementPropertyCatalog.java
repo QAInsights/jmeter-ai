@@ -149,15 +149,25 @@ public final class ElementPropertyCatalog {
 
     /**
      * Error hint when {@code value} is not an allowed literal of a strict enum-like property,
-     * e.g. a CSV Data Set {@code shareMode} of "share mode". Empty values and JMeter
-     * expressions are accepted.
+     * e.g. a CSV Data Set {@code shareMode} of "share mode", or when a required
+     * numeric setting is blank. JMeter expressions are accepted.
      */
     public static Optional<String> invalidValueHint(String type, String key, String value) {
-        if (value == null || value.trim().isEmpty() || value.contains("${")) {
+        if (value == null || value.contains("${")) {
             return Optional.empty();
         }
         for (Property property : propertiesFor(type)) {
-            if (!property.getKey().equals(key) || !property.isStrict()) {
+            if (!property.getKey().equals(key)) {
+                continue;
+            }
+            if (value.isBlank()) {
+                return property.initial == InitialValue.REQUIRED && switch (property.type) {
+                    case "int", "long", "double" -> true;
+                    default -> false;
+                } ? Optional.of("Cannot clear " + key + " with a blank value. Expected "
+                        + property.type + " or a JMeter expression.") : Optional.empty();
+            }
+            if (!property.isStrict()) {
                 continue;
             }
             List<String> literals = property.allowedLiterals();

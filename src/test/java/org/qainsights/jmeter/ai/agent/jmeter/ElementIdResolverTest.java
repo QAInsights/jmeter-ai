@@ -142,6 +142,23 @@ class ElementIdResolverTest {
     }
 
     @Test
+    void resolve_relativeIdMatchesWholeCanonicalPathAndRejectsCollisions() {
+        TestPlan plan = new TestPlan();
+        plan.setName("Renamed Plan");
+        root.setUserObject(plan);
+        JMeterTreeNode wrapper = (JMeterTreeNode) root.getParent();
+        JMeterTreeNode withSlash = node("GET /api/");
+        JMeterTreeNode withoutSlash = node("GET /api");
+        threadGroup.add(withoutSlash);
+        threadGroup.add(withSlash);
+
+        assertSame(withSlash, resolver.resolve(wrapper, " id=Thread Group/GET /api/ "));
+        assertSame(withoutSlash, resolver.resolve(wrapper, "/Thread Group/GET /api/"));
+        root.add(node("Thread Group/GET /api/"));
+        assertNull(resolver.resolve(wrapper, "id=Thread Group/GET /api/"));
+    }
+
+    @Test
     void resolve_nullArguments_returnNull() {
         assertNull(resolver.resolve(null, "Test Plan"));
         assertNull(resolver.resolve(root, null));

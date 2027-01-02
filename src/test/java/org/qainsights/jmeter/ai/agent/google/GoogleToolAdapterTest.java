@@ -67,6 +67,20 @@ class GoogleToolAdapterTest {
     }
 
     @Test
+    void toFunctionDeclaration_keepsNullableStringRequired() {
+        ToolSpec spec = ToolSpec.builder("update_element_property")
+                .addParameter(ToolParameter.builder("value", ParamType.STRING)
+                        .required(true).nullable(true).build())
+                .build();
+
+        Schema parameters = adapter.toFunctionDeclaration(spec).parameters().orElseThrow();
+        Schema value = parameters.properties().orElseThrow().get("value");
+        assertEquals(List.of("value"), parameters.required().orElseThrow());
+        assertEquals("STRING", value.type().orElseThrow().toString());
+        assertTrue(value.nullable().orElseThrow());
+    }
+
+    @Test
     void toFunctionDeclaration_stringArrayParam_setsArrayTypeAndStringItems() {
         ToolSpec spec = ToolSpec.builder("set_property_list")
                 .description("Replaces a list property")

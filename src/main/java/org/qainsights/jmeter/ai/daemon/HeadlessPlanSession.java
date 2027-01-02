@@ -418,11 +418,6 @@ public final class HeadlessPlanSession {
             }
 
             @Override
-            public boolean acceptsNullArgument(String parameter) {
-                return delegate.acceptsNullArgument(parameter);
-            }
-
-            @Override
             public org.qainsights.jmeter.ai.agent.tool.ToolResult execute(java.util.Map<String, Object> arguments) {
                 long beforeVersion = version.get();
                 org.qainsights.jmeter.ai.agent.tool.ToolResult result;

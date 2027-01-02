@@ -189,7 +189,7 @@ public final class ToolExecutor {
         for (ToolParameter required : tool.getSpec().getRequiredParameters()) {
             String parameter = required.getName();
             if (arguments.get(parameter) == null
-                    && !(arguments.containsKey(parameter) && tool.acceptsNullArgument(parameter))) {
+                    && !(arguments.containsKey(parameter) && required.isNullable())) {
                 return ToolResult.error(ERR_MISSING_PARAMETER, "Missing required parameter '" + required.getName()
                         + "' for tool '" + tool.getSpec().getName() + "'");
             }

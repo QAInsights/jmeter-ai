@@ -48,7 +48,7 @@ final class PlanEditArguments {
             }
             JsonToken token;
             while ((token = parser.nextToken()) != null) {
-                if (token.isNumeric()) {
+                if (type == List.class && token.isNumeric()) {
                     tokens.writeString(parser.getText());
                 } else {
                     tokens.copyCurrentEvent(parser);

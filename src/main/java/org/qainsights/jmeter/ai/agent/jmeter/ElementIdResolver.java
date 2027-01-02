@@ -27,6 +27,8 @@ import org.apache.jmeter.testelement.TestPlan;
  */
 public final class ElementIdResolver {
 
+    private static final int NO_MATCH = 3;
+
     /** Path separator between element-name segments. */
     public static final String SEPARATOR = "/";
 
@@ -64,16 +66,21 @@ public final class ElementIdResolver {
         }
         String copied = id.strip().replaceFirst("^id=\\s*", "");
         String path = copied.replaceAll("^/+|/+$", "");
+        JMeterTreeNode plan = soleTestPlan(root);
+        String planPrefix = plan == null ? null : idOf(plan) + SEPARATOR;
         JMeterTreeNode match = null;
-        int bestRank = 3;
+        int bestRank = 2 * NO_MATCH;
         boolean ambiguous = false;
         Deque<JMeterTreeNode> stack = new ArrayDeque<>();
         stack.push(root);
         while (!stack.isEmpty()) {
             JMeterTreeNode node = stack.pop();
             String canonical = idOf(node);
-            int rank = id.equals(canonical) ? 0 : !copied.isEmpty() && copied.equals(canonical) ? 1
-                    : !path.isEmpty() && path.equals(canonical) ? 2 : 3;
+            int rank = matchRank(canonical, id, copied, path);
+            if (rank == NO_MATCH) {
+                rank += planPrefix != null && canonical != null && canonical.startsWith(planPrefix)
+                        ? matchRank(canonical.substring(planPrefix.length()), id, copied, path) : NO_MATCH;
+            }
             if (rank < bestRank) {
                 bestRank = rank;
                 match = node;
@@ -88,15 +95,7 @@ public final class ElementIdResolver {
                 }
             }
         }
-        if (ambiguous) {
-            return null;
-        }
-        if (match != null || path.isEmpty()) {
-            return match;
-        }
-
-        JMeterTreeNode plan = soleTestPlan(root);
-        return plan == null ? null : resolvePath(plan, path.split(SEPARATOR, -1));
+        return ambiguous ? null : match;
     }
 
     /** Returns the sole top-level Test Plan, if there is one. */
@@ -105,27 +104,9 @@ public final class ElementIdResolver {
         return child != null && child.getTestElement() instanceof TestPlan ? child : null;
     }
 
-    private JMeterTreeNode resolvePath(JMeterTreeNode parent, String[] parts) {
-        for (String part : parts) {
-            JMeterTreeNode match = null;
-            for (int i = 0; i < parent.getChildCount(); i++) {
-                JMeterTreeNode child = childAt(parent, i);
-                if (child == null || child.getTestElement() == null) {
-                    continue;
-                }
-                if (part.equals(segment(child))) {
-                    if (match != null) {
-                        return null;
-                    }
-                    match = child;
-                }
-            }
-            if (match == null) {
-                return null;
-            }
-            parent = match;
-        }
-        return parent;
+    private static int matchRank(String canonical, String id, String copied, String path) {
+        return id.equals(canonical) ? 0 : !copied.isEmpty() && copied.equals(canonical) ? 1
+                : !path.isEmpty() && path.equals(canonical) ? 2 : NO_MATCH;
     }
 
     /** Builds a single path segment, appending a [n] index only when needed. */
