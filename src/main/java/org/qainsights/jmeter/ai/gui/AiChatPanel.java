@@ -2117,11 +2117,16 @@ public class AiChatPanel
     }
 
     private void openLink(String url, String description) {
+        openLink(this, url, description);
+    }
+
+    /** Opens a web link, or shows it over {@code parent} to copy when no browser can be started. */
+    static void openLink(Component parent, String url, String description) {
         openLinkWithFallback(url,
                 uri -> openWithSystemBrowser(uri, description),
                 (failedUrl, failure) -> {
                     log.error("Failed to open {} link", description, failure);
-                    requestOpenLinkFailureDialog(failedUrl);
+                    requestOpenLinkFailureDialog(parent, failedUrl);
                 });
     }
 
@@ -2143,7 +2148,7 @@ public class AiChatPanel
         }
     }
 
-    private CompletionStage<Void> openWithSystemBrowser(URI uri, String description) throws Exception {
+    private static CompletionStage<Void> openWithSystemBrowser(URI uri, String description) throws Exception {
         boolean linux = "Linux".equals(System.getProperty("os.name"));
         if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
             try {
@@ -2172,9 +2177,9 @@ public class AiChatPanel
         });
     }
 
-    private void requestOpenLinkFailureDialog(String url) {
+    private static void requestOpenLinkFailureDialog(Component parent, String url) {
         if (!GraphicsEnvironment.isHeadless()) {
-            SwingUtilities.invokeLater(() -> showOpenLinkFailureDialog(this, url));
+            SwingUtilities.invokeLater(() -> showOpenLinkFailureDialog(parent, url));
         }
     }
 

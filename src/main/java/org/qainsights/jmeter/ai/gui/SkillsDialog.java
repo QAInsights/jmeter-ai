@@ -19,6 +19,7 @@ import javax.swing.JButton;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
+import javax.swing.SwingConstants;
 import javax.swing.UIManager;
 
 import org.qainsights.jmeter.ai.gui.ds.DsCheckBox;
@@ -31,11 +32,13 @@ import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 import org.qainsights.jmeter.ai.service.skills.Skill;
 import org.qainsights.jmeter.ai.service.skills.SkillLibrary;
+import org.qainsights.jmeter.ai.utils.Constants;
 
 /**
  * Modal Settings manager for built-in and user-owned Agent Mode skills
  * ({@code SKILL.md}). Supports enabling/disabling, creating, editing,
- * duplicating built-ins, deleting user skills, and opening the skills folder.
+ * duplicating built-ins, deleting user skills, opening the skills folder, and
+ * opening the online skills directory in a browser.
  */
 public final class SkillsDialog extends DsDialog {
 
@@ -135,7 +138,11 @@ public final class SkillsDialog extends DsDialog {
 
         JPanel south = new JPanel(new BorderLayout(0, UiTokens.SPACE_1));
         south.setOpaque(false);
-        south.add(errorLabel, BorderLayout.NORTH);
+        JPanel linkRow = new JPanel(new FlowLayout(FlowLayout.LEFT, UiTokens.SPACE_1, 0));
+        linkRow.setOpaque(false);
+        linkRow.add(new DirectoryLink());
+        south.add(linkRow, BorderLayout.NORTH);
+        south.add(errorLabel, BorderLayout.CENTER);
         south.add(actionRow, BorderLayout.SOUTH);
         content.add(south, BorderLayout.SOUTH);
 
@@ -259,6 +266,27 @@ public final class SkillsDialog extends DsDialog {
             Desktop.getDesktop().open(library.dir().toFile());
         } catch (IOException | RuntimeException e) {
             errorLabel.setText("Could not open folder: " + library.dir());
+        }
+    }
+
+    /** Text link to the online directory of skills to copy or download. */
+    private final class DirectoryLink extends QuietButton {
+        DirectoryLink() {
+            super("Browse more skills on jmeter.ai");
+            bodyFont();
+            setForeground(ThemeColors.accentText());
+            setIcon(new ZoomIcon(ActionIcons.externalLink(UiTokens.SPACE_3)));
+            setHorizontalTextPosition(SwingConstants.LEADING);
+            setIconTextGap(UiTokens.SPACE_2);
+            setToolTipText(Constants.SKILLS_DIRECTORY_LINK);
+            getAccessibleContext().setAccessibleName(getText() + " (opens in your browser)");
+            addActionListener(e -> AiChatPanel.openLink(
+                    SkillsDialog.this, Constants.SKILLS_DIRECTORY_LINK, "skills directory"));
+        }
+
+        @Override public void updateUI() {
+            super.updateUI();
+            setForeground(ThemeColors.accentText());
         }
     }
 
