@@ -28,6 +28,7 @@ import org.qainsights.jmeter.ai.agent.jmeter.ElementIdResolver;
 import org.qainsights.jmeter.ai.agent.jmeter.JMeterTreeMutator;
 import org.qainsights.jmeter.ai.agent.jmeter.PropertyUpdater;
 import org.qainsights.jmeter.ai.agent.tool.Tool;
+import org.qainsights.jmeter.ai.agent.tool.ToolExecutor;
 import org.qainsights.jmeter.ai.agent.tool.ToolResult;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -122,6 +123,27 @@ class UpdateElementPropertyHandlerTest {
     }
 
     @Test
+    void update_explicitNullClearsTextButMissingValueIsStillRejected() {
+        var arguments = args("id=Test Plan/Thread Group/HTTP Request[1]", "HTTPSampler.path", null);
+        assertNull(ToolExecutor.validateRequiredArguments(tool, arguments));
+        ToolResult result = tool.execute(arguments);
+        assertTrue(result.isSuccess(), result.getMessage());
+        assertEquals("", updater.lastValue);
+        arguments.remove("value");
+        assertEquals(ToolExecutor.ERR_MISSING_PARAMETER,
+                ToolExecutor.validateRequiredArguments(tool, arguments).getErrorCode());
+    }
+
+    @Test
+    void update_nullCannotClearRequiredNumericProperty() {
+        JMeterTreeModel model = mock(JMeterTreeModel.class);
+        ToolResult result = realTool(model).execute(args("Test Plan/Real Thread Group", LoopController.LOOPS, null));
+        assertEquals(UpdateElementPropertyHandler.ERR_INVALID_PROPERTY, result.getErrorCode());
+        assertTrue(result.getMessage().contains("Cannot clear"), result.getMessage());
+        verifyNoInteractions(model);
+    }
+
+    @Test
     void update_blankProperty_returnsInvalidPropertyError() {
         ToolResult r = tool.execute(args("Test Plan/Thread Group/HTTP Request", "   ", "x"));
         assertFalse(r.isSuccess());
@@ -133,6 +155,9 @@ class UpdateElementPropertyHandlerTest {
         ToolResult r = tool.execute(args("Test Plan/Missing", "HTTPSampler.path", "/x"));
         assertFalse(r.isSuccess());
         assertEquals(UpdateElementPropertyHandler.ERR_ELEMENT_NOT_FOUND, r.getErrorCode());
+        assertTrue(r.getMessage().contains("get_tree_state with depth=-1"));
+        assertTrue(r.getMessage().contains("get_element_children"));
+        assertTrue(r.getMessage().contains("[n] indices"));
     }
 
     @Test

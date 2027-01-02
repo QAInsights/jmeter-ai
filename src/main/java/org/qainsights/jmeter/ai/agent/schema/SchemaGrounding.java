@@ -100,7 +100,7 @@ public final class SchemaGrounding {
             return null;
         }
         String trimmed = type.trim();
-        if (trimmed.startsWith("org.apache.jmeter.")) {
+        if (trimmed.regionMatches(true, 0, "org.apache.jmeter.", 0, "org.apache.jmeter.".length())) {
             trimmed = trimmed.substring(trimmed.lastIndexOf('.') + 1);
         }
         if (trimmed.isEmpty()) {
@@ -323,11 +323,14 @@ public final class SchemaGrounding {
     }
 
     private void registerCommonAliases() {
-        alias("HTTPSamplerProxy", "HTTP Request", "HTTPSampler");
+        alias("HTTPSamplerProxy", "HTTP Request", "HTTPSampler", "HttpTestSampleGui");
         alias("HeaderManager", "HTTP Header Manager");
         alias("CookieManager", "HTTP Cookie Manager");
         alias("CacheManager", "HTTP Cache Manager");
-        alias("ConfigTestElement", "HTTP Request Defaults");
+        alias("ConfigTestElement", "HTTP Request Defaults", "HttpDefaultsGui");
+        alias("JavaSampler", "JavaTestSamplerGui");
+        alias("ViewResultsTree", "ViewResultsFullVisualizer");
+        alias("AggregateReport", "StatVisualizer");
         alias("Arguments", "User Defined Variables");
         alias("AuthManager", "HTTP Authorization Manager");
         alias("CSVDataSet", "CSV Data Set Config");

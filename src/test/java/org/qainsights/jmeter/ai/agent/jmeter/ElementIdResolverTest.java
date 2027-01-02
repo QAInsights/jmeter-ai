@@ -2,6 +2,7 @@ package org.qainsights.jmeter.ai.agent.jmeter;
 
 import org.apache.jmeter.config.ConfigTestElement;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
+import org.apache.jmeter.testelement.TestPlan;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -81,6 +82,36 @@ class ElementIdResolverTest {
     @Test
     void resolve_unknownId_returnsNull() {
         assertNull(resolver.resolve(root, "Test Plan/Nope"));
+    }
+
+    @Test
+    void resolve_acceptsCopiedIdsAndRedundantFirstIndices() {
+        assertSame(http2, resolver.resolve(root, "  id= /Test Plan[1]/Thread Group[1]/HTTP Request[2]/  "));
+        assertSame(timer, resolver.resolve(root, "Test Plan/Thread Group/Constant Timer[1]"));
+        assertNull(resolver.resolve(root, "Test Plan/Thread Group/Constant Timer[2]"));
+        assertNull(resolver.resolve(root, " id=/// "));
+    }
+
+    @Test
+    void resolve_relativePathRequiresASoleTestPlanAndUnambiguousSegments() {
+        TestPlan plan = new TestPlan();
+        plan.setName("Renamed Plan");
+        root.setUserObject(plan);
+        JMeterTreeNode wrapper = (JMeterTreeNode) root.getParent();
+
+        assertSame(http2, resolver.resolve(wrapper, "Thread Group[1]/HTTP Request[2]"));
+        assertNull(resolver.resolve(wrapper, "Thread Group/HTTP Request"));
+        assertNull(resolver.resolve(wrapper, "Renamed Plan[1]/Thread Group/HTTP Request"));
+        wrapper.add(node("Other"));
+        assertNull(resolver.resolve(wrapper, "Thread Group/HTTP Request[2]"));
+    }
+
+    @Test
+    void resolve_canonicalIdCollisionDoesNotPickAChild() {
+        threadGroup.add(node("HTTP Request[1]"));
+        assertNull(resolver.resolve(root, resolver.idOf(http1)));
+        assertNull(resolver.resolve(root, "id=" + resolver.idOf(http1)));
+        assertSame(http2, resolver.resolve(root, resolver.idOf(http2)));
     }
 
     @Test

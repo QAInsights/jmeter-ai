@@ -71,7 +71,8 @@ public final class UpdateElementPropertyHandler {
                         .required(true).build())
                 .addParameter(ToolParameter.builder("value", ParamType.STRING)
                         .description("New value for the property. Blank is allowed for text and some optional settings "
-                                + "(e.g. HTTP port or ThreadGroup.delay); required numeric and boolean keys need a value.")
+                                + "(e.g. HTTP port or ThreadGroup.delay); required numeric and boolean keys need a value. "
+                                + "An explicit null is treated as blank.")
                         .required(true).build())
                 .addPrecondition("element_id must reference an element returned by get_tree_state")
                 .addPrecondition("property must be a valid property key for that element type (see get_element_schema)")
@@ -81,6 +82,11 @@ public final class UpdateElementPropertyHandler {
             @Override
             public ToolSpec getSpec() {
                 return spec;
+            }
+
+            @Override
+            public boolean acceptsNullArgument(String parameter) {
+                return "value".equals(parameter);
             }
 
             @Override
@@ -100,7 +106,7 @@ public final class UpdateElementPropertyHandler {
         JMeterTreeNode node = resolver.resolve(root, elementId);
         if (node == null) {
             return ToolResult.error(ERR_ELEMENT_NOT_FOUND,
-                    "No element with id '" + elementId + "'. Call get_tree_state to see current ids.");
+                    ReadToolHandlers.elementNotFoundHint(elementId));
         }
 
         return apply(node, elementId, args);
@@ -133,10 +139,10 @@ public final class UpdateElementPropertyHandler {
         }
 
         Object rawValue = args.get("value");
-        if (!PlanEditArguments.isScalar(rawValue)) {
+        if (!args.containsKey("value") || rawValue != null && !PlanEditArguments.isScalar(rawValue)) {
             return ToolResult.error(ERR_INVALID_PROPERTY, "'value' must be a scalar (string, number or boolean).");
         }
-        String value = String.valueOf(rawValue);
+        String value = string(rawValue);
         Optional<String> invalidValueHint = ElementPropertyCatalog.invalidValueHint(type, property, value);
         if (invalidValueHint.isPresent()) {
             return ToolResult.error(ERR_INVALID_PROPERTY, invalidValueHint.get());

@@ -6,6 +6,7 @@ import java.util.Deque;
 import javax.swing.tree.TreeNode;
 
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
+import org.apache.jmeter.testelement.TestPlan;
 
 /**
  * Converts between a {@link JMeterTreeNode} and a stable, human-readable
@@ -52,20 +53,33 @@ public final class ElementIdResolver {
     }
 
     /**
-     * Finds the descendant of {@code root} whose id equals {@code id}.
+     * Finds a descendant by canonical id, or by an unambiguous path with
+     * redundant first indices or without the sole top-level Test Plan.
      *
      * @return the matching node, or {@code null} if none matches
      */
     public JMeterTreeNode resolve(JMeterTreeNode root, String id) {
-        if (root == null || id == null || id.isEmpty()) {
+        if (root == null || id == null || id.isBlank()) {
             return null;
         }
+        String path = id.strip().replaceFirst("^id=\\s*", "").replaceAll("^/+|/+$", "");
+        JMeterTreeNode exact = null;
+        JMeterTreeNode normalized = null;
+        boolean ambiguous = false;
         Deque<JMeterTreeNode> stack = new ArrayDeque<>();
         stack.push(root);
         while (!stack.isEmpty()) {
             JMeterTreeNode node = stack.pop();
-            if (id.equals(idOf(node))) {
-                return node;
+            String canonical = idOf(node);
+            if (id.equals(canonical)) {
+                if (exact != null) {
+                    return null;
+                }
+                exact = node;
+            }
+            if (!path.isEmpty() && path.equals(canonical)) {
+                ambiguous |= normalized != null;
+                normalized = node;
             }
             for (int i = 0; i < node.getChildCount(); i++) {
                 JMeterTreeNode child = childAt(node, i);
@@ -74,7 +88,57 @@ public final class ElementIdResolver {
                 }
             }
         }
-        return null;
+        if (exact != null) {
+            return exact;
+        }
+        if (ambiguous || path.isEmpty()) {
+            return null;
+        }
+        if (normalized != null) {
+            return normalized;
+        }
+
+        JMeterTreeNode origin = root;
+        while (parentOf(origin) != null) {
+            origin = parentOf(origin);
+        }
+        String[] parts = path.split(SEPARATOR, -1);
+        JMeterTreeNode match = resolvePath(origin, parts);
+        if (match != null && root.isNodeDescendant(match)) {
+            return match;
+        }
+        JMeterTreeNode plan = soleTestPlan(root);
+        return plan == null ? null : resolvePath(plan, parts);
+    }
+
+    /** Returns the sole top-level Test Plan, if there is one. */
+    public JMeterTreeNode soleTestPlan(JMeterTreeNode root) {
+        JMeterTreeNode child = root.getChildCount() == 1 ? childAt(root, 0) : null;
+        return child != null && child.getTestElement() instanceof TestPlan ? child : null;
+    }
+
+    private JMeterTreeNode resolvePath(JMeterTreeNode parent, String[] parts) {
+        for (String part : parts) {
+            JMeterTreeNode match = null;
+            for (int i = 0; i < parent.getChildCount(); i++) {
+                JMeterTreeNode child = childAt(parent, i);
+                if (child == null || child.getTestElement() == null) {
+                    continue;
+                }
+                String segment = segment(child);
+                if (part.equals(segment) || segment.equals(safeName(child)) && part.equals(segment + "[1]")) {
+                    if (match != null) {
+                        return null;
+                    }
+                    match = child;
+                }
+            }
+            if (match == null) {
+                return null;
+            }
+            parent = match;
+        }
+        return parent;
     }
 
     /** Builds a single path segment, appending a [n] index only when needed. */

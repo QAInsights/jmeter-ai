@@ -13,6 +13,11 @@ public interface Tool {
     /** The provider-neutral definition of this tool. */
     ToolSpec getSpec();
 
+    /** Whether an explicit null is accepted for the named required parameter. */
+    default boolean acceptsNullArgument(String parameter) {
+        return false;
+    }
+
     /**
      * Executes the tool with the supplied arguments.
      *

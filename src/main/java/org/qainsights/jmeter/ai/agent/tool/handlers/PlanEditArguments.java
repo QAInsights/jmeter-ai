@@ -2,6 +2,7 @@ package org.qainsights.jmeter.ai.agent.tool.handlers;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.Map;
 
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonToken;
@@ -22,23 +23,43 @@ final class PlanEditArguments {
             return list;
         }
         if (value instanceof String text && text.stripLeading().startsWith("[")) {
-            try (JsonParser parser = JSON.createParser(text); TokenBuffer tokens = new TokenBuffer(parser)) {
-                JsonToken token;
-                while ((token = parser.nextToken()) != null) {
-                    if (token.isNumeric()) {
-                        tokens.writeString(parser.getText());
-                    } else {
-                        tokens.copyCurrentEvent(parser);
-                    }
-                }
-                try (JsonParser normalized = tokens.asParser()) {
-                    return JSON.readValue(normalized, List.class);
-                }
-            } catch (IOException e) {
-                return null;
-            }
+            return parse(text, List.class);
         }
         return null;
+    }
+
+    static Map<?, ?> object(Object value) {
+        if (value == null) {
+            return Map.of();
+        }
+        if (value instanceof Map<?, ?> map) {
+            return map;
+        }
+        if (value instanceof String text && text.stripLeading().startsWith("{")) {
+            return parse(text, Map.class);
+        }
+        return null;
+    }
+
+    private static <T> T parse(String text, Class<T> type) {
+        try (JsonParser parser = JSON.createParser(text); TokenBuffer tokens = new TokenBuffer(parser)) {
+            if (type == Map.class) {
+                parser.enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
+            }
+            JsonToken token;
+            while ((token = parser.nextToken()) != null) {
+                if (token.isNumeric()) {
+                    tokens.writeString(parser.getText());
+                } else {
+                    tokens.copyCurrentEvent(parser);
+                }
+            }
+            try (JsonParser normalized = tokens.asParser()) {
+                return JSON.readValue(normalized, type);
+            }
+        } catch (IOException e) {
+            return null;
+        }
     }
 
     static boolean isScalar(Object value) {

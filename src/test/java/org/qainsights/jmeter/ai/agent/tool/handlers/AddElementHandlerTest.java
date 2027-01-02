@@ -6,6 +6,7 @@ import java.util.Map;
 import org.apache.jmeter.config.ConfigTestElement;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.apache.jmeter.testelement.TestElement;
+import org.apache.jmeter.testelement.TestPlan;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.qainsights.jmeter.ai.agent.jmeter.EdtExecutor;
@@ -140,6 +141,64 @@ class AddElementHandlerTest {
         ToolResult r = tool.execute(args("HTTPSamplerProxy", "Test Plan/Missing", null));
         assertFalse(r.isSuccess());
         assertEquals(AddElementHandler.ERR_PARENT_NOT_FOUND, r.getErrorCode());
+        assertTrue(r.getMessage().contains("get_tree_state with depth=-1"));
+        assertTrue(r.getMessage().contains("get_element_children"));
+        assertTrue(r.getMessage().contains("[n] indices"));
+    }
+
+    @Test
+    void add_nullConfigAndBlankNonJavaClassnameAreOmitted() {
+        var arguments = args("ConstantTimer", "Test Plan/Thread Group", null);
+        arguments.put("classname", "  ");
+        arguments.put("config", null);
+
+        ToolResult result = tool.execute(arguments);
+        assertTrue(result.isSuccess(), result.getMessage());
+        arguments.put("classname", "not-a-java-sampler");
+        assertEquals("invalid_classname", tool.execute(arguments).getErrorCode());
+    }
+
+    @Test
+    void add_jsonObjectConfigAppliesElementMetadata() {
+        var arguments = args("ConstantTimer", "Test Plan/Thread Group", null);
+        arguments.put("config", """
+                {"TestElement.name":"Pause", "enabled":false, "TestElement.comments":"Before login"}
+                """);
+
+        ToolResult result = tool.execute(arguments);
+        assertTrue(result.isSuccess(), result.getMessage());
+        assertTrue(result.getData().contains("New element id: Test Plan/Thread Group/Pause"));
+        var added = ((JMeterTreeNode) adder.lastParent.getChildAt(0)).getTestElement();
+        assertEquals("Pause", added.getName());
+        assertFalse(added.isEnabled());
+        assertEquals("Before login", added.getComment());
+    }
+
+    @Test
+    void add_configNameAliasesAndEnabledInputsAreValidated() {
+        var arguments = args("ConstantTimer", "Test Plan/Thread Group", null);
+        for (Object invalid : new Object[]{"[]", "{", "{} {}", "{\"name\":\"x\",\"name\":\"y\"}",
+                Map.of("name", "x", "TestElement.name", "y"), Map.of("TestElement.enabled", "maybe"),
+                Map.of("comments", "x", TestElement.COMMENTS, "y")}) {
+            arguments.put("config", invalid);
+            assertEquals(AddElementHandler.ERR_INVALID_CONFIG, tool.execute(arguments).getErrorCode(), invalid.toString());
+        }
+        assertEquals(0, root.getChildAt(0).getChildCount());
+    }
+
+    @Test
+    void add_testPlanAliasesFindOnlyTheSoleRenamedTestPlan() {
+        var plan = new TestPlan();
+        plan.setName("Renamed Test Plan");
+        root.setUserObject(plan);
+        for (String id : new String[]{"testplan", "Test Plan"}) {
+            ToolResult result = tool.execute(args("ThreadGroup", id, "New Group"));
+            assertTrue(result.isSuccess(), result.getMessage());
+            assertSame(root, adder.lastParent);
+        }
+        ((JMeterTreeNode) root.getParent()).add(node("Another child"));
+        assertEquals(AddElementHandler.ERR_PARENT_NOT_FOUND,
+                tool.execute(args("ThreadGroup", "TestPlan", null)).getErrorCode());
     }
 
     @Test
