@@ -93,6 +93,17 @@ class ElementIdResolverTest {
     }
 
     @Test
+    void resolve_preservesLiteralTrailingSlashInCopiedId() {
+        JMeterTreeNode withoutSlash = node("GET /api");
+        JMeterTreeNode withSlash = node("GET /api/");
+        threadGroup.add(withoutSlash);
+        threadGroup.add(withSlash);
+
+        assertSame(withSlash, resolver.resolve(root, "  id=" + resolver.idOf(withSlash) + "  "));
+        assertSame(withoutSlash, resolver.resolve(root, "id=" + resolver.idOf(withoutSlash)));
+    }
+
+    @Test
     void resolve_relativePathRequiresASoleTestPlanAndUnambiguousSegments() {
         TestPlan plan = new TestPlan();
         plan.setName("Renamed Plan");

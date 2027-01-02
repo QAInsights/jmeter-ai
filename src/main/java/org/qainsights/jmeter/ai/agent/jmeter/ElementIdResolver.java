@@ -62,24 +62,24 @@ public final class ElementIdResolver {
         if (root == null || id == null || id.isBlank()) {
             return null;
         }
-        String path = id.strip().replaceFirst("^id=\\s*", "").replaceAll("^/+|/+$", "");
-        JMeterTreeNode exact = null;
-        JMeterTreeNode normalized = null;
+        String copied = id.strip().replaceFirst("^id=\\s*", "");
+        String path = copied.replaceAll("^/+|/+$", "");
+        JMeterTreeNode match = null;
+        int bestRank = 3;
         boolean ambiguous = false;
         Deque<JMeterTreeNode> stack = new ArrayDeque<>();
         stack.push(root);
         while (!stack.isEmpty()) {
             JMeterTreeNode node = stack.pop();
             String canonical = idOf(node);
-            if (id.equals(canonical)) {
-                if (exact != null) {
-                    return null;
-                }
-                exact = node;
-            }
-            if (!path.isEmpty() && path.equals(canonical)) {
-                ambiguous |= normalized != null;
-                normalized = node;
+            int rank = id.equals(canonical) ? 0 : !copied.isEmpty() && copied.equals(canonical) ? 1
+                    : !path.isEmpty() && path.equals(canonical) ? 2 : 3;
+            if (rank < bestRank) {
+                bestRank = rank;
+                match = node;
+                ambiguous = false;
+            } else if (rank == bestRank && match != null) {
+                ambiguous = true;
             }
             for (int i = 0; i < node.getChildCount(); i++) {
                 JMeterTreeNode child = childAt(node, i);
@@ -88,14 +88,11 @@ public final class ElementIdResolver {
                 }
             }
         }
-        if (exact != null) {
-            return exact;
-        }
-        if (ambiguous || path.isEmpty()) {
+        if (ambiguous) {
             return null;
         }
-        if (normalized != null) {
-            return normalized;
+        if (match != null || path.isEmpty()) {
+            return match;
         }
 
         JMeterTreeNode origin = root;
@@ -103,7 +100,7 @@ public final class ElementIdResolver {
             origin = parentOf(origin);
         }
         String[] parts = path.split(SEPARATOR, -1);
-        JMeterTreeNode match = resolvePath(origin, parts);
+        match = resolvePath(origin, parts);
         if (match != null && root.isNodeDescendant(match)) {
             return match;
         }
