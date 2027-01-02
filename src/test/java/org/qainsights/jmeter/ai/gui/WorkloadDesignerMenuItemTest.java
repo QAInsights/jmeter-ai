@@ -8,12 +8,12 @@ import static org.mockito.Mockito.mockStatic;
 class WorkloadDesignerMenuItemTest {
 
     @Test
-    void runMenuOpensWorkloadDesignerInChat() {
-        try (var chat = mockStatic(AiMenuItem.class)) {
+    void runMenuOpensWorkloadDesignerWithoutTheChat() {
+        try (var launcher = mockStatic(WorkloadDesignerLauncher.class)) {
             var item = new WorkloadDesignerMenuItem();
             assertEquals(16, item.getIcon().getIconWidth());
             item.doClick(0);
-            chat.verify(() -> AiMenuItem.runInChat("@load"));
+            launcher.verify(WorkloadDesignerLauncher::open);
         }
     }
 

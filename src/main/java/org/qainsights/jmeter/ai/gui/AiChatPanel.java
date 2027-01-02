@@ -4412,6 +4412,21 @@ public class AiChatPanel
         }
     }
 
+    /** Adds a Workload Designer result to the chat. Returns false when a reply or another session is showing. */
+    boolean showWorkloadResult(String result, boolean applied) {
+        if (isViewingOtherSession()) {
+            return false;
+        }
+        if (applied) {
+            setLastCommandType("LOAD");
+        }
+        if (isRequestBusy()) {
+            return false;
+        }
+        processAiResponse(result, true);
+        return true;
+    }
+
     /** Runs a command chosen from a menu, icon or button. It is never taken as a recording brief. */
     public void runCommand(String command) {
         if (command == null || command.isBlank()) {

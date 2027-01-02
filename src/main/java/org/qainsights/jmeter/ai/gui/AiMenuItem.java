@@ -331,6 +331,19 @@ public class AiMenuItem extends JMenuItem implements ActionListener {
         }
     }
 
+    /** Shows what the Workload Designer did in the chat, or as a notice while the chat is busy. */
+    static void showWorkloadResult(String result, boolean applied) {
+        AiMenuItem item = liveInstance;
+        if (item == null || !item.ensureAiChatPanelOpen()) {
+            return;
+        }
+        if (!item.currentChatPanel.showWorkloadResult(result, applied)) {
+            org.qainsights.jmeter.ai.gui.ds.DsToast.success(item.currentChatPanel, applied
+                    ? "Workload applied. The chat is busy, so the run command isn't shown. Reopen Workload Designer to copy it."
+                    : "Workload Designer finished.");
+        }
+    }
+
     static java.util.function.Function<String, String> sampleRowsAiCall() {
         AiMenuItem item = liveInstance;
         return sampleRowsAiCall(item == null ? null : item.currentChatPanel);
