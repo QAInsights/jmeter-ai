@@ -6,9 +6,12 @@ import java.awt.GraphicsEnvironment;
 import java.awt.Rectangle;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JLabel;
+import javax.swing.JSpinner;
 import javax.swing.SwingUtilities;
 import org.fife.ui.rsyntaxtextarea.RSyntaxTextArea;
 import org.fife.ui.rsyntaxtextarea.SyntaxConstants;
@@ -76,6 +79,38 @@ class AppearanceDialogTest {
                 dialog.dispose();
             }
         });
+    }
+
+    @Test
+    void pickingAnEditorFontAndSizeInTheOpenDialogUpdatesTheSample() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        var start = Appearance.defaults(false);
+        var previews = new LinkedBlockingQueue<Appearance>();
+        var opened = new LinkedBlockingQueue<AppearanceDialog>();
+        // The dialog is modal, so this call returns only after dispose.
+        SwingUtilities.invokeLater(() -> {
+            var dialog = new AppearanceDialog(null, start, previews::add);
+            opened.add(dialog);
+            dialog.showPreview();
+        });
+        var dialog = opened.poll(20, TimeUnit.SECONDS);
+        assertNotNull(dialog);
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                assertTrue(dialog.isShowing());
+                combo(dialog, "Editor font").setSelectedItem("Geist Mono");
+                var size = descendants(dialog).stream().filter(JSpinner.class::isInstance).map(JSpinner.class::cast)
+                        .filter(spinner -> "Editor font size".equals(spinner.getAccessibleContext().getAccessibleName()))
+                        .findFirst().orElseThrow();
+                size.setValue(20);
+            });
+            var chosen = previews.poll(20, TimeUnit.SECONDS);
+            assertEquals(withEditor(start, "Geist Mono", 20, 100), chosen);
+            SwingUtilities.invokeAndWait(() -> assertEquals(chosen.codeFont(),
+                    only(dialog, RSyntaxTextArea.class).getFont()));
+        } finally {
+            SwingUtilities.invokeAndWait(dialog::dispose);
+        }
     }
 
     @Test
