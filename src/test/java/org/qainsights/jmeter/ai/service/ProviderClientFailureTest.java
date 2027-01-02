@@ -45,7 +45,7 @@ class ProviderClientFailureTest {
         }));
 
         String response = service.generateResponse(QUESTION, "model");
-        assertTrue(response.startsWith("Error"), response);
+        assertTrue(response.startsWith("Error: ") || response.startsWith("Error generating response: "), response);
 
         CompletableFuture<Exception> failure = new CompletableFuture<>();
         service.generateStreamResponse(QUESTION, "model", token -> fail(), () -> fail(), failure::complete);
