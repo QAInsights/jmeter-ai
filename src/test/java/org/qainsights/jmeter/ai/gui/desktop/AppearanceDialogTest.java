@@ -3,6 +3,7 @@ package org.qainsights.jmeter.ai.gui.desktop;
 import java.awt.Component;
 import java.awt.Container;
 import java.awt.GraphicsEnvironment;
+import java.awt.Rectangle;
 import java.util.ArrayList;
 import java.util.List;
 import javax.swing.JButton;
@@ -145,6 +146,15 @@ class AppearanceDialogTest {
                 dialog.dispose();
             }
         });
+    }
+
+    @Test
+    void dialogMovesUpOnlyWhenItsBottomEdgeIsOffTheUsableScreen() {
+        // A second monitor above the first, with a 40 px taskbar.
+        var screen = new Rectangle(0, -768, 1366, 728);
+        assertEquals(-700, AppearanceDialog.yOnScreen(-700, 600, screen));
+        assertEquals(-716, AppearanceDialog.yOnScreen(-700, 676, screen));
+        assertEquals(-768, AppearanceDialog.yOnScreen(-700, 900, screen));
     }
 
     private static Appearance withEditor(Appearance base, String family, int size, int zoom) {

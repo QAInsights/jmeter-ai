@@ -9,6 +9,8 @@ import java.awt.Insets;
 import java.awt.Rectangle;
 import java.awt.RenderingHints;
 import java.awt.Window;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -146,21 +148,40 @@ final class AppearanceDialog extends DsDialog {
         }
         fit();
         centerOnOwnerWhenOpened();
+        // Centering ignores the taskbar. This listener runs after the one that centers.
+        addWindowListener(new WindowAdapter() {
+            @Override public void windowOpened(WindowEvent event) {
+                keepOnScreen();
+            }
+        });
     }
 
     /** Pack, but keep Apply on screen. The sample gives up lines first, then the dialog moves up. */
     private void fit() {
-        Rectangle screen = getGraphicsConfiguration().getBounds();
-        Insets insets = getToolkit().getScreenInsets(getGraphicsConfiguration());
-        int top = screen.y + insets.top;
-        int bottom = screen.y + screen.height - insets.bottom;
         pack();
-        int excess = getHeight() - (bottom - top);
+        int excess = getHeight() - usableScreen().height;
         if (excess > 0) {
             sample.shorten(excess);
             pack();
         }
-        if (isShowing() && getY() + getHeight() > bottom) setLocation(getX(), Math.max(top, bottom - getHeight()));
+        if (isShowing()) keepOnScreen();
+    }
+
+    private void keepOnScreen() {
+        setLocation(getX(), yOnScreen(getY(), getHeight(), usableScreen()));
+    }
+
+    /** Move up only as far as needed to show the bottom edge, and never past the top of the screen. */
+    static int yOnScreen(int y, int height, Rectangle screen) {
+        return Math.min(y, Math.max(screen.y, screen.y + screen.height - height));
+    }
+
+    /** The screen without the taskbar or menu bar. */
+    private Rectangle usableScreen() {
+        Rectangle screen = getGraphicsConfiguration().getBounds();
+        Insets insets = getToolkit().getScreenInsets(getGraphicsConfiguration());
+        return new Rectangle(screen.x + insets.left, screen.y + insets.top,
+                screen.width - insets.left - insets.right, screen.height - insets.top - insets.bottom);
     }
 
     /** Modal return covers Cancel, Escape and the window close button alike. */
