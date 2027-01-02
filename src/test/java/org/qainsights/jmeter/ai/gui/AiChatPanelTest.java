@@ -1303,6 +1303,26 @@ class AiChatPanelTest {
     }
 
     @Test
+    void quotingChatTextAppendsItToTheDraftAndSkipsADisabledComposer() throws Exception {
+        onEdtWithPanelConfig(() -> {
+            AiChatPanel panel = queueTestPanel();
+            var composer = findComponent(panel, RichComposerPane.class);
+            composer.setText("Explain");
+
+            panel.quoteIntoComposer("ramp-up period\nthink time");
+
+            assertEquals("Explain\n\n> ramp-up period\n> think time\n\n", composer.serializedText());
+            assertEquals(composer.getDocument().getLength(), composer.getCaretPosition());
+
+            composer.setText("");
+            composer.setEnabled(false);
+            panel.quoteIntoComposer("ignored");
+
+            assertEquals("", composer.serializedText());
+        });
+    }
+
+    @Test
     void quickRepliesPreserveDraftAndAttachmentsAndRespectPlanReview() throws Exception {
         onEdtWithPanelConfig(() -> {
             try (var stores = mockConstruction(QuickReplyStore.class,

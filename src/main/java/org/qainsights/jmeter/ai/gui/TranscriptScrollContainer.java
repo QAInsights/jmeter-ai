@@ -25,6 +25,7 @@ final class TranscriptScrollContainer extends JPanel {
 
     private final JScrollPane scrollPane;
     private final QuietButton jumpButton;
+    private final SelectionQuoteLayer quoteLayer;
     private boolean following = true;
     private boolean followQueued;
     private int previousValue;
@@ -65,6 +66,11 @@ final class TranscriptScrollContainer extends JPanel {
         scrollPane.setAlignmentX(Component.CENTER_ALIGNMENT);
         scrollPane.setAlignmentY(Component.CENTER_ALIGNMENT);
 
+        quoteLayer = new SelectionQuoteLayer(scrollPane);
+        quoteLayer.setAlignmentX(Component.CENTER_ALIGNMENT);
+        quoteLayer.setAlignmentY(Component.CENTER_ALIGNMENT);
+
+        add(quoteLayer);
         add(overlay);
         add(scrollPane);
 
@@ -181,6 +187,10 @@ final class TranscriptScrollContainer extends JPanel {
     void applyTheme() {
         scrollPane.getViewport().setBackground(ThemeColors.canvas());
         repaint();
+    }
+
+    SelectionQuoteLayer quoteLayer() {
+        return quoteLayer;
     }
 
     QuietButton jumpButton() {

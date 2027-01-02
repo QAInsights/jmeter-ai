@@ -1464,7 +1464,10 @@ public class AiChatPanel
         JPanel centerStack = new JPanel(new BorderLayout());
         centerStack.setOpaque(false);
         centerStack.add(createViewOnlyBanner(font), BorderLayout.NORTH);
-        centerStack.add(new TranscriptScrollContainer(transcriptScrollPane), BorderLayout.CENTER);
+        TranscriptScrollContainer scrollContainer = new TranscriptScrollContainer(transcriptScrollPane);
+        scrollContainer.quoteLayer().setHandler(this::quoteIntoComposer,
+                () -> messageField != null && messageField.isEnabled());
+        centerStack.add(scrollContainer, BorderLayout.CENTER);
         chatPanel.add(centerStack, BorderLayout.CENTER);
         return chatPanel;
     }
@@ -2617,6 +2620,17 @@ public class AiChatPanel
         }
         messageField.setText(text);
         messageField.setCaretPosition(messageField.getDocument().getLength());
+        messageField.requestFocusInWindow();
+    }
+
+    /** Appends selected chat text to the draft as a quote, leaving the caret ready for the question. */
+    void quoteIntoComposer(String selection) {
+        if (!messageField.isEnabled() || selection.isBlank()) {
+            return;
+        }
+        String appendix = SelectionQuoteLayer.quoteAppendix(composerText(), selection);
+        messageField.setCaretPosition(messageField.getDocument().getLength());
+        messageField.replaceSelection(appendix);
         messageField.requestFocusInWindow();
     }
 
