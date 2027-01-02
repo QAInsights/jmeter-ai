@@ -153,13 +153,11 @@ class ControlNamesTest {
             Component first = onEventThread(() -> shown(bar[0]).get(0));
             awaitFocus(frame[0], first);
 
-            if (onEventThread(first::isFocusOwner)) {
-                AbstractButton second = (AbstractButton) onEventThread(() -> shown(bar[0]).get(1));
-                SwingUtilities.invokeAndWait(second::doClick);
-                awaitFocus(frame[0], second);
-                SwingUtilities.invokeAndWait(() -> bar[0].moveFocus(-1));
-                awaitFocus(frame[0], first);
-            }
+            AbstractButton second = (AbstractButton) onEventThread(() -> shown(bar[0]).get(1));
+            SwingUtilities.invokeAndWait(second::doClick);
+            awaitFocus(frame[0], second);
+            SwingUtilities.invokeAndWait(() -> bar[0].moveFocus(-1));
+            awaitFocus(frame[0], first);
 
             SwingUtilities.invokeAndWait(() -> resize(bar[0], bar[0].minimumWidth()));
             Component more = onEventThread(() -> shown(bar[0]).get(0));
