@@ -104,9 +104,10 @@ class SkillsDialogTest {
     void directoryLinkFitsAtTheSmallestSizeAndKeepsItsColorOnThemeChange(int zoom) throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             Object previous = UIManager.get("FeatherWand.zoom");
-            UIManager.put("FeatherWand.zoom", zoom);
-            SkillsDialog dialog = new SkillsDialog(null, SkillLibrary.load(tempDir));
+            SkillsDialog dialog = null;
             try {
+                UIManager.put("FeatherWand.zoom", zoom);
+                dialog = new SkillsDialog(null, SkillLibrary.load(tempDir));
                 SwingUtilities.updateComponentTreeUI(dialog);
                 dialog.setSize(dialog.getMinimumSize());
                 dialog.validate();
@@ -120,8 +121,10 @@ class SkillsDialogTest {
                 int linkBottom = SwingUtilities.convertPoint(link, 0, link.getHeight(), dialog).y;
                 assertTrue(linkBottom <= SwingUtilities.convertPoint(openFolder, 0, 0, dialog).y);
             } finally {
-                dialog.dispose();
                 UIManager.put("FeatherWand.zoom", previous);
+                if (dialog != null) {
+                    dialog.dispose();
+                }
             }
         });
     }
