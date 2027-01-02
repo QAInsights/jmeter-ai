@@ -2,6 +2,7 @@ package org.qainsights.jmeter.ai.gui.ds;
 
 import com.formdev.flatlaf.util.Graphics2DProxy;
 import java.awt.Color;
+import java.awt.Font;
 import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
@@ -101,6 +102,12 @@ class DsCheckBoxTest {
         public FontMetrics getFontMetrics() {
             measuredWith.add(target.getRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING));
             return target.getFontMetrics();
+        }
+
+        @Override
+        public FontMetrics getFontMetrics(Font font) {
+            measuredWith.add(target.getRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING));
+            return target.getFontMetrics(font);
         }
     }
 
