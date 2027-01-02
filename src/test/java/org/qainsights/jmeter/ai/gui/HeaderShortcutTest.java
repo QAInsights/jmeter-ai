@@ -81,6 +81,14 @@ class HeaderShortcutTest {
         Path props = properties();
         assertTrue(HeaderShortcut.save(null, props, allVisible()));
         assertEquals(List.of(HeaderShortcut.values()), HeaderShortcut.load().visible());
+
+        var written = new java.util.Properties();
+        try (var input = Files.newInputStream(props)) {
+            written.load(input);
+        }
+        assertEquals(List.of(HeaderShortcut.values()), HeaderShortcut.parse(
+                written.getProperty(HeaderShortcut.ORDER_KEY, ""),
+                written.getProperty(HeaderShortcut.HIDDEN_KEY, "")).visible());
     }
 
     @Test

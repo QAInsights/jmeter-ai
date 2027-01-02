@@ -228,7 +228,7 @@ docker run --rm -v "$PWD:/jmeter" qainsights/jmeter:5.6.3 -n -t test-plan.jmx -l
 
 **Prefer your own provider?** Connect a provider in JMeter:
 
-1. Install the plugin using one of the methods above, then open Feather Wand with the toolbar wand button, **Ctrl+Shift+A** (**⌘⇧A** on macOS), or **Feather Wand > Open Feather Wand** in JMeter's menu bar. The **Feather Wand** menu holds every tool.
+1. Install the plugin using one of the methods above, then open Feather Wand with the toolbar wand button, **Ctrl+Shift+A** (**⌘⇧A** on macOS), or **Feather Wand > Open Feather Wand** in JMeter's menu bar. The **Feather Wand** menu holds every tool. Actions for one element or one result, such as **Extract this**, stay in the right-click menus.
 
    Use **Pop out** in the Feather Wand header or **Ctrl+Shift+D** (**⌘⇧D** on macOS) to move the panel into its own window. **Dock**, the same shortcut, or closing the window returns it to JMeter. The toolbar wand and **Ctrl+Shift+A** bring the floating window forward. JMeter remembers the window placement and size for the next time you open Feather Wand.
 
@@ -560,7 +560,7 @@ Use **Cmd** instead of **Ctrl** on macOS. Your choices are saved in `user.proper
 
 ## ⌨️ Super Key
 
-Super Key is a command center for all of JMeter. Press **Ctrl+K** (**Cmd+K** on macOS) or **Ctrl+Shift+P** (**Cmd+Shift+P**), use the toolbar button, or choose **Feather Wand > Super Key**.
+Super Key is a command center for all of JMeter. Press **Ctrl+K** (**Cmd+K** on macOS) or **Ctrl+Shift+P** (**Cmd+Shift+P**), use the toolbar button, or choose **Feather Wand > Super Key**. If the separate Super Key plugin is installed, it keeps **Ctrl+K** (**Cmd+K**) and the menu leaves this entry out. **Ctrl+Shift+P** still opens the one in Feather Wand.
 
 | Type | To |
 | --- | --- |

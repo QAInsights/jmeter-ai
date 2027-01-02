@@ -218,6 +218,28 @@ class SessionMenuButtonTest {
     }
 
     @Test
+    void helpKeepsItsItemsInItsOwnMenuWithTheSameHighlight() throws ReflectiveOperationException {
+        SessionMenuButton button = new SessionMenuButton(
+                null, () -> null, () -> { },
+                new SessionMenuButton.ExtraActions(() -> { }, () -> { }, () -> { }, () -> { }));
+        var menuField = SessionMenuButton.class.getDeclaredField("menu");
+        menuField.setAccessible(true);
+        JPopupMenu menu = (JPopupMenu) menuField.get(button);
+
+        assertEquals(List.of("Connect a provider\u2026", "Export chat as Markdown\u2026", "Export chat as HTML\u2026",
+                "Connectors\u2026", "Settings\u2026", "Help"), labels(menu));
+        JPopupMenu help = ((javax.swing.JMenu) menu.getComponent(menu.getComponentCount() - 1)).getPopupMenu();
+        assertEquals(List.of("Documentation", "Keyboard shortcuts", "What's new", "Share a testimonial",
+                "Support Feather Wand", "About Feather Wand", "Share with team"), labels(help));
+        assertEquals(menu.getClientProperty(DsPopup.ACCENT_SELECTION), help.getClientProperty(DsPopup.ACCENT_SELECTION));
+    }
+
+    private static List<String> labels(JPopupMenu menu) {
+        return java.util.Arrays.stream(menu.getComponents()).filter(JMenuItem.class::isInstance)
+                .map(item -> ((JMenuItem) item).getText()).toList();
+    }
+
+    @Test
     void extraActionsInvokeOnlyTheirOwnCallbackOnce() {
         AtomicInteger whatsNew = new AtomicInteger();
         AtomicInteger testimonial = new AtomicInteger();

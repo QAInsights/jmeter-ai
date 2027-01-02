@@ -7,6 +7,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.apache.jmeter.gui.plugin.MenuCreator.MENU_LOCATION;
+import org.qainsights.jmeter.ai.gui.desktop.EnhancedUi;
 import org.qainsights.jmeter.ai.utils.AiConfig;
 
 import java.awt.Component;
@@ -18,10 +19,12 @@ import javax.swing.*;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.mockConstruction;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class AiMenuCreatorTest {
@@ -129,6 +132,36 @@ class AiMenuCreatorTest {
     }
 
     @Test
+    void enhancedUiAndAppearanceReachEnhancedUi() {
+        EnhancedUi ui = mock(EnhancedUi.class);
+        try (MockedStatic<EnhancedUi> current = mockStatic(EnhancedUi.class)) {
+            current.when(EnhancedUi::current).thenReturn(ui);
+            var menu = (FeatherWandMenu) new AiMenuCreator().getTopLevelMenus()[0];
+            JMenuItem enhanced = row(menu, "Enhanced UI");
+            JMenuItem appearance = row(menu, "Appearance\u2026");
+
+            menu.menuSelected(null);
+            assertFalse(enhanced.isSelected());
+            assertFalse(appearance.isEnabled(), "Appearance belongs to Enhanced UI");
+            when(ui.isEnabled()).thenReturn(true);
+            enhanced.doClick(0);
+            verify(ui).toggleEnabledFromShortcut();
+            assertTrue(enhanced.isSelected());
+
+            menu.menuSelected(null);
+            assertTrue(appearance.isEnabled());
+            appearance.doClick(0);
+            verify(ui).openAppearanceFromShortcut();
+        }
+    }
+
+    private static JMenuItem row(JMenu menu, String label) {
+        return java.util.Arrays.stream(menu.getMenuComponents())
+                .filter(child -> child instanceof JMenuItem item && label.equals(item.getText()))
+                .map(JMenuItem.class::cast).findFirst().orElseThrow();
+    }
+
+    @Test
     void developerItemsJoinTheMenuOnlyWhenTurnedOn() {
         int normal = new AiMenuCreator().getTopLevelMenus()[0].getMenuComponentCount();
         aiConfigMockedStatic.when(() -> AiConfig.getProperty(anyString(), anyString())).thenAnswer(invocation ->
@@ -136,8 +169,12 @@ class AiMenuCreatorTest {
 
         JMenu menu = new AiMenuCreator().getTopLevelMenus()[0];
         assertEquals(normal + 6, menu.getMenuComponentCount());
-        assertInstanceOf(org.qainsights.jmeter.ai.agent.dev.MoveElementDevMenuItem.class,
-                menu.getMenuComponent(menu.getMenuComponentCount() - 1));
+        assertEquals(List.of(org.qainsights.jmeter.ai.agent.dev.AddElementDevMenuItem.class,
+                org.qainsights.jmeter.ai.agent.dev.UpdateElementPropertyDevMenuItem.class,
+                org.qainsights.jmeter.ai.agent.dev.DeleteElementDevMenuItem.class,
+                org.qainsights.jmeter.ai.agent.dev.ToggleElementDevMenuItem.class,
+                org.qainsights.jmeter.ai.agent.dev.MoveElementDevMenuItem.class),
+                java.util.Arrays.stream(menu.getMenuComponents()).skip(normal + 1).map(Object::getClass).toList());
     }
 
     @Test

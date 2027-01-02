@@ -241,6 +241,7 @@ class SessionMenuButton extends QuietButton {
         help.add(about);
         help.add(shareWithTeamItem(dialogParent == null ? this : dialogParent,
                 text -> Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(text), null)));
+        help.getPopupMenu().putClientProperty(DsPopup.ACCENT_SELECTION, true);
         menu.add(help);
         DsPopup.styleMenu(menu);
     }
