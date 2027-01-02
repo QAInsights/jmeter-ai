@@ -850,7 +850,8 @@ final class SettingsDialog extends DsDialog {
             if (syncing[0]) {
                 return;
             }
-            if (combo.getSelectedItem() instanceof JMenuItem chosen && !chosen.isSelected()) {
+            if (combo.getSelectedItem() instanceof JMenuItem chosen && (!chosen.isSelected()
+                    || Boolean.TRUE.equals(chosen.getClientProperty(PreferencesMenuBuilder.RUN_ON_RESELECT)))) {
                 chosen.doClick(0);
             }
             syncing[0] = true;

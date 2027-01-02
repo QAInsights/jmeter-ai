@@ -1447,7 +1447,16 @@ Get an audible cue when the AI finishes responding so you can multitask across w
 jmeter.ai.response.chime=true
 ```
 
-The bundled WAV plays from `src/main/resources/org/qainsights/jmeter/ai/sound/jmeter-chime.wav` with an MP3 fallback.
+Two chimes are bundled. Pick one from the **Chime sound** dropdown in Settings, or from **⋮ → Preferences → Chime sound**. Choosing a sound plays it, including the one already selected, so you can compare them before turning the chime on.
+
+| Chime | Property value | Sound |
+|-------|----------------|-------|
+| **Feather Touch** (default) | `feather-touch` | Soft, lower tone |
+| **Ramp-Up** | `ramp-up` | Brighter, one step higher |
+
+```properties
+jmeter.ai.response.chime.sound=ramp-up
+```
 
 ## 🐾 Pets
 

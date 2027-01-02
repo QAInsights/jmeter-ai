@@ -108,7 +108,7 @@ class Wave6SettingsUiTest {
         removeJMeterProp(MotionPreference.REDUCE_MOTION_KEY);
 
         JMenu menu = PreferencesMenuBuilder.build(null, props);
-        assertEquals(7, menu.getItemCount());
+        assertEquals(8, menu.getItemCount());
 
         JCheckBoxMenuItem chime = (JCheckBoxMenuItem) menu.getItem(4);
         assertEquals("Response chime", chime.getText());
@@ -118,7 +118,7 @@ class Wave6SettingsUiTest {
         assertTrue(chime.isSelected());
         assertTrue(Files.readString(props).contains("jmeter.ai.response.chime=true"));
 
-        JCheckBoxMenuItem reduceMotion = (JCheckBoxMenuItem) menu.getItem(5);
+        JCheckBoxMenuItem reduceMotion = (JCheckBoxMenuItem) menu.getItem(6);
         assertEquals("Reduce motion", reduceMotion.getText());
         assertFalse(reduceMotion.isSelected());
 
@@ -138,7 +138,7 @@ class Wave6SettingsUiTest {
         }
         removeJMeterProp(MessageDelivery.KEY);
         try {
-            JMenu delivery = (JMenu) PreferencesMenuBuilder.build(null, props).getItem(6);
+            JMenu delivery = (JMenu) PreferencesMenuBuilder.build(null, props).getItem(7);
             assertEquals("Message delivery", delivery.getText());
             assertTrue(delivery.getItem(0).isSelected());
             delivery.getItem(1).doClick(0);
@@ -169,7 +169,8 @@ class Wave6SettingsUiTest {
                 java.util.List<SettingsDialog.Setting> settings =
                         SettingsDialog.fromMenu(PreferencesMenuBuilder.build(null, props), null);
                 assertEquals(java.util.List.of("Stream responses", "Default agent mode", "Suggest next message",
-                                "Restore last chat on open", "Response chime", "Reduce motion", "Message delivery"),
+                                "Restore last chat on open", "Response chime", "Chime sound", "Reduce motion",
+                                "Message delivery"),
                         settings.stream().map(SettingsDialog.Setting::title).toList());
                 settings.forEach(setting -> assertTrue(setting.description().endsWith("."), setting.title()));
 
@@ -180,7 +181,7 @@ class Wave6SettingsUiTest {
 
                 @SuppressWarnings("unchecked")
                 javax.swing.JComboBox<javax.swing.JMenuItem> delivery = (javax.swing.JComboBox<javax.swing.JMenuItem>)
-                        ((org.qainsights.jmeter.ai.gui.ds.DsField) settings.get(6).control()).control();
+                        ((org.qainsights.jmeter.ai.gui.ds.DsField) settings.get(7).control()).control();
                 assertEquals("Queue messages", delivery.getItemAt(delivery.getSelectedIndex()).getText());
                 delivery.setSelectedIndex(1);
                 assertEquals(MessageDelivery.WAIT, MessageDelivery.configured());
@@ -208,9 +209,11 @@ class Wave6SettingsUiTest {
                             "rows must not grow wider than the viewport");
                     assertTrue(javax.swing.SwingUtilities.convertRectangle(chime.getParent(), chime.getBounds(),
                             viewport).getMaxX() <= viewport.getWidth(), "the control stays inside the viewport");
-                    assertEquals(5, dialog.visibleTitles().size());
+                    assertEquals(6, dialog.visibleTitles().size());
                     dialog.searchField().setText("chime");
-                    assertEquals(java.util.List.of("Response chime"), dialog.visibleTitles());
+                    assertEquals(java.util.List.of("Response chime", "Chime sound"), dialog.visibleTitles());
+                    dialog.searchField().setText("ramp-up");
+                    assertEquals(java.util.List.of("Chime sound"), dialog.visibleTitles());
                     dialog.searchField().setText("send immediately");
                     assertEquals(java.util.List.of("Message delivery"), dialog.visibleTitles());
                     dialog.searchField().setText("no such setting");

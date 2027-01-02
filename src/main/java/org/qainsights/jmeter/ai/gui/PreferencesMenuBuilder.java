@@ -32,6 +32,9 @@ final class PreferencesMenuBuilder {
     static final String SESSION_RESTORE_KEY = "jmeter.ai.session.restore";
     static final String RESPONSE_CHIME_KEY = "jmeter.ai.response.chime";
 
+    /** Client property on a choice item whose action also runs when it is picked again. */
+    static final String RUN_ON_RESELECT = "FeatherWand.preferences.runOnReselect";
+
     private PreferencesMenuBuilder() {
     }
 
@@ -76,6 +79,7 @@ final class PreferencesMenuBuilder {
                 RESPONSE_CHIME_KEY, false,
                 TelemetryFeature.PREF_RESPONSE_CHIME_ON, TelemetryFeature.PREF_RESPONSE_CHIME_OFF,
                 "Play a quiet chime when a response finishes"));
+        menu.add(chimeSound(dialogParent, propertiesPath));
         menu.add(toggle(dialogParent, propertiesPath,
                 "Reduce motion", SettingsIcon.MOTION,
                 MotionPreference.REDUCE_MOTION_KEY, false,
@@ -113,6 +117,41 @@ final class PreferencesMenuBuilder {
                         }
                     });
                     log.warn("Could not update preference {}", MessageDelivery.KEY, error);
+                    DsToast.error(dialogParent,
+                            "Could not save preference to user.properties:\n" + error.getMessage());
+                }
+            });
+        }
+        return menu;
+    }
+
+    private static JMenu chimeSound(Component dialogParent, Path propertiesPath) {
+        JMenu menu = new JMenu("Chime sound");
+        menu.setIcon(SettingsIcon.CHIME);
+        menu.setToolTipText("The sound Response chime plays. Choosing one previews it");
+        ButtonGroup group = new ButtonGroup();
+        for (ChimeSound sound : ChimeSound.values()) {
+            JRadioButtonMenuItem item = new JRadioButtonMenuItem(sound.label);
+            item.setActionCommand(sound.value);
+            // Picking the current chime again replays it.
+            item.putClientProperty(RUN_ON_RESELECT, true);
+            group.add(item);
+            menu.add(item);
+            item.setSelected(sound == ChimeSound.configured());
+            item.addActionListener(event -> {
+                ChimeSound previous = ChimeSound.configured();
+                try {
+                    LinkedHashMap<String, String> settings = new LinkedHashMap<>();
+                    settings.put(ChimeSound.KEY, sound.value);
+                    UserPropertiesWriter.apply(propertiesPath, settings);
+                    sound.play();
+                } catch (IOException error) {
+                    group.getElements().asIterator().forEachRemaining(button -> {
+                        if (previous.value.equals(button.getActionCommand())) {
+                            button.setSelected(true);
+                        }
+                    });
+                    log.warn("Could not update preference {}", ChimeSound.KEY, error);
                     DsToast.error(dialogParent,
                             "Could not save preference to user.properties:\n" + error.getMessage());
                 }

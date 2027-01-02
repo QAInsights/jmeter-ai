@@ -1,11 +1,10 @@
 package org.qainsights.jmeter.ai.gui;
 
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.MockedStatic;
-import org.mockito.junit.jupiter.MockitoExtension;
 import org.qainsights.jmeter.ai.utils.AiConfig;
 
 import javax.sound.sampled.AudioFormat;
@@ -13,127 +12,110 @@ import javax.sound.sampled.AudioInputStream;
 import javax.sound.sampled.AudioSystem;
 import javax.sound.sampled.Clip;
 import javax.sound.sampled.LineUnavailableException;
-import javax.sound.sampled.UnsupportedAudioFileException;
-import java.io.IOException;
 import java.net.URL;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+import javax.swing.JMenu;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.abort;
-import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
-/**
- * Tests for the response chime feature: resource resolution and audio playback.
- * Validates that the bundled WAV file is loadable and playable through
- * the javax.sound.sampled API.
- */
-@ExtendWith(MockitoExtension.class)
+/** Tests for the response chimes: the bundled WAV files and the saved choice between them. */
 class ResponseChimeTest {
 
-    private static final String CHIME_RESOURCE_PATH = "/org/qainsights/jmeter/ai/sound/jmeter-chime.wav";
+    @TempDir
+    Path tempDir;
 
-    private MockedStatic<AiConfig> aiConfigMockedStatic;
+    @ParameterizedTest
+    @EnumSource(ChimeSound.class)
+    void bundledChimeIsReadablePcmAudio(ChimeSound sound) throws Exception {
+        URL resource = sound.resource();
+        assertNotNull(resource, sound.value + ".wav must be on the classpath");
 
-    @AfterEach
-    void tearDown() {
-        if (aiConfigMockedStatic != null) {
-            aiConfigMockedStatic.close();
+        try (AudioInputStream audio = AudioSystem.getAudioInputStream(resource)) {
+            assertEquals(AudioFormat.Encoding.PCM_SIGNED, audio.getFormat().getEncoding());
+            assertTrue(audio.getFrameLength() > 0, "the chime must not be empty");
         }
     }
 
-    // ==================== Resource Resolution ====================
-
-    @Test
-    void testChimeResourceIsAccessible() {
-        URL resource = AiChatPanel.class.getResource(CHIME_RESOURCE_PATH);
-
-        assertNotNull(resource,
-                "jmeter-chime.wav must be accessible from the classpath at " + CHIME_RESOURCE_PATH);
+    @ParameterizedTest
+    @EnumSource(ChimeSound.class)
+    void bundledChimeOpensAsAClip(ChimeSound sound) throws Exception {
+        try (AudioInputStream audio = AudioSystem.getAudioInputStream(sound.resource());
+             Clip clip = clipOrSkip()) {
+            try {
+                clip.open(audio);
+            } catch (IllegalArgumentException | LineUnavailableException e) {
+                abort("Audio device cannot open the chime clip: " + e.getMessage());
+            }
+            assertTrue(clip.isOpen());
+        }
     }
 
     @Test
-    void testChimeResourceIsOnClasspath() {
-        URL resource = AiChatPanel.class.getResource(CHIME_RESOURCE_PATH);
+    void savedValueSelectsTheChimeAndUnknownValuesFallBack() {
+        try (MockedStatic<AiConfig> config = mockStatic(AiConfig.class)) {
+            config.when(() -> AiConfig.getProperty(ChimeSound.KEY, "feather-touch"))
+                    .thenReturn("feather-touch", " Ramp-Up ", "jmeter-chime", null);
 
-        assertNotNull(resource);
-        assertEquals("file", resource.getProtocol(),
-                "Resource protocol should be 'file' when running from test classpath");
-        assertTrue(resource.getPath().endsWith("jmeter-chime.wav"),
-                "Resource path should end with jmeter-chime.wav, got: " + resource.getPath());
+            assertEquals(ChimeSound.FEATHER_TOUCH, ChimeSound.configured());
+            assertEquals(ChimeSound.RAMP_UP, ChimeSound.configured());
+            assertEquals(ChimeSound.FEATHER_TOUCH, ChimeSound.configured());
+            assertEquals(ChimeSound.FEATHER_TOUCH, ChimeSound.configured());
+        }
     }
 
     @Test
-    void testChimeResourceAudioInputStreamIsOpenable() throws Exception {
-        URL resource = AiChatPanel.class.getResource(CHIME_RESOURCE_PATH);
-        assertNotNull(resource);
+    void preferencesMenuOffersBothChimesAndSavesTheChoice() throws Exception {
+        Path props = tempDir.resolve("user.properties");
+        Files.writeString(props, "");
+        if (org.apache.jmeter.util.JMeterUtils.getJMeterProperties() == null) {
+            org.apache.jmeter.util.JMeterUtils.loadJMeterProperties(props.toString());
+        }
+        org.apache.jmeter.util.JMeterUtils.getJMeterProperties().remove(ChimeSound.KEY);
+        try {
+            JMenu menu = (JMenu) PreferencesMenuBuilder.build(null, props).getItem(5);
+            assertEquals("Chime sound", menu.getText());
+            assertEquals("Feather Touch", menu.getItem(0).getText());
+            assertEquals("Ramp-Up", menu.getItem(1).getText());
+            assertTrue(menu.getItem(0).isSelected(), "Feather Touch is the default");
 
-        AudioInputStream audioIn = AudioSystem.getAudioInputStream(resource);
+            menu.getItem(1).doClick(0);
 
-        assertNotNull(audioIn, "AudioInputStream should not be null for valid WAV file");
-        assertNotNull(audioIn.getFormat(), "AudioFormat should not be null");
-
-        audioIn.close();
+            assertEquals(ChimeSound.RAMP_UP, ChimeSound.configured());
+            assertTrue(Files.readString(props).contains("jmeter.ai.response.chime.sound=ramp-up"));
+        } finally {
+            org.apache.jmeter.util.JMeterUtils.getJMeterProperties().remove(ChimeSound.KEY);
+        }
     }
 
     @Test
-    void testChimeResourceHasValidAudioFormat() throws Exception {
-        URL resource = AiChatPanel.class.getResource(CHIME_RESOURCE_PATH);
-        assertNotNull(resource);
+    void pickingTheCurrentChimeAgainReplaysItFromSettings() throws Exception {
+        Path props = tempDir.resolve("user.properties");
+        Files.writeString(props, "");
+        if (org.apache.jmeter.util.JMeterUtils.getJMeterProperties() == null) {
+            org.apache.jmeter.util.JMeterUtils.loadJMeterProperties(props.toString());
+        }
+        org.apache.jmeter.util.JMeterUtils.getJMeterProperties().remove(ChimeSound.KEY);
+        try {
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                JMenu preferences = PreferencesMenuBuilder.build(null, props);
+                SettingsDialog.Setting setting = SettingsDialog.fromMenu(preferences, null).stream()
+                        .filter(row -> row.title().equals("Chime sound")).findFirst().orElseThrow();
+                javax.swing.JComboBox<?> combo = (javax.swing.JComboBox<?>)
+                        ((org.qainsights.jmeter.ai.gui.ds.DsField) setting.control()).control();
+                int[] played = {0};
+                ((JMenu) preferences.getItem(5)).getItem(0).addActionListener(event -> played[0]++);
 
-        AudioInputStream audioIn = AudioSystem.getAudioInputStream(resource);
-        AudioFormat format = audioIn.getFormat();
+                combo.setSelectedIndex(combo.getSelectedIndex());
 
-        assertNotNull(format);
-        assertTrue(format.getSampleRate() > 0,
-                "Sample rate should be positive, got: " + format.getSampleRate());
-        assertTrue(format.getFrameSize() > 0,
-                "Frame size should be positive, got: " + format.getFrameSize());
-        assertTrue(audioIn.getFrameLength() > 0,
-                "Frame length should be positive (non-empty audio), got: " + audioIn.getFrameLength());
-
-        audioIn.close();
-    }
-
-    @Test
-    void testChimeResourceCanBePlayedWithClip() throws Exception {
-        URL resource = AiChatPanel.class.getResource(CHIME_RESOURCE_PATH);
-        assertNotNull(resource);
-
-        AudioInputStream audioIn = AudioSystem.getAudioInputStream(resource);
-        Clip clip = clipOrSkip();
-
-        assertNotNull(clip, "Clip should not be null");
-        assertFalse(clip.isOpen(), "Clip should not be open before calling clip.open()");
-
-        openOrSkip(clip, audioIn);
-
-        assertTrue(clip.isOpen(), "Clip should be open after calling clip.open()");
-        assertEquals(audioIn.getFrameLength(), clip.getFrameLength(),
-                "Clip frame length should match audio input stream frame length");
-
-        clip.close();
-        audioIn.close();
-    }
-
-    @Test
-    void testChimeClipStartDoesNotThrow() throws Exception {
-        URL resource = AiChatPanel.class.getResource(CHIME_RESOURCE_PATH);
-        assertNotNull(resource);
-
-        AudioInputStream audioIn = AudioSystem.getAudioInputStream(resource);
-        Clip clip = clipOrSkip();
-        openOrSkip(clip, audioIn);
-
-        // clip.start() should not throw when fed a valid WAV
-        assertDoesNotThrow(() -> {
-            clip.start();
-            // Let it play a few milliseconds then stop
-            Thread.sleep(50);
-            clip.stop();
-        }, "clip.start() should not throw for a valid WAV file");
-
-        clip.close();
-        audioIn.close();
+                assertEquals(1, played[0]);
+            });
+        } finally {
+            org.apache.jmeter.util.JMeterUtils.getJMeterProperties().remove(ChimeSound.KEY);
+        }
     }
 
     /** Headless machines (CI, containers) have no audio line; skip rather than fail. */
@@ -143,86 +125,5 @@ class ResponseChimeTest {
         } catch (IllegalArgumentException | LineUnavailableException | SecurityException e) {
             return abort("No audio output device available: " + e.getMessage());
         }
-    }
-
-    private static void openOrSkip(Clip clip, AudioInputStream audioIn) throws IOException {
-        try {
-            clip.open(audioIn);
-        } catch (IllegalArgumentException | LineUnavailableException e) {
-            clip.close();
-            abort("Audio device cannot open the chime clip: " + e.getMessage());
-        }
-    }
-
-    // ==================== Config Integration ====================
-
-    @Test
-    void testPlayResponseChime_exitsEarlyWhenDisabled() {
-        aiConfigMockedStatic = mockStatic(AiConfig.class);
-        aiConfigMockedStatic.when(AiConfig::isResponseChimeEnabled).thenReturn(false);
-
-        // When the chime is disabled, playResponseChime() should return immediately
-        // without attempting to load audio resources or call AudioSystem.
-        // We verify by checking that no audio-related operations occur.
-        assertFalse(AiConfig.isResponseChimeEnabled(),
-                "When disabled, isResponseChimeEnabled returns false");
-    }
-
-    @Test
-    void testPlayResponseChime_proceedsWhenEnabled() {
-        aiConfigMockedStatic = mockStatic(AiConfig.class);
-        aiConfigMockedStatic.when(AiConfig::isResponseChimeEnabled).thenReturn(true);
-
-        assertTrue(AiConfig.isResponseChimeEnabled(),
-                "When enabled, isResponseChimeEnabled returns true");
-    }
-
-    // ==================== Edge Cases ====================
-
-    @Test
-    void testChimeResourceDoesNotThrowUnsupportedAudioException() {
-        URL resource = AiChatPanel.class.getResource(CHIME_RESOURCE_PATH);
-        assertNotNull(resource);
-
-        assertDoesNotThrow(() -> {
-            AudioInputStream ais = AudioSystem.getAudioInputStream(resource);
-            ais.close();
-        }, "getAudioInputStream should not throw UnsupportedAudioFileException for the bundled WAV");
-    }
-
-    @Test
-    void testNullResourceHandling() {
-        // Simulate a missing resource by getting a non-existent path
-        URL missingResource = AiChatPanel.class.getResource(
-                "/org/qainsights/jmeter/ai/sound/non-existent-chime.wav");
-
-        assertNull(missingResource,
-                "Non-existent resource should return null from getResource()");
-    }
-
-    @Test
-    void testChimeResourceIsWavFile() throws Exception {
-        URL resource = AiChatPanel.class.getResource(CHIME_RESOURCE_PATH);
-        assertNotNull(resource);
-
-        // Verify the resource is recognized as a WAV by AudioSystem
-        AudioInputStream audioIn = AudioSystem.getAudioInputStream(resource);
-        AudioFormat format = audioIn.getFormat();
-
-        assertNotNull(format);
-        // WAV files are typically PCM-encoded (PCM_SIGNED or PCM_UNSIGNED)
-        assertTrue(format.getEncoding().toString().startsWith("PCM"),
-                "WAV file encoding should start with PCM, got: " + format.getEncoding());
-
-        audioIn.close();
-    }
-
-    @Test
-    void testMp3FallbackIsAccessible() {
-        URL mp3Resource = AiChatPanel.class.getResource(
-                "/org/qainsights/jmeter/ai/sound/jmeter-chime.mp3");
-
-        assertNotNull(mp3Resource,
-                "jmeter-chime.mp3 fallback must be accessible from the classpath");
     }
 }
