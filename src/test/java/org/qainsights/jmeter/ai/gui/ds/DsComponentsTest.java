@@ -1,6 +1,8 @@
 package org.qainsights.jmeter.ai.gui.ds;
 
+import java.awt.Color;
 import java.awt.Dimension;
+import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.GraphicsEnvironment;
 import java.awt.event.ActionEvent;
@@ -9,6 +11,7 @@ import java.awt.image.BufferedImage;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import javax.accessibility.AccessibleRole;
+import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JMenu;
 import javax.swing.JMenuItem;
@@ -22,12 +25,41 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class DsComponentsTest {
+
+    @Test
+    void aControlWithItsOwnBackgroundLeavesTheOutlineWhole() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            JComboBox<String> filled = new JComboBox<>() {
+                @Override
+                public void paint(Graphics graphics) {
+                    graphics.setColor(Color.MAGENTA);
+                    graphics.fillRect(0, 0, getWidth(), getHeight());
+                }
+            };
+            assertArrayEquals(outline(new DsField(new JTextField())), outline(new DsField(filled)));
+        });
+    }
+
+    /** The top and bottom rows of a field, where its outline runs. */
+    private static int[] outline(DsField field) {
+        field.setSize(120, 32);
+        field.doLayout();
+        BufferedImage image = new BufferedImage(120, 32, BufferedImage.TYPE_INT_RGB);
+        Graphics2D graphics = image.createGraphics();
+        field.paint(graphics);
+        graphics.dispose();
+        int[] pixels = new int[4 * 120];
+        image.getRGB(0, 0, 120, 2, pixels, 0, 120);
+        image.getRGB(0, 30, 120, 2, pixels, 240, 120);
+        return pixels;
+    }
 
     @Test
     void plainPillIsSizedForTheTrackedLabelItPaints() throws Exception {

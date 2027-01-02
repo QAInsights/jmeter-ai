@@ -17,6 +17,7 @@ import javax.swing.ButtonModel;
 import javax.swing.Icon;
 import javax.swing.JButton;
 import javax.swing.UIManager;
+import org.qainsights.jmeter.ai.gui.theme.TextRendering;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 
@@ -193,6 +194,7 @@ public class DsButton extends JButton {
         } finally {
             g2.dispose();
         }
+        TextRendering.matchTextHints(this, graphics);
         super.paintComponent(graphics);
     }
 

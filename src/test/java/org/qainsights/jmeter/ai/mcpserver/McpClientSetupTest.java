@@ -18,8 +18,8 @@ class McpClientSetupTest {
     }
 
     @Test
-    void cursorJsonIsValid() throws Exception {
-        JsonNode server = new ObjectMapper().readTree(McpClientSetup.cursor(URL, TOKEN))
+    void grokBuildJsonIsValid() throws Exception {
+        JsonNode server = new ObjectMapper().readTree(McpClientSetup.grokBuild(URL, TOKEN))
                 .path("mcpServers").path("feather-wand");
         assertEquals(URL, server.path("url").asText());
         assertEquals("Bearer " + TOKEN, server.path("headers").path("Authorization").asText());
@@ -35,11 +35,18 @@ class McpClientSetupTest {
     }
 
     @Test
-    void windsurfJsonIsValid() throws Exception {
-        JsonNode server = new ObjectMapper().readTree(McpClientSetup.windsurf(URL, TOKEN))
+    void devinJsonIsValid() throws Exception {
+        JsonNode server = new ObjectMapper().readTree(McpClientSetup.devin(URL, TOKEN))
                 .path("mcpServers").path("feather-wand");
-        assertEquals(URL, server.path("serverUrl").asText());
+        assertEquals(URL, server.path("url").asText());
         assertEquals("Bearer " + TOKEN, server.path("headers").path("Authorization").asText());
+    }
+
+    @Test
+    void devinFileFollowsTheOperatingSystem() {
+        assertEquals("%APPDATA%\\devin\\mcp_config.json", McpClientSetup.devinFile("Windows 11"));
+        assertEquals("~/.config/devin/mcp_config.json", McpClientSetup.devinFile("Mac OS X"));
+        assertEquals("~/.config/devin/mcp_config.json", McpClientSetup.devinFile("Linux"));
     }
 
     @Test

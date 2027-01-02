@@ -375,7 +375,7 @@ final class CommandCenterController {
                 ClaudeCodeMenuItem::toggleTerminal));
         list.add(CommandPalette.Command.featherWand(
                 "MCP Server", "", "Feather Wand",
-                "mcp claude desktop cursor ide server", SettingsIcon.SERVER,
+                "mcp claude desktop grok build cursor devin windsurf ide server", SettingsIcon.SERVER,
                 () -> McpServerMenuItem.showDialogFor(frame)));
         list.add(CommandPalette.Command.featherWand(
                 "Super Key: Time Saved Stats", "", "Feather Wand",
