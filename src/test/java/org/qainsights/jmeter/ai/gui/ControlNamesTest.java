@@ -14,6 +14,7 @@ import java.util.UUID;
 import java.util.prefs.Preferences;
 import javax.swing.AbstractButton;
 import javax.swing.JComboBox;
+import javax.swing.JLabel;
 import javax.swing.JScrollBar;
 import javax.swing.JTable;
 import javax.swing.KeyStroke;
@@ -52,6 +53,18 @@ class ControlNamesTest {
                     List<String> names = names(dialog.getContentPane());
                     assertTrue(names.containsAll(List.of("Thread Group", "Target value", "Ramp-up", "Ramp-up, seconds",
                             "Hold, minutes", "Generator hosts", "Show advanced settings")), names.toString());
+
+                    AbstractButton advanced = named(dialog.getContentPane(), "Show advanced settings");
+                    advanced.doClick();
+                    assertEquals("Hide advanced settings", advanced.getAccessibleContext().getAccessibleName());
+
+                    JTextComponent target = named(dialog.getContentPane(), "Target value");
+                    JComboBox<?> type = named(dialog.getContentPane(), "Target type");
+                    for (int i = 0; i < type.getItemCount(); i++) {
+                        type.setSelectedIndex(i);
+                        assertTrue(shownUnits(dialog.getContentPane()).contains(
+                                target.getAccessibleContext().getAccessibleDescription()), "unit follows the type");
+                    }
                 } finally {
                     dialog.dispose();
                 }
@@ -91,10 +104,38 @@ class ControlNamesTest {
         return shown(bar).stream().filter(Component::isFocusable).toList();
     }
 
+    @SuppressWarnings("unchecked")
+    private static <T extends Component> T named(Container parent, String name) {
+        for (Component child : parent.getComponents()) {
+            if (!(child instanceof JLabel) && child.isFocusable() && child.getAccessibleContext() != null
+                    && name.equals(child.getAccessibleContext().getAccessibleName())) {
+                return (T) child;
+            }
+            T found = child instanceof Container container ? named(container, name) : null;
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
+    }
+
+    private static List<String> shownUnits(Container parent) {
+        List<String> units = new ArrayList<>();
+        for (Component child : parent.getComponents()) {
+            if (child instanceof JLabel label && label.isVisible()) {
+                units.add(label.getText());
+            }
+            if (child instanceof Container container) {
+                units.addAll(shownUnits(container));
+            }
+        }
+        return units;
+    }
+
     private static List<String> names(Container parent) {
         List<String> names = new ArrayList<>();
         for (Component child : parent.getComponents()) {
-            if (child.isFocusable() && child.getAccessibleContext() != null) {
+            if (!(child instanceof JLabel) && child.isFocusable() && child.getAccessibleContext() != null) {
                 names.add(String.valueOf(child.getAccessibleContext().getAccessibleName()));
             }
             if (child instanceof Container container) {

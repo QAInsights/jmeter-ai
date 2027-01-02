@@ -23,6 +23,8 @@ import java.awt.datatransfer.StringSelection;
 import java.awt.event.ActionEvent;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
+import java.awt.event.FocusAdapter;
+import java.awt.event.FocusEvent;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.WindowAdapter;
@@ -366,6 +368,13 @@ public final class WorkloadDesignerDialog extends DsDialog {
                 });
             }
         });
+        scrollToFocus(columns);
+        // Rows that are hidden now are not in the form yet.
+        for (FormRow row : formRows) {
+            if (!SwingUtilities.isDescendingFrom(row.field(), columns)) {
+                scrollToFocus(row.field());
+            }
+        }
         installZoomBindings();
         setPreferredSize(new Dimension(1200, 860));
         GraphicsConfiguration configuration = getGraphicsConfiguration();
@@ -916,8 +925,7 @@ public final class WorkloadDesignerDialog extends DsDialog {
         addFormRow(advancedCard, "Samples/s per vCPU", fieldShell(samplesPerVcpu, "samples/s"));
         addFormRow(advancedCard, "Property prefix", fieldShell(prefix));
         advancedChevron = new DsButton("", DsButton.Kind.GHOST).iconOnly(UiTokens.PILL_HEIGHT);
-        advancedChevron.setIcon(ChevronIcons.down(14));
-        setAdvancedLabel("Show advanced settings");
+        updateAdvancedChevron();
         advancedChevron.addActionListener(event -> toggleAdvanced());
         advancedCard.setHeaderTrailing(advancedChevron);
         advancedCard.titleLabel().setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
@@ -1161,13 +1169,11 @@ public final class WorkloadDesignerDialog extends DsDialog {
         }
         shapeCard.setVisible(openModel);
         shapeCard.setTitle(shape == null ? "Shape settings" : shape + " settings");
-        if (advancedChevron != null) {
-            advancedChevron.setIcon(advancedExpanded ? ChevronIcons.up(14) : ChevronIcons.down(14));
-            setAdvancedLabel(advancedExpanded ? "Hide advanced settings" : "Show advanced settings");
-        }
     }
 
-    private void setAdvancedLabel(String text) {
+    private void updateAdvancedChevron() {
+        String text = advancedExpanded ? "Hide advanced settings" : "Show advanced settings";
+        advancedChevron.setIcon(advancedExpanded ? ChevronIcons.up(14) : ChevronIcons.down(14));
         advancedChevron.setToolTipText(text);
         advancedChevron.getAccessibleContext().setAccessibleName(text);
     }
@@ -1541,6 +1547,7 @@ public final class WorkloadDesignerDialog extends DsDialog {
                 body.revalidate();
                 body.repaint();
             }
+            updateAdvancedChevron();
             updateCardGaps(formCards, formCardGaps);
             form.revalidate();
             form.repaint();
@@ -1773,6 +1780,27 @@ public final class WorkloadDesignerDialog extends DsDialog {
     static void tabLeaves(JTextArea area) {
         area.setFocusTraversalKeys(KeyboardFocusManager.FORWARD_TRAVERSAL_KEYS, null);
         area.setFocusTraversalKeys(KeyboardFocusManager.BACKWARD_TRAVERSAL_KEYS, null);
+    }
+
+    /** Tab can reach a control below the visible part of the form, so bring it and its label into view. */
+    private void scrollToFocus(Container parent) {
+        for (Component child : parent.getComponents()) {
+            child.addFocusListener(new FocusAdapter() {
+                @Override
+                public void focusGained(FocusEvent event) {
+                    if (event.getCause() != FocusEvent.Cause.TRAVERSAL_FORWARD
+                            && event.getCause() != FocusEvent.Cause.TRAVERSAL_BACKWARD) {
+                        return;
+                    }
+                    Rectangle area = SwingUtilities.convertRectangle(child.getParent(), child.getBounds(), columns);
+                    area.grow(0, Math.round(UiTokens.SPACE_6 * UiTokens.zoom()));
+                    columns.scrollRectToVisible(area);
+                }
+            });
+            if (child instanceof Container container) {
+                scrollToFocus(container);
+            }
+        }
     }
 
     private static JTextArea notesArea(int rows, java.awt.Color color) {
