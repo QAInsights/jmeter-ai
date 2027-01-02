@@ -378,7 +378,7 @@ final class CommandCenterController {
         list.add(CommandPalette.Command.featherWand(
                 "Workload Designer", "", "Feather Wand",
                 "@load rps throughput threads capacity", SettingsIcon.RUN,
-                () -> AiMenuItem.runInChat("@load")));
+                WorkloadDesignerLauncher::open));
         list.add(CommandPalette.Command.featherWand(
                 "Correlation Studio", "", "Feather Wand",
                 "correlate dynamic values extractor", SettingsIcon.CORRELATION,

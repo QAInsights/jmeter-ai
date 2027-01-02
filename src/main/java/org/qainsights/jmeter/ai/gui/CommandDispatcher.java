@@ -542,50 +542,7 @@ public class CommandDispatcher {
                     } else {
                         WorkloadPlan plan = completion.plan();
                         WorkloadApplier.ApplyResult result = completion.result();
-                        Telemetry.record(TelemetryFeature.LOAD_APPLIED);
-                        switch (plan.shapeConfig().shape()) {
-                            case ENDURANCE -> Telemetry.record(TelemetryFeature.LOAD_SHAPE_ENDURANCE);
-                            case STEP -> Telemetry.record(TelemetryFeature.LOAD_SHAPE_STEP);
-                            case SPIKE -> Telemetry.record(TelemetryFeature.LOAD_SHAPE_SPIKE);
-                            case STRESS -> Telemetry.record(TelemetryFeature.LOAD_SHAPE_STRESS);
-                            case CUSTOM -> Telemetry.record(TelemetryFeature.LOAD_SHAPE_CUSTOM);
-                            case LOAD -> { }
-                        }
-                        if (plan.shapeConfig().shape().usesOpenModelThreadGroup()) {
-                            Telemetry.record(TelemetryFeature.LOAD_OPEN_MODEL_APPLIED);
-                        }
-                        if (plan.targetType() == WorkloadInputs.TargetType.USERS) {
-                            Telemetry.record(TelemetryFeature.LOAD_TARGET_USERS);
-                        } else if (plan.targetType() == WorkloadInputs.TargetType.MESSAGE_RATE) {
-                            Telemetry.record(TelemetryFeature.LOAD_TARGET_MESSAGES);
-                        } else {
-                            Telemetry.record(TelemetryFeature.LOAD_TARGET_RATE);
-                        }
-                        if (plan.agents() > 1) {
-                            Telemetry.record(TelemetryFeature.LOAD_DISTRIBUTED);
-                        }
-                        if (!plan.generatorHosts().isEmpty()) {
-                            Telemetry.record(TelemetryFeature.LOAD_HOSTS_SET);
-                        }
-                        if (plan.generatorVcpus() != null || plan.generatorRamGb() != null) {
-                            Telemetry.record(TelemetryFeature.LOAD_SPEC_SET);
-                        }
-                        if (plan.measuredCapacitySet()) {
-                            Telemetry.record(TelemetryFeature.LOAD_MEASURED_SET);
-                        }
-                        if (preparation.hostsFromProperties()
-                                && plan.generatorHosts().equals(preparation.generatorHosts())) {
-                            Telemetry.record(TelemetryFeature.LOAD_HOSTS_FROM_PROPS);
-                        }
-                        if (plan.warnings().stream().anyMatch(note -> note.startsWith("JDBC pool \""))) {
-                            Telemetry.record(TelemetryFeature.LOAD_JDBC_WARNED);
-                        }
-                        if (plan.agents() < plan.generatorsNeeded()) {
-                            Telemetry.record(TelemetryFeature.LOAD_GENERATORS_SHORT);
-                        }
-                        if (!plan.warnings().isEmpty() || !result.warnings().isEmpty()) {
-                            Telemetry.record(TelemetryFeature.LOAD_WARNED);
-                        }
+                        WorkloadDesignerLauncher.recordApplied(preparation, completion);
                         cb.onWorkerSuccess(loadReply(plan, result, completion.commandShell()));
                     }
                     cb.setInputEnabled(true);

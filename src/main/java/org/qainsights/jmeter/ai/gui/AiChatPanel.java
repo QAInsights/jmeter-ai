@@ -4417,6 +4417,26 @@ public class AiChatPanel
         }
     }
 
+    /** True while a reply or an agent run is under way, in this chat or another one. */
+    boolean isWorking() {
+        return isRequestBusy();
+    }
+
+    /**
+     * Adds a Workload Designer result to the active chat and its history. Providers take roles from the
+     * position of a turn, so the reply needs its request, @load, before it.
+     */
+    void showWorkloadResult(String result, boolean applied) {
+        exitViewOnlySession();
+        addUserToConversationHistory("@load");
+        appendUserMessage("@load");
+        addToConversationHistory(result, true);
+        if (applied) {
+            setLastCommandType("LOAD");
+        }
+        processAiResponse(result, true);
+    }
+
     /** Runs a command chosen from a menu, icon or button. It is never taken as a recording brief. */
     public void runCommand(String command) {
         if (command == null || command.isBlank()) {
