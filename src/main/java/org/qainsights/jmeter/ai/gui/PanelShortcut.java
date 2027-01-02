@@ -11,8 +11,8 @@ import javax.swing.KeyStroke;
  * depending on focus, and one of JMeter's starts a test.
  */
 enum PanelShortcut {
-    TOGGLE_PANEL("Toggle Feather Wand", KeyEvent.VK_A),
-    AGENT_VIEW("Agent view", KeyEvent.VK_J),
+    TOGGLE_PANEL("Toggle Feather Wand", FeatherWandToolbar.toggleKeyStroke().getKeyCode()),
+    AGENT_VIEW("Agent view", FeatherWandToolbar.viewKeyStroke().getKeyCode()),
     PALETTE("Command palette", KeyEvent.VK_P),
     NEW_CONVERSATION("New conversation", KeyEvent.VK_O),
     SESSIONS("Toggle sessions sidebar", KeyEvent.VK_B),

@@ -28,7 +28,7 @@ public final class WorkloadDesignerMenuItem extends JMenuItem implements ActionL
     @Override
     public void actionPerformed(ActionEvent event) {
         try {
-            AiMenuItem.runInChat("@load");
+            WorkloadDesignerLauncher.open();
         } catch (RuntimeException e) {
             log.error("Could not open Workload Designer", e);
         }

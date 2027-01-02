@@ -4,7 +4,10 @@ import javax.swing.AbstractAction;
 import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JRootPane;
+import java.awt.Toolkit;
 import java.awt.event.ActionEvent;
+import java.awt.event.InputEvent;
+import java.awt.event.KeyEvent;
 import javax.swing.KeyStroke;
 
 /**
@@ -35,7 +38,9 @@ public final class FeatherWandToolbar {
      * Key stroke that toggles the chat panel (Ctrl/Meta + Shift + A).
      */
     public static KeyStroke toggleKeyStroke() {
-        return PanelShortcut.TOGGLE_PANEL.keyStroke();
+        int modifiers = Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx()
+                | InputEvent.SHIFT_DOWN_MASK;
+        return KeyStroke.getKeyStroke(KeyEvent.VK_A, modifiers);
     }
 
     public static String viewShortcutHint() {
@@ -43,15 +48,16 @@ public final class FeatherWandToolbar {
     }
 
     public static KeyStroke viewKeyStroke() {
-        return PanelShortcut.AGENT_VIEW.keyStroke();
+        int modifiers = Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx()
+                | InputEvent.SHIFT_DOWN_MASK;
+        return KeyStroke.getKeyStroke(KeyEvent.VK_J, modifiers);
     }
 
     /**
      * Binds {@link #toggleKeyStroke()} on the given root pane so the panel can
      * be toggled from anywhere in the window. This is the single binding
-     * mechanism for the shortcut; the menu item keeps its legacy Alt+V
-     * accelerator from the {@code AI} action. Safe no-op when either argument
-     * is null.
+     * mechanism for the shortcut, and keeps the former Alt+V working. Safe
+     * no-op when either argument is null.
      */
     static void installToggleBinding(JRootPane root, Runnable toggle) {
         if (root == null || toggle == null) {
@@ -59,6 +65,7 @@ public final class FeatherWandToolbar {
         }
         String key = "feather-wand-toggle-panel";
         root.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(toggleKeyStroke(), key);
+        root.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(AI.LEGACY_KEY, key);
         root.getActionMap().put(key, new AbstractAction() {
             @Override
             public void actionPerformed(ActionEvent e) {

@@ -4116,6 +4116,44 @@ class AiChatPanelTest {
     }
 
     @Test
+    void workloadResultFromTheMenuStaysInTheActiveChatWithItsRequest() throws Exception {
+        AiChatPanel panel = callOnEdtWithPanelConfig(() -> {
+            AiChatPanel p = new AiChatPanel();
+            ((ConversationStore) panelField(p, "sessionStore")).save(
+                    org.qainsights.jmeter.ai.service.session.ConversationSession.fromHistory(
+                            "session-workload-preview", 1_000L, "openai:gpt-5.1",
+                            List.of("Hello", "Reply"), List.of(1_000L, 2_000L), List.of()));
+            p.addUserToConversationHistory("Plan a test");
+            p.addToConversationHistory("Done");
+            p.setInputEnabled(false);
+            p.setCancelHandle(() -> {});
+            return p;
+        });
+        try {
+            callOnEdt(() -> {
+                assertTrue(panel.isWorking());
+                panel.openRecentSession("session-workload-preview");
+                return null;
+            });
+            waitUntilEdt(panel::isViewingOtherSession);
+            callOnEdt(() -> {
+                // The reply is in and the person still reads the other chat.
+                panel.setCancelHandle(null);
+                panel.setInputEnabled(true);
+                assertFalse(panel.isWorking());
+
+                panel.showWorkloadResult("Applied. Run @undo to revert.", true);
+                assertFalse(panel.isViewingOtherSession());
+                assertEquals(List.of("Plan a test", "Done", "@load", "Applied. Run @undo to revert."),
+                        panel.getConversationHistory());
+                return null;
+            });
+        } finally {
+            ((ConversationStore) panelField(panel, "sessionStore")).deletePermanently("session-workload-preview");
+        }
+    }
+
+    @Test
     void openRecentSessionDuringActiveRunShowsReadOnlyPreviewAndReturnsToRunningSession() throws Exception {
         AiChatPanel panel = callOnEdtWithPanelConfig(() -> {
             AiChatPanel p = new AiChatPanel();

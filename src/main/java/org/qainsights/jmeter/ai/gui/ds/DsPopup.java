@@ -124,6 +124,16 @@ public class DsPopup extends JPanel {
                 && Boolean.TRUE.equals(popup.getClientProperty(ACCENT_SELECTION));
     }
 
+    /** The highlight behind an active item in a Feather Wand menu, or null when the look and feel paints it. */
+    public static Color highlightOf(JMenuItem item) {
+        boolean styled = item.getUI() instanceof ItemUi || item.getUI() instanceof MenuUi
+                || item.getUI() instanceof CheckItemUi || item.getUI() instanceof RadioItemUi;
+        if (!styled) {
+            return null;
+        }
+        return accentSelection(item) ? ThemeColors.accentSoft() : ThemeColors.hoverBackground();
+    }
+
     private static void paintRow(Graphics graphics, JMenuItem item) {
         ButtonModel model = item.getModel();
         boolean active = item.isEnabled()
@@ -134,7 +144,7 @@ public class DsPopup extends JPanel {
         Graphics2D g2 = (Graphics2D) graphics.create();
         try {
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            g2.setColor(accentSelection(item) ? ThemeColors.accentSoft() : ThemeColors.hoverBackground());
+            g2.setColor(highlightOf(item));
             g2.fillRoundRect(0, 0, item.getWidth(), item.getHeight(),
                     UiTokens.RADIUS_SMALL, UiTokens.RADIUS_SMALL);
         } finally {
@@ -165,7 +175,12 @@ public class DsPopup extends JPanel {
         @Override
         protected void installDefaults() {
             super.installDefaults();
-            selectionForeground = ThemeColors.foreground();
+            if (accentSelection(menuItem)) {
+                selectionForeground = ThemeColors.readable(ThemeColors.accent(), ThemeColors.accentSoft());
+                defaultTextIconGap = UiTokens.SPACE_2;
+            } else {
+                selectionForeground = ThemeColors.foreground();
+            }
             arrowIcon = new StateIcon(StateIcon.Kind.ARROW);
         }
 
