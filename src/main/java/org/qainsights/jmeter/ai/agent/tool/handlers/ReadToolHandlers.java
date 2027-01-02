@@ -252,9 +252,14 @@ public final class ReadToolHandlers {
         JMeterTreeNode node = resolver.resolve(root, id);
         if (node == null) {
             return ToolResult.error(ERR_ELEMENT_NOT_FOUND,
-                    "No element with id '" + id + "'. Call get_tree_state to see current ids.");
+                    elementNotFoundHint(id));
         }
         return action.apply(node);
+    }
+
+    static String elementNotFoundHint(String id) {
+        return "No element with id '" + id + "'. Call get_tree_state with depth=-1, or get_element_children "
+                + "with a known parent id, and copy the current id. Sibling [n] indices can shift after tree edits.";
     }
 
     private ToolResult formatConfig(JMeterTreeNode node) {

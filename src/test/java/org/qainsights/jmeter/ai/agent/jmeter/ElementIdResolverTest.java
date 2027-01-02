@@ -2,6 +2,7 @@ package org.qainsights.jmeter.ai.agent.jmeter;
 
 import org.apache.jmeter.config.ConfigTestElement;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
+import org.apache.jmeter.testelement.TestPlan;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -81,6 +82,80 @@ class ElementIdResolverTest {
     @Test
     void resolve_unknownId_returnsNull() {
         assertNull(resolver.resolve(root, "Test Plan/Nope"));
+    }
+
+    @Test
+    void resolve_acceptsCopiedIdsWithCanonicalIndices() {
+        assertSame(http2, resolver.resolve(root, "  id= /Test Plan/Thread Group/HTTP Request[2]/  "));
+        assertNull(resolver.resolve(root, "Test Plan/Thread Group/Constant Timer[1]"));
+        assertNull(resolver.resolve(root, "Test Plan/Thread Group/Constant Timer[2]"));
+        assertNull(resolver.resolve(root, " id=/// "));
+    }
+
+    @Test
+    void resolve_rejectsStaleFirstIndexAfterItsSiblingIsDeleted() {
+        TestPlan plan = new TestPlan();
+        plan.setName("Test Plan");
+        root.setUserObject(plan);
+        JMeterTreeNode wrapper = (JMeterTreeNode) root.getParent();
+        String oldId = resolver.idOf(http1);
+        assertSame(http1, resolver.resolve(wrapper, oldId));
+
+        threadGroup.remove(http1);
+
+        assertNull(resolver.resolve(wrapper, oldId));
+        assertNull(resolver.resolve(wrapper, "Thread Group/HTTP Request[1]"));
+        assertSame(http2, resolver.resolve(wrapper, resolver.idOf(http2)));
+    }
+
+    @Test
+    void resolve_preservesLiteralTrailingSlashInCopiedId() {
+        JMeterTreeNode withoutSlash = node("GET /api");
+        JMeterTreeNode withSlash = node("GET /api/");
+        threadGroup.add(withoutSlash);
+        threadGroup.add(withSlash);
+
+        assertSame(withSlash, resolver.resolve(root, "  id=" + resolver.idOf(withSlash) + "  "));
+        assertSame(withoutSlash, resolver.resolve(root, "id=" + resolver.idOf(withoutSlash)));
+    }
+
+    @Test
+    void resolve_relativePathRequiresASoleTestPlanAndUnambiguousSegments() {
+        TestPlan plan = new TestPlan();
+        plan.setName("Renamed Plan");
+        root.setUserObject(plan);
+        JMeterTreeNode wrapper = (JMeterTreeNode) root.getParent();
+
+        assertSame(http2, resolver.resolve(wrapper, "Thread Group/HTTP Request[2]"));
+        assertNull(resolver.resolve(wrapper, "Thread Group/HTTP Request"));
+        assertNull(resolver.resolve(wrapper, "Renamed Plan/Thread Group/HTTP Request"));
+        wrapper.add(node("Other"));
+        assertNull(resolver.resolve(wrapper, "Thread Group/HTTP Request[2]"));
+    }
+
+    @Test
+    void resolve_canonicalIdCollisionDoesNotPickAChild() {
+        threadGroup.add(node("HTTP Request[1]"));
+        assertNull(resolver.resolve(root, resolver.idOf(http1)));
+        assertNull(resolver.resolve(root, "id=" + resolver.idOf(http1)));
+        assertSame(http2, resolver.resolve(root, resolver.idOf(http2)));
+    }
+
+    @Test
+    void resolve_relativeIdMatchesWholeCanonicalPathAndRejectsCollisions() {
+        TestPlan plan = new TestPlan();
+        plan.setName("Renamed Plan");
+        root.setUserObject(plan);
+        JMeterTreeNode wrapper = (JMeterTreeNode) root.getParent();
+        JMeterTreeNode withSlash = node("GET /api/");
+        JMeterTreeNode withoutSlash = node("GET /api");
+        threadGroup.add(withoutSlash);
+        threadGroup.add(withSlash);
+
+        assertSame(withSlash, resolver.resolve(wrapper, " id=Thread Group/GET /api/ "));
+        assertSame(withoutSlash, resolver.resolve(wrapper, "/Thread Group/GET /api/"));
+        root.add(node("Thread Group/GET /api/"));
+        assertNull(resolver.resolve(wrapper, "id=Thread Group/GET /api/"));
     }
 
     @Test

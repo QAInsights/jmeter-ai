@@ -6,6 +6,7 @@ import java.util.Deque;
 import javax.swing.tree.TreeNode;
 
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
+import org.apache.jmeter.testelement.TestPlan;
 
 /**
  * Converts between a {@link JMeterTreeNode} and a stable, human-readable
@@ -25,6 +26,8 @@ import org.apache.jmeter.gui.tree.JMeterTreeNode;
  * and may produce ambiguous ids.
  */
 public final class ElementIdResolver {
+
+    private static final int NO_MATCH = 3;
 
     /** Path separator between element-name segments. */
     public static final String SEPARATOR = "/";
@@ -52,20 +55,38 @@ public final class ElementIdResolver {
     }
 
     /**
-     * Finds the descendant of {@code root} whose id equals {@code id}.
+     * Finds a descendant by canonical id or by a path without the sole
+     * top-level Test Plan.
      *
      * @return the matching node, or {@code null} if none matches
      */
     public JMeterTreeNode resolve(JMeterTreeNode root, String id) {
-        if (root == null || id == null || id.isEmpty()) {
+        if (root == null || id == null || id.isBlank()) {
             return null;
         }
+        String copied = id.strip().replaceFirst("^id=\\s*", "");
+        String path = copied.replaceAll("^/+|/+$", "");
+        JMeterTreeNode plan = soleTestPlan(root);
+        String planPrefix = plan == null ? null : idOf(plan) + SEPARATOR;
+        JMeterTreeNode match = null;
+        int bestRank = 2 * NO_MATCH;
+        boolean ambiguous = false;
         Deque<JMeterTreeNode> stack = new ArrayDeque<>();
         stack.push(root);
         while (!stack.isEmpty()) {
             JMeterTreeNode node = stack.pop();
-            if (id.equals(idOf(node))) {
-                return node;
+            String canonical = idOf(node);
+            int rank = matchRank(canonical, id, copied, path);
+            if (rank == NO_MATCH) {
+                rank += planPrefix != null && canonical != null && canonical.startsWith(planPrefix)
+                        ? matchRank(canonical.substring(planPrefix.length()), id, copied, path) : NO_MATCH;
+            }
+            if (rank < bestRank) {
+                bestRank = rank;
+                match = node;
+                ambiguous = false;
+            } else if (rank == bestRank && match != null) {
+                ambiguous = true;
             }
             for (int i = 0; i < node.getChildCount(); i++) {
                 JMeterTreeNode child = childAt(node, i);
@@ -74,7 +95,18 @@ public final class ElementIdResolver {
                 }
             }
         }
-        return null;
+        return ambiguous ? null : match;
+    }
+
+    /** Returns the sole top-level Test Plan, if there is one. */
+    public JMeterTreeNode soleTestPlan(JMeterTreeNode root) {
+        JMeterTreeNode child = root.getChildCount() == 1 ? childAt(root, 0) : null;
+        return child != null && child.getTestElement() instanceof TestPlan ? child : null;
+    }
+
+    private static int matchRank(String canonical, String id, String copied, String path) {
+        return id.equals(canonical) ? 0 : !copied.isEmpty() && copied.equals(canonical) ? 1
+                : !path.isEmpty() && path.equals(canonical) ? 2 : NO_MATCH;
     }
 
     /** Builds a single path segment, appending a [n] index only when needed. */

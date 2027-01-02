@@ -4,6 +4,7 @@ import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
@@ -140,21 +141,27 @@ public final class AddElementHandler {
 
         String parentId = string(args.get("parent_id"));
         JMeterTreeNode parent = resolver.resolve(root, parentId);
+        if (parent == null && ("TestPlan".equalsIgnoreCase(parentId.strip())
+                || "Test Plan".equalsIgnoreCase(parentId.strip()))) {
+            parent = resolver.soleTestPlan(root);
+        }
         if (parent == null) {
-            return ToolResult.error(ERR_PARENT_NOT_FOUND,
-                    "No element with id '" + parentId + "'. Call get_tree_state to see current ids.");
+            return ToolResult.error(ERR_PARENT_NOT_FOUND, ReadToolHandlers.elementNotFoundHint(parentId));
         }
 
         String name = optionalName(args.get("name"));
         boolean javaRequest = "JavaSampler".equals(elementType.getType());
         Object classname = args.get("classname");
+        if (!javaRequest && classname instanceof String text && text.isBlank()) {
+            classname = null;
+        }
         if (classname != null && (!javaRequest || !(classname instanceof String))) {
             return ToolResult.error("invalid_classname", "'classname' must be a string and only applies to Java Request.");
         }
-        if (args.containsKey("config") && !(args.get("config") instanceof Map<?, ?>)) {
+        Map<?, ?> config = PlanEditArguments.object(args.get("config"));
+        if (config == null) {
             return ToolResult.error(ERR_INVALID_CONFIG, "'config' must be an object keyed by JMeter property names.");
         }
-        Map<?, ?> config = args.get("config") instanceof Map<?, ?> entries ? entries : Map.of();
         JMeterTreeNode created = null;
         try {
             TestElement element = javaRequest ? newJavaSampler(parent, name)
@@ -177,6 +184,9 @@ public final class AddElementHandler {
                 ToolResult invalid = applyConfig(typeName, element, config, supplied);
                 if (invalid != null) {
                     return invalid;
+                }
+                if (supplied.contains(TestElement.NAME)) {
+                    name = element.getName();
                 }
                 var missing = ElementPropertyCatalog.missingInitialProperties(typeName, element, supplied);
                 if (!missing.isEmpty()) {
@@ -244,8 +254,9 @@ public final class AddElementHandler {
             }
             var flat = ElementPropertyCatalog.resolveFlatStringListProperty(type, property);
             var objects = ElementPropertyCatalog.resolveStructuredListProperty(type, property);
-            String key = flat.or(() -> objects).or(() -> ElementPropertyCatalog.resolveScalarProperty(type, property))
-                    .orElse(property);
+            String metadata = metadataKey(property);
+            String key = metadata != null ? metadata : flat.or(() -> objects)
+                    .or(() -> ElementPropertyCatalog.resolveScalarProperty(type, property)).orElse(property);
             if (!seen.add(key)) {
                 return ToolResult.error(ERR_INVALID_CONFIG, "Duplicate config property '" + key + "'.");
             }
@@ -254,7 +265,13 @@ public final class AddElementHandler {
                 return ToolResult.error(ERR_INVALID_CONFIG, "Config property '" + key + "' cannot be null.");
             }
             ToolResult result;
-            if (flat.isPresent()) {
+            if (metadata != null) {
+                ToolResult invalid = applyMetadata(element, key, value);
+                if (invalid != null) {
+                    return invalid;
+                }
+                continue;
+            } else if (flat.isPresent()) {
                 result = lists.apply(node, type, Map.of("property", key, "values", value));
             } else if (objects.isPresent()) {
                 Arguments defaults = element instanceof BackendListener backend ? backend.getArguments() : null;
@@ -282,6 +299,32 @@ public final class AddElementHandler {
                 return ToolResult.error(ERR_INVALID_CONFIG, "Invalid config property '" + key + "': "
                         + result.getMessage());
             }
+        }
+        return null;
+    }
+
+    private static String metadataKey(String property) {
+        return switch (property.toLowerCase(Locale.ROOT)) {
+            case "name", "testelement.name" -> TestElement.NAME;
+            case "enabled", "testelement.enabled" -> TestElement.ENABLED;
+            case "comments", "testelement.comments", "testplan.comments" -> TestElement.COMMENTS;
+            default -> null;
+        };
+    }
+
+    private static ToolResult applyMetadata(TestElement element, String key, Object value) {
+        if (TestElement.ENABLED.equals(key)) {
+            String literal = string(value).strip();
+            if (!"true".equalsIgnoreCase(literal) && !"false".equalsIgnoreCase(literal)) {
+                return ToolResult.error(ERR_INVALID_CONFIG, "Config property '" + key + "' must be true or false.");
+            }
+            element.setEnabled(Boolean.parseBoolean(literal));
+        } else if (!(value instanceof String text)) {
+            return ToolResult.error(ERR_INVALID_CONFIG, "Config property '" + key + "' must be text.");
+        } else if (TestElement.NAME.equals(key)) {
+            element.setName(text);
+        } else {
+            element.setComment(text);
         }
         return null;
     }

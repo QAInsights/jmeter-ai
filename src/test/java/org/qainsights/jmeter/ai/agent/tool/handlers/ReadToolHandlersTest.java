@@ -249,10 +249,22 @@ class ReadToolHandlersTest {
     }
 
     @Test
+    void getElementConfig_acceptsCopiedIdWithBoundarySlashes() {
+        ToolResult r = toolNamed(ReadToolHandlers.GET_ELEMENT_CONFIG)
+                .execute(args("element_id", " id=/Test Plan/Thread Group/HTTP Request/ "));
+        assertTrue(r.isSuccess(), r.getMessage());
+        assertTrue(r.getData().contains("id=Test Plan/Thread Group/HTTP Request\n"));
+        assertTrue(r.getData().contains("HTTPSampler.domain = example.com"));
+    }
+
+    @Test
     void getElementConfig_unknownId_returnsNotFound() {
         ToolResult r = toolNamed(ReadToolHandlers.GET_ELEMENT_CONFIG).execute(args("element_id", "Test Plan/Nope"));
         assertFalse(r.isSuccess());
         assertEquals(ReadToolHandlers.ERR_ELEMENT_NOT_FOUND, r.getErrorCode());
+        assertTrue(r.getMessage().contains("get_tree_state with depth=-1"));
+        assertTrue(r.getMessage().contains("get_element_children"));
+        assertTrue(r.getMessage().contains("[n] indices"));
     }
 
     @Test

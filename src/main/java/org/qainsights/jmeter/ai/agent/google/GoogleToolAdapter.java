@@ -130,6 +130,10 @@ public final class GoogleToolAdapter {
         // JsonSchemaMapper emits lowercase JSON-Schema keywords (string/object/array/...);
         // Gemini's Type enum is uppercase (STRING/OBJECT/ARRAY/...) on the wire.
         Object type = fragment.get("type");
+        if (type instanceof List<?> types && types.size() == 2 && "null".equals(types.get(1))) {
+            type = types.get(0);
+            schema.nullable(true);
+        }
         if (type != null) {
             schema.type(String.valueOf(type).toUpperCase(Locale.ROOT));
         }

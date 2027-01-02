@@ -13,6 +13,7 @@ public final class ToolParameter {
     private final ParamType type;
     private final String description;
     private final boolean required;
+    private final boolean nullable;
     private final List<String> enumValues;
     private final java.util.Map<String, Object> itemSchema;
 
@@ -21,6 +22,7 @@ public final class ToolParameter {
         this.type = b.type;
         this.description = b.description;
         this.required = b.required;
+        this.nullable = b.nullable;
         this.enumValues = b.enumValues;
         this.itemSchema = b.itemSchema;
     }
@@ -45,6 +47,10 @@ public final class ToolParameter {
         return required;
     }
 
+    public boolean isNullable() {
+        return nullable;
+    }
+
     /** Allowed values for an enumerated parameter, or an empty list if unconstrained. */
     public List<String> getEnumValues() {
         return enumValues;
@@ -61,6 +67,7 @@ public final class ToolParameter {
         private final ParamType type;
         private String description = "";
         private boolean required;
+        private boolean nullable;
         private List<String> enumValues = Collections.emptyList();
         private java.util.Map<String, Object> itemSchema;
 
@@ -82,6 +89,11 @@ public final class ToolParameter {
 
         public Builder required(boolean required) {
             this.required = required;
+            return this;
+        }
+
+        public Builder nullable(boolean nullable) {
+            this.nullable = nullable;
             return this;
         }
 

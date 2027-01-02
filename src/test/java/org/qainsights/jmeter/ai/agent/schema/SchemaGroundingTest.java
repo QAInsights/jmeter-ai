@@ -25,6 +25,22 @@ class SchemaGroundingTest {
     }
 
     @Test
+    void get_recognizesModelAndKnownGuiClassNamesButNotAmbiguousModels() {
+        for (String type : Arrays.asList("HTTP Request", "HTTP Request Defaults", "Java Request",
+                "View Results Tree", "Aggregate Report")) {
+            assertNotNull(schema.get(type), type);
+        }
+        assertSame(schema.get("HTTP Request"), schema.get(" ORG.APACHE.JMETER.protocol.http.sampler.HTTPSamplerProxy "));
+        assertSame(schema.get("HTTP Request"), schema.get("org.apache.jmeter.protocol.http.control.gui.HttpTestSampleGui"));
+        assertSame(schema.get("HTTP Request Defaults"), schema.get("HttpDefaultsGui"));
+        assertSame(schema.get("Java Request"), schema.get("JavaTestSamplerGui"));
+        assertSame(schema.get("View Results Tree"), schema.get("ViewResultsFullVisualizer"));
+        assertSame(schema.get("Aggregate Report"), schema.get("StatVisualizer"));
+        assertNull(schema.get("org.apache.jmeter.reporters.ResultCollector"));
+        assertNull(schema.get(" "));
+    }
+
+    @Test
     void isKnown_falseForUnknownType() {
         assertFalse(schema.isKnown("NotARealElement"));
         assertFalse(schema.isKnown(null));
