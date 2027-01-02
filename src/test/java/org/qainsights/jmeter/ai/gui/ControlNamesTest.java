@@ -1,6 +1,8 @@
 package org.qainsights.jmeter.ai.gui;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
@@ -8,15 +10,19 @@ import java.awt.Component;
 import java.awt.Container;
 import java.awt.GraphicsEnvironment;
 import java.awt.KeyboardFocusManager;
+import java.awt.Window;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Supplier;
 import java.util.prefs.Preferences;
 import javax.swing.AbstractButton;
 import javax.swing.JComboBox;
+import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JScrollBar;
 import javax.swing.JTable;
+import javax.swing.JTextField;
 import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 import javax.swing.text.JTextComponent;
@@ -27,6 +33,7 @@ import org.apache.jmeter.protocol.http.sampler.HTTPSamplerProxy;
 import org.apache.jmeter.threads.ThreadGroup;
 import org.junit.jupiter.api.Test;
 import org.qainsights.jmeter.ai.load.LoadCommandHandler;
+import org.qainsights.jmeter.ai.load.WorkloadInputs.TargetType;
 
 /** A screen reader reads the accessible name, so every control needs one. */
 class ControlNamesTest {
@@ -62,8 +69,13 @@ class ControlNamesTest {
                     JComboBox<?> type = named(dialog.getContentPane(), "Target type");
                     for (int i = 0; i < type.getItemCount(); i++) {
                         type.setSelectedIndex(i);
-                        assertTrue(shownUnits(dialog.getContentPane()).contains(
-                                target.getAccessibleContext().getAccessibleDescription()), "unit follows the type");
+                        String unit = switch ((TargetType) type.getSelectedItem()) {
+                            case REQUEST_RATE -> "samples/s";
+                            case ITERATION_RATE -> "iterations/s";
+                            case MESSAGE_RATE -> "messages/s";
+                            case USERS -> "users";
+                        };
+                        assertEquals(unit, target.getAccessibleContext().getAccessibleDescription());
                     }
                 } finally {
                     dialog.dispose();
@@ -96,6 +108,73 @@ class ControlNamesTest {
         });
     }
 
+    @Test
+    void focusStaysInTheHeaderWhenItsButtonIsHidden() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        HeaderShortcutBar[] bar = new HeaderShortcutBar[1];
+        JTextField outside = new JTextField("Outside");
+        JFrame[] frame = new JFrame[1];
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                bar[0] = new HeaderShortcutBar(shortcut -> { }, HeaderShortcut.parse("", "none"));
+                frame[0] = new JFrame();
+                // No layout, so only resize() changes how many buttons fit.
+                frame[0].setLayout(null);
+                bar[0].setSize(bar[0].getPreferredSize());
+                outside.setBounds(0, 60, 100, 30);
+                frame[0].add(bar[0]);
+                frame[0].add(outside);
+                frame[0].setSize(600, 200);
+                frame[0].setVisible(true);
+                shown(bar[0]).get(0).requestFocusInWindow();
+            });
+            Component first = onEventThread(() -> shown(bar[0]).get(0));
+            awaitFocus(frame[0], first);
+
+            SwingUtilities.invokeAndWait(() -> resize(bar[0], bar[0].minimumWidth()));
+            Component more = onEventThread(() -> shown(bar[0]).get(0));
+            assertNotSame(first, more);
+            awaitFocus(frame[0], more);
+
+            SwingUtilities.invokeAndWait(() -> resize(bar[0], bar[0].getPreferredSize().width));
+            awaitFocus(frame[0], first);
+
+            SwingUtilities.invokeAndWait(outside::requestFocusInWindow);
+            awaitFocus(frame[0], outside);
+            SwingUtilities.invokeAndWait(() -> resize(bar[0], bar[0].minimumWidth()));
+            for (int i = 0; i < 5; i++) {
+                Thread.sleep(20);
+                assertSame(outside, onEventThread(() -> frame[0].getMostRecentFocusOwner()));
+            }
+        } finally {
+            SwingUtilities.invokeAndWait(() -> {
+                if (frame[0] != null) {
+                    frame[0].dispose();
+                }
+            });
+        }
+    }
+
+    private static void resize(HeaderShortcutBar bar, int width) {
+        bar.setSize(width, bar.getHeight());
+        bar.doLayout();
+    }
+
+    private static void awaitFocus(Window window, Component expected) throws Exception {
+        Component owner = null;
+        for (int i = 0; i < 100 && owner != expected; i++) {
+            Thread.sleep(20);
+            owner = onEventThread(window::getMostRecentFocusOwner);
+        }
+        assertSame(expected, owner);
+    }
+
+    private static <T> T onEventThread(Supplier<T> value) throws Exception {
+        List<T> result = new ArrayList<>();
+        SwingUtilities.invokeAndWait(() -> result.add(value.get()));
+        return result.get(0);
+    }
+
     private static List<Component> shown(Container bar) {
         return java.util.Arrays.stream(bar.getComponents()).filter(Component::isVisible).toList();
     }
@@ -117,19 +196,6 @@ class ControlNamesTest {
             }
         }
         return null;
-    }
-
-    private static List<String> shownUnits(Container parent) {
-        List<String> units = new ArrayList<>();
-        for (Component child : parent.getComponents()) {
-            if (child instanceof JLabel label && label.isVisible()) {
-                units.add(label.getText());
-            }
-            if (child instanceof Container container) {
-                units.addAll(shownUnits(container));
-            }
-        }
-        return units;
     }
 
     private static List<String> names(Container parent) {

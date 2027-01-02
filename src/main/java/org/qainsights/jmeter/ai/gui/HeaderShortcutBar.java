@@ -149,6 +149,10 @@ final class HeaderShortcutBar extends javax.swing.JPanel {
         }
         appliedVisibleCount = visibleCount;
         appliedShowMore = showMore;
+        // Asked first, because Swing moves the focus out of the bar as soon as its button is hidden.
+        Window window = SwingUtilities.getWindowAncestor(this);
+        boolean focused = window != null && tabStop != null && window.getMostRecentFocusOwner() == tabStop;
+        DsButton previous = tabStop;
         for (HeaderShortcut shortcut : HeaderShortcut.values()) {
             DsButton button = buttons.get(shortcut);
             if (button == null) {
@@ -167,6 +171,9 @@ final class HeaderShortcutBar extends javax.swing.JPanel {
                 : "More header shortcuts");
         rebuildMoreMenu();
         updateTabStop();
+        if (focused && tabStop != previous) {
+            tabStop.requestFocusInWindow(FocusEvent.Cause.TRAVERSAL);
+        }
         revalidate();
         repaint();
     }
