@@ -334,12 +334,12 @@ class RichComposerPaneTest {
                     }
                 });
 
-                pane.setStatus("The reply is ready.");
-                pane.setStatus("The reply is ready.");
+                pane.setStatus("Feather Wand has finished.");
+                pane.setStatus("Feather Wand has finished.");
                 pane.setSuggestion(null);
                 pane.setStatus(null);
 
-                assertEquals(List.of("The reply is ready. " + offer, "The reply is ready.", ""), heard);
+                assertEquals(List.of("Feather Wand has finished. " + offer, "Feather Wand has finished.", ""), heard);
             } finally {
                 frame.dispose();
             }

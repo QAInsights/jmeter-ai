@@ -226,10 +226,15 @@ class AiChatPanelTest {
 
                 panel.requestFinished(true);
                 drainQueueEvents();
-                assertEquals("The reply is ready.", context.getAccessibleDescription());
+                assertEquals("Feather Wand has finished.", context.getAccessibleDescription());
                 panel.requestFinished(false);
                 drainQueueEvents();
-                assertEquals("The request stopped before it finished.", context.getAccessibleDescription());
+                assertEquals("Feather Wand didn't finish the request.", context.getAccessibleDescription());
+
+                panel.setCancelHandle(() -> { });
+                panel.startNewConversation();
+                drainQueueEvents();
+                assertEquals("", context.getAccessibleDescription(), "the stopped request belongs to the old chat");
             } finally {
                 frame.dispose();
             }
@@ -1048,6 +1053,37 @@ class AiChatPanelTest {
         onEdtWithPanelConfig(() -> {
             var saved = ConversationStore.open().load(panel.buildSession().id()).orElseThrow();
             assertEquals(panel.getConversationHistory(), saved.turns().stream().map(turn -> turn.text()).toList());
+        });
+    }
+
+    @Test
+    void messageBoxTellsScreenReadersWhenTheLastImmediateReplyEnds() throws Exception {
+        delivery = MessageDelivery.IMMEDIATE;
+        streamingEnabled = true;
+        onEdtWithPanelConfig(() -> {
+            JFrame frame = new JFrame();
+            try {
+                var requests = new java.util.ArrayList<ImmediateRequest>();
+                AiChatPanel chat = immediateTestPanel(requests);
+                frame.add(chat);
+                frame.setSize(500, 600);
+                frame.setVisible(true);
+                var context = ((RichComposerPane) panelField(chat, "messageField")).getAccessibleContext();
+                send(chat, "first question");
+                send(chat, "second question");
+
+                requests.get(0).token().accept("first answer");
+                requests.get(0).done().run();
+                flushImmediateCallbacks();
+                assertEquals("Feather Wand is working.", context.getAccessibleDescription());
+
+                requests.get(1).token().accept("second answer");
+                requests.get(1).done().run();
+                flushImmediateCallbacks();
+                assertEquals("Feather Wand has finished.", context.getAccessibleDescription());
+            } finally {
+                frame.dispose();
+            }
         });
     }
 

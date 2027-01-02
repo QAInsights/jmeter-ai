@@ -815,6 +815,11 @@ public class AiChatPanel
         updateViewOnlyBanner();
     }
 
+    private void rememberOutcome(String sessionId, boolean successful) {
+        finishedSessionId = sessionId;
+        finishedStatus = successful ? "Feather Wand has finished." : "Feather Wand didn't finish the request.";
+    }
+
     private String requestStatus() {
         if (isRequestBusy()) {
             return isRunningNeedsInput() ? "Feather Wand is waiting for your answer." : "Feather Wand is working.";
@@ -3849,6 +3854,7 @@ public class AiChatPanel
                 ? TestPlanContext.current() : TestPlanContext.NONE;
         conversationTracker.addConcurrentAnswer(run.historyIndex, answer, run.submission.chat().plan(), currentPlan,
                 getPickerModel(), attachmentRegistry.all(), completed);
+        rememberOutcome(run.submission.session(), completed);
         immediateChats.forEach((laterId, later) -> {
             if (laterId > id) {
                 later.historyIndex++;
@@ -4064,13 +4070,14 @@ public class AiChatPanel
     @Override
     public void requestFinished(boolean successful) {
         Submission completed = activeSubmission;
+        // Read now: stopping for a new chat changes the session before the code below runs.
+        String sessionId = conversationTracker.sessionId();
         SwingUtilities.invokeLater(() -> {
             if (completed == null ? activeSubmission != null : !submissions.finish(completed, successful)) {
                 return;
             }
             activeSubmission = null;
-            finishedSessionId = conversationTracker.sessionId();
-            finishedStatus = successful ? "The reply is ready." : "The request stopped before it finished.";
+            rememberOutcome(sessionId, successful);
             streamingChat = false;
             activePlanReview = null;
             activeQuestion = null;
