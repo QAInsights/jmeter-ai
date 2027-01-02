@@ -5,6 +5,7 @@ import java.awt.Desktop;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Window;
+import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.io.IOException;
@@ -19,6 +20,7 @@ import javax.swing.JButton;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
+import javax.swing.KeyStroke;
 import javax.swing.SwingConstants;
 import javax.swing.UIManager;
 
@@ -280,6 +282,9 @@ public final class SkillsDialog extends DsDialog {
             setIconTextGap(UiTokens.SPACE_2);
             setToolTipText(Constants.SKILLS_DIRECTORY_LINK);
             getAccessibleContext().setAccessibleName(getText() + " (opens in your browser)");
+            // Enter would otherwise press the default button, Close, in look and feels where it ignores focus.
+            getInputMap(WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0, false), "pressed");
+            getInputMap(WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0, true), "released");
             addActionListener(e -> AiChatPanel.openLink(
                     SkillsDialog.this, Constants.SKILLS_DIRECTORY_LINK, "skills directory"));
         }

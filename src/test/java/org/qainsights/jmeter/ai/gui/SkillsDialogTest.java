@@ -5,6 +5,7 @@ import static org.mockito.Mockito.mockStatic;
 
 import java.awt.Component;
 import java.awt.Container;
+import java.awt.event.KeyEvent;
 import java.nio.file.Path;
 import java.util.stream.Stream;
 
@@ -70,6 +71,27 @@ class SkillsDialogTest {
 
                 panel.verify(() -> AiChatPanel.openLink(
                         dialog, "https://jmeter.ai/skills/", "skills directory"));
+            } finally {
+                dialog.dispose();
+            }
+        });
+    }
+
+    @Test
+    @DisabledIfSystemProperty(named = "java.awt.headless", matches = "true")
+    void enterOnTheDirectoryLinkOpensItInsteadOfClosingTheDialog() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            SkillsDialog dialog = new SkillsDialog(null, SkillLibrary.load(tempDir));
+            try (var panel = mockStatic(AiChatPanel.class)) {
+                JButton link = button(dialog.getContentPane(), DIRECTORY_LINK);
+                for (int id : new int[]{KeyEvent.KEY_PRESSED, KeyEvent.KEY_RELEASED}) {
+                    SwingUtilities.processKeyBindings(new KeyEvent(
+                            link, id, System.currentTimeMillis(), 0, KeyEvent.VK_ENTER, '\n'));
+                }
+
+                panel.verify(() -> AiChatPanel.openLink(
+                        dialog, "https://jmeter.ai/skills/", "skills directory"));
+                assertTrue(dialog.isDisplayable());
             } finally {
                 dialog.dispose();
             }
