@@ -57,26 +57,25 @@ public final class CustomPets {
     }
 
     static List<CustomPet> load(UnaryOperator<String> properties) {
-        Map<String, String> chosenNames = new HashMap<>();
         Set<String> taken = new HashSet<>();
         PetConfig.BUILT_IN_PETS.forEach(pet -> taken.add(key(pet)));
+        // Names the user chose come first, so a name taken from a file never takes one away. They can
+        // still clash with each other when user.properties was edited by hand.
+        Map<String, String> chosenNames = new HashMap<>();
         for (String id : IDS) {
             String name = read(properties, nameKey(id));
             if (!name.isEmpty() && !read(properties, pathKey(id)).isEmpty()) {
-                chosenNames.put(id, name);
-                taken.add(key(name));
+                chosenNames.put(id, unique(name, taken));
             }
         }
         List<CustomPet> pets = new ArrayList<>();
         for (String id : IDS) {
             String path = read(properties, pathKey(id));
-            if (path.isEmpty()) {
-                continue;
+            if (!path.isEmpty()) {
+                String chosen = chosenNames.get(id);
+                pets.add(new CustomPet(id, chosen == null ? unique(nameFromFile(path), taken) : chosen,
+                        chosen != null, path));
             }
-            String chosen = chosenNames.get(id);
-            String name = chosen == null ? unique(nameFromFile(path), taken) : chosen;
-            taken.add(key(name));
-            pets.add(new CustomPet(id, name, chosen != null, path));
         }
         return List.copyOf(pets);
     }
@@ -114,15 +113,16 @@ public final class CustomPets {
             }
             name = name.replace('-', ' ').replace('_', ' ').trim();
             return name.isEmpty() ? FALLBACK_NAME
-                    : cut(name.substring(0, 1).toUpperCase(Locale.ROOT) + name.substring(1), MAX_NAME_LENGTH);
+                    : name.substring(0, 1).toUpperCase(Locale.ROOT) + name.substring(1);
         } catch (InvalidPathException e) {
             return FALLBACK_NAME;
         }
     }
 
+    /** {@code name}, shortened to the limit and numbered when it is already taken; adds it to {@code taken}. */
     private static String unique(String name, Set<String> taken) {
-        String candidate = name;
-        for (int number = 2; taken.contains(key(candidate)); number++) {
+        String candidate = cut(name, MAX_NAME_LENGTH);
+        for (int number = 2; !taken.add(key(candidate)); number++) {
             String suffix = " " + number;
             candidate = cut(name, MAX_NAME_LENGTH - suffix.length()) + suffix;
         }

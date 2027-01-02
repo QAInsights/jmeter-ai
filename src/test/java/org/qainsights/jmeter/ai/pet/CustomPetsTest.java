@@ -71,10 +71,32 @@ class CustomPetsTest {
             "/pets/rover/spritesheet.png, Rover",
             "/pets/rover/SpriteSheet.png, Rover",
             "/spritesheet.png, Spritesheet",
-            "/pets/.png, Custom pet",
-            "/pets/a-very-long-robot-name-indeed.png, A very long robot na"})
+            "/pets/.png, Custom pet"})
     void should_nameThePetAfterItsFile_when_noNameIsSaved(String path, String name) {
         assertEquals(name, CustomPets.nameFromFile(path));
+    }
+
+    @Test
+    void should_keepNamesApart_when_userPropertiesWasEditedByHand() {
+        List<CustomPet> pets = load(Map.of(
+                "jmeter.pet.custom.path", "/a.png",
+                "jmeter.pet.custom.name", "Hex",
+                "jmeter.pet.custom2.path", "/b.png",
+                "jmeter.pet.custom2.name", "HEX",
+                "jmeter.pet.custom3.path", "/c.png",
+                "jmeter.pet.custom3.name", "Monkey"));
+        assertEquals(List.of("Hex", "HEX 2", "Monkey 2"), pets.stream().map(CustomPet::name).toList());
+        assertTrue(pets.stream().allMatch(CustomPet::named));
+    }
+
+    @Test
+    void should_shortenNames_when_theyAreOverTheLimit() {
+        List<CustomPet> pets = load(Map.of(
+                "jmeter.pet.custom.path", "/pets/a-very-long-robot-name-indeed.png",
+                "jmeter.pet.custom2.path", "/b.png",
+                "jmeter.pet.custom2.name", "Typed by hand and far too long"));
+        assertEquals(List.of("A very long robot na", "Typed by hand and fa"),
+                pets.stream().map(CustomPet::name).toList());
     }
 
     @Test
