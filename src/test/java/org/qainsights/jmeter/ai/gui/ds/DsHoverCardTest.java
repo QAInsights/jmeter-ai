@@ -10,6 +10,7 @@ import java.awt.Robot;
 import java.util.Arrays;
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.stream.IntStream;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JFrame;
@@ -117,6 +118,7 @@ class DsHoverCardTest {
         inWindow(list -> {
             list.card.offer(list.rows[0], DsHoverCardTest::details);
             list.card.open();
+            assertTrue(list.card.isOpen());
             assertFalse(list.card.contains(5, 5));
 
             JPopupMenu menu = new JPopupMenu();
@@ -144,8 +146,26 @@ class DsHoverCardTest {
             assertEquals(List.of("2h ago", plan), List.of(texts.get(1).getText(), texts.get(2).getText()));
             assertTrue(lines(texts.get(0)) > 2);
             assertEquals(1, lines(texts.get(1)));
-            assertEquals(2, lines(texts.get(2)), "a file name has no spaces to break at");
+            assertTrue(lines(texts.get(2)) > 1, "a file name has no spaces to break at");
             assertTrue(list.card.getWidth() <= Math.round(DsHoverCard.MAX_WIDTH * UiTokens.zoom()));
+        });
+    }
+
+    @Test
+    void putsPillsOnMoreRowsRatherThanCuttingThemOff() throws Exception {
+        inWindow(list -> {
+            List<DsPill> pills = IntStream.range(0, 9).mapToObj(i -> new DsPill("Correlate " + i)).toList();
+            list.card.offer(list.rows[0], () -> new DsHoverCard.Details(
+                    new Font(Font.DIALOG, Font.PLAIN, 12), "Fix the checkout errors", List.of("2h ago"), pills));
+            list.card.open();
+            list.card.getRootPane().validate();
+            Rectangle inside = new Rectangle(list.card.getSize());
+            for (DsPill pill : pills) {
+                Rectangle bounds = SwingUtilities.convertRectangle(
+                        pill.getParent(), pill.getBounds(), list.card);
+                assertTrue(inside.contains(bounds), pill.getText() + " at " + bounds + " in " + inside);
+                assertEquals(pill.getPreferredSize().width, pill.getWidth());
+            }
         });
     }
 

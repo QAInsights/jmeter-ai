@@ -3,7 +3,6 @@ package org.qainsights.jmeter.ai.gui.ds;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Dimension;
-import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
@@ -206,18 +205,28 @@ public final class DsHoverCard extends JPanel {
             add(Box.createVerticalStrut(getComponentCount() == 1 ? UiTokens.SPACE_1 : 2));
             add(text(line, UiTokens.caption(content.font()), muted, width));
         }
-        if (!content.pills().isEmpty()) {
-            JPanel tags = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
-            tags.setOpaque(false);
-            tags.setAlignmentX(Component.LEFT_ALIGNMENT);
-            for (DsPill pill : content.pills()) {
-                if (tags.getComponentCount() > 0) {
-                    tags.add(Box.createHorizontalStrut(UiTokens.SPACE_1));
-                }
-                tags.add(pill);
+        addPills(content.pills(), width);
+    }
+
+    /** Pills side by side, on as many rows as the width needs. */
+    private void addPills(List<DsPill> pills, int width) {
+        JPanel line = null;
+        int used = 0;
+        for (DsPill pill : pills) {
+            int needed = UiTokens.SPACE_1 + pill.getPreferredSize().width;
+            if (line == null || used + needed > width) {
+                add(Box.createVerticalStrut(line == null ? UiTokens.SPACE_1 + 2 : UiTokens.SPACE_1));
+                line = new JPanel();
+                line.setLayout(new BoxLayout(line, BoxLayout.X_AXIS));
+                line.setOpaque(false);
+                line.setAlignmentX(Component.LEFT_ALIGNMENT);
+                add(line);
+                used = needed - UiTokens.SPACE_1;
+            } else {
+                line.add(Box.createHorizontalStrut(UiTokens.SPACE_1));
+                used += needed;
             }
-            add(Box.createVerticalStrut(UiTokens.SPACE_1 + 2));
-            add(tags);
+            line.add(pill);
         }
     }
 

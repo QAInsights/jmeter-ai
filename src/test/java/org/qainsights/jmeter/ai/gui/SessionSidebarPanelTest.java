@@ -259,6 +259,10 @@ class SessionSidebarPanelTest {
 
             List<javax.swing.JComponent> rows = rows(sidebar);
             assertEquals(3, rows.size());
+            assertNotNull(findPillWithText(sidebar, "Needs input"));
+            for (String tag : List.of("Correlate", "SLA", "JTL", "Fix")) {
+                assertNull(findPillWithText(sidebar, tag), tag);
+            }
             sidebar.setViewMode(SessionSidebarPanel.ViewMode.DONE);
             rows.addAll(rows(sidebar));
             sidebar.setViewMode(SessionSidebarPanel.ViewMode.TRASH);
@@ -270,7 +274,6 @@ class SessionSidebarPanelTest {
                         < 2 * row.getFontMetrics(row.getFont()).getHeight() + 2 * UiTokens.SPACE_2);
                 assertNull(row.getToolTipText());
             }
-            assertNull(findPillWithText(sidebar, "Fix"));
 
             sidebar.setViewMode(SessionSidebarPanel.ViewMode.ACTIVE);
             sidebar.beginInlineRename("s2");
