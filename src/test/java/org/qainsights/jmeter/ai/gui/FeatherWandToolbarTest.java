@@ -143,9 +143,7 @@ class FeatherWandToolbarTest {
         } finally {
             remove[0].run();
             remove[1].run();
-            if (locale != null) {
-                JMeterUtils.setLocale(locale);
-            }
+            JMeterUtils.setLocale(locale == null ? java.util.Locale.ENGLISH : locale);
         }
     }
 
