@@ -44,8 +44,10 @@ enum PanelShortcut {
 
     /** Super Key can be any combination the person recorded, and it gets the key before the panel does. */
     boolean takenBySuperKey() {
-        return CommandCenterConfig.isEnabled() && !CommandCenterConfig.isStandaloneSuperKeyPresent()
-                && keyStroke().equals(CommandCenterConfig.globalShortcut());
+        if (CommandCenterConfig.isStandaloneSuperKeyPresent()) {
+            return keyStroke().equals(CommandCenterConfig.standaloneShortcut());
+        }
+        return CommandCenterConfig.isEnabled() && keyStroke().equals(CommandCenterConfig.globalShortcut());
     }
 
     /** The shortcut that uses this key, or null. The palette shares its key with Super Key. */

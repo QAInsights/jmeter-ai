@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mockStatic;
 
 import java.awt.Component;
@@ -77,6 +78,21 @@ class PanelShortcutTest {
 
             config.when(() -> AiConfig.getProperty(eq(CommandCenterConfig.ENABLED_KEY), anyString())).thenReturn("false");
             assertFalse(PanelShortcut.PLACEMENT.takenBySuperKey(), "Super Key is off, so the panel gets the key");
+        }
+    }
+
+    @Test
+    void theSeparateSuperKeyPluginKeepsItsKeyToo() {
+        try (MockedStatic<CommandCenterConfig> config = mockStatic(CommandCenterConfig.class, CALLS_REAL_METHODS);
+                MockedStatic<AiConfig> properties = mockStatic(AiConfig.class)) {
+            properties.when(() -> AiConfig.getProperty(anyString(), anyString())).thenAnswer(call -> call.getArgument(1));
+            config.when(CommandCenterConfig::isStandaloneSuperKeyPresent).thenReturn(true);
+            assertFalse(PanelShortcut.NEW_CONVERSATION.takenBySuperKey());
+
+            properties.when(() -> AiConfig.getProperty(eq("jmeter.superkey.custom.shortcut"), anyString()))
+                    .thenReturn("ctrl+shift+o");
+            assertTrue(PanelShortcut.NEW_CONVERSATION.takenBySuperKey());
+            assertFalse(PanelShortcut.PLACEMENT.takenBySuperKey());
         }
     }
 

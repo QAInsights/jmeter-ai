@@ -4,10 +4,7 @@ import javax.swing.AbstractAction;
 import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JRootPane;
-import java.awt.Toolkit;
 import java.awt.event.ActionEvent;
-import java.awt.event.InputEvent;
-import java.awt.event.KeyEvent;
 import javax.swing.KeyStroke;
 
 /**
@@ -38,9 +35,7 @@ public final class FeatherWandToolbar {
      * Key stroke that toggles the chat panel (Ctrl/Meta + Shift + A).
      */
     public static KeyStroke toggleKeyStroke() {
-        int modifiers = Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx()
-                | InputEvent.SHIFT_DOWN_MASK;
-        return KeyStroke.getKeyStroke(KeyEvent.VK_A, modifiers);
+        return PanelShortcut.TOGGLE_PANEL.keyStroke();
     }
 
     public static String viewShortcutHint() {
@@ -48,9 +43,7 @@ public final class FeatherWandToolbar {
     }
 
     public static KeyStroke viewKeyStroke() {
-        int modifiers = Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx()
-                | InputEvent.SHIFT_DOWN_MASK;
-        return KeyStroke.getKeyStroke(KeyEvent.VK_J, modifiers);
+        return PanelShortcut.AGENT_VIEW.keyStroke();
     }
 
     /**
