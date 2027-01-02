@@ -74,6 +74,8 @@ final class FeatherWandWindow {
     private JDialog floating;
     private Dimension originalMainMinimum;
     private boolean panelWasOpenBeforeAgentView;
+    /** Feather Wand was closed and opened straight into Agent view, as {@link OpenView} asks. */
+    private boolean openedInAgentView;
 
     static void applyMinimum(Window window, Dimension minimum) {
         Dimension target = minimum == null ? new Dimension(0, 0) : minimum;
@@ -110,6 +112,18 @@ final class FeatherWandWindow {
             panel.focusComposer();
             return true;
         }
+        if (isClosed() && OpenView.configured() == OpenView.AGENT && enterAgentView()) {
+            return true;
+        }
+        return openPanel();
+    }
+
+    private boolean isClosed() {
+        return split == null && floating == null && !isAgentView();
+    }
+
+    /** Shows the chat panel docked or floating, whatever view Feather Wand is set to open in. */
+    private boolean openPanel() {
         if (floating != null) {
             floating.toFront();
         } else if (split == null) {
@@ -124,7 +138,12 @@ final class FeatherWandWindow {
     }
 
     void toggle() {
-        if (isAgentView()) {
+        if (openedInAgentView) {
+            if (panel.confirmQueueDiscard()) {
+                ViewCrossfade.run(main, () -> leaveAgentView(false));
+                Telemetry.record(TelemetryFeature.PANEL_CLOSE);
+            }
+        } else if (isAgentView()) {
             toggleView();
         } else if (split == null) {
             open();
@@ -350,6 +369,7 @@ final class FeatherWandWindow {
             log.warn("Could not enter Feather Wand Agent view because the JMeter workspace is unavailable");
             return false;
         }
+        boolean opening = isClosed() && OpenView.configured() == OpenView.AGENT;
 
         GuiPackage gui = GuiPackage.getInstance();
         if (gui != null) {
@@ -376,9 +396,12 @@ final class FeatherWandWindow {
         if (!agentViewLayout.enter(panel)) {
             log.warn("Could not replace the JMeter workspace with Feather Wand Agent view");
             applyMinimum(main, originalMainMinimum);
-            restorePlacement();
+            if (panelWasOpenBeforeAgentView) {
+                openPanel();
+            }
             return false;
         }
+        openedInAgentView = opening;
         panel.setAgentView(true, this::toggleView);
         main.validate();
         updatePlacementMinimum();
@@ -389,16 +412,25 @@ final class FeatherWandWindow {
         return true;
     }
 
-    void exitAgentView() {
+    /**
+     * Returns to JMeter with the panel as it was before Agent view. When Feather Wand opened straight in
+     * Agent view there is no earlier state, and hiding the panel would leave no way to reach it.
+     */
+    boolean exitAgentView() {
+        return leaveAgentView(panelWasOpenBeforeAgentView || openedInAgentView);
+    }
+
+    private boolean leaveAgentView(boolean showPanel) {
         if (!isAgentView()) {
-            return;
+            return false;
         }
         boolean[] restored = {false};
         panel.preserveUndoOnRemoval(() -> restored[0] = agentViewLayout.exit());
         if (!restored[0]) {
             log.warn("Could not restore the JMeter workspace after Agent view");
-            return;
+            return false;
         }
+        openedInAgentView = false;
         GuiPackage gui = GuiPackage.getInstance();
         if (gui != null) {
             try {
@@ -409,27 +441,20 @@ final class FeatherWandWindow {
         }
         panel.setAgentView(false, null);
         applyMinimum(main, originalMainMinimum);
-        restorePlacement();
+        if (showPanel) {
+            openPanel();
+        }
         main.validate();
         agentViewLayout.settleSplit();
         main.revalidate();
         main.repaint();
         Telemetry.record(TelemetryFeature.IDE_VIEW_OPEN);
-    }
-
-    private void restorePlacement() {
-        if (panelWasOpenBeforeAgentView) {
-            panelWasOpenBeforeAgentView = false;
-            open();
-        }
+        return true;
     }
 
     void toggleView() {
         if (isAgentView()) {
-            ViewCrossfade.run(main, () -> {
-                exitAgentView();
-                return true;
-            });
+            ViewCrossfade.run(main, this::exitAgentView);
         } else {
             ViewCrossfade.run(main, this::enterAgentView);
         }

@@ -80,12 +80,45 @@ final class PreferencesMenuBuilder {
                 TelemetryFeature.PREF_RESPONSE_CHIME_ON, TelemetryFeature.PREF_RESPONSE_CHIME_OFF,
                 "Play a quiet chime when a response finishes"));
         menu.add(chimeSound(dialogParent, propertiesPath));
+        menu.add(openView(dialogParent, propertiesPath));
         menu.add(toggle(dialogParent, propertiesPath,
                 "Reduce motion", SettingsIcon.MOTION,
                 MotionPreference.REDUCE_MOTION_KEY, false,
                 TelemetryFeature.PREF_REDUCE_MOTION_ON, TelemetryFeature.PREF_REDUCE_MOTION_OFF,
                 "Replace moving borders and glows with static indicators"));
         menu.add(messageDelivery(owner, dialogParent, propertiesPath));
+        return menu;
+    }
+
+    private static JMenu openView(Component dialogParent, Path propertiesPath) {
+        JMenu menu = new JMenu("Open Feather Wand in");
+        menu.setIcon(SettingsIcon.SCREEN);
+        menu.setToolTipText("Agent view fills the JMeter window. Applies the next time you open it");
+        ButtonGroup group = new ButtonGroup();
+        for (OpenView view : OpenView.values()) {
+            JRadioButtonMenuItem item = new JRadioButtonMenuItem(view.label);
+            item.setActionCommand(view.value);
+            group.add(item);
+            menu.add(item);
+            item.setSelected(view == OpenView.configured());
+            item.addActionListener(event -> {
+                OpenView previous = OpenView.configured();
+                try {
+                    LinkedHashMap<String, String> settings = new LinkedHashMap<>();
+                    settings.put(OpenView.KEY, view.value);
+                    UserPropertiesWriter.apply(propertiesPath, settings);
+                } catch (IOException error) {
+                    group.getElements().asIterator().forEachRemaining(button -> {
+                        if (previous.value.equals(button.getActionCommand())) {
+                            button.setSelected(true);
+                        }
+                    });
+                    log.warn("Could not update preference {}", OpenView.KEY, error);
+                    DsToast.error(dialogParent,
+                            "Could not save preference to user.properties:\n" + error.getMessage());
+                }
+            });
+        }
         return menu;
     }
 
