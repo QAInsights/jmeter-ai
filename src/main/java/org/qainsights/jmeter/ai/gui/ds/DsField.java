@@ -32,6 +32,9 @@ import org.qainsights.jmeter.ai.gui.theme.UiTokens;
  */
 public class DsField extends JPanel {
 
+    /** Room for the outline, which is thickest with the focus ring. */
+    private static final int OUTLINE = 2;
+
     private final JComponent control;
     private final JComponent trailing;
     private final JLabel suffixLabel;
@@ -162,6 +165,18 @@ public class DsField extends JPanel {
     protected void paintComponent(Graphics graphics) {
         super.paintComponent(graphics);
         paintFieldChrome(graphics, getWidth(), getHeight(), isEnabled(), focused, invalid, ThemeColors.canvas());
+    }
+
+    /** A control that fills its own background, like a standard dropdown, must not cover the outline. */
+    @Override
+    protected void paintChildren(Graphics graphics) {
+        Graphics inside = graphics.create();
+        try {
+            inside.clipRect(OUTLINE, OUTLINE, getWidth() - 2 * OUTLINE, getHeight() - 2 * OUTLINE);
+            super.paintChildren(inside);
+        } finally {
+            inside.dispose();
+        }
     }
 
     /** Paints the shared HiDPI-safe rounded input chrome used by {@link DsField} and legacy field shells. */

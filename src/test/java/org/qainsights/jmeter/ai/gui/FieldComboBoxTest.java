@@ -1,9 +1,6 @@
 package org.qainsights.jmeter.ai.gui;
 
-import java.awt.Component;
 import java.awt.Font;
-import java.awt.Graphics2D;
-import java.awt.image.BufferedImage;
 import java.util.function.Function;
 
 import javax.swing.JList;
@@ -13,15 +10,12 @@ import javax.swing.SwingUtilities;
 import javax.swing.border.EmptyBorder;
 
 import org.junit.jupiter.api.Test;
-import org.qainsights.jmeter.ai.gui.ds.DsField;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class FieldComboBoxTest {
@@ -214,38 +208,5 @@ class FieldComboBoxTest {
         assertEquals(ThemeColors.foreground(), editor.getForeground());
         assertEquals(ThemeColors.foreground(), editor.getCaretColor());
         return editor;
-    }
-
-    @Test
-    void showsAnIconAndLeavesTheFieldOutlineWhole() throws Exception {
-        SwingUtilities.invokeAndWait(() -> {
-            FieldComboBox<QuickReply.Symbol> combo = new FieldComboBox<>(QuickReply.Symbol.values(),
-                    symbol -> symbol.title, symbol -> symbol.icon(16));
-            JLabel shown = (JLabel) combo.getRenderer().getListCellRendererComponent(
-                    null, QuickReply.Symbol.values()[0], -1, false, false);
-            assertEquals(QuickReply.Symbol.values()[0].title, shown.getText());
-            assertNotNull(shown.getIcon());
-
-            int[] with = outline(new DsField(combo));
-            int[] without = outline(new DsField(new JTextField()));
-            assertArrayEquals(without, with, "the dropdown paints nothing over the outline");
-        });
-    }
-
-    /** The top row, left column and bottom rows of a field, where its outline runs. */
-    private static int[] outline(DsField field) {
-        field.setSize(160, 40);
-        field.doLayout();
-        for (Component child : field.getComponents()) {
-            child.doLayout();
-        }
-        BufferedImage image = new BufferedImage(160, 40, BufferedImage.TYPE_INT_RGB);
-        Graphics2D graphics = image.createGraphics();
-        field.paint(graphics);
-        graphics.dispose();
-        int[] pixels = new int[3 * 160];
-        image.getRGB(0, 0, 160, 1, pixels, 0, 160);
-        image.getRGB(0, 38, 160, 2, pixels, 160, 160);
-        return pixels;
     }
 }

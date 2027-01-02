@@ -13,7 +13,6 @@ import java.util.function.Function;
 import javax.swing.BorderFactory;
 import javax.swing.ComboBoxEditor;
 import javax.swing.DefaultListCellRenderer;
-import javax.swing.Icon;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
@@ -33,24 +32,16 @@ import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 public class FieldComboBox<T> extends JComboBox<T> {
 
     private final Function<T, String> labeler;
-    private final Function<T, Icon> icons;
 
     public FieldComboBox(T[] items, Function<T, String> labeler) {
-        this(items, labeler, item -> null);
-    }
-
-    /** With an icon before each label. */
-    public FieldComboBox(T[] items, Function<T, String> labeler, Function<T, Icon> icons) {
         super(items);
         this.labeler = Objects.requireNonNull(labeler);
-        this.icons = Objects.requireNonNull(icons);
         updateUI();
     }
 
     public FieldComboBox(Function<T, String> labeler) {
         super();
         this.labeler = Objects.requireNonNull(labeler);
-        this.icons = item -> null;
         updateUI();
     }
 
@@ -61,7 +52,7 @@ public class FieldComboBox<T> extends JComboBox<T> {
         setBorder(BorderFactory.createEmptyBorder());
         setFont(UiTokens.body(UIManager.getFont("Label.font")));
         if (labeler != null) {
-            setRenderer(new FieldComboRenderer<>(labeler, icons, this));
+            setRenderer(new FieldComboRenderer<>(labeler, this));
         }
         styleEditor();
     }
@@ -235,14 +226,12 @@ final class FieldComboUI extends BasicComboBoxUI {
 final class FieldComboRenderer<T> extends DefaultListCellRenderer {
 
     private final Function<T, String> labeler;
-    private final Function<T, Icon> icons;
     private final JComboBox<?> comboBox;
     private final Border rowPadding = BorderFactory.createEmptyBorder(
             UiTokens.SPACE_2, UiTokens.SPACE_3, UiTokens.SPACE_2, UiTokens.SPACE_3);
 
-    FieldComboRenderer(Function<T, String> labeler, Function<T, Icon> icons, JComboBox<?> comboBox) {
+    FieldComboRenderer(Function<T, String> labeler, JComboBox<?> comboBox) {
         this.labeler = labeler;
-        this.icons = icons;
         this.comboBox = comboBox;
     }
 
@@ -254,7 +243,6 @@ final class FieldComboRenderer<T> extends DefaultListCellRenderer {
         @SuppressWarnings("unchecked")
         T typedValue = (T) value;
         setText(value == null ? "" : Objects.toString(labeler.apply(typedValue), ""));
-        setIcon(value == null ? null : icons.apply(typedValue));
         setFont(list == null ? comboBox.getFont() : list.getFont());
         setBorder(index < 0 ? BorderFactory.createEmptyBorder() : rowPadding);
         setOpaque(index >= 0);
