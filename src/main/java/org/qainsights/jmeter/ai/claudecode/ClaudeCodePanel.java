@@ -126,6 +126,9 @@ public class ClaudeCodePanel extends JPanel {
                 } catch (Exception ex) {
                     if (generation == detectionGeneration) {
                         log.warn("CLI detection failed", ex);
+                        if (terminalWidget == null) {
+                            setStatus("Check failed", DsPill.Tone.ERROR);
+                        }
                     }
                 }
             }
@@ -261,7 +264,7 @@ public class ClaudeCodePanel extends JPanel {
     private void openInstallGuide() {
         try {
             java.awt.Desktop.getDesktop().browse(java.net.URI.create(INSTALL_GUIDE_URL));
-        } catch (IOException | UnsupportedOperationException e) {
+        } catch (IOException | RuntimeException e) {
             log.warn("Could not open the CLI install guide", e);
             DsToast.warning(this, "Could not open a browser. The guide is at " + INSTALL_GUIDE_URL);
         }
