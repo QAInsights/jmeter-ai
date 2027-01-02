@@ -110,7 +110,7 @@ final class McpServerSettings {
 
         return List.of(
                 new SettingsDialog.Setting(SettingsDialog.Section.MCP_SERVER, "MCP Server",
-                        "Let Claude Code, Grok Build, VS Code, Devin or Codex read, edit and run the open test plan.",
+                        "Let Claude Code, Grok Build, VS Code, Devin or ChatGPT read, edit and run the open test plan.",
                         "mcp server start stop running url token client ide", serverControl),
                 new SettingsDialog.Setting(SettingsDialog.Section.MCP_SERVER, "Start with JMeter",
                         "The server starts as soon as JMeter opens.",
@@ -121,7 +121,7 @@ final class McpServerSettings {
                         "port number network listen 7397", new DsField(port)),
                 new SettingsDialog.Setting(SettingsDialog.Section.MCP_SERVER, "Client setup",
                         "Copy the connection details for your AI client, including the token.",
-                        "claude code grok build cursor vscode devin windsurf codex config setup copy token",
+                        "claude code grok build cursor vscode copilot devin windsurf chatgpt codex config setup copy token",
                         SettingsDialog.button("Client setup…", () -> McpServerMenuItem.showDialogFor(dialog))));
     }
 

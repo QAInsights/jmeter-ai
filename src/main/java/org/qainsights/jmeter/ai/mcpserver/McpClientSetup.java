@@ -31,14 +31,18 @@ public final class McpClientSetup {
         return mcpServers(url, token);
     }
 
-    /** VS Code: an entry for {@code .vscode/mcp.json} or user MCP settings. */
+    /**
+     * VS Code: an entry for {@code ~/.copilot/mcp-config.json}, which Copilot reads in every workspace. Only the
+     * deprecated local agent reads {@code .vscode/mcp.json}, whose key is {@code servers}.
+     */
     public static String vsCode(String url, String token) {
         return "{\n"
-                + "  \"servers\": {\n"
+                + "  \"mcpServers\": {\n"
                 + "    \"" + SERVER_KEY + "\": {\n"
                 + "      \"type\": \"http\",\n"
                 + "      \"url\": \"" + url + "\",\n"
-                + "      \"headers\": { \"Authorization\": \"Bearer " + token + "\" }\n"
+                + "      \"headers\": { \"Authorization\": \"Bearer " + token + "\" },\n"
+                + "      \"tools\": [\"*\"]\n"
                 + "    }\n"
                 + "  }\n"
                 + "}";

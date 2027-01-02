@@ -252,8 +252,8 @@ public class McpServerMenuItem extends JMenuItem {
                     McpClientSetup::claudeCode, url, token, tokenError);
             addClient("Grok Build", "Add to ~/.cursor/mcp.json (Grok Build still uses this folder):",
                     McpClientSetup.GROK_BUILD_GUIDE, McpClientSetup::grokBuild, url, token, tokenError);
-            addClient("VS Code", "Add to .vscode/mcp.json:", McpClientSetup.VS_CODE_GUIDE,
-                    McpClientSetup::vsCode, url, token, tokenError);
+            addClient("VS Code", "Add to ~/.copilot/mcp-config.json (Copilot in VS Code reads this file):",
+                    McpClientSetup.VS_CODE_GUIDE, McpClientSetup::vsCode, url, token, tokenError);
             addClient("Devin", "Add to " + McpClientSetup.devinFile(System.getProperty("os.name")) + ":",
                     McpClientSetup.DEVIN_GUIDE, McpClientSetup::devin, url, token, tokenError);
             addClient("ChatGPT", "Add to ~/.codex/config.toml (ChatGPT shares this file with Codex):",
