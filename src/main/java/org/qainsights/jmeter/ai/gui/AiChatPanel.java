@@ -1453,7 +1453,8 @@ public class AiChatPanel
     private JPanel createChatPanel(Font font) {
         JPanel chatPanel = new JPanel(new BorderLayout());
         chatPanel.setBorder(BorderFactory.createEmptyBorder());
-        chatPanel.setBackground(ThemeColors.canvas());
+        // The chat behind it has the canvas color and keeps it after a theme change.
+        chatPanel.setOpaque(false);
         chatPanel.add(createHeaderPanel(), BorderLayout.NORTH);
 
         transcript = new TranscriptView(font);
