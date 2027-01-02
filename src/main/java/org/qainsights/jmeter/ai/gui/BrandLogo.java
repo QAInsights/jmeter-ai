@@ -57,14 +57,23 @@ public final class BrandLogo {
      * Peek plan. They keep their own artwork and colors on purpose, so don't redraw them, tint them with the
      * accent or move them into {@link SettingsIcon}.
      */
-    static Icon toolIcon(String name, int size) {
+    public static Icon toolIcon(String name, int size) {
         return imageIcon(TOOL_IMAGES.computeIfAbsent(name, BrandLogo::loadToolImage), size);
     }
 
+    /** The 32 px Feather Wand logo, painted as is at 100% and from the 48 px picture on HiDPI screens and when zoomed. */
+    static Icon headerMark() {
+        return new javax.swing.ImageIcon(loadImage("featherwand-", 32, 48));
+    }
+
     private static java.awt.Image loadToolImage(String name) {
-        java.awt.Image[] variants = java.util.stream.IntStream.of(16, 22, 32, 48)
+        return loadImage("featherwand-" + name + "-", 16, 22, 32, 48);
+    }
+
+    private static java.awt.Image loadImage(String prefix, int... sizes) {
+        java.awt.Image[] variants = java.util.stream.IntStream.of(sizes)
                 .mapToObj(pixels -> new javax.swing.ImageIcon(java.util.Objects.requireNonNull(
-                        BrandLogo.class.getResource("/org/qainsights/jmeter/ai/featherwand-" + name + "-"
+                        BrandLogo.class.getResource("/org/qainsights/jmeter/ai/" + prefix
                                 + pixels + "x" + pixels + ".png"))).getImage())
                 .toArray(java.awt.Image[]::new);
         return new java.awt.image.BaseMultiResolutionImage(variants);

@@ -255,7 +255,7 @@ final class CommandCenterController {
                     return;
                 }
             }
-            JButton btn = new JButton(SettingsIcon.SUPER_KEY.at(UiTokens.TOOLBAR_ICON));
+            JButton btn = new JButton(new ZoomIcon(SettingsIcon.SUPER_KEY.at(UiTokens.TOOLBAR_ICON)));
             btn.setActionCommand(ACTION_CMD);
             btn.setToolTipText("Super Key (" + CommandCenterConfig.shortcutHint() + ")");
             btn.getAccessibleContext().setAccessibleName("Super Key");

@@ -14,6 +14,7 @@ import javax.swing.*;
 import net.miginfocom.swing.MigLayout;
 import org.qainsights.jmeter.ai.gui.BrandLogo;
 import org.qainsights.jmeter.ai.gui.SettingsIcon;
+import org.qainsights.jmeter.ai.gui.ZoomIcon;
 import org.qainsights.jmeter.ai.gui.ds.*;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 
@@ -162,7 +163,7 @@ final class AppearanceDialog extends DsDialog {
     }
 
     private static Icon headerIcon() {
-        return SettingsIcon.APPEARANCE.at(DIALOG_HEADER_ICON_SIZE);
+        return new ZoomIcon(SettingsIcon.APPEARANCE.at(DIALOG_HEADER_ICON_SIZE));
     }
 
     private static JLabel label(String text, JComponent target) {
