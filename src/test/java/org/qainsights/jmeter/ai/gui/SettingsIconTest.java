@@ -157,6 +157,14 @@ class SettingsIconTest {
         }
     }
 
+    @Test
+    void enhancedUiFillReachesItsWholeCorner() {
+        BufferedImage on = render(SettingsIcon.ENHANCED_UI.on(40), new JLabel());
+        for (int[] point : new int[][] {{24, 7}, {34, 17}, {12, 20}}) {
+            assertEquals(255, new Color(on.getRGB(point[0], point[1]), true).getAlpha(), point[0] + "," + point[1]);
+        }
+    }
+
     private static BufferedImage render(Icon icon, Component component) {
         BufferedImage image = new BufferedImage(icon.getIconWidth(), icon.getIconHeight(),
                 BufferedImage.TYPE_INT_ARGB);

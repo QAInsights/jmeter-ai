@@ -19,14 +19,17 @@ import org.junit.jupiter.api.Test;
 class ZoomIconTest {
     private static final String RESOURCES = "/org/qainsights/jmeter/ai/";
 
+    private Object zoom;
+
     @BeforeEach
     void fullSize() {
+        zoom = UIManager.get("FeatherWand.zoom");
         UIManager.put("FeatherWand.zoom", 100);
     }
 
     @AfterEach
     void restore() {
-        UIManager.put("FeatherWand.zoom", null);
+        UIManager.put("FeatherWand.zoom", zoom);
     }
 
     @Test

@@ -265,7 +265,8 @@ public enum SettingsIcon implements Icon {
             Inks inks = inks(component, active);
             if (active && outline != null) {
                 g.setColor(ThemeColors.accentSoft());
-                g.fill(outline);
+                // This outline is open where the spark sits, and filling it would cut that corner off diagonally.
+                g.fill(this == ENHANCED_UI ? rect(2, 2.5, 15.5, 15, 6) : outline);
             }
             if (outline != null) {
                 g.setColor(inks.structure());
