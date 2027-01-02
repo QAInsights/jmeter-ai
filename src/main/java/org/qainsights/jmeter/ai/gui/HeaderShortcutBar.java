@@ -1,14 +1,21 @@
 package org.qainsights.jmeter.ai.gui;
 
+import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Window;
+import java.awt.event.ActionEvent;
+import java.awt.event.FocusEvent;
+import java.awt.event.KeyEvent;
+import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+import javax.swing.AbstractAction;
 import javax.swing.JMenuItem;
 import javax.swing.JPopupMenu;
+import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 import org.qainsights.jmeter.ai.gui.ds.DsButton;
 import org.qainsights.jmeter.ai.gui.ds.DsPopup;
@@ -28,6 +35,8 @@ final class HeaderShortcutBar extends javax.swing.JPanel {
     private int lastAvailableWidth = Integer.MAX_VALUE;
     private int appliedVisibleCount = -1;
     private boolean appliedShowMore;
+    /** The one button that Tab reaches. Arrow keys move along the row. */
+    private DsButton tabStop;
 
     HeaderShortcutBar(Consumer<HeaderShortcut> action) {
         this(action, HeaderShortcut.load());
@@ -41,7 +50,11 @@ final class HeaderShortcutBar extends javax.swing.JPanel {
         moreMenu.putClientProperty(DsPopup.ACCENT_SELECTION, true);
 
         moreButton = new DsButton("", DsButton.Kind.GHOST);
-        moreButton.addActionListener(event -> showOverflow());
+        moreButton.addActionListener(event -> {
+            focusFollowsClick(moreButton);
+            showOverflow();
+        });
+        bindArrowKeys(moreButton);
         rebuildButtons();
         refreshTheme();
         fitToWidth(Integer.MAX_VALUE);
@@ -139,6 +152,9 @@ final class HeaderShortcutBar extends javax.swing.JPanel {
         }
         appliedVisibleCount = visibleCount;
         appliedShowMore = showMore;
+        // Asked first, because Swing moves the focus out of the bar as soon as its button is hidden.
+        boolean focused = holdsFocus();
+        DsButton previous = tabStop;
         for (HeaderShortcut shortcut : HeaderShortcut.values()) {
             DsButton button = buttons.get(shortcut);
             if (button == null) {
@@ -156,8 +172,78 @@ final class HeaderShortcutBar extends javax.swing.JPanel {
                 ? "More header shortcuts, " + overflow.size() + " hidden"
                 : "More header shortcuts");
         rebuildMoreMenu();
+        updateTabStop();
+        if (focused && tabStop != previous) {
+            tabStop.requestFocusInWindow(FocusEvent.Cause.TRAVERSAL);
+        }
         revalidate();
         repaint();
+    }
+
+    /** On the button itself, because JMeter's look and feel has its own use for arrow keys on buttons. */
+    private void bindArrowKeys(DsButton button) {
+        bindKey(button, KeyEvent.VK_LEFT, -1);
+        bindKey(button, KeyEvent.VK_RIGHT, 1);
+    }
+
+    private void bindKey(DsButton button, int key, int step) {
+        String name = "move" + step;
+        button.getInputMap(WHEN_FOCUSED).put(KeyStroke.getKeyStroke(key, 0), name);
+        button.getActionMap().put(name, new AbstractAction() {
+            @Override public void actionPerformed(ActionEvent event) {
+                moveFocus(step);
+            }
+        });
+    }
+
+    void moveFocus(int step) {
+        List<DsButton> row = shownButtons();
+        int next = row.indexOf(tabStop) + step;
+        if (next < 0 || next >= row.size()) {
+            return;
+        }
+        moveTo(row.get(next), FocusEvent.Cause.TRAVERSAL);
+    }
+
+    private boolean holdsFocus() {
+        Window window = SwingUtilities.getWindowAncestor(this);
+        return window != null && tabStop != null && window.getMostRecentFocusOwner() == tabStop;
+    }
+
+    /** Only when the focus is in the row already, so a click never takes it from the test plan. */
+    private void focusFollowsClick(DsButton clicked) {
+        if (clicked != tabStop && holdsFocus()) {
+            moveTo(clicked, FocusEvent.Cause.MOUSE_EVENT);
+        }
+    }
+
+    /** With the keyboard as the cause, the focus ring shows. */
+    private void moveTo(DsButton next, FocusEvent.Cause cause) {
+        DsButton previous = tabStop;
+        tabStop = next;
+        next.setFocusable(true);
+        next.requestFocusInWindow(cause);
+        previous.setFocusable(false);
+    }
+
+    private List<DsButton> shownButtons() {
+        List<DsButton> shown = new ArrayList<>();
+        for (Component child : getComponents()) {
+            if (child instanceof DsButton button && button.isVisible()) {
+                shown.add(button);
+            }
+        }
+        return shown;
+    }
+
+    private void updateTabStop() {
+        List<DsButton> row = shownButtons();
+        if (!row.contains(tabStop)) {
+            tabStop = row.isEmpty() ? null : row.get(0);
+        }
+        for (DsButton button : row) {
+            button.setFocusable(button == tabStop);
+        }
     }
 
     private static int controlSize() {
@@ -182,7 +268,11 @@ final class HeaderShortcutBar extends javax.swing.JPanel {
         for (HeaderShortcut shortcut : state.visible()) {
             DsButton button = new DsButton("", DsButton.Kind.GHOST);
             button.iconOnly(side);
-            button.addActionListener(event -> activate(shortcut));
+            button.addActionListener(event -> {
+                focusFollowsClick(button);
+                activate(shortcut);
+            });
+            bindArrowKeys(button);
             buttons.put(shortcut, button);
             add(button);
         }

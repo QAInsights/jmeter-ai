@@ -88,7 +88,8 @@ final class SegmentedControl<T> extends JComponent {
         wrapLayout = new WrapLayout(alignment, UiTokens.SPACE_1, UiTokens.SPACE_1);
         setLayout(wrapLayout);
         setOpaque(false);
-        setFocusable(true);
+        // The buttons take the focus. This frame has nothing to read out or press.
+        setFocusable(false);
         setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 0));
         for (int index = 0; index < combo.getItemCount(); index++) {
             T item = combo.getItemAt(index);

@@ -57,6 +57,11 @@ final class FieldShell extends JPanel {
         prepareControl(control);
         add(control, BorderLayout.CENTER);
         if (trailing != null) {
+            if (trailing instanceof JLabel unit) {
+                control.getAccessibleContext().setAccessibleDescription(unit.getText());
+                unit.addPropertyChangeListener("text", event ->
+                        control.getAccessibleContext().setAccessibleDescription(unit.getText()));
+            }
             JPanel trailingSlot = new CenteredSlot(trailing);
             add(trailingSlot, BorderLayout.EAST);
         }

@@ -15,6 +15,7 @@ import java.awt.GridLayout;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Insets;
+import java.awt.KeyboardFocusManager;
 import java.awt.Point;
 import java.awt.Rectangle;
 import java.awt.Toolkit;
@@ -22,6 +23,8 @@ import java.awt.datatransfer.StringSelection;
 import java.awt.event.ActionEvent;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
+import java.awt.event.FocusAdapter;
+import java.awt.event.FocusEvent;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.WindowAdapter;
@@ -39,8 +42,10 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.prefs.BackingStoreException;
 import java.util.prefs.Preferences;
+import java.util.stream.Stream;
 
 import javax.swing.AbstractAction;
+import javax.swing.AbstractButton;
 import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
@@ -75,6 +80,7 @@ import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.apache.jmeter.services.FileServer;
 import org.apache.jmeter.util.JMeterUtils;
 import javax.swing.tree.TreePath;
+import org.qainsights.jmeter.ai.gui.ds.DsButton;
 import org.qainsights.jmeter.ai.gui.ds.DsCheckBox;
 import org.qainsights.jmeter.ai.gui.ds.DsDialog;
 import org.qainsights.jmeter.ai.gui.ds.DsScrollPane;
@@ -363,6 +369,12 @@ public final class WorkloadDesignerDialog extends DsDialog {
                 });
             }
         });
+        scrollToFocus(columns);
+        // Hidden rows and notes are not in the form yet.
+        Stream.concat(formRows.stream().map(FormRow::field),
+                        Stream.of(warningsCallout, assumptionsCallout, infoCallout, parsedCallout, aiSuggestionCallout))
+                .filter(part -> !SwingUtilities.isDescendingFrom(part, columns))
+                .forEach(this::scrollToFocus);
         installZoomBindings();
         setPreferredSize(new Dimension(1200, 860));
         GraphicsConfiguration configuration = getGraphicsConfiguration();
@@ -373,6 +385,12 @@ public final class WorkloadDesignerDialog extends DsDialog {
         setSize(initialSize(readSavedSize(preferences), getPreferredSize(), minimumSize, bounds, insets));
         setLocationRelativeTo(getOwner());
         updateColumnsLayout();
+        Map.of(aiGoal, "Describe the goal", aiSuggestionText, "Suggested workload", warningsArea, "Warnings",
+                assumptionsArea, "Assumptions", infoArea, "Notes", parsedArea, "Values from your message",
+                cliArea, "Command").forEach((area, name) -> {
+                    area.getAccessibleContext().setAccessibleName(name);
+                    tabLeaves(area);
+                });
         for (JTextArea area : List.of(warningsArea, assumptionsArea, infoArea, parsedArea)) {
             area.addComponentListener(new ComponentAdapter() {
                 @Override
@@ -892,6 +910,8 @@ public final class WorkloadDesignerDialog extends DsDialog {
                 FlowLayout.RIGHT, 6, 2, UiTokens.CONTROL_HEIGHT - UiTokens.SPACE_2);
         rampRow = addFormRow(timingCard, "Ramp-up", fieldShell(ramp, rampUnitControl));
         holdRow = addFormRow(timingCard, "Hold", fieldShell(hold, holdUnitControl));
+        describeUnit(ramp, rampUnit);
+        describeUnit(hold, holdUnit);
 
         generatorsCard.setHeaderTrailing(hostsSourceLabel);
         registerFormCard(generatorsCard);
@@ -906,12 +926,8 @@ public final class WorkloadDesignerDialog extends DsDialog {
         registerFormCard(advancedCard);
         addFormRow(advancedCard, "Samples/s per vCPU", fieldShell(samplesPerVcpu, "samples/s"));
         addFormRow(advancedCard, "Property prefix", fieldShell(prefix));
-        advancedChevron = new JButton();
-        advancedChevron.setIcon(ChevronIcons.down(14));
-        advancedChevron.setFocusable(false);
-        advancedChevron.setContentAreaFilled(false);
-        advancedChevron.setBorder(BorderFactory.createEmptyBorder(0, UiTokens.SPACE_1, 0, 0));
-        advancedChevron.setToolTipText("Show advanced settings");
+        advancedChevron = new DsButton("", DsButton.Kind.GHOST).iconOnly(UiTokens.PILL_HEIGHT);
+        updateAdvancedChevron();
         advancedChevron.addActionListener(event -> toggleAdvanced());
         advancedCard.setHeaderTrailing(advancedChevron);
         advancedCard.titleLabel().setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
@@ -1155,10 +1171,13 @@ public final class WorkloadDesignerDialog extends DsDialog {
         }
         shapeCard.setVisible(openModel);
         shapeCard.setTitle(shape == null ? "Shape settings" : shape + " settings");
-        if (advancedChevron != null) {
-            advancedChevron.setIcon(advancedExpanded ? ChevronIcons.up(14) : ChevronIcons.down(14));
-            advancedChevron.setToolTipText(advancedExpanded ? "Hide advanced settings" : "Show advanced settings");
-        }
+    }
+
+    private void updateAdvancedChevron() {
+        String text = advancedExpanded ? "Hide advanced settings" : "Show advanced settings";
+        advancedChevron.setIcon(advancedExpanded ? ChevronIcons.up(14) : ChevronIcons.down(14));
+        advancedChevron.setToolTipText(text);
+        advancedChevron.getAccessibleContext().setAccessibleName(text);
     }
 
     private void toggleAdvanced() {
@@ -1530,6 +1549,7 @@ public final class WorkloadDesignerDialog extends DsDialog {
                 body.revalidate();
                 body.repaint();
             }
+            updateAdvancedChevron();
             updateCardGaps(formCards, formCardGaps);
             form.revalidate();
             form.repaint();
@@ -1756,6 +1776,49 @@ public final class WorkloadDesignerDialog extends DsDialog {
             card.setAlignmentX(Component.LEFT_ALIGNMENT);
         }
         return previewColumn;
+    }
+
+    /** A text area keeps Tab for itself, which would trap the keyboard in text that holds no tabs. */
+    static void tabLeaves(JTextArea area) {
+        area.setFocusTraversalKeys(KeyboardFocusManager.FORWARD_TRAVERSAL_KEYS, null);
+        area.setFocusTraversalKeys(KeyboardFocusManager.BACKWARD_TRAVERSAL_KEYS, null);
+    }
+
+    private static void describeUnit(JTextField field, JComboBox<String> unit) {
+        Runnable describe = () -> field.getAccessibleContext().setAccessibleDescription(
+                unitName((String) unit.getSelectedItem()));
+        unit.addActionListener(event -> describe.run());
+        describe.run();
+    }
+
+    private static String unitName(String unit) {
+        return switch (unit) {
+            case "s" -> "seconds";
+            case "min" -> "minutes";
+            case "h" -> "hours";
+            default -> unit;
+        };
+    }
+
+    /** Tab can reach a control below the visible part of the form, so bring it and its label into view. */
+    private void scrollToFocus(Container parent) {
+        for (Component child : parent.getComponents()) {
+            child.addFocusListener(new FocusAdapter() {
+                @Override
+                public void focusGained(FocusEvent event) {
+                    if (event.getCause() != FocusEvent.Cause.TRAVERSAL_FORWARD
+                            && event.getCause() != FocusEvent.Cause.TRAVERSAL_BACKWARD) {
+                        return;
+                    }
+                    Rectangle area = SwingUtilities.convertRectangle(child.getParent(), child.getBounds(), columns);
+                    area.grow(0, Math.round(UiTokens.SPACE_6 * UiTokens.zoom()));
+                    columns.scrollRectToVisible(area);
+                }
+            });
+            if (child instanceof Container container) {
+                scrollToFocus(container);
+            }
+        }
     }
 
     private static JTextArea notesArea(int rows, java.awt.Color color) {
@@ -2808,6 +2871,26 @@ public final class WorkloadDesignerDialog extends DsDialog {
     }
 
     record FormRow(JComponent label, JComponent field, SectionCard card, boolean fullWidth) {
+        FormRow {
+            if (label instanceof JLabel text) {
+                nameControls(text, field);
+            }
+        }
+
+        /** Ties the label to the row's input, so a screen reader reads it out. */
+        private static void nameControls(JLabel label, Component component) {
+            if (component instanceof JTextField || component instanceof JComboBox || component instanceof JTable) {
+                label.setLabelFor(component);
+            } else if (component instanceof JCheckBox box) {
+                box.getAccessibleContext().setAccessibleName(box.getText() + " " + label.getText());
+            } else if (component instanceof AbstractButton unit && unit.getParent() instanceof SegmentedControl<?>) {
+                unit.getAccessibleContext().setAccessibleName(label.getText() + ", " + unitName(unit.getText()));
+            } else if (component instanceof Container container) {
+                for (Component child : container.getComponents()) {
+                    nameControls(label, child);
+                }
+            }
+        }
     }
 
     private static final class LegendIcon implements Icon {
