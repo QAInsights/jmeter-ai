@@ -28,8 +28,9 @@ class McpClientSetupTest {
     @Test
     void vsCodeJsonIsValid() throws Exception {
         JsonNode server = new ObjectMapper().readTree(McpClientSetup.vsCode(URL, TOKEN))
-                .path("servers").path("feather-wand");
+                .path("mcpServers").path("feather-wand");
         assertEquals("http", server.path("type").asText());
+        assertEquals("*", server.path("tools").path(0).asText());
         assertEquals(URL, server.path("url").asText());
         assertEquals("Bearer " + TOKEN, server.path("headers").path("Authorization").asText());
     }
@@ -50,9 +51,9 @@ class McpClientSetupTest {
     }
 
     @Test
-    void codexToml() {
+    void chatGptToml() {
         assertEquals("[mcp_servers.feather-wand]\nurl = \"" + URL + "\"\n"
                 + "http_headers = { \"Authorization\" = \"Bearer " + TOKEN + "\" }",
-                McpClientSetup.codex(URL, TOKEN));
+                McpClientSetup.chatGpt(URL, TOKEN));
     }
 }

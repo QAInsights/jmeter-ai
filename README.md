@@ -1162,7 +1162,7 @@ Tokens are saved the same way as provider API keys: in plain text in JMeter's `u
 
 ## 🔌 Feather Wand as an MCP Server
 
-Feather Wand can run a [Model Context Protocol](https://modelcontextprotocol.io) server inside JMeter, so Claude Code, Grok Build, Devin, Codex or any other MCP client can read, edit, run and analyze the test plan open in your JMeter GUI. The client gets the same tools as [Agent Mode](#available-tools), with the same names and parameters, and every change shows up in the JMeter tree as it happens. No AI provider key is needed in Feather Wand for this: the client brings its own model.
+Feather Wand can run a [Model Context Protocol](https://modelcontextprotocol.io) server inside JMeter, so Claude Code, Grok Build, VS Code, Devin, ChatGPT or any other MCP client can read, edit, run and analyze the test plan open in your JMeter GUI. The client gets the same tools as [Agent Mode](#available-tools), with the same names and parameters, and every change shows up in the JMeter tree as it happens. No AI provider key is needed in Feather Wand for this: the client brings its own model.
 
 ### Starting the server
 
@@ -1174,15 +1174,15 @@ See [MCP server settings](docs/configuration.md#mcp-server-settings) for auto-st
 
 ### Connecting a client
 
-The **Feather Wand MCP Server** window shows the setup for each client with your token filled in. Click **Copy setup** and paste it:
+The **Feather Wand MCP Server** window shows the setup for each client with your token filled in, and a link to the client's own MCP guide. Click **Copy setup** and paste it:
 
-**Claude Code** (run in a terminal):
+**Claude Code** (run in a terminal, [guide](https://code.claude.com/docs/en/mcp)):
 
 ```bash
 claude mcp add --transport http feather-wand http://127.0.0.1:7397/mcp --header "Authorization: Bearer <token>"
 ```
 
-**Grok Build**, formerly Cursor (`~/.cursor/mcp.json`, or `.cursor/mcp.json` in a project), and **Devin**, formerly Windsurf (`~/.config/devin/mcp_config.json`, or `%APPDATA%\devin\mcp_config.json` on Windows):
+**Grok Build**, formerly Cursor (`~/.cursor/mcp.json`, or `.cursor/mcp.json` in a project; it still uses Cursor's folder, [guide](https://docs.grok.com/build/agents-window/mcp)), and **Devin**, formerly Windsurf (`~/.config/devin/mcp_config.json`, or `%APPDATA%\devin\mcp_config.json` on Windows, [guide](https://docs.devin.ai/cli/extensibility/mcp/configuration)):
 
 ```json
 {
@@ -1195,7 +1195,22 @@ claude mcp add --transport http feather-wand http://127.0.0.1:7397/mcp --header 
 }
 ```
 
-**Codex** (`~/.codex/config.toml`):
+**VS Code**, with GitHub Copilot (`~/.copilot/mcp-config.json`, [guide](https://code.visualstudio.com/docs/agents/reference/mcp-configuration)):
+
+```json
+{
+  "mcpServers": {
+    "feather-wand": {
+      "type": "http",
+      "url": "http://127.0.0.1:7397/mcp",
+      "headers": { "Authorization": "Bearer <token>" },
+      "tools": ["*"]
+    }
+  }
+}
+```
+
+**ChatGPT** (`~/.codex/config.toml`, which the desktop app shares with the Codex CLI and IDE extension, [guide](https://learn.chatgpt.com/docs/extend/mcp)):
 
 ```toml
 [mcp_servers.feather-wand]

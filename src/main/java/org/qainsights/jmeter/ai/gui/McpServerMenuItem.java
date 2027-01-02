@@ -20,6 +20,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import javax.swing.BorderFactory;
+import javax.swing.Icon;
 import javax.swing.JButton;
 import javax.swing.JLabel;
 import javax.swing.JMenuItem;
@@ -27,10 +28,12 @@ import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTabbedPane;
 import javax.swing.JTextArea;
+import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 import java.awt.BorderLayout;
 import java.awt.Component;
+import java.awt.Container;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Toolkit;
@@ -87,7 +90,7 @@ public class McpServerMenuItem extends JMenuItem {
 
         McpServerDialog(Window owner) {
             super(owner, "Feather Wand MCP Server",
-                    "Let Claude Code, Grok Build, VS Code, Devin or Codex read, edit and run the plan open in JMeter.",
+                    "Let Claude Code, Grok Build, VS Code, Devin or ChatGPT read, edit and run the plan open in JMeter.",
                     null, false, true);
 
             JPanel root = new JPanel(new BorderLayout(UiTokens.SPACE_3, UiTokens.SPACE_3));
@@ -244,19 +247,59 @@ public class McpServerMenuItem extends JMenuItem {
                 tokenError = "The token in ~/.jmeter-ai/mcp-token could not be read or written: " + e.getMessage();
             }
             int selected = Math.max(0, clients.getSelectedIndex());
+            String focused = focusedClientControl();
             clients.removeAll();
-            addClient("Claude Code", "Run in a terminal:", McpClientSetup::claudeCode, url, token, tokenError);
-            addClient("Grok Build", "Add to ~/.cursor/mcp.json:", McpClientSetup::grokBuild, url, token, tokenError);
-            addClient("VS Code", "Add to .vscode/mcp.json:", McpClientSetup::vsCode, url, token, tokenError);
-            addClient("Devin", "Add to " + McpClientSetup.devinFile(System.getProperty("os.name")) + ":",
-                    McpClientSetup::devin, url, token, tokenError);
-            addClient("Codex", "Add to ~/.codex/config.toml:", McpClientSetup::codex, url, token, tokenError);
+            addClient("Claude Code", "anthropic", "Run in a terminal:", McpClientSetup.CLAUDE_CODE_GUIDE,
+                    McpClientSetup::claudeCode, url, token, tokenError);
+            addClient("Grok Build", "grok", "Add to ~/.cursor/mcp.json (Grok Build still uses this folder):",
+                    McpClientSetup.GROK_BUILD_GUIDE, McpClientSetup::grokBuild, url, token, tokenError);
+            addClient("VS Code", "vscode", "Add to ~/.copilot/mcp-config.json (Copilot in VS Code reads this file):",
+                    McpClientSetup.VS_CODE_GUIDE, McpClientSetup::vsCode, url, token, tokenError);
+            addClient("Devin", "devin", "Add to " + McpClientSetup.devinFile(System.getProperty("os.name")) + ":",
+                    McpClientSetup.DEVIN_GUIDE, McpClientSetup::devin, url, token, tokenError);
+            addClient("ChatGPT", "openai", "Add to ~/.codex/config.toml (ChatGPT shares this file with Codex):",
+                    McpClientSetup.CHATGPT_GUIDE, McpClientSetup::chatGpt, url, token, tokenError);
             clients.setSelectedIndex(Math.min(selected, clients.getTabCount() - 1));
             DsMnemonics.install(getRootPane());
+            restoreClientFocus(focused);
         }
 
-        private void addClient(String name, String hint, BiFunction<String, String, String> setup,
-                String url, String token, String tokenError) {
+        /** The accessible name of the focused control in the open tab, or null when focus is elsewhere. */
+        private String focusedClientControl() {
+            Component owner = getMostRecentFocusOwner();
+            return owner != null && owner != clients && SwingUtilities.isDescendingFrom(owner, clients)
+                    ? owner.getAccessibleContext().getAccessibleName() : null;
+        }
+
+        /** The tabs are rebuilt when the window comes back, for example from a guide in the browser. */
+        private void restoreClientFocus(String accessibleName) {
+            if (accessibleName == null || !(clients.getSelectedComponent() instanceof Container tab)) {
+                return;
+            }
+            Component control = findByAccessibleName(tab, accessibleName);
+            if (control != null) {
+                // Swing picks a new focus owner of its own while the tabs are rebuilt, so ask after that.
+                SwingUtilities.invokeLater(control::requestFocusInWindow);
+            }
+        }
+
+        private static Component findByAccessibleName(Container parent, String accessibleName) {
+            for (Component child : parent.getComponents()) {
+                if (child.isFocusable() && child.getAccessibleContext() != null
+                        && accessibleName.equals(child.getAccessibleContext().getAccessibleName())) {
+                    return child;
+                }
+                Component nested = child instanceof Container container
+                        ? findByAccessibleName(container, accessibleName) : null;
+                if (nested != null) {
+                    return nested;
+                }
+            }
+            return null;
+        }
+
+        private void addClient(String name, String logo, String hint, String guideUrl,
+                BiFunction<String, String, String> setup, String url, String token, String tokenError) {
             String full = token == null ? null : setup.apply(url, token);
             String masked = token == null ? tokenError : setup.apply(url, mask(token));
 
@@ -285,11 +328,29 @@ public class McpServerMenuItem extends JMenuItem {
             });
             copy.setToolTipText("Copies the setup with the full token");
             copy.setEnabled(full != null);
-            JPanel row = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
+            JPanel row = new JPanel(new BorderLayout());
             row.setOpaque(false);
-            row.add(copy);
+            row.add(copy, BorderLayout.EAST);
+            row.add(createGuideButton(name, guideUrl), BorderLayout.WEST);
             panel.add(row, BorderLayout.SOUTH);
-            clients.addTab(name, panel);
+            // A logo is drawn in its own color or the text color, never the accent: most owners forbid recoloring.
+            Icon mark = BrandLogo.icon(logo, UiTokens.SPACE_4);
+            clients.addTab(name, mark == null ? null : new ZoomIcon(mark), panel);
+        }
+
+        /** Opens the client's own MCP page, for anyone who wants to look the setup up. */
+        private JButton createGuideButton(String client, String url) {
+            JButton guide = new QuietButton(client + " MCP guide");
+            guide.setIcon(new ZoomIcon(SettingsIcon.EXTERNAL.at(UiTokens.MESSAGE_ACTION_ICON_SIZE)));
+            guide.setHorizontalTextPosition(SwingConstants.LEADING);
+            guide.setToolTipText("Opens " + url);
+            guide.getAccessibleContext().setAccessibleDescription("Opens " + url + " in your browser");
+            guide.addActionListener(e -> {
+                if (!MarkdownLinkSupport.openUrl(url)) {
+                    DsToast.warning(this, "Could not open a browser. The guide is at " + url);
+                }
+            });
+            return guide;
         }
 
         static JButton createCopyButton(Runnable copySetup) {

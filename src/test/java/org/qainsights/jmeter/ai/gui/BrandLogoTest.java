@@ -26,7 +26,7 @@ class BrandLogoTest {
 
     private static final List<String> LOGOS = List.of(
             "anthropic", "openai", "gemini", "deepseek", "grok", "meta",
-            "ollama", "openrouter", "opencode", "apple", "gemma", "typesafe", "github", "gitlab", "featherwand");
+            "ollama", "openrouter", "opencode", "apple", "gemma", "typesafe", "github", "gitlab", "devin", "vscode", "featherwand");
 
     @Test
     void everyLogoRendersAtCommonSizesWithLightAndDarkForegrounds() {
