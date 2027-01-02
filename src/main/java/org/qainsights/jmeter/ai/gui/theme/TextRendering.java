@@ -2,6 +2,7 @@ package org.qainsights.jmeter.ai.gui.theme;
 
 import java.awt.Color;
 import java.awt.Font;
+import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.Shape;
@@ -12,6 +13,7 @@ import java.awt.font.TextLayout;
 import java.text.AttributedString;
 import java.util.BitSet;
 import java.util.Map;
+import javax.swing.JComponent;
 
 /**
  * Lays out and paints text that the plugin draws itself.
@@ -53,6 +55,18 @@ public final class TextRendering {
         }
         g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, desktopTextAntialiasing());
         g2.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON);
+    }
+
+    /**
+     * Gives the graphics the text antialiasing that Swing uses for this component's text. Swing sets it only
+     * while it draws the words, and measures where the mnemonic underline goes without it. Where the two give
+     * letters different widths, as on Windows, the underline slides away from its letter.
+     */
+    public static void matchTextHints(JComponent component, Graphics graphics) {
+        Object antialiasing = component.getClientProperty(RenderingHints.KEY_TEXT_ANTIALIASING);
+        if (antialiasing != null && graphics instanceof Graphics2D g2) {
+            g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, antialiasing);
+        }
     }
 
     /**

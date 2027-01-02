@@ -18,6 +18,7 @@ import javax.swing.Icon;
 import javax.swing.JCheckBox;
 import javax.swing.plaf.basic.BasicCheckBoxUI;
 import javax.swing.plaf.basic.BasicGraphicsUtils;
+import org.qainsights.jmeter.ai.gui.theme.TextRendering;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 
@@ -65,6 +66,12 @@ public class DsCheckBox extends JCheckBox {
         setPressedIcon(icon);
         setRolloverIcon(icon);
         setRolloverSelectedIcon(icon);
+    }
+
+    @Override
+    protected void paintComponent(Graphics graphics) {
+        TextRendering.matchTextHints(this, graphics);
+        super.paintComponent(graphics);
     }
 
     private void installKeyboardFocusTracking() {

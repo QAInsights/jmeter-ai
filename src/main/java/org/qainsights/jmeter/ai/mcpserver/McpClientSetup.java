@@ -14,16 +14,12 @@ public final class McpClientSetup {
                 + " --header \"Authorization: Bearer " + token + "\"";
     }
 
-    /** Cursor: an entry for {@code ~/.cursor/mcp.json} or a project's {@code .cursor/mcp.json}. */
-    public static String cursor(String url, String token) {
-        return "{\n"
-                + "  \"mcpServers\": {\n"
-                + "    \"" + SERVER_KEY + "\": {\n"
-                + "      \"url\": \"" + url + "\",\n"
-                + "      \"headers\": { \"Authorization\": \"Bearer " + token + "\" }\n"
-                + "    }\n"
-                + "  }\n"
-                + "}";
+    /**
+     * Grok Build, formerly Cursor: an entry for {@code ~/.cursor/mcp.json} or a project's {@code .cursor/mcp.json}.
+     * The new name kept the old folder, and its editor and terminal both read it.
+     */
+    public static String grokBuild(String url, String token) {
+        return mcpServers(url, token);
     }
 
     /** VS Code: an entry for {@code .vscode/mcp.json} or user MCP settings. */
@@ -39,16 +35,15 @@ public final class McpClientSetup {
                 + "}";
     }
 
-    /** Windsurf: an entry for {@code ~/.codeium/windsurf/mcp_config.json}. */
-    public static String windsurf(String url, String token) {
-        return "{\n"
-                + "  \"mcpServers\": {\n"
-                + "    \"" + SERVER_KEY + "\": {\n"
-                + "      \"serverUrl\": \"" + url + "\",\n"
-                + "      \"headers\": { \"Authorization\": \"Bearer " + token + "\" }\n"
-                + "    }\n"
-                + "  }\n"
-                + "}";
+    /** Where Devin, formerly Windsurf, keeps its MCP servers on this operating system. */
+    public static String devinFile(String osName) {
+        return osName != null && osName.startsWith("Windows")
+                ? "%APPDATA%\\devin\\mcp_config.json" : "~/.config/devin/mcp_config.json";
+    }
+
+    /** Devin: an entry for {@link #devinFile}. Its local agent reads {@code url} only, not {@code serverUrl}. */
+    public static String devin(String url, String token) {
+        return mcpServers(url, token);
     }
 
     /** Codex: a block for {@code ~/.codex/config.toml}. */
@@ -56,5 +51,16 @@ public final class McpClientSetup {
         return "[mcp_servers." + SERVER_KEY + "]\n"
                 + "url = \"" + url + "\"\n"
                 + "http_headers = { \"Authorization\" = \"Bearer " + token + "\" }";
+    }
+
+    private static String mcpServers(String url, String token) {
+        return "{\n"
+                + "  \"mcpServers\": {\n"
+                + "    \"" + SERVER_KEY + "\": {\n"
+                + "      \"url\": \"" + url + "\",\n"
+                + "      \"headers\": { \"Authorization\": \"Bearer " + token + "\" }\n"
+                + "    }\n"
+                + "  }\n"
+                + "}";
     }
 }

@@ -100,7 +100,7 @@ public class McpServerMenuItem extends JMenuItem {
             JLabel title = new JLabel("Feather Wand MCP Server");
             title.setFont(UiTokens.title(title.getFont()));
             JLabel subtitle = new JLabel(
-                    "Let Claude Code, Cursor, VS Code, Windsurf or Codex read, edit and run the plan open in JMeter.");
+                    "Let Claude Code, Grok Build, VS Code, Devin or Codex read, edit and run the plan open in JMeter.");
             subtitle.setFont(UiTokens.caption(subtitle.getFont()));
             subtitle.setForeground(ThemeColors.secondaryText());
             status.setFont(UiTokens.label(status.getFont()));
@@ -265,10 +265,10 @@ public class McpServerMenuItem extends JMenuItem {
             int selected = Math.max(0, clients.getSelectedIndex());
             clients.removeAll();
             addClient("Claude Code", "Run in a terminal:", McpClientSetup::claudeCode, url, token, tokenError);
-            addClient("Cursor", "Add to ~/.cursor/mcp.json:", McpClientSetup::cursor, url, token, tokenError);
+            addClient("Grok Build", "Add to ~/.cursor/mcp.json:", McpClientSetup::grokBuild, url, token, tokenError);
             addClient("VS Code", "Add to .vscode/mcp.json:", McpClientSetup::vsCode, url, token, tokenError);
-            addClient("Windsurf", "Add to ~/.codeium/windsurf/mcp_config.json:", McpClientSetup::windsurf,
-                    url, token, tokenError);
+            addClient("Devin", "Add to " + McpClientSetup.devinFile(System.getProperty("os.name")) + ":",
+                    McpClientSetup::devin, url, token, tokenError);
             addClient("Codex", "Add to ~/.codex/config.toml:", McpClientSetup::codex, url, token, tokenError);
             clients.setSelectedIndex(Math.min(selected, clients.getTabCount() - 1));
             DsMnemonics.install(getRootPane());

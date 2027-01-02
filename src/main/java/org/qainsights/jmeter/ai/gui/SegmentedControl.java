@@ -33,6 +33,7 @@ import javax.accessibility.AccessibleRole;
 import javax.accessibility.AccessibleState;
 
 import org.qainsights.jmeter.ai.gui.theme.MotionTokens;
+import org.qainsights.jmeter.ai.gui.theme.TextRendering;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 
@@ -504,6 +505,7 @@ final class SegmentedControl<T> extends JComponent {
             } finally {
                 g.dispose();
             }
+            TextRendering.matchTextHints(this, graphics);
             super.paintComponent(graphics);
         }
     }

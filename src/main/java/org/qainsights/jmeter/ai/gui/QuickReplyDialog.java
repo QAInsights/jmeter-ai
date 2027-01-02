@@ -12,8 +12,6 @@ import java.util.Collections;
 import java.util.List;
 import java.util.function.Consumer;
 import javax.swing.BorderFactory;
-import javax.swing.DefaultListCellRenderer;
-import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
@@ -32,7 +30,8 @@ final class QuickReplyDialog extends DsDialog {
     private final List<QuickReply> replies;
     private final JPanel choices = row();
     private final JTextField label = new JTextField(18);
-    private final JComboBox<QuickReply.Symbol> icon = new JComboBox<>(QuickReply.Symbol.values());
+    private final FieldComboBox<QuickReply.Symbol> icon = new FieldComboBox<>(QuickReply.Symbol.values(),
+            symbol -> symbol.title, symbol -> symbol.icon(UiTokens.MESSAGE_ACTION_ICON_SIZE));
     private final JTextArea message = new JTextArea(4, 32);
     private final QuietButton earlier = new QuietButton("Earlier");
     private final QuietButton later = new QuietButton("Later");
@@ -52,12 +51,6 @@ final class QuickReplyDialog extends DsDialog {
         JPanel header = panel();
         header.add(choices, BorderLayout.NORTH);
         JPanel fields = panel();
-        icon.setRenderer((list, value, index, active, focus) -> {
-            JLabel item = (JLabel) new DefaultListCellRenderer().getListCellRendererComponent(
-                    list, value.title, index, active, focus);
-            item.setIcon(value.icon(UiTokens.MESSAGE_ACTION_ICON_SIZE));
-            return item;
-        });
         icon.setFont(UiTokens.body(font));
         label.setFont(UiTokens.body(font));
         fields.add(field("Icon", icon, new DsField(icon)), BorderLayout.WEST);
