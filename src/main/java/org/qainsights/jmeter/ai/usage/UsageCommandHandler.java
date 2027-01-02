@@ -26,16 +26,6 @@ public class UsageCommandHandler {
         if (serviceToUse instanceof OpenAiService) {
             log.info("Processing OpenAI usage request");
 
-            // Get the OpenAI client from the service and set it in the OpenAiUsage instance
-            OpenAiService openAiService = (OpenAiService) serviceToUse;
-            try {
-                // Set the OpenAI client in the OpenAiUsage instance
-                OpenAiUsage.getInstance().setClient(openAiService.getClient());
-                log.info("Set OpenAI client in OpenAiUsage from OpenAiService");
-            } catch (Exception e) {
-                log.error("Failed to set OpenAI client in OpenAiUsage", e);
-            }
-
             // Return the usage summary
             return OpenAiUsage.getInstance().getUsageSummary();
         } else if (serviceToUse instanceof ClaudeService) {

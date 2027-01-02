@@ -2,11 +2,8 @@ package org.qainsights.jmeter.ai.usage;
 
 import com.openai.models.chat.completions.ChatCompletion;
 import com.openai.models.completions.CompletionUsage;
-import com.openai.client.OpenAIClient;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.qainsights.jmeter.ai.utils.AiConfig;
-import org.qainsights.jmeter.ai.utils.GatewayConfig;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -23,36 +20,11 @@ public class OpenAiUsage {
     // Singleton instance
     private static final OpenAiUsage INSTANCE = new OpenAiUsage();
 
-    // OpenAI client for API calls
-    private OpenAIClient client;
-
     // Store usage history
     private final List<UsageRecord> usageHistory = new ArrayList<>();
 
     // Private constructor for singleton
     private OpenAiUsage() {
-        initializeClient();
-    }
-
-    /**
-     * Initialize the OpenAI client
-     */
-    private void initializeClient() {
-        try {
-            String apiKey = AiConfig.getProperty("openai.api.key", "");
-            if (apiKey.isEmpty()) {
-                log.warn("OpenAI API key is empty. Token usage information may not be accurate.");
-            }
-
-            // Initialize the client
-            client = GatewayConfig.apply(com.openai.client.okhttp.OpenAIOkHttpClient.builder(), apiKey)
-                    .build();
-
-            log.info("OpenAI client initialized for usage tracking with baseUrl: {}",
-                    GatewayConfig.openAiBaseUrl());
-        } catch (Exception e) {
-            log.error("Failed to initialize OpenAI client for usage tracking", e);
-        }
     }
 
     /**
@@ -116,16 +88,6 @@ public class OpenAiUsage {
         } catch (Exception e) {
             log.error("Error recording usage", e);
         }
-    }
-
-    /**
-     * Set the OpenAI client for usage tracking
-     * 
-     * @param client The OpenAI client to use
-     */
-    public void setClient(OpenAIClient client) {
-        this.client = client;
-        log.info("OpenAI client set for usage tracking");
     }
 
     /**

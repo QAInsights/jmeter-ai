@@ -52,7 +52,8 @@ public class OpenRouterAiService implements AiService {
             "OpenRouter client not initialized. Set openrouter.api.key in "
                     + "user.properties (or jmeter.properties) and restart JMeter.";
 
-    private final OpenAIClient openAiClient;
+    /** Null without a usable API key. */
+    private final Lazy<OpenAIClient> openAiClient;
     private final Lazy<HttpClient> modelListClient;
     private final String apiKey;
     private final String baseUrl;
@@ -108,12 +109,12 @@ public class OpenRouterAiService implements AiService {
             String systemPrompt,
             List<String> featuredModels,
             HttpClient modelListClient) {
-        this(openAiClient, apiKey, baseUrl, model, temperature, maxHistorySize, maxTokens, systemPrompt,
+        this(openAiClient == null ? null : new Lazy<>(() -> openAiClient), apiKey, baseUrl, model, temperature, maxHistorySize, maxTokens, systemPrompt,
                 featuredModels, new Lazy<>(() -> modelListClient));
     }
 
     private OpenRouterAiService(
-            OpenAIClient openAiClient,
+            Lazy<OpenAIClient> openAiClient,
             String apiKey,
             String baseUrl,
             String model,
@@ -148,12 +149,12 @@ public class OpenRouterAiService implements AiService {
             List<String> featuredModels,
             Lazy<HttpClient> modelListClient) {
         this(apiKey != null && usableApiKey(apiKey)
-                        ? OpenAIOkHttpClient.builder()
+                        ? new Lazy<>(() -> OpenAIOkHttpClient.builder()
                                 .apiKey(apiKey.trim())
                                 .baseUrl(chatBaseUrl(baseUrl))
                                 .putHeader(REFERER_HEADER, REFERER_VALUE)
                                 .putHeader(TITLE_HEADER, TITLE_VALUE)
-                                .build()
+                                .build())
                         : null,
                 apiKey, baseUrl, model, temperature, maxHistorySize, maxTokens,
                 systemPrompt, featuredModels, modelListClient);
@@ -192,7 +193,7 @@ public class OpenRouterAiService implements AiService {
     }
 
     public OpenAIClient getClient() {
-        return openAiClient;
+        return openAiClient == null ? null : openAiClient.get();
     }
 
     public void setModel(String modelId) {
@@ -252,7 +253,7 @@ public class OpenRouterAiService implements AiService {
             }
             paramsBuilder.addSystemMessage(systemPrompt);
             appendConversation(paramsBuilder, filterErrorMessages(buildLimitedHistory(conversation)));
-            ChatCompletion completion = openAiClient.chat().completions().create(paramsBuilder.build());
+            ChatCompletion completion = openAiClient.get().chat().completions().create(paramsBuilder.build());
             if (usageStats != null) {
                 completion.usage().ifPresent(usage ->
                         usageStats.record("openrouter:" + modelToUse,
@@ -305,7 +306,7 @@ public class OpenRouterAiService implements AiService {
                 java.util.concurrent.atomic.AtomicReference<com.openai.models.completions.CompletionUsage>
                         streamUsage = new java.util.concurrent.atomic.AtomicReference<>();
                 try (com.openai.core.http.StreamResponse<ChatCompletionChunk> stream =
-                             openAiClient.chat().completions().createStreaming(paramsBuilder.build())) {
+                             openAiClient.get().chat().completions().createStreaming(paramsBuilder.build())) {
                     stream.stream().forEach(chunk -> {
                         chunk.usage().ifPresent(streamUsage::set);
                         chunk.choices().forEach(choice -> choice.delta().content().ifPresent(text ->

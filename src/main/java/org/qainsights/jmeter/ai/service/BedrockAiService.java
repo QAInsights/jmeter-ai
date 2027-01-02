@@ -249,10 +249,10 @@ public class BedrockAiService implements AiService {
 
     @Override
     public String generateResponse(List<String> conversation, String modelId) {
-        if (clients.get().runtime() == null) {
-            return "Error: " + MISSING_CREDENTIALS;
-        }
         try {
+            if (clients.get().runtime() == null) {
+                return "Error: " + MISSING_CREDENTIALS;
+            }
             String modelToUse = (modelId != null && !modelId.isEmpty()) ? modelId : this.model;
             log.debug("Bedrock Converse request for model: {}", modelToUse);
             long thinkingBudget = org.qainsights.jmeter.ai.service.reasoning
@@ -294,9 +294,15 @@ public class BedrockAiService implements AiService {
                                            Consumer<String> reasoningConsumer,
                                            Runnable onComplete,
                                            Consumer<Exception> onError) {
-        if (clients.get().async() == null) {
-            javax.swing.SwingUtilities.invokeLater(
-                    () -> onError.accept(new ProviderCredentialsException(MISSING_CREDENTIALS)));
+        BedrockConverseClient converse;
+        try {
+            if (clients.get().async() == null) {
+                throw new ProviderCredentialsException(MISSING_CREDENTIALS);
+            }
+            converse = converse();
+        } catch (RuntimeException e) {
+            log.warn("Could not start the Bedrock client", e);
+            javax.swing.SwingUtilities.invokeLater(() -> onError.accept(e));
             return () -> {};
         }
         String modelToUse = (modelId != null && !modelId.isEmpty()) ? modelId : this.model;
@@ -308,7 +314,7 @@ public class BedrockAiService implements AiService {
         if (thinkingFields != null) {
             log.info("Reasoning fields applied for Bedrock model {}: {}", modelToUse, thinkingFields);
         }
-        return converse().generateStreamResponse(
+        return converse.generateStreamResponse(
                 buildLimitedHistory(conversation), modelToUse,
                 systemPrompt, temperature, maxTokens,
                 tokenConsumer, reasoningConsumer, onComplete, onError, thinkingBudget,
@@ -323,8 +329,14 @@ public class BedrockAiService implements AiService {
      */
     public List<String> listModels() {
         List<String> models = new ArrayList<>();
-        AwsCredentialsProvider credentials = clients.get().credentials();
-        if (clients.get().models() == null) {
+        AwsCredentialsProvider credentials;
+        try {
+            if (clients.get().models() == null) {
+                return List.of();
+            }
+            credentials = clients.get().credentials();
+        } catch (RuntimeException e) {
+            log.warn("Skipping Bedrock model discovery: {}", e.getMessage());
             return List.of();
         }
         if (credentials != null) {

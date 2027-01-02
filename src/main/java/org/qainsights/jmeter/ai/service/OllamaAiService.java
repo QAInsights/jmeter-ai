@@ -116,9 +116,8 @@ public class OllamaAiService implements AiService {
     }
 
     public boolean isReachable() {
-        if (ollamaClient.get() == null) return false;
         try {
-            return ollamaClient.get().ping();
+            return requireClient().ping();
         } catch (Exception e) {
             // Most people do not run Ollama. An error here would turn JMeter's warning count red on first open.
             logger.info("Ollama is not reachable at {}", this.host);
@@ -127,11 +126,15 @@ public class OllamaAiService implements AiService {
     }
 
     public boolean isValidModel(String configuredModel) {
-        if (ollamaClient.get() == null || configuredModel == null || configuredModel.isEmpty()) {
+        if (configuredModel == null || configuredModel.isEmpty()) {
             return false;
         }
         try {
-            List<Model> models = ollamaClient.get().listModels();
+            Ollama client = ollamaClient.get();
+            if (client == null) {
+                return false;
+            }
+            List<Model> models = client.listModels();
             for (Model m : models) {
                 if (m.getName().equals(configuredModel)) {
                     return true;
@@ -145,7 +148,7 @@ public class OllamaAiService implements AiService {
     }
 
     public List<Model> listModels() {
-        if (ollamaClient.get() == null) return List.of();
+        if (host == null) return List.of();
         try {
             return ollamaClient.get().listModels();
         } catch (Exception e) {

@@ -38,7 +38,7 @@ class LazyTest {
     }
 
     @Test
-    void keepsNullAndRetriesAfterAFailure() {
+    void keepsNullWithoutBuildingAgain() {
         AtomicInteger calls = new AtomicInteger();
         Lazy<String> missing = new Lazy<>(() -> {
             calls.incrementAndGet();
@@ -47,14 +47,20 @@ class LazyTest {
         assertNull(missing.get());
         assertNull(missing.get());
         assertEquals(1, calls.get());
+    }
 
+    @Test
+    void triesAgainAfterAFailure() {
+        AtomicInteger calls = new AtomicInteger();
         Lazy<String> flaky = new Lazy<>(() -> {
-            if (calls.incrementAndGet() == 2) {
+            if (calls.incrementAndGet() == 1) {
                 throw new IllegalStateException("not yet");
             }
             return "ready";
         });
         assertThrows(IllegalStateException.class, flaky::get);
         assertEquals("ready", flaky.get());
+        assertEquals("ready", flaky.get());
+        assertEquals(2, calls.get());
     }
 }

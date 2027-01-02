@@ -136,7 +136,8 @@ public class GoogleAiService implements AiService {
     @Override
     public String generateResponse(List<String> conversation, String model) {
         try {
-            if (googleClient.get() == null) {
+            Client client = googleClient.get();
+            if (client == null) {
                 log.error("Google client not initialized");
                 return "Error: Google client not initialized";
             }
@@ -144,7 +145,7 @@ public class GoogleAiService implements AiService {
             String modelToUse = (model != null && !model.isEmpty()) ? model : this.model;
             List<Content> contents = buildContents(conversation);
 
-            GenerateContentResponse response = googleClient.get().models.generateContent(
+            GenerateContentResponse response = client.models.generateContent(
                     modelToUse,
                     contents,
                     buildConfig(modelToUse));
@@ -177,7 +178,7 @@ public class GoogleAiService implements AiService {
 
     @Override
     public Runnable generateStreamResponse(List<String> conversation, String model, Consumer<String> tokenConsumer, Consumer<String> reasoningConsumer, Runnable onComplete, Consumer<Exception> onError) {
-        if (googleClient.get() == null || !streamingEnabled) {
+        if (!streamingEnabled) {
             return () -> {
             };
         }

@@ -50,8 +50,7 @@ public class OpenAiService implements AiService {
             System.setProperty("OPENAI_LOG", loggingLevel);
             log.info("Enabled OpenAI client logging with level: {}", loggingLevel);
         }
-        Lazy<OpenAIClient> gatewayClient = GatewayConfig.openAiClient(API_KEY);
-        this.client = new Lazy<>(() -> shareWithUsage(gatewayClient.get()));
+        this.client = GatewayConfig.openAiClient(API_KEY);
         log.info("Initialized OpenAI service with baseUrl: {}", GatewayConfig.openAiBaseUrl());
 
         this.maxHistorySize = Integer.parseInt(AiConfig.getProperty("openai.max.history.size", "10"));
@@ -78,16 +77,6 @@ public class OpenAiService implements AiService {
             log.error("Error loading system prompt, using default", e);
             systemPrompt = Constants.DEFAULT_JMETER_SYSTEM_PROMPT;
         }
-    }
-
-    /** The {@code @usage} command asks OpenAI through the same client. */
-    private static OpenAIClient shareWithUsage(OpenAIClient client) {
-        try {
-            OpenAiUsage.getInstance().setClient(client);
-        } catch (Exception e) {
-            log.error("Failed to set OpenAI client in OpenAiUsage", e);
-        }
-        return client;
     }
 
     public OpenAIClient getClient() {

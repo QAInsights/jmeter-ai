@@ -152,10 +152,11 @@ public class DeepseekAiService implements AiService {
     }
 
     private String generateOpenAiResponse(List<String> conversation, String model) {
-        if (openAiClient.get() == null) {
-            return "Error: OpenAI client not initialized";
-        }
         try {
+            OpenAIClient client = openAiClient.get();
+            if (client == null) {
+                return "Error: OpenAI client not initialized";
+            }
             String modelToUse = (model != null && !model.isEmpty()) ? model : this.model;
 
             ChatCompletionCreateParams.Builder paramsBuilder = ChatCompletionCreateParams.builder()
@@ -185,7 +186,7 @@ public class DeepseekAiService implements AiService {
             }
 
             ChatCompletionCreateParams params = paramsBuilder.build();
-            ChatCompletion chatCompletion = openAiClient.get().chat().completions().create(params);
+            ChatCompletion chatCompletion = client.chat().completions().create(params);
 
             if (usageStats != null) {
                 chatCompletion.usage().ifPresent(usage ->
@@ -204,10 +205,11 @@ public class DeepseekAiService implements AiService {
     }
 
     private String generateAnthropicResponse(List<String> conversation, String model) {
-        if (anthropicClient.get() == null) {
-            return "Error: Anthropic client not initialized";
-        }
         try {
+            AnthropicClient client = anthropicClient.get();
+            if (client == null) {
+                return "Error: Anthropic client not initialized";
+            }
             String modelToUse = (model != null && !model.isEmpty()) ? model : this.model;
 
             MessageCreateParams.Builder paramsBuilder = MessageCreateParams.builder()
@@ -237,7 +239,7 @@ public class DeepseekAiService implements AiService {
             }
 
             MessageCreateParams params = paramsBuilder.build();
-            Message message = anthropicClient.get().messages().create(params);
+            Message message = client.messages().create(params);
 
             if (usageStats != null) {
                 usageStats.record("deepseek:" + modelToUse,
@@ -273,10 +275,6 @@ public class DeepseekAiService implements AiService {
     }
 
     private Runnable generateOpenAiStreamResponse(List<String> conversation, String model, Consumer<String> tokenConsumer, Consumer<String> reasoningConsumer, Runnable onComplete, Consumer<Exception> onError) {
-        if (openAiClient.get() == null) {
-            return () -> {
-            };
-        }
         String modelToUse = (model != null && !model.isEmpty()) ? model : this.model;
 
         ChatCompletionCreateParams.Builder paramsBuilder = ChatCompletionCreateParams.builder()
@@ -358,10 +356,6 @@ public class DeepseekAiService implements AiService {
     }
 
     private Runnable generateAnthropicStreamResponse(List<String> conversation, String model, Consumer<String> tokenConsumer, Runnable onComplete, Consumer<Exception> onError) {
-        if (anthropicClient.get() == null) {
-            return () -> {
-            };
-        }
         String modelToUse = (model != null && !model.isEmpty()) ? model : this.model;
 
         MessageCreateParams.Builder paramsBuilder = MessageCreateParams.builder()
