@@ -233,6 +233,8 @@ final class FieldComboRenderer<T> extends DefaultListCellRenderer {
     FieldComboRenderer(Function<T, String> labeler, JComboBox<?> comboBox) {
         this.labeler = labeler;
         this.comboBox = comboBox;
+        // Labels can hold names the user typed, which must show as they are.
+        putClientProperty("html.disable", Boolean.TRUE);
     }
 
     @Override

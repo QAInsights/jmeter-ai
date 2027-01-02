@@ -2,7 +2,6 @@ package org.qainsights.jmeter.ai.gui;
 
 import java.awt.Component;
 import java.awt.Container;
-import java.awt.GraphicsEnvironment;
 import java.awt.event.KeyEvent;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -26,7 +25,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.mockito.Mockito.mockStatic;
 
 /** The Custom pets list in Settings. */
@@ -125,7 +123,6 @@ class CustomPetsPanelTest {
 
     @Test
     void should_openTheSite_when_createIsClickedOrEnterIsPressed() throws Exception {
-        assumeFalse(GraphicsEnvironment.isHeadless());
         PetFixture.onEdt(() -> {
             CustomPetsPanel panel = new CustomPetsPanel(null, pets.properties, () -> { }, pet -> true);
             AbstractButton create = button(panel, CREATE);

@@ -1,10 +1,15 @@
 package org.qainsights.jmeter.ai.gui;
 
+import java.awt.Component;
+import java.awt.Container;
 import java.awt.GraphicsEnvironment;
+import java.awt.event.KeyEvent;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.Callable;
 import java.util.concurrent.TimeUnit;
+import javax.swing.JButton;
+import javax.swing.SwingUtilities;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -14,6 +19,7 @@ import org.qainsights.jmeter.ai.pet.PetAnimator;
 import org.qainsights.jmeter.ai.pet.PetBootstrap;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -137,6 +143,37 @@ class CustomPetDialogTest {
             assertTrue(System.nanoTime() < deadline, "the preview did not change in time");
             Thread.sleep(20);
         }
+    }
+
+    @Test
+    void should_discardTheEdits_when_enterIsPressedOnCancel() throws Exception {
+        String path = pets.atlas("hex.png");
+        PetFixture.onEdt(() -> {
+            CustomPetDialog dialog = CustomPetDialog.forNew(null, pets.properties, "custom");
+            dialog.fileInput().setText(path);
+            JButton cancel = cancelButton(dialog.getContentPane());
+            for (int id : new int[]{KeyEvent.KEY_PRESSED, KeyEvent.KEY_RELEASED}) {
+                SwingUtilities.processKeyBindings(new KeyEvent(
+                        cancel, id, System.currentTimeMillis(), 0, KeyEvent.VK_ENTER, '\n'));
+            }
+            assertFalse(dialog.isDisplayable());
+            assertNull(dialog.saved());
+            return null;
+        });
+        assertNull(pets.live("jmeter.pet.custom.path"));
+    }
+
+    private static JButton cancelButton(Container root) {
+        for (Component child : root.getComponents()) {
+            if (child instanceof JButton button && "Cancel".equals(button.getText())) {
+                return button;
+            }
+            JButton nested = child instanceof Container container ? cancelButton(container) : null;
+            if (nested != null) {
+                return nested;
+            }
+        }
+        return null;
     }
 
     @Test
