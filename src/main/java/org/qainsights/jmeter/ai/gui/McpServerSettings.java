@@ -121,7 +121,7 @@ final class McpServerSettings {
                         "port number network listen 7397", new DsField(port)),
                 new SettingsDialog.Setting(SettingsDialog.Section.MCP_SERVER, "Client setup",
                         "Copy the connection details for your AI client, including the token.",
-                        "claude code grok build cursor vscode copilot devin windsurf chatgpt codex config setup copy token",
+                        "claude code grok build cursor vscode github copilot devin windsurf chatgpt codex config setup copy token",
                         SettingsDialog.button("Client setup…", () -> McpServerMenuItem.showDialogFor(dialog))));
     }
 
