@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -16,6 +17,7 @@ import org.apache.jmeter.control.LoopController;
 import org.apache.jmeter.gui.tree.JMeterTreeNode;
 import org.apache.jmeter.protocol.http.control.Header;
 import org.apache.jmeter.protocol.http.control.HeaderManager;
+import org.apache.jmeter.protocol.http.sampler.HTTPSamplerBase;
 import org.apache.jmeter.protocol.http.sampler.HTTPSamplerProxy;
 import org.apache.jmeter.protocol.java.sampler.JSR223Sampler;
 import org.apache.jmeter.protocol.java.sampler.JavaSampler;
@@ -28,6 +30,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanChangeSet;
 import org.qainsights.jmeter.ai.agent.jmeter.PlanEditProposal;
 import org.qainsights.jmeter.ai.agent.jmeter.TestRunSummary;
+import org.qainsights.jmeter.ai.agent.tool.ToolExecutor;
 import org.qainsights.jmeter.ai.agent.tool.ToolRegistry;
 import org.qainsights.jmeter.ai.agent.tool.ToolResult;
 
@@ -144,6 +147,27 @@ class HeadlessPlanSessionTest {
         assertFalse(snapshot.at("/root/children/0/children/0/warning").asBoolean());
         assertEquals("Test Plan/Users/Get order",
                 session.searchJson("ORDERID").at("/ids/0").asText());
+    }
+
+    @Test
+    void updateElementPropertyAcceptsExplicitNullThroughTheWriteLock() {
+        HeadlessPlanSession session = new HeadlessPlanSession();
+        JMeterTreeNode plan = (JMeterTreeNode) session.root().getChildAt(0);
+        JMeterTreeNode group = insert(session, new ThreadGroup(), "Users", plan);
+        HTTPSamplerProxy request = new HTTPSamplerProxy();
+        request.setProperty(HTTPSamplerBase.DOMAIN, "example.test");
+        insert(session, request, "Request", group);
+        var executor = new ToolExecutor(session.createToolRegistry(null, null, null), Set.of(), null);
+        String toolName = "update_element_property";
+        var args = new HashMap<String, Object>(Map.of(
+                "element_id", "Test Plan/Users/Request", "property", HTTPSamplerBase.DOMAIN));
+
+        assertEquals(ToolExecutor.ERR_MISSING_PARAMETER, executor.execute(toolName, args).getErrorCode());
+        assertEquals("example.test", request.getDomain());
+        args.put("value", null);
+        ToolResult result = executor.execute(toolName, args);
+        assertTrue(result.isSuccess(), result.getMessage());
+        assertEquals("", request.getDomain());
     }
 
     @Test

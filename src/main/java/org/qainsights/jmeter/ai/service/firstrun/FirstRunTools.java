@@ -142,6 +142,11 @@ public final class FirstRunTools {
             }
 
             @Override
+            public boolean acceptsNullArgument(String parameter) {
+                return delegate.acceptsNullArgument(parameter);
+            }
+
+            @Override
             public ToolResult execute(Map<String, Object> arguments) {
                 if (AddElementHandler.ADD_ELEMENT.equals(spec.getName())) {
                     Object rawType = arguments == null ? null : arguments.get("element_type");

@@ -51,6 +51,11 @@ public final class FixTools {
                     }
 
                     @Override
+                    public boolean acceptsNullArgument(String parameter) {
+                        return tool.acceptsNullArgument(parameter);
+                    }
+
+                    @Override
                     public ToolResult execute(Map<String, Object> arguments) {
                         var result = new AtomicReference<ToolResult>();
                         EdtExecutor.swing().run(() -> {
