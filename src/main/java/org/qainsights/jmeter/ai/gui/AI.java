@@ -1,5 +1,6 @@
 package org.qainsights.jmeter.ai.gui;
 
+import java.awt.GraphicsEnvironment;
 import java.awt.event.ActionEvent;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
@@ -19,7 +20,10 @@ class AI extends AbstractAction {
     AI() {
         super(AiMenuItem.OPEN_LABEL);
         putValue(Action.ACTION_COMMAND_KEY, "ai");
-        putValue(Action.ACCELERATOR_KEY, FeatherWandToolbar.toggleKeyStroke());
+        // The headless daemon loads this class too, when it parameterizes a plan, and has no menu key to ask for.
+        if (!GraphicsEnvironment.isHeadless()) {
+            putValue(Action.ACCELERATOR_KEY, FeatherWandToolbar.toggleKeyStroke());
+        }
         putValue(Action.SMALL_ICON, AiMenuItem.getButtonIcon(16));
     }
 
