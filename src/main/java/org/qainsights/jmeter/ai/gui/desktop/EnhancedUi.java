@@ -158,7 +158,7 @@ public final class EnhancedUi {
         shortcuts.refreshTheme();
         var menu = frame.getJMenuBar();
         if (SystemInfo.isMacOS || Boolean.getBoolean("apple.laf.useScreenMenuBar")) {
-            MacAppearanceControls.install(frame.getContentPane(), menu, GuiPackage.getInstance().getMainToolbar(),
+            MacAppearanceControls.install(frame.getContentPane(), GuiPackage.getInstance().getMainToolbar(),
                     mode, palette, settings, toggle, shortcuts);
         } else {
             menu.add(Box.createHorizontalGlue());

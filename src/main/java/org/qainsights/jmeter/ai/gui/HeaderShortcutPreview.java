@@ -33,7 +33,7 @@ final class HeaderShortcutPreview extends JPanel {
 
     void refresh(HeaderShortcut.State state) {
         shortcuts = state.visible();
-        getAccessibleContext().setAccessibleName("Menu bar preview");
+        getAccessibleContext().setAccessibleName("Header preview");
         getAccessibleContext().setAccessibleDescription(shortcuts.isEmpty()
                 ? "No shortcuts enabled"
                 : shortcuts.stream().map(HeaderShortcut::title).collect(Collectors.joining(", ")));

@@ -22,9 +22,11 @@ import org.apache.jmeter.gui.GuiPackage;
 import org.apache.jmeter.gui.MainFrame;
 import org.apache.jmeter.gui.util.JMeterToolBar;
 import org.qainsights.jmeter.ai.chaos.ChaosRequest;
+import org.qainsights.jmeter.ai.claudecode.ClaudeCodeMenuItem;
 import org.qainsights.jmeter.ai.correlation.CorrelationReviewDialog;
 import org.qainsights.jmeter.ai.intellisense.CommandIntellisenseProvider;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
+import org.qainsights.jmeter.ai.param.ParameterizeThisMenu;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -385,6 +387,18 @@ final class CommandCenterController {
                 "Chaos Test", "", "Feather Wand",
                 "@chaos kubernetes fault injection sla", SettingsIcon.CHAOS,
                 () -> ChaosTestDialog.open(ChaosRequest.parse(""))));
+        list.add(CommandPalette.Command.featherWand(
+                "Record browser flow", "", "Feather Wand",
+                "recording recorder capture browser playwright", SettingsIcon.RECORD, AiMenuItem::openRecordSetup));
+        if (ParameterizeThisMenu.enabled()) {
+            list.add(CommandPalette.Command.featherWand(
+                    "Parameterize this", "", "Feather Wand",
+                    "@param parameter variable csv data", SettingsIcon.PARAMETERIZE, ParameterizeThisMenu::open));
+        }
+        list.add(CommandPalette.Command.featherWand(
+                "AI CLI Terminal", "", "Feather Wand",
+                "claude code codex opencode cli terminal shell", SettingsIcon.TERMINAL,
+                ClaudeCodeMenuItem::toggleTerminal));
         list.add(CommandPalette.Command.featherWand(
                 "MCP Server", "", "Feather Wand",
                 "mcp claude desktop cursor ide server", SettingsIcon.SERVER,

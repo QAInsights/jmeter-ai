@@ -61,6 +61,13 @@ public final class ParameterizeThisMenu {
                         AWTEvent.HIERARCHY_EVENT_MASK);
     }
 
+    /** True when {@link #open()} can work on the element selected in the tree. */
+    public static boolean available() {
+        GuiPackage gui = GuiPackage.getInstance();
+        return enabled() && gui != null && gui.getTreeListener() != null
+                && eligible(gui.getTreeListener().getCurrentNode());
+    }
+
     static boolean eligible(JMeterTreeNode node) {
         return node != null
                 && ParameterPlacement.threadGroupOf(node) != null

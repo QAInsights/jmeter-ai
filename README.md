@@ -228,7 +228,7 @@ docker run --rm -v "$PWD:/jmeter" qainsights/jmeter:5.6.3 -n -t test-plan.jmx -l
 
 **Prefer your own provider?** Connect a provider in JMeter:
 
-1. Install the plugin using one of the methods above, then open Feather Wand with the toolbar wand button, **Ctrl+Shift+A** (**⌘⇧A** on macOS), or **Run → AI**.
+1. Install the plugin using one of the methods above, then open Feather Wand with the toolbar wand button, **Ctrl+Shift+A** (**⌘⇧A** on macOS), or **Feather Wand > Open Feather Wand** in JMeter's menu bar. The **Feather Wand** menu holds every tool. Actions for one element or one result, such as **Extract this**, stay in the right-click menus.
 
    Use **Pop out** in the Feather Wand header or **Ctrl+Shift+D** (**⌘⇧D** on macOS) to move the panel into its own window. **Dock**, the same shortcut, or closing the window returns it to JMeter. The toolbar wand and **Ctrl+Shift+A** bring the floating window forward. JMeter remembers the window placement and size for the next time you open Feather Wand.
 
@@ -529,9 +529,9 @@ Enhanced UI restyles JMeter itself, not only the Feather Wand panel. It is off b
 
 <img src="./images/feather-wand-enhanced-ui.png" alt="JMeter with Enhanced UI in dark mode, showing tree search, the ramp-up preview and the Last run table" width="800">
 
-Click the wand at the top right of the JMeter window or enable **Enhanced UI** in Feather Wand Settings. On macOS, the wand sits at the right end of the toolbar above docked chat. You can also use **Options > Feather Wand > Enhanced UI** on macOS. Click the wand again to go back to your JMeter theme.
+Choose **Feather Wand > Enhanced UI** in JMeter's menu bar, or turn on **Enhanced UI** in Feather Wand Settings. Choose it again to go back to your JMeter theme.
 
-The moon or sun switches between light and dark. The palette opens **Appearance**, also available under **Options > Feather Wand** on macOS. The gear opens Feather Wand **Settings**, even when the chat panel is closed. Changes preview immediately in JMeter and Feather Wand. **Apply** saves them for future sessions. **Cancel**, Escape or closing the dialog restores your previous choices.
+The moon or sun at the top right of the JMeter window switches between light and dark. **Feather Wand > Appearance...** sets themes, fonts and zoom. The gear opens Feather Wand **Settings**, even when the chat panel is closed. Changes preview immediately in JMeter and Feather Wand. **Apply** saves them for future sessions. **Cancel**, Escape or closing the dialog restores your previous choices.
 
 **What you can change:**
 
@@ -560,7 +560,7 @@ Use **Cmd** instead of **Ctrl** on macOS. Your choices are saved in `user.proper
 
 ## ⌨️ Super Key
 
-Super Key is a command center for all of JMeter. Press **Ctrl+K** (**Cmd+K** on macOS) or **Ctrl+Shift+P** (**Cmd+Shift+P**), use the toolbar button, or choose **Search > Super Key**.
+Super Key is a command center for all of JMeter. Press **Ctrl+K** (**Cmd+K** on macOS) or **Ctrl+Shift+P** (**Cmd+Shift+P**), use the toolbar button, or choose **Feather Wand > Super Key**. If the separate Super Key plugin is installed, it keeps **Ctrl+K** (**Cmd+K**) and the menu leaves this entry out. **Ctrl+Shift+P** still opens the one in Feather Wand.
 
 | Type | To |
 | --- | --- |
@@ -637,7 +637,7 @@ A new core CSV Data Set Config is placed first in the enclosing Thread Group. De
 
 ### `@load` Details
 `@load` opens a local workload designer. It parses the command without an AI call or server connection, previews the thread ramp and steady hold, and applies reviewed values to an enabled Thread Group.
-Open it from **Run > Workload Designer...** or type `@load` in chat.
+Open it from **Feather Wand > Workload Designer...** or type `@load` in chat.
 
 <a id="workload-preflight"></a>
 
@@ -684,7 +684,7 @@ jmeter.ai.chaos.namespaces=staging
 **Run one:**
 
 1. Open the test plan that sends load to your app. Let its Thread Groups run longer than the chaos test.
-2. Choose **Run > Chaos Test...**, or type `@chaos 300 ms delay on payment for 2 min` in chat.
+2. Choose **Feather Wand > Chaos Test...**, or type `@chaos 300 ms delay on payment for 2 min` in chat.
 3. Pick the namespace, app, fault and number of pods.
 4. Set the SLA and the length of the warm-up, baseline, fault and recovery.
 5. Click **Review**. Check the cluster, the matching pods and the exact YAML, then click **Start chaos test**. This also starts the JMeter test.
@@ -1123,7 +1123,7 @@ Try these in the chat box with Agent Mode enabled and a Claude, OpenAI, Google G
 
 ### Dev Menu Items
 
-For isolated manual testing, Feather Wand adds dev menu items under **Run → AI Dev:** that exercise individual tools against the selected tree node without going through the agent loop. These are intended for development and debugging:
+For isolated manual testing, Feather Wand adds dev menu items, which start with **AI Dev:**, at the end of the **Feather Wand** menu that exercise individual tools against the selected tree node without going through the agent loop. These are intended for development and debugging:
 
 - **AI Dev: Test add_element**: prompt for type/name, add under selected node
 - **AI Dev: Test update_element_property**: prompt for property/value, update selected node
@@ -1162,7 +1162,7 @@ Feather Wand can run a [Model Context Protocol](https://modelcontextprotocol.io)
 
 ### Starting the server
 
-1. In JMeter, open **Run > Feather Wand MCP Server** and click **Start server**.
+1. In JMeter, open **Feather Wand > MCP Server...** and click **Start server**.
 2. To start it every time JMeter starts, add `jmeter.ai.mcp.server.enabled=true` to `user.properties`.
 3. The server listens on `http://127.0.0.1:7397/mcp`. Change the port with `jmeter.ai.mcp.server.port`.
 
@@ -1508,7 +1508,7 @@ Looping states play continuously; one-shot states play a fixed number of loops a
 
 </div>
 
-An embedded interactive terminal (JediTerm) that brings agentic AI CLIs directly into JMeter. The same terminal mark appears in the JMeter Run menu, toolbar, and terminal header.
+An embedded interactive terminal (JediTerm) that brings agentic AI CLIs directly into JMeter. The same terminal mark appears in the Feather Wand menu, toolbar, and terminal header.
 
 **Supported CLIs:** Claude Code · OpenAI Codex · OpenCode · Antigravity · Grok CLI
 

@@ -134,6 +134,6 @@ public final class HeaderShortcutMenu extends javax.swing.JPanel {
         }
         Window window = owner instanceof Window owned
                 ? owned : owner == null ? null : SwingUtilities.getWindowAncestor(owner);
-        SettingsLauncher.open(window, null, SettingsDialog.Section.HEADER_SHORTCUTS);
+        SettingsLauncher.open(window, null);
     }
 }

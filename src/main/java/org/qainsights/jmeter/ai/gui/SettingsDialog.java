@@ -85,7 +85,7 @@ final class SettingsDialog extends DsDialog {
     enum Section {
         INTERFACE("Interface", SettingsIcon.SCREEN, ""),
         HEADER_SHORTCUTS("Header shortcuts", SettingsIcon.HEADER_BAR,
-                "Choose which tools appear in the main JMeter menu bar and set their order. "
+                "Choose which tools appear at the top right of the JMeter window and set their order. "
                         + "Narrow windows move trailing tools into More."),
         CHAT("Chat", SettingsIcon.CHAT, ""),
         AGENT("Agent", SettingsIcon.AGENT, ""),
