@@ -107,6 +107,7 @@ import org.qainsights.jmeter.ai.gui.ds.DsPill;
 import org.qainsights.jmeter.ai.gui.ds.DsPopup;
 import org.qainsights.jmeter.ai.gui.ds.DsScrollPane;
 import org.qainsights.jmeter.ai.gui.ds.DsToast;
+import org.qainsights.jmeter.ai.gui.theme.TextRendering;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 import org.qainsights.jmeter.ai.intellisense.ElementMention;
@@ -2674,48 +2675,53 @@ final class PlanPeekPanel extends JPanel {
         return spans;
     }
 
-    private static void paintMatchHighlights(
-            Graphics2D g2, String text, String query, FontMetrics metrics, int startX, int y, int height) {
-        if (text == null || text.isEmpty() || query == null || query.isBlank()) {
-            return;
+    /**
+     * Paints one line with its search matches boxed. Text, boxes and matched-letter colors all come
+     * from one layout, so a box always sits on its letters and matched letters are drawn once (they
+     * used to be measured and drawn again on top, which drifted at Windows display scaling).
+     *
+     * @return the painted width
+     */
+    private static float paintHighlightedLine(
+            Graphics2D g2, String text, String query, Font font, Color foreground, int x, int height) {
+        if (text == null || text.isEmpty() || font == null) {
+            return 0f;
         }
         int offset = text.startsWith("\u200b") ? 1 : 0;
-        List<int[]> spans = findMatchSpans(text, query, offset);
-        if (spans.isEmpty()) {
-            return;
-        }
-        g2.setColor(matchHighlightColor());
-        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-        int rectY = Math.max(0, y);
-        int rectH = Math.max(1, height);
+        List<int[]> spans = query == null || query.isBlank() ? List.of() : findMatchSpans(text, query, offset);
+        java.util.BitSet matched = new java.util.BitSet();
         for (int[] span : spans) {
-            int x1 = startX + metrics.stringWidth(text.substring(offset, span[0]));
-            int w = metrics.stringWidth(text.substring(span[0], span[1]));
-            if (w > 0) {
-                g2.fill(new RoundRectangle2D.Float(x1 - 1f, rectY, w + 2f, rectH, 4f, 4f));
+            matched.set(span[0], span[1]);
+        }
+        // Matched letters only change color, never font, so the line measures the same with or
+        // without a search and the boxes below sit on the same letters that get recolored.
+        Color matchedForeground = ThemeColors.isDark() ? matchHighlightForeground() : foreground;
+        TextRendering.Line line = TextRendering.line(text, font, foreground, matched, font, matchedForeground);
+        if (line == null) {
+            return 0f;
+        }
+        FontMetrics metrics = g2.getFontMetrics(font);
+        int boxY = Math.max(0, (height - metrics.getHeight()) / 2);
+        if (!spans.isEmpty()) {
+            Graphics2D boxes = (Graphics2D) g2.create();
+            try {
+                boxes.setColor(matchHighlightColor());
+                boxes.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                for (int[] span : spans) {
+                    // Mixed-direction text can split one match into separate pieces on screen.
+                    for (java.awt.geom.Rectangle2D box : line.visualBoxes(span[0], span[1])) {
+                        if (box.getWidth() > 0) {
+                            boxes.fill(new RoundRectangle2D.Float((float) (x + box.getX()) - 1f, boxY,
+                                    (float) box.getWidth() + 2f, Math.max(1, metrics.getHeight()), 4f, 4f));
+                        }
+                    }
+                }
+            } finally {
+                boxes.dispose();
             }
         }
-    }
-
-    private static void paintMatchedTextOnHighlight(
-            Graphics2D g2, String text, String query, Font font, FontMetrics metrics, int startX, int baseline) {
-        if (!ThemeColors.isDark() || text == null || text.isEmpty() || query == null || query.isBlank()) {
-            return;
-        }
-        int offset = text.startsWith("\u200b") ? 1 : 0;
-        List<int[]> spans = findMatchSpans(text, query, offset);
-        if (spans.isEmpty()) {
-            return;
-        }
-        g2.setColor(matchHighlightForeground());
-        g2.setFont(font);
-        for (int[] span : spans) {
-            int x1 = startX + metrics.stringWidth(text.substring(offset, span[0]));
-            String match = text.substring(span[0], span[1]);
-            if (!match.isEmpty()) {
-                g2.drawString(match, x1, baseline);
-            }
-        }
+        line.draw(g2, x, (height - metrics.getHeight()) / 2f + metrics.getAscent());
+        return line.advance();
     }
 
     static final class StrikeLabel extends JLabel {
@@ -2743,45 +2749,48 @@ final class PlanPeekPanel extends JPanel {
             return highlightQuery;
         }
 
+        /**
+         * Sized for the width {@link #paintHighlightedLine} paints, which every name uses, with or
+         * without a search, so the name keeps its ending and does not shift as the query changes.
+         */
+        @Override
+        public Dimension getPreferredSize() {
+            Dimension base = super.getPreferredSize();
+            String text = getText();
+            if (isPreferredSizeSet() || text == null || text.isEmpty() || getFont() == null) {
+                return base;
+            }
+            int swingWidth = SwingUtilities.computeStringWidth(getFontMetrics(getFont()), text);
+            int layoutWidth = TextRendering.width(text, getFont());
+            return new Dimension(Math.max(0, base.width - swingWidth + layoutWidth), base.height);
+        }
+
         @Override
         protected void paintComponent(Graphics graphics) {
             String text = getText();
-            if (text != null && !text.isEmpty() && !highlightQuery.isEmpty()) {
-                Graphics2D hl = (Graphics2D) graphics.create();
-                try {
-                    Insets insets = getInsets();
-                    FontMetrics metrics = hl.getFontMetrics(getFont());
-                    int boxY = (getHeight() - metrics.getHeight()) / 2;
-                    paintMatchHighlights(hl, text, highlightQuery, metrics, insets.left, boxY, metrics.getHeight());
-                } finally {
-                    hl.dispose();
-                }
+            if (text == null || text.isEmpty()) {
+                super.paintComponent(graphics);
+                return;
             }
-            super.paintComponent(graphics);
-            if (ThemeColors.isDark() && text != null && !text.isEmpty() && !highlightQuery.isEmpty()) {
-                Graphics2D fg = (Graphics2D) graphics.create();
-                try {
-                    Insets insets = getInsets();
-                    FontMetrics metrics = fg.getFontMetrics(getFont());
-                    int baseline = (getHeight() - metrics.getHeight()) / 2 + metrics.getAscent();
-                    paintMatchedTextOnHighlight(fg, text, highlightQuery, getFont(), metrics, insets.left, baseline);
-                } finally {
-                    fg.dispose();
+            Graphics2D g2 = (Graphics2D) graphics.create();
+            try {
+                Insets insets = getInsets();
+                // Paint the line once from a single layout (see paintHighlightedLine), search or not.
+                if (isOpaque()) {
+                    g2.setColor(getBackground());
+                    g2.fillRect(0, 0, getWidth(), getHeight());
                 }
-            }
-            if (strikethrough && text != null && !text.isEmpty()) {
-                Graphics2D line = (Graphics2D) graphics.create();
-                try {
-                    line.setColor(getForeground());
-                    Insets insets = getInsets();
-                    FontMetrics metrics = line.getFontMetrics(getFont());
+                float width = paintHighlightedLine(g2, text, highlightQuery, getFont(), getForeground(),
+                        insets.left, getHeight());
+                if (strikethrough) {
+                    g2.setColor(getForeground());
+                    FontMetrics metrics = g2.getFontMetrics(getFont());
                     int y = (getHeight() - metrics.getHeight()) / 2
                             + metrics.getAscent() - metrics.getDescent() / 3;
-                    line.drawLine(insets.left, y,
-                            insets.left + metrics.stringWidth(text), y);
-                } finally {
-                    line.dispose();
+                    g2.drawLine(insets.left, y, insets.left + Math.round(width), y);
                 }
+            } finally {
+                g2.dispose();
             }
         }
     }
@@ -2820,7 +2829,13 @@ final class PlanPeekPanel extends JPanel {
         @Override
         public Dimension getPreferredSize() {
             Dimension preferred = super.getPreferredSize();
-            return new Dimension(preferred.width, preferred.height);
+            if (isPreferredSizeSet() || fullText.isEmpty() || getFont() == null) {
+                return preferred;
+            }
+            // Reserve the width paintHighlightedLine paints, so a summary that fits is not ellipsized.
+            int swingWidth = SwingUtilities.computeStringWidth(getFontMetrics(getFont()), fullText);
+            int layoutWidth = TextRendering.width(fullText, getFont());
+            return new Dimension(Math.max(0, preferred.width - swingWidth + layoutWidth), preferred.height);
         }
 
         @Override
@@ -2838,46 +2853,38 @@ final class PlanPeekPanel extends JPanel {
             Graphics2D g2 = (Graphics2D) graphics.create();
             try {
                 Insets insets = getInsets();
-                FontMetrics metrics = g2.getFontMetrics(getFont());
                 int availableWidth = Math.max(0, getWidth() - insets.left - insets.right);
-                String display = ellipsize(fullText, metrics, availableWidth);
-                if (!display.isEmpty() && !highlightQuery.isEmpty()) {
-                    int boxY = (getHeight() - metrics.getHeight()) / 2;
-                    paintMatchHighlights(g2, display, highlightQuery, metrics, insets.left, boxY, metrics.getHeight());
-                }
-                int baseline = (getHeight() - metrics.getHeight()) / 2 + metrics.getAscent();
-                g2.setColor(getForeground());
-                g2.setFont(getFont());
-                g2.drawString(display, insets.left, baseline);
-                if (!display.isEmpty() && !highlightQuery.isEmpty()) {
-                    paintMatchedTextOnHighlight(
-                            g2, display, highlightQuery, getFont(), metrics, insets.left, baseline);
-                }
+                String display = ellipsize(fullText, getFont(), availableWidth);
+                float width = paintHighlightedLine(g2, display, highlightQuery, getFont(), getForeground(),
+                        insets.left, getHeight());
                 if (underline && !display.isEmpty()) {
-                    int underlineY = baseline + 1;
-                    g2.drawLine(insets.left, underlineY, insets.left + metrics.stringWidth(display), underlineY);
+                    FontMetrics metrics = g2.getFontMetrics(getFont());
+                    int underlineY = (getHeight() - metrics.getHeight()) / 2 + metrics.getAscent() + 1;
+                    g2.setColor(getForeground());
+                    g2.drawLine(insets.left, underlineY, insets.left + Math.round(width), underlineY);
                 }
             } finally {
                 g2.dispose();
             }
         }
 
-        private static String ellipsize(String text, FontMetrics metrics, int availableWidth) {
+        /** Cuts the text to fit, measured the way {@link #paintHighlightedLine} paints it. */
+        private static String ellipsize(String text, Font font, int availableWidth) {
             if (text.isEmpty() || availableWidth <= 0) {
                 return "";
             }
-            if (metrics.stringWidth(text) <= availableWidth) {
+            if (TextRendering.width(text, font) <= availableWidth) {
                 return text;
             }
-            String ellipsis = "…";
-            if (metrics.stringWidth(ellipsis) > availableWidth) {
+            String ellipsis = "\u2026";
+            if (TextRendering.width(ellipsis, font) > availableWidth) {
                 return "";
             }
             int low = 0;
             int high = text.length();
             while (low < high) {
                 int middle = (low + high + 1) / 2;
-                if (metrics.stringWidth(text.substring(0, middle) + ellipsis) <= availableWidth) {
+                if (TextRendering.width(text.substring(0, middle) + ellipsis, font) <= availableWidth) {
                     low = middle;
                 } else {
                     high = middle - 1;

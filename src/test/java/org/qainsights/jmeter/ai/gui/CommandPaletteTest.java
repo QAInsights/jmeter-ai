@@ -115,9 +115,69 @@ class CommandPaletteTest {
         });
     }
 
+    @Test
+    void highlightedTitleSizesToThePaintedLineAndNeverHighlightsSpaces() {
+        var label = new CommandPalette.HighlightedLabel();
+        label.setFont(new java.awt.Font(java.awt.Font.SANS_SERIF, java.awt.Font.PLAIN, 14));
+        label.setText("GraphQL HTTP Request");
+        java.util.BitSet match = new java.util.BitSet();
+        match.set(8, 14); // "HTTP R", the prefix match for "http r"
+        label.setHighlightPositions(match);
+
+        java.util.BitSet expected = new java.util.BitSet();
+        expected.set(8, 12);
+        expected.set(13);
+        assertEquals(expected, label.highlightPositions(), "the space between HTTP and R is not a match");
+
+        var layout = label.titleLayout();
+        assertEquals((int) Math.ceil(layout.advance()), label.getPreferredSize().width,
+                "preferred width must be the width that is painted");
+        double space = layout.layout().getLogicalHighlightShape(7, 8).getBounds2D().getWidth();
+        assertTrue(space > 1.0, "the space after GraphQL keeps its width, was " + space);
+    }
+
+    @Test
+    void fuzzyMatchesHighlightWordStartsAndSkipSpaces() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        SwingUtilities.invokeAndWait(() -> {
+            CommandPalette palette = new CommandPalette(null, List.of(
+                    command("HTTP Request"), command("HTTP Authorization Manager"), command("Start recorder")));
+            try {
+                var scroll = (javax.swing.JScrollPane) ((BorderLayout) palette.getContentPane().getLayout())
+                        .getLayoutComponent(BorderLayout.CENTER);
+                var list = (javax.swing.JList<?>) scroll.getViewport().getView();
+                list.setSize(600, 36);
+
+                palette.searchField().setText("http r");
+                assertEquals(positions(0, 1, 2, 3, 5), renderedLabel(list, 0).highlightPositions(),
+                        "HTTP and the R of Request, not the space between them");
+                assertEquals(positions(0, 1, 2, 3, 10), renderedLabel(list, 1).highlightPositions(),
+                        "HTTP and the r of Authorization, with no highlighted space");
+
+                palette.searchField().setText("sr");
+                assertEquals(positions(0, 6), renderedLabel(list, 0).highlightPositions(),
+                        "prefer the R that starts 'recorder' over the one inside 'Start'");
+            } finally {
+                palette.dispose();
+            }
+        });
+    }
+
+    private static java.util.BitSet positions(int... indexes) {
+        java.util.BitSet bits = new java.util.BitSet();
+        for (int index : indexes) {
+            bits.set(index);
+        }
+        return bits;
+    }
+
     private static <T> CommandPalette.HighlightedLabel renderedLabel(javax.swing.JList<T> list) {
+        return renderedLabel(list, 0);
+    }
+
+    private static <T> CommandPalette.HighlightedLabel renderedLabel(javax.swing.JList<T> list, int index) {
         var row = (javax.swing.JPanel) list.getCellRenderer().getListCellRendererComponent(
-                list, list.getModel().getElementAt(0), 0, true, false);
+                list, list.getModel().getElementAt(index), index, true, false);
         var label = (CommandPalette.HighlightedLabel) row.getComponent(0);
         assertSame(SettingsIcon.MODEL, label.getIcon());
         return label;

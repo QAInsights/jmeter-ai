@@ -79,6 +79,23 @@ import static org.mockito.Mockito.when;
 class PlanPeekPanelTest {
 
     @Test
+    void strikeLabelReservesTheWidthItPaintsDuringSearch() {
+        var label = new PlanPeekPanel.StrikeLabel();
+        java.awt.Font font = new java.awt.Font(java.awt.Font.SANS_SERIF, java.awt.Font.PLAIN, 14);
+        label.setFont(font);
+        String name = "Initialize eligibility: billing/fulfillment - 1";
+        label.setText(name);
+        int before = label.getPreferredSize().width;
+
+        label.setHighlightQuery("eligibility");
+        int during = label.getPreferredSize().width;
+
+        assertEquals(before, during, "starting a search must not resize the name");
+        assertTrue(during >= org.qainsights.jmeter.ai.gui.theme.TextRendering.width(name, font),
+                "the name's full painted width fits, so its ending is not clipped");
+    }
+
+    @Test
     void rendersCompactScreenshotsWhenRequested() throws Exception {
         String screenshots = System.getProperty("peek.compact.screenshots");
         if (screenshots == null) {

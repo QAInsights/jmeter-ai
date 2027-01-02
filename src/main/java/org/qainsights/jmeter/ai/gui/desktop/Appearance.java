@@ -116,23 +116,54 @@ record Appearance(boolean dark, Color accent, String family, int size, String ed
     }
 
     private Font font(String name, int points) {
-        return Fonts.CONTEXT.getFont(name, Font.PLAIN, scale(points));
+        return Fonts.CONTEXT.getFont(Fonts.family(name), Font.PLAIN, scale(points));
+    }
+
+    /**
+     * The family name a bundled interface font is registered under. The bundled copies carry their
+     * own names so that a copy of the same family installed on the machine (often Regular only)
+     * cannot replace them, and take away the bundled Bold. Settings and the font picker keep the
+     * public names. Source Sans 3 is renamed without "Source", which Adobe reserves under the OFL.
+     */
+    static String bundledFamily(String name) {
+        return switch (name) {
+            case "Inter", "Geist", "Google Sans" -> "FeatherWand " + name;
+            case "Source Sans 3" -> "FeatherWand Sans";
+            default -> name;
+        };
     }
 
     // Register only on first use. Swing's StyleContext provides composite font
     // fallback for localized menus and test plans that mix writing systems.
+    //
+    // Each interface family also ships a real Bold face. Java cannot pick a weight from a variable
+    // font and has no bold for a Regular-only family, so without it every bold label is smeared
+    // from Regular: heavier strokes with Regular spacing, which makes letters crowd together.
     private static final class Fonts {
         static final StyleContext CONTEXT = new StyleContext();
+        static final java.util.Set<String> AVAILABLE;
 
         static {
             var environment = GraphicsEnvironment.getLocalGraphicsEnvironment();
             for (String family : Stream.concat(INTERFACE_FONTS.stream(), EDITOR_FONTS.stream()).toList()) {
-                String path = "/org/qainsights/jmeter/ai/fonts/" + family.replace(" ", "") + ".ttf";
-                try (var stream = Appearance.class.getResourceAsStream(path)) {
-                    if (stream != null) environment.registerFont(Font.createFont(Font.TRUETYPE_FONT, stream));
-                } catch (IOException | java.awt.FontFormatException ignored) {
-                    // Swing falls back to the installed family or the platform default.
+                for (String face : List.of("", "-Bold")) {
+                    register(environment, "/org/qainsights/jmeter/ai/fonts/" + family.replace(" ", "") + face + ".ttf");
                 }
+            }
+            AVAILABLE = java.util.Set.of(environment.getAvailableFontFamilyNames(java.util.Locale.ROOT));
+        }
+
+        /** The bundled family, or the public name when the bundled file could not be registered. */
+        static String family(String name) {
+            String bundled = bundledFamily(name);
+            return AVAILABLE.contains(bundled) ? bundled : name;
+        }
+
+        private static void register(GraphicsEnvironment environment, String path) {
+            try (var stream = Appearance.class.getResourceAsStream(path)) {
+                if (stream != null) environment.registerFont(Font.createFont(Font.TRUETYPE_FONT, stream));
+            } catch (IOException | java.awt.FontFormatException ignored) {
+                // Fonts.family then falls back to an installed copy or the platform default.
             }
         }
     }

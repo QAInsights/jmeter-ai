@@ -707,22 +707,6 @@ final class CommandPalette extends JDialog {
     }
 
     private record Match(Command command, int score, BitSet positions) {
-        String displayTitle() {
-            String title = command.title();
-            if (positions.isEmpty()) {
-                return title;
-            }
-            StringBuilder html = new StringBuilder("<html>");
-            int start = 0;
-            for (int i = positions.nextSetBit(0); i >= 0; i = positions.nextSetBit(start)) {
-                html.append(WelcomeCardSpec.escapeHtml(title.substring(start, i)));
-                start = positions.nextClearBit(i);
-                html.append("<b><u>").append(WelcomeCardSpec.escapeHtml(title.substring(i, start)))
-                        .append("</u></b>");
-            }
-            html.append(WelcomeCardSpec.escapeHtml(title.substring(start)));
-            return html.append("</html>").toString().replace(" ", "&nbsp;");
-        }
     }
 
     private static List<Match> matchesIndexed(List<IndexedCommand> indexed, String query) {
@@ -839,14 +823,85 @@ final class CommandPalette extends JDialog {
             positions.set(first, first + needle.length());
             return 2;
         }
+        return fuzzyPositions(title, needle, positions) ? 3 : Integer.MAX_VALUE;
+    }
+
+    /**
+     * Letters-in-order match: every query letter, spaces included, appears in the title in order.
+     * Which titles match is decided by that plain left-to-right scan. The highlight then prefers
+     * letters that start words or continue the previous match, so "http r" marks the R of a later
+     * word instead of one buried mid-word when both work. Spaces are never highlighted.
+     */
+    private static boolean fuzzyPositions(String title, String needle, BitSet positions) {
+        BitSet greedy = new BitSet();
         int next = 0;
         for (int i = 0; i < title.length() && next < needle.length(); i++) {
             if (title.charAt(i) == needle.charAt(next)) {
-                positions.set(i);
+                greedy.set(i);
                 next++;
             }
         }
-        return next == needle.length() ? 3 : Integer.MAX_VALUE;
+        if (next < needle.length()) {
+            return false;
+        }
+        BitSet preferred = preferredPositions(title, needle);
+        positions.or(preferred != null ? preferred : greedy);
+        for (int i = positions.nextSetBit(0); i >= 0; i = positions.nextSetBit(i + 1)) {
+            if (Character.isWhitespace(title.charAt(i))) {
+                positions.clear(i);
+            }
+        }
+        return true;
+    }
+
+    /** Query words in order, each at a word start, as a run, or letter by letter; null if that fails. */
+    private static BitSet preferredPositions(String title, String needle) {
+        BitSet found = new BitSet();
+        int from = 0;
+        for (String word : needle.trim().split("\\s+")) {
+            if (word.isEmpty()) {
+                continue;
+            }
+            int at = wordStart(title, word, from);
+            if (at < 0) {
+                at = title.indexOf(word, from);
+            }
+            if (at >= 0) {
+                found.set(at, at + word.length());
+                from = at + word.length();
+                continue;
+            }
+            int last = -2;
+            for (int k = 0; k < word.length(); k++) {
+                char c = word.charAt(k);
+                int pick = -1;
+                if (from < title.length() && title.charAt(from) == c && from == last + 1) {
+                    pick = from;
+                }
+                if (pick < 0) {
+                    pick = wordStart(title, String.valueOf(c), from);
+                }
+                if (pick < 0) {
+                    pick = title.indexOf(c, from);
+                }
+                if (pick < 0) {
+                    return null;
+                }
+                found.set(pick);
+                last = pick;
+                from = pick + 1;
+            }
+        }
+        return found.isEmpty() ? null : found;
+    }
+
+    private static int wordStart(String title, String word, int from) {
+        for (int at = title.indexOf(word, from); at >= 0; at = title.indexOf(word, at + 1)) {
+            if (at == 0 || !Character.isLetterOrDigit(title.charAt(at - 1))) {
+                return at;
+            }
+        }
+        return -1;
     }
 
     /**
@@ -1283,8 +1338,21 @@ final class CommandPalette extends JDialog {
         return new Dimension(isDisplayable() && getWidth() > 0 ? getWidth() : scaledWidth, size.height);
     }
 
+    /**
+     * Row title that paints the whole line as one laid-out line (TextRendering.Line), with matched
+     * letters in bold accent. Painting the highlighted and plain parts separately, each at a width
+     * measured beforehand, put every later part in the wrong place (spaces vanished and gaps opened
+     * after highlights), so the width used for layout is now the width that gets painted.
+     */
     static final class HighlightedLabel extends JLabel {
         private BitSet highlightPositions = new BitSet();
+        private org.qainsights.jmeter.ai.gui.theme.TextRendering.Line cachedLayout;
+        private String cachedText;
+        private java.awt.Font cachedFont;
+        private Color cachedForeground;
+        private Color cachedAccent;
+        private BitSet cachedPositions;
+        private Object cachedAntialiasing;
 
         HighlightedLabel() {
             // Never parse HTML in row titles (prevents BasicHTML glyph overlap and XSS on untrusted plan names).
@@ -1292,119 +1360,109 @@ final class CommandPalette extends JDialog {
         }
 
         void setHighlightPositions(BitSet positions) {
-            this.highlightPositions = positions == null ? new BitSet() : (BitSet) positions.clone();
+            BitSet next = positions == null ? new BitSet() : (BitSet) positions.clone();
+            String text = getText();
+            if (text != null) {
+                // Spaces carry no match, and a bold space only changes the word gap.
+                for (int i = next.nextSetBit(0); i >= 0 && i < text.length(); i = next.nextSetBit(i + 1)) {
+                    if (Character.isWhitespace(text.charAt(i))) {
+                        next.clear(i);
+                    }
+                }
+            }
+            this.highlightPositions = next;
         }
 
         BitSet highlightPositions() {
             return (BitSet) highlightPositions.clone();
         }
 
+        /** The laid-out title, or {@code null} for an empty one. Shared by sizing and painting. */
+        org.qainsights.jmeter.ai.gui.theme.TextRendering.Line titleLayout() {
+            String text = getText();
+            if (text == null || text.isEmpty() || getFont() == null) {
+                return null;
+            }
+            java.awt.Font font = getFont();
+            Color foreground = getForeground();
+            Color accent = ThemeColors.accent();
+            Object antialiasing = org.qainsights.jmeter.ai.gui.theme.TextRendering.desktopTextAntialiasing();
+            if (cachedLayout != null && text.equals(cachedText) && font.equals(cachedFont)
+                    && java.util.Objects.equals(foreground, cachedForeground)
+                    && java.util.Objects.equals(accent, cachedAccent)
+                    && highlightPositions.equals(cachedPositions) && antialiasing == cachedAntialiasing) {
+                return cachedLayout;
+            }
+            java.awt.Font bold = font.deriveFont(java.awt.Font.BOLD);
+            cachedLayout = org.qainsights.jmeter.ai.gui.theme.TextRendering.line(
+                    text, font, foreground, highlightPositions, bold, accent);
+            cachedText = text;
+            cachedFont = font;
+            cachedForeground = foreground;
+            cachedAccent = accent;
+            cachedPositions = (BitSet) highlightPositions.clone();
+            cachedAntialiasing = antialiasing;
+            return cachedLayout;
+        }
+
         @Override
         public Dimension getPreferredSize() {
             Dimension base = super.getPreferredSize();
-            String text = getText();
-            if (text == null || text.isEmpty() || highlightPositions.isEmpty()) {
+            if (isPreferredSizeSet()) {
                 return base;
             }
-            java.awt.Font plainFont = getFont();
-            java.awt.Font boldFont = plainFont.deriveFont(java.awt.Font.BOLD);
-            java.awt.FontMetrics plainFm = getFontMetrics(plainFont);
-            java.awt.FontMetrics boldFm = getFontMetrics(boldFont);
-            int extra = 0;
-            int len = text.length();
-            int i = 0;
-            while (i < len) {
-                boolean hl = highlightPositions.get(i);
-                int j = i + 1;
-                while (j < len && highlightPositions.get(j) == hl) {
-                    j++;
-                }
-                if (hl) {
-                    String run = text.substring(i, j);
-                    extra += Math.max(0, boldFm.stringWidth(run) - plainFm.stringWidth(run));
-                }
-                i = j;
+            String text = getText();
+            org.qainsights.jmeter.ai.gui.theme.TextRendering.Line layout = titleLayout();
+            if (layout == null) {
+                return base;
             }
-            return new Dimension(base.width + extra, base.height);
+            // Swap Swing's plain text width for the width that is actually painted.
+            int swingWidth = SwingUtilities.computeStringWidth(getFontMetrics(getFont()), text);
+            int paintedWidth = (int) Math.ceil(layout.advance());
+            return new Dimension(Math.max(0, base.width - swingWidth + paintedWidth), base.height);
         }
 
         @Override
         protected void paintComponent(java.awt.Graphics g) {
             String text = getText();
-            if (text == null || text.isEmpty() || highlightPositions.isEmpty()) {
+            org.qainsights.jmeter.ai.gui.theme.TextRendering.Line layout = titleLayout();
+            if (layout == null || getHorizontalAlignment() == CENTER || getHorizontalAlignment() == RIGHT
+                    || getHorizontalAlignment() == TRAILING) {
                 super.paintComponent(g);
                 return;
             }
+            java.awt.Insets insets = getInsets();
+            java.awt.Rectangle viewR = new java.awt.Rectangle(
+                    insets.left, insets.top,
+                    Math.max(0, getWidth() - insets.left - insets.right),
+                    Math.max(0, getHeight() - insets.top - insets.bottom));
+            java.awt.Rectangle iconR = new java.awt.Rectangle();
+            java.awt.Rectangle textR = new java.awt.Rectangle();
+            java.awt.FontMetrics fm = getFontMetrics(getFont());
+            SwingUtilities.layoutCompoundLabel(
+                    this, fm, text, getIcon(),
+                    getVerticalAlignment(), getHorizontalAlignment(),
+                    getVerticalTextPosition(), getHorizontalTextPosition(),
+                    viewR, iconR, textR, getIconTextGap());
+
+            // Too long for the row: let Swing draw its single-line ellipsis instead.
+            float available = viewR.x + viewR.width - textR.x;
+            if (layout.advance() > available + 0.5f) {
+                super.paintComponent(g);
+                return;
+            }
+
             java.awt.Graphics2D g2 = (java.awt.Graphics2D) g.create();
             try {
                 if (isOpaque()) {
                     g2.setColor(getBackground());
                     g2.fillRect(0, 0, getWidth(), getHeight());
                 }
-                java.awt.Insets insets = getInsets();
-                java.awt.Rectangle viewR = new java.awt.Rectangle(
-                        insets.left, insets.top,
-                        Math.max(0, getWidth() - insets.left - insets.right),
-                        Math.max(0, getHeight() - insets.top - insets.bottom));
-                java.awt.Rectangle iconR = new java.awt.Rectangle();
-                java.awt.Rectangle textR = new java.awt.Rectangle();
-
-                java.awt.Font plainFont = getFont();
-                java.awt.Font boldFont = plainFont.deriveFont(java.awt.Font.BOLD);
-                java.awt.FontMetrics plainFm = g2.getFontMetrics(plainFont);
-                java.awt.FontMetrics boldFm = g2.getFontMetrics(boldFont);
-
-                String clipped = SwingUtilities.layoutCompoundLabel(
-                        this, plainFm, text, getIcon(),
-                        getVerticalAlignment(), getHorizontalAlignment(),
-                        getVerticalTextPosition(), getHorizontalTextPosition(),
-                        viewR, iconR, textR, getIconTextGap());
-
-                // If Swing truncated the label with an ellipsis or the bold text won't fit, fall back cleanly.
-                if (!clipped.equals(text) || getPreferredSize().width > getWidth()) {
-                    g2.dispose();
-                    super.paintComponent(g);
-                    return;
-                }
-
                 if (getIcon() != null) {
                     getIcon().paintIcon(this, g2, iconR.x, iconR.y);
                 }
-
-                Object desktopHints = java.awt.Toolkit.getDefaultToolkit().getDesktopProperty("awt.font.desktophints");
-                if (desktopHints instanceof java.util.Map<?, ?> hints) {
-                    g2.addRenderingHints(hints);
-                } else {
-                    g2.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING,
-                            java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
-                }
-
-                int x = textR.x;
-                int baselineY = textR.y + plainFm.getAscent();
-                Color normalColor = getForeground();
-                Color accentColor = ThemeColors.accent();
-                int len = text.length();
-                int i = 0;
-                while (i < len) {
-                    boolean hl = highlightPositions.get(i);
-                    int j = i + 1;
-                    while (j < len && highlightPositions.get(j) == hl) {
-                        j++;
-                    }
-                    String run = text.substring(i, j);
-                    if (hl) {
-                        g2.setFont(boldFont);
-                        g2.setColor(accentColor);
-                        g2.drawString(run, x, baselineY);
-                        x += boldFm.stringWidth(run);
-                    } else {
-                        g2.setFont(plainFont);
-                        g2.setColor(normalColor);
-                        g2.drawString(run, x, baselineY);
-                        x += plainFm.stringWidth(run);
-                    }
-                    i = j;
-                }
+                // Same baseline Swing uses for plain labels, so highlighted and plain rows line up.
+                layout.draw(g2, textR.x, textR.y + fm.getAscent());
             } finally {
                 g2.dispose();
             }
