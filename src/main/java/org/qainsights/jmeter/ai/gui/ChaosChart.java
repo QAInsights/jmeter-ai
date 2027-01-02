@@ -204,9 +204,9 @@ final class ChaosChart extends JPanel {
         }
         if (fitLive) {
             double active = Math.max(elapsed, lastIntervalEnd());
-            // Keep a modest lead ahead of live data so the curve breathes without wasting the right side.
+            // Keep a modest lead ahead of live data without clipping intervals past planned duration.
             double padded = Math.max(30.0, active * 1.12);
-            return Math.min(planned, Math.max(active, padded));
+            return Math.max(active, Math.min(planned, padded));
         }
         return Math.max(planned, elapsed);
     }
@@ -561,13 +561,15 @@ final class ChaosChart extends JPanel {
                                 double maxErrorPct, double slaErrorPct) {
         g.setFont(monoFont);
         if (collapsed) {
-            double ribbonY = plotBottom - errorBandH;
-            g.setColor(ThemeColors.successSoft());
-            g.fill(new Rectangle2D.Double(left, ribbonY, plotWidth, errorBandH));
-            g.setColor(ThemeColors.success());
-            String label = "0% errors";
-            drawRight(g, monoMetrics, label, (float) (left + plotWidth - 4),
-                    (float) (ribbonY + (errorBandH + monoMetrics.getAscent()) / 2.0 - 1));
+            if (!timeline.isEmpty()) {
+                double ribbonY = plotBottom - errorBandH;
+                g.setColor(ThemeColors.successSoft());
+                g.fill(new Rectangle2D.Double(left, ribbonY, plotWidth, errorBandH));
+                g.setColor(ThemeColors.success());
+                String label = "0% errors";
+                drawRight(g, monoMetrics, label, (float) (left + plotWidth - 4),
+                        (float) (ribbonY + (errorBandH + monoMetrics.getAscent()) / 2.0 - 1));
+            }
             g.setColor(ThemeColors.separator());
             g.setStroke(new BasicStroke(1f));
             g.draw(new Line2D.Double(left, plotBottom + 0.5, left + plotWidth, plotBottom + 0.5));

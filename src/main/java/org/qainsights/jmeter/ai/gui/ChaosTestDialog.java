@@ -184,7 +184,8 @@ final class ChaosTestDialog extends DsDialog {
     private final DsButton retry = new DsButton("Retry cleanup", DsButton.Kind.DANGER).compact();
 
     private final PropertyChangeListener lafListener = event -> {
-        if ("lookAndFeel".equals(event.getPropertyName())) {
+        String name = event.getPropertyName();
+        if ("lookAndFeel".equals(name) || "FeatherWand.zoom".equals(name)) {
             SwingUtilities.invokeLater(this::refreshTheme);
         }
     };
@@ -287,6 +288,7 @@ final class ChaosTestDialog extends DsDialog {
         setLocationRelativeTo(owner);
 
         UIManager.addPropertyChangeListener(lafListener);
+        UIManager.getDefaults().addPropertyChangeListener(lafListener);
         lafListenerRegistered = true;
     }
 
@@ -546,10 +548,19 @@ final class ChaosTestDialog extends DsDialog {
         if (!adoptSettings()) {
             return;
         }
+        String previous = context;
         setClusterProbing("Checking cluster\u2026");
         ask(mesh::currentContext, name -> {
+            boolean changed = !previous.isEmpty() && !previous.equals(name);
             context = name;
             setClusterConnected(name);
+            if (changed && reviewed != null) {
+                reviewed = null;
+                if (view == View.REVIEW) {
+                    show(View.SETUP);
+                    say("Cluster context changed to '" + name + "'. Review the plan again before starting.");
+                }
+            }
             loadApps();
         });
     }
@@ -574,6 +585,7 @@ final class ChaosTestDialog extends DsDialog {
     private <T> void ask(Supplier<T> call, Consumer<T> onAnswer) {
         int mine = ++request;
         review.setEnabled(false);
+        start.setEnabled(false);
         refreshClusterBtn.setEnabled(false);
         cluster.execute(() -> {
             T answer = null;
@@ -595,6 +607,7 @@ final class ChaosTestDialog extends DsDialog {
                 probingCluster = false;
                 syncSpinnerTimer();
                 review.setEnabled(true);
+                start.setEnabled(reviewed != null);
                 refreshClusterBtn.setEnabled(!running());
                 if (failure == null) {
                     onAnswer.accept(result);
@@ -1124,42 +1137,55 @@ final class ChaosTestDialog extends DsDialog {
         grid.setAlignmentX(LEFT_ALIGNMENT);
 
         ChaosPlan plan = reviewed.plan();
-        List<Interval> timeline = test.load().timeline();
-        long peakP95 = timeline.stream().mapToLong(Interval::p95Millis).max().orElse(0);
-        double peakErr = timeline.stream().mapToDouble(i -> i.errorRate() * 100.0).max().orElse(0.0);
+        List<ChaosTest.Step> steps = test.steps();
+        long peakFaultP95 = steps.stream()
+                .map(s -> s.run().phase(RunPhase.FAULT))
+                .flatMap(Optional::stream)
+                .map(p -> p.requests().percentiles())
+                .flatMap(Optional::stream)
+                .mapToLong(p -> p.p95Millis())
+                .max().orElse(0L);
+        double peakFaultErr = steps.stream()
+                .map(s -> s.run().phase(RunPhase.FAULT))
+                .flatMap(Optional::stream)
+                .mapToDouble(p -> p.requests().errorRate() * 100.0)
+                .max().orElse(0.0);
+        boolean hadFaultPhase = steps.stream().anyMatch(s -> s.run().phase(RunPhase.FAULT).isPresent());
 
         KpiTile first = new KpiTile(search != null ? "Safe ceiling" : "Baseline p95");
         if (search != null) {
-            Optional<String> held = test.steps().stream()
+            Optional<String> held = steps.stream()
                     .filter(s -> s.verdict().outcome() == ChaosVerdict.Outcome.PASSED)
                     .reduce((a, b) -> b)
                     .map(s -> s.plan().kind().level());
             first.set(held.orElse("None"), held.isPresent() ? "Highest passing level" : "Broke at first level",
                     held.isEmpty());
         } else {
-            long baseP95 = test.steps().isEmpty() ? 0
-                    : test.steps().get(0).run().phase(RunPhase.BASELINE)
+            long baseP95 = steps.isEmpty() ? 0
+                    : steps.get(0).run().phase(RunPhase.BASELINE)
                             .flatMap(p -> p.requests().percentiles())
                             .map(p -> p.p95Millis()).orElse(0L);
             first.set(baseP95 > 0 ? baseP95 + " ms" : "\u2014", "Healthy baseline", false);
         }
 
         KpiTile p95Tile = new KpiTile("Peak fault p95");
-        p95Tile.set(peakP95 > 0 ? peakP95 + " ms" : "\u2014",
-                "SLA \u2264 " + plan.sla().p95Millis() + " ms", peakP95 > plan.sla().p95Millis());
+        p95Tile.set(peakFaultP95 > 0 ? peakFaultP95 + " ms" : "\u2014",
+                "SLA \u2264 " + plan.sla().p95Millis() + " ms", peakFaultP95 > plan.sla().p95Millis());
 
-        KpiTile errTile = new KpiTile("Peak error rate");
-        errTile.set(ChaosVerdict.percent(peakErr),
+        KpiTile errTile = new KpiTile("Peak fault errors");
+        errTile.set(hadFaultPhase ? ChaosVerdict.percent(peakFaultErr) : "\u2014",
                 "SLA \u2264 " + ChaosVerdict.percent(plan.sla().maxErrorPercent()),
-                peakErr > plan.sla().maxErrorPercent());
+                hadFaultPhase && peakFaultErr > plan.sla().maxErrorPercent());
 
+        TreeSet<String> allAffectedPods = new TreeSet<>(result.affectedPods());
+        steps.forEach(s -> allAffectedPods.addAll(s.verdict().affectedPods()));
         KpiTile podsTile = new KpiTile("Pods affected");
-        int affected = result.affectedPods().size();
+        int affected = allAffectedPods.size();
         int matched = reviewed.pods().size();
         podsTile.set(affected + " of " + Math.max(affected, matched),
                 affected == 0 ? "No pod confirmed" : "Hover for pod names", false);
-        if (!result.affectedPods().isEmpty()) {
-            podsTile.setToolTipText(String.join(", ", new TreeSet<>(result.affectedPods())));
+        if (!allAffectedPods.isEmpty()) {
+            podsTile.setToolTipText(String.join(", ", allAffectedPods));
         }
 
         grid.add(first);
@@ -1169,6 +1195,39 @@ final class ChaosTestDialog extends DsDialog {
         return grid;
     }
 
+    /** Typed latency cell so Swing's RowSorter sorts numerically while rendering formatted text. */
+    record MetricCell(String text, long sortMillis) implements Comparable<MetricCell> {
+        static MetricCell of(Stats stats) {
+            long key = stats == null ? Long.MAX_VALUE
+                    : stats.percentiles().map(p -> p.p95Millis()).orElse(Long.MAX_VALUE - 1);
+            return new MetricCell(ChaosVerdict.describe(stats), key);
+        }
+
+        static MetricCell parse(String text) {
+            long key = Long.MAX_VALUE;
+            if (text != null) {
+                int ms = text.indexOf(" ms");
+                if (ms > 0) {
+                    try {
+                        key = Long.parseLong(text.substring(0, ms).trim());
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
+            }
+            return new MetricCell(text == null ? "" : text, key);
+        }
+
+        @Override
+        public int compareTo(MetricCell other) {
+            return Long.compare(this.sortMillis, other.sortMillis);
+        }
+
+        @Override
+        public String toString() {
+            return text;
+        }
+    }
+
     private static JComponent singleLevelTable(List<ChaosVerdict.Row> rows) {
         DefaultTableModel model = new DefaultTableModel(new Object[]{"Name", "Baseline p95", "Fault p95",
                 "Recovery p95", "During fault", "After fault"}, 0) {
@@ -1176,12 +1235,17 @@ final class ChaosTestDialog extends DsDialog {
             public boolean isCellEditable(int row, int column) {
                 return false;
             }
+
+            @Override
+            public Class<?> getColumnClass(int columnIndex) {
+                return (columnIndex >= 1 && columnIndex <= 3) ? MetricCell.class : String.class;
+            }
         };
         rows.forEach(row -> model.addRow(new Object[]{
                 row.name(),
-                ChaosVerdict.describe(row.baseline()),
-                ChaosVerdict.describe(row.fault()),
-                ChaosVerdict.describe(row.recovery()),
+                MetricCell.of(row.baseline()),
+                MetricCell.of(row.fault()),
+                MetricCell.of(row.recovery()),
                 ChaosVerdict.describe(row.duringFault()),
                 ChaosVerdict.describe(row.afterFault())
         }));
@@ -1202,7 +1266,7 @@ final class ChaosTestDialog extends DsDialog {
                 Stats stats = modelCol == 1 ? data.baseline() : modelCol == 2 ? data.fault() : data.recovery();
                 setHorizontalAlignment(SwingConstants.RIGHT);
                 setFont(UiTokens.mono(UIManager.getFont("Label.font"), -1f));
-                setForeground(selected ? ThemeColors.foreground() : ThemeColors.foreground());
+                setForeground(ThemeColors.foreground());
                 setToolTipText(statsTooltip(stats));
                 return this;
             }
@@ -1230,11 +1294,16 @@ final class ChaosTestDialog extends DsDialog {
             public boolean isCellEditable(int row, int column) {
                 return false;
             }
+
+            @Override
+            public Class<?> getColumnClass(int columnIndex) {
+                return columnIndex >= 2 ? MetricCell.class : String.class;
+            }
         };
         List<BreakingPoint.Line> lines = search.lines();
         lines.forEach(line -> {
-            List<Object> cells = new ArrayList<>(List.of(line.name(), line.breaksAt(), line.baseline()));
-            line.cells().forEach(cell -> cells.add(cell.text()));
+            List<Object> cells = new ArrayList<>(List.of(line.name(), line.breaksAt(), MetricCell.parse(line.baseline())));
+            line.cells().forEach(cell -> cells.add(MetricCell.parse(cell.text())));
             model.addRow(cells.toArray());
         });
         JTable table = DsTable.style(new JTable(model));
@@ -1263,7 +1332,7 @@ final class ChaosTestDialog extends DsDialog {
                 }
                 if (broke) {
                     setForeground(ThemeColors.error());
-                } else if (shown == 1 && ChaosVerdict.describe(ChaosSla.Result.MET).equals(value)) {
+                } else if (shown == 1 && ChaosVerdict.describe(ChaosSla.Result.MET).equals(text)) {
                     setForeground(ThemeColors.success());
                     setText("\u25cf " + text);
                 } else {
@@ -1433,6 +1502,7 @@ final class ChaosTestDialog extends DsDialog {
         copyResetTimer.stop();
         if (lafListenerRegistered) {
             UIManager.removePropertyChangeListener(lafListener);
+            UIManager.getDefaults().removePropertyChangeListener(lafListener);
             lafListenerRegistered = false;
         }
         cluster.shutdown();
@@ -1481,8 +1551,11 @@ final class ChaosTestDialog extends DsDialog {
             }
         }
         if (chart != null) {
+            chart.revalidate();
             chart.repaint();
         }
+        revalidate();
+        repaint();
     }
 
     private static JComponent gap() {

@@ -675,6 +675,7 @@ final class ChaosSetupPanel extends JPanel {
             }
         }
         if (selected == ChaosPreset.CPU && searching()) {
+            containerRow.add(containerCell, BorderLayout.CENTER);
             paramsHost.add(Box.createVerticalStrut(UiTokens.SPACE_2));
             paramsHost.add(containerRow);
         }
@@ -742,8 +743,11 @@ final class ChaosSetupPanel extends JPanel {
             prefix.setForeground(ThemeColors.secondaryText(ThemeColors.surface()));
             levelsPreviewRow.add(prefix);
             try {
-                ChaosLevels.Range range = new ChaosLevels.Range(
-                        parseInt(amount, 1), parseInt(step, 1), parseInt(highest, 1));
+                int max = selected.maxAmount();
+                int from = parseBoundedInt(amount, "First level", 1, max);
+                int by = parseBoundedInt(step, "Step", 1, max);
+                int to = parseBoundedInt(highest, "Up to", 1, max);
+                ChaosLevels.Range range = new ChaosLevels.Range(from, by, to);
                 List<Integer> values = range.amounts();
                 levelCount = values.size();
                 String unit = selected.unit();
@@ -783,12 +787,18 @@ final class ChaosSetupPanel extends JPanel {
         phasePreviewBar.setDurations(warmSec, baseSec, faultSec * levelCount, recSec * levelCount);
     }
 
-    private static int parseInt(JTextField field, int fallback) {
+    private static int parseBoundedInt(JTextField field, String name, int min, int max) {
+        String text = field.getText().trim();
+        long parsed;
         try {
-            return Integer.parseInt(field.getText().trim());
+            parsed = Long.parseLong(text);
         } catch (NumberFormatException e) {
-            return fallback;
+            throw new IllegalArgumentException(name + " needs a whole number", e);
         }
+        if (parsed < min || parsed > max) {
+            throw new IllegalArgumentException(name + " must be from " + min + " to " + max);
+        }
+        return (int) parsed;
     }
 
     private static long parseLong(JTextField field, long fallback) {

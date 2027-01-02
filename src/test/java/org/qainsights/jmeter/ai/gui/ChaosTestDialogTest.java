@@ -129,6 +129,28 @@ class ChaosTestDialogTest {
     }
 
     @Test
+    void metricCell_sortsNumericallyInsteadOfAlphabetically() {
+        ChaosTestDialog.MetricCell fast = ChaosTestDialog.MetricCell.parse("20 ms");
+        ChaosTestDialog.MetricCell slow = ChaosTestDialog.MetricCell.parse("100 ms, 2% errors");
+        ChaosTestDialog.MetricCell missing = ChaosTestDialog.MetricCell.parse("No samples");
+
+        assertTrue(fast.compareTo(slow) < 0, "20 ms must sort before 100 ms");
+        assertTrue(slow.compareTo(missing) < 0, "Measured p95 must sort before unmeasured cells");
+    }
+
+    @Test
+    void setup_cpuSearchKeepsContainerSelectorAttached() {
+        setup.usePreset(ChaosPreset.CPU);
+        setup.prefill(ChaosRequest.parse("@chaos find the breaking point for cpu load on payment up to 80%"));
+        List<DsField> fields = new ArrayList<>();
+        List<JLabel> labels = new ArrayList<>();
+        collect(setup, fields, labels);
+        boolean hasContainer = fields.stream()
+                .anyMatch(f -> "Container".equals(f.control().getAccessibleContext().getAccessibleName()));
+        assertTrue(hasContainer, "Container selector must remain attached in CPU breaking-point search");
+    }
+
+    @Test
     void dialog_usesChaosFeatureIconInHeader() throws Exception {
         Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
         SwingUtilities.invokeAndWait(() -> {

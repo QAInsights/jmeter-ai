@@ -98,6 +98,15 @@ class ChaosChartTest {
 
         chart.setFitLive(false);
         assertEquals(levels.total().toSeconds(), chart.plottedSeconds(), 0.1);
+
+        // Late intervals past planned duration (e.g. due to cluster waits) must never be clipped in Fit live.
+        chart.setFitLive(true);
+        List<Interval> extended = List.of(
+                new Interval(Duration.ofSeconds(10), Duration.ofSeconds(5), 200, 0, 160),
+                new Interval(Duration.ofSeconds(635), Duration.ofSeconds(5), 200, 2, 420));
+        chart.show(levels, extended, sampleRuns(origin), false);
+        assertTrue(chart.plottedSeconds() >= 640.0,
+                "Fit live must expand to cover late samples: got " + chart.plottedSeconds());
     }
 
     @Test
