@@ -62,12 +62,25 @@ class HeaderShortcutTest {
         }
     }
 
+    /** A header on which the person has turned everything on. */
+    private static HeaderShortcut.State allVisible() {
+        return HeaderShortcut.parse("", "none");
+    }
+
     @Test
-    void defaultsExposeEveryToolInTheDocumentedOrder() {
-        HeaderShortcut.State state = HeaderShortcut.State.defaults();
+    void newInstallShowsThreeToolsAndKeepsTheRestInOrder() {
+        HeaderShortcut.State state = HeaderShortcut.parse("", "");
+        assertEquals(HeaderShortcut.State.defaults(), state);
         assertEquals(List.of(HeaderShortcut.values()), state.order());
-        assertEquals(state.order(), state.visible());
-        assertTrue(state.hidden().isEmpty());
+        assertEquals(List.of(HeaderShortcut.WORKLOAD, HeaderShortcut.THEME, HeaderShortcut.SETTINGS),
+                state.visible());
+    }
+
+    @Test
+    void showingEverythingSurvivesARestart() throws Exception {
+        Path props = properties();
+        assertTrue(HeaderShortcut.save(null, props, allVisible()));
+        assertEquals(List.of(HeaderShortcut.values()), HeaderShortcut.load().visible());
     }
 
     @Test
@@ -90,7 +103,7 @@ class HeaderShortcutTest {
 
     @Test
     void moveAndHidePreserveTheOrderOfOtherTools() {
-        HeaderShortcut.State state = HeaderShortcut.State.defaults()
+        HeaderShortcut.State state = allVisible()
                 .move(0, 2)
                 .withVisibility(HeaderShortcut.CHAOS, false);
 
@@ -117,7 +130,7 @@ class HeaderShortcutTest {
     @Test
     void savedLayoutRoundTripsThroughUserProperties() throws Exception {
         Path props = properties();
-        HeaderShortcut.State saved = HeaderShortcut.State.defaults()
+        HeaderShortcut.State saved = allVisible()
                 .move(6, 0)
                 .withVisibility(HeaderShortcut.ENHANCED_UI, false)
                 .withVisibility(HeaderShortcut.THEME, false);
@@ -136,10 +149,10 @@ class HeaderShortcutTest {
     @Test
     void settingsEditorPersistsReorderingAndVisibility() throws Exception {
         Path props = properties();
-        assertTrue(HeaderShortcut.save(null, props, HeaderShortcut.State.defaults()));
+        assertTrue(HeaderShortcut.save(null, props, allVisible()));
         SettingsDialog.Setting setting = HeaderShortcutSettings.setting(null, props);
         HeaderShortcutSettings.Editor editor = (HeaderShortcutSettings.Editor) setting.footer();
-        assertEquals(HeaderShortcut.State.defaults(), editor.state());
+        assertEquals(allVisible(), editor.state());
 
         editor.move(HeaderShortcut.CLI, 2);
         assertEquals(List.of(
@@ -161,7 +174,7 @@ class HeaderShortcutTest {
     @Test
     void menuBarAndSettingsUseTheSameSizedIcons() throws Exception {
         Path props = properties();
-        assertTrue(HeaderShortcut.save(null, props, HeaderShortcut.State.defaults()));
+        assertTrue(HeaderShortcut.save(null, props, allVisible()));
         HeaderShortcutMenu menu = new HeaderShortcutMenu(null, () -> { });
         SettingsDialog.Setting setting = HeaderShortcutSettings.setting(null, props);
         HeaderShortcutSettings.Editor editor = (HeaderShortcutSettings.Editor) setting.footer();
@@ -179,7 +192,7 @@ class HeaderShortcutTest {
     void menuBarShowsExactlyTheEnabledToolsAndNeverStretches() throws Exception {
         Path props = properties();
         assertTrue(HeaderShortcut.save(null, props,
-                HeaderShortcut.State.defaults().withVisibility(HeaderShortcut.MCP, false)));
+                allVisible().withVisibility(HeaderShortcut.MCP, false)));
         SwingUtilities.invokeAndWait(() -> {
             HeaderShortcutMenu menu = new HeaderShortcutMenu(null, () -> { });
             assertEquals(HeaderShortcut.values().length - 1, menu.bar().visibleShortcutCount());
@@ -205,7 +218,7 @@ class HeaderShortcutTest {
         Object previousZoom = UIManager.get("FeatherWand.zoom");
         try {
             UIManager.put("FeatherWand.zoom", 100);
-            HeaderShortcutBar bar = new HeaderShortcutBar(ignored -> { }, HeaderShortcut.State.defaults());
+            HeaderShortcutBar bar = new HeaderShortcutBar(ignored -> { }, allVisible());
 
             assertEquals(8, bar.visibleShortcutCount());
             assertEquals(0, bar.overflowCount());
@@ -234,7 +247,7 @@ class HeaderShortcutTest {
     @Test
     void narrowMenuBarCompressesShortcutsInsteadOfPushingThemOffscreen() throws Exception {
         Path props = properties();
-        assertTrue(HeaderShortcut.save(null, props, HeaderShortcut.State.defaults()));
+        assertTrue(HeaderShortcut.save(null, props, allVisible()));
         SwingUtilities.invokeAndWait(() -> {
             HeaderShortcutMenu menu = new HeaderShortcutMenu(null, () -> { });
             javax.swing.JMenuBar bar = new javax.swing.JMenuBar();
@@ -273,11 +286,11 @@ class HeaderShortcutTest {
     @Test
     void draggingARowByItsTitleShowsWhereItWillLandAndSavesOnDrop() throws Exception {
         Path props = properties();
-        assertTrue(HeaderShortcut.save(null, props, HeaderShortcut.State.defaults()));
+        assertTrue(HeaderShortcut.save(null, props, allVisible()));
         SwingUtilities.invokeAndWait(() -> {
             HeaderShortcutSettings.Editor editor = laidOutEditor(props);
             javax.swing.JComponent row = editor.row(0);
-            javax.swing.JLabel title = titleLabel(row, "CLI");
+            javax.swing.JLabel title = titleLabel(row, "AI CLI Terminal");
 
             mouse(title, MouseEvent.MOUSE_PRESSED, 0);
             assertFalse(editor.dragList().isDragging(), "a click alone must not start a drag");
@@ -285,7 +298,7 @@ class HeaderShortcutTest {
 
             assertTrue(editor.dragList().isDragging());
             assertEquals(2, editor.dragList().getComponentZOrder(row), "the slot follows the pointer");
-            assertEquals(HeaderShortcut.State.defaults(), editor.state(), "nothing saved before the drop");
+            assertEquals(allVisible(), editor.state(), "nothing saved before the drop");
 
             mouse(title, MouseEvent.MOUSE_RELEASED, row.getHeight() * 2);
             assertFalse(editor.dragList().isDragging());
@@ -298,11 +311,11 @@ class HeaderShortcutTest {
     @Test
     void cancellingADragPutsTheRowBack() throws Exception {
         Path props = properties();
-        assertTrue(HeaderShortcut.save(null, props, HeaderShortcut.State.defaults()));
+        assertTrue(HeaderShortcut.save(null, props, allVisible()));
         SwingUtilities.invokeAndWait(() -> {
             HeaderShortcutSettings.Editor editor = laidOutEditor(props);
             javax.swing.JComponent row = editor.row(0);
-            javax.swing.JLabel title = titleLabel(row, "CLI");
+            javax.swing.JLabel title = titleLabel(row, "AI CLI Terminal");
 
             mouse(title, MouseEvent.MOUSE_PRESSED, 0);
             mouse(title, MouseEvent.MOUSE_DRAGGED, row.getHeight() * 3);
@@ -310,7 +323,7 @@ class HeaderShortcutTest {
             mouse(title, MouseEvent.MOUSE_RELEASED, row.getHeight() * 3);
 
             assertEquals(0, editor.dragList().getComponentZOrder(row));
-            assertEquals(HeaderShortcut.State.defaults(), editor.state());
+            assertEquals(allVisible(), editor.state());
         });
     }
 
@@ -321,7 +334,7 @@ class HeaderShortcutTest {
             javax.swing.JComponent row = laidOutEditor(props).row(0);
             javax.swing.JCheckBox checkbox = find(row, javax.swing.JCheckBox.class);
 
-            assertEquals(Cursor.MOVE_CURSOR, titleLabel(row, "CLI").getCursor().getType());
+            assertEquals(Cursor.MOVE_CURSOR, titleLabel(row, "AI CLI Terminal").getCursor().getType());
             assertEquals(Cursor.HAND_CURSOR, checkbox.getCursor().getType());
             assertEquals(Cursor.DEFAULT_CURSOR, checkbox.getParent().getCursor().getType());
         });
@@ -330,11 +343,11 @@ class HeaderShortcutTest {
     @Test
     void aShortDragDownKeepsTheRowInItsSlot() throws Exception {
         Path props = properties();
-        assertTrue(HeaderShortcut.save(null, props, HeaderShortcut.State.defaults()));
+        assertTrue(HeaderShortcut.save(null, props, allVisible()));
         SwingUtilities.invokeAndWait(() -> {
             HeaderShortcutSettings.Editor editor = laidOutEditor(props);
             javax.swing.JComponent row = editor.row(0);
-            javax.swing.JLabel title = titleLabel(row, "CLI");
+            javax.swing.JLabel title = titleLabel(row, "AI CLI Terminal");
             int next = editor.row(1).getHeight();
 
             mouse(title, MouseEvent.MOUSE_PRESSED, 0);
@@ -349,7 +362,7 @@ class HeaderShortcutTest {
     @Test
     void buttonsFollowTheUiZoom() throws Exception {
         Path props = properties();
-        assertTrue(HeaderShortcut.save(null, props, HeaderShortcut.State.defaults()));
+        assertTrue(HeaderShortcut.save(null, props, allVisible()));
         SwingUtilities.invokeAndWait(() -> {
             Object previous = UIManager.get("FeatherWand.zoom");
             try {
@@ -376,7 +389,7 @@ class HeaderShortcutTest {
     @Test
     void iconsAreRedrawnWhenTheLookAndFeelChanges() throws Exception {
         Path props = properties();
-        assertTrue(HeaderShortcut.save(null, props, HeaderShortcut.State.defaults()));
+        assertTrue(HeaderShortcut.save(null, props, allVisible()));
         SwingUtilities.invokeAndWait(() -> {
             HeaderShortcutMenu menu = new HeaderShortcutMenu(null, () -> { });
             javax.swing.Icon before = menu.iconFor(HeaderShortcut.CLI);
@@ -389,7 +402,7 @@ class HeaderShortcutTest {
     void previewUsesItsWholeWidthForMenusWhenNothingIsEnabled() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             HeaderShortcutPreview preview = new HeaderShortcutPreview();
-            HeaderShortcut.State none = HeaderShortcut.State.defaults();
+            HeaderShortcut.State none = allVisible();
             for (HeaderShortcut shortcut : HeaderShortcut.values()) {
                 none = none.withVisibility(shortcut, false);
             }

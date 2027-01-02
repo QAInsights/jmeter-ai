@@ -151,7 +151,7 @@ class AiMenuItemTest {
         AiMenuItem item = new AiMenuItem(parent);
 
         assertNotNull(item);
-        assertEquals("AI", item.getText());
+        assertEquals("Open Feather Wand", item.getText());
     }
 
     @Test

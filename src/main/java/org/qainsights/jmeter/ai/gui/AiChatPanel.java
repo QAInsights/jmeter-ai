@@ -2594,17 +2594,23 @@ public class AiChatPanel
             return;
         }
         Telemetry.record(TelemetryFeature.CHAT_STARTER_PICK);
-        if ("record_flow".equals(useCase.id())) {
-            if (recordingControl instanceof org.qainsights.jmeter.ai.record.RecordingControlPanel recPanel) {
-                recPanel.openSetupIfOff();
-                return;
-            }
-            if (recordingControl instanceof AbstractButton recordBtn) {
-                recordBtn.doClick();
-                return;
-            }
+        if ("record_flow".equals(useCase.id()) && openRecordSetup()) {
+            return;
         }
         loadPromptIntoComposer(useCase.prompt());
+    }
+
+    /** Opens recording setup, as the Record button does. */
+    boolean openRecordSetup() {
+        if (recordingControl instanceof org.qainsights.jmeter.ai.record.RecordingControlPanel recPanel) {
+            recPanel.openSetupIfOff();
+            return true;
+        }
+        if (recordingControl instanceof AbstractButton recordBtn) {
+            recordBtn.doClick();
+            return true;
+        }
+        return false;
     }
 
     public void prefillPrompt(String text) {

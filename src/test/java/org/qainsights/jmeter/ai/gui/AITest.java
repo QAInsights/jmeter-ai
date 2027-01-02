@@ -12,9 +12,9 @@ class AITest {
     void testAIActionProperties() {
         AI aiAction = new AI();
 
-        assertEquals("AI", aiAction.getValue(Action.NAME));
+        assertEquals("Open Feather Wand", aiAction.getValue(Action.NAME));
         assertEquals("ai", aiAction.getValue(Action.ACTION_COMMAND_KEY));
-        assertEquals(AI.AI, aiAction.getValue(Action.ACCELERATOR_KEY));
+        assertEquals(FeatherWandToolbar.toggleKeyStroke(), aiAction.getValue(Action.ACCELERATOR_KEY));
         assertNotNull(aiAction.getValue(Action.SMALL_ICON));
     }
 

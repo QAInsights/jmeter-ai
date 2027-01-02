@@ -21,6 +21,7 @@ import javax.swing.BoxLayout;
 import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JFileChooser;
 import javax.swing.JLabel;
+import javax.swing.JMenu;
 import javax.swing.JMenuItem;
 import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
@@ -204,39 +205,43 @@ class SessionMenuButton extends QuietButton {
             mcp.addActionListener(e -> actions.mcpServer().run());
             menu.add(mcp);
         }
+        JMenu help = new JMenu("Help");
+        help.setIcon(SettingsIcon.HELP);
         if (actions.help() != null) {
-            JMenuItem help = new JMenuItem("Help & docs", SettingsIcon.BOOK);
-            help.addActionListener(e -> actions.help().run());
-            menu.add(help);
+            JMenuItem docs = new JMenuItem("Documentation", SettingsIcon.BOOK);
+            docs.addActionListener(e -> actions.help().run());
+            help.add(docs);
         }
         JMenuItem shortcuts = new JMenuItem("Keyboard shortcuts", SettingsIcon.KEYBOARD);
-        shortcuts.addActionListener(e -> showShortcutsDialog());
-        menu.add(shortcuts);
+        shortcuts.addActionListener(e -> showShortcutsDialog(resolveOwnerWindow()));
+        help.add(shortcuts);
         if (actions.whatsNew() != null) {
             JMenuItem whatsNew = new JMenuItem("What's new", SettingsIcon.NEWS);
             whatsNew.addActionListener(e -> actions.whatsNew().run());
-            menu.add(whatsNew);
+            help.add(whatsNew);
         }
         if (actions.testimonial() != null || actions.donate() != null) {
-            menu.addSeparator();
+            help.addSeparator();
         }
         if (actions.testimonial() != null) {
             JMenuItem testimonial = new JMenuItem("Share a testimonial", SettingsIcon.QUOTE);
             testimonial.setToolTipText(
                     "Submit a testimonial to enter a raffle for a free 1-year JetBrains license.");
             testimonial.addActionListener(e -> actions.testimonial().run());
-            menu.add(testimonial);
+            help.add(testimonial);
         }
         if (actions.donate() != null) {
             JMenuItem donate = new JMenuItem("Support Feather Wand", SettingsIcon.HEART);
             donate.addActionListener(e -> actions.donate().run());
-            menu.add(donate);
+            help.add(donate);
         }
+        help.addSeparator();
         JMenuItem about = new JMenuItem("About Feather Wand", SettingsIcon.INFO);
-        about.addActionListener(e -> showAboutDialog());
-        menu.add(about);
-        menu.add(shareWithTeamItem(dialogParent == null ? this : dialogParent,
+        about.addActionListener(e -> showAboutDialog(resolveOwnerWindow()));
+        help.add(about);
+        help.add(shareWithTeamItem(dialogParent == null ? this : dialogParent,
                 text -> Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(text), null)));
+        menu.add(help);
         DsPopup.styleMenu(menu);
     }
 
@@ -268,8 +273,7 @@ class SessionMenuButton extends QuietButton {
         return gui == null ? null : gui.getMainFrame();
     }
 
-    private void showShortcutsDialog() {
-        java.awt.Window owner = resolveOwnerWindow();
+    static void showShortcutsDialog(java.awt.Window owner) {
         org.qainsights.jmeter.ai.gui.ds.DsDialog dialog = new org.qainsights.jmeter.ai.gui.ds.DsDialog(
                 owner,
                 "Keyboard shortcuts",
@@ -332,9 +336,8 @@ class SessionMenuButton extends QuietButton {
         container.add(row);
     }
 
-    private void showAboutDialog() {
+    static void showAboutDialog(java.awt.Window owner) {
         Telemetry.record(TelemetryFeature.ABOUT_OPEN);
-        var owner = resolveOwnerWindow();
         DsDialog dialog = new DsDialog(owner, "About Feather Wand", null, null, false, false);
         dialog.dialogHeader().setIcon(null);
         dialog.dialogHeader().setTitleText("About");

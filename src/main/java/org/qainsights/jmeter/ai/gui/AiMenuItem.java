@@ -35,6 +35,7 @@ import java.util.Objects;
 
 public class AiMenuItem extends JMenuItem implements ActionListener {
     private static final Logger log = LoggerFactory.getLogger(AiMenuItem.class);
+    static final String OPEN_LABEL = "Open Feather Wand";
     private static final Action ai = new AI();
     private static volatile AiMenuItem liveInstance;
     private AiChatPanel currentChatPanel;
@@ -47,6 +48,11 @@ public class AiMenuItem extends JMenuItem implements ActionListener {
         liveInstance = this;
         this.parent = parent;
         addActionListener(this);
+        addHierarchyListener(event -> {
+            if ((event.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0 && isShowing()) {
+                setText(panelLabel());
+            }
+        });
         addToolbarIcon();
 
         // Initialize the JSR223 context menu
@@ -181,10 +187,9 @@ public class AiMenuItem extends JMenuItem implements ActionListener {
 
     /**
      * Registers Ctrl/⌘+Shift+A on the main frame so users can toggle the panel
-     * without hunting for the toolbar icon. The root-pane binding is the only
-     * mechanism used; the menu item keeps its legacy Alt+V accelerator from the
-     * {@code AI} action, so both shortcuts stay live. Safe no-op when the root
-     * pane is missing.
+     * without hunting for the toolbar icon. The former Alt+V works too. The
+     * menus show the shortcut, and this root-pane binding handles it first.
+     * Safe no-op when the root pane is missing.
      */
     private void registerToggleShortcut(MainFrame mainFrame) {
         if (mainFrame == null) {
@@ -192,8 +197,7 @@ public class AiMenuItem extends JMenuItem implements ActionListener {
         }
         FeatherWandToolbar.installToggleBinding(mainFrame.getRootPane(), this::toggleFromShortcut);
         FeatherWandToolbar.installViewBinding(mainFrame.getRootPane(), this::toggleViewFromShortcut);
-        org.qainsights.jmeter.ai.gui.desktop.EnhancedUi.install(mainFrame, this::showSettings,
-                () -> showSettings(SettingsDialog.Section.HEADER_SHORTCUTS));
+        org.qainsights.jmeter.ai.gui.desktop.EnhancedUi.install(mainFrame, this::showSettings);
         CommandCenterController.install(
                 mainFrame,
                 this::commandCenterChatCommands,
@@ -291,6 +295,49 @@ public class AiMenuItem extends JMenuItem implements ActionListener {
             openAiChatPanel();
         } catch (Exception err) {
             log.debug("Error while AI action performed: " + err);
+        }
+    }
+
+    /** What choosing the chat entry in a menu does right now. */
+    static String panelLabel() {
+        AiMenuItem item = liveInstance;
+        return item != null && item.currentChatPanel != null && item.currentChatPanel.isShowing()
+                ? "Close Feather Wand" : OPEN_LABEL;
+    }
+
+    static void togglePanel() {
+        AiMenuItem item = liveInstance;
+        if (item != null) {
+            Telemetry.record(TelemetryFeature.PANEL_OPEN);
+            item.openAiChatPanel();
+        }
+    }
+
+    static void toggleAgentView() {
+        AiMenuItem item = liveInstance;
+        if (item != null) {
+            item.toggleViewFromShortcut();
+        }
+    }
+
+    static void openSettings() {
+        AiMenuItem item = liveInstance;
+        if (item != null) {
+            item.showSettings();
+        }
+    }
+
+    static void openRecordSetup() {
+        AiMenuItem item = liveInstance;
+        if (item != null && item.ensureAiChatPanelOpen()) {
+            item.currentChatPanel.openRecordSetup();
+        }
+    }
+
+    static void startGuidedFirstRun() {
+        AiMenuItem item = liveInstance;
+        if (item != null && item.ensureAiChatPanelOpen()) {
+            item.currentChatPanel.startGuidedFirstRun();
         }
     }
 

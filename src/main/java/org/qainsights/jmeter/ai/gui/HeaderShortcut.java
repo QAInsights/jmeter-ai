@@ -21,9 +21,9 @@ import org.qainsights.jmeter.ai.utils.AiConfig;
  * turning one back on does not move it somewhere unexpected.
  */
 public enum HeaderShortcut {
-    CLI("cli", "CLI", "Show or hide the AI CLI terminal.", size -> BrandLogo.toolIcon("terminal", size)),
-    MCP("mcp", "MCP", "View MCP server status and available tools.", SettingsIcon.SERVER::at),
-    CHAOS("chaos", "Chaos Testing", "Create and run a chaos test.", SettingsIcon.CHAOS::at),
+    CLI("cli", "AI CLI Terminal", "Show or hide the AI CLI terminal.", size -> BrandLogo.toolIcon("terminal", size)),
+    MCP("mcp", "MCP Server", "View MCP server status and available tools.", SettingsIcon.SERVER::at),
+    CHAOS("chaos", "Chaos Test", "Create and run a chaos test.", SettingsIcon.CHAOS::at),
     WORKLOAD("workload", "Workload Designer", "Design and preview a workload.",
             size -> BrandLogo.toolIcon("load", size)),
     ENHANCED_UI("enhanced", "Enhanced UI", "Turn JMeter's enhanced workspace on or off.", SettingsIcon.ENHANCED_UI::at),
@@ -36,6 +36,10 @@ public enum HeaderShortcut {
     static final String HIDDEN_KEY = "jmeter.ai.ui.header.shortcuts.hidden";
     static final int ICON_SIZE = 18;
     static final List<HeaderShortcut> DEFAULT_ORDER = List.of(values());
+    /** A new install shows these. The Feather Wand menu holds every tool. */
+    static final Set<HeaderShortcut> DEFAULT_VISIBLE = Set.of(WORKLOAD, THEME, SETTINGS);
+    /** Saved when nothing is hidden, so a full header is not mistaken for one never set up. */
+    private static final String NONE_HIDDEN = "none";
 
     private final String id;
     private final String title;
@@ -85,7 +89,7 @@ public enum HeaderShortcut {
         return switch (this) {
             case CLI -> "Toggle AI CLI Terminal";
             case MCP -> "Open MCP Server";
-            case CHAOS -> "Open Chaos Testing";
+            case CHAOS -> "Open Chaos Test";
             case WORKLOAD -> "Open Workload Designer";
             case APPEARANCE -> enhancedUiEnabled()
                     ? "Open Appearance" : "Turn on Enhanced UI to customize appearance";
@@ -112,7 +116,8 @@ public enum HeaderShortcut {
         }
 
         static State defaults() {
-            return new State(DEFAULT_ORDER, Set.of());
+            return new State(DEFAULT_ORDER, DEFAULT_ORDER.stream()
+                    .filter(shortcut -> !DEFAULT_VISIBLE.contains(shortcut)).collect(Collectors.toSet()));
         }
 
         List<HeaderShortcut> visible() {
@@ -152,8 +157,8 @@ public enum HeaderShortcut {
         }
 
         String hiddenValue() {
-            return order.stream().filter(hidden::contains).map(HeaderShortcut::id)
-                    .collect(Collectors.joining(","));
+            return hidden.isEmpty() ? NONE_HIDDEN : order.stream().filter(hidden::contains)
+                    .map(HeaderShortcut::id).collect(Collectors.joining(","));
         }
     }
 
@@ -163,6 +168,9 @@ public enum HeaderShortcut {
 
     /** Unknown and duplicate ids are ignored; new shortcuts are appended in their default order. */
     static State parse(String orderValue, String hiddenValue) {
+        if ((orderValue == null || orderValue.isBlank()) && (hiddenValue == null || hiddenValue.isBlank())) {
+            return State.defaults();
+        }
         LinkedHashSet<HeaderShortcut> order = new LinkedHashSet<>();
         if (orderValue != null) {
             for (String token : orderValue.split(",")) {

@@ -9,6 +9,11 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.apache.jmeter.gui.plugin.MenuCreator.MENU_LOCATION;
 import org.qainsights.jmeter.ai.utils.AiConfig;
 
+import java.awt.Component;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 import javax.swing.*;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -59,50 +64,80 @@ class AiMenuCreatorTest {
         }
     }
 
-    @Test
-    void testGetMenuItemsAtLocation_Run_defaultHidesDevMenus() {
-        // default mock returns property defaults → jmeter.ai.dev.menu=false
-        AiMenuCreator creator = new AiMenuCreator();
-        JMenuItem[] items = creator.getMenuItemsAtLocation(MENU_LOCATION.RUN);
-
-        assertNotNull(items);
-        assertEquals(6, items.length);
-        assertTrue(items[0] instanceof AiMenuItem);
-        assertTrue(items[1] instanceof org.qainsights.jmeter.ai.correlation.CorrelationMenuItem);
-        assertTrue(items[2] instanceof org.qainsights.jmeter.ai.claudecode.ClaudeCodeMenuItem);
-        assertTrue(items[3] instanceof WorkloadDesignerMenuItem);
-        assertEquals("Chaos Test...", items[4].getText());
-        assertTrue(items[5] instanceof McpServerMenuItem);
+    private static List<String> labels(JMenu menu) {
+        List<String> labels = new ArrayList<>();
+        for (Component child : menu.getMenuComponents()) {
+            labels.add(child instanceof JMenuItem item ? item.getText() : "-");
+        }
+        return labels;
     }
 
     @Test
-    void testGetMenuItemsAtLocation_Run_devMenusWhenEnabled() {
-        aiConfigMockedStatic.when(() -> AiConfig.getProperty(anyString(), anyString())).thenAnswer(invocation -> {
-            String key = invocation.getArgument(0);
-            String defaultValue = invocation.getArgument(1);
-            if (key.equals(AiMenuCreator.DEV_MENU_PROPERTY)) return "true";
-            if (key.equals("jmeter.ai.service.type")) return "openai";
-            if (key.equals("openai.api.key")) return "test-key";
-            if (key.equals("openai.default.model")) return "gpt-4o";
-            return defaultValue;
-        });
-
+    void runKeepsOnlyTheEntryThatOpensTheChat() {
         AiMenuCreator creator = new AiMenuCreator();
         JMenuItem[] items = creator.getMenuItemsAtLocation(MENU_LOCATION.RUN);
 
-        assertNotNull(items);
-        assertEquals(11, items.length);
-        assertTrue(items[0] instanceof AiMenuItem);
-        assertTrue(items[1] instanceof org.qainsights.jmeter.ai.correlation.CorrelationMenuItem);
-        assertTrue(items[2] instanceof org.qainsights.jmeter.ai.claudecode.ClaudeCodeMenuItem);
-        assertTrue(items[3] instanceof WorkloadDesignerMenuItem);
-        assertEquals("Chaos Test...", items[4].getText());
-        assertTrue(items[5] instanceof McpServerMenuItem);
-        assertTrue(items[6] instanceof org.qainsights.jmeter.ai.agent.dev.AddElementDevMenuItem);
-        assertTrue(items[7] instanceof org.qainsights.jmeter.ai.agent.dev.UpdateElementPropertyDevMenuItem);
-        assertTrue(items[8] instanceof org.qainsights.jmeter.ai.agent.dev.DeleteElementDevMenuItem);
-        assertTrue(items[9] instanceof org.qainsights.jmeter.ai.agent.dev.ToggleElementDevMenuItem);
-        assertTrue(items[10] instanceof org.qainsights.jmeter.ai.agent.dev.MoveElementDevMenuItem);
+        assertEquals(1, items.length);
+        assertInstanceOf(AiMenuItem.class, items[0]);
+        assertEquals("Open Feather Wand", items[0].getText());
+        assertEquals(FeatherWandToolbar.toggleKeyStroke(), items[0].getAccelerator());
+        assertEquals(0, creator.getMenuItemsAtLocation(MENU_LOCATION.SEARCH).length);
+    }
+
+    @Test
+    void oneTopLevelMenuHoldsEveryTool() {
+        JMenu[] menus = new AiMenuCreator().getTopLevelMenus();
+
+        assertEquals(1, menus.length);
+        assertEquals("Feather Wand", menus[0].getText());
+        assertEquals(List.of("Open Feather Wand", "Agent view", "Super Key", "-",
+                "Record browser flow\u2026", "Workload Designer\u2026", "Correlation Studio\u2026",
+                "Parameterize this\u2026", "Chaos Test\u2026", "-",
+                "AI CLI Terminal", "MCP Server\u2026", "-",
+                "Enhanced UI", "Appearance\u2026", "Settings\u2026", "-",
+                "Guided first run", "Help"), labels(menus[0]));
+        assertEquals(List.of("Documentation", "Keyboard shortcuts", "What's new", "-", "About Feather Wand"),
+                labels((JMenu) menus[0].getMenuComponent(menus[0].getMenuComponentCount() - 1)));
+    }
+
+    @Test
+    void menuRowsHaveIconsAndDistinctMnemonics() {
+        JMenu menu = new AiMenuCreator().getTopLevelMenus()[0];
+        Set<Integer> mnemonics = new HashSet<>();
+        for (Component child : menu.getMenuComponents()) {
+            if (child instanceof JMenuItem item) {
+                // Enhanced UI shows its check mark where the other rows show an icon.
+                assertTrue(item instanceof JCheckBoxMenuItem || item.getIcon() != null, item.getText());
+                assertTrue(FeatherWandToolbar.isMac() || mnemonics.add(item.getMnemonic()), item.getText());
+            }
+        }
+    }
+
+    @Test
+    void openingTheMenuDisablesWhatCannotRunNow() {
+        JMenu menu = new AiMenuCreator().getTopLevelMenus()[0];
+        ((FeatherWandMenu) menu).menuSelected(null);
+
+        for (Component child : menu.getMenuComponents()) {
+            if (child instanceof JMenuItem item) {
+                // Outside JMeter there is no tree selection and no Enhanced UI.
+                boolean expected = !List.of("Parameterize this\u2026", "Enhanced UI", "Appearance\u2026")
+                        .contains(item.getText());
+                assertEquals(expected, item.isEnabled(), item.getText());
+            }
+        }
+    }
+
+    @Test
+    void developerItemsJoinTheMenuOnlyWhenTurnedOn() {
+        int normal = new AiMenuCreator().getTopLevelMenus()[0].getMenuComponentCount();
+        aiConfigMockedStatic.when(() -> AiConfig.getProperty(anyString(), anyString())).thenAnswer(invocation ->
+                invocation.getArgument(0).equals(AiMenuCreator.DEV_MENU_PROPERTY) ? "true" : invocation.getArgument(1));
+
+        JMenu menu = new AiMenuCreator().getTopLevelMenus()[0];
+        assertEquals(normal + 6, menu.getMenuComponentCount());
+        assertInstanceOf(org.qainsights.jmeter.ai.agent.dev.MoveElementDevMenuItem.class,
+                menu.getMenuComponent(menu.getMenuComponentCount() - 1));
     }
 
     @Test
@@ -117,15 +152,6 @@ class AiMenuCreatorTest {
 
         assertNotNull(items);
         assertEquals(0, items.length);
-    }
-
-    @Test
-    void testGetTopLevelMenus() {
-        AiMenuCreator creator = new AiMenuCreator();
-        JMenu[] menus = creator.getTopLevelMenus();
-
-        assertNotNull(menus);
-        assertEquals(0, menus.length);
     }
 
     @Test

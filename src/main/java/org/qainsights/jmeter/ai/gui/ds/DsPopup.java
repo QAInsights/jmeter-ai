@@ -175,7 +175,12 @@ public class DsPopup extends JPanel {
         @Override
         protected void installDefaults() {
             super.installDefaults();
-            selectionForeground = ThemeColors.foreground();
+            if (accentSelection(menuItem)) {
+                selectionForeground = ThemeColors.readable(ThemeColors.accent(), ThemeColors.accentSoft());
+                defaultTextIconGap = UiTokens.SPACE_2;
+            } else {
+                selectionForeground = ThemeColors.foreground();
+            }
             arrowIcon = new StateIcon(StateIcon.Kind.ARROW);
         }
 
