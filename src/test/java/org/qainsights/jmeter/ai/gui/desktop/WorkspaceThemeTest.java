@@ -1,7 +1,6 @@
 package org.qainsights.jmeter.ai.gui.desktop;
 
 import java.awt.Color;
-import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
 import java.lang.reflect.Method;
 import java.util.HashSet;
@@ -122,18 +121,18 @@ class WorkspaceThemeTest {
                     "pressed danger button");
             pills.forEach((tone, fill) -> {
                 DsPill pill = new DsPill("Status", tone).onClick(() -> { });
-                press(pill, MouseEvent.MOUSE_PRESSED);
+                press(pill, java.awt.event.MouseEvent.MOUSE_PRESSED);
                 assertReadable(pill.getForeground(), ThemeColors.blend(ThemeColors.foreground(), fill, 0.12f),
                         "pressed " + tone + " pill");
                 Color resting = new DsPill("Status", tone).getForeground();
-                press(pill, MouseEvent.MOUSE_RELEASED);
+                press(pill, java.awt.event.MouseEvent.MOUSE_RELEASED);
                 assertEquals(resting, pill.getForeground(), tone + " pill after the press");
             });
         }
     }
 
     private static void press(DsPill pill, int event) {
-        pill.dispatchEvent(new MouseEvent(pill, event, 0, 0, 2, 2, 1, false, MouseEvent.BUTTON1));
+        pill.dispatchEvent(new java.awt.event.MouseEvent(pill, event, 0, 0, 2, 2, 1, false, 1));
     }
 
     private static void assertReadable(Color text, Color background, String what) {
