@@ -139,8 +139,7 @@ final class FeatherWandWindow {
 
     void toggle() {
         if (openedInAgentView) {
-            if (panel.confirmQueueDiscard()) {
-                ViewCrossfade.run(main, () -> leaveAgentView(false));
+            if (panel.confirmQueueDiscard() && ViewCrossfade.run(main, () -> leaveAgentView(false))) {
                 Telemetry.record(TelemetryFeature.PANEL_CLOSE);
             }
         } else if (isAgentView()) {

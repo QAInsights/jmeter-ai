@@ -3,8 +3,10 @@ package org.qainsights.jmeter.ai.gui;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Properties;
+import java.util.concurrent.atomic.AtomicInteger;
 import javax.swing.JComboBox;
 import javax.swing.JMenuItem;
+import javax.swing.JPopupMenu;
 import javax.swing.SwingUtilities;
 import org.apache.jmeter.util.JMeterUtils;
 import org.junit.jupiter.api.AfterEach;
@@ -19,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 
 /** The Settings row that chooses the view Feather Wand opens in. */
@@ -83,6 +86,28 @@ class OpenViewTest {
             }
         });
         assertEquals(OpenView.CHAT, OpenView.configured());
+    }
+
+    @Test
+    void should_notOpenThePanel_when_viewIsChosenInSuperKey() throws Exception {
+        Path props = tempDir.resolve("user.properties");
+        SwingUtilities.invokeAndWait(() -> {
+            JPopupMenu menu = new JPopupMenu();
+            menu.add(PreferencesMenuBuilder.build(null, props));
+            AtomicInteger opened = new AtomicInteger();
+            AiChatPanel hidden = mock(AiChatPanel.class);
+            for (CommandPalette.Command command : CommandPalette.fromMenu(menu)) {
+                if (command.title().endsWith("Open Feather Wand in: Agent view")) {
+                    AiMenuItem.withPanelOpen(command, hidden, opened::incrementAndGet).action().run();
+                }
+            }
+            assertEquals(OpenView.AGENT, OpenView.configured());
+            assertEquals(0, opened.get());
+
+            AiMenuItem.withPanelOpen(new CommandPalette.Command("New conversation", "", null, () -> { }),
+                    hidden, opened::incrementAndGet).action().run();
+            assertEquals(1, opened.get());
+        });
     }
 
     private static SettingsDialog.Setting row(Path props) {

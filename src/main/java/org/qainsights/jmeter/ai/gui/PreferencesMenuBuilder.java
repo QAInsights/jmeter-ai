@@ -35,6 +35,8 @@ final class PreferencesMenuBuilder {
     /** Client property on a choice item whose action also runs when it is picked again. */
     static final String RUN_ON_RESELECT = "FeatherWand.preferences.runOnReselect";
 
+    static final String OPEN_VIEW_TITLE = "Open Feather Wand in";
+
     private PreferencesMenuBuilder() {
     }
 
@@ -91,7 +93,7 @@ final class PreferencesMenuBuilder {
     }
 
     private static JMenu openView(Component dialogParent, Path propertiesPath) {
-        JMenu menu = new JMenu("Open Feather Wand in");
+        JMenu menu = new JMenu(OPEN_VIEW_TITLE);
         menu.setIcon(SettingsIcon.SCREEN);
         menu.setToolTipText("Agent view fills the JMeter window. Applies the next time you open it");
         ButtonGroup group = new ButtonGroup();
