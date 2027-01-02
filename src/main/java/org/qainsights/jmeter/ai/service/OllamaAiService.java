@@ -280,7 +280,7 @@ public class OllamaAiService implements AiService {
     }
 
     private String generateForModel(List<String> messages, String requestModel) {
-        if (ollamaClient.get() == null) return "Error: " + INVALID_ENDPOINT;
+        if (host == null) return "Error: " + INVALID_ENDPOINT;
 
         OllamaChatRequest request = OllamaChatRequest.builder();
         OllamaChatResult result = null;

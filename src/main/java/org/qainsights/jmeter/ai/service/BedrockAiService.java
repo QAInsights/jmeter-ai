@@ -88,7 +88,8 @@ public class BedrockAiService implements AiService {
         }
         log.info("Bedrock model providers filter: {}", this.modelProviders);
 
-        this.clients = new Lazy<>(() -> connect(region, apiKey, accessKey, secretKey));
+        String bearerToken = bearerToken(apiKey);
+        this.clients = new Lazy<>(() -> connect(region, bearerToken, accessKey, secretKey));
 
         log.info("Initialized Bedrock service with region: {}, model: {}, temperature: {}",
                 regionStr, this.model, this.temperature);
@@ -99,16 +100,21 @@ public class BedrockAiService implements AiService {
                            AwsCredentialsProvider credentials, BedrockConverseClient converse) {
     }
 
-    private static Clients connect(Region region, String apiKey, String accessKey, String secretKey) {
+    /** The saved API key, or else the one AWS tools read from the environment or a system property. */
+    private static String bearerToken(String apiKey) {
+        if (ProviderStatus.isUsableSecret(apiKey)) {
+            return apiKey;
+        }
+        String environment = System.getenv("AWS_BEARER_TOKEN_BEDROCK");
+        return ProviderStatus.isUsableSecret(environment) ? environment : System.getProperty("aws.bearerTokenBedrock");
+    }
+
+    private static Clients connect(Region region, String bearerToken, String accessKey, String secretKey) {
         BedrockRuntimeClient syncClient;
         BedrockRuntimeAsyncClient streamClient;
         BedrockClient listClient;
         AwsCredentialsProvider discoveryCredentials;
 
-        String bearerToken = ProviderStatus.isUsableSecret(apiKey) ? apiKey : System.getenv("AWS_BEARER_TOKEN_BEDROCK");
-        if (!ProviderStatus.isUsableSecret(bearerToken)) {
-            bearerToken = System.getProperty("aws.bearerTokenBedrock");
-        }
         if (ProviderStatus.isUsableSecret(bearerToken)) {
             log.info("Using Bedrock API key (bearer token) authentication");
             String token = bearerToken.trim();

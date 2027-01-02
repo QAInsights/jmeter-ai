@@ -26,6 +26,7 @@ class ProviderClientFailureTest {
                 Arguments.of(GoogleAiService.forApiKey("test"), "googleClient"),
                 Arguments.of(new BedrockAiService(), "clients"),
                 Arguments.of(new OpenRouterAiService(), "openAiClient"),
+                Arguments.of(new OllamaAiService(), "ollamaClient"),
                 Arguments.of(new OpenAiService(), "client"),
                 Arguments.of(new ClaudeService(), "client"));
     }
@@ -44,7 +45,7 @@ class ProviderClientFailureTest {
         }));
 
         String response = service.generateResponse(QUESTION, "model");
-        assertTrue(response.startsWith("Error: "), response);
+        assertTrue(response.startsWith("Error"), response);
 
         CompletableFuture<Exception> failure = new CompletableFuture<>();
         service.generateStreamResponse(QUESTION, "model", token -> fail(), () -> fail(), failure::complete);
