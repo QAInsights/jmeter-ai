@@ -50,7 +50,10 @@ final class HeaderShortcutBar extends javax.swing.JPanel {
         moreMenu.putClientProperty(DsPopup.ACCENT_SELECTION, true);
 
         moreButton = new DsButton("", DsButton.Kind.GHOST);
-        moreButton.addActionListener(event -> showOverflow());
+        moreButton.addActionListener(event -> {
+            focusFollowsClick(moreButton);
+            showOverflow();
+        });
         bindArrowKeys(moreButton);
         rebuildButtons();
         refreshTheme();
@@ -200,11 +203,22 @@ final class HeaderShortcutBar extends javax.swing.JPanel {
         if (next < 0 || next >= row.size()) {
             return;
         }
+        moveTo(row.get(next), FocusEvent.Cause.TRAVERSAL);
+    }
+
+    /** Only when the focus is in the row already, so a click never takes it from the test plan. */
+    private void focusFollowsClick(DsButton clicked) {
+        if (clicked != tabStop && tabStop != null && tabStop.isFocusOwner()) {
+            moveTo(clicked, FocusEvent.Cause.MOUSE_EVENT);
+        }
+    }
+
+    /** With the keyboard as the cause, the focus ring shows. */
+    private void moveTo(DsButton next, FocusEvent.Cause cause) {
         DsButton previous = tabStop;
-        tabStop = row.get(next);
-        tabStop.setFocusable(true);
-        // Counts as keyboard focus, so the ring shows.
-        tabStop.requestFocusInWindow(FocusEvent.Cause.TRAVERSAL);
+        tabStop = next;
+        next.setFocusable(true);
+        next.requestFocusInWindow(cause);
         previous.setFocusable(false);
     }
 
@@ -250,7 +264,10 @@ final class HeaderShortcutBar extends javax.swing.JPanel {
         for (HeaderShortcut shortcut : state.visible()) {
             DsButton button = new DsButton("", DsButton.Kind.GHOST);
             button.iconOnly(side);
-            button.addActionListener(event -> activate(shortcut));
+            button.addActionListener(event -> {
+                focusFollowsClick(button);
+                activate(shortcut);
+            });
             bindArrowKeys(button);
             buttons.put(shortcut, button);
             add(button);
