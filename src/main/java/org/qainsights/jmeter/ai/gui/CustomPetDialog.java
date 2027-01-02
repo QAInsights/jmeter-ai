@@ -11,6 +11,7 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.concurrent.ExecutionException;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
@@ -18,6 +19,8 @@ import javax.swing.JComponent;
 import javax.swing.JFileChooser;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.SwingWorker;
+import javax.swing.Timer;
 import javax.swing.UIManager;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
@@ -41,6 +44,9 @@ import org.qainsights.jmeter.ai.pet.PetSpriteSheet;
 final class CustomPetDialog extends DsDialog {
 
     private static final int FILE_COLUMNS = 30;
+    private static final int PREVIEW_SIZE = 96;
+    /** Long enough to skip the paths in between while someone types one. */
+    private static final int PREVIEW_DELAY_MILLIS = 250;
 
     private final Path propertiesPath;
     private final String id;
@@ -51,6 +57,8 @@ final class CustomPetDialog extends DsDialog {
     private final DsField fileField;
     private final DsField nameField = new DsField(name);
     private final DsDescription error = new DsDescription("");
+    private final PetPicture.Tile preview = new PetPicture.Tile(PREVIEW_SIZE);
+    private final Timer previewDelay = new Timer(PREVIEW_DELAY_MILLIS, event -> loadPreview());
     private CustomPet saved;
 
     static CustomPetDialog forNew(Window owner, Path propertiesPath, String id) {
@@ -103,14 +111,24 @@ final class CustomPetDialog extends DsDialog {
         content.setOpaque(false);
         content.setBorder(BorderFactory.createEmptyBorder(
                 UiTokens.SPACE_4, UiTokens.SPACE_4, UiTokens.SPACE_4, UiTokens.SPACE_4));
-        content.add(form, BorderLayout.NORTH);
+        JPanel previewSlot = new JPanel(new BorderLayout());
+        previewSlot.setOpaque(false);
+        previewSlot.add(preview, BorderLayout.NORTH);
+        JPanel top = new JPanel(new BorderLayout(UiTokens.SPACE_4, 0));
+        top.setOpaque(false);
+        top.add(previewSlot, BorderLayout.WEST);
+        top.add(form, BorderLayout.CENTER);
+        content.add(top, BorderLayout.NORTH);
         content.add(buttons, BorderLayout.SOUTH);
         bodyPanel().add(content, BorderLayout.CENTER);
 
+        previewDelay.setRepeats(false);
         suggestName();
+        loadPreview();
         onChange(file, () -> {
             clearError();
             suggestName();
+            previewDelay.restart();
         });
         onChange(name, this::clearError);
         getRootPane().setDefaultButton(save);
@@ -147,6 +165,42 @@ final class CustomPetDialog extends DsDialog {
             file.setText(chooser.getSelectedFile().getAbsolutePath());
             name.requestFocusInWindow();
         }
+    }
+
+    /** Shows the pet in the file, or an empty square while there is none to show. */
+    private void loadPreview() {
+        String path = file.getText().trim();
+        if (path.isEmpty()) {
+            preview.show(null);
+            return;
+        }
+        new SwingWorker<PetPicture, Void>() {
+            @Override protected PetPicture doInBackground() {
+                return PetPicture.load(path);
+            }
+
+            @Override protected void done() {
+                // A later path has its own preview on the way.
+                if (path.equals(file.getText().trim())) {
+                    try {
+                        preview.show(get());
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    } catch (ExecutionException e) {
+                        preview.show(null);
+                    }
+                }
+            }
+        }.execute();
+    }
+
+    @Override public void dispose() {
+        previewDelay.stop();
+        super.dispose();
+    }
+
+    PetPicture.Tile preview() {
+        return preview;
     }
 
     /** Shows the name the pet gets when the field is left blank. */

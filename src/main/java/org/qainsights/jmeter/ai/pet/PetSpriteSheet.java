@@ -1,5 +1,7 @@
 package org.qainsights.jmeter.ai.pet;
 
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.InputStream;
@@ -286,6 +288,29 @@ public final class PetSpriteSheet {
         }
         int col = Math.floorMod(index, count);
         return atlas.getSubimage(col * cellWidth, state.row() * cellHeight, cellWidth, cellHeight);
+    }
+
+    /**
+     * The first idle frame without the space around it, in the proportions the pet has on screen and
+     * at most {@code maxSize} pixels wide or high. It is a copy, so it does not keep the atlas in memory.
+     */
+    public BufferedImage idlePicture(int maxSize) {
+        BufferedImage frame = frame(PetState.IDLE, 0);
+        FrameBounds bounds = frameBounds(PetState.IDLE, 0);
+        double width = bounds.width() * displayWidthScale;
+        double height = bounds.height() * displayHeightScale;
+        double scale = Math.min(1.0, maxSize / Math.max(width, height));
+        BufferedImage picture = new BufferedImage(Math.max(1, (int) Math.round(width * scale)),
+                Math.max(1, (int) Math.round(height * scale)), BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = picture.createGraphics();
+        try {
+            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+            g.drawImage(frame, 0, 0, picture.getWidth(), picture.getHeight(),
+                    bounds.x(), bounds.y(), bounds.x() + bounds.width(), bounds.y() + bounds.height(), null);
+        } finally {
+            g.dispose();
+        }
+        return picture;
     }
 
     public int cellWidth() {
