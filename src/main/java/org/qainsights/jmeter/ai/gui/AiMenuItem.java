@@ -165,13 +165,8 @@ public class AiMenuItem extends JMenuItem implements ActionListener {
             SwingUtilities.invokeLater(() -> registerToggleShortcut(mf));
             SwingUtilities.invokeLater(() -> {
                 log.debug("Searching for toolbar ... ");
-                ComponentFinder.whenFound(mf, JMeterToolBar.class, 500, 120, toolbar -> {
-                    int pos = getPositionForIcon(toolbar.getComponents());
-                    log.debug("validate rootPos: " + String.valueOf(pos));
-                    Component toolbarButton = getToolbarButton();
-                    toolbarButton.setSize(toolbar.getComponent(pos).getSize());
-                    toolbar.add(toolbarButton, pos);
-                });
+                ComponentFinder.whenFound(mf, JMeterToolBar.class, 500, 120, toolbar ->
+                        FeatherWandToolbar.install(toolbar, getToolbarButton(), FeatherWandToolbar.Slot.CHAT));
             });
         }
     }
@@ -268,22 +263,6 @@ public class AiMenuItem extends JMenuItem implements ActionListener {
         if (window != null) {
             window.toggleView();
         }
-    }
-
-    private int getPositionForIcon(Component[] toolbarComponents) {
-        int index = 0;
-        for (Component item : toolbarComponents) {
-            String itemClassName = item.getClass().getName();
-            if (itemClassName.contains("javax.swing.JButton")) {
-                String actionCommandText = ((JButton) item).getModel().getActionCommand();
-                log.debug("Running for iteration: " + index + ", " + actionCommandText);
-                if (actionCommandText != null && actionCommandText.equals("start")) {
-                    break;
-                }
-            }
-            index++;
-        }
-        return index;
     }
 
     @Override

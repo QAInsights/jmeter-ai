@@ -99,16 +99,8 @@ public class ClaudeCodeMenuItem extends JMenuItem implements ActionListener {
             final MainFrame mf = instance.getMainFrame();
             SwingUtilities.invokeLater(() -> {
                 log.debug("Searching for toolbar for Claude Code icon...");
-                ComponentFinder.whenFound(mf, JMeterToolBar.class, 500, 120, toolbar -> {
-                    // Insert right after the last button (which should include the Feather Wand
-                    // button)
-                    int pos = getPositionAfterFeatherWand(toolbar.getComponents());
-                    log.debug("Claude Code icon position: {}", pos);
-                    Component toolbarButton = getToolbarButton();
-                    toolbarButton
-                            .setSize(toolbar.getComponent(Math.min(pos, toolbar.getComponentCount() - 1)).getSize());
-                    toolbar.add(toolbarButton, pos);
-                });
+                ComponentFinder.whenFound(mf, JMeterToolBar.class, 500, 120, toolbar ->
+                        FeatherWandToolbar.install(toolbar, getToolbarButton(), FeatherWandToolbar.Slot.TERMINAL));
             });
         }
     }
@@ -122,35 +114,6 @@ public class ClaudeCodeMenuItem extends JMenuItem implements ActionListener {
         button.addActionListener(this);
         button.setActionCommand("toggle_claude_code_panel");
         return button;
-    }
-
-    /**
-     * Finds the position right after the Feather Wand button (or before the
-     * "start" button as fallback).
-     */
-    private int getPositionAfterFeatherWand(Component[] toolbarComponents) {
-        int featherWandPos = -1;
-        int startPos = 0;
-
-        for (int i = 0; i < toolbarComponents.length; i++) {
-            Component item = toolbarComponents[i];
-            if (item instanceof JButton) {
-                JButton btn = (JButton) item;
-
-                // Find the Feather Wand button (action command or brand tooltip)
-                if (FeatherWandToolbar.isFeatherWandButton(btn)) {
-                    featherWandPos = i;
-                }
-
-                // Find the start button as a fallback reference
-                if ("start".equals(btn.getModel().getActionCommand())) {
-                    startPos = i;
-                }
-            }
-        }
-
-        // Place right after Feather Wand if found, otherwise before start
-        return featherWandPos >= 0 ? featherWandPos + 1 : startPos;
     }
 
     @Override

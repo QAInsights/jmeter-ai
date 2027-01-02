@@ -47,18 +47,18 @@ public class JSR223ContextMenu {
         // Store the AI service for later use
         sharedAiService = aiService;
 
-        // Start a background thread to avoid slowing down JMeter startup
-        new Thread(() -> {
+        // JMeter builds its editors after the menus load, so look for one shortly after startup.
+        initialized = true;
+        javax.swing.Timer timer = new javax.swing.Timer(2000, event -> {
             try {
-                // Wait a bit for JMeter to fully initialize
-                Thread.sleep(2000);
                 setupContextMenus(aiService);
-                initialized = true;
                 log.info("JSR223 context menus initialized");
-            } catch (Exception e) {
+            } catch (RuntimeException e) {
                 log.error("Failed to initialize JSR223 context menus", e);
             }
-        }).start();
+        });
+        timer.setRepeats(false);
+        timer.start();
     }
 
     public static synchronized void updateService(AiService aiService, String model) {

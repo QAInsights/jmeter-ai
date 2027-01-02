@@ -10,6 +10,7 @@ import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 public final class MacAppearanceControls extends JPanel {
     private final Container workspace;
     private final JToolBar toolbar;
+    private final JComponent group;
     private boolean editorAttached = true;
     private boolean toolbarWasVisible;
 
@@ -31,6 +32,23 @@ public final class MacAppearanceControls extends JPanel {
         }
         group.add(Box.createHorizontalStrut(UiTokens.SPACE_2));
         add(group, BorderLayout.EAST);
+        this.group = group;
+    }
+
+    /**
+     * JMeter's toolbar ends with the run time, error count and active threads. In a narrow window the
+     * shortcuts give way first, moving into More, so a running test stays readable.
+     */
+    @Override public void doLayout() {
+        super.doLayout();
+        if (!toolbar.isVisible()) {
+            return;
+        }
+        int room = getWidth() - toolbar.getPreferredSize().width;
+        int width = Math.min(getWidth(),
+                Math.max(group.getMinimumSize().width, Math.min(group.getPreferredSize().width, room)));
+        group.setBounds(getWidth() - width, 0, width, getHeight());
+        toolbar.setBounds(0, 0, getWidth() - width, getHeight());
     }
 
     /** The editor's commands leave with the editor; the shortcuts beside them work without it. */

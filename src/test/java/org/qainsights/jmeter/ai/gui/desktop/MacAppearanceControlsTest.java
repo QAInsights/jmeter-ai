@@ -48,6 +48,86 @@ class MacAppearanceControlsTest {
     }
 
     @Test
+    void narrowWindowsShrinkTheShortcutsBeforeTheRunStatus() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            var toolbar = new JToolBar();
+            toolbar.setPreferredSize(new java.awt.Dimension(800, 30));
+            var content = new JPanel(new BorderLayout());
+            var workspace = new JPanel(new BorderLayout());
+            workspace.add(toolbar, BorderLayout.NORTH);
+            content.add(workspace, BorderLayout.CENTER);
+            var shortcuts = new JPanel();
+            shortcuts.setMinimumSize(new java.awt.Dimension(30, 30));
+            shortcuts.setPreferredSize(new java.awt.Dimension(300, 30));
+            MacAppearanceControls.install(content, toolbar, new JButton(), new JButton(),
+                    new JButton(), new JToggleButton(), shortcuts);
+            var header = toolbar.getParent();
+            var group = shortcuts.getParent();
+            int gaps = 2 * UiTokens.SPACE_2;
+
+            header.setSize(1400, 30);
+            header.doLayout();
+            assertEquals(300 + gaps, group.getWidth());
+            header.setSize(1000, 30);
+            header.doLayout();
+            assertEquals(800, toolbar.getWidth(), "the toolbar keeps its full width");
+            assertEquals(200, group.getWidth());
+            header.setSize(700, 30);
+            header.doLayout();
+            assertEquals(30 + gaps, group.getWidth(), "More stays reachable");
+            header.setSize(20, 30);
+            header.doLayout();
+            assertEquals(20, group.getWidth());
+            assertEquals(0, toolbar.getWidth());
+        });
+    }
+
+    @Test
+    void runTimeErrorCountAndThreadsStayInsideANarrowToolbar() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            // As in JMeter: buttons, spare width, then the run status at the right end.
+            var toolbar = new JToolBar();
+            toolbar.setFloatable(false);
+            for (int i = 0; i < 10; i++) {
+                toolbar.add(fixed(new JButton(), 40));
+            }
+            toolbar.add(javax.swing.Box.createGlue());
+            var status = java.util.List.of(fixed(new javax.swing.JLabel("00:00:00"), 70),
+                    fixed(new JButton("0"), 50), fixed(new javax.swing.JLabel("0/0"), 40));
+            status.forEach(toolbar::add);
+            var content = new JPanel(new BorderLayout());
+            var workspace = new JPanel(new BorderLayout());
+            workspace.add(toolbar, BorderLayout.NORTH);
+            content.add(workspace, BorderLayout.CENTER);
+            var shortcuts = fixed(new JPanel(), 300);
+            shortcuts.setMinimumSize(new java.awt.Dimension(30, 30));
+            MacAppearanceControls.install(content, toolbar, new JButton(), new JButton(),
+                    new JButton(), new JToggleButton(), shortcuts);
+            var header = toolbar.getParent();
+
+            for (int width : new int[] {1400, 800, 640}) {
+                header.setSize(width, 30);
+                header.doLayout();
+                toolbar.doLayout();
+                for (var component : status) {
+                    assertTrue(component.getX() + component.getWidth() <= toolbar.getWidth(),
+                            "status ends at " + (component.getX() + component.getWidth()) + " of "
+                                    + toolbar.getWidth() + " in a " + width + " px window");
+                    assertTrue(toolbar.getWidth() <= shortcuts.getParent().getX(), "the shortcuts cover nothing");
+                }
+            }
+        });
+    }
+
+    private static <T extends javax.swing.JComponent> T fixed(T component, int width) {
+        var size = new java.awt.Dimension(width, 30);
+        component.setMinimumSize(size);
+        component.setPreferredSize(size);
+        component.setMaximumSize(size);
+        return component;
+    }
+
+    @Test
     void shortcutsStayWhenAgentViewDetachesTheEditor() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             var toolbar = new JToolBar();
