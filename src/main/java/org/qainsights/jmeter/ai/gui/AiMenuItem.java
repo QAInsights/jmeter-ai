@@ -22,6 +22,7 @@ import org.qainsights.jmeter.ai.service.DeepseekAiService;
 import org.qainsights.jmeter.ai.service.GoogleAiService;
 import org.qainsights.jmeter.ai.telemetry.Telemetry;
 import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
+import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 import org.qainsights.jmeter.ai.utils.AiConfig;
 import org.qainsights.jmeter.ai.utils.GatewayConfig;
 import org.slf4j.Logger;
@@ -171,7 +172,7 @@ public class AiMenuItem extends JMenuItem implements ActionListener {
     }
 
     private JButton getToolbarButton() {
-        JButton button = new JButton(getButtonIcon(22));
+        JButton button = new JButton(BrandLogo.featherWand(UiTokens.TOOLBAR_ICON));
         button.getAccessibleContext().setAccessibleName("Feather Wand");
         button.setToolTipText(FeatherWandToolbar.toggleTooltip());
         button.addActionListener(this);

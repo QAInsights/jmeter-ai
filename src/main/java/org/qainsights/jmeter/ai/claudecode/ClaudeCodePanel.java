@@ -256,7 +256,7 @@ public class ClaudeCodePanel extends JPanel {
         JPanel leftPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
         leftPanel.setOpaque(false);
 
-        JLabel terminalLogo = new JLabel(ClaudeCodeMenuItem.getClaudeCodeIcon(32));
+        JLabel terminalLogo = new JLabel(ClaudeCodeMenuItem.getClaudeCodeIcon(UiTokens.DIALOG_HEADER_ICON_SIZE));
         terminalLogo.setToolTipText("Feather Wand AI CLI Terminal");
         terminalLogo.getAccessibleContext().setAccessibleName("Feather Wand AI CLI Terminal");
         leftPanel.add(terminalLogo);

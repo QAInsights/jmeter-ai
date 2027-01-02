@@ -10,7 +10,7 @@ import javax.swing.BorderFactory;
 import javax.swing.JToggleButton;
 import javax.swing.UIManager;
 import javax.swing.plaf.basic.BasicToggleButtonUI;
-import org.qainsights.jmeter.ai.gui.ActionIcons;
+import org.qainsights.jmeter.ai.gui.SettingsIcon;
 import org.qainsights.jmeter.ai.gui.theme.HeaderButtonSizing;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
@@ -18,7 +18,7 @@ import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 /** The same compact Record pill opens setup in both discovery and recording modes. */
 final class RecordButton extends JToggleButton {
     RecordButton() {
-        super("Record", ActionIcons.recordIcon());
+        super("Record", SettingsIcon.RECORD.small());
         setIconTextGap(UiTokens.BUTTON_COMPACT_HORIZONTAL_INSET);
         setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         HeaderButtonSizing.apply(this);

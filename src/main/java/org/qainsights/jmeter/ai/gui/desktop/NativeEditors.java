@@ -34,6 +34,7 @@ import org.fife.ui.rsyntaxtextarea.SyntaxScheme;
 import org.fife.ui.rsyntaxtextarea.Theme;
 import org.qainsights.jmeter.ai.gui.BrandLogo;
 import org.qainsights.jmeter.ai.gui.FeatherWandToolbar;
+import org.qainsights.jmeter.ai.gui.SettingsIcon;
 import org.qainsights.jmeter.ai.gui.WrapLayout;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 
@@ -194,6 +195,8 @@ final class NativeEditors {
         Icon icon = name != null ? icons.get(name) : null;
         if (button instanceof JButton b && FeatherWandToolbar.isFeatherWandButton(b)) {
             icon = BrandLogo.featherWand(style.scale(SPACE_6));
+        } else if (button.getIcon() instanceof SettingsIcon.Sized tool) {
+            icon = tool.icon().at(style.scale(COMPOSER_TOOL_ICON));
         }
         if (icon == null) return;
         Icon classic = button.getIcon();

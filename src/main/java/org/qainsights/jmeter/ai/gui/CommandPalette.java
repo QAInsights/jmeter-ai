@@ -981,7 +981,7 @@ final class CommandPalette extends JDialog {
         } else if (unifiedMode && CommandCenterGitRunner.isGitQuery(trimmed)) {
             next = new ArrayList<>();
             for (CommandCenterGitRunner.GitSuggestion s : CommandCenterGitRunner.suggestionsFor(trimmed)) {
-                Command gitCmd = Command.git(s.displayText(), s.command(), SettingsIcon.SERVER,
+                Command gitCmd = Command.git(s.displayText(), s.command(), SettingsIcon.FORK,
                         () -> CommandCenterGitRunner.runAsync(getOwner(), s.command()));
                 next.add(new Match(gitCmd, 0, new BitSet()));
             }
@@ -991,7 +991,7 @@ final class CommandPalette extends JDialog {
                     && !trimmed.startsWith("+") && !trimmed.startsWith(">") && !trimmed.startsWith("@")
                     && (results.isEmpty() || results.size() < 4)) {
                 next = new ArrayList<>(results);
-                next.add(new Match(Command.askAi(trimmed, SettingsIcon.AGENT, () -> askAiHandler.accept(trimmed)),
+                next.add(new Match(Command.askAi(trimmed, SettingsIcon.FEATHER, () -> askAiHandler.accept(trimmed)),
                         10, new BitSet()));
             } else {
                 next = results;

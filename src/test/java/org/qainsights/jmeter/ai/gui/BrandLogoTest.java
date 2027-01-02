@@ -3,12 +3,10 @@ package org.qainsights.jmeter.ai.gui;
 import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
-import java.awt.image.MultiResolutionImage;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import javax.swing.Icon;
-import javax.swing.ImageIcon;
 import javax.swing.UIManager;
 import org.apache.jmeter.util.JMeterUtils;
 import org.junit.jupiter.api.Test;
@@ -51,27 +49,13 @@ class BrandLogoTest {
 
     @Test
     void actionIconsRenderAtHeaderSize() {
-        for (String name : List.of("coffee", "feedback", "changelog", "tandem", "peekplan", "peekplanopen")) {
+        for (String name : List.of("coffee", "feedback", "changelog")) {
             Icon icon = BrandLogo.actionIcon(name, 16);
             assertNotNull(icon, name);
             assertEquals(16, icon.getIconWidth());
             assertEquals(16, icon.getIconHeight());
             assertNonBlank(icon, 16, name);
         }
-    }
-
-    @Test
-    void recordIconLoadsAtLogicalSizeWithHiDpiVariants() {
-        Icon icon = ActionIcons.recordIcon();
-        assertNotNull(icon);
-        assertEquals(16, icon.getIconWidth());
-        assertEquals(16, icon.getIconHeight());
-        assertTrue(icon instanceof ImageIcon);
-        var image = ((ImageIcon) icon).getImage();
-        assertTrue(image instanceof MultiResolutionImage);
-        var variants = ((MultiResolutionImage) image).getResolutionVariants();
-        assertEquals(List.of(16, 32, 48), variants.stream().map(variant -> variant.getWidth(null)).toList());
-        assertNonBlank(icon, 16, "featherwand-record");
     }
 
     @Test

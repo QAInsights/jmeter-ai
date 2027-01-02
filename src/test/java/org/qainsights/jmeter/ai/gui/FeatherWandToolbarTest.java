@@ -120,9 +120,7 @@ class FeatherWandToolbarTest {
     @Test
     void cliTerminalLogoIsAvailableAtUiSizes() {
         for (int size : new int[] {16, 22, 32}) {
-            String path = "/org/qainsights/jmeter/ai/featherwand-terminal-" + size + "x" + size + ".png";
-            assertNotNull(org.qainsights.jmeter.ai.claudecode.ClaudeCodeMenuItem.class.getResource(path));
-            javax.swing.ImageIcon icon =
+            javax.swing.Icon icon =
                     org.qainsights.jmeter.ai.claudecode.ClaudeCodeMenuItem.getClaudeCodeIcon(size);
             assertEquals(size, icon.getIconWidth());
             assertEquals(size, icon.getIconHeight());

@@ -5,7 +5,9 @@ import org.apache.jmeter.gui.MainFrame;
 import org.apache.jmeter.gui.util.JMeterToolBar;
 import org.qainsights.jmeter.ai.gui.ComponentFinder;
 import org.qainsights.jmeter.ai.gui.FeatherWandToolbar;
+import org.qainsights.jmeter.ai.gui.SettingsIcon;
 import org.qainsights.jmeter.ai.gui.SidePanelDock;
+import org.qainsights.jmeter.ai.gui.theme.UiTokens;
 import org.qainsights.jmeter.ai.telemetry.Telemetry;
 import org.qainsights.jmeter.ai.telemetry.TelemetryFeature;
 import org.slf4j.Logger;
@@ -37,7 +39,7 @@ public class ClaudeCodeMenuItem extends JMenuItem implements ActionListener {
     private final JComponent parent;
 
     public ClaudeCodeMenuItem(JComponent parent) {
-        super("AI CLI Terminal", getClaudeCodeIcon(16));
+        super("AI CLI Terminal", SettingsIcon.TERMINAL.small());
         this.parent = parent;
         addActionListener(this);
         if (sessionOwner == null) {
@@ -75,19 +77,13 @@ public class ClaudeCodeMenuItem extends JMenuItem implements ActionListener {
     }
 
     /**
-     * Loads the Feather Wand terminal mark at the requested UI size.
+     * The terminal icon at the requested size, drawn in the active theme and accent.
      *
      * @param size the pixel size of the icon (square)
-     * @return the branded terminal icon
+     * @return the terminal icon
      */
-    public static ImageIcon getClaudeCodeIcon(int size) {
-        String path = String.format(
-                "/org/qainsights/jmeter/ai/featherwand-terminal-%dx%d.png", size, size);
-        java.net.URL resource = java.util.Objects.requireNonNull(
-                ClaudeCodeMenuItem.class.getResource(path), "Missing CLI terminal icon: " + path);
-        ImageIcon icon = new ImageIcon(resource);
-        icon.setDescription("Feather Wand AI CLI Terminal");
-        return icon;
+    public static Icon getClaudeCodeIcon(int size) {
+        return SettingsIcon.TERMINAL.at(size);
     }
 
     /**
@@ -117,7 +113,7 @@ public class ClaudeCodeMenuItem extends JMenuItem implements ActionListener {
      * Creates the toolbar button with the terminal icon.
      */
     private JButton getToolbarButton() {
-        JButton button = new JButton(getClaudeCodeIcon(22));
+        JButton button = new JButton(getClaudeCodeIcon(UiTokens.TOOLBAR_ICON));
         button.setToolTipText("Toggle AI CLI Terminal");
         button.addActionListener(this);
         button.setActionCommand("toggle_claude_code_panel");
