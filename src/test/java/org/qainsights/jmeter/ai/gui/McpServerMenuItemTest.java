@@ -7,6 +7,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.MockedStatic;
+import org.qainsights.jmeter.ai.gui.ds.DsToast;
 import org.qainsights.jmeter.ai.mcpserver.FeatherWandMcpServer;
 import org.qainsights.jmeter.ai.mcpserver.McpClientSetup;
 import org.qainsights.jmeter.ai.telemetry.Telemetry;
@@ -135,6 +136,28 @@ class McpServerMenuItemTest {
                     "VS Code", McpClientSetup.VS_CODE_GUIDE,
                     "Devin", McpClientSetup.DEVIN_GUIDE,
                     "ChatGPT", McpClientSetup.CHATGPT_GUIDE), guides);
+        });
+    }
+
+    @Test
+    void aGuideThatCannotOpenShowsItsAddress() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        withDialog(dialog -> {
+            JTabbedPane clients = find(dialog, JTabbedPane.class, tabs -> true);
+            JButton guide = find((Container) clients.getComponentAt(0), JButton.class,
+                    button -> button.getText().endsWith("MCP guide"));
+            try (MockedStatic<MarkdownLinkSupport> links = mockStatic(MarkdownLinkSupport.class);
+                    MockedStatic<DsToast> toasts = mockStatic(DsToast.class)) {
+                links.when(() -> MarkdownLinkSupport.openUrl(McpClientSetup.CLAUDE_CODE_GUIDE)).thenReturn(true);
+                guide.doClick();
+                links.verify(() -> MarkdownLinkSupport.openUrl(McpClientSetup.CLAUDE_CODE_GUIDE));
+                toasts.verifyNoInteractions();
+
+                links.when(() -> MarkdownLinkSupport.openUrl(McpClientSetup.CLAUDE_CODE_GUIDE)).thenReturn(false);
+                guide.doClick();
+                toasts.verify(() -> DsToast.warning(dialog,
+                        "Could not open a browser. The guide is at " + McpClientSetup.CLAUDE_CODE_GUIDE));
+            }
         });
     }
 

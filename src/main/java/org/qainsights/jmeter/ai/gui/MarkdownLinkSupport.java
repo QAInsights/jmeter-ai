@@ -174,14 +174,15 @@ final class MarkdownLinkSupport {
                 || trimmed.regionMatches(true, 0, "https://", 0, 8);
     }
 
-    static void openUrl(String url) {
+    /** Opens the page in the browser. Returns false when no browser could be launched, so callers can show the address. */
+    static boolean openUrl(String url) {
         try {
             URI uri = new URI(url.trim());
             boolean linux = "Linux".equals(System.getProperty("os.name"));
             if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
                 try {
                     Desktop.getDesktop().browse(uri);
-                    return;
+                    return true;
                 } catch (IOException | UnsupportedOperationException e) {
                     if (!linux) {
                         throw e;
@@ -196,8 +197,10 @@ final class MarkdownLinkSupport {
                     .redirectOutput(ProcessBuilder.Redirect.DISCARD)
                     .redirectError(ProcessBuilder.Redirect.DISCARD)
                     .start();
+            return true;
         } catch (Exception e) {
             log.error("Failed to open markdown link", e);
+            return false;
         }
     }
 }

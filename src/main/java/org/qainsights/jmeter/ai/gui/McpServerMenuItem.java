@@ -33,14 +33,12 @@ import javax.swing.Timer;
 import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Container;
-import java.awt.Desktop;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Toolkit;
 import java.awt.Window;
 import java.awt.datatransfer.StringSelection;
 import java.io.IOException;
-import java.net.URI;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.function.BiFunction;
@@ -345,10 +343,7 @@ public class McpServerMenuItem extends JMenuItem {
             guide.setToolTipText("Opens " + url);
             guide.getAccessibleContext().setAccessibleDescription("Opens " + url + " in your browser");
             guide.addActionListener(e -> {
-                try {
-                    Desktop.getDesktop().browse(URI.create(url));
-                } catch (IOException | RuntimeException error) {
-                    log.warn("Could not open the MCP guide {}", url, error);
+                if (!MarkdownLinkSupport.openUrl(url)) {
                     DsToast.warning(this, "Could not open a browser. The guide is at " + url);
                 }
             });
