@@ -61,7 +61,7 @@ final class AppearanceDialog extends DsDialog {
             refreshSwatches();
             // After the new look and feel, which resets the sample's colors.
             sample.preview(selection());
-            fit();
+            fit(usableScreen());
             if (focus != null && focus.isShowing()) focus.requestFocusInWindow();
         });
         previewTimer.setRepeats(false);
@@ -146,34 +146,34 @@ final class AppearanceDialog extends DsDialog {
             formatter.setCommitsOnValidEdit(true);
             spinner.addChangeListener(event -> schedulePreview());
         }
-        fit();
+        fit(usableScreen());
         centerOnOwnerWhenOpened();
         // Centering ignores the taskbar. This listener runs after the one that centers.
         addWindowListener(new WindowAdapter() {
             @Override public void windowOpened(WindowEvent event) {
-                keepOnScreen();
+                keepOn(usableScreen());
             }
         });
     }
 
     /** Pack, but keep Apply on screen. The sample gives up lines first, then the dialog moves up. */
-    private void fit() {
+    void fit(Rectangle screen) {
         pack();
-        int excess = getHeight() - usableScreen().height;
+        int excess = getHeight() - screen.height;
         if (excess > 0) {
             sample.shorten(excess);
             pack();
         }
-        if (isShowing()) keepOnScreen();
+        if (isShowing()) keepOn(screen);
     }
 
-    private void keepOnScreen() {
-        setLocation(getX(), yOnScreen(getY(), getHeight(), usableScreen()));
+    private void keepOn(Rectangle screen) {
+        setLocation(getX(), yOnScreen(getY(), getHeight(), screen));
     }
 
-    /** Move up only as far as needed to show the bottom edge, and never past the top of the screen. */
+    /** Move only as far as needed to show the bottom edge. The top edge wins when both can't fit. */
     static int yOnScreen(int y, int height, Rectangle screen) {
-        return Math.min(y, Math.max(screen.y, screen.y + screen.height - height));
+        return Math.max(screen.y, Math.min(y, screen.y + screen.height - height));
     }
 
     /** The screen without the taskbar or menu bar. */

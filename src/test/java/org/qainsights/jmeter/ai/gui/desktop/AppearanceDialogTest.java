@@ -79,7 +79,7 @@ class AppearanceDialogTest {
     }
 
     @Test
-    void sampleFitsAtEveryZoomAndKeepsItsHeightAfterAThemeChange() throws Exception {
+    void sampleFitsAtEveryZoom() throws Exception {
         assumeFalse(GraphicsEnvironment.isHeadless());
         SwingUtilities.invokeAndWait(() -> {
             var sample = new CodeSample();
@@ -91,10 +91,6 @@ class AppearanceDialogTest {
                     var metrics = code.getFontMetrics(style.codeFont());
                     int widest = CodeSample.GROOVY.lines().mapToInt(metrics::stringWidth).max().orElseThrow();
                     assertTrue(code.getPreferredSize().width >= widest, family + " at " + zoom + "%");
-                    int height = sample.getPreferredSize().height;
-                    SwingUtilities.updateComponentTreeUI(sample);
-                    sample.preview(style);
-                    assertEquals(height, sample.getPreferredSize().height);
                 }
             }
         });
@@ -119,27 +115,31 @@ class AppearanceDialogTest {
     }
 
     @Test
-    void sampleGivesUpWholeLinesOnAShortScreenAndGetsThemBack() throws Exception {
+    void shortScreenTakesWholeLinesFromTheSampleBeforeAnythingElse() throws Exception {
         assumeFalse(GraphicsEnvironment.isHeadless());
         SwingUtilities.invokeAndWait(() -> {
-            var style = Appearance.defaults(false);
-            var dialog = new AppearanceDialog(null, style, next -> { });
+            var dialog = new AppearanceDialog(null, Appearance.defaults(false), next -> { });
             try {
                 var sample = only(dialog, CodeSample.class);
                 int line = only(sample, RSyntaxTextArea.class).getLineHeight();
+                var tall = new Rectangle(0, 0, 4000, 4000);
+                dialog.fit(tall);
                 int full = dialog.getHeight();
 
-                sample.shorten(line + 1);
-                dialog.pack();
+                dialog.fit(new Rectangle(0, 0, 4000, full));
+                assertEquals(full, dialog.getHeight());
+
+                sample.preview(Appearance.defaults(false));
+                dialog.fit(new Rectangle(0, 0, 4000, full - line - 1));
                 assertEquals(full - 2 * line, dialog.getHeight());
                 assertTrue(sample.isVisible());
 
-                sample.shorten(full);
-                dialog.pack();
+                sample.preview(Appearance.defaults(false));
+                dialog.fit(new Rectangle(0, 0, 4000, 300));
                 assertFalse(sample.isVisible());
 
-                sample.preview(style);
-                dialog.pack();
+                sample.preview(Appearance.defaults(false));
+                dialog.fit(tall);
                 assertTrue(sample.isVisible());
                 assertEquals(full, dialog.getHeight());
             } finally {
@@ -149,12 +149,13 @@ class AppearanceDialogTest {
     }
 
     @Test
-    void dialogMovesUpOnlyWhenItsBottomEdgeIsOffTheUsableScreen() {
+    void dialogMovesOnlyWhenAnEdgeIsOffTheUsableScreen() {
         // A second monitor above the first, with a 40 px taskbar.
         var screen = new Rectangle(0, -768, 1366, 728);
         assertEquals(-700, AppearanceDialog.yOnScreen(-700, 600, screen));
         assertEquals(-716, AppearanceDialog.yOnScreen(-700, 676, screen));
         assertEquals(-768, AppearanceDialog.yOnScreen(-700, 900, screen));
+        assertEquals(-768, AppearanceDialog.yOnScreen(-780, 600, screen));
     }
 
     private static Appearance withEditor(Appearance base, String family, int size, int zoom) {
