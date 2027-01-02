@@ -31,11 +31,15 @@ Check your plan locally with [Workload Preflight](#workload-preflight), extract 
 
 </div>
 
-> 🪄 **Why "Feather Wand"?** My kids named it after a *Bluey* episode, where a simple feather becomes a magical wand that turns the ordinary into something special. That's exactly what this plugin does for your JMeter workflow.
-  
-> 🤩 Show off your project in this [Feather Wand showcase](https://github.com/QAInsights/featherwand-showcase).  
+## 🚀 Start in three steps
 
-> 🔒 **Anonymous usage telemetry:** starting with v3.8.6, Feather Wand sends one anonymous ping per day so we can see how many people use it and which features matter. The telemetry ping never includes prompts, keys, or test plan content. [See what is collected and how to turn it off](#-privacy-and-telemetry).
+1. In JMeter, open **Options > Plugins Manager > Available Plugins**, search for **feather wand**, select it and click **Apply Changes and Restart JMeter**. No Plugins Manager? Use the [one-command installer](#one-command-installer-no-plugins-manager-needed).
+2. Click the feather in JMeter's toolbar.
+3. Ask a question, or choose **Guided first run** from the **Feather Wand** menu, then choose **Run demo** to watch the agent build and run a small test plan.
+
+You need Apache JMeter 5.6.3 or newer on Java 17 or newer. Check with `java -version`.
+
+> 🔒 Feather Wand sends one anonymous usage ping a day. It never includes prompts, keys or test plan content. [See what is collected and how to turn it off](#-privacy-and-telemetry).
 
 <div align="center">
 
@@ -233,18 +237,18 @@ docker run --rm -v "$PWD:/jmeter" qainsights/jmeter:5.6.3 -n -t test-plan.jmx -l
    Use **Pop out** in the Feather Wand header or **Ctrl+Shift+Y** (**⌘⇧Y** on macOS) to move the panel into its own window. **Dock**, the same shortcut, or closing the window returns it to JMeter. The toolbar wand and **Ctrl+Shift+A** bring the floating window forward. JMeter remembers the window placement and size for the next time you open Feather Wand.
 
    **Agent view** in the header or **Ctrl+Shift+J** (**⌘⇧J** on macOS) fills the JMeter window with Feather Wand's sidebar and chat. The tree, element editor, toolbar, and log are hidden. The JMeter menu bar stays available for File and Run. **IDE**, the same shortcut, or **Ctrl+Shift+A** returns to the JMeter layout with the panel hidden, docked, or floating as before. Running replies, queued messages, the draft, and agent undo carry across. Switching crossfades the window and slides the Agent / IDE switch; turn on Reduce motion to switch instantly. **Peek plan** shows the live test plan, including unsaved edits, without leaving Agent view, and marks pending review additions, changes, removals, and moves until they are accepted or rejected. Pin it to keep the peek open after sending.
-2. Click **Connect a provider** on the welcome screen, or **⋯ → Connect a provider…**.
+2. Click **Connect a provider** on the welcome screen, or **⋮ → Connect a provider…**.
 3. Pick a provider. For API-key providers, paste an **API key**; **Get a key** opens the provider's key page where available. **OpenAI** and **Anthropic Claude** also include a collapsible **Custom endpoint / Gateway** section (Base URL, extra headers, and custom models) for LiteLLM, Azure APIM, Kong, or internal gateways. **Ollama** and **Apple on-device** need no key; **OpenCode**, **ChatGPT / Codex**, and **Claude Code** are CLI options managed by their local CLIs with no API-key field in Feather Wand. Apple on-device appears only on supported Macs.
 4. Click **Test connection**, then **Save and connect** (or **Save** for CLI providers). For Apple on-device, use **Use Apple on-device**.
 5. Pick a model and use Chat immediately, with no restart needed. Agent Mode requires a supported provider; Ollama, AWS Bedrock, and Apple on-device are chat-only. Settings are saved to JMeter's `bin/user.properties` for you (or your configured `user.properties` path).
 
-The JSR223 refactor menu picks up a new provider after a JMeter restart. Smart routing can also be configured in this dialog. Common live preferences (**Stream responses**, **Confirm destructive agent actions**, **Restore last chat on open**, and **Response chime**) are also available directly from the **⋮ → Preferences** menu.
+Smart routing can also be configured in this dialog. **Stream responses**, **Default agent mode**, **Restore last chat on open** and **Response chime** are in **⋮ → Settings**.
 
-To turn off Feather Wand's activity animations while keeping the status outlines visible, toggle **⋯ → Preferences → Reduce motion** or set `jmeter.ai.ui.reduce_motion=true` in JMeter's `user.properties` and restart JMeter.
+To turn off Feather Wand's activity animations while keeping the status outlines visible, turn on **⋮ → Settings → Reduce motion** or set `jmeter.ai.ui.reduce_motion=true` in JMeter's `user.properties` and restart JMeter.
 
 Chat exports (HTML and Markdown) and Fix Report files and copies include “Generated with Feather Wand - jmeter.ai” by default. To omit it from new exports and anything copied with the Fix Report dialog’s **Copy** button, set `jmeter.ai.share.attribution.enabled=false` in JMeter’s `bin/user.properties` and restart JMeter. Existing files are not rewritten.
 
-Under **⋯ → Preferences → Message delivery**, choose **Queue messages** (default)
+Under **⋮ → Settings → Message delivery**, choose **Queue messages** (default)
 to send follow-ups one at a time in the order you submitted them, or **Wait for
 the current response** to disable sending while a request is active. Queued
 messages keep the model, mode, and attachments selected when you submitted them.
@@ -280,7 +284,7 @@ The welcome screen includes use-case cards. Prompt cards fill the message box wi
 
 ### General Settings
 
-Open **Settings** from the Feather Wand **⋯** menu (or type "Settings" in the Super Key palette) to change most preferences in one place: Interface and Super Key, Chat, Agent, Correlation Studio, the AI CLI Terminal, Recording, Chaos Test, the MCP Server, spend limits and privacy. Property-backed changes are saved to `user.properties` as you make them; quick replies, AGENTS.md and SKILL.md use their own storage. Buttons such as **Open…** are shown only in sections that launch another tool. See [General settings](docs/configuration.md#general-settings) for property names and defaults.
+Open **Settings** from the Feather Wand **⋮** menu (or type "Settings" in the Super Key palette) to change most preferences in one place: Interface and Super Key, Chat, Agent, Correlation Studio, the AI CLI Terminal, Recording, Chaos Test, the MCP Server, spend limits and privacy. Property-backed changes are saved to `user.properties` as you make them; quick replies, AGENTS.md and SKILL.md use their own storage. Buttons such as **Open…** are shown only in sections that launch another tool. See [General settings](docs/configuration.md#general-settings) for property names and defaults.
 
 ### AI Service Settings
 
@@ -791,7 +795,7 @@ The approval chip next to **Chat / Agent** changes the mode for the current chat
 
 Each review groups consecutive edits from one model response. Plan reads within that group see the proposed changes; other tool calls, such as running or saving a plan, wait for the decision first. Use the checkboxes to select individual changes; related nodes that must change together share a checkbox. Choose **Accept**, **Accept all**, **Accept N of M**, or **Reject**. **Accept all for the rest of this run** skips later plan cards for this run only. **Stop** discards the pending proposal. If the plan changed while you were reviewing, ask the agent to review the current plan again. After approval, expand **View diff** or use **Undo** while the plan still matches the result of that approval.
 
-Set the default in **Feather Wand → Preferences → Default agent mode**, or set `jmeter.ai.agent.review.mode` to `review`, `auto-edits`, or `full-auto` in `user.properties`. If the new key is missing, the legacy setting `jmeter.ai.agent.confirm.destructive=false` maps to Full auto. Opening or importing a plan, applying correlation, and writing parameter CSV files still use the existing confirmation dialog in Review and Auto-accept edits.
+Set the default in **⋮ → Settings → Default agent mode**, or set `jmeter.ai.agent.review.mode` to `review`, `auto-edits`, or `full-auto` in `user.properties`. If the new key is missing, the legacy setting `jmeter.ai.agent.confirm.destructive=false` maps to Full auto. Opening or importing a plan, applying correlation, and writing parameter CSV files still use the existing confirmation dialog in Review and Auto-accept edits.
 
 Select a **Claude**, **OpenAI**, **Google Gemini**, **DeepSeek**, **Grok**, **OpenRouter**, or **Meta Muse** model from the dropdown. Then just type your request naturally in the chat box; if Agent Mode is enabled and a supported model is selected, the agent loop activates automatically.
 
@@ -1447,7 +1451,7 @@ Get an audible cue when the AI finishes responding so you can multitask across w
 jmeter.ai.response.chime=true
 ```
 
-Two chimes are bundled. Pick one from the **Chime sound** dropdown in Settings, or from **⋮ → Preferences → Chime sound**. Choosing a sound plays it, including the one already selected, so you can compare them before turning the chime on.
+Two chimes are bundled. Pick one from the **Chime sound** dropdown in Settings. Choosing a sound plays it, including the one already selected, so you can compare them before turning the chime on.
 
 | Chime | Property value | Sound |
 |-------|----------------|-------|
@@ -1703,6 +1707,12 @@ Set `jmeter.ai.telemetry.url` to send pings somewhere else, for example your own
 ## 🪲 Report Issues
 
 Found a bug or have an idea? [Open an issue](https://github.com/qainsights/jmeter-ai/issues). For quick thoughts without an issue, the welcome screen's **Share feedback** card opens the [feedback form](https://forms.gle/mtLxtx8Vi8re4R1o8).
+
+## 🪄 Why "Feather Wand"?
+
+My kids named it after a *Bluey* episode, where a simple feather becomes a magical wand that turns the ordinary into something special. That's exactly what this plugin does for your JMeter workflow.
+
+🤩 Show off your project in this [Feather Wand showcase](https://github.com/QAInsights/featherwand-showcase).
 
 ## ⛳️ Roadmap
 
