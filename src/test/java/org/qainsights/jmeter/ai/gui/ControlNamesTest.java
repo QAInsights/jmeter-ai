@@ -1,6 +1,7 @@
 package org.qainsights.jmeter.ai.gui;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -11,6 +12,8 @@ import java.awt.Container;
 import java.awt.GraphicsEnvironment;
 import java.awt.KeyboardFocusManager;
 import java.awt.Window;
+import java.awt.event.FocusEvent;
+import java.awt.event.FocusListener;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -76,6 +79,25 @@ class ControlNamesTest {
                             case USERS -> "users";
                         };
                         assertEquals(unit, target.getAccessibleContext().getAccessibleDescription());
+                    }
+
+                    JTextComponent ramp = named(dialog.getContentPane(), "Ramp-up");
+                    assertEquals("seconds", ramp.getAccessibleContext().getAccessibleDescription());
+                    AbstractButton minutes = named(dialog.getContentPane(), "Ramp-up, minutes");
+                    minutes.doClick();
+                    assertEquals("minutes", ramp.getAccessibleContext().getAccessibleDescription());
+
+                    dialog.pack();
+                    dialog.setSize(dialog.getWidth(), 420);
+                    dialog.validate();
+                    for (String name : List.of("Assumptions", "Samples/s per vCPU")) {
+                        JTextComponent below = named(dialog.getContentPane(), name);
+                        assertTrue(below.getVisibleRect().isEmpty(), name + " starts out of view");
+                        for (FocusListener listener : below.getFocusListeners()) {
+                            listener.focusGained(new FocusEvent(below, FocusEvent.FOCUS_GAINED, false, null,
+                                    FocusEvent.Cause.TRAVERSAL_FORWARD));
+                        }
+                        assertFalse(below.getVisibleRect().isEmpty(), name + " scrolls into view");
                     }
                 } finally {
                     dialog.dispose();

@@ -42,6 +42,7 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.prefs.BackingStoreException;
 import java.util.prefs.Preferences;
+import java.util.stream.Stream;
 
 import javax.swing.AbstractAction;
 import javax.swing.AbstractButton;
@@ -369,12 +370,11 @@ public final class WorkloadDesignerDialog extends DsDialog {
             }
         });
         scrollToFocus(columns);
-        // Rows that are hidden now are not in the form yet.
-        for (FormRow row : formRows) {
-            if (!SwingUtilities.isDescendingFrom(row.field(), columns)) {
-                scrollToFocus(row.field());
-            }
-        }
+        // Hidden rows and notes are not in the form yet.
+        Stream.concat(formRows.stream().map(FormRow::field),
+                        Stream.of(warningsCallout, assumptionsCallout, infoCallout, parsedCallout, aiSuggestionCallout))
+                .filter(part -> !SwingUtilities.isDescendingFrom(part, columns))
+                .forEach(this::scrollToFocus);
         installZoomBindings();
         setPreferredSize(new Dimension(1200, 860));
         GraphicsConfiguration configuration = getGraphicsConfiguration();
@@ -910,6 +910,8 @@ public final class WorkloadDesignerDialog extends DsDialog {
                 FlowLayout.RIGHT, 6, 2, UiTokens.CONTROL_HEIGHT - UiTokens.SPACE_2);
         rampRow = addFormRow(timingCard, "Ramp-up", fieldShell(ramp, rampUnitControl));
         holdRow = addFormRow(timingCard, "Hold", fieldShell(hold, holdUnitControl));
+        describeUnit(ramp, rampUnit);
+        describeUnit(hold, holdUnit);
 
         generatorsCard.setHeaderTrailing(hostsSourceLabel);
         registerFormCard(generatorsCard);
@@ -1780,6 +1782,22 @@ public final class WorkloadDesignerDialog extends DsDialog {
     static void tabLeaves(JTextArea area) {
         area.setFocusTraversalKeys(KeyboardFocusManager.FORWARD_TRAVERSAL_KEYS, null);
         area.setFocusTraversalKeys(KeyboardFocusManager.BACKWARD_TRAVERSAL_KEYS, null);
+    }
+
+    private static void describeUnit(JTextField field, JComboBox<String> unit) {
+        Runnable describe = () -> field.getAccessibleContext().setAccessibleDescription(
+                unitName((String) unit.getSelectedItem()));
+        unit.addActionListener(event -> describe.run());
+        describe.run();
+    }
+
+    private static String unitName(String unit) {
+        return switch (unit) {
+            case "s" -> "seconds";
+            case "min" -> "minutes";
+            case "h" -> "hours";
+            default -> unit;
+        };
     }
 
     /** Tab can reach a control below the visible part of the form, so bring it and its label into view. */
@@ -2866,12 +2884,7 @@ public final class WorkloadDesignerDialog extends DsDialog {
             } else if (component instanceof JCheckBox box) {
                 box.getAccessibleContext().setAccessibleName(box.getText() + " " + label.getText());
             } else if (component instanceof AbstractButton unit && unit.getParent() instanceof SegmentedControl<?>) {
-                unit.getAccessibleContext().setAccessibleName(label.getText() + ", " + switch (unit.getText()) {
-                    case "s" -> "seconds";
-                    case "min" -> "minutes";
-                    case "h" -> "hours";
-                    default -> unit.getText();
-                });
+                unit.getAccessibleContext().setAccessibleName(label.getText() + ", " + unitName(unit.getText()));
             } else if (component instanceof Container container) {
                 for (Component child : container.getComponents()) {
                     nameControls(label, child);
