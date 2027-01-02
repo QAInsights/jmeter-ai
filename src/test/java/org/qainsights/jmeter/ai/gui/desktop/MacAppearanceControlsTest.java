@@ -59,7 +59,7 @@ class MacAppearanceControlsTest {
             var shortcuts = new JPanel();
             shortcuts.setMinimumSize(new java.awt.Dimension(30, 30));
             shortcuts.setPreferredSize(new java.awt.Dimension(300, 30));
-            MacAppearanceControls.install(content, new JMenuBar(), toolbar, new JButton(), new JButton(),
+            MacAppearanceControls.install(content, toolbar, new JButton(), new JButton(),
                     new JButton(), new JToggleButton(), shortcuts);
             var header = toolbar.getParent();
             var group = shortcuts.getParent();
@@ -101,7 +101,7 @@ class MacAppearanceControlsTest {
             content.add(workspace, BorderLayout.CENTER);
             var shortcuts = fixed(new JPanel(), 300);
             shortcuts.setMinimumSize(new java.awt.Dimension(30, 30));
-            MacAppearanceControls.install(content, new JMenuBar(), toolbar, new JButton(), new JButton(),
+            MacAppearanceControls.install(content, toolbar, new JButton(), new JButton(),
                     new JButton(), new JToggleButton(), shortcuts);
             var header = toolbar.getParent();
 
