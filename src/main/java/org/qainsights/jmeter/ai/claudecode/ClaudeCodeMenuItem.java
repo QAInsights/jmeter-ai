@@ -119,6 +119,7 @@ public class ClaudeCodeMenuItem extends JMenuItem implements ActionListener {
     private JButton getToolbarButton() {
         JButton button = new JButton(getClaudeCodeIcon(22));
         button.setToolTipText("Toggle AI CLI Terminal");
+        button.getAccessibleContext().setAccessibleName("AI CLI Terminal");
         button.addActionListener(this);
         button.setActionCommand("toggle_claude_code_panel");
         return button;

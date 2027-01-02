@@ -1,14 +1,20 @@
 package org.qainsights.jmeter.ai.gui;
 
+import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Window;
+import java.awt.event.ActionEvent;
+import java.awt.event.KeyEvent;
+import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+import javax.swing.AbstractAction;
 import javax.swing.JMenuItem;
 import javax.swing.JPopupMenu;
+import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 import org.qainsights.jmeter.ai.gui.ds.DsButton;
 import org.qainsights.jmeter.ai.gui.ds.DsPopup;
@@ -28,6 +34,8 @@ final class HeaderShortcutBar extends javax.swing.JPanel {
     private int lastAvailableWidth = Integer.MAX_VALUE;
     private int appliedVisibleCount = -1;
     private boolean appliedShowMore;
+    /** The one button that Tab reaches. Arrow keys move along the row. */
+    private DsButton tabStop;
 
     HeaderShortcutBar(Consumer<HeaderShortcut> action) {
         this(action, HeaderShortcut.load());
@@ -42,6 +50,8 @@ final class HeaderShortcutBar extends javax.swing.JPanel {
 
         moreButton = new DsButton("", DsButton.Kind.GHOST);
         moreButton.addActionListener(event -> showOverflow());
+        bindKey(KeyEvent.VK_LEFT, -1);
+        bindKey(KeyEvent.VK_RIGHT, 1);
         rebuildButtons();
         refreshTheme();
         fitToWidth(Integer.MAX_VALUE);
@@ -156,8 +166,52 @@ final class HeaderShortcutBar extends javax.swing.JPanel {
                 ? "More header shortcuts, " + overflow.size() + " hidden"
                 : "More header shortcuts");
         rebuildMoreMenu();
+        updateTabStop();
         revalidate();
         repaint();
+    }
+
+    private void bindKey(int key, int step) {
+        String name = "move" + step;
+        getInputMap(WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(KeyStroke.getKeyStroke(key, 0), name);
+        getActionMap().put(name, new AbstractAction() {
+            @Override public void actionPerformed(ActionEvent event) {
+                moveFocus(step);
+            }
+        });
+    }
+
+    void moveFocus(int step) {
+        List<DsButton> row = shownButtons();
+        int next = row.indexOf(tabStop) + step;
+        if (next < 0 || next >= row.size()) {
+            return;
+        }
+        DsButton previous = tabStop;
+        tabStop = row.get(next);
+        tabStop.setFocusable(true);
+        tabStop.requestFocusInWindow();
+        previous.setFocusable(false);
+    }
+
+    private List<DsButton> shownButtons() {
+        List<DsButton> shown = new ArrayList<>();
+        for (Component child : getComponents()) {
+            if (child instanceof DsButton button && button.isVisible()) {
+                shown.add(button);
+            }
+        }
+        return shown;
+    }
+
+    private void updateTabStop() {
+        List<DsButton> row = shownButtons();
+        if (!row.contains(tabStop)) {
+            tabStop = row.isEmpty() ? null : row.get(0);
+        }
+        for (DsButton button : row) {
+            button.setFocusable(button == tabStop);
+        }
     }
 
     private static int controlSize() {

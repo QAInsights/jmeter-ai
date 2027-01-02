@@ -282,6 +282,7 @@ public class ClaudeCodePanel extends JPanel {
                     restartClaudeCode();
                 }
             });
+            cliComboBox.getAccessibleContext().setAccessibleName("CLI");
             leftPanel.add(new DsField(cliComboBox));
         }
 

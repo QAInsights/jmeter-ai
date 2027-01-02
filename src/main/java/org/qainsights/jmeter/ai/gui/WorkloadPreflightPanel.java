@@ -43,9 +43,9 @@ final class WorkloadPreflightPanel extends JPanel {
 
     private final QuietButton checkButton = new QuietButton("Check plan", QuietButton.Kind.TONAL).compact();
     private final QuietButton selectButton = new QuietButton("Select in plan", QuietButton.Kind.OUTLINED).compact();
-    private final JTextArea status = textArea(2);
-    private final JTextArea detail = textArea(5);
-    private final JTextArea navigationNote = textArea(2);
+    private final JTextArea status = textArea("Preflight status", 2);
+    private final JTextArea detail = textArea("Finding", 5);
+    private final JTextArea navigationNote = textArea("Select in plan", 2);
     private final JList<Finding> findings = new JList<>();
     private final JPanel results = new JPanel(new BorderLayout(0, UiTokens.SPACE_2));
     private final Supplier<WorkloadPreflight.Inspection> prepare;
@@ -249,8 +249,10 @@ final class WorkloadPreflightPanel extends JPanel {
         findings.setFixedCellHeight(findings.getFontMetrics(findings.getFont()).getHeight() + UiTokens.SPACE_2);
     }
 
-    private static JTextArea textArea(int rows) {
+    private static JTextArea textArea(String name, int rows) {
         JTextArea area = new JTextArea(rows, 16);
+        area.getAccessibleContext().setAccessibleName(name);
+        WorkloadDesignerDialog.tabLeaves(area);
         area.setEditable(false);
         area.setLineWrap(true);
         area.setWrapStyleWord(true);

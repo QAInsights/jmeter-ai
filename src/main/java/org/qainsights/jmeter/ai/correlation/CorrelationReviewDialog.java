@@ -99,6 +99,7 @@ public class CorrelationReviewDialog extends DsDialog {
 
         tableModel = new CandidateTableModel();
         table = DsTable.style(new JTable(tableModel));
+        table.getAccessibleContext().setAccessibleName("Values to correlate");
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         table.getColumnModel().getColumn(0).setMaxWidth(40);
         table.getColumnModel().getColumn(1).setPreferredWidth(200);

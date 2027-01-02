@@ -290,6 +290,7 @@ public class McpServerMenuItem extends JMenuItem {
 
             JTextArea code = new JTextArea(masked);
             code.setEditable(false);
+            code.getAccessibleContext().setAccessibleName(name + " setup");
             code.setLineWrap(true);
             code.setFont(new Font(Font.MONOSPACED, Font.PLAIN, code.getFont().getSize()));
             code.setBackground(ThemeColors.codeBackground());
