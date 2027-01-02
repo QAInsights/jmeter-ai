@@ -18,14 +18,10 @@ class MacAppearanceControlsTest {
             var workspace = new JPanel(new BorderLayout());
             workspace.add(toolbar, BorderLayout.NORTH);
             content.add(workspace, BorderLayout.CENTER);
-            var menuBar = new JMenuBar();
-            var options = menuBar.add(new JMenu("Opciones"));
-            options.setName("option");
             var palette = new JButton();
             var settings = new JButton();
-            palette.addActionListener(event -> palette.setText("opened"));
             toolbar.addSeparator();
-            MacAppearanceControls.install(content, menuBar, toolbar, new JButton(), palette, settings, toggle);
+            MacAppearanceControls.install(content, toolbar, new JButton(), palette, settings, toggle);
             assertSame(toggle.getParent(), settings.getParent());
             var dock = SidePanelDock.dock(content, new JPanel(), 0.7, 1000);
             assertSame(workspace, dock.getLeftComponent());
@@ -37,19 +33,7 @@ class MacAppearanceControlsTest {
             var right = SwingUtilities.convertPoint(toggle, toggle.getWidth(), 0, content);
             assertEquals(content.getWidth() - UiTokens.SPACE_2, right.x);
             assertTrue(right.y < dock.getY());
-            var menu = (JMenu) options.getItem(1);
-            var enabled = menu.getItem(0);
-            var appearance = menu.getItem(1);
-            assertFalse(appearance.isEnabled());
             toolbar.setVisible(false);
-            enabled.doClick(0);
-            assertTrue(toggle.isSelected());
-            assertTrue(appearance.isEnabled());
-            appearance.doClick(0);
-            assertEquals("opened", palette.getText());
-            toggle.doClick(0);
-            assertFalse(enabled.isSelected());
-            assertFalse(appearance.isEnabled());
             toolbar.removeAll();
             toolbar.addSeparator();
             SidePanelDock.undock(dock);
@@ -152,7 +136,7 @@ class MacAppearanceControlsTest {
             workspace.add(toolbar, BorderLayout.NORTH);
             content.add(workspace, BorderLayout.CENTER);
             var shortcuts = new JPanel();
-            MacAppearanceControls.install(content, new JMenuBar(), toolbar, new JButton(), new JButton(),
+            MacAppearanceControls.install(content, toolbar, new JButton(), new JButton(),
                     new JButton(), new JToggleButton(), shortcuts);
             var header = toolbar.getParent();
 

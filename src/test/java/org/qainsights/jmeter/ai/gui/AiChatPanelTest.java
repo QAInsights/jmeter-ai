@@ -1303,6 +1303,65 @@ class AiChatPanelTest {
     }
 
     @Test
+    void quotingChatTextAppendsItToTheDraftAndSkipsADisabledComposer() throws Exception {
+        onEdtWithPanelConfig(() -> {
+            AiChatPanel panel = queueTestPanel();
+            var composer = findComponent(panel, RichComposerPane.class);
+            composer.setText("Explain");
+
+            panel.quoteIntoComposer("ramp-up period\nthink time");
+
+            assertEquals("Explain\n\n> ramp-up period\n> think time\n\n", composer.serializedText());
+            assertEquals(composer.getDocument().getLength(), composer.getCaretPosition());
+
+            composer.setText("");
+            composer.setEnabled(false);
+            panel.quoteIntoComposer("ignored");
+
+            assertEquals("", composer.serializedText());
+        });
+    }
+
+    @Test
+    void disablingTheComposerHidesAnOfferedQuoteButton() throws Exception {
+        var panelRef = new AtomicReference<AiChatPanel>();
+        onEdtWithPanelConfig(() -> {
+            AiChatPanel panel = queueTestPanel();
+            var transcript = findComponent(panel, TranscriptView.class);
+            transcript.clearTranscript();
+            transcript.addAssistantMessage("Check the assertions.");
+            panel.setSize(520, 720);
+            panel.addNotify();
+            java.util.ArrayDeque<java.awt.Container> pending = new java.util.ArrayDeque<>(List.of(panel));
+            while (!pending.isEmpty()) {
+                var parent = pending.removeFirst();
+                parent.doLayout();
+                for (var child : parent.getComponents()) {
+                    if (child instanceof java.awt.Container container) {
+                        pending.add(container);
+                    }
+                }
+            }
+            var card = transcript.getCard(0);
+            var body = (JTextPane) ((BorderLayout) card.getLayout()).getLayoutComponent(BorderLayout.CENTER);
+            body.select(0, 5);
+            body.dispatchEvent(new java.awt.event.MouseEvent(body, java.awt.event.MouseEvent.MOUSE_RELEASED,
+                    System.currentTimeMillis(), 0, 1, 1, 1, 1, 1, false, java.awt.event.MouseEvent.BUTTON1));
+            panelRef.set(panel);
+        });
+        onEdtWithPanelConfig(() -> {
+            AiChatPanel panel = panelRef.get();
+            var button = findComponent(panel, SelectionQuoteLayer.class).button();
+            assertTrue(button.isVisible());
+
+            findComponent(panel, RichComposerPane.class).setEnabled(false);
+
+            assertFalse(button.isVisible());
+            panel.removeNotify();
+        });
+    }
+
+    @Test
     void quickRepliesPreserveDraftAndAttachmentsAndRespectPlanReview() throws Exception {
         onEdtWithPanelConfig(() -> {
             try (var stores = mockConstruction(QuickReplyStore.class,
@@ -4009,6 +4068,44 @@ class AiChatPanelTest {
             assertEquals(manualDivider, split.getDividerLocation());
             return null;
         });
+    }
+
+    @Test
+    void workloadResultFromTheMenuStaysInTheActiveChatWithItsRequest() throws Exception {
+        AiChatPanel panel = callOnEdtWithPanelConfig(() -> {
+            AiChatPanel p = new AiChatPanel();
+            ((ConversationStore) panelField(p, "sessionStore")).save(
+                    org.qainsights.jmeter.ai.service.session.ConversationSession.fromHistory(
+                            "session-workload-preview", 1_000L, "openai:gpt-5.1",
+                            List.of("Hello", "Reply"), List.of(1_000L, 2_000L), List.of()));
+            p.addUserToConversationHistory("Plan a test");
+            p.addToConversationHistory("Done");
+            p.setInputEnabled(false);
+            p.setCancelHandle(() -> {});
+            return p;
+        });
+        try {
+            callOnEdt(() -> {
+                assertTrue(panel.isWorking());
+                panel.openRecentSession("session-workload-preview");
+                return null;
+            });
+            waitUntilEdt(panel::isViewingOtherSession);
+            callOnEdt(() -> {
+                // The reply is in and the person still reads the other chat.
+                panel.setCancelHandle(null);
+                panel.setInputEnabled(true);
+                assertFalse(panel.isWorking());
+
+                panel.showWorkloadResult("Applied. Run @undo to revert.", true);
+                assertFalse(panel.isViewingOtherSession());
+                assertEquals(List.of("Plan a test", "Done", "@load", "Applied. Run @undo to revert."),
+                        panel.getConversationHistory());
+                return null;
+            });
+        } finally {
+            ((ConversationStore) panelField(panel, "sessionStore")).deletePermanently("session-workload-preview");
+        }
     }
 
     @Test

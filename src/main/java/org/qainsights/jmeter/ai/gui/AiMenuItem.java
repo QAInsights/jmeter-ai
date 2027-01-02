@@ -35,6 +35,7 @@ import java.util.Objects;
 
 public class AiMenuItem extends JMenuItem implements ActionListener {
     private static final Logger log = LoggerFactory.getLogger(AiMenuItem.class);
+    static final String OPEN_LABEL = "Open Feather Wand";
     private static final Action ai = new AI();
     private static volatile AiMenuItem liveInstance;
     private AiChatPanel currentChatPanel;
@@ -47,6 +48,11 @@ public class AiMenuItem extends JMenuItem implements ActionListener {
         liveInstance = this;
         this.parent = parent;
         addActionListener(this);
+        addHierarchyListener(event -> {
+            if ((event.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0 && isShowing()) {
+                setText(panelLabel());
+            }
+        });
         addToolbarIcon();
 
         // Initialize the JSR223 context menu
@@ -176,10 +182,9 @@ public class AiMenuItem extends JMenuItem implements ActionListener {
 
     /**
      * Registers Ctrl/⌘+Shift+A on the main frame so users can toggle the panel
-     * without hunting for the toolbar icon. The root-pane binding is the only
-     * mechanism used; the menu item keeps its legacy Alt+V accelerator from the
-     * {@code AI} action, so both shortcuts stay live. Safe no-op when the root
-     * pane is missing.
+     * without hunting for the toolbar icon. The former Alt+V works too. The
+     * menus show the shortcut, and this root-pane binding handles it first.
+     * Safe no-op when the root pane is missing.
      */
     private void registerToggleShortcut(MainFrame mainFrame) {
         if (mainFrame == null) {
@@ -187,8 +192,7 @@ public class AiMenuItem extends JMenuItem implements ActionListener {
         }
         FeatherWandToolbar.installToggleBinding(mainFrame.getRootPane(), this::toggleFromShortcut);
         FeatherWandToolbar.installViewBinding(mainFrame.getRootPane(), this::toggleViewFromShortcut);
-        org.qainsights.jmeter.ai.gui.desktop.EnhancedUi.install(mainFrame, this::showSettings,
-                () -> showSettings(SettingsDialog.Section.HEADER_SHORTCUTS));
+        org.qainsights.jmeter.ai.gui.desktop.EnhancedUi.install(mainFrame, this::showSettings);
         CommandCenterController.install(
                 mainFrame,
                 this::commandCenterChatCommands,
@@ -273,6 +277,49 @@ public class AiMenuItem extends JMenuItem implements ActionListener {
         }
     }
 
+    /** What choosing the chat entry in a menu does right now. */
+    static String panelLabel() {
+        AiMenuItem item = liveInstance;
+        return item != null && item.currentChatPanel != null && item.currentChatPanel.isShowing()
+                ? "Close Feather Wand" : OPEN_LABEL;
+    }
+
+    static void togglePanel() {
+        AiMenuItem item = liveInstance;
+        if (item != null) {
+            Telemetry.record(TelemetryFeature.PANEL_OPEN);
+            item.openAiChatPanel();
+        }
+    }
+
+    static void toggleAgentView() {
+        AiMenuItem item = liveInstance;
+        if (item != null) {
+            item.toggleViewFromShortcut();
+        }
+    }
+
+    static void openSettings() {
+        AiMenuItem item = liveInstance;
+        if (item != null) {
+            item.showSettings();
+        }
+    }
+
+    static void openRecordSetup() {
+        AiMenuItem item = liveInstance;
+        if (item != null && item.ensureAiChatPanelOpen()) {
+            item.currentChatPanel.openRecordSetup();
+        }
+    }
+
+    static void startGuidedFirstRun() {
+        AiMenuItem item = liveInstance;
+        if (item != null && item.ensureAiChatPanelOpen()) {
+            item.currentChatPanel.startGuidedFirstRun();
+        }
+    }
+
     public static void runInChat(String command) {
         if (!SwingUtilities.isEventDispatchThread()) {
             SwingUtilities.invokeLater(() -> runInChat(command));
@@ -308,6 +355,59 @@ public class AiMenuItem extends JMenuItem implements ActionListener {
         if (item != null && item.currentChatPanel != null) {
             item.currentChatPanel.setLastCommandType("PARAMETERIZE");
         }
+    }
+
+    /** Shows what the Workload Designer did in the chat. */
+    static void showWorkloadResult(String result, boolean applied) {
+        AiMenuItem item = liveInstance;
+        if (item != null && item.ensureAiChatPanelOpen()) {
+            item.currentChatPanel.showWorkloadResult(result, applied);
+        }
+    }
+
+    /** True while the chat is replying or an agent is changing the plan. */
+    static boolean isChatWorking() {
+        AiMenuItem item = liveInstance;
+        return item != null && item.currentChatPanel != null && item.currentChatPanel.isWorking();
+    }
+
+    /** Ask AI in the Workload Designer, which uses the model last picked in the chat even before the chat opens. */
+    static java.util.function.Function<String, String> workloadAiCall() {
+        AiMenuItem item = liveInstance;
+        AiChatPanel panel = item == null ? null : item.currentChatPanel;
+        if (item == null || panel != null && panel.wasOpened() && panel.getPickerModel() != null) {
+            return sampleRowsAiCall(panel);
+        }
+        java.util.List<String> recent =
+                org.qainsights.jmeter.ai.service.prefs.ModelSelectorPreferences.load().recents();
+        if (recent.isEmpty()) {
+            return sampleRowsAiCall(panel);
+        }
+        return prompt -> {
+            java.util.function.Function<String, String> call =
+                    CommandDispatcher.workloadAiCall(recent.get(0), item.chatOnEdt()::resolveAiService);
+            if (call == null) {
+                throw new IllegalArgumentException("Connect a provider in Feather Wand first.");
+            }
+            return call.apply(prompt);
+        };
+    }
+
+    /** The chat holds the provider services. Building it takes a moment, so it waits until a service is needed. */
+    private AiChatPanel chatOnEdt() {
+        if (!SwingUtilities.isEventDispatchThread()) {
+            try {
+                SwingUtilities.invokeAndWait(this::chatWindow);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("Ask AI was interrupted.", e);
+            } catch (java.lang.reflect.InvocationTargetException e) {
+                throw new IllegalStateException("Feather Wand could not start.", e.getCause());
+            }
+        } else {
+            chatWindow();
+        }
+        return currentChatPanel;
     }
 
     static java.util.function.Function<String, String> sampleRowsAiCall() {

@@ -21,10 +21,11 @@ import org.apache.jmeter.gui.GuiPackage;
 import org.apache.jmeter.gui.MainFrame;
 import org.apache.jmeter.gui.util.JMeterToolBar;
 import org.qainsights.jmeter.ai.chaos.ChaosRequest;
+import org.qainsights.jmeter.ai.claudecode.ClaudeCodeMenuItem;
 import org.qainsights.jmeter.ai.correlation.CorrelationReviewDialog;
 import org.qainsights.jmeter.ai.intellisense.CommandIntellisenseProvider;
-import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
+import org.qainsights.jmeter.ai.param.ParameterizeThisMenu;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -253,7 +254,7 @@ final class CommandCenterController {
                     return;
                 }
             }
-            JButton btn = new ToolbarButton();
+            JButton btn = new JButton(new ZoomIcon(SettingsIcon.SUPER_KEY.at(UiTokens.TOOLBAR_ICON)));
             btn.setActionCommand(ACTION_CMD);
             btn.setToolTipText("Super Key (" + CommandCenterConfig.shortcutHint() + ")");
             btn.getAccessibleContext().setAccessibleName("Super Key");
@@ -263,15 +264,6 @@ final class CommandCenterController {
             removeToolbarButton = FeatherWandToolbar.install(toolbar, btn, FeatherWandToolbar.Slot.SUPER_KEY);
             toolbarButton = btn;
         });
-    }
-
-    /** Repaints its icon for the active theme, so it stays visible after a light or dark switch. */
-    static final class ToolbarButton extends JButton {
-        @Override public void updateUI() {
-            super.updateUI();
-            int size = Math.round(UiTokens.DIALOG_HEADER_ICON_SIZE * UiTokens.zoom());
-            setIcon(BrandLogo.workspaceIcon("magnifyingglass", size, ThemeColors.foreground()));
-        }
     }
 
     /** Opens the unified Command Center anchored to {@code anchor} (or the main JMeter frame). */
@@ -360,22 +352,34 @@ final class CommandCenterController {
         list.add(CommandPalette.Command.featherWand(
                 "Workload Designer", "", "Feather Wand",
                 "@load rps throughput threads capacity", SettingsIcon.RUN,
-                () -> AiMenuItem.runInChat("@load")));
+                WorkloadDesignerLauncher::open));
         list.add(CommandPalette.Command.featherWand(
                 "Correlation Studio", "", "Feather Wand",
-                "correlate dynamic values extractor", SettingsIcon.CONNECTORS,
+                "correlate dynamic values extractor", SettingsIcon.CORRELATION,
                 () -> new CorrelationReviewDialog(frame).setVisible(true)));
         list.add(CommandPalette.Command.featherWand(
                 "Chaos Test", "", "Feather Wand",
-                "@chaos kubernetes fault injection sla", SettingsIcon.RUN,
+                "@chaos kubernetes fault injection sla", SettingsIcon.CHAOS,
                 () -> ChaosTestDialog.open(ChaosRequest.parse(""))));
+        list.add(CommandPalette.Command.featherWand(
+                "Record browser flow", "", "Feather Wand",
+                "recording recorder capture browser playwright", SettingsIcon.RECORD, AiMenuItem::openRecordSetup));
+        if (ParameterizeThisMenu.enabled()) {
+            list.add(CommandPalette.Command.featherWand(
+                    "Parameterize this", "", "Feather Wand",
+                    "@param parameter variable csv data", SettingsIcon.PARAMETERIZE, ParameterizeThisMenu::open));
+        }
+        list.add(CommandPalette.Command.featherWand(
+                "AI CLI Terminal", "", "Feather Wand",
+                "claude code codex opencode cli terminal shell", SettingsIcon.TERMINAL,
+                ClaudeCodeMenuItem::toggleTerminal));
         list.add(CommandPalette.Command.featherWand(
                 "MCP Server", "", "Feather Wand",
                 "mcp claude desktop cursor ide server", SettingsIcon.SERVER,
                 () -> McpServerMenuItem.showDialogFor(frame)));
         list.add(CommandPalette.Command.featherWand(
                 "Super Key: Time Saved Stats", "", "Feather Wand",
-                "stats time saved speedup productivity impact metrics", SettingsIcon.SEARCH,
+                "stats time saved speedup productivity impact metrics", SettingsIcon.STATS,
                 () -> new CommandCenterStatsDialog(frame).setVisible(true)));
         list.add(CommandPalette.Command.featherWand(
                 "Settings", "", "Feather Wand",

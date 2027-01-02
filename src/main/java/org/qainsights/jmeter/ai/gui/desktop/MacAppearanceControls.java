@@ -71,34 +71,14 @@ public final class MacAppearanceControls extends JPanel {
         return toolbar.getParent() instanceof MacAppearanceControls header ? header.workspace : toolbar.getParent();
     }
 
-    static void install(Container content, JMenuBar menuBar, JToolBar toolbar,
+    static void install(Container content, JToolBar toolbar,
                         JButton mode, JButton palette, JButton settings, JToggleButton toggle) {
-        install(content, menuBar, toolbar, mode, palette, settings, toggle, null);
+        install(content, toolbar, mode, palette, settings, toggle, null);
     }
 
-    static void install(Container content, JMenuBar menuBar, JToolBar toolbar,
+    static void install(Container content, JToolBar toolbar,
                         JButton mode, JButton palette, JButton settings, JToggleButton toggle,
                         JComponent shortcuts) {
-        for (var component : menuBar.getComponents()) {
-            // JMeter names the Options menu by resource key in every locale.
-            if (component instanceof JMenu options && "option".equals(options.getName())) {
-                var menu = new JMenu("Feather Wand");
-                var enabled = new JCheckBoxMenuItem("Enhanced UI", toggle.isSelected());
-                var appearance = new JMenuItem("Appearance…");
-                appearance.setEnabled(toggle.isSelected());
-                toggle.addItemListener(event -> {
-                    enabled.setSelected(toggle.isSelected());
-                    appearance.setEnabled(toggle.isSelected());
-                });
-                enabled.addActionListener(event -> toggle.doClick(0));
-                appearance.addActionListener(event -> palette.doClick(0));
-                menu.add(enabled);
-                menu.add(appearance);
-                options.addSeparator();
-                options.add(menu);
-                break;
-            }
-        }
         // SidePanelDock splits only the centre. Keep the right edge above the dock,
         // outside both the split and the toolbar contents JMeter rebuilds on locale changes.
         if (toolbar != null && content.getLayout() instanceof BorderLayout layout
