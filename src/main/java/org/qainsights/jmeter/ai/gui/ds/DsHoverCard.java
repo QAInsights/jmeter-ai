@@ -57,7 +57,10 @@ public final class DsHoverCard extends JPanel {
     /** Moving to another row within this time opens its card at once. */
     static final int SWITCH_MILLIS = 300;
     static final int MAX_WIDTH = 320;
-    /** A renamed chat can hold any amount of text; the card shows enough to tell it apart. */
+    /**
+     * A renamed chat can hold any amount of text. The card shows enough to tell it apart; the row's
+     * accessible name and the rename field hold all of it.
+     */
     static final int MAX_TEXT_LENGTH = 200;
 
     private final JComponent list;
@@ -241,9 +244,12 @@ public final class DsHoverCard extends JPanel {
     }
 
     /** Right of the list, else left of it, else under or over the row, and always inside the window. */
-    static Rectangle place(Rectangle row, Rectangle list, Dimension window, Dimension card) {
+    static Rectangle place(Rectangle row, Rectangle list, Dimension window, Dimension preferred) {
         int gap = UiTokens.SPACE_1;
         int margin = UiTokens.SPACE_2;
+        Dimension card = new Dimension(
+                Math.max(0, Math.min(preferred.width, window.width - 2 * margin)),
+                Math.max(0, Math.min(preferred.height, window.height - 2 * margin)));
         int right = list.x + list.width + gap;
         int left = list.x - gap - card.width;
         int x = right;

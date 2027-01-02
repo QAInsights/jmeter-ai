@@ -137,7 +137,7 @@ class WorkspaceThemeTest {
                 double rest = ThemeColors.contrastRatio(ThemeColors.scrollThumb(false, false), surface);
                 double hover = ThemeColors.contrastRatio(ThemeColors.scrollThumb(true, false), surface);
                 double drag = ThemeColors.contrastRatio(ThemeColors.scrollThumb(true, true), surface);
-                assertTrue(rest >= 1.8 && hover >= 2.9 && drag >= 4.5,
+                assertTrue(rest >= 1.8 && hover >= 2.9 && drag >= 4.5 && rest < hover && hover < drag,
                         theme.id + " is " + rest + ", " + hover + ", " + drag);
             }
         }

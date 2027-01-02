@@ -60,6 +60,14 @@ class DsHoverCardTest {
     }
 
     @Test
+    void shrinksToAWindowThatIsSmallerThanTheCard() {
+        Dimension tiny = new Dimension(200, 60);
+        Rectangle placed = DsHoverCard.place(
+                new Rectangle(4, 20, 180, 28), new Rectangle(0, 0, 190, 60), tiny, CARD);
+        assertTrue(new Rectangle(tiny).contains(placed), placed.toString());
+    }
+
+    @Test
     void movesUpForTheLastRowInTheWindow() {
         Rectangle placed = DsHoverCard.place(
                 new Rectangle(4, 570, 190, 28), new Rectangle(0, 0, 216, 600), WINDOW, CARD);
