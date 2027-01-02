@@ -1,6 +1,7 @@
 package org.qainsights.jmeter.ai.gui.desktop;
 
 import java.awt.Color;
+import java.awt.GraphicsEnvironment;
 import java.awt.image.BufferedImage;
 import java.lang.reflect.Method;
 import java.util.HashSet;
@@ -11,8 +12,10 @@ import javax.swing.JRootPane;
 import javax.swing.LookAndFeel;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
+import org.fife.ui.rsyntaxtextarea.RSyntaxTextArea;
 import org.fife.ui.rsyntaxtextarea.Style;
 import org.fife.ui.rsyntaxtextarea.Theme;
+import org.fife.ui.rsyntaxtextarea.Token;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -27,6 +30,7 @@ import org.qainsights.jmeter.ai.gui.ds.DsPill;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 @ExtendWith(WorkspaceThemeTest.OnEventThread.class)
 class WorkspaceThemeTest {
@@ -177,6 +181,28 @@ class WorkspaceThemeTest {
             WorkspaceTheme.choices(dark).forEach(theme -> assertTrue(ids.add(theme.id), theme.id));
             assertTrue(WorkspaceTheme.choices(dark).get(0).takesAccent());
         }
+    }
+
+    @Test
+    void editorFontSampleTakesTheNewThemeColorsAndKeepsItsSize() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        var light = Appearance.defaults(false);
+        apply(light.theme(), light.accent());
+        var sample = new CodeSample();
+        var code = (RSyntaxTextArea) sample.getComponent(0);
+        sample.preview(light);
+        var size = sample.getPreferredSize();
+        Color background = code.getBackground();
+        Color keyword = code.getSyntaxScheme().getStyle(Token.RESERVED_WORD).foreground;
+
+        var dark = light.toggleMode();
+        apply(dark.theme(), dark.accent());
+        SwingUtilities.updateComponentTreeUI(sample);
+        sample.preview(dark);
+        assertEquals(ThemeColors.codeBackground(), code.getBackground());
+        assertNotEquals(background, code.getBackground());
+        assertNotEquals(keyword, code.getSyntaxScheme().getStyle(Token.RESERVED_WORD).foreground);
+        assertEquals(size, sample.getPreferredSize());
     }
 
     private static void apply(WorkspaceTheme theme, Color accent) throws Exception {

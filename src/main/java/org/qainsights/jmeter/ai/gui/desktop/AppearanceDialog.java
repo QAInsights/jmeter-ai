@@ -5,8 +5,12 @@ import java.awt.Color;
 import java.awt.Component;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.awt.Insets;
+import java.awt.Rectangle;
 import java.awt.RenderingHints;
 import java.awt.Window;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -27,7 +31,8 @@ final class AppearanceDialog extends DsDialog {
     private final JComboBox<String> family = new JComboBox<>(Appearance.INTERFACE_FONTS.toArray(String[]::new));
     private final JComboBox<String> editorFamily = new JComboBox<>(Appearance.EDITOR_FONTS.toArray(String[]::new));
     private final JSpinner size = new JSpinner(new SpinnerNumberModel(14, 12, 18, 1));
-    private final JSpinner editorSize = new JSpinner(new SpinnerNumberModel(15, 11, 22, 1));
+    private final JSpinner editorSize = new JSpinner(new SpinnerNumberModel(15, 11, Appearance.MAX_EDITOR_SIZE, 1));
+    private final CodeSample sample = new CodeSample();
     private final JSlider zoom = new JSlider(Appearance.MIN_ZOOM, Appearance.MAX_ZOOM);
     private final JCheckBox methods = new DsCheckBox("Show HTTP methods", true);
     private final JCheckBox guides = new DsCheckBox("Show tree guides", true);
@@ -54,7 +59,10 @@ final class AppearanceDialog extends DsDialog {
             preview.accept(selection());
             dialogHeader().setIcon(headerIcon());
             refreshSwatches();
-            pack();
+            // After the new look and feel, which resets the sample's colors.
+            sample.preview(selection());
+            fit(usableScreen());
+            keepOnScreen();
             if (focus != null && focus.isShowing()) focus.requestFocusInWindow();
         });
         previewTimer.setRepeats(false);
@@ -76,6 +84,7 @@ final class AppearanceDialog extends DsDialog {
         body.add(editorFamily);
         editorSize.getAccessibleContext().setAccessibleName("Editor font size");
         body.add(editorSize);
+        body.add(sample, "span 3, growx, hidemode 3");
         body.add(label("Zoom", zoom));
         zoom.setMajorTickSpacing(Appearance.ZOOM_STEP);
         zoom.setSnapToTicks(true);
@@ -110,6 +119,7 @@ final class AppearanceDialog extends DsDialog {
         getRootPane().setDefaultButton(save);
         load(current);
         refreshSwatches();
+        sample.preview(current);
         mode.addActionListener(event -> {
             showThemes();
             schedulePreview();
@@ -137,8 +147,48 @@ final class AppearanceDialog extends DsDialog {
             formatter.setCommitsOnValidEdit(true);
             spinner.addChangeListener(event -> schedulePreview());
         }
-        pack();
+        fit(usableScreen());
         centerOnOwnerWhenOpened();
+        // Centering ignores the taskbar. This listener runs after the one that centers.
+        addWindowListener(new WindowAdapter() {
+            @Override public void windowOpened(WindowEvent event) {
+                keepOnScreen();
+            }
+        });
+    }
+
+    /** Pack, but no taller than the screen while the sample still has lines to give up. */
+    void fit(Rectangle screen) {
+        measureAgain();
+        int excess = getPreferredSize().height - screen.height;
+        if (excess > 0) {
+            sample.shorten(excess);
+            measureAgain();
+        }
+        pack();
+    }
+
+    /** MigLayout checks for new component sizes once per layout. Setting its constraints makes it check again. */
+    private void measureAgain() {
+        var form = (MigLayout) bodyPanel().getLayout();
+        form.setLayoutConstraints(form.getLayoutConstraints());
+    }
+
+    private void keepOnScreen() {
+        setLocation(getX(), yOnScreen(getY(), getHeight(), usableScreen()));
+    }
+
+    /** Move only as far as needed to show the bottom edge. The top edge wins when both can't fit. */
+    static int yOnScreen(int y, int height, Rectangle screen) {
+        return Math.max(screen.y, Math.min(y, screen.y + screen.height - height));
+    }
+
+    /** The screen without the taskbar or menu bar. */
+    private Rectangle usableScreen() {
+        Rectangle screen = getGraphicsConfiguration().getBounds();
+        Insets insets = getToolkit().getScreenInsets(getGraphicsConfiguration());
+        return new Rectangle(screen.x + insets.left, screen.y + insets.top,
+                screen.width - insets.left - insets.right, screen.height - insets.top - insets.bottom);
     }
 
     /** Modal return covers Cancel, Escape and the window close button alike. */

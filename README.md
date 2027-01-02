@@ -531,7 +531,7 @@ Enhanced UI restyles JMeter itself, not only the Feather Wand panel. It is off b
 
 Choose **Feather Wand > Enhanced UI** in JMeter's menu bar, or turn on **Enhanced UI** in Feather Wand Settings. Choose it again to go back to your JMeter theme.
 
-The moon or sun at the top right of the JMeter window switches between light and dark. **Feather Wand > Appearance...** sets themes, fonts and zoom. The gear opens Feather Wand **Settings**, even when the chat panel is closed. Changes preview immediately in JMeter and Feather Wand. **Apply** saves them for future sessions. **Cancel**, Escape or closing the dialog restores your previous choices.
+The moon or sun at the top right of the JMeter window switches between light and dark. **Feather Wand > Appearance...** sets themes, fonts and zoom, and shows a short Groovy script in the editor font. The gear opens Feather Wand **Settings**, even when the chat panel is closed. Changes preview immediately in JMeter and Feather Wand. **Apply** saves them for future sessions. **Cancel**, Escape or closing the dialog restores your previous choices.
 
 **What you can change:**
 
