@@ -45,7 +45,8 @@ public final class MacAppearanceControls extends JPanel {
             return;
         }
         int room = getWidth() - toolbar.getPreferredSize().width;
-        int width = Math.max(group.getMinimumSize().width, Math.min(group.getPreferredSize().width, room));
+        int width = Math.min(getWidth(),
+                Math.max(group.getMinimumSize().width, Math.min(group.getPreferredSize().width, room)));
         group.setBounds(getWidth() - width, 0, width, getHeight());
         toolbar.setBounds(0, 0, getWidth() - width, getHeight());
     }

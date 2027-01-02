@@ -135,14 +135,20 @@ class FeatherWandToolbarTest {
             SwingUtilities.invokeAndWait(() -> assertArrayEquals(
                     new Object[] {superKey, chat, terminal, start}, toolbar.getComponents()));
             SwingUtilities.invokeAndWait(() -> {
-                remove[2].run();
+                // Turned off while the language change is still waiting to restore it.
+                toolbar.removeAll();
+                toolbar.add(start);
                 JMeterUtils.setLocale(java.util.Locale.FRENCH);
+                remove[2].run();
             });
             SwingUtilities.invokeAndWait(() -> assertArrayEquals(
                     new Object[] {chat, terminal, start}, toolbar.getComponents(), "a button turned off stays off"));
         } finally {
-            remove[0].run();
-            remove[1].run();
+            for (Runnable cleanup : remove) {
+                if (cleanup != null) {
+                    cleanup.run();
+                }
+            }
             JMeterUtils.setLocale(locale == null ? java.util.Locale.ENGLISH : locale);
         }
     }

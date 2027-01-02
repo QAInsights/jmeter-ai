@@ -91,6 +91,10 @@ class MacAppearanceControlsTest {
             header.setSize(700, 30);
             header.doLayout();
             assertEquals(30 + gaps, group.getWidth(), "More stays reachable");
+            header.setSize(20, 30);
+            header.doLayout();
+            assertEquals(20, group.getWidth());
+            assertEquals(0, toolbar.getWidth());
         });
     }
 

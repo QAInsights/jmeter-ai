@@ -113,7 +113,7 @@ public class OllamaAiService implements AiService {
             return this.ollamaClient.ping();
         } catch (Exception e) {
             // Most people do not run Ollama. An error here would turn JMeter's warning count red on first open.
-            logger.info("Ollama is not running at {}", this.host);
+            logger.info("Ollama is not reachable at {}", this.host);
             return false;
         }
     }

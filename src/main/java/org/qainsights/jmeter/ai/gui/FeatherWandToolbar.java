@@ -42,10 +42,16 @@ public final class FeatherWandToolbar {
     public static Runnable install(JToolBar toolbar, JButton button, Slot slot) {
         button.putClientProperty(SLOT_KEY, slot);
         place(toolbar, button, slot);
-        LocaleChangeListener restore = event -> SwingUtilities.invokeLater(() -> place(toolbar, button, slot));
+        LocaleChangeListener restore = event -> SwingUtilities.invokeLater(() -> {
+            // The button can be turned off between the language change and this.
+            if (button.getClientProperty(SLOT_KEY) != null) {
+                place(toolbar, button, slot);
+            }
+        });
         JMeterUtils.addLocaleChangeListener(restore);
         return () -> {
             JMeterUtils.removeLocaleChangeListener(restore);
+            button.putClientProperty(SLOT_KEY, null);
             toolbar.remove(button);
             toolbar.revalidate();
             toolbar.repaint();
