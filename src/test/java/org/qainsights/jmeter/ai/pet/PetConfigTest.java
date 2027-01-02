@@ -1,5 +1,7 @@
 package org.qainsights.jmeter.ai.pet;
 
+import java.util.Map;
+import org.apache.jmeter.util.JMeterUtils;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -43,6 +45,34 @@ class PetConfigTest {
         PetConfig config = PetConfig.parse("true", "custom", "0.5", "  /tmp/pet.png  ");
         assertTrue(config.isCustom());
         assertEquals("/tmp/pet.png", config.getCustomPath());
+    }
+
+    @Test
+    void should_ignoreCustomPath_when_petIsBuiltIn() {
+        assertEquals("", PetConfig.parse("true", "glim", "0.5", "/tmp/pet.png").getCustomPath());
+    }
+
+    @Test
+    void should_readPathOfSelectedCustomPet_when_severalAreSaved() {
+        Map<String, String> saved = PetTestSupport.petProperties();
+        try {
+            JMeterUtils.setProperty("jmeter.pet.custom.path", "/pets/one.png");
+            JMeterUtils.setProperty("jmeter.pet.custom2.path", "/pets/two.png");
+            JMeterUtils.setProperty("jmeter.pet.custom3.path", "/pets/three.png");
+            JMeterUtils.setProperty("jmeter.pet.name", "custom");
+            assertEquals("/pets/one.png", PetConfig.fromJMeterProperties().getCustomPath());
+            JMeterUtils.setProperty("jmeter.pet.name", " Custom2 ");
+            PetConfig second = PetConfig.fromJMeterProperties();
+            assertTrue(second.isCustom());
+            assertEquals("custom2", second.getPetName());
+            assertEquals("/pets/two.png", second.getCustomPath());
+            JMeterUtils.setProperty("jmeter.pet.name", "custom3");
+            assertEquals("/pets/three.png", PetConfig.fromJMeterProperties().getCustomPath());
+            JMeterUtils.setProperty("jmeter.pet.name", "monkey");
+            assertEquals("", PetConfig.fromJMeterProperties().getCustomPath());
+        } finally {
+            PetTestSupport.restore(saved);
+        }
     }
 
     @Test
