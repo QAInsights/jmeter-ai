@@ -32,6 +32,7 @@ public final class BrandLogo {
     private static final String ACTION_RESOURCE_PREFIX = "/org/qainsights/jmeter/ai/icons/";
     private static final int VECTOR_VIEW_SIZE = 24;
     private static final ConcurrentMap<LogoKey, Object> DIAGRAMS = new ConcurrentHashMap<>();
+    private static final ConcurrentMap<String, java.awt.Image> TOOL_IMAGES = new ConcurrentHashMap<>();
     private static final AtomicBoolean FAILURE_LOGGED = new AtomicBoolean();
     private static final AtomicLong RESOURCE_IDS = new AtomicLong();
 
@@ -57,12 +58,16 @@ public final class BrandLogo {
      * accent or move them into {@link SettingsIcon}.
      */
     static Icon toolIcon(String name, int size) {
+        return imageIcon(TOOL_IMAGES.computeIfAbsent(name, BrandLogo::loadToolImage), size);
+    }
+
+    private static java.awt.Image loadToolImage(String name) {
         java.awt.Image[] variants = java.util.stream.IntStream.of(16, 22, 32, 48)
                 .mapToObj(pixels -> new javax.swing.ImageIcon(java.util.Objects.requireNonNull(
                         BrandLogo.class.getResource("/org/qainsights/jmeter/ai/featherwand-" + name + "-"
                                 + pixels + "x" + pixels + ".png"))).getImage())
                 .toArray(java.awt.Image[]::new);
-        return imageIcon(new java.awt.image.BaseMultiResolutionImage(variants), size);
+        return new java.awt.image.BaseMultiResolutionImage(variants);
     }
 
     private static Icon featherWandIcon(int size) {

@@ -8,9 +8,9 @@ import java.awt.Color;
 import java.awt.Component;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
-import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
+import java.util.Set;
 import javax.swing.Icon;
 import javax.swing.JButton;
 import javax.swing.JLabel;
@@ -32,7 +32,7 @@ class SettingsIconTest {
             SettingsIcon.ENHANCED_UI, SettingsIcon.APPEARANCE, SettingsIcon.LIGHT_MODE, SettingsIcon.DARK_MODE,
             SettingsIcon.SETTINGS, SettingsIcon.STATS, SettingsIcon.FIRST_RUN, SettingsIcon.HELP);
 
-    private final Map<String, Object> saved = new HashMap<>();
+    private final Set<String> changed = new HashSet<>();
 
     @BeforeEach
     void light() {
@@ -44,11 +44,12 @@ class SettingsIconTest {
 
     @AfterEach
     void restore() {
-        saved.forEach(UIManager::put);
+        // Null brings back the look and feel's own value. Putting that value back would pin it for later tests.
+        changed.forEach(key -> UIManager.put(key, null));
     }
 
     private void put(String key, Object value) {
-        saved.putIfAbsent(key, UIManager.get(key));
+        changed.add(key);
         UIManager.put(key, value);
     }
 
