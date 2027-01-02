@@ -77,7 +77,7 @@ final class CommandCenterSettingsDialog extends DsDialog {
         widthCombo.setSelectedItem(CommandCenterConfig.superKeyWidth());
         widthCombo.getAccessibleContext().setAccessibleName("Width");
         addFormRow(form, fieldRow("Width",
-                "How wide Super Key opens. It still fits inside a small JMeter window.",
+                "How wide Super Key opens. It shrinks to fit a narrower JMeter window.",
                 new DsField(widthCombo)));
 
         // 4. Global shortcut recorder

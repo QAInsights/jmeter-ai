@@ -81,6 +81,52 @@ class CommandPaletteTest {
     }
 
     @Test
+    void paletteOnANarrowPanelMovesBackInsideTheJMeterWindow() {
+        // Centered on a 300 px panel at the right edge of a 1400 px window, a 600 px palette
+        // would hang 150 px past the window; it moves left to keep 16 px free.
+        assertEquals(784, CommandPalette.keepInsideWindow(1100 + (300 - 600) / 2, 600, 0, 1400));
+        // Already inside: unchanged.
+        assertEquals(400, CommandPalette.keepInsideWindow(400, 600, 0, 1400));
+        // Past the left edge of a window at x=200: moves right to keep 16 px free.
+        assertEquals(216, CommandPalette.keepInsideWindow(100, 600, 200, 1400));
+        // A window too narrow for the margins: centered in the window.
+        assertEquals(10, CommandPalette.keepInsideWindow(50, 300, 0, 320));
+    }
+
+    @Test
+    void superKeyOpenedFromANarrowPanelKeepsItsWidthAndStaysInTheWindow() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        SwingUtilities.invokeAndWait(() -> {
+            JFrame frame = new JFrame();
+            frame.setUndecorated(true);
+            javax.swing.JPanel side = new javax.swing.JPanel();
+            side.setPreferredSize(new java.awt.Dimension(300, 700));
+            frame.getContentPane().add(new javax.swing.JPanel(), BorderLayout.CENTER);
+            frame.getContentPane().add(side, BorderLayout.EAST);
+            frame.setBounds(0, 0, 1400, 800);
+            frame.setVisible(true);
+            frame.validate();
+            CommandPalette palette = null;
+            try {
+                palette = CommandPalette.openUnified(side, List.of(command("HTTP Request")), true,
+                        CommandCenterConfig.DialogStyle.SHARP, CommandCenterConfig.OpenMode.EXPANDED, false, null);
+                CommandCenterConfig.SuperKeyWidth size = CommandCenterConfig.superKeyWidth();
+                assertEquals(CommandPalette.paletteWidth(size,
+                        org.qainsights.jmeter.ai.gui.theme.UiTokens.zoom(), 0, 0), palette.getWidth());
+                int frameX = frame.getLocationOnScreen().x;
+                assertTrue(palette.getX() >= frameX, "palette starts inside the JMeter window");
+                assertTrue(palette.getX() + palette.getWidth() <= frameX + frame.getWidth(),
+                        "palette ends inside the JMeter window");
+            } finally {
+                if (palette != null) {
+                    palette.dispose();
+                }
+                frame.dispose();
+            }
+        });
+    }
+
+    @Test
     void fromMenuFlattensSubmenusShowsToggleStateAndSkipsDisabledItems() {
         JPopupMenu menu = new JPopupMenu();
         List<String> ran = new ArrayList<>();
