@@ -12,6 +12,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.ConnectException;
+import java.net.NoRouteToHostException;
+import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.net.UnknownHostException;
 import java.net.http.HttpClient;
@@ -22,6 +24,7 @@ import java.net.http.HttpTimeoutException;
 import java.nio.channels.UnresolvedAddressException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.security.cert.CertificateException;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.Executors;
@@ -30,7 +33,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
-import javax.net.ssl.SSLException;
 
 public final class StarterAiService implements AiService {
     public static final String MODEL_PREFIX = "free:";
@@ -327,12 +329,13 @@ public final class StarterAiService implements AiService {
     /** What the person can do about a request that got no answer. */
     static String connectionMessage(Exception error) {
         for (Throwable cause = error; cause != null; cause = cause.getCause()) {
-            if (cause instanceof SSLException) return NOT_TRUSTED;
+            if (cause instanceof CertificateException) return NOT_TRUSTED;
             if (cause instanceof HttpConnectTimeoutException || cause instanceof ConnectException
+                    || cause instanceof NoRouteToHostException
                     || cause instanceof UnknownHostException || cause instanceof UnresolvedAddressException) {
                 return UNREACHABLE;
             }
-            if (cause instanceof HttpTimeoutException) return TIMED_OUT;
+            if (cause instanceof HttpTimeoutException || cause instanceof SocketTimeoutException) return TIMED_OUT;
         }
         return UNAVAILABLE;
     }

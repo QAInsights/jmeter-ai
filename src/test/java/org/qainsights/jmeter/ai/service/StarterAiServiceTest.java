@@ -179,17 +179,20 @@ class StarterAiServiceTest {
         assertEquals(StarterAiService.TIMED_OUT, StarterAiService.connectionMessage(
                 new java.net.http.HttpTimeoutException("slow")));
         assertEquals(StarterAiService.NOT_TRUSTED, StarterAiService.connectionMessage(
-                new javax.net.ssl.SSLHandshakeException("PKIX path building failed")));
+                new java.io.IOException(new javax.net.ssl.SSLHandshakeException("PKIX path building failed")
+                        .initCause(new java.security.cert.CertificateException("unable to find valid certification path")))));
+        assertTrue(StarterAiService.connectionMessage(new javax.net.ssl.SSLHandshakeException("protocol_version"))
+                .contains("unavailable right now"), "a trust store can't fix this");
+        assertEquals(StarterAiService.UNREACHABLE, StarterAiService.connectionMessage(new java.net.NoRouteToHostException()));
+        assertEquals(StarterAiService.TIMED_OUT, StarterAiService.connectionMessage(new java.net.SocketTimeoutException()));
         assertTrue(StarterAiService.connectionMessage(new java.io.IOException("reset")).contains("unavailable right now"));
     }
 
     @Test void anUnreachableServerIsNamedAsSuch() throws Exception {
-        int port;
-        try (var socket = new java.net.ServerSocket(0)) {
-            port = socket.getLocalPort();
-        }
-        var offline = new StarterAiService(java.net.http.HttpClient.newHttpClient(), "http://127.0.0.1:" + port,
-                java.nio.file.Files.createTempDirectory("starter").resolve("id"));
+        var client = org.mockito.Mockito.mock(java.net.http.HttpClient.class);
+        org.mockito.Mockito.when(client.send(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
+                .thenThrow(new java.net.ConnectException());
+        var offline = new StarterAiService(client, "http://127.0.0.1", home.resolve("id"));
         assertEquals(StarterAiService.UNREACHABLE, assertThrows(StarterAiService.Failure.class,
                 () -> offline.generateResponse(List.of("Hi"))).getMessage());
     }

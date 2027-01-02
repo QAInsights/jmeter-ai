@@ -239,13 +239,15 @@ class GuidedFirstRunRunnerTest {
     @Test
     void failedRunBeforeToolExecutionDoesNotBurnFreeRunAndOffersConnectAction() throws Exception {
         FirstRunState state = new FirstRunState(tempDir.resolve("first-run-fail"));
-        var retries = new java.util.concurrent.atomic.AtomicInteger();
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        List<FirstRunTarget> retried = new ArrayList<>();
         RecordingCallback cb = new RecordingCallback();
         CountDownLatch errorLatch = new CountDownLatch(1);
         cb.onErrorLatch = errorLatch;
 
         StarterAgentChatModel failingModel = new StarterAgentChatModel(
                 (messages, max) -> {
+                    calls.incrementAndGet();
                     throw new IllegalStateException("Starter upstream error");
                 },
                 List.of(),
@@ -266,11 +268,20 @@ class GuidedFirstRunRunnerTest {
         // Drive execute via CONNECTED_AGENT backed by StarterAgentChatModel (or direct Free test via StarterAiService)
         SwingUtilities.invokeAndWait(() ->
                 runner.run(FirstRunWizardCard.ProviderChoice.CONNECTED_AGENT, FirstRunTarget.demoTarget(),
-                        () -> { }, retries::incrementAndGet));
+                        () -> { }, () -> {
+                            retried.add(FirstRunTarget.demoTarget());
+                            runner.run(FirstRunWizardCard.ProviderChoice.CONNECTED_AGENT,
+                                    FirstRunTarget.demoTarget(), () -> { });
+                        }));
 
         assertTrue(errorLatch.await(5, TimeUnit.SECONDS));
+        int firstRun = calls.get();
+        CountDownLatch secondError = new CountDownLatch(1);
+        cb.onErrorLatch = secondError;
         SwingUtilities.invokeAndWait(() -> cb.tryAgain.run());
-        assertEquals(1, retries.get());
+        assertEquals(1, retried.size());
+        assertTrue(secondError.await(5, TimeUnit.SECONDS));
+        assertTrue(calls.get() > firstRun, "the same runner starts again after a failure");
         assertFalse(state.isStarterAgentRunUsed());
         assertTrue(cb.inputEnabled);
         assertEquals(FirstRunState.Status.PENDING, state.status());

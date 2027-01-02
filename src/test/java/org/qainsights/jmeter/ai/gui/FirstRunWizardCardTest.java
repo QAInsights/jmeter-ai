@@ -147,7 +147,9 @@ class FirstRunWizardCardTest {
             assertNotNull(demoCardContext);
             assertEquals(AccessibleRole.RADIO_BUTTON, demoCardContext.getAccessibleRole());
             assertTrue(demoCardContext.getAccessibleStateSet().contains(AccessibleState.CHECKED));
+            assertTrue(demoCardContext.getAccessibleStateSet().contains(AccessibleState.SELECTED));
             AccessibleAction demoCard = demoCardContext.getAccessibleAction();
+            assertEquals("Select option", demoCard.getAccessibleActionDescription(0));
 
             demoCard.doAccessibleAction(0);
             assertEquals(0, runs.size());

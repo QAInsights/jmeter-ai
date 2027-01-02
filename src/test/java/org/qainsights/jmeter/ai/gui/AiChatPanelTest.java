@@ -4074,11 +4074,18 @@ class AiChatPanelTest {
     void tryingTheFirstRunAgainLeavesAnotherPlanAlone() throws Exception {
         onEdtWithPanelConfig(() -> {
             AiChatPanel chat = new AiChatPanel();
-            var earlier = new org.qainsights.jmeter.ai.service.session.TestPlanContext("file:/earlier.jmx", "earlier");
             TranscriptView transcript = (TranscriptView) panelField(chat, "transcript");
+            try (var guiStatic = mockStatic(GuiPackage.class)) {
+                GuiPackage gui = mock(GuiPackage.class);
+                guiStatic.when(GuiPackage::getInstance).thenReturn(gui);
+                when(gui.getTestPlanFile()).thenReturn("/plans/earlier.jmx");
+                var earlier = org.qainsights.jmeter.ai.service.session.TestPlanContext.currentForRun();
+                assertTrue(earlier.matchesOpenPlan());
 
-            chat.retryGuidedFirstRun(FirstRunWizardCard.ProviderChoice.FREE_AGENT,
-                    org.qainsights.jmeter.ai.service.firstrun.FirstRunTarget.demoTarget(), earlier);
+                when(gui.getTestPlanFile()).thenReturn("/plans/other.jmx");
+                chat.retryGuidedFirstRun(FirstRunWizardCard.ProviderChoice.FREE_AGENT,
+                        org.qainsights.jmeter.ai.service.firstrun.FirstRunTarget.demoTarget(), earlier);
+            }
 
             assertEquals(List.of(), chat.getConversationHistory());
             assertTrue(transcriptText(transcript).contains("Another test plan is open now."));
