@@ -45,6 +45,25 @@ class CommandPaletteTest {
     }
 
     @Test
+    void superKeyIsWiderAndStaysInsideTheJMeterWindow() {
+        // Super Key: 600 px at 100%, scaled by zoom up to 720 px.
+        assertEquals(600, CommandPalette.paletteWidth(true, 1.0f, 0, 0));
+        assertEquals(690, CommandPalette.paletteWidth(true, 1.15f, 0, 0));
+        assertEquals(720, CommandPalette.paletteWidth(true, 1.25f, 0, 0));
+        assertEquals(720, CommandPalette.paletteWidth(true, 1.5f, 0, 0));
+        // A drop shadow adds its padding on top of the same content width.
+        assertEquals(624, CommandPalette.paletteWidth(true, 1.0f, 24, 0));
+        assertEquals(744, CommandPalette.paletteWidth(true, 1.5f, 24, 0));
+        // A narrower JMeter window keeps 16 px free on each side, down to a 300 px palette.
+        assertEquals(600, CommandPalette.paletteWidth(true, 1.0f, 0, 1000));
+        assertEquals(468, CommandPalette.paletteWidth(true, 1.0f, 0, 500));
+        assertEquals(300, CommandPalette.paletteWidth(true, 1.0f, 0, 200));
+        // The compact palette (Super Key turned off) keeps its width.
+        assertEquals(440, CommandPalette.paletteWidth(false, 1.0f, 0, 0));
+        assertEquals(660, CommandPalette.paletteWidth(false, 1.5f, 0, 0));
+    }
+
+    @Test
     void fromMenuFlattensSubmenusShowsToggleStateAndSkipsDisabledItems() {
         JPopupMenu menu = new JPopupMenu();
         List<String> ran = new ArrayList<>();

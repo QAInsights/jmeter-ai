@@ -48,7 +48,6 @@ import javax.swing.SpinnerNumberModel;
 import javax.swing.SwingUtilities;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
-import org.apache.jorphan.gui.JMeterUIDefaults;
 import org.qainsights.jmeter.ai.gui.ds.DsPill;
 import org.qainsights.jmeter.ai.gui.ds.DsScrollPane;
 import org.qainsights.jmeter.ai.gui.theme.ThemeColors;
@@ -169,8 +168,9 @@ final class CommandPalette extends JDialog {
     }
 
     private static final int COMPACT_WIDTH = 440;
-    private static final int UNIFIED_WIDTH = 440;
-    private static final int MAX_UNIFIED_WIDTH = 520;
+    // Super Key. Wide enough for long element names next to their category and shortcut pills.
+    private static final int UNIFIED_WIDTH = 600;
+    private static final int MAX_UNIFIED_WIDTH = 720;
     private static final int MAX_VISIBLE_ROWS = 9;
     private static final int MAX_RECENT = 8;
 
@@ -637,15 +637,10 @@ final class CommandPalette extends JDialog {
         CommandPalette palette = new CommandPalette(
                 owner, commands, unifiedMode, style, openMode, animateBorder, askAiHandler);
         Point origin = anchor != null && anchor.isShowing() ? anchor.getLocationOnScreen() : new Point();
-        int baseWidth = unifiedMode ? UNIFIED_WIDTH : COMPACT_WIDTH;
-        int scaledWidth = Math.round(baseWidth * UiTokens.zoom())
-                + palette.rootSurface.extraPadding();
-        int maxAllowed = unifiedMode
-                ? MAX_UNIFIED_WIDTH + palette.rootSurface.extraPadding()
-                : scaledWidth;
-        int anchorWidth = anchor != null && anchor.getWidth() > 0 ? anchor.getWidth() : scaledWidth + 40;
+        int knownAnchorWidth = anchor != null && anchor.getWidth() > 0 ? anchor.getWidth() : 0;
+        int width = paletteWidth(unifiedMode, UiTokens.zoom(), palette.rootSurface.extraPadding(), knownAnchorWidth);
+        int anchorWidth = knownAnchorWidth > 0 ? knownAnchorWidth : width + 40;
         int anchorHeight = anchor != null && anchor.getHeight() > 0 ? anchor.getHeight() : 720;
-        int width = Math.min(Math.min(scaledWidth, maxAllowed), Math.max(300, anchorWidth - 2 * UiTokens.SPACE_4));
         int height = palette.getPreferredSize().height;
         palette.setSize(width, height);
         palette.lastAppliedHeight = height;
@@ -1277,10 +1272,27 @@ final class CommandPalette extends JDialog {
     @Override
     public Dimension getPreferredSize() {
         Dimension size = super.getPreferredSize();
-        int baseWidth = unifiedMode ? UNIFIED_WIDTH : COMPACT_WIDTH;
-        int scaledWidth = Math.round(baseWidth * JMeterUIDefaults.INSTANCE.getScale())
-                + rootSurface.extraPadding();
-        return new Dimension(isDisplayable() && getWidth() > 0 ? getWidth() : scaledWidth, size.height);
+        int width = isDisplayable() && getWidth() > 0
+                ? getWidth()
+                : paletteWidth(unifiedMode, UiTokens.zoom(), rootSurface.extraPadding(), 0);
+        return new Dimension(width, size.height);
+    }
+
+    /**
+     * Window width for the palette: the base width scaled by the interface zoom, held to
+     * {@link #MAX_UNIFIED_WIDTH} for Super Key, and kept {@code UiTokens.SPACE_4} inside each side of
+     * the JMeter window (never below 300 px). {@code anchorWidth} of 0 means the window is unknown.
+     */
+    static int paletteWidth(boolean unifiedMode, float zoom, int extraPadding, int anchorWidth) {
+        int base = unifiedMode ? UNIFIED_WIDTH : COMPACT_WIDTH;
+        int width = Math.round(base * zoom) + extraPadding;
+        if (unifiedMode) {
+            width = Math.min(width, MAX_UNIFIED_WIDTH + extraPadding);
+        }
+        if (anchorWidth > 0) {
+            width = Math.min(width, Math.max(300, anchorWidth - 2 * UiTokens.SPACE_4));
+        }
+        return width;
     }
 
     static final class HighlightedLabel extends JLabel {
