@@ -5,6 +5,7 @@ import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Window;
 import java.awt.event.ActionEvent;
+import java.awt.event.FocusEvent;
 import java.awt.event.KeyEvent;
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -50,8 +51,7 @@ final class HeaderShortcutBar extends javax.swing.JPanel {
 
         moreButton = new DsButton("", DsButton.Kind.GHOST);
         moreButton.addActionListener(event -> showOverflow());
-        bindKey(KeyEvent.VK_LEFT, -1);
-        bindKey(KeyEvent.VK_RIGHT, 1);
+        bindArrowKeys(moreButton);
         rebuildButtons();
         refreshTheme();
         fitToWidth(Integer.MAX_VALUE);
@@ -171,10 +171,16 @@ final class HeaderShortcutBar extends javax.swing.JPanel {
         repaint();
     }
 
-    private void bindKey(int key, int step) {
+    /** On the button itself, because JMeter's look and feel has its own use for arrow keys on buttons. */
+    private void bindArrowKeys(DsButton button) {
+        bindKey(button, KeyEvent.VK_LEFT, -1);
+        bindKey(button, KeyEvent.VK_RIGHT, 1);
+    }
+
+    private void bindKey(DsButton button, int key, int step) {
         String name = "move" + step;
-        getInputMap(WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(KeyStroke.getKeyStroke(key, 0), name);
-        getActionMap().put(name, new AbstractAction() {
+        button.getInputMap(WHEN_FOCUSED).put(KeyStroke.getKeyStroke(key, 0), name);
+        button.getActionMap().put(name, new AbstractAction() {
             @Override public void actionPerformed(ActionEvent event) {
                 moveFocus(step);
             }
@@ -190,7 +196,8 @@ final class HeaderShortcutBar extends javax.swing.JPanel {
         DsButton previous = tabStop;
         tabStop = row.get(next);
         tabStop.setFocusable(true);
-        tabStop.requestFocusInWindow();
+        // Counts as keyboard focus, so the ring shows.
+        tabStop.requestFocusInWindow(FocusEvent.Cause.TRAVERSAL);
         previous.setFocusable(false);
     }
 
@@ -237,6 +244,7 @@ final class HeaderShortcutBar extends javax.swing.JPanel {
             DsButton button = new DsButton("", DsButton.Kind.GHOST);
             button.iconOnly(side);
             button.addActionListener(event -> activate(shortcut));
+            bindArrowKeys(button);
             buttons.put(shortcut, button);
             add(button);
         }
