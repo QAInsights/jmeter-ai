@@ -12,6 +12,7 @@ public class Constants {
     public static final String FEEDBACK_LINK = "https://forms.gle/mtLxtx8Vi8re4R1o8";
     public static final String WHATS_NEW_LINK = "https://jmeter.ai/products/feather-wand/changelog/";
     public static final String HELP_LINK = "https://jmeter.ai/products/feather-wand/";
+    public static final String SKILLS_DIRECTORY_LINK = "https://jmeter.ai/skills/";
     public static final String APP_NAME = "Feather Wand - JMeter Agent";
     private static final int MODIFIER =
             System.getProperty("os.name").toLowerCase().contains("mac")
