@@ -166,6 +166,56 @@ class ChaosTestDialogTest {
         });
     }
 
+    @Test
+    void errorSummary_condensesKubectlConnectionRefusedDump() {
+        String raw = """
+                Could not list the pods: E0102 08:25:01.123456 12345 memcache.go:265] "Unhandled Error" err="couldn't get current server API group list: Get \\"https://127.0.0.1:63679/api?timeout=32s\\": dial tcp 127.0.0.1:63679: connectex: No connection could be made because the target machine actively refused it."
+                E0102 08:25:03.123456 12345 memcache.go:265] "Unhandled Error" err="couldn't get current server API group list: Get \\"https://127.0.0.1:63679/api?timeout=32s\\": dial tcp 127.0.0.1:63679: connectex: No connection could be made because the target machine actively refused it."
+                Unable to connect to the server: dial tcp 127.0.0.1:63679: connectex: No connection could be made because the target machine actively refused it.""";
+
+        ChaosErrorSummary error = ChaosErrorSummary.summarize(raw, "docker-desktop");
+        assertEquals("Cluster 'docker-desktop' is not reachable (connection refused).", error.summary());
+        assertTrue(error.hasDetails());
+        assertTrue(error.clusterUnreachable());
+        assertEquals(raw.trim(), error.details());
+    }
+
+    @Test
+    void errorSummary_handlesTimeoutMissingKubectlAuthAndMultilineRbac() {
+        ChaosErrorSummary timeout = ChaosErrorSummary.summarize(
+                "Could not reach the cluster 'staging': i/o timeout", "staging");
+        assertEquals("Cluster 'staging' is not reachable (timed out).", timeout.summary());
+        assertTrue(timeout.clusterUnreachable());
+        assertTrue(timeout.hasDetails());
+
+        ChaosErrorSummary missingBinary = ChaosErrorSummary.summarize(
+                "Cannot run program \"kubectl\": executable file not found in $PATH", "");
+        assertTrue(missingBinary.summary().contains("kubectl was not found"));
+        assertTrue(missingBinary.clusterUnreachable());
+        assertTrue(missingBinary.hasDetails());
+
+        ChaosErrorSummary auth = ChaosErrorSummary.summarize(
+                "Could not list the pods: error: You must be logged in to the server (Unauthorized)", "staging");
+        assertEquals("Authentication failed for cluster 'staging'. Check your kubeconfig.", auth.summary());
+        assertFalse(auth.clusterUnreachable());
+        assertTrue(auth.hasDetails());
+
+        ChaosErrorSummary rbac = ChaosErrorSummary.summarize(
+                "Chaos Mesh is not installed.\nYour account cannot create NetworkChaos.\nYour account cannot list pods.",
+                "staging");
+        assertEquals("Chaos Mesh is not installed. (+2 more)", rbac.summary());
+        assertFalse(rbac.clusterUnreachable());
+        assertTrue(rbac.hasDetails());
+    }
+
+    @Test
+    void errorSummary_keepsShortValidationMessagesWithoutDetailsDrawer() {
+        ChaosErrorSummary simple = ChaosErrorSummary.summarize("Choose the app to break.", "staging");
+        assertEquals("Choose the app to break.", simple.summary());
+        assertFalse(simple.hasDetails());
+        assertFalse(simple.clusterUnreachable());
+    }
+
     private static void collect(Container root, List<DsField> fields, List<JLabel> labels) {
         for (Component child : root.getComponents()) {
             if (child instanceof DsField field) {

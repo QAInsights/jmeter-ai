@@ -141,9 +141,16 @@ final class ChaosTestDialog extends DsDialog {
     private final DsPill prodWarningPill = new DsPill("Production allowed", DsPill.Tone.WARNING);
     private final DsButton refreshClusterBtn;
 
-    // Alert banner
+    // Alert banner (subtle 1-line summary + clickable details drawer with Copy)
     private final DsCard alertBanner = new DsCard(DsCard.Variant.ERROR);
-    private final DsDescription alertText = new DsDescription("");
+    private final JLabel alertIcon = new JLabel(ActionIcons.warning(14));
+    private final JLabel alertSummary = LabelUtils.plain("");
+    private final DsButton alertDetailsToggle = new DsButton("Details", DsButton.Kind.GHOST).compact();
+    private final JPanel alertDetailsPanel = new JPanel(new BorderLayout(0, UiTokens.SPACE_1));
+    private final JLabel alertDetailsCaption = LabelUtils.plain("Error details");
+    private final JTextArea alertDetailsArea = new JTextArea();
+    private String alertDetailsText = "";
+    private boolean alertDetailsExpanded;
 
     // Pages
     private final ChaosSetupPanel setup;
@@ -329,15 +336,84 @@ final class ChaosTestDialog extends DsDialog {
     }
 
     private void buildAlertBanner() {
-        alertBanner.setBodyLayout(new BorderLayout(UiTokens.SPACE_2, 0));
-        JLabel icon = new JLabel(ActionIcons.warning(16));
-        icon.setForeground(ThemeColors.error());
+        alertBanner.setBorder(BorderFactory.createEmptyBorder(
+                UiTokens.SPACE_2, UiTokens.SPACE_3, UiTokens.SPACE_2, UiTokens.SPACE_3));
+        alertBanner.setBodyLayout(new BorderLayout(0, 0));
+
+        alertIcon.setForeground(ThemeColors.error());
+
+        alertSummary.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override
+            public void mouseClicked(java.awt.event.MouseEvent e) {
+                if (!alertDetailsText.isEmpty()) {
+                    setAlertDetailsExpanded(!alertDetailsExpanded);
+                }
+            }
+        });
+
+        alertDetailsToggle.setIcon(ActionIcons.chevronRight(12));
+        alertDetailsToggle.setIconTextGap(UiTokens.SPACE_1);
+        alertDetailsToggle.setToolTipText("Show or hide full raw error output");
+        alertDetailsToggle.addActionListener(e -> setAlertDetailsExpanded(!alertDetailsExpanded));
+        alertDetailsToggle.setVisible(false);
+
         DsButton dismiss = new DsButton("Dismiss", DsButton.Kind.GHOST).compact();
         dismiss.addActionListener(e -> say(""));
-        alertBanner.body().add(icon, BorderLayout.WEST);
-        alertBanner.body().add(alertText, BorderLayout.CENTER);
-        alertBanner.body().add(dismiss, BorderLayout.EAST);
+
+        JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, UiTokens.SPACE_1, 0));
+        actions.setOpaque(false);
+        actions.add(alertDetailsToggle);
+        actions.add(dismiss);
+
+        JPanel headerRow = new JPanel(new BorderLayout(UiTokens.SPACE_2, 0));
+        headerRow.setOpaque(false);
+        headerRow.add(alertIcon, BorderLayout.WEST);
+        headerRow.add(alertSummary, BorderLayout.CENTER);
+        headerRow.add(actions, BorderLayout.EAST);
+
+        alertDetailsPanel.setOpaque(false);
+        alertDetailsPanel.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createEmptyBorder(UiTokens.SPACE_2, 0, 0, 0),
+                BorderFactory.createCompoundBorder(
+                        BorderFactory.createMatteBorder(1, 0, 0, 0, ThemeColors.separator()),
+                        BorderFactory.createEmptyBorder(UiTokens.SPACE_2, 0, 0, 0))));
+
+        CopyButton copyError = CopyButton.compactLabeled(
+                "Copy error", "Copy full error details to clipboard", () -> alertDetailsText);
+        JPanel detailsToolbar = new JPanel(new BorderLayout(UiTokens.SPACE_2, 0));
+        detailsToolbar.setOpaque(false);
+        detailsToolbar.add(alertDetailsCaption, BorderLayout.WEST);
+        detailsToolbar.add(copyError, BorderLayout.EAST);
+
+        alertDetailsArea.setEditable(false);
+        alertDetailsArea.setLineWrap(true);
+        alertDetailsArea.setWrapStyleWord(false);
+        alertDetailsArea.setBorder(BorderFactory.createEmptyBorder(
+                UiTokens.SPACE_2, UiTokens.SPACE_2, UiTokens.SPACE_2, UiTokens.SPACE_2));
+        alertDetailsArea.getAccessibleContext().setAccessibleName("Full error details");
+        JScrollPane detailsScroll = DsScrollPane.style(new JScrollPane(alertDetailsArea), true);
+        detailsScroll.setPreferredSize(new Dimension(560, 124));
+
+        alertDetailsPanel.add(detailsToolbar, BorderLayout.NORTH);
+        alertDetailsPanel.add(detailsScroll, BorderLayout.CENTER);
+        alertDetailsPanel.setVisible(false);
+
+        alertBanner.body().add(headerRow, BorderLayout.NORTH);
+        alertBanner.body().add(alertDetailsPanel, BorderLayout.CENTER);
         alertBanner.setVisible(false);
+    }
+
+    private void setAlertDetailsExpanded(boolean expanded) {
+        alertDetailsExpanded = expanded && !alertDetailsText.isEmpty();
+        alertDetailsPanel.setVisible(alertDetailsExpanded);
+        alertDetailsToggle.setText(alertDetailsExpanded ? "Hide details" : "Details");
+        alertDetailsToggle.setIcon(alertDetailsExpanded ? ActionIcons.chevronDown(12) : ActionIcons.chevronRight(12));
+        alertBanner.revalidate();
+        alertBanner.repaint();
+        if (alertBanner.getParent() != null) {
+            alertBanner.getParent().revalidate();
+            alertBanner.getParent().repaint();
+        }
     }
 
     private void buildChartCard() {
@@ -553,7 +629,6 @@ final class ChaosTestDialog extends DsDialog {
         ask(mesh::currentContext, name -> {
             boolean changed = !previous.isEmpty() && !previous.equals(name);
             context = name;
-            setClusterConnected(name);
             if (changed && reviewed != null) {
                 reviewed = null;
                 if (view == View.REVIEW) {
@@ -571,12 +646,16 @@ final class ChaosTestDialog extends DsDialog {
         }
         String namespace = setup.namespace();
         String asked = context;
+        setClusterProbing("Checking cluster\u2026");
         ask(() -> mesh.apps(asked, namespace), (List<ChaosApp> apps) -> {
+            setClusterConnected(asked);
             setup.showApps(apps);
             if (apps.isEmpty()) {
                 say("No labelled pods are running in '" + namespace + "'.");
             } else if (!setup.missingApp().isEmpty()) {
                 say("'" + setup.missingApp() + "' is not running in '" + namespace + "'. Choose an app below.");
+            } else {
+                say("");
             }
         });
     }
@@ -612,12 +691,15 @@ final class ChaosTestDialog extends DsDialog {
                 if (failure == null) {
                     onAnswer.accept(result);
                 } else {
+                    ChaosErrorSummary summary = ChaosErrorSummary.summarize(failure, context);
                     if (context.isEmpty()) {
                         setClusterDisconnected();
+                    } else if (summary.clusterUnreachable()) {
+                        setClusterUnreachable(context);
                     } else {
                         setClusterConnected(context);
                     }
-                    say(failure);
+                    say(summary);
                 }
             });
         });
@@ -642,6 +724,14 @@ final class ChaosTestDialog extends DsDialog {
         clusterPill.withStatusDot(true);
         clusterPill.setText(name);
         clusterPill.setToolTipText("Connected Kubernetes cluster context: " + name);
+    }
+
+    private void setClusterUnreachable(String name) {
+        clusterPill.setTone(DsPill.Tone.ERROR);
+        clusterPill.withStatusDot(true);
+        clusterPill.setText(name + " (offline)");
+        clusterPill.setToolTipText("Cluster context '" + name
+                + "' is configured in kubectl but cannot be reached. Start your cluster and click Refresh.");
     }
 
     private void setClusterDisconnected() {
@@ -672,9 +762,21 @@ final class ChaosTestDialog extends DsDialog {
         }
     }
 
-    private void say(String text) {
-        boolean show = text != null && !text.isEmpty();
-        alertText.setText(show ? text : "");
+    void say(String text) {
+        say(ChaosErrorSummary.summarize(text, context));
+    }
+
+    private void say(ChaosErrorSummary error) {
+        boolean show = error != null && !error.summary().isEmpty();
+        alertSummary.setText(show ? error.summary() : "");
+        alertDetailsText = show ? error.details() : "";
+        boolean hasDetails = !alertDetailsText.isEmpty();
+        alertSummary.setCursor(Cursor.getPredefinedCursor(hasDetails ? Cursor.HAND_CURSOR : Cursor.DEFAULT_CURSOR));
+        alertSummary.setToolTipText(hasDetails ? "Click to view full error details" : (show ? error.summary() : null));
+        alertDetailsArea.setText(alertDetailsText);
+        alertDetailsArea.setCaretPosition(0);
+        alertDetailsToggle.setVisible(hasDetails);
+        setAlertDetailsExpanded(false);
         alertBanner.setVisible(show);
         if (alertBanner.getParent() != null) {
             alertBanner.getParent().revalidate();
@@ -843,17 +945,80 @@ final class ChaosTestDialog extends DsDialog {
         return row;
     }
 
-    private static void addCallout(JPanel page, DsCard.Variant variant, String title, String bodyText) {
+    private void addCallout(JPanel page, DsCard.Variant variant, String title, String bodyText) {
+        ChaosErrorSummary error = variant == DsCard.Variant.ERROR
+                ? ChaosErrorSummary.summarize(bodyText, context)
+                : new ChaosErrorSummary(bodyText, "", false);
         DsCard card = new DsCard(variant, title, null);
-        card.setBodyLayout(new BorderLayout(UiTokens.SPACE_2, 0));
+        card.setBodyLayout(new BorderLayout(0, 0));
+
+        JPanel top = new JPanel(new BorderLayout(UiTokens.SPACE_2, 0));
+        top.setOpaque(false);
         JLabel icon = new JLabel(ActionIcons.warning(16));
         icon.setVerticalAlignment(SwingConstants.TOP);
         icon.setForeground(variant == DsCard.Variant.ERROR ? ThemeColors.error() : ThemeColors.warning());
-        card.body().add(icon, BorderLayout.WEST);
-        card.body().add(new DsDescription(bodyText), BorderLayout.CENTER);
+        top.add(icon, BorderLayout.WEST);
+        top.add(new DsDescription(error.summary()), BorderLayout.CENTER);
+        card.body().add(top, BorderLayout.NORTH);
+
+        if (error.hasDetails()) {
+            attachErrorDetails(card, top, error.details());
+        }
         card.setAlignmentX(LEFT_ALIGNMENT);
         page.add(card);
         page.add(gap());
+    }
+
+    private static void attachErrorDetails(DsCard card, JPanel headerHost, String rawDetails) {
+        JPanel drawer = new JPanel(new BorderLayout(0, UiTokens.SPACE_1));
+        drawer.setOpaque(false);
+        drawer.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createEmptyBorder(UiTokens.SPACE_2, 0, 0, 0),
+                BorderFactory.createCompoundBorder(
+                        BorderFactory.createMatteBorder(1, 0, 0, 0, ThemeColors.separator()),
+                        BorderFactory.createEmptyBorder(UiTokens.SPACE_2, 0, 0, 0))));
+
+        JLabel caption = LabelUtils.plain("Error details");
+        caption.setFont(UiTokens.caption(UIManager.getFont("Label.font")));
+        caption.setForeground(ThemeColors.secondaryText(ThemeColors.surface()));
+        CopyButton copyBtn = CopyButton.compactLabeled(
+                "Copy error", "Copy full error details to clipboard", () -> rawDetails);
+        JPanel toolbar = new JPanel(new BorderLayout(UiTokens.SPACE_2, 0));
+        toolbar.setOpaque(false);
+        toolbar.add(caption, BorderLayout.WEST);
+        toolbar.add(copyBtn, BorderLayout.EAST);
+
+        JTextArea area = new JTextArea(rawDetails);
+        area.setEditable(false);
+        area.setLineWrap(true);
+        area.setWrapStyleWord(false);
+        area.setFont(UiTokens.mono(UIManager.getFont("Label.font"), -1f));
+        area.setForeground(ThemeColors.foreground());
+        area.setBackground(ThemeColors.codeBackground());
+        area.setBorder(BorderFactory.createEmptyBorder(
+                UiTokens.SPACE_2, UiTokens.SPACE_2, UiTokens.SPACE_2, UiTokens.SPACE_2));
+        area.getAccessibleContext().setAccessibleName("Full error details");
+        JScrollPane scrollPane = DsScrollPane.style(new JScrollPane(area), true);
+        scrollPane.setPreferredSize(new Dimension(560, 120));
+
+        drawer.add(toolbar, BorderLayout.NORTH);
+        drawer.add(scrollPane, BorderLayout.CENTER);
+        drawer.setVisible(false);
+
+        DsButton toggle = new DsButton("Details", DsButton.Kind.GHOST).compact();
+        toggle.setIcon(ActionIcons.chevronRight(12));
+        toggle.setIconTextGap(UiTokens.SPACE_1);
+        toggle.setToolTipText("Show or hide full raw error output");
+        toggle.addActionListener(e -> {
+            boolean show = !drawer.isVisible();
+            drawer.setVisible(show);
+            toggle.setText(show ? "Hide details" : "Details");
+            toggle.setIcon(show ? ActionIcons.chevronDown(12) : ActionIcons.chevronRight(12));
+            card.revalidate();
+            card.repaint();
+        });
+        headerHost.add(toggle, BorderLayout.EAST);
+        card.body().add(drawer, BorderLayout.CENTER);
     }
 
     void start(LoadRun load) {
@@ -1086,10 +1251,20 @@ final class ChaosTestDialog extends DsDialog {
         });
         banner.setHeaderTrailing(bannerBadges);
 
-        List<String> lines = new ArrayList<>(List.of(search == null ? result.reason() : search.summary()));
+        String primaryReason = search == null ? result.reason() : search.summary();
+        ChaosErrorSummary reasonSummary = search == null
+                ? ChaosErrorSummary.summarize(primaryReason, context)
+                : new ChaosErrorSummary(primaryReason, "", false);
+        List<String> lines = new ArrayList<>(List.of(reasonSummary.summary()));
         lines.addAll(result.notes());
-        banner.setBodyLayout(new BorderLayout());
-        banner.body().add(new DsDescription(String.join("\n", lines)), BorderLayout.CENTER);
+        banner.setBodyLayout(new BorderLayout(0, 0));
+        JPanel bannerRow = new JPanel(new BorderLayout(UiTokens.SPACE_2, 0));
+        bannerRow.setOpaque(false);
+        bannerRow.add(new DsDescription(String.join("\n", lines)), BorderLayout.CENTER);
+        banner.body().add(bannerRow, BorderLayout.NORTH);
+        if (reasonSummary.hasDetails()) {
+            attachErrorDetails(banner, bannerRow, reasonSummary.details());
+        }
         verdictPage.add(banner);
         verdictPage.add(gap());
 
@@ -1529,10 +1704,23 @@ final class ChaosTestDialog extends DsDialog {
         if (chartCard != null) {
             chartCard.refreshTheme();
         }
+        Font base = UIManager.getFont("Label.font");
         if (alertBanner != null) {
             alertBanner.refreshTheme();
+            alertIcon.setForeground(ThemeColors.error());
+            alertSummary.setFont(UiTokens.body(base));
+            alertSummary.setForeground(ThemeColors.foreground());
+            alertDetailsCaption.setFont(UiTokens.caption(base));
+            alertDetailsCaption.setForeground(ThemeColors.secondaryText(ThemeColors.surface()));
+            alertDetailsArea.setFont(UiTokens.mono(base, -1f));
+            alertDetailsArea.setForeground(ThemeColors.foreground());
+            alertDetailsArea.setBackground(ThemeColors.codeBackground());
+            alertDetailsPanel.setBorder(BorderFactory.createCompoundBorder(
+                    BorderFactory.createEmptyBorder(UiTokens.SPACE_2, 0, 0, 0),
+                    BorderFactory.createCompoundBorder(
+                            BorderFactory.createMatteBorder(1, 0, 0, 0, ThemeColors.separator()),
+                            BorderFactory.createEmptyBorder(UiTokens.SPACE_2, 0, 0, 0))));
         }
-        Font base = UIManager.getFont("Label.font");
         if (footerHint != null) {
             footerHint.setFont(UiTokens.caption(base));
             footerHint.setForeground(ThemeColors.secondaryText(ThemeColors.canvas()));

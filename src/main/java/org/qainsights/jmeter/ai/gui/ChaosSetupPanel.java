@@ -323,9 +323,7 @@ final class ChaosSetupPanel extends JPanel {
         addComponentListener(new ComponentAdapter() {
             @Override
             public void componentResized(ComponentEvent e) {
-                if (getWidth() > 0) {
-                    layoutBottomPair(getWidth() < SIDE_BY_SIDE_MIN_WIDTH);
-                }
+                updateBottomPairLayout();
             }
         });
 
@@ -404,7 +402,7 @@ final class ChaosSetupPanel extends JPanel {
     }
 
     private DsCard buildSlaCard() {
-        DsCard card = new DsCard(DsCard.Variant.SUBTLE, "SLA & Safety Guard", null);
+        DsCard card = new DsCard(DsCard.Variant.SUBTLE, "SLA & Safety", null);
         card.setHeaderTrailing(scopeControl);
         JPanel row = new JPanel(new GridLayout(1, 3, UiTokens.SPACE_2, 0));
         row.setOpaque(false);
@@ -451,6 +449,16 @@ final class ChaosSetupPanel extends JPanel {
         card.setBodyLayout(new BorderLayout());
         card.body().add(body, BorderLayout.CENTER);
         return card;
+    }
+
+    private void updateBottomPairLayout() {
+        int width = getWidth();
+        if (width <= 0) {
+            return;
+        }
+        int minWidth = Math.max(SIDE_BY_SIDE_MIN_WIDTH,
+                slaCard.getPreferredSize().width + scheduleCard.getPreferredSize().width + UiTokens.SPACE_3);
+        layoutBottomPair(width < minWidth);
     }
 
     private void layoutBottomPair(boolean stack) {
@@ -982,6 +990,7 @@ final class ChaosSetupPanel extends JPanel {
         presetTiles.values().forEach(PresetTile::refreshTheme);
         refreshFileNameStyle();
         updatePreviews();
+        updateBottomPairLayout();
         repaint();
     }
 
