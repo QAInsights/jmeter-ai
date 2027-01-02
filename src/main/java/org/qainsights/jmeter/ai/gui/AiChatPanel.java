@@ -160,6 +160,8 @@ public class AiChatPanel
     private org.qainsights.jmeter.ai.service.prompts.PromptLibrary promptLibrary;
     private org.qainsights.jmeter.ai.service.skills.SkillLibrary skillLibrary;
     private JTextComponent messageField;
+    private String finishedSessionId;
+    private String finishedStatus = "";
     private InputBoxIntellisense intellisense;
     private JTree planTree;
     private final PropertyChangeListener planTreeModelListener = event -> {
@@ -805,7 +807,25 @@ public class AiChatPanel
                     isRequestBusy() ? conversationTracker.sessionId() : "",
                     isRequestBusy() && isRunningNeedsInput());
         }
+        if (messageField instanceof RichComposerPane composer) {
+            composer.setStatus(requestStatus());
+        }
         updateViewOnlyBanner();
+    }
+
+    private void rememberOutcome(String sessionId, boolean successful) {
+        finishedSessionId = sessionId;
+        finishedStatus = successful ? "Feather Wand has finished." : "Feather Wand didn't finish the request.";
+    }
+
+    private String requestStatus() {
+        if (isViewingOtherSession()) {
+            return "";
+        }
+        if (isRequestBusy()) {
+            return isRunningNeedsInput() ? "Feather Wand is waiting for your answer." : "Feather Wand is working.";
+        }
+        return conversationTracker.sessionId().equals(finishedSessionId) ? finishedStatus : "";
     }
 
     private void updateViewOnlyBanner() {
@@ -3835,6 +3855,7 @@ public class AiChatPanel
                 ? TestPlanContext.current() : TestPlanContext.NONE;
         conversationTracker.addConcurrentAnswer(run.historyIndex, answer, run.submission.chat().plan(), currentPlan,
                 getPickerModel(), attachmentRegistry.all(), completed);
+        rememberOutcome(run.submission.session(), completed);
         immediateChats.forEach((laterId, later) -> {
             if (laterId > id) {
                 later.historyIndex++;
@@ -4050,11 +4071,14 @@ public class AiChatPanel
     @Override
     public void requestFinished(boolean successful) {
         Submission completed = activeSubmission;
+        // Read now: stopping for a new chat changes the session before the code below runs.
+        String sessionId = conversationTracker.sessionId();
         SwingUtilities.invokeLater(() -> {
             if (completed == null ? activeSubmission != null : !submissions.finish(completed, successful)) {
                 return;
             }
             activeSubmission = null;
+            rememberOutcome(sessionId, successful);
             streamingChat = false;
             activePlanReview = null;
             activeQuestion = null;

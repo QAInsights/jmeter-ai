@@ -49,6 +49,7 @@ public class RichComposerPane extends JTextPane {
     private final int columns;
     private String placeholder = "";
     private String suggestion = "";
+    private String status = "";
     private char suppressTypedChar;
     private boolean transforming;
     private boolean tokenizeScheduled;
@@ -111,6 +112,11 @@ public class RichComposerPane extends JTextPane {
             getDocument().addUndoableEditListener(recordDraftEdit);
         });
         setUndoRedoFallbacks(null, null);
+        addHierarchyListener(event -> {
+            if ((event.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0) {
+                describe();
+            }
+        });
     }
 
     private void contentChanged() {
@@ -207,13 +213,30 @@ public class RichComposerPane extends JTextPane {
             return;
         }
         this.suggestion = offered;
-        if (!isShowing()) {
-            repaint();
+        describe();
+        repaint();
+    }
+
+    /**
+     * What the chat is doing, blank for nothing. Swing has no live regions, so screen readers hear it from the
+     * message box, which keeps the focus while a reply is written.
+     */
+    public void setStatus(String status) {
+        String next = status == null ? "" : status.strip();
+        if (!next.equals(this.status)) {
+            this.status = next;
+            describe();
+        }
+    }
+
+    /** Waits until the box is on screen, because Java can't describe a text box that isn't. */
+    private void describe() {
+        if (javax.swing.SwingUtilities.getWindowAncestor(this) == null || !isShowing()) {
             return;
         }
-        getAccessibleContext().setAccessibleDescription(this.suggestion.isEmpty() ? null
-                : "Suggested message: " + this.suggestion + ". Press Tab to use it.");
-        repaint();
+        String offer = suggestion.isEmpty() ? "" : "Suggested message: " + suggestion + ". Press Tab to use it.";
+        // Not null, which Java replaces with "text/plain".
+        getAccessibleContext().setAccessibleDescription((status + " " + offer).strip());
     }
 
     public String getSuggestion() {
