@@ -204,7 +204,9 @@ public class ClaudeCodePanel extends JPanel {
             JLabel noCliLabel = new JLabel(
                     "<html><center>No AI CLI was found on your PATH.<br>"
                             + "Install Claude Code, OpenAI Codex, OpenCode,<br>"
-                            + "Copilot, Antigravity or Grok CLI, then check again.</center></html>",
+                            + "Copilot, Antigravity or Grok CLI, then check again.<br>"
+                            + "If it still isn't found, restart JMeter to pick up<br>"
+                            + "the new PATH.</center></html>",
                     SwingConstants.CENTER);
             noCliLabel.setForeground(ThemeColors.foreground());
             noCliLabel.setFont(UiTokens.body(noCliLabel.getFont()));
