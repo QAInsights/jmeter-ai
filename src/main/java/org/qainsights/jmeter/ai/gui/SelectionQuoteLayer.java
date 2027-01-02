@@ -22,6 +22,7 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
+import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 import javax.swing.event.CaretListener;
 import javax.swing.event.ChangeListener;
@@ -31,12 +32,14 @@ import javax.swing.text.JTextComponent;
 import javax.swing.text.StyleConstants;
 import javax.swing.text.StyledDocument;
 import org.qainsights.jmeter.ai.gui.theme.UiTokens;
+import org.qainsights.jmeter.ai.service.attach.AttachmentMarkerParser;
+import org.qainsights.jmeter.ai.utils.Constants;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
  * Transparent layer over the transcript that floats an "Ask about this" button next to selected
- * chat text. Clicking it hands the selection to the quote handler.
+ * chat text. Clicking it, or pressing {@link #QUOTE_KEY}, hands the selection to the quote handler.
  * <p>
  * It watches AWT events rather than adding listeners to each message, because markdown re-renders
  * replace the text components (code blocks, notes) at any time.
@@ -44,6 +47,10 @@ import org.slf4j.LoggerFactory;
 final class SelectionQuoteLayer extends JPanel {
 
     static final String LABEL = "Ask about this";
+    /** Quotes the selection from the keyboard; the button itself never takes focus. */
+    static final KeyStroke QUOTE_KEY =
+            KeyStroke.getKeyStroke(KeyEvent.VK_9, Constants.REDO_KEY_STROKE.getModifiers());
+    private static final String QUOTE_KEY_HINT = FeatherWandToolbar.isMac() ? "\u2318\u21E79" : "Ctrl+Shift+9";
 
     private static final Logger log = LoggerFactory.getLogger(SelectionQuoteLayer.class);
 
@@ -72,21 +79,26 @@ final class SelectionQuoteLayer extends JPanel {
             button.setIcon(new ImageIcon(mark));
             button.setIconTextGap(UiTokens.SPACE_1);
         }
-        button.setToolTipText("Quote the selected text in your message");
+        button.setToolTipText("Quote the selected text in your message (" + QUOTE_KEY_HINT + ")");
         // A focusable button would take focus from the selected text before the click lands.
         button.setFocusable(false);
         button.setVisible(false);
-        button.addActionListener(event -> quoteSelection());
+        button.addActionListener(event -> quote(source));
         add(button);
     }
 
     /**
      * @param handler   receives the selected text when the button is clicked
-     * @param available false while the chat input cannot take text, which hides the button
+     * @param available false while the chat input cannot take text, which hides the button;
+     *                  call {@link #availabilityChanged()} when its answer changes
      */
     void setHandler(Consumer<String> handler, BooleanSupplier available) {
         this.handler = handler;
         this.available = available;
+    }
+
+    void availabilityChanged() {
+        reposition();
     }
 
     QuietButton button() {
@@ -127,6 +139,12 @@ final class SelectionQuoteLayer extends JPanel {
             } else if (mouse.getID() == MouseEvent.MOUSE_RELEASED && SwingUtilities.isLeftMouseButton(mouse)) {
                 offerLater(mouse.getSource(), mouse.getPoint());
             }
+        } else if (event instanceof KeyEvent key && key.getID() == KeyEvent.KEY_PRESSED) {
+            if (QUOTE_KEY.equals(KeyStroke.getKeyStrokeForEvent(key)) && isChatText(key.getSource())
+                    && available.getAsBoolean() && !selectedText((JTextComponent) key.getSource()).isBlank()) {
+                key.consume();
+                quote((JTextComponent) key.getSource());
+            }
         } else if (event instanceof KeyEvent key && key.getID() == KeyEvent.KEY_RELEASED) {
             if (key.getKeyCode() == KeyEvent.VK_ESCAPE) {
                 dismiss();
@@ -137,9 +155,14 @@ final class SelectionQuoteLayer extends JPanel {
         }
     }
 
+    private boolean isChatText(Object origin) {
+        return handler != null && origin instanceof JTextComponent text && !text.isEditable()
+                && SwingUtilities.isDescendingFrom(text, scrollPane);
+    }
+
     private void offerLater(Object origin, Point point) {
-        if (handler != null && origin instanceof JTextComponent text && !text.isEditable()
-                && SwingUtilities.isDescendingFrom(text, scrollPane)) {
+        if (isChatText(origin)) {
+            JTextComponent text = (JTextComponent) origin;
             // The listener runs before the component has applied the event to its selection.
             SwingUtilities.invokeLater(() -> offer(text, point));
         }
@@ -152,6 +175,8 @@ final class SelectionQuoteLayer extends JPanel {
         }
         source = text;
         releasePoint = point;
+        // A keyboard selection gets the shortcut on the button, as Tab cannot reach it.
+        button.setText(point == null ? LABEL + "  " + QUOTE_KEY_HINT : LABEL);
         source.addCaretListener(collapsed);
         source.addHierarchyListener(removed);
         reposition();
@@ -181,7 +206,7 @@ final class SelectionQuoteLayer extends JPanel {
         if (source == null) {
             return;
         }
-        if (!SwingUtilities.isDescendingFrom(source, scrollPane)) {
+        if (!available.getAsBoolean() || !SwingUtilities.isDescendingFrom(source, scrollPane)) {
             dismiss();
             return;
         }
@@ -221,12 +246,11 @@ final class SelectionQuoteLayer extends JPanel {
         }
     }
 
-    private void quoteSelection() {
-        if (source == null || !available.getAsBoolean()) {
+    private void quote(JTextComponent from) {
+        if (from == null || !available.getAsBoolean()) {
             dismiss();
             return;
         }
-        JTextComponent from = source;
         String text = selectedText(from);
         dismiss();
         // Collapsing the selection also lets a card render markdown it held back while selected.
@@ -289,12 +313,20 @@ final class SelectionQuoteLayer extends JPanel {
 
     /**
      * What to append to the draft so the selection reads as a quote, with the caret ready on a
-     * fresh line after it.
+     * fresh line after it. The quoted text is often model output, so it must not pull in an
+     * attached file or invoke a skill when the message is sent.
      */
     static String quoteAppendix(String draft, String selection) {
-        String body = selection.replace("\r", "")
-                .replaceFirst("^(?:[ \\t]*\\n)+", "")
-                .stripTrailing();
+        String text = selection.replace("\r", "").stripTrailing();
+        // Scanned by hand: a repeated regex group overflows the stack on thousands of blank lines.
+        int firstLine = 0;
+        for (int i = 0; i < text.length() && Character.isWhitespace(text.charAt(i)); i++) {
+            if (text.charAt(i) == '\n') {
+                firstLine = i + 1;
+            }
+        }
+        String body = AttachmentMarkerParser.neutralizeMarkers(text.substring(firstLine))
+                .replaceAll("@+(?=skill:)", "");
         StringBuilder quote = new StringBuilder();
         if (!draft.isBlank() && !draft.endsWith("\n\n")) {
             quote.append(draft.endsWith("\n") ? "\n" : "\n\n");

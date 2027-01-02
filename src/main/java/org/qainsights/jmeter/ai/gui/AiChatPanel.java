@@ -149,6 +149,7 @@ public class AiChatPanel
 
     // UI components (kept for backward compatibility)
     private TranscriptView transcript;
+    private SelectionQuoteLayer quoteLayer;
     private SmokeRunEvents.Subscription smokeRuns;
 
     /**
@@ -1465,7 +1466,8 @@ public class AiChatPanel
         centerStack.setOpaque(false);
         centerStack.add(createViewOnlyBanner(font), BorderLayout.NORTH);
         TranscriptScrollContainer scrollContainer = new TranscriptScrollContainer(transcriptScrollPane);
-        scrollContainer.quoteLayer().setHandler(this::quoteIntoComposer,
+        quoteLayer = scrollContainer.quoteLayer();
+        quoteLayer.setHandler(this::quoteIntoComposer,
                 () -> messageField != null && messageField.isEnabled());
         centerStack.add(scrollContainer, BorderLayout.CENTER);
         chatPanel.add(centerStack, BorderLayout.CENTER);
@@ -1685,6 +1687,7 @@ public class AiChatPanel
                 transcript.getActionMap().get("redoAction"));
         input.putClientProperty(javax.accessibility.AccessibleContext.ACCESSIBLE_NAME_PROPERTY, "Message Feather Wand");
         messageField = input;
+        input.addPropertyChangeListener("enabled", event -> quoteLayer.availabilityChanged());
         messageField.setFont(font);
         
         // Remove line border and set empty border for messageField

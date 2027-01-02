@@ -4,7 +4,9 @@ import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Container;
 import java.awt.Font;
+import java.awt.KeyboardFocusManager;
 import java.awt.event.InputEvent;
+import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
 import java.util.ArrayList;
 import java.util.List;
@@ -13,9 +15,12 @@ import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTextField;
 import javax.swing.JTextPane;
+import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 import javax.swing.text.JTextComponent;
 import org.junit.jupiter.api.Test;
+import org.qainsights.jmeter.ai.service.attach.AttachmentMarkerParser;
+import org.qainsights.jmeter.ai.service.skills.SkillLibrary;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -35,6 +40,65 @@ class SelectionQuoteLayerTest {
         assertEquals("\n\n> one\n\n", SelectionQuoteLayer.quoteAppendix("Draft", "one"));
         assertEquals("\n> one\n\n", SelectionQuoteLayer.quoteAppendix("Draft\n", "one"));
         assertEquals("> two\n\n", SelectionQuoteLayer.quoteAppendix("> one\n\n", "two"));
+    }
+
+    @Test
+    void quoteAppendixSurvivesThousandsOfLeadingBlankLines() {
+        assertEquals("> word\n\n", SelectionQuoteLayer.quoteAppendix("", " \n".repeat(20_000) + "word"));
+    }
+
+    @Test
+    void quotedTextCannotAttachFilesOrInvokeSkills() {
+        String quote = SelectionQuoteLayer.quoteAppendix("",
+                "see [file:f1], @skill:oauth2 and @@skill:jwt");
+
+        assertEquals("> see (file:f1), skill:oauth2 and skill:jwt\n\n", quote);
+        assertFalse(AttachmentMarkerParser.hasMarkers(quote));
+        assertTrue(SkillLibrary.extractExplicitMentions(quote).isEmpty());
+    }
+
+    @Test
+    void anOfferedButtonLeavesWhenTheComposerStopsTakingText() throws Exception {
+        mountChat("Check the assertions.");
+        select(body(), "assertions");
+        SwingUtilities.invokeAndWait(() -> {
+            assertTrue(button().isVisible());
+
+            composerEnabled.set(false);
+            container.quoteLayer().availabilityChanged();
+
+            assertFalse(button().isVisible());
+        });
+        unmount();
+    }
+
+    @Test
+    void theShortcutQuotesTheSelectionWithoutTheMouse() throws Exception {
+        mountChat("Lower the think time.");
+        JTextPane body = body();
+        SwingUtilities.invokeAndWait(() -> {
+            body.select(10, 20);
+            KeyEvent press = press(body, SelectionQuoteLayer.QUOTE_KEY);
+
+            assertEquals(List.of("think time"), quoted);
+            assertTrue(press.isConsumed());
+            assertEquals(body.getSelectionStart(), body.getSelectionEnd());
+        });
+        unmount();
+    }
+
+    @Test
+    void theShortcutDoesNothingWhileTheComposerCannotTakeText() throws Exception {
+        mountChat("Lower the think time.");
+        JTextPane body = body();
+        composerEnabled.set(false);
+        SwingUtilities.invokeAndWait(() -> {
+            body.select(10, 20);
+
+            assertFalse(press(body, SelectionQuoteLayer.QUOTE_KEY).isConsumed());
+            assertTrue(quoted.isEmpty());
+        });
+        unmount();
     }
 
     @Test
@@ -104,6 +168,13 @@ class SelectionQuoteLayerTest {
             assertFalse(text.contains("Copy"), text);
         });
         unmount();
+    }
+
+    private static KeyEvent press(Component target, KeyStroke key) {
+        KeyEvent event = new KeyEvent(target, KeyEvent.KEY_PRESSED, System.currentTimeMillis(),
+                key.getModifiers(), key.getKeyCode(), KeyEvent.CHAR_UNDEFINED);
+        KeyboardFocusManager.getCurrentKeyboardFocusManager().redispatchEvent(target, event);
+        return event;
     }
 
     private void mountChat(String reply) throws Exception {

@@ -1323,6 +1323,45 @@ class AiChatPanelTest {
     }
 
     @Test
+    void disablingTheComposerHidesAnOfferedQuoteButton() throws Exception {
+        var panelRef = new AtomicReference<AiChatPanel>();
+        onEdtWithPanelConfig(() -> {
+            AiChatPanel panel = queueTestPanel();
+            var transcript = findComponent(panel, TranscriptView.class);
+            transcript.clearTranscript();
+            transcript.addAssistantMessage("Check the assertions.");
+            panel.setSize(520, 720);
+            panel.addNotify();
+            java.util.ArrayDeque<java.awt.Container> pending = new java.util.ArrayDeque<>(List.of(panel));
+            while (!pending.isEmpty()) {
+                var parent = pending.removeFirst();
+                parent.doLayout();
+                for (var child : parent.getComponents()) {
+                    if (child instanceof java.awt.Container container) {
+                        pending.add(container);
+                    }
+                }
+            }
+            var card = transcript.getCard(0);
+            var body = (JTextPane) ((BorderLayout) card.getLayout()).getLayoutComponent(BorderLayout.CENTER);
+            body.select(0, 5);
+            body.dispatchEvent(new java.awt.event.MouseEvent(body, java.awt.event.MouseEvent.MOUSE_RELEASED,
+                    System.currentTimeMillis(), 0, 1, 1, 1, 1, 1, false, java.awt.event.MouseEvent.BUTTON1));
+            panelRef.set(panel);
+        });
+        onEdtWithPanelConfig(() -> {
+            AiChatPanel panel = panelRef.get();
+            var button = findComponent(panel, SelectionQuoteLayer.class).button();
+            assertTrue(button.isVisible());
+
+            findComponent(panel, RichComposerPane.class).setEnabled(false);
+
+            assertFalse(button.isVisible());
+            panel.removeNotify();
+        });
+    }
+
+    @Test
     void quickRepliesPreserveDraftAndAttachmentsAndRespectPlanReview() throws Exception {
         onEdtWithPanelConfig(() -> {
             try (var stores = mockConstruction(QuickReplyStore.class,
