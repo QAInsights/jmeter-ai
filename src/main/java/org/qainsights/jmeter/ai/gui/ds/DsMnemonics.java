@@ -21,6 +21,9 @@ public final class DsMnemonics {
     private DsMnemonics() {
     }
 
+    /** Client property for buttons that repeat on every row of a list, where a letter for some would only confuse. */
+    public static final String SKIP = "FeatherWand.mnemonic.skip";
+
     public static void install(Container root) {
         if (!enabled || root == null) {
             return;
@@ -81,7 +84,8 @@ public final class DsMnemonics {
     }
 
     private static void collectButtons(Component component, List<AbstractButton> buttons) {
-        if (component instanceof AbstractButton button && !(button instanceof JMenuItem)) {
+        if (component instanceof AbstractButton button && !(button instanceof JMenuItem)
+                && !Boolean.TRUE.equals(button.getClientProperty(SKIP))) {
             buttons.add(button);
         }
         if (component instanceof Container container) {

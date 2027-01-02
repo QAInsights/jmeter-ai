@@ -53,6 +53,21 @@ class DsMnemonicsTest {
     }
 
     @Test
+    void leavesRowActionsThatOptOutWithoutALetter() {
+        JPanel root = new JPanel();
+        JButton add = new JButton("Add");
+        JButton edit = new JButton("Edit");
+        edit.putClientProperty(DsMnemonics.SKIP, Boolean.TRUE);
+        root.add(add);
+        root.add(edit);
+
+        DsMnemonics.install(root);
+
+        assertEquals(KeyEvent.VK_A, add.getMnemonic());
+        assertEquals(0, edit.getMnemonic());
+    }
+
+    @Test
     void skipsIconOnlyBlankAndHtmlButtons() {
         JButton iconOnly = new JButton();
         JButton blank = new JButton("  \t");

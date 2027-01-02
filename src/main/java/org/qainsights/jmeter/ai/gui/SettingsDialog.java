@@ -443,7 +443,8 @@ final class SettingsDialog extends DsDialog {
         });
     }
 
-    private static void queueContentReflow(Component component) {
+    /** Lays the section out again after {@code component} became taller or shorter. */
+    static void queueContentReflow(Component component) {
         if (SwingUtilities.getAncestorOfClass(SettingsDialog.class, component) instanceof SettingsDialog dialog) {
             dialog.scheduleContentReflow();
         }
