@@ -271,6 +271,23 @@ class PetSpriteSheetTest {
     }
 
     @Test
+    void should_giveATrimmedPicture_when_askedForTheIdlePose() throws IOException {
+        // Cells of 16 x 20 with a 12 x 16 figure; on screen a cell is always 192 x 208.
+        Path file = tempDir.resolve("small.png");
+        assertTrue(ImageIO.write(PetTestSupport.uniformAtlas(3), "png", file.toFile()));
+        PetSpriteSheet sheet = PetSpriteSheet.loadCustom(file.toString());
+
+        BufferedImage full = sheet.idlePicture(1000);
+        assertEquals(144, full.getWidth());
+        assertEquals(166, full.getHeight());
+        assertEquals(255, full.getRGB(72, 83) >>> 24);
+
+        BufferedImage small = sheet.idlePicture(83);
+        assertEquals(72, small.getWidth());
+        assertEquals(83, small.getHeight());
+    }
+
+    @Test
     void should_detectContentBounds_when_artworkHasPadding() throws IOException {
         PetSpriteSheet sheet = PetTestSupport.uniformSheet(4);
         // test atlas fills (2,2)-(CELL_W-2, CELL_H-2) within each cell

@@ -109,7 +109,7 @@ You need Apache JMeter 5.6.3 or newer on Java 17 or newer. Check with `java -ver
 | 🎨 **Enhanced UI** | Give JMeter light and dark modes, 27 JMeter Studio color themes, an accent color, bundled fonts, zoom, tree search and a **Last run** table. Off by default, and it switches on without a restart. See [Enhanced UI](#-enhanced-ui). |
 | ⌨️ **Super Key** | Press **Ctrl+K** (**Cmd+K** on macOS) anywhere in JMeter to add elements, run menu actions, jump around the test plan, run Git commands or start a Feather Wand workflow. See [Super Key](#%EF%B8%8F-super-key). |
 | 🔔 **Audio Chime** | Optional sound notification when AI finishes responding. |
-| 🐾 **Companion Pet** | A draggable animated pet that reacts to your test runs: cheers on success, frowns on failures. Pick from quill, glim, peacock, or monkey. |
+| 🐾 **Companion Pet** | A draggable animated pet that reacts to your test runs: cheers on success, frowns on failures. Pick from quill, glim, peacock, or monkey, or add up to three of your own. |
 | 🤖 **Agent Mode** | AI autonomously edits your test plan through 27 tools with API-backed Claude, OpenAI, Gemini, DeepSeek, Grok, OpenRouter, Meta Muse, or the ChatGPT/Codex, Claude Code, and OpenCode CLI providers. |
 | 💬 **Agent questions** | When the agent needs information it cannot read from the plan, it shows a question card with option buttons, checkboxes, and a text field, then continues the same run with your answer. |
 | 📥 **API spec and HAR import** | Attach an OpenAPI 3 or Swagger 2 description or a browser `.har` recording in Agent Mode, and the agent adds its requests as HTTP Request samplers through Plan review. See [Import an API spec or HAR](#import-an-api-spec-or-har). |
@@ -1487,24 +1487,29 @@ A draggable animated companion that lives on the JMeter canvas and reacts to you
 
 </div>
 
-**Available pets:** `quill` (default), `glim`, `peacock`, `monkey`, `custom`
+**Available pets:** `quill` (default), `glim`, `peacock`, `monkey`, and up to three custom pets
 
 ```properties
 # Enable the companion pet (off by default)
 jmeter.pet.enable=true
 
-# Which pet to show: quill, glim, peacock, monkey, or custom
+# Which pet to show: quill, glim, peacock, monkey, custom, custom2, or custom3
 jmeter.pet.name=quill
 
-# Absolute path to a transparent PNG pet atlas when using the custom pet
+# Your own pets, up to three: the absolute path to a transparent PNG atlas, and a name
 # Export one from https://robots.dosa.dev/ using Download for Feather Wand
 #jmeter.pet.custom.path=/path/to/spritesheet.png
+#jmeter.pet.custom.name=Hex
+#jmeter.pet.custom2.path=/path/to/rover.png
+#jmeter.pet.custom2.name=Rover
+#jmeter.pet.custom3.path=/path/to/pixel.png
+#jmeter.pet.custom3.name=Pixel
 
 # Render scale (0.25 - 2.0); 0.5 shows the pet at about 96x104 pixels
 jmeter.pet.scale=0.5
 ```
 
-Use `custom` with `jmeter.pet.custom.path` for your own mascot. The easiest source is **Download for Feather Wand** on [robots.dosa.dev](https://robots.dosa.dev/). A custom PNG uses the same 8-column × 9-row atlas contract described below; if it cannot be loaded, Feather Wand falls back to Quill.
+To add your own mascots, open **Settings > Interface > Custom pets**. **Create a pet** opens [robots.dosa.dev](https://robots.dosa.dev/), where the easiest source is **Download for Feather Wand**. **Add pet** then saves the PNG with a name and switches to it. Pick, rename or remove your pets there too. A custom PNG uses the same 8-column × 9-row atlas contract described below; if it cannot be loaded, Feather Wand falls back to Quill.
 
 See [Pet settings](docs/configuration.md#pet-settings) for the available properties and defaults.
 
