@@ -6,6 +6,7 @@ See [Installation](../README.md#-installation) to get started without an API key
 
 | Property | Description | Default |
 |----------|-------------|---------|
+| `jmeter.ai.panel.open.view` | View Feather Wand opens in: `chat` for the chat panel or `agent` for [Agent view](../README.md#%EF%B8%8F-configuration) | `chat` |
 | `jmeter.ai.streaming.enabled` | Stream AI responses token-by-token | `true` |
 | `jmeter.ai.response.chime` | Play a chime when AI finishes | `false` |
 | `jmeter.ai.response.chime.sound` | Which chime to play: `feather-touch` or `ramp-up` | `feather-touch` |

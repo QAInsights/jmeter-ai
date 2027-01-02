@@ -202,35 +202,39 @@ public class AiMenuItem extends JMenuItem implements ActionListener {
         if (currentChatPanel != null) {
             AiChatPanel panel = currentChatPanel;
             return panel.paletteCommands().stream()
-                    .map(cmd -> {
-                        if (cmd.action() == null) {
-                            return cmd;
-                        }
-                        Runnable original = cmd.action();
-                        return new CommandPalette.Command(
-                                cmd.title(),
-                                cmd.shortcut(),
-                                cmd.icon(),
-                                () -> {
-                                    if (!panel.isShowing()) {
-                                        openAiChatPanel();
-                                        SwingUtilities.invokeLater(original);
-                                    } else {
-                                        original.run();
-                                    }
-                                },
-                                cmd.kind(),
-                                cmd.category(),
-                                cmd.aliases(),
-                                cmd.elementClassName(),
-                                cmd.elementAction(),
-                                cmd.primaryAliases());
-                    })
+                    .map(cmd -> withPanelOpen(cmd, panel, this::openAiChatPanel))
                     .toList();
         }
         javax.swing.JPopupMenu prefs = new javax.swing.JPopupMenu();
         prefs.add(PreferencesMenuBuilder.build(null));
         return CommandPalette.fromMenu(prefs);
+    }
+
+    /** The panel's commands act on the panel, so a hidden one opens first. */
+    static CommandPalette.Command withPanelOpen(CommandPalette.Command cmd, AiChatPanel panel, Runnable openPanel) {
+        // Choosing the view Feather Wand opens in must not open it in the view chosen before.
+        if (cmd.action() == null || cmd.title().contains(PreferencesMenuBuilder.OPEN_VIEW_TITLE + ": ")) {
+            return cmd;
+        }
+        Runnable original = cmd.action();
+        return new CommandPalette.Command(
+                cmd.title(),
+                cmd.shortcut(),
+                cmd.icon(),
+                () -> {
+                    if (!panel.isShowing()) {
+                        openPanel.run();
+                        SwingUtilities.invokeLater(original);
+                    } else {
+                        original.run();
+                    }
+                },
+                cmd.kind(),
+                cmd.category(),
+                cmd.aliases(),
+                cmd.elementClassName(),
+                cmd.elementAction(),
+                cmd.primaryAliases());
     }
 
     /** Opens Settings over JMeter without opening the chat panel. */

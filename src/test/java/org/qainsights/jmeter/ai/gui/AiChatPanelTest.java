@@ -2743,6 +2743,95 @@ class AiChatPanelTest {
     }
 
     @Test
+    void opensInAgentViewWhenChosen() throws Exception {
+        withOpenView(OpenView.AGENT, (window, panel, workspace) -> {
+            assertTrue(window.open());
+            assertTrue(window.isAgentView());
+            assertNull(workspace.getParent());
+
+            window.toggleView();
+            assertFalse(window.isAgentView());
+            JSplitPane dock = assertInstanceOf(JSplitPane.class, panel.getParent(), "IDE keeps the chat beside the plan");
+            assertSame(workspace, dock.getLeftComponent());
+            assertTrue(window.open());
+            assertFalse(window.isAgentView(), "an open chat panel stays where it is");
+
+            window.toggleView();
+            window.toggle();
+            assertSame(dock.getClass(), panel.getParent().getClass(), "the panel was open before Agent view");
+
+            window.toggle();
+            assertNull(panel.getParent());
+            window.toggle();
+            assertTrue(window.isAgentView());
+            window.toggle();
+            assertFalse(window.isAgentView());
+            assertNull(panel.getParent(), "the panel shortcut closes what it opened");
+            assertNotNull(workspace.getParent());
+
+            window.toggleView();
+            assertTrue(window.isAgentView());
+            window.toggleView();
+            assertInstanceOf(JSplitPane.class, panel.getParent());
+        });
+    }
+
+    @Test
+    void opensTheChatPanelWhenAgentViewIsNotAvailable() throws Exception {
+        withOpenView(OpenView.AGENT, (window, panel, workspace) -> {
+            workspace.remove(0);
+            assertTrue(window.open());
+            assertFalse(window.isAgentView());
+            assertInstanceOf(JSplitPane.class, panel.getParent());
+            window.toggle();
+            assertNull(panel.getParent());
+        });
+    }
+
+    @Test
+    void opensTheChatPanelWhenChosen() throws Exception {
+        withOpenView(OpenView.CHAT, (window, panel, workspace) -> {
+            window.toggle();
+            assertFalse(window.isAgentView());
+            assertInstanceOf(JSplitPane.class, panel.getParent());
+            window.toggle();
+            assertNull(panel.getParent());
+
+            window.toggleView();
+            assertTrue(window.isAgentView());
+            window.toggle();
+            assertNull(panel.getParent(), "a hidden panel stays hidden after a visit to Agent view");
+        });
+    }
+
+    private interface OpenViewCheck {
+        void run(FeatherWandWindow window, AiChatPanel panel, JPanel workspace) throws Exception;
+    }
+
+    private void withOpenView(OpenView view, OpenViewCheck check) throws Exception {
+        onEdtWithPanelConfig(() -> {
+            AiChatPanel panel = new AiChatPanel();
+            JPanel content = new JPanel(new BorderLayout());
+            JPanel workspace = new JPanel();
+            JToolBar toolbar = new JToolBar();
+            workspace.add(toolbar);
+            content.add(workspace, BorderLayout.CENTER);
+            MainFrame main = mock(MainFrame.class);
+            when(main.getContentPane()).thenReturn(content);
+            when(main.getInsets()).thenReturn(new Insets(0, 0, 0, 0));
+            when(main.getLayeredPane()).thenReturn(new javax.swing.JLayeredPane());
+            GuiPackage gui = mock(GuiPackage.class);
+            when(gui.getMainToolbar()).thenReturn(toolbar);
+            try (var singleton = mockStatic(GuiPackage.class);
+                    var chosen = mockStatic(OpenView.class, org.mockito.Mockito.CALLS_REAL_METHODS)) {
+                singleton.when(GuiPackage::getInstance).thenReturn(gui);
+                chosen.when(OpenView::configured).thenReturn(view);
+                check.run(new FeatherWandWindow(main, panel, () -> { }), panel, workspace);
+            }
+        });
+    }
+
+    @Test
     void askReadOnlyNoticeSwitchesToActAndResendsOnlyOnce() throws Exception {
         onEdtWithPanelConfig(() -> {
             AiChatPanel panel = queueTestPanel();

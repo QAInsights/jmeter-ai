@@ -863,8 +863,10 @@ final class SettingsDialog extends DsDialog {
         });
         StringBuilder keywords = new StringBuilder();
         options.forEach(option -> keywords.append(option.getText()).append(' '));
-        return new Setting(choices.getIcon() == SettingsIcon.AGENT ? Section.AGENT : Section.CHAT,
-                choices.getText(), sentence(choices.getToolTipText()), keywords.toString(), new DsField(combo));
+        Section section = choices.getIcon() == SettingsIcon.AGENT ? Section.AGENT
+                : choices.getIcon() == SettingsIcon.SCREEN ? Section.INTERFACE : Section.CHAT;
+        return new Setting(section, choices.getText(), sentence(choices.getToolTipText()),
+                keywords.toString(), new DsField(combo));
     }
 
     private static void selectCurrent(FieldComboBox<JMenuItem> combo, List<JMenuItem> options) {
